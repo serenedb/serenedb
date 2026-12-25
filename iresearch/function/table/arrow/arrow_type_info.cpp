@@ -10,14 +10,13 @@ namespace duckdb {
 ArrowTypeInfo::ArrowTypeInfo(ArrowTypeInfoType type) : type(type) {
 }
 
-ArrowTypeInfo::~ArrowTypeInfo() {
-}
+ArrowTypeInfo::~ArrowTypeInfo() = default;
 
 //===--------------------------------------------------------------------===//
 // ArrowStructInfo
 //===--------------------------------------------------------------------===//
 
-ArrowStructInfo::ArrowStructInfo(vector<shared_ptr<ArrowType>> children)
+ArrowStructInfo::ArrowStructInfo(std::vector<std::shared_ptr<ArrowType>> children)
     : ArrowTypeInfo(ArrowTypeInfoType::STRUCT), children(std::move(children)) {
 }
 
@@ -25,8 +24,7 @@ idx_t ArrowStructInfo::ChildCount() const {
 	return children.size();
 }
 
-ArrowStructInfo::~ArrowStructInfo() {
-}
+ArrowStructInfo::~ArrowStructInfo() = default;
 
 const ArrowType &ArrowStructInfo::GetChild(idx_t index) const {
 	D_ASSERT(index < children.size());
@@ -41,8 +39,7 @@ ArrowDateTimeInfo::ArrowDateTimeInfo(ArrowDateTimeType size)
     : ArrowTypeInfo(ArrowTypeInfoType::DATE_TIME), size_type(size) {
 }
 
-ArrowDateTimeInfo::~ArrowDateTimeInfo() {
-}
+ArrowDateTimeInfo::~ArrowDateTimeInfo() = default;
 
 ArrowDateTimeType ArrowDateTimeInfo::GetDateTimeType() const {
 	return size_type;
@@ -56,8 +53,7 @@ ArrowDecimalInfo::ArrowDecimalInfo(DecimalBitWidth bit_width)
     : ArrowTypeInfo(ArrowTypeInfoType::DECIMAL), bit_width(bit_width) {
 }
 
-ArrowDecimalInfo::~ArrowDecimalInfo() {
-}
+ArrowDecimalInfo::~ArrowDecimalInfo() = default;
 
 DecimalBitWidth ArrowDecimalInfo::GetBitWidth() const {
 	return bit_width;
@@ -72,8 +68,7 @@ ArrowStringInfo::ArrowStringInfo(ArrowVariableSizeType size)
 	D_ASSERT(size != ArrowVariableSizeType::FIXED_SIZE);
 }
 
-ArrowStringInfo::~ArrowStringInfo() {
-}
+ArrowStringInfo::~ArrowStringInfo() = default;
 
 ArrowStringInfo::ArrowStringInfo(idx_t fixed_size)
     : ArrowTypeInfo(ArrowTypeInfoType::STRING), size_type(ArrowVariableSizeType::FIXED_SIZE), fixed_size(fixed_size) {
@@ -92,23 +87,22 @@ idx_t ArrowStringInfo::FixedSize() const {
 // ArrowListInfo
 //===--------------------------------------------------------------------===//
 
-ArrowListInfo::ArrowListInfo(shared_ptr<ArrowType> child, ArrowVariableSizeType size)
+ArrowListInfo::ArrowListInfo(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size)
     : ArrowTypeInfo(ArrowTypeInfoType::LIST), size_type(size), child(std::move(child)) {
 }
 
-ArrowListInfo::~ArrowListInfo() {
-}
+ArrowListInfo::~ArrowListInfo() = default;
 
-unique_ptr<ArrowListInfo> ArrowListInfo::ListView(shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
+std::unique_ptr<ArrowListInfo> ArrowListInfo::ListView(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
 	D_ASSERT(size == ArrowVariableSizeType::SUPER_SIZE || size == ArrowVariableSizeType::NORMAL);
-	auto list_info = unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
+	auto list_info = std::unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
 	list_info->is_view = true;
 	return list_info;
 }
 
-unique_ptr<ArrowListInfo> ArrowListInfo::List(shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
+std::unique_ptr<ArrowListInfo> ArrowListInfo::List(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
 	D_ASSERT(size == ArrowVariableSizeType::SUPER_SIZE || size == ArrowVariableSizeType::NORMAL);
-	return unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
+	return std::unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
 }
 
 ArrowVariableSizeType ArrowListInfo::GetSizeType() const {
@@ -127,13 +121,12 @@ ArrowType &ArrowListInfo::GetChild() const {
 // ArrowArrayInfo
 //===--------------------------------------------------------------------===//
 
-ArrowArrayInfo::ArrowArrayInfo(shared_ptr<ArrowType> child, idx_t fixed_size)
+ArrowArrayInfo::ArrowArrayInfo(std::shared_ptr<ArrowType> child, idx_t fixed_size)
     : ArrowTypeInfo(ArrowTypeInfoType::ARRAY), child(std::move(child)), fixed_size(fixed_size) {
 	D_ASSERT(fixed_size > 0);
 }
 
-ArrowArrayInfo::~ArrowArrayInfo() {
-}
+ArrowArrayInfo::~ArrowArrayInfo() = default;
 
 idx_t ArrowArrayInfo::FixedSize() const {
 	return fixed_size;

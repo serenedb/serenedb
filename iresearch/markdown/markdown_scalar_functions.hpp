@@ -1,7 +1,6 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -23,14 +22,14 @@ public:
 	 *
 	 * @param loader The extension loader to register the functions with
 	 */
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 private:
-	static void RegisterValidationFunction(ExtensionLoader &loader);
-	static void RegisterConversionFunctions(ExtensionLoader &loader);
-	static void RegisterMarkdownTypeFunctions(ExtensionLoader &loader);
-	static void RegisterStatsFunctions(ExtensionLoader &loader);
-	static void RegisterMetadataFunctions(ExtensionLoader &loader);
+	static void RegisterValidationFunction(BuiltinFunctions &loader);
+	static void RegisterConversionFunctions(BuiltinFunctions &loader);
+	static void RegisterMarkdownTypeFunctions(BuiltinFunctions &loader);
+	static void RegisterStatsFunctions(BuiltinFunctions &loader);
+	static void RegisterMetadataFunctions(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

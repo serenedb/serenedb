@@ -13,34 +13,40 @@
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-string GetColumnsStringValue(ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		return colref.GetColumnName().GetIdentifierName();
-	} else {
-		return expr.ToString();
-	}
+static std::string NameOfColumn(const StarColumn &column) {
+	return Binder::GetResolvedColumnExpression(*column.expression) ? column.source.name.GetIdentifierName()
+	                                                               : column.expression->ToString();
 }
 
-static const vector<FunctionArgument> &GetFunctionArguments(const ParsedExpression &expr) {
+static Identifier KeyLike(const ColumnSource &source, const Identifier &name) {
+	return source.key.StartsWith(kHiddenColumn) ? Identifier(absl::StrCat(kHiddenColumn, name.GetIdentifierName()))
+	                                            : Identifier();
+}
+
+static const std::vector<FunctionArgument> &GetFunctionArguments(const ParsedExpression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
 		return expr.Cast<WindowExpression>().GetArguments();
 	}
 	return expr.Cast<FunctionExpression>().GetArguments();
 }
 
-static vector<FunctionArgument> &GetFunctionArgumentsMutable(ParsedExpression &expr) {
+static std::vector<FunctionArgument> &GetFunctionArgumentsMutable(ParsedExpression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
 		return expr.Cast<WindowExpression>().GetArgumentsMutable();
 	}
 	return expr.Cast<FunctionExpression>().GetArgumentsMutable();
 }
 
-StarExpressionType Binder::FindStarExpression(unique_ptr<ParsedExpression> &expr, StarExpression **star, bool is_root,
+StarExpressionType Binder::FindStarExpression(std::unique_ptr<ParsedExpression> &expr, StarExpression **star, bool is_root,
                                               bool in_columns) {
 	StarExpressionType has_star = StarExpressionType::NONE;
 	if (expr->GetExpressionType() == ExpressionType::OPERATOR_UNPACK) {
@@ -83,13 +89,11 @@ StarExpressionType Binder::FindStarExpression(unique_ptr<ParsedExpression> &expr
 			}
 
 			// '*' expression inside a COLUMNS - convert to a constant list of strings (column names)
-			vector<unique_ptr<ParsedExpression>> star_list;
-			bind_context.GenerateAllColumnExpressions(current_star, star_list);
-
-			vector<Value> values;
-			values.reserve(star_list.size());
-			for (auto &element : star_list) {
-				values.emplace_back(GetColumnsStringValue(*element));
+			const auto columns = bind_context.ColumnsOfStar(current_star);
+			std::vector<Value> values;
+			values.reserve(columns.size());
+			for (auto &column : columns) {
+				values.emplace_back(NameOfColumn(column));
 			}
 			D_ASSERT(!values.empty());
 			expr = ConstantExpression::FromValue(Value::LIST(LogicalType::VARCHAR, values));
@@ -116,7 +120,7 @@ StarExpressionType Binder::FindStarExpression(unique_ptr<ParsedExpression> &expr
 	if (IsQualifiedCountStar(*expr)) {
 		count_star = &GetFunctionArguments(*expr)[0].GetExpression();
 	}
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child_expr) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child_expr) {
 		if (child_expr.get() == count_star.get()) {
 			return;
 		}
@@ -128,7 +132,7 @@ StarExpressionType Binder::FindStarExpression(unique_ptr<ParsedExpression> &expr
 	return has_star;
 }
 
-void Binder::ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_ptr<ParsedExpression> &replacement) {
+void Binder::ReplaceStarExpression(std::unique_ptr<ParsedExpression> &expr, std::unique_ptr<ParsedExpression> &replacement) {
 	D_ASSERT(expr);
 	if (StarExpression::IsColumns(*expr) || StarExpression::IsStar(*expr)) {
 		D_ASSERT(replacement);
@@ -140,12 +144,12 @@ void Binder::ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_pt
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<ParsedExpression> &child_expr) { ReplaceStarExpression(child_expr, replacement); });
+	    *expr, [&](std::unique_ptr<ParsedExpression> &child_expr) { ReplaceStarExpression(child_expr, replacement); });
 }
 
-string Binder::ReplaceColumnsAlias(const string &alias, const string &column_name,
-                                   optional_ptr<duckdb_re2::RE2> regex) {
-	string result;
+std::string Binder::ReplaceColumnsAlias(std::string_view alias, std::string_view column_name,
+                                        optional_ptr<duckdb_re2::RE2> regex) {
+	std::string result;
 	result.reserve(alias.size());
 	for (idx_t c = 0; c < alias.size(); c++) {
 		if (alias[c] == '\\') {
@@ -170,8 +174,8 @@ string Binder::ReplaceColumnsAlias(const string &alias, const string &column_nam
 				throw BinderException(
 				    "Only the backslash escape code \\0 can be used when no regex is supplied to COLUMNS(*)");
 			} else {
-				string extracted;
-				RE2::Extract(column_name, *regex, "\\" + alias.substr(c, 1), &extracted);
+				std::string extracted;
+				RE2::Extract(column_name, *regex, alias.substr(c - 1, 2), &extracted);
 				result += extracted;
 			}
 		} else {
@@ -181,7 +185,12 @@ string Binder::ReplaceColumnsAlias(const string &alias, const string &column_nam
 	return result;
 }
 
-void TryTransformStarLike(unique_ptr<ParsedExpression> &root) {
+static void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root, optional_ptr<DefinitionRecorder> recorder) {
+	const auto belongs_to_star = [&](const FunctionExpression &call) {
+		if (recorder) {
+			recorder->FoundInTree(call.node);
+		}
+	};
 	// detect "* LIKE [literal]" and similar expressions
 	bool inverse = root->GetExpressionType() == ExpressionType::OPERATOR_NOT;
 	auto &expr = inverse ? root->Cast<OperatorExpression>().GetChildrenMutable()[0] : root;
@@ -205,31 +214,45 @@ void TryTransformStarLike(unique_ptr<ParsedExpression> &root) {
 		// COLUMNS(*) has different semantics
 		return;
 	}
-	static const case_insensitive_set_view_t supported_ops {"~~",
-	                                                        "!~~",
-	                                                        "~~~",
-	                                                        "!~~~",
-	                                                        "~~*",
-	                                                        "!~~*",
-	                                                        "regexp_full_match",
-	                                                        "regexp_matches",
-	                                                        "not_like_escape",
-	                                                        "ilike_escape",
-	                                                        "not_ilike_escape",
-	                                                        "like_escape"};
-	if (supported_ops.count(function.FunctionName().GetIdentifierName()) == 0) {
+	static constexpr std::string_view kSupported[] {"~~",
+	                                                "!~~",
+	                                                "~~~",
+	                                                "!~~~",
+	                                                "~~*",
+	                                                "!~~*",
+	                                                "regexp_full_match",
+	                                                "regexp_matches",
+	                                                "not_like_escape",
+	                                                "ilike_escape",
+	                                                "not_ilike_escape",
+	                                                "like_escape"};
+	if (!absl::c_linear_search(kSupported, std::string_view {function.FunctionName()})) {
 		// unsupported op for * expression
 		throw BinderException(*root, "Function %s cannot be applied to a star expression", function.FunctionName());
 	}
+	belongs_to_star(function);
+	function.reference = {.builtin = sdb::catalog::Kind::ScalarFunction};
 	auto &right = function.GetArgumentsMutable()[1];
+	if (function.FunctionName() == "regexp_full_match" &&
+	    right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+		auto &prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
+		if (prefixed.FunctionName() == "||" && prefixed.GetArguments().size() == 2) {
+			belongs_to_star(prefixed);
+			auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+			right = std::move(pattern);
+		}
+	}
 	// `* SIMILAR TO '[regex]'` filters column names by regex (it becomes COLUMNS('[regex]') below), so it
 	// is not the SQL SIMILAR TO predicate the parser translates through similar_to_escape. Undo that
 	// translation here to keep the pattern a regex -- and a constant.
+	bool is_similar_to = false;
 	if (right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
 		auto &pattern_function = right.GetExpressionMutable()->Cast<FunctionExpression>();
 		if (pattern_function.FunctionName() == "similar_to_escape" && pattern_function.GetArguments().size() == 1 &&
 		    pattern_function.GetArguments()[0].GetExpression().GetExpressionClass() == ExpressionClass::CONSTANT) {
+			belongs_to_star(pattern_function);
 			right = std::move(pattern_function.GetArgumentsMutable()[0]);
+			is_similar_to = true;
 		}
 	}
 	if (right.GetExpression().GetExpressionClass() != ExpressionClass::CONSTANT) {
@@ -243,7 +266,7 @@ void TryTransformStarLike(unique_ptr<ParsedExpression> &root) {
 	}
 	auto original_alias = root->GetAlias();
 	auto star_expr = std::move(left);
-	unique_ptr<ParsedExpression> child_expr;
+	std::unique_ptr<ParsedExpression> child_expr;
 	if (!inverse && function.FunctionName() == "regexp_full_match" && function.GetArguments().size() == 2 &&
 	    star.ExcludeList().empty()) {
 		// * SIMILAR TO '[regex]' is equivalent to COLUMNS('[regex]') so we can just move the expression directly
@@ -252,26 +275,30 @@ void TryTransformStarLike(unique_ptr<ParsedExpression> &root) {
 		// for other expressions -> generate a columns expression
 		// "* LIKE '%literal%'
 		// -> COLUMNS(list_filter(*, x -> x LIKE '%literal%'))
-		vector<string> named_parameters;
+		std::vector<std::string> named_parameters;
 		named_parameters.push_back("__lambda_col");
-		function.GetArgumentsMutable()[0] = FunctionArgument(make_uniq<ColumnRefExpression>("__lambda_col"));
+		function.GetArgumentsMutable()[0] = FunctionArgument(std::make_unique<ColumnRefExpression>("__lambda_col"));
 		function.GetArgumentsMutable()[1] = std::move(right);
-
-		unique_ptr<ParsedExpression> lambda_body = std::move(expr);
-		if (inverse) {
-			vector<unique_ptr<ParsedExpression>> root_children;
-			root_children.push_back(std::move(lambda_body));
-			lambda_body = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(root_children));
+		if (is_similar_to) {
+			function.SetFunctionName("regexp_matches");
 		}
-		auto lambda = make_uniq<LambdaExpression>(std::move(named_parameters), std::move(lambda_body));
 
-		vector<unique_ptr<ParsedExpression>> filter_children;
+		std::unique_ptr<ParsedExpression> lambda_body = std::move(expr);
+		if (inverse) {
+			std::vector<std::unique_ptr<ParsedExpression>> root_children;
+			root_children.push_back(std::move(lambda_body));
+			lambda_body = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(root_children));
+		}
+		auto lambda = std::make_unique<LambdaExpression>(std::move(named_parameters), std::move(lambda_body));
+
+		std::vector<std::unique_ptr<ParsedExpression>> filter_children;
 		filter_children.push_back(std::move(star_expr.GetExpressionMutable()));
 		filter_children.push_back(std::move(lambda));
-		child_expr = make_uniq<FunctionExpression>("list_filter", std::move(filter_children));
+		child_expr = FunctionExpression::Builtin("list_filter", std::move(filter_children));
 	}
 
-	auto columns_expr = make_uniq<StarExpression>(star.RelationName());
+	auto columns_expr = std::make_unique<StarExpression>(star.RelationName());
+	columns_expr->node = star.node;
 	columns_expr->IsColumnsMutable() = true;
 	columns_expr->ExpressionMutable() = std::move(child_expr);
 	columns_expr->SetAlias(std::move(original_alias));
@@ -318,107 +345,116 @@ static bool IsCount(const Identifier &function_name, bool distinct) {
 	return function_name == "count" && !distinct;
 }
 
-bool Binder::IsQualifiedCountStar(const ParsedExpression &expr) {
+static const ParsedExpression *WhatIsCounted(const ParsedExpression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
 		if (!IsCount(function.FunctionName(), function.Distinct())) {
-			return false;
+			return nullptr;
 		}
 		break;
 	}
 	case ExpressionClass::WINDOW: {
 		auto &window = expr.Cast<WindowExpression>();
 		if (!IsCount(window.FunctionName(), window.Distinct())) {
-			return false;
+			return nullptr;
 		}
 		break;
 	}
 	default:
-		return false;
+		return nullptr;
 	}
 	auto &arguments = GetFunctionArguments(expr);
-	return arguments.size() == 1 && IsQualifiedStar(arguments[0].GetExpression());
+	return arguments.size() == 1 ? &arguments[0].GetExpression() : nullptr;
+}
+
+bool Binder::IsQualifiedCountStar(const ParsedExpression &expr) {
+	const auto *counted = WhatIsCounted(expr);
+	return counted && IsQualifiedStar(*counted);
 }
 
 //! CASE WHEN col1 IS NOT NULL OR ... OR coln IS NOT NULL THEN 1 END
-static unique_ptr<ParsedExpression> AnyColumnNotNull(vector<unique_ptr<ParsedExpression>> columns) {
-	vector<unique_ptr<ParsedExpression>> checks;
+static std::unique_ptr<ParsedExpression> AnyColumnNotNull(std::vector<std::unique_ptr<ParsedExpression>> columns) {
+	std::vector<std::unique_ptr<ParsedExpression>> checks;
+	checks.reserve(columns.size());
 	for (auto &column : columns) {
-		checks.push_back(make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(column)));
+		checks.push_back(std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(column)));
 	}
-	auto case_expr = make_uniq<CaseExpression>();
+	auto case_expr = std::make_unique<CaseExpression>();
 	CaseCheck case_check;
-	case_check.when_expr = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(checks));
+	case_check.when_expr = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(checks));
 	case_check.then_expr = ConstantExpression::FromValue(Value::BIGINT(1));
 	case_expr->CaseChecksMutable().push_back(std::move(case_check));
 	case_expr->ElseMutable() = ConstantExpression::FromValue(Value());
 	return std::move(case_expr);
 }
 
-static unique_ptr<ParsedExpression> GetRowIdColumn(Binding &binding) {
-	if (binding.GetBindingType() != BindingType::TABLE) {
+static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(const ParsedExpression &row, BindContext &tables) {
+	std::vector<std::unique_ptr<ParsedExpression>> columns;
+	if (row.GetExpressionClass() == ExpressionClass::STAR) {
+		for (auto &column : tables.ColumnsOfStar(row.Cast<StarExpression>())) {
+			columns.push_back(std::move(column.expression));
+		}
+		return columns;
+	}
+	for (auto &field : row.Cast<FunctionExpression>().GetArguments()) {
+		columns.push_back(field.GetExpression().Copy());
+	}
+	return columns;
+}
+
+static std::unique_ptr<ParsedExpression> WhatCountsRows(BindContext &tables, const Binding &table,
+                                                        const ParsedExpression &row, ExpressionBinder *reader) {
+	if (!table.IsNullExtended()) {
 		return nullptr;
 	}
-	auto &virtual_columns = binding.Cast<TableBinding>().virtual_columns;
-	auto entry = virtual_columns.find(COLUMN_IDENTIFIER_ROW_ID);
-	if (entry == virtual_columns.end()) {
-		return nullptr;
-	}
-	column_t column_index;
-	if (!binding.TryGetBindingIndex(entry->second.name, column_index) || column_index != COLUMN_IDENTIFIER_ROW_ID) {
-		// the row id is shadowed by a regular column
-		return nullptr;
-	}
-	return make_uniq<ColumnRefExpression>(entry->second.name, binding.GetBindingAlias());
+	auto presence = tables.PresenceOf(table, reader);
+	return presence ? std::move(presence) : AnyColumnNotNull(ColumnsOfRow(row, tables));
 }
 
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of tbl is counted
-static unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &star, BindContext &bind_context) {
-	if (bind_context.GetBindingsList().empty()) {
-		// nothing to resolve the relation against (e.g. when verifying a macro definition)
-		return nullptr;
-	}
-	ErrorData error;
-	auto binding = bind_context.GetBinding(star.RelationName(), error);
-	if (binding) {
-		if (!binding->IsNullExtended()) {
-			return nullptr;
-		}
-		auto row_id = GetRowIdColumn(*binding);
-		if (row_id) {
-			// the row id is only NULL for NULL-extended rows
-			return row_id;
-		}
-		// without a row id, a row in which all columns are NULL is indistinguishable from a NULL-extended row
-		vector<unique_ptr<ParsedExpression>> columns;
-		bind_context.GenerateAllColumnExpressions(star, columns);
-		return AnyColumnNotNull(std::move(columns));
+static std::unique_ptr<ParsedExpression> GetCountStarArgument(BindContext &bind_context, const StarExpression &star,
+                                                              ExpressionBinder *reader) {
+	const QualifiedName relation {star.RelationName()};
+	if (const auto table = bind_context.GetBinding(relation)) {
+		return WhatCountsRows(bind_context, *table, star, reader);
 	}
 	// struct.*
-	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), star);
-	if (!struct_binding) {
-		error.Throw();
+	auto found = bind_context.FindColumn({.name = star.RelationName()}, star.GetQueryLocation());
+	if (!found.table) {
+		bind_context.NotFound(relation).Throw();
 	}
-	if (!struct_binding->IsNullExtended()) {
+	if (!found.table->IsNullExtended()) {
 		return nullptr;
 	}
-	return make_uniq<ColumnRefExpression>(star.RelationName(), struct_binding->GetBindingAlias());
+	return std::make_unique<ColumnRefExpression>(std::move(found.name), found.table->GetBindingAlias());
 }
 
 //! COUNT(tbl.*) counts every row of tbl, except for the rows that an outer join NULL-extended
-unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const ParsedExpression &expr) {
-	if (!IsQualifiedCountStar(expr)) {
+std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const ParsedExpression &expr,
+                                                                       ExpressionBinder *reader) {
+	const auto *counted = WhatIsCounted(expr);
+	if (!counted) {
 		return nullptr;
 	}
+	std::unique_ptr<ParsedExpression> count_argument;
+	const bool is_star = IsQualifiedStar(*counted);
+	if (is_star) {
+		count_argument = GetCountStarArgument(bind_context, counted->Cast<StarExpression>(), reader);
+	} else {
+		const auto name = TableOfRow(*counted);
+		const auto table = name.empty() ? nullptr : bind_context.GetBinding(QualifiedNameView {name});
+		if (!table) {
+			return nullptr;
+		}
+		count_argument = WhatCountsRows(bind_context, *table, *counted, reader);
+	}
 	auto result = expr.Copy();
-	if (result->GetAlias().empty()) {
+	if (is_star && result->GetAlias().empty()) {
 		// the rewrite is an implementation detail - keep the original expression as the name
 		result->SetAlias(Identifier(expr.ToString()));
 	}
 	auto &arguments = GetFunctionArgumentsMutable(*result);
-	auto &star = arguments[0].GetExpressionMutable()->Cast<StarExpression>();
-	auto count_argument = GetCountStarArgument(star, bind_context);
 	if (count_argument) {
 		arguments[0] = FunctionArgument(std::move(count_argument));
 	} else {
@@ -427,9 +463,10 @@ unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const ParsedEx
 	return result;
 }
 
-void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
-                                  vector<unique_ptr<ParsedExpression>> &new_select_list) {
-	TryTransformStarLike(expr);
+void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
+                                  std::vector<std::unique_ptr<ParsedExpression>> &new_select_list,
+                                  optional_ptr<std::vector<ColumnSource>> sources) {
+	TryTransformStarLike(expr, GetRecorder());
 
 	StarExpression *star = nullptr;
 
@@ -443,11 +480,10 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 		return;
 	}
 	D_ASSERT(star);
-	vector<unique_ptr<ParsedExpression>> star_list;
 	//! Expand the star that we found into a new list of expressions
-	bind_context.GenerateAllColumnExpressions(*star, star_list);
+	auto star_list = bind_context.ColumnsOfStar(*star);
 
-	unique_ptr<duckdb_re2::RE2> regex;
+	std::unique_ptr<duckdb_re2::RE2> regex;
 	if (star->Expression()) {
 		// COLUMNS with an expression
 		// two options:
@@ -455,7 +491,12 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 		// LIST of VARCHAR parameters <- this is a set of columns
 		TableFunctionBinder binder(*this, context);
 		auto child = star->Expression()->Copy();
+		ExpressionBinder::RejectArrowLambda(*child);
+		auto &always_rebind = GetStatementProperties().always_require_rebind;
+		const auto statement_rebinds = std::exchange(always_rebind, false);
 		auto result = binder.Bind(child);
+		const bool depends_on_session = always_rebind || !result->IsConsistent();
+		always_rebind |= statement_rebinds;
 		if (!result->IsFoldable()) {
 			// cannot resolve parameters here
 			if (star->Expression()->HasParameter()) {
@@ -473,39 +514,29 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 			auto &regex_str = StringValue::Get(val);
 			duckdb_re2::RE2::Options options;
 			options.set_thread_safe(false);
-			regex = make_uniq<duckdb_re2::RE2>(regex_str, options);
+			regex = std::make_unique<duckdb_re2::RE2>(regex_str, options);
 			if (!regex->ok()) {
 				regexp_util::ThrowPatternError(*regex);
 			}
-			vector<unique_ptr<ParsedExpression>> new_list;
-			for (auto &expanded_expr : star_list) {
-				auto child_expr = GetResolvedColumnExpression(*expanded_expr);
-				if (!child_expr) {
-					continue;
+			std::vector<StarColumn> new_list;
+			for (auto &column : star_list) {
+				if (GetResolvedColumnExpression(*column.expression) &&
+				    RE2::PartialMatch(column.source.name.GetIdentifierName(), *regex)) {
+					new_list.push_back(std::move(column));
 				}
-				auto &colref = child_expr->Cast<ColumnRefExpression>();
-				if (!RE2::PartialMatch(colref.GetColumnName().GetIdentifierName(), *regex)) {
-					continue;
-				}
-				new_list.push_back(std::move(expanded_expr));
 			}
 			if (new_list.empty()) {
-				vector<string> candidates;
-				for (auto &expanded_expr : star_list) {
-					auto child_expr = GetResolvedColumnExpression(*expanded_expr);
-					if (!child_expr) {
-						continue;
+				std::vector<std::string> candidates;
+				for (auto &column : star_list) {
+					if (GetResolvedColumnExpression(*column.expression)) {
+						candidates.push_back(column.source.name.GetIdentifierName());
 					}
-					auto &colref = child_expr->Cast<ColumnRefExpression>();
-					candidates.emplace_back(colref.GetColumnName());
 				}
-				string candidate_str;
-				if (!candidates.empty()) {
-					candidate_str = "\n" + StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean");
-				}
-				auto err =
-				    StringUtil::Format("No matching columns found that match regex \"%s\"%s", regex_str, candidate_str);
-				throw BinderException(*star, err);
+				const auto candidate_message =
+				    candidates.empty() ? std::string()
+				                       : StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean");
+				throw BinderException(*star, absl::StrCat("No matching columns found that match regex \"", regex_str,
+				                                          "\"", candidates.empty() ? "" : "\n", candidate_message));
 			}
 			star_list = std::move(new_list);
 		} else if (val.type().id() == LogicalTypeId::LIST &&
@@ -513,25 +544,24 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 			// list of varchar columns
 			if (val.IsNull() || ListValue::GetChildren(val).empty()) {
 				auto err =
-				    StringUtil::Format("Star expression \"%s\" resulted in an empty set of columns", star->ToString());
+				    absl::StrCat("Star expression \"", star->ToString(), "\" resulted in an empty set of columns");
 				throw BinderException(*star, err);
 			}
 			auto &children = ListValue::GetChildren(val);
-			vector<unique_ptr<ParsedExpression>> new_list;
+			std::vector<StarColumn> new_list;
 			// scan the list for all selected columns and construct a lookup table
-			case_insensitive_map_t<bool> selected_set;
+			irs::containers::FlatHashMap<std::string_view, bool> selected_set;
 			for (auto &child : children) {
 				if (child.IsNull()) {
 					throw BinderException(*star, "Columns expression does not support NULL input parameters");
 				}
-				selected_set.insert(make_pair(StringValue::Get(child), false));
+				selected_set.try_emplace(StringValue::Get(child), false);
 			}
 			// now check the list of all possible expressions and select which ones make it in
-			for (auto &expr : star_list) {
-				auto str = GetColumnsStringValue(*expr);
-				auto entry = selected_set.find(str);
+			for (auto &column : star_list) {
+				auto entry = selected_set.find(NameOfColumn(column));
 				if (entry != selected_set.end()) {
-					new_list.push_back(std::move(expr));
+					new_list.push_back(std::move(column));
 					entry->second = true;
 				}
 			}
@@ -546,6 +576,14 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 		} else {
 			throw BinderException(
 			    *star, "COLUMNS expects either a VARCHAR argument (regex) or a LIST of VARCHAR (list of columns)");
+		}
+		if (auto recorder = GetRecorder(); recorder && depends_on_session && star->node != 0) {
+			std::vector<Value> names;
+			names.reserve(star_list.size());
+			for (auto &column : star_list) {
+				names.emplace_back(NameOfColumn(column));
+			}
+			recorder->Replace(star->node, ConstantExpression::FromValue(Value::LIST(LogicalType::VARCHAR, names)));
 		}
 	}
 	//! We make a copy because we will be replacing the original star
@@ -563,30 +601,50 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 		new_select_list.push_back(std::move(expr));
 		return;
 	}
-	for (idx_t i = 0; i < star_list.size(); i++) {
+	const bool is_columns = StarExpression::IsColumns(copied_star);
+	new_select_list.reserve(new_select_list.size() + star_list.size());
+	if (sources) {
+		sources->resize(new_select_list.size());
+		sources->reserve(new_select_list.size() + star_list.size());
+	}
+	for (auto &column : star_list) {
 		auto new_expr = expr->Copy();
-		ReplaceStarExpression(new_expr, star_list[i]);
-		if (StarExpression::IsColumns(copied_star)) {
-			auto expr = GetResolvedColumnExpression(*star_list[i]);
-			if (expr) {
-				auto &colref = expr->Cast<ColumnRefExpression>();
-				if (new_expr->GetAlias().empty()) {
-					new_expr->SetAlias(bind_context.GetColumnDisplayName(colref));
-				} else {
-					new_expr->SetAlias(
-					    Identifier(ReplaceColumnsAlias(new_expr->GetAlias().GetIdentifierName(),
-					                                   colref.GetColumnName().GetIdentifierName(), regex.get())));
-				}
+		ReplaceStarExpression(new_expr, column.expression);
+		auto &source = column.source;
+		if (!is_columns) {
+			if (const auto &alias = copied_star.GetAlias(); !alias.empty()) {
+				source.key = KeyLike(source, alias);
+				source.name = alias;
 			}
+		} else if (!GetResolvedColumnExpression(*column.expression)) {
+			source = {};
+		} else {
+			if (const auto pattern = new_expr->GetAlias(); !pattern.empty()) {
+				const auto alias_of = [&](const Identifier &name) {
+					return Identifier(
+					    ReplaceColumnsAlias(pattern.GetIdentifierName(), name.GetIdentifierName(), regex.get()));
+				};
+				source.name = alias_of(source.name);
+				source.key = source.key.empty() || source.key.StartsWith(kHiddenColumn) ? KeyLike(source, source.name)
+				                                                                      : alias_of(source.key);
+			}
+			new_expr->SetAlias(source.name);
 		}
 		new_select_list.push_back(std::move(new_expr));
+		if (sources) {
+			sources->push_back(std::move(source));
+		}
 	}
 }
 
-void Binder::ExpandStarExpressions(vector<unique_ptr<ParsedExpression>> &select_list,
-                                   vector<unique_ptr<ParsedExpression>> &new_select_list) {
+void Binder::ExpandStarExpressions(std::vector<std::unique_ptr<ParsedExpression>> &select_list,
+                                   std::vector<std::unique_ptr<ParsedExpression>> &new_select_list,
+                                   optional_ptr<std::vector<ColumnSource>> sources) {
 	for (auto &select_element : select_list) {
-		ExpandStarExpression(std::move(select_element), new_select_list);
+		ExpandStarExpression(std::move(select_element), new_select_list, sources);
+	}
+	if (sources && !sources->empty()) {
+		sources->resize(new_select_list.size());
 	}
 }
 

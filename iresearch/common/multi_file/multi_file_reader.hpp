@@ -22,6 +22,8 @@
 namespace duckdb {
 class TableFunction;
 class TableFunctionSet;
+class TableFunctionFileReaderOptions;
+class TableFunctionMultiFileWrapper;
 class TableFilterSet;
 class LogicalGet;
 class Expression;
@@ -32,14 +34,14 @@ enum class ReaderInitializeType { INITIALIZED, SKIP_READING_FILE };
 
 struct MultiFileDynamicPushdownInfo {
 	MultiFileDynamicPushdownInfo(ClientContext &context, const MultiFileOptions &options,
-	                             const vector<Identifier> &column_names, const vector<LogicalType> &column_types,
-	                             const vector<ColumnIndex> &column_indexes, TableFilterSet &filters);
+	                             const std::vector<Identifier> &column_names, const std::vector<LogicalType> &column_types,
+	                             const std::vector<ColumnIndex> &column_indexes, TableFilterSet &filters);
 	ClientContext &context;
 	const MultiFileOptions &options;
-	const vector<Identifier> &column_names;
-	const vector<LogicalType> &column_types;
-	const vector<ColumnIndex> &column_indexes;
-	vector<column_t> column_ids;
+	const std::vector<Identifier> &column_names;
+	const std::vector<LogicalType> &column_types;
+	const std::vector<ColumnIndex> &column_indexes;
+	std::vector<column_t> column_ids;
 	TableFilterSet &filters;
 };
 
@@ -51,7 +53,7 @@ public:
 	explicit MultiFileReaderVirtualColumnBinding(Value constant)
 	    : type(VirtualColumnBindingType::CONSTANT), constant(std::move(constant)) {
 	}
-	MultiFileReaderVirtualColumnBinding(unique_ptr<Expression> &&expr, vector<idx_t> &&virtual_column_ids)
+	MultiFileReaderVirtualColumnBinding(std::unique_ptr<Expression> &&expr, std::vector<idx_t> &&virtual_column_ids)
 	    : type(VirtualColumnBindingType::EXPRESSION), expression(std::move(expr)),
 	      local_virtual_column_ids(std::move(virtual_column_ids)) {
 	}
@@ -72,10 +74,10 @@ public:
 
 	//! EXPRESSION state:
 	//! The expression to replace the virtual column with
-	unique_ptr<Expression> expression;
+	std::unique_ptr<Expression> expression;
 	//! The column id(s) to provide to the reader to produce the input(s) for the 'expression'
-	vector<idx_t> local_virtual_column_ids;
-	vector<idx_t> local_column_ids;
+	std::vector<idx_t> local_virtual_column_ids;
+	std::vector<idx_t> local_column_ids;
 
 	//! COLUMN_REFERENCE state:
 	//! The column reference to replace the virtual column with
@@ -88,10 +90,8 @@ public:
 	static constexpr column_t COLUMN_IDENTIFIER_FILENAME = UINT64_C(9223372036854775808);
 	static constexpr column_t COLUMN_IDENTIFIER_FILE_ROW_NUMBER = UINT64_C(9223372036854775809);
 	static constexpr column_t COLUMN_IDENTIFIER_FILE_INDEX = UINT64_C(9223372036854775810);
-	// Reserved field id used for the "_file" field according to the iceberg spec (used for file_row_number)
-	static constexpr int32_t ORDINAL_FIELD_ID = 2147483645;
 	// Reserved field id used for the "_pos" field according to the iceberg spec (used for file_row_number)
-	static constexpr int32_t FILENAME_FIELD_ID = 2147483646;
+	static constexpr int32_t ORDINAL_FIELD_ID = 2147483645;
 	// Reserved field id used for the "file_path" field for iceberg positional deletes
 	static constexpr int32_t DELETE_FILE_PATH_FIELD_ID = 2147483546;
 	// Reserved field id used for the "pos" field for iceberg positional deletes
@@ -107,9 +107,9 @@ public:
 	virtual ~MultiFileReader();
 
 	//! Create a MultiFileReader for a specific TableFunction, using its function name for errors
-	DUCKDB_API static unique_ptr<MultiFileReader> Create(const BoundTableFunction &table_function);
+	DUCKDB_API static std::unique_ptr<MultiFileReader> Create(const BoundTableFunction &table_function);
 	//! Create a default MultiFileReader, function_name is used for errors
-	DUCKDB_API static unique_ptr<MultiFileReader> CreateDefault(const string &function_name = "");
+	DUCKDB_API static std::unique_ptr<MultiFileReader> CreateDefault(const std::string &function_name = "");
 
 	//! Add the parameters for multi-file readers (e.g. union_by_name, filename) to a table function
 	//! Which of the multi-file options to declare on a function. A function that reads exactly one file per call
@@ -119,79 +119,79 @@ public:
 	                                     MultiFileParameters which = MultiFileParameters::ALL);
 	//! Parse the value of the "schema" option - a MAP from field id (INTEGER) or name (VARCHAR) to a STRUCT(name,
 	//! type, default_value[, children]) describing a column
-	DUCKDB_API static vector<MultiFileColumnDefinition> ParseSchemaOption(ClientContext &context,
+	DUCKDB_API static std::vector<MultiFileColumnDefinition> ParseSchemaOption(ClientContext &context,
 	                                                                      const Value &schema_value);
 	//! Creates a table function set from a single reader function (including e.g. list parameters, etc)
 	DUCKDB_API static TableFunctionSet CreateFunctionSet(TableFunction table_function);
 
 	//! Parse a Value containing 1 or more files into a vector of files. A file is specified either as a path
 	//! (VARCHAR) or as a STRUCT/VARIANT holding the path together with the options to open the file with
-	DUCKDB_API virtual vector<OpenFileInfo> ParseFileList(const Value &input);
+	DUCKDB_API std::vector<OpenFileInfo> ParseFileList(const Value &input);
 	//! Parse a single entry of a file list - see ParseFileList
 	DUCKDB_API OpenFileInfo ParseFileEntry(const Value &input);
 	//! Create a MultiFileList from a vector of paths. Any globs will be expanded using the default filesystem
-	DUCKDB_API virtual shared_ptr<MultiFileList>
-	CreateFileList(ClientContext &context, const vector<string> &paths,
+	DUCKDB_API virtual std::shared_ptr<MultiFileList>
+	CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
 	               const FileGlobInput &glob_input = FileGlobOptions::DISALLOW_EMPTY);
 	//! Create a MultiFileList from a vector of files. Files that carry explicit open options are used as-is,
 	//! any other paths are expanded using the default filesystem
-	DUCKDB_API virtual shared_ptr<MultiFileList>
-	CreateFileList(ClientContext &context, vector<OpenFileInfo> files,
+	DUCKDB_API virtual std::shared_ptr<MultiFileList>
+	CreateFileList(ClientContext &context, std::vector<OpenFileInfo> files,
 	               const FileGlobInput &glob_input = FileGlobOptions::DISALLOW_EMPTY);
 	//! Shorthand for ParseFileList + CreateFileList
-	DUCKDB_API shared_ptr<MultiFileList>
+	DUCKDB_API std::shared_ptr<MultiFileList>
 	CreateFileList(ClientContext &context, const Value &input,
 	               const FileGlobInput &glob_input = FileGlobOptions::DISALLOW_EMPTY);
 
 	//! Parse the named parameters of a multi-file reader
 	//! Parse an option of a COPY ... FROM that the multi-file reader handles itself
-	DUCKDB_API virtual bool ParseCopyOption(const Identifier &key, const vector<Value> &values,
+	DUCKDB_API bool ParseCopyOption(const Identifier &key, const std::vector<Value> &values,
 	                                        MultiFileOptions &options);
 	DUCKDB_API virtual bool ParseOption(const Identifier &key, const Value &val, MultiFileOptions &options,
 	                                    ClientContext &context);
 	//! Perform filter pushdown into the MultiFileList. Returns a new MultiFileList if filters were pushed down
-	DUCKDB_API virtual unique_ptr<MultiFileList> ComplexFilterPushdown(ClientContext &context, MultiFileList &files,
+	DUCKDB_API virtual std::unique_ptr<MultiFileList> ComplexFilterPushdown(ClientContext &context, MultiFileList &files,
 	                                                                   const MultiFileOptions &options,
 	                                                                   MultiFilePushdownInfo &info,
-	                                                                   vector<unique_ptr<Expression>> &filters);
-	DUCKDB_API virtual unique_ptr<MultiFileList> DynamicFilterPushdown(const MultiFileList &files,
+	                                                                   std::vector<std::unique_ptr<Expression>> &filters);
+	DUCKDB_API virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(const MultiFileList &files,
 	                                                                   MultiFileDynamicPushdownInfo &pushdown_info);
 	//! Try to use the MultiFileReader for binding. Returns true if a bind could be made, returns false if the
 	//! MultiFileReader can not perform the bind and binding should be performed on 1 or more files in the MultiFileList
 	//! directly. The default MultiFileReader binds when the "schema" option was given.
-	DUCKDB_API virtual bool Bind(MultiFileOptions &options, MultiFileList &files, vector<LogicalType> &return_types,
-	                             vector<Identifier> &names, MultiFileReaderBindData &bind_data);
+	DUCKDB_API virtual bool Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
+	                             std::vector<Identifier> &names, MultiFileReaderBindData &bind_data);
 	//! Bind the options of the multi-file reader, potentially emitting any extra columns that are required
 	DUCKDB_API virtual void BindOptions(MultiFileOptions &options, MultiFileList &files,
-	                                    vector<LogicalType> &return_types, vector<Identifier> &names,
+	                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
 	                                    MultiFileReaderBindData &bind_data);
 
 	//! Initialize global state used by the MultiFileReader
-	DUCKDB_API virtual unique_ptr<MultiFileReaderGlobalState>
+	DUCKDB_API virtual std::unique_ptr<MultiFileReaderGlobalState>
 	InitializeGlobalState(ClientContext &context, const MultiFileOptions &file_options,
 	                      const MultiFileReaderBindData &bind_data, const MultiFileList &file_list,
-	                      const vector<MultiFileColumnDefinition> &global_columns,
-	                      const vector<ColumnIndex> &global_column_ids);
+	                      const std::vector<MultiFileColumnDefinition> &global_columns,
+	                      const std::vector<ColumnIndex> &global_column_ids);
 
 	//! Finalize the bind phase of the multi-file reader after we know (1) the required (output) columns, and (2) the
 	//! pushed down table filters
 	DUCKDB_API virtual void FinalizeBind(MultiFileReaderData &reader_data, const MultiFileOptions &file_options,
 	                                     const MultiFileReaderBindData &options,
-	                                     const vector<MultiFileColumnDefinition> &global_columns,
-	                                     const vector<ColumnIndex> &global_column_ids, ClientContext &context,
+	                                     const std::vector<MultiFileColumnDefinition> &global_columns,
+	                                     const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
 	                                     optional_ptr<MultiFileReaderGlobalState> global_state);
 
 	//! Create all required mappings from the global types/names to the file-local types/names
-	DUCKDB_API virtual ReaderInitializeType
+	DUCKDB_API ReaderInitializeType
 	CreateMapping(ClientContext &context, MultiFileReaderData &reader_data,
-	              const vector<MultiFileColumnDefinition> &global_columns, const vector<ColumnIndex> &global_column_ids,
+	              const std::vector<MultiFileColumnDefinition> &global_columns, const std::vector<ColumnIndex> &global_column_ids,
 	              optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
 	              const MultiFileReaderBindData &bind_data, const virtual_column_map_t &virtual_columns,
 	              MultiFileColumnMappingMode mapping_mode);
 
-	DUCKDB_API virtual ReaderInitializeType
+	DUCKDB_API ReaderInitializeType
 	CreateMapping(ClientContext &context, MultiFileReaderData &reader_data,
-	              const vector<MultiFileColumnDefinition> &global_columns, const vector<ColumnIndex> &global_column_ids,
+	              const std::vector<MultiFileColumnDefinition> &global_columns, const std::vector<ColumnIndex> &global_column_ids,
 	              optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
 	              const MultiFileReaderBindData &bind_data, const virtual_column_map_t &virtual_columns);
 
@@ -214,28 +214,30 @@ public:
 	DUCKDB_API static virtual_column_map_t FileRowNumberColumns(ClientContext &context,
 	                                                            optional_ptr<FunctionData> bind_data);
 
-	MultiFileReaderBindData BindUnionReader(ClientContext &context, vector<LogicalType> &return_types,
-	                                        vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                        BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	MultiFileReaderBindData BindUnionReader(ClientContext &context, std::vector<LogicalType> &return_types,
+	                                        std::vector<Identifier> &names, MultiFileList &files,
+	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
+	                                        MultiFileOptions &file_options);
 
 	//! Bind the schema on the first file only
-	MultiFileReaderBindData BindFirstReader(ClientContext &context, vector<LogicalType> &return_types,
-	                                        vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                        BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	MultiFileReaderBindData BindFirstReader(ClientContext &context, std::vector<LogicalType> &return_types,
+	                                        std::vector<Identifier> &names, MultiFileList &files,
+	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
+	                                        MultiFileOptions &file_options);
 	//! Bind the schema on the first "maximum_sample_files" files, combining the schemas of the sampled files
-	MultiFileReaderBindData BindSampledReader(ClientContext &context, vector<LogicalType> &return_types,
-	                                          vector<Identifier> &names, MultiFileList &files,
-	                                          MultiFileBindData &result, BaseFileReaderOptions &options,
+	MultiFileReaderBindData BindSampledReader(ClientContext &context, std::vector<LogicalType> &return_types,
+	                                          std::vector<Identifier> &names, MultiFileList &files,
+	                                          MultiFileBindData &result, TableFunctionFileReaderOptions &options,
 	                                          MultiFileOptions &file_options);
 
-	MultiFileReaderBindData BindReader(ClientContext &context, vector<LogicalType> &return_types,
-	                                   vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                   BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	MultiFileReaderBindData BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
+	                                   std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
+	                                   TableFunctionFileReaderOptions &options, MultiFileOptions &file_options);
 
 	DUCKDB_API virtual ReaderInitializeType InitializeReader(MultiFileReaderData &reader_data,
 	                                                         const MultiFileBindData &bind_data,
-	                                                         const vector<MultiFileColumnDefinition> &global_columns,
-	                                                         const vector<ColumnIndex> &global_column_ids,
+	                                                         const std::vector<MultiFileColumnDefinition> &global_columns,
+	                                                         const std::vector<ColumnIndex> &global_column_ids,
 	                                                         optional_ptr<TableFilterSet> table_filters,
 	                                                         ClientContext &context, MultiFileGlobalState &gstate);
 
@@ -245,39 +247,39 @@ public:
 	DUCKDB_API static bool CanSkipFileFromFilters(ClientContext &context, const OpenFileInfo &file, idx_t file_list_idx,
 	                                              const MultiFileOptions &file_options,
 	                                              const MultiFileReaderBindData &reader_bind,
-	                                              const vector<ColumnIndex> &global_column_ids,
+	                                              const std::vector<ColumnIndex> &global_column_ids,
 	                                              optional_ptr<TableFilterSet> filters);
 
-	DUCKDB_API virtual shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                                           BaseUnionData &union_data,
 	                                                           const MultiFileBindData &bind_data);
-	DUCKDB_API virtual shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                                           const OpenFileInfo &file, idx_t file_idx,
 	                                                           const MultiFileBindData &bind_data);
-	DUCKDB_API virtual shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
-	                                                           BaseFileReaderOptions &options,
-	                                                           const MultiFileOptions &file_options,
-	                                                           MultiFileReaderInterface &interface);
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
+	                                                                TableFunctionFileReaderOptions &options,
+	                                                                const MultiFileOptions &file_options,
+	                                                                TableFunctionMultiFileWrapper &interface);
 
 	//! Get partition info
-	DUCKDB_API virtual TablePartitionInfo GetPartitionInfo(ClientContext &context,
+	DUCKDB_API TablePartitionInfo GetPartitionInfo(ClientContext &context,
 	                                                       const MultiFileReaderBindData &bind_data,
 	                                                       TableFunctionPartitionInput &input);
 
 	//! Get a constant expression for the given virtual column, if this can be handled by the MultiFileReader
 	//! This expression is constant for the entire file
-	DUCKDB_API virtual unique_ptr<Expression> GetConstantVirtualColumn(MultiFileReaderData &reader_data,
+	DUCKDB_API std::unique_ptr<Expression> GetConstantVirtualColumn(MultiFileReaderData &reader_data,
 	                                                                   idx_t column_id, const LogicalType &type);
 
 	//! Gets an expression to evaluate the given virtual column
 	DUCKDB_API virtual MultiFileReaderVirtualColumnBinding
 	GetVirtualColumnExpression(ClientContext &context, MultiFileReaderData &reader_data,
-	                           const vector<MultiFileColumnDefinition> &local_columns, const idx_t column_id,
+	                           const std::vector<MultiFileColumnDefinition> &local_columns, const idx_t column_id,
 	                           const LogicalType &type, MultiFileLocalIndex local_index);
 
-	DUCKDB_API virtual unique_ptr<MultiFileReader> Copy() const;
+	DUCKDB_API virtual std::unique_ptr<MultiFileReader> Copy() const;
 
-	DUCKDB_API virtual FileGlobInput GetGlobInput(MultiFileReaderInterface &interface);
+	DUCKDB_API FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper &interface);
 
 protected:
 	//! Used in errors to report which function is using this MultiFileReader

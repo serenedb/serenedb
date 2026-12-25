@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -28,16 +28,16 @@ public:
 	}
 
 	//! Extracts the component, or returns nullopt if the date is infinite
-	optional<int64_t> ExtractElement(date_t date) const {
-		if (DUCKDB_UNLIKELY(date.days < CACHE_MIN_DATE || date.days >= CACHE_MAX_DATE)) {
-			if (DUCKDB_UNLIKELY(!Value::IsFinite(date))) {
-				return nullopt;
+	std::optional<int64_t> ExtractElement(date_t date) const {
+		if (date.days < CACHE_MIN_DATE || date.days >= CACHE_MAX_DATE) [[unlikely]] {
+			if (!Value::IsFinite(date)) [[unlikely]] {
+				return std::nullopt;
 			}
 			return OP::template Operation<date_t, int64_t>(date);
 		}
 		return cache[GetDateCacheEntry(date)];
 	}
-	optional<int64_t> ExtractElement(timestamp_t ts) const {
+	std::optional<int64_t> ExtractElement(timestamp_t ts) const {
 		return ExtractElement(Timestamp::GetDate(ts));
 	}
 
@@ -48,7 +48,7 @@ private:
 
 	void BuildCache() {
 		D_ASSERT(CACHE_MAX_DATE > CACHE_MIN_DATE);
-		cache = make_unsafe_uniq_array_uninitialized<CACHE_TYPE>(CACHE_MAX_DATE - CACHE_MIN_DATE);
+		cache = std::make_unique_for_overwrite<CACHE_TYPE[]>(CACHE_MAX_DATE - CACHE_MIN_DATE);
 		for (int32_t d = CACHE_MIN_DATE; d < CACHE_MAX_DATE; d++) {
 			date_t date(d);
 			auto cache_entry = OP::template Operation<date_t, int64_t>(date);
@@ -57,7 +57,7 @@ private:
 	}
 
 private:
-	unsafe_unique_array<CACHE_TYPE> cache;
+	std::unique_ptr<CACHE_TYPE[]> cache;
 };
 
 } // namespace duckdb

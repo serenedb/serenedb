@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/printer.hpp"
 
 namespace duckdb {
@@ -48,10 +48,9 @@ enum class TreeRenderType {
 //! the sink can render it as plain text, print it directly, or apply syntax highlighting.
 class BaseTreeRenderer {
 public:
-	virtual ~BaseTreeRenderer() {
-	}
+	virtual ~BaseTreeRenderer() = default;
 
-	virtual void Render(const string &text, TreeRenderType type) = 0;
+	virtual void Render(std::string_view text, TreeRenderType type) = 0;
 
 	//! Set by the renderer when it omitted content that a full (unfolded) render would include - i.e. it condensed or
 	//! merged low-impact operators. Lets a caller offer an "expand" affordance only when there is more to show.
@@ -61,16 +60,12 @@ public:
 	idx_t max_render_width = 0;
 
 	//! Convenience for emitting layout (box-drawing / padding) text
-	BaseTreeRenderer &operator<<(const string &text) {
+	BaseTreeRenderer &operator<<(std::string_view text) {
 		Render(text, TreeRenderType::LAYOUT);
 		return *this;
 	}
-	BaseTreeRenderer &operator<<(const char *text) {
-		Render(string(text), TreeRenderType::LAYOUT);
-		return *this;
-	}
 	BaseTreeRenderer &operator<<(char c) {
-		Render(string(1, c), TreeRenderType::LAYOUT);
+		Render(std::string_view(&c, 1), TreeRenderType::LAYOUT);
 		return *this;
 	}
 };
@@ -78,15 +73,15 @@ public:
 //! Accumulates the rendered tree into a plain string, ignoring the segment types.
 class StringTreeRenderer : public BaseTreeRenderer {
 public:
-	void Render(const string &text, TreeRenderType type) override {
+	void Render(std::string_view text, TreeRenderType type) override {
 		result += text;
 	}
-	const string &str() { // NOLINT: mimic string stream
+	const std::string &str() { // NOLINT: mimic string stream
 		return result;
 	}
 
 private:
-	string result;
+	std::string result;
 };
 
 //! Prints the rendered tree directly to an output stream, ignoring the segment types.
@@ -94,8 +89,8 @@ class PrinterTreeRenderer : public BaseTreeRenderer {
 public:
 	explicit PrinterTreeRenderer(OutputStream stream = OutputStream::STREAM_STDERR) : stream(stream) {
 	}
-	void Render(const string &text, TreeRenderType type) override {
-		Printer::RawPrint(stream, text);
+	void Render(std::string_view text, TreeRenderType type) override {
+		Printer::RawPrint(stream, std::string(text));
 	}
 
 private:

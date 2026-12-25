@@ -1,12 +1,11 @@
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
 // LCOV_EXCL_START
 
-string CompressionTypeToString(CompressionType type) {
+std::string_view CompressionTypeToString(CompressionType type) {
 	switch (type) {
 	case CompressionType::COMPRESSION_AUTO:
 		return "Auto";
@@ -24,10 +23,6 @@ string CompressionTypeToString(CompressionType type) {
 		return "BitPacking";
 	case CompressionType::COMPRESSION_FSST:
 		return "FSST";
-	case CompressionType::COMPRESSION_CHIMP:
-		return "Chimp";
-	case CompressionType::COMPRESSION_PATAS:
-		return "Patas";
 	case CompressionType::COMPRESSION_ZSTD:
 		return "ZSTD";
 	case CompressionType::COMPRESSION_ALP:

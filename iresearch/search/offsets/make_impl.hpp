@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -38,7 +39,6 @@
 #include "iresearch/search/offsets/root.hpp"
 #include "iresearch/search/queries/ngram_similarity_query.hpp"
 #include "iresearch/search/queries/phrase_query.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::offsets {
 
@@ -47,10 +47,10 @@ Root::ptr PhraseMaker<M, Query>::Make(const Query& query) {
   if (!query.state.handles.HasOffsets()) {
     return {};
   }
-  static constexpr bool kCount = M == detail::PhraseMatch::Slop;
+  static constexpr bool kCount = detail::IsScaled(M);
   return detail::BuildPhrase<M, kCount, true, false>(
     query, [&]<typename Slots>(auto&&... args) -> Root::ptr {
-      return memory::make_managed<Impl<Phrase<Slots>>>(
+      return std::make_unique<Impl<Phrase<Slots>>>(
         std::forward<decltype(args)>(args)...);
     });
 }
@@ -63,25 +63,26 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
     return {};
   }
   const std::span metas{state.metas.data(), state.metas.size()};
-  return Resolve<detail::BoundsAxis>(h.bounds, [&]<bool Bounds> -> Root::ptr {
-    return Resolve(h.doc, [&]<typename Input> -> Root::ptr {
-      using Leaf = detail::PostingPos<Input, Bounds, true>;
-      if constexpr (M == detail::NGramMatch::All) {
-        using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
-        using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(metas, h.doc, h.Layout(), *h.pos,
-                                          h.pay, query.TotalTerms());
-      } else {
-        using Slots = detail::NGramSlots<Leaf, false, true>;
-        using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(
-          metas.size(),
-          [&](Leaf& leaf, size_t i) {
-            leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
-          },
-          static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
-      }
-    });
+  const std::span positions{state.positions.data(), state.positions.size()};
+  return Resolve(h.doc, [&]<typename Input> -> Root::ptr {
+    using Leaf = detail::PostingPos<Input, true>;
+    if constexpr (M == detail::NGramMatch::All) {
+      using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
+      using Node = Impl<NGram<Slots>>;
+      return std::make_unique<Node>(metas, positions, h.doc, h.Layout(),
+                                    h.bounds, *h.pos, h.pay,
+                                    query.TotalTerms());
+    } else {
+      using Slots = detail::NGramSlots<Leaf, false, true>;
+      using Node = Impl<NGram<Slots>>;
+      return std::make_unique<Node>(
+        metas.size(),
+        [&](Leaf& leaf, size_t i) {
+          leaf.Prepare(metas[i], positions[i], h.doc, h.Layout(), h.bounds,
+                       *h.pos, h.pay);
+        },
+        static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
+    }
   });
 }
 
@@ -89,16 +90,16 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
 namespace irs::detail {
 
 inline offsets::Root::ptr MakePostingOffsets(const PostingMeta& meta,
+                                             const PostingPositions& positions,
                                              const PhraseHandles& h) {
   if (!h.HasOffsets() || meta.docs_count == 0) {
     return {};
   }
-  return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> -> offsets::Root::ptr {
-    return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
-      using Leaf = detail::PostingPos<Input, Bounds, true>;
-      using Impl = offsets::Impl<offsets::Posting<Leaf>>;
-      return memory::make_managed<Impl>(meta, h.doc, h.Layout(), *h.pos, h.pay);
-    });
+  return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
+    using Leaf = detail::PostingPos<Input, true>;
+    using Impl = offsets::Impl<offsets::Posting<Leaf>>;
+    return std::make_unique<Impl>(meta, positions, h.doc, h.Layout(), h.bounds,
+                                  *h.pos, h.pay);
   });
 }
 

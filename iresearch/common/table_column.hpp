@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -20,11 +20,8 @@ struct TableColumn {
 
 	Identifier name;
 	LogicalType type;
-
-	void Serialize(Serializer &serializer) const;
-	static TableColumn Deserialize(Deserializer &deserializer);
 };
 
-using virtual_column_map_t = unordered_map<column_t, TableColumn>;
+using virtual_column_map_t = irs::containers::NodeHashMap<column_t, TableColumn>;
 
 } // namespace duckdb

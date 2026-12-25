@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
 # description: Test RENAME VIEW two parallel transactions
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 connection con1
 statement ok
@@ -61,24 +57,26 @@ connection con2
 statement ok
 COMMIT
 
+# in serened the errors above aborted both transactions, as in PostgreSQL, so con1's COMMIT rolled the rename back
 connection con1
-statement error
+statement ok
 SELECT * FROM vw
 
 connection con2
-statement error
+statement ok
 SELECT * FROM vw
 
 connection con1
-query rowsort
+statement error
 SELECT * FROM vw2
 ----
-100
-999
+db error: ERROR: relation "vw2" does not exist
+HINT: Did you mean "vw"?
+
 
 connection con2
-query rowsort
+statement error
 SELECT * FROM vw2
 ----
-100
-999
+db error: ERROR: relation "vw2" does not exist
+HINT: Did you mean "vw"?

@@ -393,7 +393,7 @@ query
 SHOW enable_profiling;
 ----
 enable_profiling
-NULL
+(empty)
 
 statement ok
 PRAGMA enable_profiling;
@@ -499,7 +499,7 @@ RESET SESSION enable_optimizer;
 statement error
 SELECT 1.0 / 0.0 AS a;
 ----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
 
 
 # DOCS_TEST: ieee_floating_point_ops
@@ -690,41 +690,6 @@ name	value
 enable_progress_bar	on
 enable_progress_bar_print	off
 
-# DOCS_TEST: log_query_path
-
-# DOCS_TEST_RAW
-#| SET log_query_path = '/var/log/serenedb/queries.log';
-#| RESET log_query_path;
-
-# DOCS_TEST_BODY
-
-statement ok
-SET log_query_path = '${__TEST_DIR__}/queries.log';
-
-statement ok
-RESET log_query_path;
-
-# DOCS_TEST_END
-
-statement ok
-SET log_query_path = '${__TEST_DIR__}/queries.log';
-
-query
-SELECT 1 AS settings_log_probe;
-----
-settings_log_probe
-1
-
-statement ok
-RESET log_query_path;
-
-query
-SELECT content LIKE 'RESET log_query_path;%SELECT 1 AS settings_log_probe;%' AS appended
-FROM read_text('${__TEST_DIR__}/queries.log');
-----
-appended
-t
-
 # DOCS_TEST: write_log
 
 # DOCS_TEST_BODY
@@ -780,7 +745,7 @@ WHERE name LIKE '%logging%'
 ORDER BY name;
 ----
 name	value
-enable_logging	1
+enable_logging	on
 iceberg_logging_post_body_truncate_limit	10000
 logging_level	DEBUG
 logging_mode	LEVEL_ONLY
@@ -851,16 +816,6 @@ SET default_block_size = 16384;
 statement ok
 RESET default_block_size;
 
-# DOCS_TEST: pragma_database_list
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA database_list;
-----
-seq	name	file
-<slt:ignore>	postgres	<slt:ignore>
-
 # DOCS_TEST: pragma_show_databases
 
 # DOCS_TEST_RAW
@@ -906,18 +861,6 @@ PRAGMA show_tables_expanded;
 database	schema	name	column_names	column_types	temporary
 <slt:ignore>	public	items	{id,name,price}	{INTEGER,VARCHAR,"DECIMAL(10,2)"}	f
 
-# DOCS_TEST: pragma_table_info
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA table_info('items');
-----
-cid	name	type	notnull	dflt_value	pk
-0	id	INTEGER	t	NULL	t
-1	name	VARCHAR	t	NULL	f
-2	price	DECIMAL(10,2)	f	0	f
-
 # DOCS_TEST: catalog_error
 
 # DOCS_TEST_BODY
@@ -926,8 +869,8 @@ statement error
 SELECT *
 FROM item;
 ----
-db error: ERROR: Table with name item does not exist!
-Did you mean "items"?
+db error: ERROR: relation "item" does not exist
+HINT: Did you mean "items"?
 
 
 # DOCS_TEST: catalog_error_max_schemas
@@ -949,13 +892,13 @@ RESET SESSION catalog_error_max_schemas;
 statement ok
 PRAGMA functions;
 
-# DOCS_TEST: pragma_collations
+# DOCS_TEST: pg_collation
 
 # DOCS_TEST_BODY
 
 query
 SELECT collname
-FROM pragma_collations()
+FROM pg_collation
 WHERE collname LIKE 'no%'
 ORDER BY collname;
 ----
@@ -1008,11 +951,43 @@ user_agent
 # DOCS_TEST_END
 
 query
-SELECT user_agent LIKE 'serenedb/%(linux\_%) cpp' AS matches
+SELECT user_agent LIKE 'serenedb/%(linux\_%) server' AS matches
 FROM pragma_user_agent();
 ----
 matches
 t
+
+query
+SELECT database_name FROM sdb_databases() WHERE NOT internal AND database_name = 'postgres';
+----
+database_name
+postgres
+
+query
+DESCRIBE items;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+name	VARCHAR	NO	NULL	NULL	NULL
+price	DECIMAL(10,2)	YES	NULL	0	NULL
+
+statement ok
+CALL enable_logging('QueryLog', storage = 'memory');
+
+query
+SELECT 1 AS settings_log_probe;
+----
+settings_log_probe
+1
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT count(*) AS logged FROM sdb_logs WHERE type = 'QueryLog' AND message LIKE 'SELECT 1 AS settings_log_probe%';
+----
+logged
+1
 
 statement ok
 DROP TABLE items;

@@ -17,6 +17,7 @@ HEADER = '''//===---------------------------------------------------------------
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
@@ -40,15 +41,15 @@ def get_member_field_name(member):
 
 
 def is_parsed_expression_ptr(type_str):
-    return type_str in ('ParsedExpression*', 'unique_ptr<ParsedExpression>')
+    return type_str in ('ParsedExpression*', 'std::unique_ptr<ParsedExpression>')
 
 
 def is_parsed_expression_list(type_str):
-    return type_str in ('vector<ParsedExpression*>', 'vector<unique_ptr<ParsedExpression>>')
+    return type_str in ('std::vector<ParsedExpression*>', 'std::vector<std::unique_ptr<ParsedExpression>>')
 
 
 def is_order_modifier_ptr(type_str):
-    return type_str in ('OrderModifier*', 'unique_ptr<OrderModifier>')
+    return type_str in ('OrderModifier*', 'std::unique_ptr<OrderModifier>')
 
 
 def is_expression_map(type_str):
@@ -69,28 +70,6 @@ def member_should_be_compared(member):
 # ---------------------------------------------------------------------------
 # Equals generation
 # ---------------------------------------------------------------------------
-
-
-def generate_order_by_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if ({field_name}[i].type != other_p.{field_name}[i].type) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if ({field_name}[i].null_order != other_p.{field_name}[i].null_order) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if (!{field_name}[i].expression->Equals(*other_p.{field_name}[i].expression)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
 
 
 def generate_case_check_comparison(field_name, indent):
@@ -173,7 +152,7 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    if type_str == 'vector<Identifier>':
+    if type_str == 'std::vector<Identifier>':
         return generate_ci_vector_string_comparison(field_name, indent)
 
     if is_parsed_expression_ptr(type_str):
@@ -183,8 +162,9 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}}}',
         ]
     elif is_parsed_expression_list(type_str):
+        comparison = 'NamedListEquals' if member.get('named', False) else 'ListEquals'
         return [
-            f'{indent}if (!ParsedExpression::ListEquals({field_name}, other_p.{field_name})) {{',
+            f'{indent}if (!ParsedExpression::{comparison}({field_name}, other_p.{field_name})) {{',
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
@@ -215,11 +195,15 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    elif type_str == 'vector<OrderByNode>':
-        return generate_order_by_comparison(field_name, indent)
-    elif type_str == 'vector<CaseCheck>':
+    elif type_str == 'std::vector<OrderByNode>':
+        return [
+            f'{indent}if (!OrderByNode::ListEquals({field_name}, other_p.{field_name})) {{',
+            f'{indent}\treturn false;',
+            f'{indent}}}',
+        ]
+    elif type_str == 'std::vector<CaseCheck>':
         return generate_case_check_comparison(field_name, indent)
-    elif type_str == 'vector<FunctionArgument>':
+    elif type_str == 'std::vector<FunctionArgument>':
         return generate_func_arg_comparison(field_name, indent)
     elif is_expression_map(type_str):
         return generate_expression_map_comparison(field_name, indent)
@@ -303,19 +287,19 @@ def generate_member_copy(member, indent='\t'):
 
     if is_order_modifier_ptr(type_str):
         base = member.get('base', 'ResultModifier')
-        return [f'{indent}copy->{field} = {field} ? unique_ptr_cast<{base}, OrderModifier>({field}->Copy()) : nullptr;']
+        return [f'{indent}copy->{field} = {field} ? irs::utils::downCast<OrderModifier>({field}->Copy()) : nullptr;']
 
     if type_str == 'TypeExpression*':
         return [
-            f'{indent}copy->{field} = {field} ? unique_ptr_cast<ParsedExpression, TypeExpression>({field}->Copy()) : nullptr;'
+            f'{indent}copy->{field} = {field} ? irs::utils::downCast<TypeExpression>({field}->Copy()) : nullptr;'
         ]
 
     if type_str == 'SelectStatement*':
         return [
-            f'{indent}copy->{field} = {field} ? unique_ptr_cast<SQLStatement, SelectStatement>({field}->Copy()) : nullptr;'
+            f'{indent}copy->{field} = {field} ? irs::utils::downCast<SelectStatement>({field}->Copy()) : nullptr;'
         ]
 
-    if type_str == 'vector<CaseCheck>':
+    if type_str == 'std::vector<CaseCheck>':
         return [
             f'{indent}for (auto &check : {field}) {{',
             f'{ii}CaseCheck new_check;',
@@ -325,14 +309,14 @@ def generate_member_copy(member, indent='\t'):
             f'{indent}}}',
         ]
 
-    if type_str == 'vector<FunctionArgument>':
+    if type_str == 'std::vector<FunctionArgument>':
         return [
             f'{indent}for (auto &arg : {field}) {{',
             f'{ii}copy->{field}.emplace_back(arg.Copy());',
             f'{indent}}}',
         ]
 
-    if type_str == 'vector<OrderByNode>':
+    if type_str == 'std::vector<OrderByNode>':
         return [
             f'{indent}for (auto &order : {field}) {{',
             f'{ii}copy->{field}.emplace_back(order.type, order.null_order, order.expression->Copy());',
@@ -364,16 +348,23 @@ def generate_subclass_copy(entry):
 
     if class_name == 'LambdaRefExpression':
         return [
-            'unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
+            'std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
             '\tthrow InternalException("lambda reference expressions are transient, Copy should never be called");',
             '}',
         ]
 
-    lines = [f'unique_ptr<ParsedExpression> {class_name}::Copy() const {{', '\tStackDepth::Check();']
-    lines.append(f'\tauto copy = duckdb::unique_ptr<{class_name}>(new {class_name}());')
+    if class_name == 'ConstantExpression':
+        return [
+            'std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
+            '\tStackDepth::Check();',
+            '\tauto copy = std::make_unique<ConstantExpression>(std::in_place, [&] { return literal; });',
+            '\tcopy->CopyBase(*this);',
+            '\treturn std::move(copy);',
+            '}',
+        ]
 
-    if class_name == 'FunctionExpression' or class_name == 'WindowExpression':
-        lines.append('\tcopy->is_legacy_function_call = is_legacy_function_call;')
+    lines = [f'std::unique_ptr<ParsedExpression> {class_name}::Copy() const {{', '\tStackDepth::Check();']
+    lines.append(f'\tauto copy = std::unique_ptr<{class_name}>(new {class_name}());')
 
     for member in entry.get('members', []):
         if member_should_be_copied(member):
@@ -396,7 +387,6 @@ ENUM_TYPES = frozenset(
         'WindowBoundary',
         'WindowExcludeMode',
         'SubqueryType',
-        'LambdaSyntaxType',
     }
 )
 
@@ -429,9 +419,9 @@ def generate_member_hash(member, indent='\t'):
         return []
     if type_str == 'SelectStatement*':
         return []
-    if type_str == 'vector<CaseCheck>':
+    if type_str == 'std::vector<CaseCheck>':
         return []
-    if type_str == 'vector<FunctionArgument>':
+    if type_str == 'std::vector<FunctionArgument>':
         return []
     if is_expression_map(type_str):
         return []
@@ -441,26 +431,26 @@ def generate_member_hash(member, indent='\t'):
 
     if type_str in ('Identifier', 'duckdb::Identifier', 'Literal'):
         return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'vector<Identifier>':
+    if type_str == 'std::vector<Identifier>':
         return [
             f'{indent}for (auto &s : {field_name}) {{',
             f'{indent}\thash = CombineHash(hash, s.Hash());',
             f'{indent}}}',
         ]
 
-    if type_str == 'string':
+    if type_str == 'std::string':
         return [f'{indent}hash = CombineHash(hash, duckdb::Hash<const char *>({field_name}.c_str()));']
     if type_str == 'Value':
         return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
     if type_str == 'LogicalType':
         return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
     if type_str == 'QualifiedName':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
+        return [f'{indent}hash = CombineHash(hash, absl::HashOf({field_name}));']
     if type_str == 'bool':
         return [f'{indent}hash = CombineHash(hash, duckdb::Hash<bool>({field_name}));']
     if type_str == 'idx_t':
         return [f'{indent}hash = CombineHash(hash, duckdb::Hash<uint64_t>({field_name}));']
-    if type_str == 'vector<OrderByNode>':
+    if type_str == 'std::vector<OrderByNode>':
         return generate_order_by_hash(field_name, indent)
     if 'case_insensitive_set_t' in type_str:
         return [
@@ -528,9 +518,9 @@ def member_is_iterable_expression(member):
     return (
         is_parsed_expression_ptr(type_str)
         or is_parsed_expression_list(type_str)
-        or type_str == 'vector<CaseCheck>'
-        or type_str == 'vector<OrderByNode>'
-        or type_str == 'vector<FunctionArgument>'
+        or type_str == 'std::vector<CaseCheck>'
+        or type_str == 'std::vector<OrderByNode>'
+        or type_str == 'std::vector<FunctionArgument>'
         or is_expression_map(type_str)
         or is_order_modifier_ptr(type_str)
     )
@@ -558,7 +548,7 @@ def generate_member_children_appends(member, expr_var):
                 f'\t\t\tresult.Append(child);',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<CaseCheck>':
+        if type_str == 'std::vector<CaseCheck>':
             return [
                 f'\t\tfor (auto &check : {access}) {{',
                 f'\t\t\tresult.Append(check.when_expr);',
@@ -571,13 +561,13 @@ def generate_member_children_appends(member, expr_var):
                 f'\t\t\tresult.Append(item.second);',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<FunctionArgument>':
+        if type_str == 'std::vector<FunctionArgument>':
             return [
                 f'\t\tfor (auto &arg : {access}) {{',
                 f'\t\t\tresult.Append(arg.GetExpressionMutable());',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<OrderByNode>':
+        if type_str == 'std::vector<OrderByNode>':
             return [
                 f'\t\tfor (auto &order : {access}) {{',
                 f'\t\t\tresult.Append(order.expression);',
@@ -607,14 +597,14 @@ def generate_member_children_appends(member, expr_var):
             f'\t\t\tresult.Append(child);',
             f'\t\t}}',
         ]
-    if type_str == 'vector<CaseCheck>':
+    if type_str == 'std::vector<CaseCheck>':
         return [
             f'\t\tfor (auto &check : {access}) {{',
             f'\t\t\tresult.Append(check.when_expr);',
             f'\t\t\tresult.Append(check.then_expr);',
             f'\t\t}}',
         ]
-    if type_str == 'vector<OrderByNode>':
+    if type_str == 'std::vector<OrderByNode>':
         return [
             f'\t\tfor (auto &order : {access}) {{',
             f'\t\t\tresult.Append(order.expression);',
@@ -660,7 +650,7 @@ def generate_member_const_children_appends(member, expr_var):
                 f'\t\t\tresult.Append(*child);',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<CaseCheck>':
+        if type_str == 'std::vector<CaseCheck>':
             return [
                 f'\t\tfor (auto &check : {access}) {{',
                 f'\t\t\tresult.Append(*check.when_expr);',
@@ -673,7 +663,7 @@ def generate_member_const_children_appends(member, expr_var):
                 f'\t\t\tresult.Append(*item.second);',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<OrderByNode>':
+        if type_str == 'std::vector<OrderByNode>':
             return [
                 f'\t\tfor (auto &order : {access}) {{',
                 f'\t\t\tresult.Append(*order.expression);',
@@ -687,7 +677,7 @@ def generate_member_const_children_appends(member, expr_var):
                 f'\t\t\t}}',
                 f'\t\t}}',
             ]
-        if type_str == 'vector<FunctionArgument>':
+        if type_str == 'std::vector<FunctionArgument>':
             return [
                 f'\t\tfor (auto &arg : {access}) {{',
                 f'\t\t\tresult.Append(arg.GetExpression());',
@@ -709,14 +699,14 @@ def generate_member_const_children_appends(member, expr_var):
             f'\t\t\tresult.Append(*child);',
             f'\t\t}}',
         ]
-    if type_str == 'vector<CaseCheck>':
+    if type_str == 'std::vector<CaseCheck>':
         return [
             f'\t\tfor (auto &check : {access}) {{',
             f'\t\t\tresult.Append(*check.when_expr);',
             f'\t\t\tresult.Append(*check.then_expr);',
             f'\t\t}}',
         ]
-    if type_str == 'vector<OrderByNode>':
+    if type_str == 'std::vector<OrderByNode>':
         return [
             f'\t\tfor (auto &order : {access}) {{',
             f'\t\t\tresult.Append(*order.expression);',

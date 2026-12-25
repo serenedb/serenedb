@@ -1,11 +1,14 @@
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/arrow/ipc/file_format.hpp"
+
+#include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -21,7 +24,7 @@ constexpr char kTypePrecisionKey[] = ":type_precision";
 constexpr char kTypeScaleKey[] = ":type_scale";
 
 //! Sets keys of an owned schema's metadata, replacing the values of keys it has
-void SetSchemaMetadata(ArrowSchema *schema, const vector<pair<string, string>> &metadata) {
+void SetSchemaMetadata(ArrowSchema *schema, const std::vector<std::pair<std::string, std::string>> &metadata) {
 	auto pairs = ArrowMetadataRead(schema->metadata);
 	for (const auto &item : metadata) {
 		bool replaced = false;
@@ -39,8 +42,8 @@ void SetSchemaMetadata(ArrowSchema *schema, const vector<pair<string, string>> &
 }
 
 // The child types in the order Arrow lays out the children of the field
-vector<LogicalType> GetTypeChildren(const LogicalType &type) {
-	vector<LogicalType> children;
+std::vector<LogicalType> GetTypeChildren(const LogicalType &type) {
+	std::vector<LogicalType> children;
 	switch (type.id()) {
 	case LogicalTypeId::LIST:
 		children.push_back(ListType::GetChildType(type));
@@ -50,6 +53,7 @@ vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 		break;
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
+		irs::containers::ReserveMore(children, StructType::GetChildTypes(type).size());
 		for (const auto &child : StructType::GetChildTypes(type)) {
 			children.push_back(child.second);
 		}
@@ -59,6 +63,7 @@ vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 		children.push_back(MapType::ValueType(type));
 		break;
 	case LogicalTypeId::UNION:
+		irs::containers::ReserveMore(children, UnionType::GetMemberCount(type));
 		for (idx_t member_index = 0; member_index < UnionType::GetMemberCount(type); member_index++) {
 			children.push_back(UnionType::GetMemberType(type, member_index));
 		}
@@ -71,21 +76,19 @@ vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 
 // Adds <namespace>:type and <namespace>:type_details to the field, and recurses so
 // every nested list, array, struct, map and union child is described as well
-void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const string &type_metadata_namespace) {
-	vector<pair<string, string>> metadata;
-	// The <namespace>:type value: DuckDB's name for the type without its parameters, or
-	// its alias such as JSON
-	if (type.HasAlias()) {
-		metadata.emplace_back(type_metadata_namespace + kTypeKey, type.GetAlias());
+void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const std::string &type_metadata_namespace) {
+	std::vector<std::pair<std::string, std::string>> metadata;
+	if (type.IsNamed()) {
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), type.Name());
 	} else {
-		metadata.emplace_back(type_metadata_namespace + kTypeKey, magic_enum::enum_name(type.id()));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), magic_enum::enum_name(type.id()));
 	}
-	metadata.emplace_back(type_metadata_namespace + kTypeDetailsKey, type.ToString());
+	metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeDetailsKey), type.ToString());
 	if (type.id() == LogicalTypeId::DECIMAL) {
 		uint8_t width, scale;
 		type.GetDecimalProperties(width, scale);
-		metadata.emplace_back(type_metadata_namespace + kTypePrecisionKey, to_string(width));
-		metadata.emplace_back(type_metadata_namespace + kTypeScaleKey, to_string(scale));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypePrecisionKey), absl::StrCat(width));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeScaleKey), absl::StrCat(scale));
 	}
 	SetSchemaMetadata(schema, metadata);
 	// Arrow keeps map keys and values under an entries struct, which has no DuckDB type
@@ -107,10 +110,10 @@ void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const string 
 
 } // namespace
 
-ArrowStreamWriter::ArrowStreamWriter(const ClientProperties &options_p, FileSystem &fs, const string &file_path,
-                                     const vector<LogicalType> &logical_types, const ArrowSchema &schema_p,
-                                     const vector<pair<string, string>> &metadata,
-                                     const vector<ArrowFieldMetadata> &field_metadata,
+ArrowStreamWriter::ArrowStreamWriter(const ClientProperties &options_p, FileSystem &fs, const std::string &file_path,
+                                     const std::vector<LogicalType> &logical_types, const ArrowSchema &schema_p,
+                                     const std::vector<std::pair<std::string, std::string>> &metadata,
+                                     const std::vector<ArrowFieldMetadata> &field_metadata,
                                      const ArrowIpcCompressionOptions &compression, bool file_format,
                                      bool size_metadata)
     : options(options_p), allocator(BufferAllocator::Get(*options.client_context)), compression(compression),
@@ -119,8 +122,8 @@ ArrowStreamWriter::ArrowStreamWriter(const ClientProperties &options_p, FileSyst
 	InitOutputFile(fs, file_path);
 }
 
-void ArrowStreamWriter::InitSchema(const ArrowSchema &schema_p, const vector<pair<string, string>> &metadata,
-                                   const vector<ArrowFieldMetadata> &field_metadata) {
+void ArrowStreamWriter::InitSchema(const ArrowSchema &schema_p, const std::vector<std::pair<std::string, std::string>> &metadata,
+                                   const std::vector<ArrowFieldMetadata> &field_metadata) {
 	// Copy into an owned schema so the metadata set below is freed with it
 	ArrowSchemaCopy(*(&schema_p), *(schema.get()));
 	if (!metadata.empty()) {
@@ -131,16 +134,16 @@ void ArrowStreamWriter::InitSchema(const ArrowSchema &schema_p, const vector<pai
 	}
 	if (size_metadata) {
 		// Reserve space for the longest totals before writing any record batches
-		const auto max_size = std::to_string(NumericLimits<int64_t>::Maximum());
+		const auto max_size = absl::StrCat(std::numeric_limits<int64_t>::max());
 		SetSchemaMetadata(schema.get(), {{kTotalCompressedSize, max_size}, {kTotalUncompressedSize, max_size}});
 	}
 	ArrowBatchStatsInit(
 	    &batch_stats, NumericCast<int64_t>(ArrowIpcEncoder(*schema.get()).Tree().Root().subtree_buffers), file_format);
 }
 
-void ArrowStreamWriter::InitOutputFile(FileSystem &fs, const string &file_path) {
-	file = make_uniq<CopyFileWriter>(*options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
-	                                 string(), nullopt, true);
+void ArrowStreamWriter::InitOutputFile(FileSystem &fs, const std::string &file_path) {
+	file = std::make_unique<CopyFileWriter>(*options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
+	                                 std::string(), std::nullopt, true);
 	if (size_metadata && !file->OverwritesInPlace()) {
 		throw IOException("SIZE_METADATA requires a seekable local output to update the schema");
 	}
@@ -155,15 +158,15 @@ void ArrowStreamWriter::WriteSchema() {
 	schema_message_size = serializer->Flush(*file).metadata_length;
 }
 
-unique_ptr<ColumnDataCollectionSerializer> ArrowStreamWriter::NewSerializer() const {
-	auto serializer = make_uniq<ColumnDataCollectionSerializer>(options, allocator, compression,
+std::unique_ptr<ColumnDataCollectionSerializer> ArrowStreamWriter::NewSerializer() const {
+	auto serializer = std::make_unique<ColumnDataCollectionSerializer>(options, allocator, compression,
 	                                                            size_metadata || file->WrittenStatistics());
 	serializer->Init(schema.get(), logical_types);
 	return serializer;
 }
 
 void ArrowStreamWriter::Flush(ColumnDataCollectionSerializer &serializer) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto block = serializer.Flush(*file);
 	if (file_format) {
 		blocks.push_back(block);
@@ -177,7 +180,7 @@ void ArrowStreamWriter::Flush(ColumnDataCollectionSerializer &serializer) {
 
 void ArrowStreamWriter::Finalize() {
 	const auto end_of_stream = ArrowIpcEncoder::EndOfStream();
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	file->WriteFrame(const_data_ptr_cast(end_of_stream.data()), end_of_stream.size());
 	if (file_format) {
 		WriteFooter();
@@ -202,8 +205,8 @@ void ArrowStreamWriter::WriteFooter() {
 	ArrowSchemaCopy(*(schema.get()), *(footer_schema.get()));
 	if (size_metadata) {
 		SetSchemaMetadata(footer_schema.get(),
-		                  {{kTotalCompressedSize, std::to_string(batch_stats.total_compressed_size)},
-		                   {kTotalUncompressedSize, std::to_string(batch_stats.total_uncompressed_size)}});
+		                  {{kTotalCompressedSize, absl::StrCat(batch_stats.total_compressed_size)},
+		                   {kTotalUncompressedSize, absl::StrCat(batch_stats.total_uncompressed_size)}});
 		// Update the opening schema to match the footer without changing its reserved size
 		serializer->SerializeSchema(footer_schema.get(), schema_message_size);
 		auto opening_schema = serializer->GetHeader();
@@ -212,7 +215,7 @@ void ArrowStreamWriter::WriteFooter() {
 	serializer->SerializeFooter(std::move(footer_schema), blocks);
 	auto footer = serializer->GetHeader();
 	footer_size_bytes = Value::UBIGINT(NumericCast<uint64_t>(footer.size));
-	const auto footer_size = BSwapIfBE(NumericCast<int32_t>(footer.size));
+	const auto footer_size = absl::little_endian::FromHost(NumericCast<int32_t>(footer.size));
 	auto batch = file->StartBatch();
 	batch.WriteData(footer.data.get(), footer.size);
 	batch.WriteData(const_data_ptr_cast(&footer_size), sizeof(footer_size));
@@ -220,8 +223,8 @@ void ArrowStreamWriter::WriteFooter() {
 	batch.Finish();
 }
 
-void ArrowStreamWriter::SetTypeMetadata(ArrowSchema &schema, const vector<LogicalType> &types,
-                                        const string &type_metadata_namespace) {
+void ArrowStreamWriter::SetTypeMetadata(ArrowSchema &schema, const std::vector<LogicalType> &types,
+                                        const std::string &type_metadata_namespace) {
 	if (static_cast<idx_t>(schema.n_children) != types.size()) {
 		throw InternalException("Arrow schema does not match the written columns");
 	}
@@ -230,7 +233,7 @@ void ArrowStreamWriter::SetTypeMetadata(ArrowSchema &schema, const vector<Logica
 	}
 }
 
-bool ArrowStreamWriter::IsTypeMetadataKey(const string &key, const string &type_metadata_namespace) {
+bool ArrowStreamWriter::IsTypeMetadataKey(const std::string &key, const std::string &type_metadata_namespace) {
 	for (const auto suffix : {kTypeKey, kTypeDetailsKey, kTypePrecisionKey, kTypeScaleKey}) {
 		if (key == type_metadata_namespace + suffix) {
 			return true;
@@ -238,7 +241,7 @@ bool ArrowStreamWriter::IsTypeMetadataKey(const string &key, const string &type_
 	}
 	return false;
 }
-bool ArrowStreamWriter::IsSizeMetadataKey(const string &key) {
+bool ArrowStreamWriter::IsSizeMetadataKey(const std::string &key) {
 	return key == kTotalCompressedSize || key == kTotalUncompressedSize;
 }
 

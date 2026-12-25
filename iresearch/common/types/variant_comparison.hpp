@@ -58,20 +58,9 @@ struct VariantNumberKey {
 	data_t number_class;
 	int64_t adjusted_exponent;
 	//! significant decimal digits ('0'..'9'), leading digit non-zero, trailing zeros stripped
-	string digits;
+	std::string digits;
 
-	bool operator==(const VariantNumberKey &other) const {
-		if (number_class != other.number_class) {
-			return false;
-		}
-		if (adjusted_exponent != other.adjusted_exponent) {
-			return false;
-		}
-		if (digits != other.digits) {
-			return false;
-		}
-		return true;
-	}
+	bool operator==(const VariantNumberKey &other) const = default;
 };
 
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type);

@@ -38,7 +38,8 @@ pytestmark = pytest.mark.skipif(
 
 def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
          input_text: str | None = None,
-         timeout: float = CLI_TIMEOUT) -> subprocess.CompletedProcess:
+         timeout: float = CLI_TIMEOUT,
+         cwd: Path | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     if env_extra:
         env.update(env_extra)
@@ -49,6 +50,7 @@ def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
         text=True,
         timeout=timeout,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -117,7 +119,7 @@ def test_psql_env_vars() -> None:
 
 def test_psql_user_default_falls_back_to_os_user() -> None:
     # psql defaults USERNAME to the OS user (via getpwuid / $USER); mirror
-    # that. sdb_databases().path exposes the libpq DSN we synthesised
+    # that. sdb_databases().options exposes the options we connect with,
     # so we can read the user value back directly. Login as an unknown role
     # is rejected, so the sentinel role must exist for the connection to
     # come up.
@@ -146,12 +148,12 @@ def test_psql_user_default_falls_back_to_os_user() -> None:
         })
         r = subprocess.run(
             [SERENEDB_BIN, "psql", "-c",
-             "SELECT path FROM sdb_databases() WHERE database_name='postgres';"],
+             "SELECT options['user'] AS login FROM sdb_databases();"],
             capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
         )
         assert r.returncode == 0, r.stderr
-        assert "user=zzz_sentinel_user" in r.stdout, \
-            f"OS-user fallback didn't reach the DSN:\nstdout={r.stdout!r}"
+        assert "zzz_sentinel_user" in _cells(r.stdout), \
+            f"OS-user fallback didn't reach the options:\nstdout={r.stdout!r}"
     finally:
         _admin("DROP ROLE zzz_sentinel_user;")
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -341,12 +343,28 @@ def test_psql_output_to_file(tmp_path: Path) -> None:
     assert "42" in body, f"output file empty/missing: {body!r}"
 
 
+@pytest.mark.parametrize("name", ["psql out.txt", "it's.txt", "-dash.txt"])
+def test_psql_output_to_a_file_with_an_unusual_name(tmp_path: Path, name: str) -> None:
+    r = _run(_conn_args() + ["-A", "-t", "-o", name, "-c", "SELECT 42;"],
+             cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / name).read_text() == "42\n"
+
+
 def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     out = tmp_path / "psql_out2.txt"
     r = _run(_conn_args() + [f"--output={out}", "-c",
                               "SELECT 7*6 AS answer;"])
     assert r.returncode == 0, r.stderr
     assert "42" in out.read_text()
+
+
+def test_psql_output_to_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    out = tmp_path / "missing" / "psql_out.txt"
+    r = _run(_conn_args() + ["-o", str(out), "-c", "SELECT 42 AS answer;"])
+    assert r.returncode == 1
+    assert "42" not in r.stdout
+    assert str(out) in r.stderr
 
 
 def test_psql_no_psqlrc() -> None:
@@ -519,10 +537,10 @@ def test_psql_combo_o_with_f(tmp_path: Path) -> None:
 # ---- defaults & env-var precedence ----------------------------------------
 
 def test_psql_default_host_localhost() -> None:
-    # With no -h and no $PGHOST, the synthesised DSN must include
-    # host=localhost. Force a connection failure (bogus port) so the
-    # DSN echoes back via DuckDB's IO Error -- this avoids depending on
-    # whether a server happens to listen on localhost in the test env.
+    # With no -h and no $PGHOST, we connect to localhost. Force a connection
+    # failure (bogus port) so the error names the host -- this avoids
+    # depending on whether a server happens to listen on localhost in the
+    # test env.
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     env.pop("PGHOST", None)
     env["PGPORT"] = "1"
@@ -530,20 +548,20 @@ def test_psql_default_host_localhost() -> None:
         [SERENEDB_BIN, "psql", "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "host=localhost" in (r.stdout + r.stderr), \
+    assert 'connection to server at "localhost"' in (r.stdout + r.stderr), \
         f"default host wasn't localhost: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
 def test_psql_default_port_5432(tmp_path) -> None:
-    # Default port is 5432 -- assert it lands in the DSN even when no
-    # server listens there (we never actually connect).
+    # Default port is 5432 -- assert it is part of the socket's name even
+    # when no server listens there (we never actually connect).
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb", "PGHOST": str(tmp_path)}
     env.pop("PGPORT", None)
     r = subprocess.run(
         [SERENEDB_BIN, "psql", "-h", str(tmp_path), "-c", "SELECT 1;"],
         capture_output=True, text=True, timeout=CLI_TIMEOUT, env=env,
     )
-    assert "port=5432" in (r.stdout + r.stderr), \
+    assert f'"{tmp_path}/.s.PGSQL.5432"' in (r.stdout + r.stderr), \
         f"default port wasn't 5432: stdout={r.stdout!r} stderr={r.stderr!r}"
 
 
@@ -566,11 +584,10 @@ def test_psql_pguser_overrides_user_env() -> None:
         "PGUSER": k["user"],
         "USER": "this_should_be_ignored",
     }
-    r = _run(["-c", "SELECT path FROM sdb_databases() "
-                    "WHERE database_name <> 'memory' AND path IS NOT NULL;"],
+    r = _run(["-c", "SELECT options['user'] AS login FROM sdb_databases();"],
              env_extra=env_extra)
     assert r.returncode == 0, r.stderr
-    assert f"user={k['user']}" in r.stdout
+    assert k["user"] in _cells(r.stdout)
     assert "this_should_be_ignored" not in r.stdout
 
 
@@ -905,7 +922,7 @@ def test_pset_long_form() -> None:
 
 def test_pset_format_accepts_duckdb_modes() -> None:
     k = _kw()
-    # markdown is a duckdb mode psql doesn't have; --pset format=markdown
+    # markdown is a shell mode psql doesn't have; --pset format=markdown
     # should still switch us into it.
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=markdown",
@@ -936,7 +953,7 @@ def test_pset_format_psql_alias_aligned() -> None:
 
 
 def test_pset_format_warning_mentions_both_namespaces() -> None:
-    # unsupported format -> warning lists both psql and duckdb names.
+    # unsupported format -> warning lists both psql formats and shell modes.
     k = _kw()
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=invalidxyz",
@@ -944,7 +961,7 @@ def test_pset_format_warning_mentions_both_namespaces() -> None:
     assert r.returncode == 0, r.stderr
     msg = r.stdout + r.stderr
     assert "Warning" in msg
-    assert "psql" in msg and "duckdb" in msg
+    assert "psql" in msg and "shell mode" in msg
 
 
 def test_shell_command_long_alias() -> None:
@@ -1128,16 +1145,16 @@ def test_docs_index_lists_sections() -> None:
     r = _docs_shell("")
     assert r.returncode == 0, r.stderr
     assert "SereneDB documentation" in r.stdout
-    assert "sql (" in r.stdout
+    assert "search (" in r.stdout
     assert "like .docs how do I highlight matches, to search every page" in r.stdout
 
 
 def test_docs_renders_a_page_with_its_sections() -> None:
-    r = _docs_shell("sql/indexes/index.md")
+    r = _docs_shell("search/inverted-index.md")
     assert r.returncode == 0, r.stderr
-    assert "path: sql/indexes/index.md#Indexes" in r.stdout
+    assert "path: search/inverted-index.md#Index_types_and_CREATE_INDEX" in r.stdout
     assert "Sections" in r.stdout
-    assert ".docs sql/indexes/index.md#Indexes#Index_Types" in r.stdout
+    assert ".docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types" in r.stdout
 
 
 def test_docs_looks_up_an_object_by_name() -> None:
@@ -1174,9 +1191,9 @@ def test_docs_number_opens_an_item_of_the_last_list() -> None:
 
 
 def test_docs_number_walks_into_a_page_section() -> None:
-    r = _docs_session(".docs sql/indexes/index.md", ".docs 1")
+    r = _docs_session(".docs search/inverted-index.md", ".docs 1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.count("path: sql/indexes/index.md#Indexes") >= 2
+    assert r.stdout.count("path: search/inverted-index.md#Index_types_and_CREATE_INDEX") >= 2
 
 
 def test_docs_all_renders_every_match() -> None:
@@ -1186,40 +1203,46 @@ def test_docs_all_renders_every_match() -> None:
 
 
 def test_docs_all_numbers_its_listings_as_one_list() -> None:
-    heading = "Documentation under 'sql/functions/search':"
-    listing = _docs_session(".docs --all search")
+    heading = "Documentation under 'search/recipes/analytics':"
+    listing = _docs_session(".docs --all Analytics")
     assert listing.returncode == 0, listing.stderr
     first = re.search(r"^(\d+)\. ", listing.stdout[listing.stdout.index(heading):],
                       re.MULTILINE)
     assert first and int(first[1]) > 1
-    r = _docs_session(".docs --all search", f".docs {first[1]}")
+    r = _docs_session(".docs --all Analytics", f".docs {first[1]}")
     assert r.returncode == 0, r.stderr
     under = r.stdout.index(heading)
-    assert "path: sql/functions/search/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
+    assert "path: search/recipes/analytics/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
 
 
 def test_docs_a_directory_name_lists_its_pages() -> None:
-    r = _docs_shell("data_types")
+    r = _docs_shell("types")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'sql/data_types'" in r.stdout
-    assert ".docs sql/data_types/date.md" in r.stdout
+    assert "Documentation under 'reference/sql/types'" in r.stdout
+    assert ".docs reference/sql/types/date-and-time.md" in r.stdout
 
 
 def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
     r = _docs_shell("geometry")
     assert r.returncode == 0, r.stderr
-    assert ".docs sql/functions/geometry.md" in r.stdout
-    assert ".docs sql/data_types/geometry.md" in r.stdout
+    assert ".docs reference/sql/functions/geometry.md" in r.stdout
+    assert ".docs reference/sql/types/geometry.md" in r.stdout
 
 
 def test_docs_a_page_documenting_an_object_is_listed_once() -> None:
     r = _docs_shell("union")
     assert r.returncode == 0, r.stderr
-    page = ".docs sql/statements/create_text_search_dictionary/union.md#union"
+    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union:_merge_the_tokens_of_several_analyzers"
     assert r.stdout.count(page) == 1
 
 
-_SHELL_PAGE = "clients/serened-shell.md"
+def test_docs_a_statement_name_opens_its_page() -> None:
+    r = _docs_shell("COPY")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("path: reference/sql/statements/copy.md#COPY:")
+
+
+_SHELL_PAGE = "reference/cli/serenedb-shell.md"
 
 
 def _docs_link(prefix: str) -> str:
@@ -1234,17 +1257,17 @@ def _docs_link(prefix: str) -> str:
 
 
 def test_docs_numbers_links_and_follows_them() -> None:
-    number = _docs_link(".docs clients/serened-psql.md")
+    number = _docs_link(".docs reference/cli/serenedb-psql.md")
     r = _docs_session(f".docs {_SHELL_PAGE}", f".docs {number}")
     assert r.returncode == 0, r.stderr
-    assert "path: clients/serened-psql.md" in r.stdout
+    assert "path: reference/cli/serenedb-psql.md" in r.stdout
 
 
 def test_docs_follows_a_link_to_the_heading_it_names() -> None:
-    number = _docs_link(".docs sql/functions/docs.md#")
+    number = _docs_link(".docs reference/sql/functions/docs.md#")
     r = _docs_session(f".docs {_SHELL_PAGE}", f".docs {number}")
     assert r.returncode == 0, r.stderr
-    assert any(line.startswith("path: sql/functions/docs.md#")
+    assert any(line.startswith("path: reference/sql/functions/docs.md#")
                and line.endswith("#The_object_catalog")
                for line in r.stdout.splitlines()), r.stdout
 
@@ -1257,25 +1280,11 @@ def test_docs_an_external_link_prints_its_url() -> None:
 
 
 def test_docs_a_section_lists_its_subsections() -> None:
-    r = _docs_shell("sql")
+    r = _docs_shell("reference")
     assert r.returncode == 0, r.stderr
-    assert ".docs sql/functions" in [line.strip()
+    assert ".docs reference/sql" in [line.strip()
                                      for line in r.stdout.splitlines()]
-    assert ".docs sql/functions/text.md" not in r.stdout
-
-
-def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
-    r = _docs_shell("query_syntax")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"\d+\. Set Operations", r.stdout), r.stdout
-    assert not re.search(r"\d+\. setops/", r.stdout), r.stdout
-
-
-def test_docs_a_one_page_section_opens_its_page() -> None:
-    r = _docs_shell("setops")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"^path:\s+sql/query_syntax/setops/index\.md#", r.stdout,
-                     re.MULTILINE), r.stdout
+    assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
 def test_docs_headings_wrap_to_the_width() -> None:
@@ -1438,12 +1447,12 @@ def test_docs_writes_no_escapes_into_an_output_file(docs_terminal,
                                                     tmp_path: Path) -> None:
     target = tmp_path / "docs.txt"
     docs_terminal.send(f".output {target}\r", until=f".output {target}")
-    docs_terminal.send(".docs sql/indexes/index.md\r",
-                       until=".docs sql/indexes/index.md")
+    docs_terminal.send(".docs search/inverted-index.md\r",
+                       until=".docs search/inverted-index.md")
     docs_terminal.send(".output\rSELECT 'writ' || 'ten' AS done;\r",
                        until="written")
     text = target.read_text()
-    assert "path: sql/indexes/index.md" in text
+    assert "path: search/inverted-index.md" in text
     assert "\x1b" not in text
 
 
@@ -1471,47 +1480,47 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
-    assert "1. benchmarks (" in out
-    for key, buffer in [("\x1b[B", ".docs 3"), ("\x1b[C", ".docs 4"),
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
+    assert "1. analytics (" in out
+    for key, buffer in [("\x1b[B", ".docs 4"), ("\x1b[C", ".docs 5"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
         narrow_docs_terminal.send(key, until=buffer)
-    narrow_docs_terminal.send("\r", until="Documentation under 'benchmarks':")
+    narrow_docs_terminal.send("\r", until="Documentation under 'analytics':")
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")
     end = next(i for i, line in enumerate(lines)
-               if line.startswith("1. benchmarks ("))
+               if line.startswith("1. analytics ("))
     assert max(len(line) for line in lines[start:end]) <= 80, lines[start:end]
 
 
 def test_docs_hyperlinks_do_not_widen_a_page(narrow_docs_terminal) -> None:
     out = narrow_docs_terminal.send(
-        ".docs clients/serened-psql.md#serenedb_psql#Dot_and_backslash_commands\r",
-        until=".docs clients/serened-shell.md#serenedb_shell#Dot_commands")
-    assert ("\x1b]8;;https://serenedb.com/docs/clients/serened-shell"
-            "#dot-commands\x1b\\") in narrow_docs_terminal.raw
+        ".docs reference/cli/serenedb-psql.md#serenedb_psql#Output_format_options\r",
+        until=".docs reference/cli/serenedb-psql.md#serenedb_psql#Output_formats")
+    assert ("\x1b]8;;https://serenedb.com/docs/reference/cli/serenedb-psql"
+            "#output-formats\x1b\\") in narrow_docs_terminal.raw
     assert "PAGER_USED" not in out
 
 
 def test_docs_hyperlinks_keep_the_sites_heading_id(docs_terminal) -> None:
     docs_terminal.send(
-        ".docs sql/functions/search/full-text.md#Full-Text_Search_Functions"
+        ".docs reference/sql/functions/search/full-text.md#Full-Text_Search_Functions"
         "#TSQUERY_Constructors#ts_all(list)\r",
-        until=".docs sql/functions/search/full-text.md"
+        until=".docs reference/sql/functions/search/full-text.md"
               "#Full-Text_Search_Functions#TSQUERY_Operators#a_&&_b")
-    assert ("\x1b]8;;https://serenedb.com/docs/sql/functions/search/full-text"
+    assert ("\x1b]8;;https://serenedb.com/docs/reference/sql/functions/search/full-text"
             "#a--b-and\x1b\\") in docs_terminal.raw
 
 
 def test_docs_tab_after_docs_lists_the_sections(docs_terminal) -> None:
-    out = docs_terminal.send(".docs \t", until="compatibility")
-    assert "cookbook" in out
-    assert "sql" in out
+    out = docs_terminal.send(".docs \t", until="resources")
+    assert "get-started" in out
+    assert "search" in out
 
 
 def test_docs_tab_after_kind_lists_every_kind(docs_terminal) -> None:
@@ -1527,8 +1536,8 @@ def test_docs_tab_completes_names_flags_and_paths(docs_terminal) -> None:
                              (".docs --kind setting thre",
                               ".docs --kind setting threads"),
                              (".docs --kind ty", ".docs --kind type "),
-                             (".docs sql/functions/dat",
-                              "sql/functions/dateformat.md")]:
+                             (".docs reference/sql/functions/date-f",
+                              "reference/sql/functions/date-formatting.md")]:
         docs_terminal.send(f"\x15{typed}", until=typed)
         docs_terminal.send("\t", until=completed)
 
@@ -1657,19 +1666,19 @@ def test_docs_number_without_a_list_fails() -> None:
 
 
 def test_docs_browses_a_section() -> None:
-    r = _docs_shell("cookbook")
+    r = _docs_shell("search")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'cookbook'" in r.stdout
-    assert ".docs cookbook/" in r.stdout
+    assert "Documentation under 'search'" in r.stdout
+    assert ".docs search/" in r.stdout
 
 
 def test_docs_list_flag_emits_paths() -> None:
-    r = _docs_shell("--list sql/functions/search/")
+    r = _docs_shell("--list reference/sql/functions/search/")
     assert r.returncode == 0, r.stderr
     lines = [line for line in r.stdout.splitlines() if line.strip()]
     assert lines
     for line in lines:
-        assert line.startswith("sql/functions/search/")
+        assert line.startswith("reference/sql/functions/search/")
 
 
 def test_docs_search_flag_returns_pasteable_paths() -> None:
@@ -1678,7 +1687,7 @@ def test_docs_search_flag_returns_pasteable_paths() -> None:
     assert "Documentation matching 'phrase search'" in r.stdout
     first = next(line for line in r.stdout.splitlines() if line.startswith("1. "))
     assert "phrase" in first.lower(), first
-    assert re.search(r"\n +\.docs sql/", r.stdout), r.stdout
+    assert re.search(r"\n +\.docs (search|reference)/", r.stdout), r.stdout
 
 
 def test_docs_unknown_name_offers_candidates_and_fails() -> None:
@@ -1735,7 +1744,7 @@ def test_docs_answers_a_question_with_its_search_results() -> None:
     r = _docs_shell("how do I create an inverted index?")
     assert r.returncode == 0, r.stderr
     assert "Documentation matching 'how do I create an inverted index?':" in r.stdout
-    assert "sql/indexes/inverted/" in r.stdout
+    assert re.search(r"\n +\.docs search/", r.stdout), r.stdout
 
 
 def test_docs_finds_the_page_of_a_pasted_error() -> None:
@@ -1759,9 +1768,9 @@ def test_docs_question_mark_shows_the_index() -> None:
 def test_docs_opens_a_pasted_site_url() -> None:
     r = _docs_shell("https://serenedb.com/docs/sql/indexes#index-types")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("path: sql/indexes/index.md#Indexes#Index_Types\n")
+    assert r.stdout.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n")
     site = _docs_shell("https://serenedb.com/docs/sql/functions/search/scoring")
-    assert site.stdout == _docs_shell("sql/functions/search/scoring.md").stdout
+    assert site.stdout == _docs_shell("reference/sql/functions/search/scoring.md").stdout
     assert _docs_shell("sql/functions/search/scoring").stdout == site.stdout
 
 
@@ -1785,13 +1794,13 @@ def test_docs_rejects_unknown_option() -> None:
 
 
 def test_docs_emits_no_escapes_without_a_tty() -> None:
-    r = _docs_shell("sql/functions/search/scoring.md")
+    r = _docs_shell("reference/sql/functions/search/scoring.md")
     assert r.returncode == 0, r.stderr
     assert "\x1b" not in r.stdout
 
 
 def test_docs_wraps_table_cells_instead_of_truncating() -> None:
-    r = _docs_shell("sql/functions/aggregates/index.md")
+    r = _docs_shell("reference/sql/functions/aggregates.md")
     assert r.returncode == 0, r.stderr
     assert "approx_count_distinct(x)" in r.stdout
     assert "\N{HORIZONTAL ELLIPSIS}" not in r.stdout
@@ -1801,9 +1810,9 @@ def test_docs_shell_and_psql_modes_agree_byte_for_byte() -> None:
     if not _has_docs_index():
         pytest.skip("build has no embedded documentation index")
     k = _kw()
-    shell = _run_shell(["-c", ".docs sql/indexes/index.md"])
+    shell = _run_shell(["-c", ".docs search/inverted-index.md"])
     psql = _run(["-h", k["host"], "-p", k["port"], "-U", k["user"],
-                 "-d", k["dbname"], "-c", ".docs sql/indexes/index.md"])
+                 "-d", k["dbname"], "-c", ".docs search/inverted-index.md"])
     assert shell.returncode == 0, shell.stderr
     assert psql.returncode == 0, psql.stderr
     assert shell.stdout == psql.stdout

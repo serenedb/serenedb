@@ -20,13 +20,13 @@
 
 #include "iresearch/index/segment_view.hpp"
 
+#include <iresearch/runtime/runtime.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/lead/impl.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -34,11 +34,10 @@ namespace {
 
 class SegmentAllDocs : public lead::Node {
  public:
-  explicit SegmentAllDocs(doc_id_t docs) noexcept
-    : _max_doc{doc_limits::min() + docs - 1} {}
+  explicit SegmentAllDocs(doc_id_t docs) noexcept : _max_doc{docs - 1} {}
 
   doc_id_t Next() noexcept final {
-    _doc = _doc < _max_doc ? _doc + 1 : doc_limits::eof();
+    _doc = _doc < _max_doc ? _doc + 1 : doc_limits::kEOF;
     return _doc;
   }
 
@@ -46,13 +45,13 @@ class SegmentAllDocs : public lead::Node {
     if (target <= _doc) [[unlikely]] {
       return _doc;
     }
-    _doc = target <= _max_doc ? target : doc_limits::eof();
+    _doc = target <= _max_doc ? target : doc_limits::kEOF;
     return _doc;
   }
 
  private:
   const doc_id_t _max_doc;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace
@@ -61,21 +60,20 @@ const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
     std::make_shared<const SegmentReader>(
-      DuckDBEngine::Instance().instance(),
       std::vector<std::unique_ptr<ColumnReader>>{})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }
 
 lead::Node::ptr SegmentView::DocsIterator() const {
+  const doc_id_t live_end = Docs();
   if (!_deleted) {
-    return memory::make_managed<SegmentAllDocs>(Docs());
+    return std::make_unique<SegmentAllDocs>(live_end);
   }
   SDB_ASSERT(!_deleted->Empty());
-  const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(
+      return std::make_unique<lead::Impl<detail::LiveDocs<Mask>>>(
         std::move(docs_mask), live_end);
     });
 }

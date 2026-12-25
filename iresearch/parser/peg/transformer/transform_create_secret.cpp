@@ -1,73 +1,74 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr) {
-	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-		return expr->Cast<ConstantExpression>().GetLiteral().ToValue();
-	}
-	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-		return expr->Cast<ColumnRefExpression>().GetName();
-	}
-	return Value();
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSecretStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const std::optional<Identifier>& name,
+  const std::vector<GenericCopyOption>& options) {
+  auto info = std::make_unique<CreateSecretInfo>();
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  for (const auto& option : options) {
+    const auto& key = option.name.GetIdentifierName();
+    auto value = option.GetFirstChildOrExpression();
+    if (key == "scope") {
+      info->scope = std::move(value);
+    } else if (key == "type") {
+      info->type = std::move(value);
+    } else if (key == "provider") {
+      info->provider = std::move(value);
+    } else {
+      info->options.try_emplace(key, std::move(value));
+    }
+  }
+  if (name) {
+    info->name = *name;
+    return info;
+  }
+  if (!info->type) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Failed to create secret - secret must have a type defined"));
+  }
+  const auto type = ConstantText(*info->type);
+  if (type.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Can not combine a non-constant expression for the secret type "
+              "with a default-named secret. Either provide an explicit secret "
+              "name or use a constant expression for the secret type."));
+  }
+  info->name =
+    Identifier{absl::StrCat("__default_", absl::AsciiStrToLower(type))};
+  return info;
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const optional<Identifier> &secret_name,
-    const optional<Identifier> &secret_storage_specifier, const vector<GenericCopyOption> &generic_copy_option_list) {
-	auto result = make_uniq<CreateStatement>();
-	auto on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	auto info = make_uniq<CreateSecretInfo>(on_conflict, SecretPersistType::DEFAULT);
-	if (secret_name) {
-		info->SetSecretName(*secret_name);
-	}
-	if (secret_storage_specifier) {
-		info->storage_type = Identifier(StringUtil::Lower(secret_storage_specifier->GetIdentifierName()));
-	}
-	for (const auto &option : generic_copy_option_list) {
-		auto lower_name = StringUtil::Lower(option.name.GetIdentifierName());
-		if (lower_name == "scope") {
-			info->scope = option.GetFirstChildOrExpression();
-			continue;
-		}
-		if (lower_name == "type") {
-			info->type = option.GetFirstChildOrExpression();
-			continue;
-		}
-		if (lower_name == "provider") {
-			info->provider = option.GetFirstChildOrExpression();
-			continue;
-		}
-		if (info->options.find(lower_name) != info->options.end()) {
-			throw BinderException("Duplicate query param found while parsing create secret: '%s'", lower_name);
-		}
-		info->options.insert({lower_name, option.GetFirstChildOrExpression()});
-	}
-	if (info->GetSecretName().empty()) {
-		if (!info->type) {
-			throw ParserException("Failed to create secret - secret must have a type defined");
-		}
-		auto value = GetConstantExpressionValue(info->type);
-		if (value.IsNull()) {
-			throw InvalidInputException(
-			    "Can not combine a non-constant expression for the secret type with a default-named secret. Either "
-			    "provide an explicit secret name or use a constant expression for the secret type.");
-		}
-		info->SetSecretName(Identifier("__default_" + StringUtil::Lower(value.ToString())));
-	}
-	result->info = std::move(info);
-	return result;
-}
-
-Identifier PEGTransformerFactory::TransformSecretStorageSpecifier(PEGTransformer &transformer,
-                                                                  const Identifier &identifier) {
-	return identifier;
-}
-
-Identifier PEGTransformerFactory::TransformSecretName(PEGTransformer &transformer, const Identifier &col_id) {
-	return Identifier(col_id);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

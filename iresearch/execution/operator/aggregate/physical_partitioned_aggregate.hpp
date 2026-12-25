@@ -13,7 +13,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -24,22 +24,22 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::PARTITIONED_AGGREGATE;
 
 public:
-	PhysicalPartitionedAggregate(PhysicalPlan &physical_plan, ClientContext &context, vector<LogicalType> types,
-	                             vector<unique_ptr<Expression>> expressions, vector<unique_ptr<Expression>> groups,
-	                             vector<column_t> partitions, idx_t estimated_cardinality);
+	PhysicalPartitionedAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
+	                             std::vector<std::unique_ptr<Expression>> expressions, std::vector<std::unique_ptr<Expression>> groups,
+	                             std::vector<column_t> partitions, idx_t estimated_cardinality);
 
 	//! The partitions over which this is grouped
-	vector<column_t> partitions;
+	std::vector<column_t> partitions;
 	//! The groups over which the aggregate is partitioned - note that this is only
-	vector<unique_ptr<Expression>> groups;
+	std::vector<std::unique_ptr<Expression>> groups;
 	//! The aggregates that have to be computed
-	vector<unique_ptr<Expression>> aggregates;
+	std::vector<std::unique_ptr<Expression>> aggregates;
 
 public:
 	// Source interface
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 
 	bool IsSource() const override {
 		return true;
@@ -53,10 +53,10 @@ public:
 	                          OperatorSinkFinalizeInput &input) const override;
 	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	OperatorPartitionInfo RequiredPartitionInfo() const override;
 	bool IsSink() const override {

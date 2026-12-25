@@ -13,17 +13,17 @@ namespace duckdb {
 
 LikeOptimizationRule::LikeOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a FunctionExpression that has a foldable ConstantExpression
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	// we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"), ILIKE ("~~*"), and NOT ILIKE ("!~~*")
-	static const case_insensitive_set_view_t like_functions {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"};
-	func->function = make_uniq<ManyFunctionMatcher>(&like_functions);
+	static constexpr std::string_view kLikeFunctions[] {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kLikeFunctions);
 	root = std::move(func);
 }
 
-static bool PatternIsConstant(const string &pattern, PatternMatchType match_type) {
+static bool PatternIsConstant(const std::string &pattern, PatternMatchType match_type) {
 	for (idx_t i = 0; i < pattern.size(); i++) {
 		if (match_type == PatternMatchType::GLOB) {
 			if (pattern[i] == '*' || pattern[i] == '?' || pattern[i] == '[' || pattern[i] == '\\') {
@@ -38,7 +38,7 @@ static bool PatternIsConstant(const string &pattern, PatternMatchType match_type
 	return true;
 }
 
-static bool PatternIsPrefix(const string &pattern, PatternMatchType match_type) {
+static bool PatternIsPrefix(const std::string &pattern, PatternMatchType match_type) {
 	char wildcard_any = match_type == PatternMatchType::GLOB ? '*' : '%';
 	idx_t i;
 	for (i = pattern.size(); i > 0; i--) {
@@ -67,7 +67,7 @@ static bool PatternIsPrefix(const string &pattern, PatternMatchType match_type) 
 	return true;
 }
 
-static bool PatternIsSuffix(const string &pattern, PatternMatchType match_type) {
+static bool PatternIsSuffix(const std::string &pattern, PatternMatchType match_type) {
 	char wildcard_any = match_type == PatternMatchType::GLOB ? '*' : '%';
 	idx_t i;
 	for (i = 0; i < pattern.size(); i++) {
@@ -96,7 +96,7 @@ static bool PatternIsSuffix(const string &pattern, PatternMatchType match_type) 
 	return true;
 }
 
-static bool PatternIsContains(const string &pattern, PatternMatchType match_type) {
+static bool PatternIsContains(const std::string &pattern, PatternMatchType match_type) {
 	char wildcard_any = match_type == PatternMatchType::GLOB ? '*' : '%';
 	idx_t start;
 	idx_t end;
@@ -129,14 +129,14 @@ static bool PatternIsContains(const string &pattern, PatternMatchType match_type
 	return true;
 }
 
-unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                    bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
 	D_ASSERT(root.GetChildren().size() == 2);
 
 	if (constant_expr.GetValue().IsNull()) {
-		return make_uniq<BoundConstantExpression>(Value(root.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(root.GetReturnType()));
 	}
 
 	bool is_ilike = root.Function().GetName() == "~~*" || root.Function().GetName() == "!~~*";
@@ -180,23 +180,23 @@ unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, vector<r
 	return nullptr;
 }
 
-unique_ptr<Expression> LikeOptimizationRule::ApplyRule(BoundFunctionExpression &expr, const Identifier &function_name,
-                                                       string pattern, bool is_not_like,
+std::unique_ptr<Expression> LikeOptimizationRule::ApplyRule(BoundFunctionExpression &expr, const Identifier &function_name,
+                                                       std::string pattern, bool is_not_like,
                                                        PatternMatchType match_type) const {
 	// replace LIKE by an optimized function
 	auto result = BindBuiltinScalarFunction(GetContext(), function_name, std::move(expr.GetChildrenMutable()));
 
 	// removing wildcard from the pattern
 	char wildcard_any = match_type == PatternMatchType::GLOB ? '*' : '%';
-	pattern.erase(std::remove(pattern.begin(), pattern.end(), wildcard_any), pattern.end());
+	std::erase(pattern, wildcard_any);
 
-	result->GetChildrenMutable()[1] = make_uniq<BoundConstantExpression>(Value(std::move(pattern)));
+	result->GetChildrenMutable()[1] = std::make_unique<BoundConstantExpression>(Value(std::move(pattern)));
 
 	if (!is_not_like) {
 		return std::move(result);
 	}
 
-	auto negation = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
+	auto negation = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
 	negation->GetChildrenMutable().push_back(std::move(result));
 	return std::move(negation);
 }

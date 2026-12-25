@@ -4,6 +4,8 @@ control substitution on
 
 # description: Test preserve_identifier_case setting
 
+# serened lowercases unquoted names, as PostgreSQL does, and has no setting for it
+
 # 'preserve_case' keeps the case as written
 statement ok
 CREATE SCHEMA MySchema;
@@ -15,6 +17,7 @@ statement ok
 DROP SCHEMA MySchema CASCADE
 
 # 'lowercase' lowercases non-quoted identifiers
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO 'lowercase';
 
@@ -28,6 +31,7 @@ statement ok
 DROP SCHEMA myschema CASCADE
 
 # 'uppercase' uppercases non-quoted identifiers
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO 'uppercase';
 
@@ -62,6 +66,7 @@ SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
 <REGEX>:.*NoSuch/Mixed/File\.csv.*
 
 
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO 'lowercase';
 
@@ -72,15 +77,18 @@ SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
 
 
 # RESET restores the default
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO 'uppercase';
 
+onlyif duckdb
 statement ok
 RESET preserve_identifier_case;
 
 # the setting used to be a BOOLEAN - every legacy boolean spelling is kept as a backwards-compatible alias
 foreach truthy true 1 't' 'y' 'yes'
 
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO ${truthy};
 
@@ -88,15 +96,18 @@ endloop
 
 foreach falsy false 0 'f' 'n' 'no'
 
+onlyif duckdb
 statement ok
 SET preserve_identifier_case TO ${falsy};
 
 endloop
 
+onlyif duckdb
 statement ok
 RESET preserve_identifier_case;
 
 # non-boolean garbage is still rejected
+onlyif duckdb
 statement error
 SET preserve_identifier_case TO 'yesnt';
 ----

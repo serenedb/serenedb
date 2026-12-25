@@ -28,7 +28,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 
@@ -41,14 +40,14 @@ namespace irs::codecs::text {
 
 using duckdb::string_t;
 
-duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
+std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
-  SDB_ASSERT(slot.touched && slot.cache);
+  SDB_ASSERT(slot.touched);
   if (!Touched(slot)) {
     return nullptr;
   }
-  return slot.cache->Get<DecodedDictionary>(
-    SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
+  return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(
+    slot.cache, SegmentCacheKey(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -64,12 +63,6 @@ std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
   segment.ctx.Read(segment.shared_offset, duckdb::data_ptr_cast(copy.data()),
                    segment.shared_size);
   return copy;
-}
-
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes) {
-  SDB_ASSERT(slot.cache);
-  return slot.cache->GetCurrentMemoryRacy() + bytes <=
-         slot.cache->GetMaxMemoryRacy();
 }
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,
@@ -173,6 +166,22 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
   reference.source = heap.get();
 }
 
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result) {
+  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+      frame.get() == link.frame && held && held.get() == link.target &&
+      !link.target_weak.expired()) {
+    return;
+  }
+  duckdb::StringVector::AddAuxiliaryData(
+    result, std::make_unique<FrameReference>(frame));
+  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+  link.target_weak = held;
+  link.target = held.get();
+  link.frame = frame.get();
+}
+
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,
                  HeapReference& reference) {
@@ -195,20 +204,20 @@ duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
   const auto h = Header::Parse(base, segment.size, segment.codec);
   const auto shape = ShapeOf(segment.codec);
   duckdb::InsertionOrderPreservingMap<std::string> info;
-  info["shape"] = std::string{SnakeCaseName(shape)};
-  info["codec"] = std::string{SnakeCaseName(LeafOf(segment.codec))};
+  info["shape"] = SnakeCaseName(shape);
+  info["codec"] = SnakeCaseName(LeafOf(segment.codec));
   info["level"] = absl::StrCat(static_cast<uint32_t>(h.level));
   if (shape == Shape::Dictionary) {
-    info["codes_transform"] = std::string{
+    info["codes_transform"] =
       TransformName(ShapeOf(h.codes),
                     ParseFrames(base + h.off_codes, h.off_symtab - h.off_codes,
-                                h.row_count, h.codes))};
+                                h.row_count, h.codes));
     info["sorted"] = h.sorted != 0 ? "true" : "false";
   }
   info["entries"] = absl::StrCat(h.entry_count);
   info["frames"] = absl::StrCat(h.frame_count);
   if (h.flags != FrameDictionary::None) {
-    info["dictionary"] = std::string{SnakeCaseName(h.flags)};
+    info["dictionary"] = SnakeCaseName(h.flags);
   }
   info["raw_bytes"] = absl::StrCat(h.raw_bytes);
   info["data_bytes"] = absl::StrCat(h.data_size);

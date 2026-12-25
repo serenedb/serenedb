@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "catalog/scope.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
@@ -44,7 +44,7 @@ struct BindCastInfo {
 struct BoundCastData {
 	DUCKDB_API virtual ~BoundCastData();
 
-	DUCKDB_API virtual unique_ptr<BoundCastData> Copy() const = 0;
+	DUCKDB_API virtual std::unique_ptr<BoundCastData> Copy() const = 0;
 
 	template <class TARGET>
 	TARGET &Cast() {
@@ -61,9 +61,9 @@ struct BoundCastData {
 struct CastParameters {
 	CastParameters() {
 	}
-	CastParameters(bool strict, string *error_message) : CastParameters(nullptr, strict, error_message, nullptr) {
+	CastParameters(bool strict, std::string *error_message) : CastParameters(nullptr, strict, error_message, nullptr) {
 	}
-	CastParameters(optional_ptr<BoundCastData> cast_data, bool strict, string *error_message,
+	CastParameters(optional_ptr<BoundCastData> cast_data, bool strict, std::string *error_message,
 	               optional_ptr<FunctionLocalState> local_state, bool nullify_parent_p = false)
 	    : cast_data(cast_data), strict(strict), error_message(error_message), local_state(local_state),
 	      nullify_parent(nullify_parent_p) {
@@ -81,7 +81,7 @@ struct CastParameters {
 	//! whether or not to enable strict casting
 	bool strict = false;
 	// out: error message in case cast has failed
-	string *error_message = nullptr;
+	std::string *error_message = nullptr;
 	//! Source expression
 	optional_ptr<const Expression> cast_source;
 	//! Target expression
@@ -103,19 +103,17 @@ struct CastLocalStateParameters {
 	    : context(&context_p), cast_data(cast_data_p) {
 	}
 	CastLocalStateParameters(CastLocalStateParameters &parent, optional_ptr<BoundCastData> cast_data_p)
-	    : context(parent.context), cast_data(cast_data_p), bound_role(parent.bound_role),
-	      search_path(parent.search_path) {
+	    : context(parent.context), cast_data(cast_data_p), scope(parent.scope) {
 	}
 
 	optional_ptr<ClientContext> context;
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
-	optional_idx bound_role;
-	optional_ptr<const vector<CatalogSearchEntry>> search_path;
+	const sdb::catalog::RunScope *scope = nullptr;
 };
 
 typedef bool (*cast_function_t)(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
-typedef unique_ptr<FunctionLocalState> (*init_cast_local_state_t)(CastLocalStateParameters &parameters);
+typedef std::unique_ptr<FunctionLocalState> (*init_cast_local_state_t)(CastLocalStateParameters &parameters);
 
 struct CastStatisticsInput {
 	DUCKDB_API CastStatisticsInput(BoundCastInfo &bound_cast_p, const LogicalType &source_type_p,
@@ -135,14 +133,14 @@ private:
 	BoundCastInfo &bound_cast;
 };
 
-typedef unique_ptr<BaseStatistics> (*cast_statistics_t)(CastStatisticsInput &input);
+typedef std::unique_ptr<BaseStatistics> (*cast_statistics_t)(CastStatisticsInput &input);
 
 struct BoundCastInfo {
 	friend struct CastStatisticsInput;
 
 	DUCKDB_API
 	BoundCastInfo( // NOLINT: allow explicit cast from cast_function_t
-	    cast_function_t function, unique_ptr<BoundCastData> cast_data = nullptr,
+	    cast_function_t function, std::unique_ptr<BoundCastData> cast_data = nullptr,
 	    init_cast_local_state_t init_local_state = nullptr);
 
 	bucket_rewrite_t bucket_rewrite = nullptr;
@@ -161,7 +159,7 @@ public:
 	bool HasInitLocalState() const {
 		return init_local_state;
 	}
-	unique_ptr<FunctionLocalState> InitLocalState(CastLocalStateParameters &parameters) const {
+	std::unique_ptr<FunctionLocalState> InitLocalState(CastLocalStateParameters &parameters) const {
 		return init_local_state(parameters);
 	}
 	bool HasFunction() const {
@@ -180,10 +178,13 @@ public:
 	bool HasStatisticsCallback() const {
 		return statistics;
 	}
+	bool HasSameStatisticsCallback(const BoundCastInfo &other) const {
+		return statistics && statistics == other.statistics;
+	}
 	void SetStatisticsCallback(cast_statistics_t new_statistics) {
 		statistics = new_statistics;
 	}
-	DUCKDB_API unique_ptr<BaseStatistics> PropagateStatistics(const LogicalType &source_type,
+	DUCKDB_API std::unique_ptr<BaseStatistics> PropagateStatistics(const LogicalType &source_type,
 	                                                          const LogicalType &target_type,
 	                                                          const BaseStatistics &child_stats,
 	                                                          optional_ptr<ClientContext> context = nullptr);
@@ -196,7 +197,7 @@ public:
 private:
 	cast_function_t function;
 	init_cast_local_state_t init_local_state;
-	unique_ptr<BoundCastData> cast_data;
+	std::unique_ptr<BoundCastData> cast_data;
 	cast_statistics_t statistics = nullptr;
 };
 
@@ -207,6 +208,7 @@ struct BindCastInput {
 	CastFunctionSet &function_set;
 	optional_ptr<BindCastInfo> info;
 	optional_ptr<ClientContext> context;
+	optional_ptr<Binder> binder;
 	QueryLocation query_location;
 
 public:
@@ -216,6 +218,8 @@ public:
 struct DefaultCasts {
 	DUCKDB_API static BoundCastInfo GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,
 	                                                       const LogicalType &target);
+
+	static BoundCastInfo Reinterpreting(BoundCastInfo cast);
 
 	DUCKDB_API static BoundCastInfo StringToListCast(BindCastInput &input, const LogicalType &target,
 	                                                 char array_delimiter);

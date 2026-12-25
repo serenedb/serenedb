@@ -7,6 +7,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static const Identifier &BoundFunctionName(ExpressionState &state) {
@@ -16,7 +18,7 @@ static const Identifier &BoundFunctionName(ExpressionState &state) {
 
 static void ThrowNullElements(const Identifier &func_name, const char *argument) {
 	throw InvalidInputException(
-	    StringUtil::Format("%s: %s can not contain NULL values", SQLIdentifier(func_name), argument));
+	    absl::StrCat(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
 }
 
 template <class TYPE, class OP>
@@ -46,14 +48,14 @@ static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &resu
 	auto rhs_data = FlatVector::GetData<TYPE>(rhs_child);
 
 	BinaryExecutor::Execute<list_entry_t, list_entry_t, TYPE>(
-	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> optional<TYPE> {
+	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> std::optional<TYPE> {
 		    if (left.length != right.length) {
 			    throw InvalidInputException(
 			        "%s: list dimensions must be equal, got left length '%d' and right length '%d'",
-			        SQLIdentifier(func_name), left.length, right.length);
+			        SQLIdentifier::ToString(func_name), left.length, right.length);
 		    }
 		    if (!OP::ALLOW_EMPTY && left.length == 0) {
-			    return nullopt;
+			    return std::nullopt;
 		    }
 		    return OP::Operation(lhs_data + left.offset, rhs_data + right.offset, left.length);
 	    });
@@ -64,7 +66,7 @@ static bool TakesOtherArgumentType(const Expression &argument) {
 	return type.IsUnknown() || type.id() == LogicalTypeId::STRING_LITERAL;
 }
 
-static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -83,15 +85,16 @@ static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) 
 
 	if (bound_function.GetArguments()[0].id() != LogicalTypeId::ARRAY ||
 	    bound_function.GetArguments()[1].id() != LogicalTypeId::ARRAY) {
-		throw InvalidInputException(StringUtil::Format("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                                               SQLIdentifier(bound_function.GetName())));
+		throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(bound_function.GetName()),
+		                                         ": Arguments must be arrays of FLOAT or DOUBLE"));
 	}
 
 	const auto lhs_size = ArrayType::GetSize(bound_function.GetArguments()[0]);
 	const auto rhs_size = ArrayType::GetSize(bound_function.GetArguments()[1]);
 
 	if (lhs_size != rhs_size) {
-		throw BinderException("%s: Array arguments must be of the same size", SQLIdentifier(bound_function.GetName()));
+		throw BinderException("%s: Array arguments must be of the same size",
+		                      SQLIdentifier::ToString(bound_function.GetName()));
 	}
 
 	const auto &lhs_element_type = ArrayType::GetChildType(bound_function.GetArguments()[0]);
@@ -100,13 +103,13 @@ static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) 
 	LogicalType common_type;
 	if (!LogicalType::TryGetMaxLogicalType(context, lhs_element_type, rhs_element_type, common_type)) {
 		throw BinderException("%s: Cannot infer common element type (left = '%s', right = '%s')",
-		                      SQLIdentifier(bound_function.GetName()), lhs_element_type.ToString(),
+		                      SQLIdentifier::ToString(bound_function.GetName()), lhs_element_type.ToString(),
 		                      rhs_element_type.ToString());
 	}
 
 	if (common_type.id() != LogicalTypeId::FLOAT && common_type.id() != LogicalTypeId::DOUBLE) {
 		throw BinderException("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                      SQLIdentifier(bound_function.GetName()));
+		                      SQLIdentifier::ToString(bound_function.GetName()));
 	}
 
 	bound_function.GetArguments()[0] = LogicalType::ARRAY(common_type, lhs_size);
@@ -166,7 +169,7 @@ static void ArrayBinaryFold(DataChunk &args, ExpressionState &state, Vector &res
 	}
 }
 
-static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput &input) -> unique_ptr<BaseStatistics> {
+static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput &input) -> std::unique_ptr<BaseStatistics> {
 	const auto &lhs_stats = input.child_stats[0];
 	const auto &rhs_stats = input.child_stats[1];
 	auto new_stats = NumericStats::CreateUnknown(input.expr.GetReturnType());
@@ -182,7 +185,7 @@ static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput
 		return new_stats.ToUnique();
 	}
 
-	input.expr.FunctionMutable().GetProperties().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+	input.expr.FunctionMutable().SetErrorMode(FunctionErrors::CANNOT_ERROR);
 
 	return new_stats.ToUnique();
 }
@@ -333,7 +336,7 @@ static void ArrayNormalize(DataChunk &args, ExpressionState &state, Vector &resu
 	}
 }
 
-static unique_ptr<FunctionData> ArrayNormalizeBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ArrayNormalizeBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	bound_function.SetReturnType(input.GetArguments()[0]->GetReturnType());
 	return nullptr;

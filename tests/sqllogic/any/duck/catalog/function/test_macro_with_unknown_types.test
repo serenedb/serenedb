@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test MACRO binding with unknown parameter types.

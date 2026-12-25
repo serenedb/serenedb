@@ -17,13 +17,13 @@ namespace duckdb {
 
 namespace regexp_util {
 
-bool TryParseConstantPattern(optional<Value> pattern_value, string &constant_string);
-void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, bool *global_replace = nullptr,
+bool TryParseConstantPattern(std::optional<Value> pattern_value, std::string &constant_string);
+void ParseRegexOptions(const std::string &options, duckdb_re2::RE2::Options &result, bool *global_replace = nullptr,
                        bool *no_match_returns_input = nullptr);
 void ParseRegexOptions(const Value &options_str, RE2::Options &target, bool *global_replace = nullptr,
                        bool *no_match_returns_input = nullptr);
-void ParseGroupNameList(const string &function_name, const Value &list_val, const string &pattern_string,
-                        RE2::Options &options, bool require_constant_pattern, vector<string> &out_names,
+void ParseGroupNameList(const std::string &function_name, const Value &list_val, const std::string &pattern_string,
+                        RE2::Options &options, bool require_constant_pattern, std::vector<std::string> &out_names,
                         child_list_t<LogicalType> &out_struct_children);
 
 idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base);
@@ -39,8 +39,8 @@ inline duckdb_re2::StringPiece CreateStringPiece(const string_t &input) {
 
 struct RegexpExtractAll {
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result);
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
-	static unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                                     FunctionData *bind_data);
 };
 
@@ -50,27 +50,27 @@ struct RegexpSubstring {
 
 struct RegexpBaseBindData : public FunctionData {
 	RegexpBaseBindData();
-	RegexpBaseBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern = true);
+	RegexpBaseBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern = true);
 	~RegexpBaseBindData() override;
 
 	duckdb_re2::RE2::Options options;
-	string constant_string;
+	std::string constant_string;
 	bool constant_pattern;
 
 	bool Equals(const FunctionData &other_p) const override;
 };
 
 struct RegexpExtractAllStructBindData : public RegexpBaseBindData {
-	RegexpExtractAllStructBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern,
-	                               vector<string> group_names)
+	RegexpExtractAllStructBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern,
+	                               std::vector<std::string> group_names)
 	    : RegexpBaseBindData(options, std::move(constant_string), constant_pattern),
 	      group_names(std::move(group_names)) {
 	}
 
-	vector<string> group_names; // order preserved
+	std::vector<std::string> group_names; // order preserved
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<RegexpExtractAllStructBindData>(options, constant_string, constant_pattern, group_names);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<RegexpExtractAllStructBindData>(options, constant_string, constant_pattern, group_names);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -81,37 +81,36 @@ struct RegexpExtractAllStructBindData : public RegexpBaseBindData {
 
 struct RegexpExtractAllStruct {
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result);
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
-	static unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                                     FunctionData *bind_data);
 };
 
 struct RegexpMatchesBindData : public RegexpBaseBindData {
-	RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern);
-	RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern,
-	                      string range_min, string range_max, bool range_success);
+	RegexpMatchesBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern);
+	RegexpMatchesBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern,
+	                      std::string range_min, std::string range_max, bool range_success);
 
-	string range_min;
-	string range_max;
+	std::string range_min;
+	std::string range_max;
 	bool range_success;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 };
 
 struct RegexpReplaceBindData : public RegexpBaseBindData {
 	RegexpReplaceBindData();
-	RegexpReplaceBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern,
-	                      bool global_replace, bool postgres_replacement = false);
+	RegexpReplaceBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern,
+	                      bool global_replace);
 
 	bool global_replace;
-	bool postgres_replacement;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
 };
 
 struct RegexpExtractBindData : public RegexpBaseBindData {
-	RegexpExtractBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern,
+	RegexpExtractBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern,
 	                      int8_t group_index, bool no_match_returns_input = false);
 
 	// `regexp_extract` always extracts a single capture group. -1 represents "no group requested"
@@ -121,7 +120,7 @@ struct RegexpExtractBindData : public RegexpBaseBindData {
 	// the regexp_replace -> regexp_extract optimizer rewrite).
 	bool no_match_returns_input = false;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
 };
 
@@ -206,7 +205,7 @@ private:
 	static constexpr idx_t CAPACITY = 8;
 
 	duckdb_re2::RE2::Options options;
-	vector<pair<string, unique_ptr<duckdb_re2::RE2>>> entries;
+	std::vector<std::pair<std::string, std::unique_ptr<duckdb_re2::RE2>>> entries;
 	idx_t last_used = 0;
 	idx_t next_replaced = 0;
 };
@@ -221,8 +220,8 @@ struct RegexPatternCacheState : public FunctionLocalState {
 	std::string replaced;
 };
 
-unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                    FunctionData *bind_data);
-unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input);
+std::unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input);
 
 } // namespace duckdb

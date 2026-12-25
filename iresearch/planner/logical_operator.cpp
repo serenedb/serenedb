@@ -2,11 +2,7 @@
 
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include "iresearch/original/std/sstream.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
@@ -17,33 +13,35 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 LogicalOperator::LogicalOperator(LogicalOperatorType type)
     : type(type), estimated_cardinality(0), has_estimated_cardinality(false) {
 }
 
-LogicalOperator::LogicalOperator(LogicalOperatorType type, vector<unique_ptr<Expression>> expressions)
+LogicalOperator::LogicalOperator(LogicalOperatorType type, std::vector<std::unique_ptr<Expression>> expressions)
     : type(type), expressions(std::move(expressions)), estimated_cardinality(0), has_estimated_cardinality(false) {
 }
 
-LogicalOperator::~LogicalOperator() {
-}
+LogicalOperator::~LogicalOperator() = default;
 
-vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
-	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};
+std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
+	return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
 }
 
 optional_ptr<LogicalOperator> LogicalOperator::GetBindingChild() {
 	return nullptr;
 }
 
-void LogicalOperator::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalOperator::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 }
 
-vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
-	vector<reference<LogicalOperator>> chain;
-	reference<LogicalOperator> source = *this;
+std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
+	std::vector<std::reference_wrapper<LogicalOperator>> chain;
+	std::reference_wrapper<LogicalOperator> source = *this;
 	for (auto child = GetBindingChild(); child; child = source.get().GetBindingChild()) {
 		chain.push_back(source);
 		source = *child;
@@ -69,15 +67,15 @@ TableIndex LogicalOperator::GetRootIndex() {
 	}
 	return root_index;
 }
-void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<string> &result) const {
+void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result) const {
 	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 	}
 }
 
 void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const {
 	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 	}
 }
 
@@ -95,33 +93,19 @@ void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
 }
 
 // LCOV_EXCL_START
-string LogicalOperator::ColumnBindingsToString(const vector<ColumnBinding> &bindings) {
-	string result = "{";
-	for (idx_t i = 0; i < bindings.size(); i++) {
-		if (i != 0) {
-			result += ", ";
-		}
-		result += bindings[i].ToString();
-	}
-	return result + "}";
+std::string LogicalOperator::ColumnBindingsToString(const std::vector<ColumnBinding> &bindings) {
+	return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()), "}");
 }
 
 // LCOV_EXCL_STOP
 
-string LogicalOperator::GetName() const {
-	return LogicalOperatorToString(type);
+std::string LogicalOperator::GetName() const {
+	return std::string(LogicalOperatorToString(type));
 }
 
-InsertionOrderPreservingMap<string> LogicalOperator::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	string expressions_info;
-	for (idx_t i = 0; i < expressions.size(); i++) {
-		if (i > 0) {
-			expressions_info += "\n";
-		}
-		expressions_info += expressions[i]->GetName();
-	}
-	result["Expressions"] = expressions_info;
+InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
 	SetParamsEstimatedCardinality(result);
 	return result;
 }
@@ -152,15 +136,17 @@ bool LogicalOperator::HasSideEffects() const {
 	return false;
 }
 
+bool LogicalOperator::HasOwnVolatileExpressions() const {
+	bool is_volatile = false;
+	LogicalOperatorVisitor::EnumerateExpressions(*this, [&](const std::unique_ptr<Expression> *expression) {
+		is_volatile |= (*expression)->IsVolatile();
+	});
+	return is_volatile;
+}
+
 bool LogicalOperator::HasVolatileExpressions() const {
 	StackDepth::Check();
-	bool is_volatile = false;
-	LogicalOperatorVisitor::EnumerateExpressions(*this, [&](const unique_ptr<Expression> *expression) {
-		if ((*expression)->IsVolatile()) {
-			is_volatile = true;
-		}
-	});
-	if (is_volatile) {
+	if (HasOwnVolatileExpressions()) {
 		return true;
 	}
 	for (auto &child : children) {
@@ -187,8 +173,8 @@ void LogicalOperator::ResolveOwnTypes() {
 	D_ASSERT(types.size() == GetColumnBindings().size());
 }
 
-vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(TableIndex table_idx, idx_t column_count) {
-	vector<ColumnBinding> result;
+std::vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(TableIndex table_idx, idx_t column_count) {
+	std::vector<ColumnBinding> result;
 	result.reserve(column_count);
 	for (idx_t i = 0; i < column_count; i++) {
 		result.emplace_back(table_idx, ProjectionIndex(i));
@@ -196,12 +182,12 @@ vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(TableIndex table_i
 	return result;
 }
 
-vector<LogicalType> LogicalOperator::MapTypes(const vector<LogicalType> &types,
-                                              const vector<ProjectionIndex> &projection_map) {
+std::vector<LogicalType> LogicalOperator::MapTypes(const std::vector<LogicalType> &types,
+                                              const std::vector<ProjectionIndex> &projection_map) {
 	if (projection_map.empty()) {
 		return types;
 	} else {
-		vector<LogicalType> result_types;
+		std::vector<LogicalType> result_types;
 		result_types.reserve(projection_map.size());
 		for (auto index : projection_map) {
 			result_types.push_back(types[index]);
@@ -210,12 +196,12 @@ vector<LogicalType> LogicalOperator::MapTypes(const vector<LogicalType> &types,
 	}
 }
 
-vector<ColumnBinding> LogicalOperator::MapBindings(const vector<ColumnBinding> &bindings,
-                                                   const vector<ProjectionIndex> &projection_map) {
+std::vector<ColumnBinding> LogicalOperator::MapBindings(const std::vector<ColumnBinding> &bindings,
+                                                   const std::vector<ProjectionIndex> &projection_map) {
 	if (projection_map.empty()) {
 		return bindings;
 	} else {
-		vector<ColumnBinding> result_bindings;
+		std::vector<ColumnBinding> result_bindings;
 		result_bindings.reserve(projection_map.size());
 		for (auto index : projection_map) {
 			result_bindings.push_back(bindings[index]);
@@ -224,11 +210,11 @@ vector<ColumnBinding> LogicalOperator::MapBindings(const vector<ColumnBinding> &
 	}
 }
 
-string LogicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
+std::string LogicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
 	auto renderer = context ? TreeRenderer::CreateRenderer(*context, format) : TreeRenderer::CreateRenderer(format);
 	if (!renderer) {
 		// formats without output (e.g. "no_output") render nothing
-		return string();
+		return std::string();
 	}
 	StringTreeRenderer ss;
 	auto tree = RenderTree::CreateRenderTree(*this);
@@ -261,32 +247,6 @@ void LogicalOperator::Verify(ClientContext &context) {
 			}
 		}
 		D_ASSERT(!str.empty());
-
-		// verify that serialization + deserialization round-trips correctly
-		if (expressions[expr_idx]->HasParameter()) {
-			continue;
-		}
-		MemoryStream stream(Allocator::Get(context));
-		// We are serializing a query plan
-		try {
-			SerializationOptions options;
-			options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-
-			BinarySerializer::Serialize(*expressions[expr_idx], stream, options);
-		} catch (NotImplementedException &ex) {
-			// ignore for now (FIXME)
-			continue;
-		}
-		// Rewind the stream
-		stream.Rewind();
-
-		bound_parameter_map_t parameters;
-		auto deserialized_expression = BinaryDeserializer::Deserialize<Expression>(stream, context, parameters);
-
-		// FIXME: expressions might not be equal yet because of statistics propagation
-		continue;
-		D_ASSERT(Expression::Equals(expressions[expr_idx], deserialized_expression));
-		D_ASSERT(expressions[expr_idx]->Hash() == deserialized_expression->Hash());
 	}
 	D_ASSERT(!ToString().empty());
 	for (auto &child : children) {
@@ -295,7 +255,7 @@ void LogicalOperator::Verify(ClientContext &context) {
 #endif
 }
 
-void LogicalOperator::AddChild(unique_ptr<LogicalOperator> child) {
+void LogicalOperator::AddChild(std::unique_ptr<LogicalOperator> child) {
 	D_ASSERT(child);
 	children.push_back(std::move(child));
 }
@@ -307,36 +267,32 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
 	}
 	idx_t max_cardinality = 0;
 	for (auto &child : children) {
-		max_cardinality = MaxValue(child->EstimateCardinality(context), max_cardinality);
+		max_cardinality = std::max(child->EstimateCardinality(context), max_cardinality);
 	}
 	has_estimated_cardinality = true;
 	estimated_cardinality = max_cardinality;
 	return estimated_cardinality;
 }
 
-vector<TableIndex> LogicalOperator::GetTableIndex() const {
-	return vector<TableIndex> {};
+std::vector<TableIndex> LogicalOperator::GetTableIndex() const {
+	return std::vector<TableIndex> {};
 }
 
-unique_ptr<LogicalOperator> LogicalOperator::Copy(ClientContext &context) const {
-	MemoryStream stream(Allocator::Get(context));
-	SerializationOptions options;
-	options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-	BinarySerializer serializer(stream, options);
-	try {
-		serializer.Begin();
-		this->Serialize(serializer);
-		serializer.End();
-	} catch (NotImplementedException &ex) {
-		ErrorData error(ex);
-		throw NotImplementedException("Logical Operator Copy requires the logical operator and all of its children to "
-		                              "be serializable: " +
-		                              error.RawMessage());
+std::unique_ptr<LogicalOperator> LogicalOperator::Copy() const {
+	return nullptr;
+}
+
+std::unique_ptr<LogicalOperator> LogicalOperator::WithChildren(std::unique_ptr<LogicalOperator> copy) const {
+	StackDepth::Check();
+	copy->children.reserve(children.size());
+	for (const auto &child : children) {
+		auto child_copy = child->Copy();
+		if (!child_copy) {
+			return nullptr;
+		}
+		copy->children.push_back(std::move(child_copy));
 	}
-	stream.Rewind();
-	bound_parameter_map_t parameters;
-	auto op_copy = BinaryDeserializer::Deserialize<LogicalOperator>(stream, context, parameters);
-	return op_copy;
+	return copy;
 }
 
 } // namespace duckdb

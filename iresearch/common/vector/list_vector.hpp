@@ -16,7 +16,7 @@ namespace duckdb {
 
 class VectorListBuffer : public StandardVectorBuffer {
 public:
-	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, unique_ptr<Vector> vector);
+	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, std::unique_ptr<Vector> vector);
 	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, const LogicalType &list_type,
 	                          capacity_t child_capacity = capacity_t(STANDARD_VECTOR_SIZE));
 	explicit VectorListBuffer(capacity_t capacity, const LogicalType &list_type,
@@ -33,7 +33,7 @@ public:
 	const Vector &GetChild() const {
 		return *child;
 	}
-	unique_ptr<Vector> &GetChildMutable() {
+	std::unique_ptr<Vector> &GetChildMutable() {
 		return child;
 	}
 	void Reserve(idx_t to_reserve);
@@ -54,44 +54,26 @@ public:
 	idx_t GetDataSize(const LogicalType &type, idx_t count) const override;
 	idx_t GetAllocationSize() const override;
 	void ToUnifiedFormat(UnifiedVectorFormat &format) const override;
-	buffer_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
+	std::shared_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
 	Value GetValue(const LogicalType &type, idx_t index) const override;
 	void SetValue(const LogicalType &type, idx_t index, const Value &val) override;
 
 protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
-	buffer_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
+	std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
+	std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
 	void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
 	                  idx_t target_offset, idx_t copy_count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
 	//! child vectors used for nested data
-	unique_ptr<Vector> child;
+	std::unique_ptr<Vector> child;
 };
 
 struct ListVector {
-	[[deprecated("Use FlatVector::GetData<list_entry_t> instead")]] static inline const list_entry_t *
-	GetData(const Vector &v) {
-		if (v.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-			throw InternalException("ListVector::GetData called on dictionary vector");
-		}
-		return FlatVector::GetData<const list_entry_t>(v);
-	}
-	[[deprecated("Use FlatVector::GetData<list_entry_t> instead")]] static inline list_entry_t *GetData(Vector &v) {
-		if (v.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-			throw InternalException("ListVector::GetData called on dictionary vector");
-		}
-		return FlatVector::GetDataMutable<list_entry_t>(v);
-	}
-	//! Gets a reference to the underlying child-vector of a list
-	[[deprecated("Use ListVector::GetChild instead")]] DUCKDB_API static const Vector &GetEntry(const Vector &vector);
-	//! Gets a reference to the underlying child-vector of a list
-	[[deprecated("Use ListVector::GetChild or ListVector::GetChildMutable instead")]] DUCKDB_API static Vector &
-	GetEntry(Vector &vector);
 	//! Gets a reference to the underlying child-vector of a list
 	DUCKDB_API static const Vector &GetChild(const Vector &vector);
 	//! Gets a mutable reference to the underlying child-vector of a list

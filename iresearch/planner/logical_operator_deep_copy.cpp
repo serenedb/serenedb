@@ -6,14 +6,16 @@
 
 namespace duckdb {
 
-LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bound_parameter_map_t> parameter_data)
-    : binder(binder), parameter_data(parameter_data) {
+LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder) : binder(binder) {
 }
 
-unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(unique_ptr<duckdb::LogicalOperator> &op) {
-	auto copy = op->Copy(binder.context);
+std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(const LogicalOperator &op) {
+	auto copy = op.Copy();
+	if (!copy) {
+		return nullptr;
+	}
 	VisitOperator(*copy);
-	TableBindingReplacer replacer(table_idx_replacements, parameter_data);
+	TableBindingReplacer replacer(table_idx_replacements);
 	replacer.VisitOperator(*copy);
 	return copy;
 }
@@ -29,7 +31,7 @@ struct TableIndexAccessor {
 
 template <>
 struct TableIndexAccessor<LogicalAggregate> {
-	static vector<reference<TableIndex>> Get(LogicalAggregate &plan) {
+	static std::vector<std::reference_wrapper<TableIndex>> Get(LogicalAggregate &plan) {
 		return {std::ref(plan.group_index), std::ref(plan.aggregate_index), std::ref(plan.groupings_index)};
 	}
 };
@@ -179,47 +181,17 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 		break;
 	}
 
-	case LogicalOperatorType::LOGICAL_INSERT: {
-		ReplaceTableIndex<LogicalInsert>(op);
-		break;
-	}
-	case LogicalOperatorType::LOGICAL_DELETE: {
-		ReplaceTableIndex<LogicalDelete>(op);
-		break;
-	}
-	case LogicalOperatorType::LOGICAL_UPDATE: {
-		ReplaceTableIndex<LogicalUpdate>(op);
-		break;
-	}
-	case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-		ReplaceTableIndex<LogicalMergeInto>(op);
-		break;
-	}
-
 	default:
 		break;
 	}
 }
 
-TableBindingReplacer::TableBindingReplacer(unordered_map<TableIndex, TableIndex> &table_idx_replacements,
-                                           optional_ptr<bound_parameter_map_t> parameter_data)
-    : table_idx_replacements(table_idx_replacements), parameter_data(parameter_data) {
+TableBindingReplacer::TableBindingReplacer(irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements)
+    : table_idx_replacements(table_idx_replacements) {
 }
 
 void TableBindingReplacer::VisitOperator(LogicalOperator &op) {
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-		// The visitor does not catch the correlated_column vector of DEPENDENT_JOINs,
-		// therefore we need to special case it.
-		auto &join = op.Cast<LogicalDependentJoin>();
-		for (auto &col : join.correlated_columns) {
-			auto entry = table_idx_replacements.find(col.binding.table_index);
-			if (entry != table_idx_replacements.end()) {
-				col.binding.table_index = entry->second;
-			}
-		}
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
 		// The visitor does not catch the correlated_column vector,
@@ -275,24 +247,13 @@ void TableBindingReplacer::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-void TableBindingReplacer::VisitExpression(unique_ptr<Expression> *expression) {
+void TableBindingReplacer::VisitExpression(std::unique_ptr<Expression> *expression) {
 	auto &expr = *expression;
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &bound_column_ref = expr->Cast<BoundColumnRefExpression>();
 		auto entry = table_idx_replacements.find(bound_column_ref.Binding().table_index);
 		if (entry != table_idx_replacements.end()) {
 			bound_column_ref.BindingMutable().table_index = entry->second;
-		}
-	} else if (expr->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
-		// we have to replace the parameter data if it is a bound parameter
-		// because while the parameter data is copied, it does not contain the
-		// correct pointer to the parameter data
-		auto &bound_parameter = expr->Cast<BoundParameterExpression>();
-		if (parameter_data) {
-			auto entry = parameter_data->find(bound_parameter.Identifier());
-			if (entry != parameter_data->end()) {
-				bound_parameter.ParameterDataMutable() = entry->second;
-			}
 		}
 	}
 

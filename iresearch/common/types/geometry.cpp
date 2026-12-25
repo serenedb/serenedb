@@ -8,47 +8,21 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
+#include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+
 //----------------------------------------------------------------------------------------------------------------------
 // Internals
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
-
-static inline VertexXY BSwap(const VertexXY &v) {
-	VertexXY result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	return result;
-}
-
-static inline VertexXYZ BSwap(const VertexXYZ &v) {
-	VertexXYZ result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	return result;
-}
-
-static inline VertexXYM BSwap(const VertexXYM &v) {
-	VertexXYM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.m = BSwap(v.m);
-	return result;
-}
-
-static inline VertexXYZM BSwap(const VertexXYZM &v) {
-	VertexXYZM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	result.m = BSwap(v.m);
-	return result;
-}
 
 namespace {
 
@@ -62,8 +36,7 @@ public:
 		if (pos + sizeof(T) > end) {
 			throw InvalidInputException("Writing beyond end of binary data at position %zu", pos - beg);
 		}
-		auto le_value = BSwapIfBE(value);
-		memcpy(pos, &le_value, sizeof(T));
+		absl::little_endian::Store(pos, value);
 		pos += sizeof(T);
 	}
 
@@ -124,7 +97,7 @@ public:
 
 	bool TryMatch(const char *str) {
 		auto ptr = pos;
-		while (*str && pos < end && StringUtil::CharacterToLower(*pos) == StringUtil::CharacterToLower(*str)) {
+		while (*str && pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(*str)) {
 			pos++;
 			str++;
 		}
@@ -137,7 +110,7 @@ public:
 	}
 
 	bool TryMatch(char c) {
-		if (pos < end && StringUtil::CharacterToLower(*pos) == StringUtil::CharacterToLower(c)) {
+		if (pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(c)) {
 			pos++;
 			SkipWhitespace(); // remove trailing whitespace
 			return true;      // matched
@@ -200,8 +173,8 @@ public:
 		return false;
 	}
 
-	string GetErrorMessage() const {
-		return StringUtil::Format("Failed to parse geometry: %s at offset %lu", error_message, error_offset);
+	std::string GetErrorMessage() const {
+		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
 	InvalidInputException MakeError() const {
@@ -218,7 +191,7 @@ public:
 	}
 
 	void SkipWhitespace() {
-		while (pos < end && StringUtil::CharacterIsSpace(*pos)) {
+		while (pos < end && absl::ascii_isspace(*pos)) {
 			pos++;
 		}
 	}
@@ -228,15 +201,13 @@ private:
 	const char *pos;
 	const char *end;
 	QueryLocation query_location;
-	string error_message;
+	std::string error_message;
 	idx_t error_offset = 0;
 };
 
 //! Returns false if the text is not valid WKT, the error is recorded in the reader
 bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, bool parent_has_z, bool parent_has_m) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		return reader.SetError("Geometry string exceeds maximum recursion depth of %d", Geometry::MAX_RECURSION_DEPTH);
-	}
+	StackDepth::Check();
 
 	// Skip leading whitespace
 	reader.SkipWhitespace();
@@ -546,9 +517,7 @@ bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, 
 }
 
 void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool parent_has_z, bool parent_has_m) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		throw InvalidInputException("Geometry exceeds maximum recursion depth of %d", Geometry::MAX_RECURSION_DEPTH);
-	}
+	StackDepth::Check();
 
 	// Read the byte order (should always be 1 for little-endian)
 	auto byte_order = reader.Read<uint8_t>();
@@ -1015,7 +984,6 @@ void ConvertWKB(WKBReader &reader, FixedSizeBlobWriter &writer) {
 // Public interface
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
-constexpr const idx_t Geometry::MAX_RECURSION_DEPTH;
 
 static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, bool strict, bool wkb_in_heap) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
@@ -1055,8 +1023,7 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 		return true;
 	}
 
-	// Copy the WKB as-is
-	result = wkb_in_heap ? wkb : heap.AddBlob(wkb.GetData(), wkb.GetSize());
+	result = wkb_in_heap ? wkb : heap.CopyBlob(wkb);
 	return true;
 }
 
@@ -1076,11 +1043,11 @@ bool Geometry::FromBinary(const Vector &source, Vector &result, idx_t count, boo
 	}
 
 	auto all_ok = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
 		string_t geom;
 		if (!FromBinary(wkb, geom, heap, false)) {
 			all_ok = false;
-			return nullopt;
+			return std::nullopt;
 		}
 		return geom;
 	});
@@ -1117,12 +1084,10 @@ static bool TryParseHexWKB(const string_t &text, string_t &result, StringHeap &h
 	const auto hex = text.GetData();
 	const auto out = wkb.GetDataWriteable();
 	for (idx_t i = 0; i < wkb.GetSize(); i++) {
-		const auto high = Blob::HexValue(hex[2 * i]);
-		const auto low = Blob::HexValue(hex[2 * i + 1]);
-		if (high < 0 || low < 0) {
+		if (!absl::IsHexDigit(hex[2 * i]) || !absl::IsHexDigit(hex[2 * i + 1])) {
 			return false;
 		}
-		out[i] = static_cast<char>(high << 4 | low);
+		out[i] = static_cast<char>(absl::HexDigitValue(hex[2 * i]) << 4 | absl::HexDigitValue(hex[2 * i + 1]));
 	}
 	wkb.Finalize();
 	return ReadWKB(wkb, result, heap, false, true);
@@ -1137,7 +1102,7 @@ static bool TryParseText(const string_t &text, TextReader &reader, string_t &res
 	return TryParseWKT(reader, result, heap, trailing_text);
 }
 
-bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, string &error_message) {
+bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, std::string &error_message) {
 	TextReader reader(wkt_text.GetData(), static_cast<uint32_t>(wkt_text.GetSize()));
 	bool trailing_text;
 	if (!TryParseText(wkt_text, reader, result, heap, trailing_text)) {
@@ -1185,7 +1150,7 @@ string_t Geometry::ToString(StringHeap &heap, const string_t &geom) {
 	                                              NumericCast<idx_t>(end - char_ptr_cast(buffer)));
 }
 
-pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
+std::pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
 	return reader.ReadHeader();
 }
@@ -1196,20 +1161,8 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
-#if DUCKDB_IS_BIG_ENDIAN
-	double be_buffer[sizeof(VERTEX_TYPE)];
-	auto be_ptr = reinterpret_cast<const_data_ptr_t>(be_buffer);
-#endif
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-#if DUCKDB_IS_BIG_ENDIAN
-		auto vert_ofs = vert_idx * sizeof(VERTEX_TYPE);
-		for (idx_t i = 0; i < sizeof(VERTEX_TYPE) / sizeof(double); ++i) {
-			be_buffer[i] = LoadLE<double>(ptr + vert_ofs + i * sizeof(double));
-		}
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(be_ptr);
-#else
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
-#endif
+		const auto vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}
@@ -1755,473 +1708,6 @@ static void FromVectorizedFormatInternal(const Vector &source, Vector &target, i
 	default:
 		throw NotImplementedException("Unsupported geometry type %d", static_cast<int>(geom_type));
 	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-// LEGACY GEOMETRY CONVERSION
-//----------------------------------------------------------------------------------------------------------------------
-
-static uint32_t FromLegacyGeometryRequiredSize(WKBReader &reader) {
-	reader.Skip(sizeof(uint8_t)); // type
-	const auto flags = reader.Read<uint8_t>();
-	reader.Skip(sizeof(uint16_t));
-	reader.Skip(sizeof(uint32_t)); // padding
-
-	// Parse flags
-	const auto has_z = (flags & 0x01) != 0;
-	const auto has_m = (flags & 0x02) != 0;
-	const auto has_bbox = (flags & 0x04) != 0;
-
-	const auto format_v1 = (flags & 0x40) != 0;
-	const auto format_v0 = (flags & 0x80) != 0;
-
-	if (format_v1 || format_v0) {
-		// Unsupported version, throw an error
-		throw InvalidInputException("Cannot import an unknown version of the spatial geometry format!");
-	}
-
-	if (has_bbox) {
-		// Skip past bbox if present
-		reader.Skip(sizeof(float) * 2 * (2 + has_z + has_m));
-	}
-
-	// Create root geometry
-	const auto vert_width = (2 + has_z + has_m) * sizeof(double);
-
-	uint32_t total_size = 0;
-	while (!reader.IsAtEnd()) {
-		const auto type = static_cast<GeometryType>(reader.Read<uint32_t>() + 1);
-		const auto size = reader.Read<uint32_t>();
-
-		// Endianness + type
-		total_size += sizeof(uint8_t) + sizeof(uint32_t);
-
-		switch (type) {
-		case GeometryType::POINT: {
-			// Points have a fixed size
-			reader.Skip(size * vert_width);
-			total_size += vert_width;
-		} break;
-		case GeometryType::LINESTRING: {
-			reader.Skip(size * vert_width);
-			total_size += sizeof(uint32_t) + (size * vert_width);
-		} break;
-		case GeometryType::POLYGON: {
-			total_size += sizeof(uint32_t); // ring count
-			auto ring_reader = reader;
-			reader.Skip(size * sizeof(uint32_t) + (size % 2) * sizeof(uint32_t));
-			for (uint32_t ring_idx = 0; ring_idx < size; ring_idx++) {
-				const auto ring_size = ring_reader.Read<uint32_t>();
-				reader.Skip(vert_width * ring_size);
-				total_size += sizeof(uint32_t) + ring_size * vert_width;
-			}
-		} break;
-		case GeometryType::MULTIPOINT:
-		case GeometryType::MULTILINESTRING:
-		case GeometryType::MULTIPOLYGON:
-		case GeometryType::GEOMETRYCOLLECTION: {
-			total_size += sizeof(uint32_t); // item count
-		} break;
-		default:
-			throw InvalidInputException("Unsupported geometry type in legacy geometry!");
-		}
-	}
-	return total_size;
-}
-
-static void FromLegacyGeometryConversion(WKBReader &reader, FixedSizeBlobWriter &writer) {
-	reader.Skip(sizeof(uint8_t)); // type
-	const auto flags = reader.Read<uint8_t>();
-	reader.Skip(sizeof(uint16_t));
-	reader.Skip(sizeof(uint32_t)); // padding
-
-	// Parse flags
-	const auto has_z = (flags & 0x01) != 0;
-	const auto has_m = (flags & 0x02) != 0;
-	const auto has_bbox = (flags & 0x04) != 0;
-
-	const auto format_v1 = (flags & 0x40) != 0;
-	const auto format_v0 = (flags & 0x80) != 0;
-
-	if (format_v1 || format_v0) {
-		// Unsupported version, throw an error
-		throw InvalidInputException("Cannot import an unknown version of the spatial geometry format!");
-	}
-
-	if (has_bbox) {
-		// Skip past bbox if present
-		reader.Skip(sizeof(float) * 2 * (2 + has_z + has_m));
-	}
-
-	// Create root geometry
-	const auto vert_width = (2 + has_z + has_m) * sizeof(double);
-
-	while (!reader.IsAtEnd()) {
-		const auto type = static_cast<GeometryType>(reader.Read<uint32_t>() + 1);
-		const auto size = reader.Read<uint32_t>();
-
-		// Write endianness + type
-		const auto meta = static_cast<uint32_t>(type) + (has_z ? 1 : 0) * 1000 + (has_m ? 2 : 0) * 1000;
-
-		writer.Write<uint8_t>(1); // little endian
-		writer.Write<uint32_t>(meta);
-
-		switch (type) {
-		case GeometryType::POINT: {
-			if (size == 0) {
-				constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
-				constexpr double empty[4] = {nan, nan, nan, nan};
-				writer.Write(reinterpret_cast<const char *>(empty), vert_width);
-			} else {
-				const auto vert_data = reader.Reserve(vert_width);
-				writer.Write(vert_data, vert_width);
-			}
-		} break;
-		case GeometryType::LINESTRING: {
-			writer.Write<uint32_t>(size);
-
-			const auto vert_size = vert_width * size;
-			const auto vert_data = reader.Reserve(vert_size);
-			writer.Write(vert_data, vert_size);
-		} break;
-		case GeometryType::POLYGON: {
-			writer.Write<uint32_t>(size); // ring count
-			auto ring_reader = reader;
-			reader.Skip(size * sizeof(uint32_t) + (size % 2) * sizeof(uint32_t));
-			for (uint32_t ring_idx = 0; ring_idx < size; ring_idx++) {
-				const auto ring_size = ring_reader.Read<uint32_t>();
-				writer.Write<uint32_t>(ring_size);
-
-				const auto vert_size = vert_width * ring_size;
-				const auto vert_data = reader.Reserve(vert_size);
-
-				writer.Write(vert_data, vert_size);
-			}
-		} break;
-		case GeometryType::MULTIPOINT:
-		case GeometryType::MULTILINESTRING:
-		case GeometryType::MULTIPOLYGON:
-		case GeometryType::GEOMETRYCOLLECTION: {
-			writer.Write<uint32_t>(size); // item count
-		} break;
-		default:
-			throw InvalidInputException("Unsupported geometry type in legacy geometry!");
-		}
-	}
-}
-
-void Geometry::FromSpatialGeometry(const string_t &source, string_t &target, Vector &vector) {
-	WKBReader reader(source.GetData(), static_cast<uint32_t>(source.GetSize()));
-	const auto required_size = FromLegacyGeometryRequiredSize(reader);
-
-	reader.Reset();
-
-	auto blob = StringVector::EmptyString(vector, required_size);
-	const auto blob_data = blob.GetDataWriteable();
-	FixedSizeBlobWriter writer(blob_data, required_size);
-
-	FromLegacyGeometryConversion(reader, writer);
-
-	blob.Finalize();
-	target = blob;
-}
-
-void Geometry::FromSpatialGeometry(const string_t &source, string &target) {
-	WKBReader reader(source.GetData(), static_cast<uint32_t>(source.GetSize()));
-	const auto required_size = FromLegacyGeometryRequiredSize(reader);
-
-	reader.Reset();
-
-	target.resize(required_size);
-	FixedSizeBlobWriter writer(&target[0], required_size);
-
-	FromLegacyGeometryConversion(reader, writer);
-}
-
-namespace {
-
-struct ToSpatialGeometryState {
-	GeometryExtent extent = GeometryExtent::Empty();
-	WKBReader reader = WKBReader(nullptr, 0);
-	GeometryType root_type = GeometryType::INVALID;
-	bool root_hasz = false;
-	bool root_hasm = false;
-	bool root_bbox = false;
-	uint32_t required_size = 0;
-};
-
-} // namespace
-
-template <class V = VertexXY>
-static void ToSpatialGeometryAnalyzeInternal(GeometryType type, ToSpatialGeometryState &state) {
-	state.required_size += sizeof(uint32_t) + sizeof(uint32_t); // type + size
-
-	switch (type) {
-	case GeometryType::POINT: {
-		auto vert = state.reader.Read<V>();
-		if (vert.AllNan()) {
-			// Empty point, skip
-			return;
-		}
-
-		state.extent.Extend(vert);
-		state.required_size += sizeof(V);
-
-	} break;
-	case GeometryType::LINESTRING: {
-		const auto vert_count = state.reader.Read<uint32_t>();
-		for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-			auto vert = state.reader.Read<V>();
-
-			state.extent.Extend(vert);
-			state.required_size += sizeof(V);
-		}
-
-	} break;
-	case GeometryType::POLYGON: {
-		const auto ring_count = state.reader.Read<uint32_t>();
-		for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-			state.required_size += sizeof(uint32_t); // ring count
-
-			const auto vert_count = state.reader.Read<uint32_t>();
-			for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-				auto vert = state.reader.Read<V>();
-
-				state.extent.Extend(vert);
-				state.required_size += sizeof(V);
-			}
-		}
-
-		if (ring_count % 2 == 1) {
-			state.required_size += sizeof(uint32_t); // padding for odd ring count
-		}
-
-	} break;
-	case GeometryType::MULTIPOINT:
-	case GeometryType::MULTILINESTRING:
-	case GeometryType::MULTIPOLYGON:
-	case GeometryType::GEOMETRYCOLLECTION: {
-		state.reader.Skip(sizeof(uint32_t)); // item count
-	} break;
-	default:
-		throw InvalidInputException("Unsupported geometry type in legacy geometry!");
-	}
-}
-
-static void ToSpatialGeometryAnalyze(ToSpatialGeometryState &state) {
-	auto &reader = state.reader;
-
-	while (!reader.IsAtEnd()) {
-		const auto le = reader.Read<uint8_t>();
-		if (le != 1) {
-			throw InvalidInputException(
-			    "Only little-endian legacy geometries are supported for conversion to spatial format!");
-		}
-
-		const auto type_id = reader.Read<uint32_t>();
-		const auto flag = type_id / 1000;
-		const auto type = static_cast<GeometryType>(type_id % 1000);
-		const auto has_z = (flag & 0x01) != 0;
-		const auto has_m = (flag & 0x02) != 0;
-
-		if (state.root_type == GeometryType::INVALID) {
-			state.root_type = type;
-			state.root_hasz = has_z;
-			state.root_hasm = has_m;
-		} else {
-			if (state.root_hasz != has_z) {
-				throw InvalidInputException("All geometries in a spatial blob must have the same Z presence");
-			}
-			if (state.root_hasm != has_m) {
-				throw InvalidInputException("All geometries in a spatial blob must have the same M presence");
-			}
-		}
-
-		if (has_z && has_m) {
-			ToSpatialGeometryAnalyzeInternal<VertexXYZM>(type, state);
-		} else if (has_z) {
-			ToSpatialGeometryAnalyzeInternal<VertexXYZ>(type, state);
-		} else if (has_m) {
-			ToSpatialGeometryAnalyzeInternal<VertexXYM>(type, state);
-		} else {
-			ToSpatialGeometryAnalyzeInternal<VertexXY>(type, state);
-		}
-	}
-
-	// Always require 8 bytes for header
-	state.required_size += sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint32_t);
-
-	if (state.root_type != GeometryType::POINT) {
-		state.root_bbox = true;
-		state.required_size += sizeof(float) * (2 + state.root_hasz + state.root_hasm) * 2; // bbox size
-	} else {
-		state.root_bbox = false;
-	}
-}
-
-static float DoubleToFloatDown(double d) {
-	if (d > static_cast<double>(std::numeric_limits<float>::max())) {
-		return std::numeric_limits<float>::max();
-	}
-	if (d <= static_cast<double>(std::numeric_limits<float>::lowest())) {
-		return std::numeric_limits<float>::lowest();
-	}
-
-	auto f = static_cast<float>(d);
-	if (static_cast<double>(f) <= d) {
-		return f;
-	}
-	return std::nextafter(f, std::numeric_limits<float>::lowest());
-}
-
-static float DoubleToFloatUp(double d) {
-	if (d >= static_cast<double>(std::numeric_limits<float>::max())) {
-		return std::numeric_limits<float>::max();
-	}
-	if (d < static_cast<double>(std::numeric_limits<float>::lowest())) {
-		return std::numeric_limits<float>::lowest();
-	}
-
-	auto f = static_cast<float>(d);
-	if (static_cast<double>(f) >= d) {
-		return f;
-	}
-	return std::nextafter(f, std::numeric_limits<float>::max());
-}
-
-static void ToSpatialGeometryConvert(ToSpatialGeometryState &state, FixedSizeBlobWriter &writer) {
-	auto &reader = state.reader;
-
-	uint8_t flags = 0;
-	if (state.root_hasz) {
-		flags |= 0x01;
-	}
-	if (state.root_hasm) {
-		flags |= 0x02;
-	}
-	if (state.root_bbox) {
-		flags |= 0x04;
-	}
-
-	writer.Write<uint8_t>(static_cast<uint8_t>(state.root_type) - 1); // legacy format is 0-based, subtract 1
-	writer.Write<uint8_t>(flags);
-	writer.Write<uint16_t>(0); // reserved
-	writer.Write<uint32_t>(0); // padding
-
-	if (state.root_bbox) {
-		// Write bbox
-		writer.Write<float>(DoubleToFloatDown(state.extent.x_min));
-		writer.Write<float>(DoubleToFloatDown(state.extent.y_min));
-		writer.Write<float>(DoubleToFloatUp(state.extent.x_max));
-		writer.Write<float>(DoubleToFloatUp(state.extent.y_max));
-
-		if (state.root_hasz) {
-			writer.Write<float>(DoubleToFloatDown(state.extent.z_min));
-			writer.Write<float>(DoubleToFloatUp(state.extent.z_max));
-		}
-		if (state.root_hasm) {
-			writer.Write<float>(DoubleToFloatDown(state.extent.m_min));
-			writer.Write<float>(DoubleToFloatUp(state.extent.m_max));
-		}
-	}
-
-	const auto vert_width = (2 + state.root_hasz + state.root_hasm) * sizeof(double);
-
-	while (!reader.IsAtEnd()) {
-		const auto le = reader.Read<uint8_t>();
-
-		if (le != 1) {
-			throw InvalidInputException(
-			    "Only little-endian geometries are supported for conversion to spatial format!");
-		}
-
-		const auto type_id = reader.Read<uint32_t>();
-		const auto type = static_cast<GeometryType>(type_id % 1000);
-
-		writer.Write<uint32_t>(static_cast<uint32_t>(type) - 1); // spatial format is 0-based, subtract 1
-
-		switch (type) {
-		case GeometryType::POINT: {
-			const auto vert_data = reader.Reserve(vert_width);
-
-			constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
-			double empty[4] = {nan, nan, nan, nan};
-
-			memcpy(empty, vert_data, vert_width); // copy vertex data, will overwrite leading dimensions if present
-			auto is_empty = true;
-			for (auto &d : empty) {
-				if (!std::isnan(d)) {
-					is_empty = false;
-					break;
-				}
-			}
-			if (is_empty) {
-				writer.Write<uint32_t>(0); // empty point has 0 vertices
-			} else {
-				writer.Write<uint32_t>(1); // point always has 1 vertex
-				writer.Write(vert_data, vert_width);
-			}
-		} break;
-		case GeometryType::LINESTRING: {
-			const auto vert_count = reader.Read<uint32_t>();
-			writer.Write<uint32_t>(vert_count);
-
-			const auto vert_size = vert_width * vert_count;
-			const auto vert_data = reader.Reserve(vert_size);
-			writer.Write(vert_data, vert_size);
-		} break;
-		case GeometryType::POLYGON: {
-			const auto ring_count = reader.Read<uint32_t>();
-			writer.Write<uint32_t>(ring_count); // ring count
-			auto ring_writer = writer;
-			writer.Skip(ring_count * sizeof(uint32_t) + (ring_count % 2) * sizeof(uint32_t));
-
-			for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-				const auto ring_size = reader.Read<uint32_t>();
-				ring_writer.Write<uint32_t>(ring_size);
-
-				const auto vert_size = vert_width * ring_size;
-				const auto vert_data = reader.Reserve(vert_size);
-				writer.Write(vert_data, vert_size);
-			}
-
-			if (ring_count % 2 == 1) {
-				ring_writer.Write<uint32_t>(0); // padding for odd ring count
-			}
-		} break;
-		case GeometryType::MULTIPOINT:
-		case GeometryType::MULTILINESTRING:
-		case GeometryType::MULTIPOLYGON:
-		case GeometryType::GEOMETRYCOLLECTION: {
-			const auto item_count = reader.Read<uint32_t>();
-			writer.Write<uint32_t>(item_count); // item count
-		} break;
-		case GeometryType::INVALID:
-			throw InvalidInputException("Unsupported geometry type in legacy geometry!");
-		}
-	}
-}
-
-void Geometry::ToSpatialGeometry(const string_t &source, string &target) {
-	ToSpatialGeometryState state;
-	state.reader = WKBReader(source.GetData(), static_cast<uint32_t>(source.GetSize()));
-
-	ToSpatialGeometryAnalyze(state);
-
-	state.reader.Reset();
-
-	target.resize(state.required_size);
-	FixedSizeBlobWriter writer(&target[0], state.required_size);
-
-	ToSpatialGeometryConvert(state, writer);
-}
-
-LogicalType Geometry::GetSpatialGeometryType() {
-	return LogicalType(LogicalTypeId::BLOB).WithAlias("GEOMETRY");
-}
-
-bool Geometry::IsSpatialGeometryType(const LogicalType &type) {
-	return type.id() == LogicalTypeId::BLOB && type.HasAlias() && type.GetAlias() == "GEOMETRY";
 }
 
 } // namespace duckdb

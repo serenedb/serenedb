@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Window partition keys permit row group ordering without pruning partial partitions
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE db.public.t(k BIGINT,v BIGINT)
+
+statement ok
+INSERT INTO db.public.t SELECT 0,i FROM range(8192) t(i)
+
+statement ok
+INSERT INTO db.public.t SELECT 1,i FROM range(8192) t(i)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT k,n FROM (SELECT k,count(*) OVER (PARTITION BY k) AS n FROM db.public.t) ORDER BY k LIMIT 1;
+----
+0	8192
+
+query
+SELECT k,n FROM (SELECT k,count(*) OVER (PARTITION BY k) AS n FROM db.public.t) ORDER BY k LIMIT 1 OFFSET 4096;
+----
+0	8192
+
+query
+SELECT k,n FROM (SELECT k,count(*) OVER (PARTITION BY k) AS n FROM db.public.t) ORDER BY k DESC LIMIT 1 OFFSET 8192;
+----
+0	8192

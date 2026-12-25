@@ -1,7 +1,9 @@
 #pragma once
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include "iresearch/index/vector_kernels.hpp"
 #include <cmath>
+#include <type_traits>
 
 #if defined(__clang__)
 #define DUCKDB_REASSOCIATE_LOOP _Pragma("clang fp reassociate(on) contract(fast)")
@@ -19,19 +21,23 @@ struct InnerProductOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
-		TYPE result = 0;
+		if constexpr (std::is_same_v<TYPE, float>) {
+			return irs::InnerProduct(lhs_data, rhs_data, count);
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			TYPE result = 0;
 
-		auto lhs_ptr = lhs_data;
-		auto rhs_ptr = rhs_data;
+			auto lhs_ptr = lhs_data;
+			auto rhs_ptr = rhs_data;
 
-		for (idx_t i = 0; i < count; i++) {
-			const auto x = *lhs_ptr++;
-			const auto y = *rhs_ptr++;
-			result += x * y;
+			for (idx_t i = 0; i < count; i++) {
+				const auto x = *lhs_ptr++;
+				const auto y = *rhs_ptr++;
+				result += x * y;
+			}
+
+			return result;
 		}
-
-		return result;
 	}
 };
 
@@ -49,28 +55,22 @@ struct CosineSimilarityOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
-		TYPE distance = 0;
-		TYPE norm_l = 0;
-		TYPE norm_r = 0;
-
-		auto l_ptr = lhs_data;
-		auto r_ptr = rhs_data;
-
-		for (idx_t i = 0; i < count; i++) {
-			const auto x = *l_ptr++;
-			const auto y = *r_ptr++;
-			distance += x * y;
-			norm_l += x * x;
-			norm_r += y * y;
+		if constexpr (std::is_same_v<TYPE, float>) {
+			return irs::CosineSimilarity(lhs_data, rhs_data, count);
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			TYPE distance = 0;
+			TYPE norm_l = 0;
+			TYPE norm_r = 0;
+			for (idx_t i = 0; i < count; i++) {
+				const auto x = lhs_data[i];
+				const auto y = rhs_data[i];
+				distance += x * y;
+				norm_l += x * x;
+				norm_r += y * y;
+			}
+			return irs::CosineFromSums(distance, norm_l, norm_r);
 		}
-
-		const auto denominator = std::sqrt(static_cast<double>(norm_l) * static_cast<double>(norm_r));
-		if (denominator == 0) {
-			return 0;
-		}
-		auto similarity = static_cast<TYPE>(distance / denominator);
-		return std::max(static_cast<TYPE>(-1.0), std::min(similarity, static_cast<TYPE>(1.0)));
 	}
 };
 
@@ -88,20 +88,24 @@ struct DistanceSquaredOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
-		TYPE distance = 0;
+		if constexpr (std::is_same_v<TYPE, float>) {
+			return irs::L2Sqr(lhs_data, rhs_data, count);
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			TYPE distance = 0;
 
-		auto l_ptr = lhs_data;
-		auto r_ptr = rhs_data;
+			auto l_ptr = lhs_data;
+			auto r_ptr = rhs_data;
 
-		for (idx_t i = 0; i < count; i++) {
-			const auto x = *l_ptr++;
-			const auto y = *r_ptr++;
-			const auto diff = x - y;
-			distance += diff * diff;
+			for (idx_t i = 0; i < count; i++) {
+				const auto x = *l_ptr++;
+				const auto y = *r_ptr++;
+				const auto diff = x - y;
+				distance += diff * diff;
+			}
+
+			return distance;
 		}
-
-		return distance;
 	}
 };
 
@@ -119,12 +123,16 @@ struct L1DistanceOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
-		TYPE distance = 0;
-		for (idx_t i = 0; i < count; i++) {
-			distance += std::abs(lhs_data[i] - rhs_data[i]);
+		if constexpr (std::is_same_v<TYPE, float>) {
+			return irs::L1Distance(lhs_data, rhs_data, count);
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			TYPE distance = 0;
+			for (idx_t i = 0; i < count; i++) {
+				distance += std::abs(lhs_data[i] - rhs_data[i]);
+			}
+			return distance;
 		}
-		return distance;
 	}
 };
 
@@ -143,12 +151,16 @@ struct L1NormOp {
 struct NormSquaredOp {
 	template <class TYPE>
 	static TYPE Operation(const TYPE *data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
-		TYPE norm = 0;
-		for (idx_t i = 0; i < count; i++) {
-			norm += data[i] * data[i];
+		if constexpr (std::is_same_v<TYPE, float>) {
+			return irs::NormL2Sqr(data, count);
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			TYPE norm = 0;
+			for (idx_t i = 0; i < count; i++) {
+				norm += data[i] * data[i];
+			}
+			return norm;
 		}
-		return norm;
 	}
 };
 

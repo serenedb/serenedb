@@ -22,7 +22,6 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/common/vector.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
@@ -39,7 +38,6 @@ namespace duckdb {
 
 class BoundFunctionExpression;
 class ClientContext;
-class DatabaseInstance;
 class LogicalGet;
 struct FunctionData;
 
@@ -49,9 +47,10 @@ namespace sdb::optimizer {
 void IResearchPushdownComplexFilter(
   duckdb::ClientContext& context, duckdb::LogicalGet& get,
   duckdb::FunctionData* bind_data,
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters);
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters);
 
-void RegisterIResearchPlanOptimizer(duckdb::DatabaseInstance& db);
+bool IResearchPushdownRemainingFilter(
+  duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter);
 
 const duckdb::BoundColumnRefExpression* ScoreAnchor(
   const duckdb::BoundFunctionExpression& call);
@@ -83,10 +82,10 @@ class SearchClaims {
 
   void VisitColumns(const duckdb::Expression& expr, duckdb::idx_t cte_ref,
                     absl::FunctionRef<void(const ScanColumn&)> visit);
-  bool BindToScan(duckdb::unique_ptr<duckdb::Expression>& expr,
+  bool BindToScan(std::unique_ptr<duckdb::Expression>& expr,
                   duckdb::idx_t cte_ref, ScanColumn& source);
   bool OneScoredScan(const duckdb::Expression& conjunct);
-  void ClaimEach(std::vector<duckdb::unique_ptr<duckdb::Expression>> copies,
+  void ClaimEach(std::vector<std::unique_ptr<duckdb::Expression>> copies,
                  absl::FunctionRef<void(size_t)> claimed);
 
   PlanIndex _index;
@@ -95,24 +94,24 @@ class SearchClaims {
   std::vector<Asked> _asked;
 };
 
-duckdb::unique_ptr<duckdb::Expression> SubstituteParameters(
-  duckdb::unique_ptr<duckdb::Expression> expr, bool with_values);
+std::unique_ptr<duckdb::Expression> SubstituteParameters(
+  std::unique_ptr<duckdb::Expression> expr, bool with_values);
 
-duckdb::unique_ptr<duckdb::Expression> NormalizeClaimShape(
-  duckdb::ClientContext& context, duckdb::unique_ptr<duckdb::Expression> expr);
+std::unique_ptr<duckdb::Expression> NormalizeClaimShape(
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::Expression> expr);
 
 struct RowForm {
   std::vector<const duckdb::BoundColumnRefExpression*> columns;
-  duckdb::unique_ptr<duckdb::Expression> expr;
+  std::unique_ptr<duckdb::Expression> expr;
 };
 
 std::optional<RowForm> RowFormOf(const duckdb::Expression& conjunct);
 
-duckdb::unique_ptr<duckdb::Expression> ColumnFormOf(
-  duckdb::unique_ptr<duckdb::Expression> conjunct);
+std::unique_ptr<duckdb::Expression> ColumnFormOf(
+  std::unique_ptr<duckdb::Expression> conjunct);
 
 std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
-  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
+  const connector::ScanBindData& scan, duckdb::ClientContext& context,
   connector::ColumnId col_id, bool column_stored);
 
 }  // namespace sdb::optimizer

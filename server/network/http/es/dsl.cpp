@@ -31,6 +31,7 @@
 
 #include "network/http/common.h"
 #include "network/http/es/common.h"
+#include "server/utils/simdjson_sink.h"
 
 namespace sdb::network::http::es {
 namespace {
@@ -379,6 +380,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
 
   Clause out;
   std::vector<std::string> parts;
+  parts.reserve(must.size() + must_not.size() + (should.empty() ? 0 : 1));
   for (auto& clause : must) {
     out.uses_match |= clause.uses_match;
     parts.push_back(absl::StrCat("(", clause.sql, ")"));
@@ -393,6 +395,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
     bool any_match = false;
     bool any_filter = false;
     std::vector<std::string> options;
+    options.reserve(should.size());
     for (auto& clause : should) {
       (clause.uses_match ? any_match : any_filter) = true;
       out.uses_match |= clause.uses_match;
@@ -598,14 +601,12 @@ template<typename F>
 bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   try {
     if (!body.empty()) {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         Fail("request body must be JSON", "parsing_exception");
       }
       JsonObject object;
-      if (doc.get_object().get(object) != simdjson::SUCCESS) {
+      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
         Fail("request body must be a JSON object", "parsing_exception");
       }
       fill(object);
@@ -656,14 +657,12 @@ bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
 
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
   try {
-    simdjson::padded_string padded{mappings_json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+    utils::JsonParser json;
+    if (json.Parse(mappings_json) != simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::object root;
-    if (doc.get_object().get(root) != simdjson::SUCCESS) {
+    if (json.Document().get_object().get(root) != simdjson::SUCCESS) {
       return false;
     }
     for (auto section : root) {
@@ -722,12 +721,10 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
           Fail("malformed query");
         }
         out.query_raw = raw;
-        simdjson::padded_string padded{out.query_raw};
-        simdjson::ondemand::parser parser;
-        simdjson::ondemand::document doc;
+        utils::JsonParser json;
         JsonValue query;
-        if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-            doc.get_value().get(query) != simdjson::SUCCESS) {
+        if (json.Parse(out.query_raw) != simdjson::SUCCESS ||
+            json.Document().get_value().get(query) != simdjson::SUCCESS) {
           Fail("malformed query");
         }
         auto clause = TranslateQuery(query, fields);
@@ -791,12 +788,10 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
     return true;
   }
   try {
-    simdjson::padded_string padded{query_json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
+    utils::JsonParser json;
     JsonValue query;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-        doc.get_value().get(query) != simdjson::SUCCESS) {
+    if (json.Parse(query_json) != simdjson::SUCCESS ||
+        json.Document().get_value().get(query) != simdjson::SUCCESS) {
       Fail("malformed scroll id", "search_context_missing_exception");
     }
     auto clause = TranslateQuery(query, fields);

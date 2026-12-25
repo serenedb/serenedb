@@ -14,7 +14,7 @@ static idx_t CharPosToByte(const char *data, idx_t input_size, int64_t char_pos)
 	}
 	int64_t current = 1;
 	for (idx_t i = 0; i < input_size; i++) {
-		if (!Utf8Proc::IsContinuation(data[i])) {
+		if (!irs::utf8_utils::IsContinuation(data[i])) {
 			if (current == char_pos) {
 				return i;
 			}
@@ -27,7 +27,7 @@ static idx_t CharPosToByte(const char *data, idx_t input_size, int64_t char_pos)
 static int64_t CharLength(const char *data, idx_t size) {
 	int64_t length = 0;
 	for (idx_t i = 0; i < size; i++) {
-		length += !Utf8Proc::IsContinuation(data[i]);
+		length += !irs::utf8_utils::IsContinuation(data[i]);
 	}
 	return length;
 }
@@ -38,7 +38,7 @@ void OverlayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto input_values = args.data[0].Values<string_t>();
 	auto repl_values = args.data[1].Values<string_t>();
 	auto start_values = args.data[2].Values<int64_t>();
-	optional<VectorIterator<int64_t>> count_values;
+	std::optional<VectorIterator<int64_t>> count_values;
 	if (args.ColumnCount() == 4) {
 		count_values = args.data[3].Values<int64_t>();
 	}
@@ -74,8 +74,8 @@ void OverlayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto start = start_entry.GetValue();
 
 		idx_t byte_start = CharPosToByte(input_ptr, input_size, start);
-		int64_t end_pos = (char_count > 0 && start > NumericLimits<int64_t>::Maximum() - char_count)
-		                      ? NumericLimits<int64_t>::Maximum()
+		int64_t end_pos = (char_count > 0 && start > std::numeric_limits<int64_t>::max() - char_count)
+		                      ? std::numeric_limits<int64_t>::max()
 		                      : start + char_count;
 		idx_t byte_end = CharPosToByte(input_ptr, input_size, end_pos);
 		idx_t after_size = input_size - byte_end;

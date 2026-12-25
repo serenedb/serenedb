@@ -10,10 +10,10 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 #include <bit>
+#include <limits>
 #include <span>
 
 namespace duckdb {
@@ -62,7 +62,7 @@ private:
 
 	DUCKDB_API static bool PollNow() noexcept;
 
-	static inline atomic<uint32_t> epoch {1};
+	static inline std::atomic<uint32_t> epoch {1};
 	static inline thread_local PollState poll_state {
 	    .trusted = 0, .interval = PollState::MIN_BYTES, .faults = 0, .epoch = 0};
 };
@@ -110,7 +110,7 @@ public:
 
 private:
 	static constexpr idx_t BITS = 64;
-	static constexpr uint32_t CLEARING = NumericLimits<uint32_t>::Maximum();
+	static constexpr uint32_t CLEARING = std::numeric_limits<uint32_t>::max();
 
 	static uint64_t Mask(idx_t word, idx_t first, idx_t last) noexcept {
 		const auto lo = word == first / BITS ? first % BITS : 0;
@@ -118,9 +118,9 @@ private:
 		return (~uint64_t(0) >> (BITS - 1 - hi + lo)) << lo;
 	}
 
-	unique_ptr<atomic<uint64_t>[]> bits;
+	std::unique_ptr<std::atomic<uint64_t>[]> bits;
 	idx_t pages = 0;
-	mutable atomic<uint32_t> epoch {0};
+	mutable std::atomic<uint32_t> epoch {0};
 };
 
 } // namespace duckdb

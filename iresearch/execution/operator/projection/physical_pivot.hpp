@@ -10,7 +10,6 @@
 
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/planner/tableref/bound_pivotref.hpp"
 
 namespace duckdb {
@@ -18,14 +17,12 @@ namespace duckdb {
 //! PhysicalPivot implements the physical PIVOT operation
 class PhysicalPivot : public PhysicalOperator {
 public:
-	PhysicalPivot(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &child,
+	PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &child,
 	              BoundPivotInfo bound_pivot);
 
 	BoundPivotInfo bound_pivot;
-	//! The map for pivot value -> column index
-	string_map_t<idx_t> pivot_map;
 	//! The empty aggregate values
-	vector<Value> empty_aggregates;
+	std::vector<Value> empty_aggregates;
 
 public:
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,

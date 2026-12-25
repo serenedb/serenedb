@@ -1,273 +1,172 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/identifier.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/vector.hpp"
-
 #include <absl/hash/hash.h>
+#include <absl/strings/str_cat.h>
+
+#include <compare>
 #include <concepts>
-#include <iosfwd>
+#include <cstddef>
+#include <map>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
-//! An Identifier represents a SQL identifier (e.g. a column name, table name, alias, ...).
-//! Unlike a regular string, identifiers compare case-insensitively (using StringUtil::CIEquals).
-//! Internally the identifier is stored as-is (preserving the original casing), but all comparisons,
-//! hashing and ordering are case-insensitive.
 class Identifier {
-public:
-	Identifier() = default;
-	//! Construction from a string literal is implicit: literals in the source are identifiers by intent.
-	Identifier(const char *str) : value(str) { // NOLINT: implicit conversion from literals is intentional
-	}
-	//! Construction from a runtime string is explicit: an Identifier carries case-insensitive semantics, so
-	//! promoting a runtime string must be a deliberate choice at the call site.
-	explicit Identifier(const string &str) : value(str) {
-	}
-	explicit Identifier(string &&str) : value(std::move(str)) {
-	}
-	//! Construction from a string view is also explicit to be safe
-	explicit Identifier(const std::string_view str) : value(str) {
-	}
+ public:
+  Identifier() = default;
+  Identifier(const char* name) : _name{name} {}
+  Identifier(std::string name) noexcept : _name{std::move(name)} {}
+  Identifier(std::string_view name) : _name{name} {}
 
-	//! Named constructors for well-known identifiers
-	static Identifier DefaultSchema() {
-		return Identifier(DEFAULT_SCHEMA);
-	}
-	static Identifier InvalidSchema() {
-		return Identifier(INVALID_SCHEMA);
-	}
-	static Identifier InvalidCatalog() {
-		return Identifier(INVALID_CATALOG);
-	}
-	static Identifier SystemCatalog() {
-		return Identifier(SYSTEM_CATALOG);
-	}
-	static Identifier TempCatalog() {
-		return Identifier(TEMP_CATALOG);
-	}
+  operator std::string_view() const noexcept { return _name; }
+  explicit operator const std::string&() const noexcept { return _name; }
+  const std::string& GetIdentifierName() const noexcept { return _name; }
 
-	//! Conversion back to a string is explicit: it discards the case-insensitive semantics, so callers must opt in
-	//! (use GetIdentifierName() for the raw value). Keeping this explicit is what makes the Identifier type safe.
-	explicit operator const string &() const {
-		return value;
-	}
+  bool empty() const noexcept { return _name.empty(); }
+  void clear() noexcept { _name.clear(); }
+  size_t size() const noexcept { return _name.size(); }
+  const char* c_str() const noexcept { return _name.c_str(); }
 
-	//! The raw underlying string (preserving original casing)
-	const string &GetIdentifierName() const {
-		return value;
-	}
+  bool StartsWith(std::string_view prefix) const noexcept {
+    return _name.starts_with(prefix);
+  }
+  bool EndsWith(std::string_view suffix) const noexcept {
+    return _name.ends_with(suffix);
+  }
+  hash_t Hash() const { return absl::Hash<std::string_view>{}(_name); }
 
-	bool empty() const { // NOLINT: match std::string interface
-		return value.empty();
-	}
-	void clear() { // NOLINT: match std::string interface
-		value.clear();
-	}
-	idx_t size() const { // NOLINT: match std::string interface
-		return value.size();
-	}
-	const char *c_str() const { // NOLINT: match std::string interface
-		return value.c_str();
-	}
+  friend bool operator==(const Identifier& lhs,
+                         const Identifier& rhs) = default;
+  friend auto operator<=>(const Identifier& lhs,
+                          const Identifier& rhs) = default;
+  friend bool operator==(
+    const Identifier& lhs,
+    const std::convertible_to<std::string_view> auto& rhs) {
+    return lhs._name == std::string_view{rhs};
+  }
 
-	//! Whether the identifier starts with the given prefix (case-insensitive)
-	bool StartsWith(std::string_view prefix) const {
-		return StringUtil::CIStartsWith(value, prefix);
-	}
+  template<typename H>
+  friend H AbslHashValue(H state, const Identifier& name) {
+    return H::combine(std::move(state), name._name);
+  }
+  template<typename Sink>
+  friend void AbslStringify(Sink& sink, const Identifier& name) {
+    sink.Append(name._name);
+  }
 
-	//! Whether the identifier ends with the given suffix (case-insensitive)
-	bool EndsWith(std::string_view suffix) const {
-		return StringUtil::CIEndsWith(value, suffix);
-	}
+ private:
+  std::string _name;
+};
 
-	//! Case-insensitive hash of the identifier
-	hash_t Hash() const {
-		return StringUtil::CIHash(value);
-	}
-
-	//! Equality (case-insensitive)
-	friend bool operator==(const Identifier &a, const Identifier &b) {
-		return StringUtil::CIEquals(a.value, b.value);
-	}
-	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return StringUtil::CIEquals(a.value, b);
-	}
-
-	//! Ordering (case-insensitive)
-	friend bool operator<(const Identifier &a, const Identifier &b) {
-		return StringUtil::CILessThan(a.value, b.value);
-	}
-
-private:
-	string value;
+struct IdentifierNameFormatter {
+  void operator()(std::string* out, std::string_view name) const {
+    out->append(name);
+  }
 };
 
 class IdentifierRef {
-public:
-	IdentifierRef() = default;
-	explicit IdentifierRef(std::string_view value_p) : value(value_p) {
-	}
+ public:
+  IdentifierRef() = default;
+  explicit IdentifierRef(std::string_view name) : _name{name} {}
 
-	const IdentifierRef &GetIdentifierName() const {
-		return *this;
-	}
+  const IdentifierRef& GetIdentifierName() const noexcept { return *this; }
 
-	operator string() const { // NOLINT: allow implicit conversion to string
-		return string(value);
-	}
+  operator std::string() const { return std::string{_name}; }
+  operator Identifier() const { return Identifier{_name}; }
+  operator std::string_view() const noexcept { return _name; }
 
-	operator Identifier() const { // NOLINT: allow implicit conversion to Identifier
-		return Identifier(value);
-	}
-
-	operator std::string_view() const { // NOLINT: allow implicit conversion to std::string_view
-		return value;
-	}
-
-	friend std::ostream &operator<<(std::ostream &os, const IdentifierRef &id) {
-		return os << id.value;
-	}
-
-private:
-	std::string_view value;
+ private:
+  std::string_view _name;
 };
 
-//! Generate an internal name: the given prefix followed by a random UUID
-Identifier GenerateInternalName(const char *prefix);
-
-//! Streaming an identifier writes its raw name (without quotes) - this mirrors writing the underlying string
-DUCKDB_API std::ostream &operator<<(std::ostream &os, const Identifier &id);
-
-//! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
-inline string operator+(const Identifier &a, const string &b) {
-	return a.GetIdentifierName() + b;
+std::string operator+(const Identifier& lhs,
+                      const std::convertible_to<std::string_view> auto& rhs) {
+  return absl::StrCat(lhs, std::string_view{rhs});
 }
-inline string operator+(const string &a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+template<typename T>
+  requires(std::convertible_to<T, std::string_view> &&
+           !std::same_as<T, Identifier>)
+std::string operator+(const T& lhs, const Identifier& rhs) {
+  return absl::StrCat(std::string_view{lhs}, rhs);
 }
-inline string operator+(const Identifier &a, const char *b) {
-	return a.GetIdentifierName() + b;
+inline std::string operator+(const Identifier& lhs, char rhs) {
+  return absl::StrCat(lhs, std::string_view{&rhs, 1});
 }
-inline string operator+(const char *a, const Identifier &b) {
-	return a + b.GetIdentifierName();
-}
-inline string operator+(const Identifier &a, const Identifier &b) {
-	return a.GetIdentifierName() + b.GetIdentifierName();
-}
-inline string operator+(const Identifier &a, char b) {
-	return a.GetIdentifierName() + b;
-}
-inline string operator+(char a, const Identifier &b) {
-	return a + b.GetIdentifierName();
-}
-
-//! Appending an identifier to a string appends the raw name
-inline string &operator+=(string &a, const Identifier &b) {
-	a += b.GetIdentifierName();
-	return a;
-}
-
-inline std::string_view IdentifierView(const Identifier &id) {
-	return id.GetIdentifierName();
-}
-inline std::string_view IdentifierView(const std::convertible_to<std::string_view> auto &name) {
-	return name;
+inline std::string operator+(char lhs, const Identifier& rhs) {
+  return absl::StrCat(std::string_view{&lhs, 1}, rhs);
 }
 
 struct IdentifierHashFunction {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	IdentifierHashFunction() = default;
-	explicit IdentifierHashFunction(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
-	}
-
-	uint64_t operator()(const auto &id) const {
-		const auto name = IdentifierView(id);
-		return case_sensitive ? absl::Hash<std::string_view>()(name) : StringUtil::CIHash(name);
-	}
-
-	bool case_sensitive = false;
+  size_t operator()(std::string_view name) const {
+    return absl::Hash<std::string_view>{}(name);
+  }
 };
 
 struct IdentifierEquality {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	IdentifierEquality() = default;
-	explicit IdentifierEquality(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
-	}
-
-	bool operator()(const auto &a, const auto &b) const {
-		return case_sensitive ? IdentifierView(a) == IdentifierView(b)
-		                      : StringUtil::CIEquals(IdentifierView(a), IdentifierView(b));
-	}
-
-	bool case_sensitive = false;
+  bool operator()(std::string_view lhs, std::string_view rhs) const {
+    return lhs == rhs;
+  }
 };
 
 struct IdentifierCompare {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	IdentifierCompare() = default;
-	explicit IdentifierCompare(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
-	}
-
-	bool operator()(const auto &a, const auto &b) const {
-		return case_sensitive ? IdentifierView(a) < IdentifierView(b)
-		                      : StringUtil::CILessThan(IdentifierView(a), IdentifierView(b));
-	}
-
-	bool case_sensitive = false;
+  bool operator()(std::string_view lhs, std::string_view rhs) const {
+    return lhs < rhs;
+  }
 };
 
-template <typename T>
-using identifier_map_t = unordered_map<Identifier, T, IdentifierHashFunction, IdentifierEquality>;
+template<typename T>
+using identifier_map_t =
+  irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction,
+                               IdentifierEquality>;
 
-using identifier_set_t = unordered_set<Identifier, IdentifierHashFunction, IdentifierEquality>;
+using identifier_set_t =
+  irs::containers::NodeHashSet<Identifier, IdentifierHashFunction,
+                               IdentifierEquality>;
 
-template <typename T>
-using identifier_tree_t = map<Identifier, T, IdentifierCompare>;
+template<typename T>
+using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
 
-//! Helper to convert a vector of identifiers to a vector of (raw) strings (for interop with string-based APIs)
-inline vector<string> IdentifiersToStrings(const vector<Identifier> &identifiers) {
-	vector<string> result;
-	result.reserve(identifiers.size());
-	for (auto &identifier : identifiers) {
-		result.push_back(identifier.GetIdentifierName());
-	}
-	return result;
+inline std::vector<std::string> IdentifiersToStrings(
+  const std::vector<Identifier>& identifiers) {
+  return {identifiers.begin(), identifiers.end()};
 }
 
-//! Helper to convert a vector of (raw) strings to a vector of identifiers (to be removed at the end of the rework)
-inline vector<Identifier> StringsToIdentifiers(const vector<string> &strings) {
-	vector<Identifier> result;
-	result.reserve(strings.size());
-	for (auto &str : strings) {
-		result.emplace_back(str);
-	}
-	return result;
+inline std::vector<Identifier> StringsToIdentifiers(
+  const std::vector<std::string>& strings) {
+  return {strings.begin(), strings.end()};
 }
 
-//! Identifier-aware overloads of the invalid-catalog/schema checks. These live here (rather than next to the
-//! string versions in constants.hpp) because constants.hpp is a dependency of this header.
-inline bool IsInvalidCatalog(const Identifier &catalog) {
-	return catalog.empty();
-}
-inline bool IsInvalidSchema(const Identifier &schema) {
-	return schema.empty();
-}
-
-} // namespace duckdb
+}  // namespace duckdb

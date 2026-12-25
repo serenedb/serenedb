@@ -5,7 +5,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
@@ -58,8 +58,8 @@ public:
 	}
 
 public:
-	vector<Member> members;
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
+	std::vector<Member> members;
+	absl::flat_hash_map<string_t, idx_t, StringHash> positions;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being converted
@@ -79,7 +79,7 @@ struct JSONConversionFrame {
 };
 
 struct JSONConversionStack {
-	vector<JSONConversionFrame> frames;
+	std::vector<JSONConversionFrame> frames;
 	JSONObjectMembers object_members;
 };
 
@@ -158,10 +158,10 @@ static bool ConvertJSONPrimitive(const JSONNode &val, ToVariantGlobalResultData 
 		WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data, blob_offset_data[result_index],
 		                                 nullptr, 0, VariantLogicalType::VARCHAR);
 		uint32_t length = val.size;
-		auto length_varint_size = GetVarintSize(length);
+		auto length_varint_size = EncodingUtil::LEB128Size(length);
 		if (WRITE_DATA) {
 			auto str_blob_data = blob_data + blob_offset_data[result_index];
-			VarintEncode(length, str_blob_data);
+			EncodingUtil::EncodeUnsignedLEB128(str_blob_data, length);
 			memcpy(str_blob_data + length_varint_size, const_data_ptr_cast(val.str), length);
 		}
 		blob_offset_data[result_index] += length_varint_size + length;

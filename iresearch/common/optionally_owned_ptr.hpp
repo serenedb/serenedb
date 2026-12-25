@@ -10,7 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 
@@ -23,10 +23,10 @@ public:
 	}
 	optionally_owned_ptr(T &ref) : ptr(&ref) { // NOLINT: allow implicit creation from reference
 	}
-	optionally_owned_ptr(unique_ptr<T> &&owned_p) // NOLINT: allow implicit creation from moved unique_ptr
+	optionally_owned_ptr(std::unique_ptr<T> &&owned_p) // NOLINT: allow implicit creation from moved unique_ptr
 	    : owned(std::move(owned_p)), ptr(owned) {
 	}
-	optionally_owned_ptr(shared_ptr<T> owned_p) // NOLINT: allow implicit creation from shared_ptr
+	optionally_owned_ptr(std::shared_ptr<T> owned_p) // NOLINT: allow implicit creation from shared_ptr
 	    : owned_shared(std::move(owned_p)), ptr(*owned_shared) {
 	}
 	// Move constructor
@@ -61,15 +61,15 @@ public:
 	bool is_owned() const { // NOLINT: mimic std casing
 		return owned != nullptr || owned_shared != nullptr;
 	}
-	const unique_ptr<T> &get_owned_unique() const {
+	const std::unique_ptr<T> &get_owned_unique() const {
 		return owned;
 	}
-	const shared_ptr<T> &get_owned_shared() const {
+	const std::shared_ptr<T> &get_owned_shared() const {
 		return owned_shared;
 	}
 	// this looks dirty - but this is the default behavior of raw pointers
 	T *get_mutable() const { // NOLINT: mimic std casing
-		return ptr.get();
+		return ptr.get_mutable();
 	}
 
 	optionally_owned_ptr<T> &operator=(T &ref) {
@@ -85,23 +85,11 @@ public:
 		return *this;
 	}
 
-	bool operator==(const optionally_owned_ptr<T> &rhs) const {
-		if (owned != rhs.owned) {
-			return false;
-		}
-		if (owned_shared != rhs.owned_shared) {
-			return false;
-		}
-		return ptr == rhs.ptr;
-	}
-
-	bool operator!=(const optionally_owned_ptr<T> &rhs) const {
-		return !(*this == rhs);
-	}
+	bool operator==(const optionally_owned_ptr &rhs) const = default;
 
 private:
-	unique_ptr<T> owned;
-	shared_ptr<T> owned_shared;
+	std::unique_ptr<T> owned;
+	std::shared_ptr<T> owned_shared;
 	optional_ptr<T> ptr;
 };
 

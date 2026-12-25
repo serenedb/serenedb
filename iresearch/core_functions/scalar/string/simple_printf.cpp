@@ -38,11 +38,7 @@ bool IsInteger(const LogicalType &type) {
 	return type.id() == LogicalTypeId::BIGINT || type.id() == LogicalTypeId::UBIGINT;
 }
 
-bool IsSupported(const LogicalType &type) {
-	return IsInteger(type) || type.id() == LogicalTypeId::VARCHAR;
-}
-
-bool Compile(const string_t &format, DataChunk &args, bool printf_style, string &literals, vector<Piece> &pieces) {
+bool Compile(const string_t &format, DataChunk &args, std::string &literals, std::vector<Piece> &pieces) {
 	auto data = format.GetData();
 	auto size = format.GetSize();
 	idx_t next_arg = 1;
@@ -55,45 +51,25 @@ bool Compile(const string_t &format, DataChunk &args, bool printf_style, string 
 	};
 	for (idx_t i = 0; i < size; i++) {
 		char c = data[i];
-		if (printf_style) {
-			if (c != '%') {
-				add_literal(c);
-				continue;
-			}
-			if (i + 1 >= size) {
-				return false;
-			}
-			char spec = data[++i];
-			if (spec == '%') {
-				add_literal('%');
-				continue;
-			}
-			if (next_arg >= args.ColumnCount()) {
-				return false;
-			}
-			auto &type = args.data[next_arg].GetType();
-			if (!((spec == 'd' || spec == 'i') && IsInteger(type)) &&
-			    !(spec == 's' && type.id() == LogicalTypeId::VARCHAR)) {
-				return false;
-			}
-		} else {
-			if (c == '{' || c == '}') {
-				if (i + 1 < size && data[i + 1] == c) {
-					add_literal(c);
-					i++;
-					continue;
-				}
-				if (c == '}' || i + 1 >= size || data[i + 1] != '}') {
-					return false;
-				}
-				i++;
-				if (next_arg >= args.ColumnCount() || !IsSupported(args.data[next_arg].GetType())) {
-					return false;
-				}
-			} else {
-				add_literal(c);
-				continue;
-			}
+		if (c != '%') {
+			add_literal(c);
+			continue;
+		}
+		if (i + 1 >= size) {
+			return false;
+		}
+		char spec = data[++i];
+		if (spec == '%') {
+			add_literal('%');
+			continue;
+		}
+		if (next_arg >= args.ColumnCount()) {
+			return false;
+		}
+		auto &type = args.data[next_arg].GetType();
+		if (!((spec == 'd' || spec == 'i') && IsInteger(type)) &&
+		    !(spec == 's' && type.id() == LogicalTypeId::VARCHAR)) {
+			return false;
 		}
 		pieces.push_back({false, 0, 0, next_arg++});
 	}
@@ -129,18 +105,18 @@ void AppendArgument(const UnifiedVectorFormat &format, const LogicalType &type, 
 
 } // namespace
 
-bool SimplePrintf::TryExecute(DataChunk &args, Vector &result, bool printf_style) {
+bool SimplePrintf::TryExecute(DataChunk &args, Vector &result) {
 	auto &format_vector = args.data[0];
 	if (format_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(format_vector)) {
 		return false;
 	}
-	string literals;
-	vector<Piece> pieces;
-	if (!Compile(ConstantVector::GetData<string_t>(format_vector)[0], args, printf_style, literals, pieces)) {
+	std::string literals;
+	std::vector<Piece> pieces;
+	if (!Compile(ConstantVector::GetData<string_t>(format_vector)[0], args, literals, pieces)) {
 		return false;
 	}
 	const idx_t count = args.size();
-	vector<UnifiedVectorFormat> formats(args.ColumnCount());
+	std::vector<UnifiedVectorFormat> formats(args.ColumnCount());
 	for (idx_t col = 1; col < args.ColumnCount(); col++) {
 		args.data[col].ToUnifiedFormat(formats[col]);
 	}

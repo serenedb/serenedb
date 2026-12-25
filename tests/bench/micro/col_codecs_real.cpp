@@ -54,11 +54,11 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_index.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
 #include <map>
@@ -68,9 +68,10 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace {
 
@@ -90,10 +91,6 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
-
 struct Column {
   duckdb::LogicalType type;
   std::vector<std::unique_ptr<duckdb::Vector>> vectors;
@@ -111,7 +108,7 @@ const Column& Data() {
       std::fprintf(stderr, "set SDB_BENCH_PARQUET and SDB_BENCH_COLUMN\n");
       std::abort();
     }
-    duckdb::Connection con{CsDb()};
+    duckdb::Connection con;
     con.Query("SET threads = 1");
     const char* offset = std::getenv("SDB_BENCH_OFFSET");
     auto result =
@@ -321,21 +318,19 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
   if (fs.FileExists(path)) {
     files.Add(
       irs::kColFile, 0,
-      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize());
+      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize(), {});
   }
   return files;
 }
 
 void OpenReader(ColSeg& seg) {
-  auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+  auto& fs = irs::Runtime::Get().Files();
   const auto files = ColFiles(fs, seg.path.string());
-  auto meta =
-    irs::ParseSegmentBody(CsDb(), files, irs::format_utils::View(seg.meta));
+  auto meta = irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
-      files.Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+      files.Size(irs::kColFile), {}, duckdb::MappedFileAccess::RANDOM),
     std::move(meta));
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
@@ -426,7 +421,7 @@ struct Built {
 std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
                                                    const ColArm& arm) {
   const auto& data = Data();
-  irs::ColWriter w{CsDb(), tracker, Tier()};
+  irs::ColWriter w{tracker, Tier()};
   auto& cw = w.OpenColumn(
     kField, data.type,
     {.row_group_size = RowGroupSize(),
@@ -453,11 +448,10 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
               std::string_view seg, const ColArm& arm) {
   const auto& data = Data();
   const auto files = ColFiles(fs, root);
-  auto meta = irs::ParseSegmentBody(CsDb(), files, seg);
+  auto meta = irs::ParseSegmentBody(files, seg);
   irs::SegmentReader reader{
-    CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                 files.Size(irs::kColFile),
+                                 files.Size(irs::kColFile), {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = reader.Column(kField);
@@ -628,8 +622,8 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
   }
   {
-    const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                     ScatteredRows().end()};
+    const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                          ScatteredRows().end()};
     irs::ColumnReader::PointReader fetch{*seg.reader, *seg.col};
     duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
                               STANDARD_VECTOR_SIZE};
@@ -637,7 +631,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       batch.ResetFromCache(cache);
-      fetch.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, batch, 0);
+      fetch.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, batch, 0);
       for (size_t k = 0; k < take; ++k) {
         const auto got = batch.GetValue(k);
         if (!Same(got, SourceAt(rows[i + k]))) {
@@ -687,7 +681,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
   }
   const auto filter = MakeFilter(false);
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, *filter);
   auto st = seg.col->InitScan(ctx);
@@ -775,7 +769,7 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
                  static_cast<unsigned long long>(row),
                  static_cast<unsigned long long>(block.tuple_count),
                  static_cast<unsigned long long>(block.byte_size),
-                 duckdb::CompressionTypeToString(block.codec->type).c_str(),
+                 duckdb::CompressionTypeToString(block.codec->type).data(),
                  info.c_str());
     row += block.tuple_count;
   }
@@ -787,7 +781,7 @@ ColSeg& GetColSeg(const ColArm* arm) {
   if (!slot) {
     slot = std::make_unique<ColSeg>();
     MakeSegDirectory(*slot, *arm);
-    auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+    auto& fs = irs::Runtime::Get().Files();
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
     slot->meta = ColBuild(tracker, *arm);
@@ -897,17 +891,17 @@ duckdb::Value ValueAt(uint64_t row) {
 
 std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   auto column =
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(Data().type, 0);
+    std::make_unique<duckdb::BoundReferenceExpression>(Data().type, 0);
   if (!like) {
     return std::make_unique<duckdb::ExpressionFilter>(
       duckdb::BoundComparisonExpression::Create(
         duckdb::ExpressionType::COMPARE_EQUAL, std::move(column),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           ValueAt(Data().rows / 3))));
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
+    return i < source.size() && irs::utf8_utils::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {
@@ -918,12 +912,12 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
     ++end;
   }
   const auto piece = source.substr(begin, end - begin);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> args;
+  std::vector<std::unique_ptr<duckdb::Expression>> args;
   args.push_back(std::move(column));
   args.push_back(
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(duckdb::Value{piece}));
+    std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{piece}));
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+    std::make_unique<duckdb::BoundFunctionExpression>(
       duckdb::BoundScalarFunction(
         duckdb::ContainsFun::GetFunctions().GetFunctionByOffset(0)),
       std::move(args), nullptr));
@@ -937,7 +931,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, *filter);
   uint64_t kept = 0;
@@ -950,7 +944,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
                               Data().type, STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     const auto sel_data =
-      duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+      std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
     duckdb::SelectionVector sel;
     state.ResumeTiming();
     kept = 0;
@@ -990,7 +984,7 @@ void ColScan(benchmark::State& state, const ColArm* arm, bool flat) {
       batch.ResetFromCache(cache);
       seg.col->Scan(st, batch, take);
       if (flat) {
-        batch.Flatten(take);
+        batch.Flatten();
       }
       benchmark::DoNotOptimize(batch);
       pos += take;
@@ -1045,8 +1039,8 @@ void ColPoint(benchmark::State& state, const ColArm* arm) {
 
 void ColFetch(benchmark::State& state, const ColArm* arm) {
   auto& seg = GetColSeg(arm);
-  const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                   ScatteredRows().end()};
+  const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                        ScatteredRows().end()};
   for (auto _ : state) {
     state.PauseTiming();
     Evict(seg);
@@ -1058,7 +1052,7 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       out.ResetFromCache(cache);
-      cursor.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, out, 0);
+      cursor.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, out, 0);
       benchmark::DoNotOptimize(out);
     }
   }
@@ -1109,7 +1103,7 @@ void Register() {
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
-    CsDb().GetObjectCache().SetMaxMemory(0);
+    duckdb::GlobalObjectCache::Get().SetMaxMemory(0);
   }
   Register();
   benchmark::Initialize(&argc, argv);

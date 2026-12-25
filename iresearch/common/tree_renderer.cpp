@@ -10,8 +10,11 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/main/profiler_extension.hpp"
+#include "iresearch/main/builtins.hpp"
+#include "iresearch/main/client_context.hpp"
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -23,11 +26,11 @@ void TreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRendere
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
-	return make_uniq<PrinterTreeRenderer>();
+std::unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
+	return std::make_unique<PrinterTreeRenderer>();
 }
 
-string TreeRenderer::RenderProfilerDisabled() {
+std::string TreeRenderer::RenderProfilerDisabled() {
 	return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to enable profiling!";
 }
 
@@ -35,24 +38,23 @@ string TreeRenderer::RenderProfilerDisabled() {
 // Built-in print format registry
 //===--------------------------------------------------------------------===//
 template <class T>
-static unique_ptr<TreeRenderer> MakeRenderer() {
-	return make_uniq<T>();
+static std::unique_ptr<TreeRenderer> MakeRenderer() {
+	return std::make_unique<T>();
 }
 
-static unique_ptr<TreeRenderer> MakeNoOutputRenderer() {
+static std::unique_ptr<TreeRenderer> MakeNoOutputRenderer() {
 	// the "no_output" format renders nothing and so has no renderer
 	return nullptr;
 }
 
 struct ProfilerPrintFormatEntry {
 	const char *name;
-	unique_ptr<TreeRenderer> (*create_renderer)();
+	std::unique_ptr<TreeRenderer> (*create_renderer)();
 };
 
 static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
     {"default", MakeRenderer<TextTreeRenderer>},
     {"text", MakeRenderer<TextTreeRenderer>},
-    // aliases of "text" used by the profiler (e.g. PRAGMA enable_profiling = 'query_tree')
     {"query_tree", MakeRenderer<TextTreeRenderer>},
     {"query_tree_optimizer", MakeRenderer<TextTreeRenderer>},
     // format that renders no output at all
@@ -66,43 +68,38 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
 };
 
 //! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
-static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &name) {
-	auto lower = StringUtil::Lower(name);
+static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const std::string &name) {
 	for (auto &entry : PRINT_FORMATS) {
-		if (lower == entry.name) {
+		if (absl::EqualsIgnoreCase(name, entry.name)) {
 			return entry;
 		}
 	}
-	vector<string> options;
-	for (auto &entry : PRINT_FORMATS) {
-		options.push_back(entry.name);
-	}
-	throw InvalidInputException("\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-	                            StringUtil::Join(options, ", "));
+	throw InvalidInputException(
+	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
+	    absl::StrJoin(PRINT_FORMATS, ", ",
+	                  [](std::string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const string &name) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const std::string &name) {
 	return LookupProfilerPrintFormat(name).create_renderer();
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFormat &format) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFormat &format) {
 	return CreateRenderer(format.ToString());
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const string &name) {
-	// registered renderers take precedence over the built-in formats
-	auto extension = ProfilerExtension::Find(context, name);
-	if (extension && extension->create_renderer) {
-		return extension->create_renderer(context);
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
+	if (auto renderer = CreateShellRenderer(context, name)) {
+		return renderer;
 	}
 	auto renderer = CreateRenderer(name);
 	if (renderer) {
-		renderer->Configure(ClientConfig::GetConfig(context).profiling_renderer_settings);
+		renderer->Configure(context.config.profiling_renderer_settings);
 	}
 	return renderer;
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format) {
 	return CreateRenderer(context, format.ToString());
 }
 

@@ -7,6 +7,7 @@ import os
 import platform
 import shutil
 import socket
+import stat
 import struct
 import subprocess
 import tempfile
@@ -34,7 +35,7 @@ class _Server:
     def __init__(self, datadir: Path, listen: str | None = None,
                  args: tuple[str, ...] = (),
                  env: dict[str, str] | None = None,
-                 datadir_flag: bool = False) -> None:
+                 datadir_flag: bool = False, umask: int = -1) -> None:
         self.reserved = reserve_port()
         self.port = self.reserved.getsockname()[1]
         if listen is None:
@@ -45,7 +46,7 @@ class _Server:
             self.proc = subprocess.Popen(
                 [SERENED_BIN, where, f"--listen={listen}", *args],
                 stdout=out, stderr=subprocess.STDOUT,
-                env={**os.environ, **env} if env else None)
+                env={**os.environ, **env} if env else None, umask=umask)
 
     def wait_ready(self, timeout: float = 60.0) -> bool:
         deadline = time.monotonic() + timeout
@@ -73,14 +74,26 @@ class _Server:
 
 
 @pytest.fixture
+def tmp_path() -> Iterator[Path]:
+    # Each server here zero-fills and syncs a 16 MiB WAL chunk when it starts,
+    # and a busy CI disk stalled that past the unit's time limit. No test here
+    # needs the disk, so the servers' directories live in memory.
+    root = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
+    path = Path(tempfile.mkdtemp(prefix="sdb-startup-", dir=root))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture
 def socket_dir() -> Iterator[Path]:
     path = Path(tempfile.mkdtemp(prefix="sdb-", dir="/tmp"))
     yield path
     shutil.rmtree(path, ignore_errors=True)
 
 
-def _run_until_ready(datadir: Path) -> _Server:
-    server = _Server(datadir)
+def _run_until_ready(datadir: Path, args: tuple[str, ...] = (),
+                     umask: int = -1) -> _Server:
+    server = _Server(datadir, args=args, umask=umask)
     try:
         assert server.wait_ready(), server.output()
     finally:
@@ -100,6 +113,102 @@ def test_info_timeline(tmp_path: Path) -> None:
     second = _run_until_ready(datadir)
     assert "Created server directory" not in second.output(), second.output()
     assert "replayed the WAL" not in second.output(), second.output()
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_directories_the_server_creates_are_private(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    parent = tmp_path / "parent"
+    wal = parent / "wal"
+    temp = tmp_path / "temp"
+    _run_until_ready(datadir, args=(f"--wal_directory={wal}",
+                                    f"--temp_directory={temp}"), umask=0o022)
+    for path in (datadir, wal, temp):
+        assert _mode(path) == 0o700, path
+    assert _mode(parent) == 0o755
+
+
+def test_directories_the_server_is_given_keep_their_permissions(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    wal = tmp_path / "wal"
+    temp = tmp_path / "temp"
+    for path in (datadir, wal, temp):
+        path.mkdir()
+        path.chmod(0o755)
+    _run_until_ready(datadir, args=(f"--wal_directory={wal}",
+                                    f"--temp_directory={temp}"), umask=0o022)
+    for path in (datadir, wal, temp):
+        assert _mode(path) == 0o755, path
+
+
+def test_directories_the_server_creates_in_a_given_one_are_private(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir()
+    datadir.chmod(0o755)
+    server = _Server(datadir, umask=0o022)
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("SELECT pg_backup_start('pudge')")
+            assert _mode(datadir / "backups") == 0o700
+            conn.execute("SELECT labelfile FROM pg_backup_stop()")
+    finally:
+        server.stop()
+    assert _mode(datadir) == 0o755
+    created = [path for path in datadir.iterdir() if path.is_dir()]
+    assert {"segments", "temp", "wal"} <= {path.name for path in created}
+    for path in created:
+        assert _mode(path) == 0o700, path
+
+
+def test_the_snapshot_is_private_and_the_wal_files_follow_the_umask(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir, umask=0o022)
+    chunks = [path for path in (datadir / "wal").iterdir()
+              if len(path.name) == 16]
+    assert chunks
+    assert _mode(datadir / "snapshot") == 0o600
+    for path in chunks:
+        assert _mode(path) == 0o644, path
+
+
+def test_a_start_after_a_stop_does_not_read_the_whole_wal(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        counters = Path(f"/proc/{server.proc.pid}/io").read_text()
+    finally:
+        server.stop()
+    assert int(counters.split()[1]) < 8 << 20, counters
+
+
+def test_a_start_after_a_crash_clears_the_wal_behind_its_records(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    wal = datadir / "wal" / f"{0:016x}"
+    with wal.open("r+b") as file:
+        file.seek(-1, os.SEEK_END)
+        file.write(b"x")
+    _run_until_ready(datadir)
+    assert wal.read_bytes()[-1] == 0
 
 
 def test_trace_logging_shuts_down_cleanly(tmp_path: Path) -> None:
@@ -301,6 +410,132 @@ def test_dropping_an_unread_segment_removes_every_file_it_lists(
         server.stop()
 
 
+def _rows(server: _Server, query: str) -> list[tuple]:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres") as conn:
+        return conn.execute(query).fetchall()
+
+
+FIRST_SNAPSHOT_FAULT = "crash_after_first_snapshot"
+PLANNED_CRASH = 75
+
+
+@pytest.mark.faults
+def test_a_crash_of_the_first_start_leaves_a_whole_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir, env={"SDB_FAULTS": FIRST_SNAPSHOT_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == PLANNED_CRASH, server.output()
+    finally:
+        server.stop()
+    assert (datadir / "snapshot").is_file()
+
+    server = _Server(datadir, args=("--require_existing",))
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "CREATE TABLE t (id INT)", "INSERT INTO t VALUES (1)")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT id FROM t") == [(1,)]
+    finally:
+        server.stop()
+
+
+def test_a_foreign_server_that_was_down_at_the_start_is_read_once_it_is_back(
+        tmp_path: Path) -> None:
+    query = "SELECT i FROM far.public.t"
+    remote = _Server(tmp_path / "remote")
+    try:
+        assert remote.wait_ready(), remote.output()
+        _execute(remote, "CREATE TABLE t (i INT)", "INSERT INTO t VALUES (1)")
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            _execute(local, "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS "
+                     f"(host '127.0.0.1', port '{remote.port}', dbname 'postgres', user 'postgres')")
+            assert _rows(local, query) == [(1,)]
+        finally:
+            local.stop()
+        remote.proc.terminate()
+        remote.proc.wait(timeout=60)
+
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            with pytest.raises(psycopg.Error) as down:
+                _rows(local, query)
+            assert down.value.sqlstate == "08001", down.value
+            back = _Server(tmp_path / "remote", listen=f"postgres://127.0.0.1:{remote.port}")
+            try:
+                _wait_listening(back, remote.port)
+                assert _rows(local, query) == [(1,)]
+            finally:
+                back.stop()
+        finally:
+            local.stop()
+    finally:
+        remote.stop()
+
+
+REPLAY_FAULT = "search_replay_piece_fails"
+UNREADABLE = "could not be read when the server started"
+
+
+@pytest.mark.faults
+def test_a_table_that_cannot_be_replayed_keeps_its_rows(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE torn (id INT PRIMARY KEY, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO torn SELECT i, 'w' || i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) torn",
+                 "INSERT INTO torn VALUES (1000, 'in the WAL')",
+                 "CREATE TABLE whole (id INT) WITH (compaction_interval = 0)",
+                 "INSERT INTO whole SELECT i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) whole")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    written = _segment_files(datadir)
+    assert written
+
+    server = _Server(datadir, env={"SDB_FAULTS": REPLAY_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1000,)]
+        for statement in ("SELECT count(*) FROM torn",
+                          "INSERT INTO torn VALUES (1001, 'new')",
+                          "ALTER TABLE torn ADD COLUMN more INT",
+                          "CHECKPOINT"):
+            with pytest.raises(psycopg.Error, match=UNREADABLE):
+                _execute(server, statement)
+        _execute(server, "INSERT INTO whole VALUES (1000)")
+    finally:
+        server.stop()
+    assert written <= _segment_files(datadir), server.output()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM torn") == [(1001,)]
+        assert (_rows(server, "SELECT body FROM torn WHERE id >= 999 "
+                              "ORDER BY id")
+                == [("w999",), ("in the WAL",)])
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1001,)]
+    finally:
+        server.stop()
+
+
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:
@@ -321,6 +556,35 @@ def test_io_threads(tmp_path: Path) -> None:
         assert int(_setting(server, "io_threads")) > 0
     finally:
         server.stop()
+
+
+def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
+    server = _Server(datadir, env=env)
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres") as conn:
+            row = conn.execute("SELECT current_setting('threads')").fetchone()
+            assert row
+            return int(row[0])
+    finally:
+        server.stop()
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
+    allowed = os.sched_getaffinity(0)
+    if len(allowed) < 3:
+        pytest.skip("needs three CPUs")
+    few = set(sorted(allowed)[:2])
+    os.sched_setaffinity(0, few)
+    try:
+        assert _threads(tmp_path / "affinity") == 2
+        assert _threads(tmp_path / "both", {"SLURM_CPUS_ON_NODE": "1"}) == 1
+        assert _threads(tmp_path / "more", {"SLURM_CPUS_ON_NODE": "9999"}) == 2
+    finally:
+        os.sched_setaffinity(0, allowed)
 
 
 def test_max_temp_directory_size(tmp_path: Path) -> None:
@@ -408,12 +672,22 @@ def test_hba_config_resolves_against_the_data_directory(
     ("postgres://127.0.0.1:{port}?sslmode=verify-full"
      "&cert=/no/such/cert.pem&key=/no/such/key.pem",
      "uses sslmode=verify-* but no client-cert CA is configured"),
+    ("postgres://127.0.0.1:{port}?sslmode=require"
+     "&cert=/no/such/cert.pem&key={pem}",
+     "could not load server certificate file"),
+    ("postgres://127.0.0.1:{port}?sslmode=require"
+     "&cert={pem}&key=/no/such/key.pem",
+     "could not load private key file"),
+    ("postgres://127.0.0.1:{port}?sslmode=verify-full"
+     "&cert={pem}&key={pem}&ca=/no/such/ca.pem",
+     "could not load root certificate file"),
 ])
 def test_tls_listener_without_its_files(tmp_path: Path, listen: str,
                                         message: str) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
     reserved = reserve_port()
     server = _Server(tmp_path / "data",
-                     listen.format(port=reserved.getsockname()[1]))
+                     listen.format(port=reserved.getsockname()[1], pem=pem))
     try:
         assert server.proc.wait(timeout=60) != 0, server.output()
         assert message in server.output(), server.output()
@@ -775,3 +1049,19 @@ def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
     assert result.stderr == (
         f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()
+
+
+@pytest.mark.parametrize("flags, error", [
+    (["--log_storage=file", "--log_path=s3://bucket/log.csv"],
+     "Cannot log to 's3://bucket/log.csv': log files must be on a local disk"),
+    (["--log_storage=file"], "The 'file' log storage needs a path"),
+    (["--log_storage=nowhere"], "Log storage 'nowhere' is not yet registered"),
+])
+def test_a_log_that_cannot_be_set_up_stops_the_start(
+        tmp_path: Path, flags: list[str], error: str) -> None:
+    result = subprocess.run(
+        [SERENED_BIN, str(tmp_path / "data"), *flags,
+         "--listen=postgres://127.0.0.1:1"],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1, result
+    assert error in result.stderr, result

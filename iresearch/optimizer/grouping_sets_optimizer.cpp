@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/grouping_sets_optimizer.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/string_util.hpp"
+#include <algorithm>
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
@@ -16,6 +15,10 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,13 +42,13 @@ struct GroupingSetLevel {
 	//! The table index of the materialized CTE (only set if materialized)
 	TableIndex cte_index;
 	//! The output types of this level: the group columns (in ascending group order), then the aggregate states
-	vector<LogicalType> output_types;
+	std::vector<LogicalType> output_types;
 	//! The output names of this level
-	vector<Identifier> output_names;
+	std::vector<Identifier> output_names;
 	//! The position of each group within the level output
-	map<ProjectionIndex, idx_t> group_positions;
+	std::map<ProjectionIndex, idx_t> group_positions;
 	//! The aggregate computing this level
-	unique_ptr<LogicalAggregate> aggregate;
+	std::unique_ptr<LogicalAggregate> aggregate;
 };
 
 } // namespace
@@ -70,7 +73,7 @@ static bool CanRewriteAggregate(const BoundAggregateExpression &aggregate) {
 }
 
 static int64_t GetGroupingValue(const GroupingSet &grouping_set,
-                                const unsafe_vector<ProjectionIndex> &grouping_function) {
+                                const std::vector<ProjectionIndex> &grouping_function) {
 	int64_t grouping_value = 0;
 	for (idx_t i = 0; i < grouping_function.size(); i++) {
 		if (grouping_set.find(grouping_function[i]) == grouping_set.end()) {
@@ -82,12 +85,12 @@ static int64_t GetGroupingValue(const GroupingSet &grouping_set,
 }
 
 //! Order the grouping sets so that each set can be computed by re-aggregating an already-computed superset
-static bool FindCascade(const vector<GroupingSet> &grouping_sets, vector<GroupingSetLevel> &levels) {
+static bool FindCascade(const std::vector<GroupingSet> &grouping_sets, std::vector<GroupingSetLevel> &levels) {
 	// order the grouping sets by size (descending) - supersets must be computed before their subsets
 	for (idx_t set_idx = 0; set_idx < grouping_sets.size(); set_idx++) {
 		levels.emplace_back(set_idx);
 	}
-	std::stable_sort(levels.begin(), levels.end(), [&](const GroupingSetLevel &a, const GroupingSetLevel &b) {
+	absl::c_stable_sort(levels, [&](const GroupingSetLevel &a, const GroupingSetLevel &b) {
 		return grouping_sets[a.grouping_set_idx].size() > grouping_sets[b.grouping_set_idx].size();
 	});
 	// each level is computed from the smallest already-computed level that is a superset of it
@@ -96,7 +99,7 @@ static bool FindCascade(const vector<GroupingSet> &grouping_sets, vector<Groupin
 		auto &grouping_set = grouping_sets[levels[level_idx].grouping_set_idx];
 		for (idx_t source_idx = level_idx; source_idx > 0; source_idx--) {
 			auto &source_set = grouping_sets[levels[source_idx - 1].grouping_set_idx];
-			if (std::includes(source_set.begin(), source_set.end(), grouping_set.begin(), grouping_set.end())) {
+			if (absl::c_includes(source_set, grouping_set)) {
 				levels[level_idx].source_level = source_idx - 1;
 				levels[source_idx - 1].materialized = true;
 				break;
@@ -110,7 +113,7 @@ static bool FindCascade(const vector<GroupingSet> &grouping_sets, vector<Groupin
 	return true;
 }
 
-bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &op) {
+bool GroupingSetsOptimizer::TryExpandGroupingSets(std::unique_ptr<LogicalOperator> &op) {
 	auto &aggr = op->Cast<LogicalAggregate>();
 	const idx_t group_count = aggr.groups.size();
 	const idx_t aggregate_count = aggr.expressions.size();
@@ -123,7 +126,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &o
 	auto input_bindings = op->children[0]->GetColumnBindings();
 	const auto cte_index = optimizer.binder.GenerateTableIndex();
 
-	vector<unique_ptr<LogicalOperator>> branches(aggr.grouping_sets.size());
+	std::vector<std::unique_ptr<LogicalOperator>> branches(aggr.grouping_sets.size());
 	for (idx_t grouping_set_idx = 0; grouping_set_idx < aggr.grouping_sets.size(); grouping_set_idx++) {
 		auto &grouping_set = aggr.grouping_sets[grouping_set_idx];
 
@@ -131,15 +134,15 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &o
 		auto branch_child = AggregateRewriteHelper::CreateCTERef(optimizer, cte_index, input_types, input_names,
 		                                                         input_bindings, input_replacements);
 
-		map<ProjectionIndex, idx_t> group_positions;
-		vector<unique_ptr<Expression>> branch_groups;
+		std::map<ProjectionIndex, idx_t> group_positions;
+		std::vector<std::unique_ptr<Expression>> branch_groups;
 		branch_groups.reserve(grouping_set.size());
 		for (auto &group_idx : grouping_set) {
 			group_positions[group_idx] = branch_groups.size();
 			branch_groups.push_back(AggregateRewriteHelper::CopyAndRebind(*aggr.groups[group_idx], input_replacements));
 		}
 
-		vector<unique_ptr<Expression>> branch_aggregates;
+		std::vector<std::unique_ptr<Expression>> branch_aggregates;
 		branch_aggregates.reserve(aggregate_count);
 		for (auto &expr : aggr.expressions) {
 			branch_aggregates.push_back(AggregateRewriteHelper::CopyAndRebind(*expr, input_replacements));
@@ -148,52 +151,52 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &o
 		auto branch_group_index = optimizer.binder.GenerateTableIndex();
 		auto branch_aggregate_index = optimizer.binder.GenerateTableIndex();
 		auto branch_aggregate =
-		    make_uniq<LogicalAggregate>(branch_group_index, branch_aggregate_index, std::move(branch_aggregates));
+		    std::make_unique<LogicalAggregate>(branch_group_index, branch_aggregate_index, std::move(branch_aggregates));
 		branch_aggregate->groups = std::move(branch_groups);
 		branch_aggregate->children.push_back(std::move(branch_child));
 		if (aggr.has_estimated_cardinality) {
 			branch_aggregate->SetEstimatedCardinality(aggr.estimated_cardinality);
 		}
 
-		vector<unique_ptr<Expression>> projection_expressions;
+		std::vector<std::unique_ptr<Expression>> projection_expressions;
 		projection_expressions.reserve(group_count + aggregate_count + aggr.grouping_functions.size());
 		for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
 			auto &group_type = aggr.groups[group_idx]->GetReturnType();
 			auto entry = group_positions.find(ProjectionIndex(group_idx));
 			if (entry == group_positions.end()) {
-				projection_expressions.push_back(make_uniq<BoundConstantExpression>(Value(group_type)));
+				projection_expressions.push_back(std::make_unique<BoundConstantExpression>(Value(group_type)));
 			} else {
-				projection_expressions.push_back(make_uniq<BoundColumnRefExpression>(
+				projection_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 				    group_type, ColumnBinding(branch_group_index, ProjectionIndex(entry->second))));
 			}
 		}
 		for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count; aggregate_idx++) {
-			projection_expressions.push_back(make_uniq<BoundColumnRefExpression>(
+			projection_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 			    aggr.expressions[aggregate_idx]->GetReturnType(),
 			    ColumnBinding(branch_aggregate_index, ProjectionIndex(aggregate_idx))));
 		}
 		for (auto &grouping_function : aggr.grouping_functions) {
 			projection_expressions.push_back(
-			    make_uniq<BoundConstantExpression>(Value::BIGINT(GetGroupingValue(grouping_set, grouping_function))));
+			    std::make_unique<BoundConstantExpression>(Value::BIGINT(GetGroupingValue(grouping_set, grouping_function))));
 		}
 
 		auto projection =
-		    make_uniq<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(projection_expressions));
+		    std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(projection_expressions));
 		projection->children.push_back(std::move(branch_aggregate));
 		branches[grouping_set_idx] = std::move(projection);
 	}
 
 	const idx_t column_count = group_count + aggregate_count + aggr.grouping_functions.size();
 	const auto union_index = optimizer.binder.GenerateTableIndex();
-	unique_ptr<LogicalOperator> result = make_uniq<LogicalSetOperation>(union_index, column_count, std::move(branches),
+	std::unique_ptr<LogicalOperator> result = std::make_unique<LogicalSetOperation>(union_index, column_count, std::move(branches),
 	                                                                    LogicalOperatorType::LOGICAL_UNION, true);
 	if (aggr.has_estimated_cardinality) {
 		result->SetEstimatedCardinality(aggr.estimated_cardinality);
 	}
 
-	auto cte_name = Identifier(StringUtil::Format("__grouping_sets_input_cte_%llu", cte_index.index));
+	auto cte_name = Identifier(absl::StrCat("__grouping_sets_input_cte_", cte_index.index));
 	auto input = LogicalProjection::CreateIdentity(optimizer.binder.GenerateTableIndex(), std::move(op->children[0]));
-	result = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), cte_index, input_types.size(), std::move(input),
+	result = std::make_unique<LogicalMaterializedCTE>(std::move(cte_name), cte_index, input_types.size(), std::move(input),
 	                                           std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
 	if (aggr.has_estimated_cardinality) {
 		result->SetEstimatedCardinality(aggr.estimated_cardinality);
@@ -217,7 +220,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &o
 	return true;
 }
 
-bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &op) {
+bool GroupingSetsOptimizer::TryRewriteGroupingSets(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY || op->children.size() != 1) {
 		return false;
 	}
@@ -249,7 +252,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 			can_cascade = false;
 		}
 	}
-	vector<GroupingSetLevel> levels;
+	std::vector<GroupingSetLevel> levels;
 	if (!can_cascade || !FindCascade(aggr.grouping_sets, levels)) {
 		// Explicit branches support arbitrary aggregates and expose single grouping sets to subsequent rewrites.
 		return TryExpandGroupingSets(op);
@@ -260,14 +263,14 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 
 	// build the per-level aggregates
 	FunctionBinder function_binder(optimizer.context);
-	vector<LogicalType> state_types;
+	std::vector<LogicalType> state_types;
 	for (idx_t level_idx = 0; level_idx < levels.size(); level_idx++) {
 		auto &level = levels[level_idx];
 		auto &grouping_set = aggr.grouping_sets[level.grouping_set_idx];
 
-		vector<unique_ptr<Expression>> level_groups;
-		vector<unique_ptr<Expression>> level_aggregates;
-		unique_ptr<LogicalOperator> level_child;
+		std::vector<std::unique_ptr<Expression>> level_groups;
+		std::vector<std::unique_ptr<Expression>> level_aggregates;
+		std::unique_ptr<LogicalOperator> level_child;
 		if (level_idx == 0) {
 			// the finest level aggregates the base data and exports the aggregate states
 			for (auto &group_idx : grouping_set) {
@@ -275,7 +278,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 			}
 			// bind the aggregates
 			for (auto &expr : aggr.expressions) {
-				auto aggregate_copy = unique_ptr_cast<Expression, BoundAggregateExpression>(expr->Copy());
+				auto aggregate_copy = irs::utils::downCast<BoundAggregateExpression>(expr->Copy());
 				auto export_aggregate = ExportAggregateFunction::Bind(std::move(aggregate_copy));
 				if (!export_aggregate->GetReturnType().IsAggregateState()) {
 					return false;
@@ -289,17 +292,17 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 			auto &source_set = aggr.grouping_sets[source.grouping_set_idx];
 			const auto cte_ref_index = optimizer.binder.GenerateTableIndex();
 			level_child =
-			    make_uniq<LogicalCTERef>(cte_ref_index, source.cte_index, source.output_types, source.output_names);
+			    std::make_unique<LogicalCTERef>(cte_ref_index, source.cte_index, source.output_types, source.output_names);
 
 			for (auto &group_idx : grouping_set) {
 				const auto group_pos = source.group_positions[group_idx];
-				level_groups.push_back(make_uniq<BoundColumnRefExpression>(
+				level_groups.push_back(std::make_unique<BoundColumnRefExpression>(
 				    source.output_types[group_pos], ColumnBinding(cte_ref_index, ProjectionIndex(group_pos))));
 			}
 			for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
 				const auto state_pos = source_set.size() + aggr_idx;
-				vector<unique_ptr<Expression>> arguments;
-				arguments.push_back(make_uniq<BoundColumnRefExpression>(
+				std::vector<std::unique_ptr<Expression>> arguments;
+				arguments.push_back(std::make_unique<BoundColumnRefExpression>(
 				    state_types[aggr_idx], ColumnBinding(cte_ref_index, ProjectionIndex(state_pos))));
 				auto combine_function =
 				    GetBuiltinAggregateFunction(optimizer.context, CombineAggrFun::Name, {state_types[aggr_idx]});
@@ -316,14 +319,14 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 		for (auto &group_idx : grouping_set) {
 			level.group_positions[group_idx] = level.output_types.size();
 			level.output_types.push_back(aggr.groups[group_idx]->GetReturnType());
-			level.output_names.push_back(Identifier(StringUtil::Format("group_%llu", group_idx.GetIndex())));
+			level.output_names.push_back(Identifier(absl::StrCat("group_", group_idx.GetIndex())));
 		}
 		for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
 			level.output_types.push_back(state_types[aggr_idx]);
-			level.output_names.push_back(Identifier(StringUtil::Format("state_%llu", aggr_idx)));
+			level.output_names.push_back(Identifier(absl::StrCat("state_", aggr_idx)));
 		}
 
-		level.aggregate = make_uniq<LogicalAggregate>(
+		level.aggregate = std::make_unique<LogicalAggregate>(
 		    optimizer.binder.GenerateTableIndex(), optimizer.binder.GenerateTableIndex(), std::move(level_aggregates));
 		level.aggregate->groups = std::move(level_groups);
 		if (aggr.has_estimated_cardinality) {
@@ -338,18 +341,18 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 	}
 
 	// build the union branches - one branch per grouping set, in their original order
-	vector<unique_ptr<LogicalOperator>> branches(levels.size());
+	std::vector<std::unique_ptr<LogicalOperator>> branches(levels.size());
 	for (auto &level : levels) {
 		auto &grouping_set = aggr.grouping_sets[level.grouping_set_idx];
 
 		// the branch reads from a reference to the CTE if the level is materialized,
 		// otherwise the level aggregate is inlined into the branch directly
-		unique_ptr<LogicalOperator> branch_child;
+		std::unique_ptr<LogicalOperator> branch_child;
 		TableIndex cte_ref_index;
 		if (level.materialized) {
 			cte_ref_index = optimizer.binder.GenerateTableIndex();
 			branch_child =
-			    make_uniq<LogicalCTERef>(cte_ref_index, level.cte_index, level.output_types, level.output_names);
+			    std::make_unique<LogicalCTERef>(cte_ref_index, level.cte_index, level.output_types, level.output_names);
 		} else {
 			branch_child = std::move(level.aggregate);
 		}
@@ -364,19 +367,19 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 			return ColumnBinding(branch_aggr.aggregate_index, ProjectionIndex(output_pos - grouping_set.size()));
 		};
 
-		vector<unique_ptr<Expression>> proj_exprs;
+		std::vector<std::unique_ptr<Expression>> proj_exprs;
 		for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
 			auto &group_type = aggr.groups[group_idx]->GetReturnType();
 			auto entry = level.group_positions.find(ProjectionIndex(group_idx));
 			if (entry != level.group_positions.end()) {
-				proj_exprs.push_back(make_uniq<BoundColumnRefExpression>(group_type, GetBranchBinding(entry->second)));
+				proj_exprs.push_back(std::make_unique<BoundColumnRefExpression>(group_type, GetBranchBinding(entry->second)));
 			} else {
 				// this group is not part of the grouping set: emit NULL
-				proj_exprs.push_back(make_uniq<BoundConstantExpression>(Value(group_type)));
+				proj_exprs.push_back(std::make_unique<BoundConstantExpression>(Value(group_type)));
 			}
 		}
 		for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
-			auto state_ref = make_uniq<BoundColumnRefExpression>(state_types[aggr_idx],
+			auto state_ref = std::make_unique<BoundColumnRefExpression>(state_types[aggr_idx],
 			                                                     GetBranchBinding(grouping_set.size() + aggr_idx));
 			auto finalize_expr = optimizer.BindScalarFunction("finalize", std::move(state_ref));
 			if (finalize_expr->GetReturnType() != aggr.expressions[aggr_idx]->GetReturnType()) {
@@ -393,10 +396,10 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 					grouping_value += 1LL << (grouping_function.size() - (i + 1));
 				}
 			}
-			proj_exprs.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(grouping_value)));
+			proj_exprs.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(grouping_value)));
 		}
 
-		auto branch = make_uniq<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(proj_exprs));
+		auto branch = std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(proj_exprs));
 		branch->children.push_back(std::move(branch_child));
 		branches[level.grouping_set_idx] = std::move(branch);
 	}
@@ -408,7 +411,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 	// union the branches together
 	const idx_t column_count = group_count + aggregate_count + aggr.grouping_functions.size();
 	const auto union_index = optimizer.binder.GenerateTableIndex();
-	unique_ptr<LogicalOperator> result = make_uniq<LogicalSetOperation>(union_index, column_count, std::move(branches),
+	std::unique_ptr<LogicalOperator> result = std::make_unique<LogicalSetOperation>(union_index, column_count, std::move(branches),
 	                                                                    LogicalOperatorType::LOGICAL_UNION, true);
 	if (aggr.has_estimated_cardinality) {
 		result->SetEstimatedCardinality(aggr.estimated_cardinality);
@@ -420,8 +423,8 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 		if (!level.materialized) {
 			continue;
 		}
-		auto cte_name = Identifier(StringUtil::Format("__grouping_sets_cte_%llu", level.cte_index.index));
-		auto cte = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), level.cte_index, level.output_types.size(),
+		auto cte_name = Identifier(absl::StrCat("__grouping_sets_cte_", level.cte_index.index));
+		auto cte = std::make_unique<LogicalMaterializedCTE>(std::move(cte_name), level.cte_index, level.output_types.size(),
 		                                             std::move(level.aggregate), std::move(result),
 		                                             CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
 		if (aggr.has_estimated_cardinality) {
@@ -449,13 +452,13 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 	return true;
 }
 
-void GroupingSetsOptimizer::VisitOperator(unique_ptr<LogicalOperator> &op) {
+void GroupingSetsOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) {
 	LogicalOperatorVisitor::VisitOperator(op);
 	TryRewriteGroupingSets(op);
 }
 
-unique_ptr<Expression> GroupingSetsOptimizer::VisitReplace(BoundColumnRefExpression &expr,
-                                                           unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> GroupingSetsOptimizer::VisitReplace(BoundColumnRefExpression &expr,
+                                                           std::unique_ptr<Expression> *expr_ptr) {
 	auto entry = replacement_map.find(expr.Binding());
 	if (entry != replacement_map.end()) {
 		expr.BindingMutable() = entry->second;

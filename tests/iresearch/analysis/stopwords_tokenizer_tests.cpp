@@ -38,11 +38,11 @@ TEST(token_stopwords_stream_tests, consts) {
 
 namespace {
 
-duckdb::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
+std::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
   std::vector<std::string> mask) {
   return irs::analysis::StopwordSet::GetOrBuild(
     tests::Cache(),
-    duckdb::make_uniq<irs::analysis::StopwordSet>(std::move(mask)));
+    std::make_unique<irs::analysis::StopwordSet>(std::move(mask)));
 }
 
 void AssertStopwordsBlock(irs::analysis::StopwordsTokenizer& stream,
@@ -61,7 +61,7 @@ void AssertStopwordsBlock(irs::analysis::StopwordsTokenizer& stream,
     ASSERT_EQ(data.size(), batch.offs_end[0]);
   };
   tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::min(),
+  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::kMin,
                           sink.writer, {sink.layout}));
   sink.writer.Finish();
   ASSERT_EQ(1, flushes);
@@ -269,8 +269,7 @@ TEST(token_stopwords_stream_tests, column_fill_filters) {
 }
 
 TEST(token_stopwords_stream_tests, stopword_set_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  duckdb::SharedObjectCache cache;
   const auto make = [&](std::vector<std::string> mask) {
     irs::analysis::StopwordsTokenizer::Options opts;
     opts.mask = std::move(mask);

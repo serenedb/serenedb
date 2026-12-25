@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
-void RegisterHstoreFunctions(ExtensionLoader &loader);
+void RegisterHstoreFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

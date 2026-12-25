@@ -50,7 +50,7 @@ public:
 	//! Create a non-owning vector that references the specified data
 	DUCKDB_API Vector(LogicalType type, data_ptr_t dataptr, idx_t count);
 	//! Create a vector with an explicitly created vector buffer
-	DUCKDB_API Vector(LogicalType type, buffer_ptr<VectorBuffer> buffer);
+	DUCKDB_API Vector(LogicalType type, std::shared_ptr<VectorBuffer> buffer);
 	// Copying of vectors is not
 	Vector(const Vector &other) = delete;
 	// but moving of vectors is allowed
@@ -92,25 +92,21 @@ public:
 	//! Creates a reference to a dictionary of the other vector
 	DUCKDB_API void Dictionary(const Vector &dict, idx_t dictionary_size, const SelectionVector &sel, idx_t count);
 	//! Creates a dictionary on the reusable dict
-	DUCKDB_API void Dictionary(buffer_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count);
+	DUCKDB_API void Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count);
 
 	//! Creates the data of this vector with the specified type. Any data that
 	//! is currently in the vector is destroyed.
 	DUCKDB_API void Initialize(VectorDataInitialization data_initialize = VectorDataInitialization::UNINITIALIZED,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
-	[[deprecated("Flatten no longer requires a count - use Flatten() instead")]] DUCKDB_API void
-	Flatten(idx_t count) const;
 	//! Flatten the vector, removing any compression and turning it into a FLAT_VECTOR
 	//! While Flatten mutates the buffers / vector type, it does not change the *logical* representation of a vector
 	//! As such, it can be used on constant vectors.
 	DUCKDB_API void Flatten() const;
 	DUCKDB_API void Flatten(const SelectionVector &sel, idx_t count) const;
 
-	[[deprecated("ToUnifiedFormat no longer requires a count - use ToUnifiedFormat(data) instead")]] DUCKDB_API void
-	ToUnifiedFormat(idx_t count, UnifiedVectorFormat &data) const;
 	//! Creates a UnifiedVectorFormat of a vector
 	//! The UnifiedVectorFormat allows efficient reading of vectors regardless of their vector type
 	//! It contains (1) a data pointer, (2) a validity mask, and (3) a selection vector
@@ -119,9 +115,6 @@ public:
 	//! ToUnifiedFormat was originally called Orrify, as a tribute to Orri Erling who came up with it
 	DUCKDB_API void ToUnifiedFormat(UnifiedVectorFormat &data) const;
 
-	[[deprecated("RecursiveToUnifiedFormat no longer requires a count - use RecursiveToUnifiedFormat(input, data) "
-	             "instead")]] static void
-	RecursiveToUnifiedFormat(const Vector &input, idx_t count, RecursiveUnifiedVectorFormat &data);
 	//! Recursively calls UnifiedVectorFormat on a vector and its child vectors (for nested types)
 	static void RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVectorFormat &data);
 
@@ -131,8 +124,6 @@ public:
 	//! Turn the vector into a shredded variant vector
 	DUCKDB_API void Shred(Vector &shredded_data, idx_t capacity);
 
-	[[deprecated("Verify no longer requires a count - use Verify() without count instead")]] DUCKDB_API void
-	Verify(idx_t count) const;
 	//! Verify that the Vector is in a consistent, not corrupt state. DEBUG
 	//! FUNCTION ONLY!
 	DUCKDB_API void Verify() const;
@@ -143,7 +134,7 @@ public:
 	//! Sets the [index] element of the Vector to the specified Value.
 	DUCKDB_API void SetValue(idx_t index, const Value &val);
 
-	void AddAuxiliaryData(unique_ptr<AuxiliaryDataHolder> data);
+	void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data);
 	void AddHeapReference(const Vector &other);
 
 	DUCKDB_API void Append(const Value &value, VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
@@ -185,10 +176,10 @@ public:
 	inline const VectorBuffer &Buffer() const {
 		return *buffer;
 	}
-	inline const buffer_ptr<VectorBuffer> &GetBufferRef() const {
+	inline const std::shared_ptr<VectorBuffer> &GetBufferRef() const {
 		return buffer;
 	}
-	void SetBuffer(buffer_ptr<VectorBuffer> buffer_p) {
+	void SetBuffer(std::shared_ptr<VectorBuffer> buffer_p) {
 		buffer = std::move(buffer_p);
 	}
 
@@ -227,7 +218,7 @@ protected:
 	//! The type of the elements stored in the vector (e.g. integer, float)
 	LogicalType type;
 	//! The main buffer holding the data of the vector
-	mutable buffer_ptr<VectorBuffer> buffer;
+	mutable std::shared_ptr<VectorBuffer> buffer;
 };
 
 } // namespace duckdb

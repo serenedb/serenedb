@@ -17,7 +17,7 @@ static void RepeatFunction(DataChunk &args, ExpressionState &state, Vector &resu
 	const auto &cnt_vector = args.data[1];
 
 	BinaryExecutor::Execute<string_t, int64_t, string_t>(
-	    str_vector, cnt_vector, result, [&](string_t str, int64_t cnt) {
+	    str_vector, cnt_vector, result, [&](const string_t &str, int64_t cnt) {
 		    auto input_str = str.GetData();
 		    auto size_str = str.GetSize();
 		    idx_t copy_count = cnt <= 0 || size_str == 0 ? 0 : UnsafeNumericCast<idx_t>(cnt);
@@ -83,7 +83,7 @@ static void RepeatListFunction(DataChunk &args, ExpressionState &state, Vector &
 	result.Verify();
 }
 
-static unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, FunctionStatisticsInput &input) {
 	auto &children = input.expr.GetChildren();
 	if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
 	    !StringStats::HasMaxStringLength(input.child_stats[0])) {
@@ -100,7 +100,7 @@ static unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, FunctionSta
 	                     input_size, NumericCast<uint64_t>(count), result_size)) {
 		return nullptr;
 	}
-	if (result_size > string_t::MAX_STRING_SIZE || result_size > NumericLimits<uint32_t>::Maximum()) {
+	if (result_size > string_t::MAX_STRING_SIZE || result_size > std::numeric_limits<uint32_t>::max()) {
 		return nullptr;
 	}
 	auto result = StringStats::CreateUnknown(input.expr.GetReturnType());

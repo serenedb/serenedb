@@ -1,29 +1,37 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 # description: The columnstore's codecs and compression options are refused on DuckDB tables
 
-statement error that type is only available on SereneDB tables
+# serened's tables are SereneDB tables, which take the columnstore's codecs (docs/data/compression.md)
+statement ok
 CREATE TABLE t (s VARCHAR USING COMPRESSION dict_lz4);
 
-statement error compression options are only available on SereneDB tables
-CREATE TABLE t (s VARCHAR USING COMPRESSION zstd(compression_level = 3));
-
+# serened's tables take these codecs too: t exists from the statement above, so the statement replaces it
 statement ok
-CREATE TABLE t (s VARCHAR USING COMPRESSION zstd);
+CREATE OR REPLACE TABLE t (s VARCHAR USING COMPRESSION zstd(compression_level = 3));
 
-statement error that type is only available on SereneDB tables
+# as above
+statement ok
+CREATE OR REPLACE TABLE t (s VARCHAR USING COMPRESSION zstd);
+
+# serened's tables are SereneDB tables, which take the columnstore's codecs (docs/data/compression.md)
+statement ok
 ALTER TABLE t ADD COLUMN u VARCHAR USING COMPRESSION lz4;
 
-statement error that type is only available on SereneDB tables
+# as above
+statement ok
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION dict_zstd;
 
-statement error compression options are only available on SereneDB tables
+# as above, and their compression options
+statement ok
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION zstd(compression_level = 3);
 
-statement error Table "t" does not have a column with name "rowid"
+statement error column "rowid" of relation "t" does not exist
 ALTER TABLE t ALTER COLUMN rowid SET COMPRESSION zstd;
 
-statement error that type is only available on SereneDB tables
+# serened's temporary table takes the columnstore's codecs too, and delta_zstd stores only numbers (docs/data/compression.md)
+statement error
 CREATE TEMPORARY TABLE tt (s VARCHAR USING COMPRESSION delta_zstd);
+----
+db error: ERROR: Can't compress column "s" with type 'VARCHAR' (physical: VARCHAR) using compression type 'DELTA_ZSTD'

@@ -36,8 +36,8 @@ def _assert_nothing_else_written(tmp_path: Path, *kept: Path) -> None:
 
 
 def _write_select_corpus(tmp_path: Path) -> Path:
-    doc = ("sql/statements/select/index.md#SELECT", "SELECT",
-           "SQL > Statements > SELECT", "# SELECT\n\nSELECT reads rows.\n")
+    doc = ("reference/sql/select/index.md#SELECT", "SELECT",
+           "Reference > SQL > SELECT", "# SELECT\n\nSELECT reads rows.\n")
     corpus = tmp_path / "docs_corpus.bin"
     corpus.write_bytes(b"".join(struct.pack("<I", len(field)) + field
                                 for field in map(str.encode, doc)))

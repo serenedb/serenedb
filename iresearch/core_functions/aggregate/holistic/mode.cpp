@@ -1,15 +1,13 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/function/aggregate/sort_key_helpers.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
@@ -17,6 +15,8 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+
+#include <bit>
 
 // MODE( <expr1> )
 // Returns the most frequent value for the values within expr1.
@@ -28,50 +28,33 @@ namespace duckdb {
 
 namespace {
 
-static unique_ptr<BoundAggregateExpression> BindAggregate(ClientContext &context, const char *name,
-                                                          vector<unique_ptr<Expression>> children,
-                                                          unique_ptr<Expression> filter = nullptr) {
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(name));
-	vector<LogicalType> child_types;
-	for (auto &child : children) {
-		child_types.push_back(child->GetReturnType());
-	}
-	const auto &function = entry.functions.GetFunctionByArguments(context, child_types);
-	FunctionBinder function_binder(context);
-	return function_binder.BindAggregateFunction(function, std::move(children), std::move(filter));
-}
-
-static unique_ptr<Expression> BindScalar(ClientContext &context, const char *name,
-                                         vector<unique_ptr<Expression>> children) {
-	FunctionBinder function_binder(context);
-	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), name, std::move(children));
-}
-
-static unique_ptr<Expression> BindScalar(ClientContext &context, const char *name, unique_ptr<Expression> child) {
-	vector<unique_ptr<Expression>> children;
+static std::unique_ptr<Expression> BindScalar(ClientContext &context, std::string_view name,
+                                              std::unique_ptr<Expression> child) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(child));
-	return BindScalar(context, name, std::move(children));
+	return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static unique_ptr<Expression> BindScalar(ClientContext &context, const char *name, unique_ptr<Expression> left,
-                                         unique_ptr<Expression> right) {
-	vector<unique_ptr<Expression>> children;
+static std::unique_ptr<Expression> BindScalar(ClientContext &context, std::string_view name,
+                                              std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
-	return BindScalar(context, name, std::move(children));
+	return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
 static FrequencyAggregateFinalizeResult FinalizeModeRewrite(FrequencyAggregateFinalizeInput &input) {
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(input.value));
 	const char *aggregate_name;
 	if (input.order_key) {
-		vector<unique_ptr<Expression>> sort_children;
+		std::vector<std::unique_ptr<Expression>> sort_children;
 		sort_children.push_back(std::move(input.frequency));
-		sort_children.push_back(make_uniq<BoundConstantExpression>(Value("DESC NULLS LAST")));
+		sort_children.push_back(std::make_unique<BoundConstantExpression>(Value("DESC NULLS LAST")));
 		sort_children.push_back(std::move(input.order_key));
-		sort_children.push_back(make_uniq<BoundConstantExpression>(Value("ASC NULLS LAST")));
-		auto sort_key = BindScalar(input.rewrite_input.context, "create_sort_key", std::move(sort_children));
+		sort_children.push_back(std::make_unique<BoundConstantExpression>(Value("ASC NULLS LAST")));
+		auto sort_key =
+		    BindBuiltinScalarExpression(input.rewrite_input.context, "create_sort_key", std::move(sort_children));
 		children.push_back(std::move(sort_key));
 		aggregate_name = "arg_min";
 	} else {
@@ -81,15 +64,15 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(FrequencyAggregateFi
 
 	FrequencyAggregateFinalizeResult result;
 	auto aggregate =
-	    BindAggregate(input.rewrite_input.context, aggregate_name, std::move(children), std::move(input.filter));
+	    BindBuiltinAggregate(input.rewrite_input.context, aggregate_name, std::move(children), std::move(input.filter));
 	D_ASSERT(aggregate->GetReturnType() == input.rewrite_input.aggregate.GetReturnType());
 	result.aggregates.push_back(std::move(aggregate));
-	result.result = make_uniq<BoundColumnRefExpression>(input.rewrite_input.aggregate.GetReturnType(),
+	result.result = std::make_unique<BoundColumnRefExpression>(input.rewrite_input.aggregate.GetReturnType(),
 	                                                    ColumnBinding(input.aggregate_index, ProjectionIndex(0)));
 	return result;
 }
 
-static unique_ptr<AggregateRewritePlan> RewriteMode(AggregateRewriteInput &input) {
+static std::unique_ptr<AggregateRewritePlan> RewriteMode(AggregateRewriteInput &input) {
 	return FrequencyAggregateRewrite::Create(input, true, true, FinalizeModeRewrite);
 }
 
@@ -102,13 +85,10 @@ struct ModeAttr {
 
 template <class T>
 struct ModeStandard {
-	using MAP_TYPE = sql_value_map_t<T, ModeAttr>;
+	using Map = sql_value_map_t<T, ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &) {
-		return new MAP_TYPE();
-	}
-	static MAP_TYPE *CreateEmpty(Allocator &) {
-		return new MAP_TYPE();
+	static Map *CreateEmpty(AllocatorBase &) {
+		return new Map();
 	}
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
@@ -131,18 +111,15 @@ struct ModeStandard {
 };
 
 struct ModeString {
-	using MAP_TYPE = OwningStringMap<ModeAttr>;
+	using Map = OwningStringMap<ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &allocator) {
-		return new MAP_TYPE(allocator);
-	}
-	static MAP_TYPE *CreateEmpty(Allocator &allocator) {
-		return new MAP_TYPE(allocator);
+	static Map *CreateEmpty(auto &allocator) {
+		return new Map(allocator);
 	}
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Assign(Vector &result, INPUT_TYPE input) {
-		return StringVector::AddStringOrBlob(result, input);
+		return StringVector::CopyBlob(result, input);
 	}
 
 	static bool IsEqual(const string_t &left, const string_t &right) {
@@ -168,7 +145,7 @@ struct ModeString {
 			ptr = mode->GetDataWriteable();
 		} else {
 			// round up so repeatedly growing keys don't churn through a new arena allocation every time
-			alloc_size = NextPowerOfTwo(len);
+			alloc_size = std::bit_ceil(len);
 			ptr = char_ptr_cast(aggr_input_data.allocator.Allocate(alloc_size));
 			if (!mode) {
 				mode = new string_t(nullptr, 0);
@@ -182,7 +159,7 @@ struct ModeString {
 
 template <class KEY_TYPE, class TYPE_OP>
 struct ModeState {
-	using Counts = typename TYPE_OP::MAP_TYPE;
+	using Counts = typename TYPE_OP::Map;
 
 	ModeState() {
 	}
@@ -190,7 +167,7 @@ struct ModeState {
 	SubFrames prevs;
 	Counts *frequency_map = nullptr;
 	KEY_TYPE *mode = nullptr;
-	//! Must be wide enough for NextPowerOfTwo(MAX_STRING_SIZE), which does not fit in a uint32_t
+	//! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t
 	idx_t mode_alloc_size = 0;
 	size_t nonzero = 0;
 	bool valid = false;
@@ -378,7 +355,7 @@ struct BaseModeFunction {
 		}
 		auto &i = (*state.frequency_map)[key];
 		++i.count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		++state.count;
 	}
 
@@ -398,7 +375,7 @@ struct BaseModeFunction {
 		for (auto &val : *source.frequency_map) {
 			auto &i = (*target.frequency_map)[val.first];
 			i.count += val.second.count;
-			i.first_row = MinValue(i.first_row, val.second.first_row);
+			i.first_row = std::min(i.first_row, val.second.first_row);
 		}
 		target.count += source.count;
 	}
@@ -422,7 +399,7 @@ struct TypedModeFunction : BaseModeFunction<TYPE_OP> {
 		}
 		auto &i = (*state.frequency_map)[key];
 		i.count += count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		state.count += count;
 	}
 };
@@ -559,8 +536,7 @@ AggregateFunction GetFallbackModeFunction(const LogicalType &type) {
 	AggregateFunction aggr({type}, type, AggregateFunction::StateSize<STATE>,
 	                       AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>,
 	                       AggregateSortKeyHelpers::UnaryUpdate<STATE, OP>, AggregateFunction::StateCombine<STATE, OP>,
-	                       AggregateFunction::StateVoidFinalize<STATE, OP>, FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                       AggregateFunction::NoClusterUpdate());
+	                       AggregateFunction::StateVoidFinalize<STATE, OP>);
 	aggr.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
 	aggr.SetIsHolistic(true);
 	return aggr;
@@ -579,7 +555,6 @@ AggregateFunction GetTypedModeFunction(const LogicalType &type) {
 
 AggregateFunction GetModeAggregate(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(mode_types)
 	case PhysicalType::INT8:
 		return GetTypedModeFunction<int8_t>(type);
 	case PhysicalType::UINT8:
@@ -608,13 +583,12 @@ AggregateFunction GetModeAggregate(const LogicalType &type) {
 		return GetTypedModeFunction<interval_t>(type);
 	case PhysicalType::VARCHAR:
 		return GetTypedModeFunction<string_t, ModeString>(type);
-#endif
 	default:
 		return GetFallbackModeFunction(type);
 	}
 }
 
-unique_ptr<FunctionData> BindModeAggregate(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindModeAggregate(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	function.ReplaceImplementation(GetModeAggregate(arguments[0]->GetReturnType()));
@@ -629,8 +603,7 @@ unique_ptr<FunctionData> BindModeAggregate(BindAggregateFunctionInput &input) {
 AggregateFunctionSet ModeFun::GetFunctions() {
 	AggregateFunctionSet mode("mode");
 	AggregateFunction fun({}, LogicalTypeId::ANY, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                      BindModeAggregate);
+	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindModeAggregate);
 	fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
 	mode.AddFunction(fun);
 	return mode;
@@ -643,16 +616,16 @@ namespace {
 
 static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(FrequencyAggregateFinalizeInput &input) {
 	auto &context = input.rewrite_input.context;
-	vector<unique_ptr<Expression>> total_children;
+	std::vector<std::unique_ptr<Expression>> total_children;
 	total_children.push_back(input.frequency->Copy());
 	auto total =
-	    BindAggregate(context, "sum", std::move(total_children), input.filter ? input.filter->Copy() : nullptr);
+	    BindBuiltinAggregate(context, "sum", std::move(total_children), input.filter ? input.filter->Copy() : nullptr);
 
 	auto log_frequency = BindScalar(context, "log2", input.frequency->Copy());
 	auto weighted_frequency = BindScalar(context, "*", std::move(input.frequency), std::move(log_frequency));
-	vector<unique_ptr<Expression>> weighted_children;
+	std::vector<std::unique_ptr<Expression>> weighted_children;
 	weighted_children.push_back(std::move(weighted_frequency));
-	auto weighted = BindAggregate(context, "sum", std::move(weighted_children), std::move(input.filter));
+	auto weighted = BindBuiltinAggregate(context, "sum", std::move(weighted_children), std::move(input.filter));
 
 	FrequencyAggregateFinalizeResult result;
 	auto total_type = total->GetReturnType();
@@ -661,20 +634,20 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(FrequencyAggregat
 	result.aggregates.push_back(std::move(weighted));
 
 	auto total_ref =
-	    make_uniq<BoundColumnRefExpression>(total_type, ColumnBinding(input.aggregate_index, ProjectionIndex(0)));
+	    std::make_unique<BoundColumnRefExpression>(total_type, ColumnBinding(input.aggregate_index, ProjectionIndex(0)));
 	auto weighted_ref =
-	    make_uniq<BoundColumnRefExpression>(weighted_type, ColumnBinding(input.aggregate_index, ProjectionIndex(1)));
+	    std::make_unique<BoundColumnRefExpression>(weighted_type, ColumnBinding(input.aggregate_index, ProjectionIndex(1)));
 	auto log_total = BindScalar(context, "log2", total_ref->Copy());
 	auto normalized = BindScalar(context, "/", std::move(weighted_ref), std::move(total_ref));
 	auto entropy = BindScalar(context, "-", std::move(log_total), std::move(normalized));
-	auto coalesce = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE);
+	auto coalesce = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE);
 	coalesce->GetChildrenMutable().push_back(std::move(entropy));
-	coalesce->GetChildrenMutable().push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(0)));
+	coalesce->GetChildrenMutable().push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(0)));
 	result.result = std::move(coalesce);
 	return result;
 }
 
-static unique_ptr<AggregateRewritePlan> RewriteEntropy(AggregateRewriteInput &input) {
+static std::unique_ptr<AggregateRewritePlan> RewriteEntropy(AggregateRewriteInput &input) {
 	return FrequencyAggregateRewrite::Create(input, true, false, FinalizeEntropyRewrite);
 }
 
@@ -726,16 +699,14 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType &type) {
 	                       AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>,
 	                       AggregateSortKeyHelpers::UnaryUpdate<STATE, OP>, AggregateFunction::StateCombine<STATE, OP>,
 	                       AggregateFunction::StateFinalize<STATE, double, OP>,
-	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate());
+	                       FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
-	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	return func;
 }
 
 AggregateFunction GetEntropyFunction(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(entropy_types)
 	case PhysicalType::UINT16:
 		return GetTypedEntropyFunction<uint16_t>(type);
 	case PhysicalType::UINT32:
@@ -754,13 +725,12 @@ AggregateFunction GetEntropyFunction(const LogicalType &type) {
 		return GetTypedEntropyFunction<double>(type);
 	case PhysicalType::VARCHAR:
 		return GetTypedEntropyFunction<string_t, ModeString>(type);
-#endif
 	default:
 		return GetFallbackEntropyFunction(type);
 	}
 }
 
-unique_ptr<FunctionData> BindEntropyAggregate(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindEntropyAggregate(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	function.ReplaceImplementation(GetEntropyFunction(arguments[0]->GetReturnType()));
@@ -774,8 +744,7 @@ unique_ptr<FunctionData> BindEntropyAggregate(BindAggregateFunctionInput &input)
 AggregateFunctionSet EntropyFun::GetFunctions() {
 	AggregateFunctionSet entropy("entropy");
 	AggregateFunction fun({}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                      BindEntropyAggregate);
+	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindEntropyAggregate);
 	fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
 	entropy.AddFunction(fun);
 	return entropy;

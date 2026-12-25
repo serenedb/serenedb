@@ -8,9 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 
@@ -21,18 +20,14 @@ public:
 	using List = TypedList<BinarySerializer>;
 	using Serializer::WriteValue;
 
-	explicit BinarySerializer(WriteStream &stream, SerializationOptions options_p = SerializationOptions())
-	    : stream(stream) {
-		options = std::move(options_p);
-		// Override the value set by the passed in SerializationOptions
-		options.serialize_enum_as_string = false;
+	explicit BinarySerializer(WriteStream &stream) : stream(stream) {
 	}
 
 private:
 	struct DebugState {
-		unordered_set<const char *> seen_field_tags;
-		unordered_set<field_id_t> seen_field_ids;
-		vector<pair<const char *, field_id_t>> seen_fields;
+		irs::containers::NodeHashSet<const char *> seen_field_tags;
+		irs::containers::NodeHashSet<field_id_t> seen_field_ids;
+		std::vector<std::pair<const char *, field_id_t>> seen_fields;
 	};
 
 	void WriteData(const_data_ptr_t buffer, idx_t write_size) {
@@ -55,8 +50,8 @@ private:
 
 public:
 	template <class T>
-	static void Serialize(const T &value, WriteStream &stream, SerializationOptions options = SerializationOptions()) {
-		BinarySerializer serializer(stream, std::move(options));
+	static void Serialize(const T &value, WriteStream &stream) {
+		BinarySerializer serializer(stream);
 		serializer.OnObjectBegin();
 		value.Serialize(serializer);
 		serializer.OnObjectEnd();
@@ -103,18 +98,15 @@ public:
 	void WriteValue(float value) final;
 	void WriteValue(double value) final;
 	void WriteValue(const string_t value) final;
-	void WriteValue(const string &value) final;
+	void WriteValue(const std::string &value) final;
 	void WriteValue(const char *value) final;
 	void WriteValue(bool value) final;
 	void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 	optional_ptr<WriteStream> BeginDataParts(idx_t size) final;
 
 private:
-	vector<DebugState> debug_stack;
+	std::vector<DebugState> debug_stack;
 	WriteStream &stream;
-
-protected:
-	duckdb::SerializationData data;
 };
 
 } // namespace duckdb

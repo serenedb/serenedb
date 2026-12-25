@@ -1,342 +1,342 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/parser/statement/export_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_export.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/planner/operator/logical_set_operation.hpp"
-#include "iresearch/parser/parsed_data/exported_table_data.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
+#include <array>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "catalog/place_script.h"
+#include "catalog/rights.h"
+#include "catalog/session.h"
+#include "catalog/statement/describe.h"
+#include "connector/table_columns.h"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/function/copy_function.hpp"
+#include "iresearch/main/settings.hpp"
+#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/statement/copy_statement.hpp"
+#include "iresearch/parser/statement/export_statement.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
-//! Sanitizes a string to have only low case chars and underscores
-string SanitizeExportIdentifier(const Identifier &str) {
-	// Copy the original string to result
-	string result(str.GetIdentifierName());
+using sdb::catalog::Asked;
+using sdb::catalog::NameSet;
+using sdb::catalog::Object;
 
-	for (idx_t i = 0; i < result.length(); ++i) {
-		auto c = result[i];
-		if (c >= 'a' && c <= 'z') {
-			// If it is lower case just continue
-			continue;
-		}
+namespace {
 
-		if (c >= 'A' && c <= 'Z') {
-			// To lowercase
-			result[i] = NumericCast<char>(tolower(c));
-		} else {
-			// Substitute to underscore
-			result[i] = '_';
-		}
-	}
+constexpr std::string_view kSchemaFile = "schema.sql";
+constexpr std::string_view kLoadFile = "load.sql";
+constexpr std::array<std::string_view, 2> kScriptSettings{
+  "check_function_bodies",
+  "integer_division",
+};
+constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
+constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
+  {"csv", "force_quote"},
+  {"json", "encoding"},
+  {"arrow", "compression"},
+  {"arrows", "compression"},
+};
 
-	return result;
+std::string PlainName(std::string_view name) {
+  std::string plain{name};
+  for (auto& letter : plain) {
+    letter = absl::ascii_isalpha(letter) ? absl::ascii_tolower(letter) : '_';
+  }
+  return plain;
 }
 
-bool ReferencedTableIsOrdered(const Identifier &referenced_table, catalog_entry_vector_t &ordered) {
-	for (auto &entry : ordered) {
-		auto &table_entry = entry.get().Cast<TableCatalogEntry>();
-		if (table_entry.name == referenced_table) {
-			// The referenced table is already ordered
-			return true;
-		}
-	}
-	return false;
+auto KeepSettings(ClientContext& context,
+                  std::span<const std::string_view> names) {
+  std::vector<Value> own;
+  own.reserve(names.size());
+  for (const auto name : names) {
+    const auto* set =
+      context.config.user_settings.Find(Settings::IndexOf(name));
+    own.push_back(set ? set->value : Value{});
+  }
+  return absl::Cleanup{[&context, names, own = std::move(own)] {
+    for (size_t i = 0; i != names.size(); ++i) {
+      Settings::Restore(context, names[i], own[i]);
+    }
+  }};
 }
 
-void ScanForeignKeyTable(catalog_entry_vector_t &ordered, catalog_entry_vector_t &unordered,
-                         bool move_primary_keys_only) {
-	catalog_entry_vector_t remaining;
+class Exporter final {
+ public:
+  Exporter(ClientContext& context, const Object& place, const CopyInfo& written)
+    : _context{context},
+      _place{place},
+      _written{written},
+      _files{FileSystem::GetFileSystem(context)},
+      _binder{Binder::CreateBinder(context)},
+      _format{_binder->GetLookup()
+                .Get(NameSet::CopyFormats,
+                     Asked{.name = QualifiedName{Identifier{written.format}}})
+                .As<sdb::catalog::CopyFormatDefinition>()
+                .function},
+      _read{Readable()} {}
 
-	for (auto &entry : unordered) {
-		auto &table_entry = entry.get().Cast<TableCatalogEntry>();
-		bool move_to_ordered = true;
-		auto &constraints = table_entry.GetConstraints();
+  void Run() {
+    const auto settings = KeepSettings(_context, kFloatDigits);
+    Settings::Restore(_context, kFloatDigits[0], Value::INTEGER(1));
+    const auto& directory = _written.file_path;
+    const auto place = _place.header.oid;
+    const auto& caller = _binder->GetLookup();
+    const auto script =
+      sdb::catalog::ScriptOf({caller, place}, *caller.Scope().path, place,
+                             [](const Object&) { return true; });
+    for (const auto* table : script.tables) {
+      RequireKept(*table);
+    }
+    if (!_files.DirectoryExists(directory)) {
+      _files.CreateDirectory(directory);
+    }
+    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
+    _load = script.head;
+    for (const auto* table : script.tables) {
+      Add(*table);
+    }
+    RunTogether(*_binder, std::move(_copies));
+    absl::StrAppend(&_load, script.after_rows);
+    Write(kLoadFile, _load);
+  }
 
-		for (auto &cond : constraints) {
-			if (cond->type != ConstraintType::FOREIGN_KEY) {
-				continue;
-			}
-			auto &fk = cond->Cast<ForeignKeyConstraint>();
-			if (fk.info.type != ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
-				continue;
-			}
+ private:
+  std::unique_ptr<CopyInfo> Readable() const {
+    auto read = _written.Copy();
+    read->is_from = true;
+    auto& options = read->options;
+    if (IsCsv()) {
+      if (!options.contains("sep") && !options.contains("delim")) {
+        options.try_emplace("delimiter", std::vector{Value{","}});
+      }
+      options.try_emplace("quote", std::vector{Value{"\""}});
+    }
+    for (const auto& [format, option] : kOnlyWritten) {
+      if (format == _written.format) {
+        options.erase(option);
+      }
+    }
+    for (const auto& [name, option] :
+         _binder->GetFullCopyOptionsList(_format, CopyOptionMode::WRITE_ONLY)) {
+      if (option.mode == CopyOptionMode::WRITE_ONLY) {
+        options.erase(name);
+      }
+    }
+    return read;
+  }
 
-			if (move_primary_keys_only) {
-				// This table references a table, don't move it yet
-				move_to_ordered = false;
-				break;
-			} else if (!ReferencedTableIsOrdered(fk.info.table, ordered)) {
-				// The table that it references isn't ordered yet
-				move_to_ordered = false;
-				break;
-			}
-		}
+  bool IsCsv() const { return _written.format == "csv"; }
 
-		if (move_to_ordered) {
-			ordered.push_back(table_entry);
-		} else {
-			remaining.push_back(table_entry);
-		}
-	}
-	unordered = remaining;
+  std::string_view SchemaOf(const Object& table) const {
+    return _context.View().Get(table.header.parent).header.name;
+  }
+
+  void RequireKept(const Object& table) const {
+    if (!_format.written_type) {
+      return;
+    }
+    const LogicalType* lost = nullptr;
+    const auto is_lost = [&](const LogicalType& part) {
+      const auto written =
+        _format.written_type(part, CopyToType::EXPORT_DATABASE);
+      if (written && written->id() == LogicalTypeId::INVALID) {
+        lost = &part;
+      }
+      return lost != nullptr;
+    };
+    for (const auto& column :
+         table.As<sdb::catalog::TableDefinition>().columns) {
+      if (column.IsGenerated() ||
+          !TypeVisitor::Contains(column.type, is_lost)) {
+        continue;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot export column \"", column.name, "\" of table \"",
+                SchemaOf(table), ".", table.header.name, "\" with FORMAT ",
+                _written.format),
+        ERR_DETAIL("The file cannot hold every value of type ",
+                   sdb::catalog::TypeName(_binder->GetLookup(), *lost), "."),
+        ERR_HINT("Use FORMAT arrow."));
+    }
+  }
+
+  void Add(const Object& table) {
+    const auto& definition = table.As<sdb::catalog::TableDefinition>();
+    const sdb::connector::NotNullColumns not_null{definition.constraints};
+    std::vector<Identifier> columns;
+    std::vector<Value> never_null;
+    columns.reserve(definition.columns.size());
+    for (const auto& column : definition.columns) {
+      if (column.IsGenerated()) {
+        continue;
+      }
+      columns.emplace_back(column.name);
+      if (IsCsv() && not_null.Has(column.oid)) {
+        never_null.emplace_back(column.name);
+      }
+    }
+    if (columns.empty()) {
+      return;
+    }
+    const Identifier schema{SchemaOf(table)};
+    const Identifier name{table.header.name};
+    const auto file = FileFor(schema, name);
+
+    auto read = _read->Copy();
+    read->table = QualifiedName{schema, name};
+    read->file_path = file;
+    if (columns.size() != definition.columns.size()) {
+      read->select_list = columns;
+    }
+    if (never_null.empty()) {
+      read->options.erase("force_not_null");
+    } else {
+      read->options.insert_or_assign("force_not_null", std::move(never_null));
+    }
+    absl::StrAppend(&_load, read->ToString(), "\n");
+
+    CopyStatement copy;
+    copy.info = _written.Copy();
+    copy.info->table =
+      QualifiedName{Identifier{_place.header.name}, schema, name};
+    copy.info->file_path = file;
+    copy.info->select_list = std::move(columns);
+    _copies.push_back(Binder::CreateBinder(_context, _binder.get())
+                        ->Bind(copy, CopyToType::EXPORT_DATABASE));
+  }
+
+  std::string FileFor(std::string_view schema, std::string_view table) {
+    const auto stem = absl::StrCat(PlainName(schema), "_", PlainName(table));
+    auto name = stem;
+    for (uint32_t number = 1; !_taken.insert(name).second; ++number) {
+      name = absl::StrCat(stem, "_", number);
+    }
+    return _files.JoinPath(_written.file_path,
+                           absl::StrCat(name, ".", _format.extension));
+  }
+
+  void Write(std::string_view name, std::string_view text) {
+    const auto path = _files.JoinPath(_written.file_path, name);
+    _context.CheckFileAccess(path, RoleCapability::WriteServerFiles);
+    const auto file = _files.OpenFile(
+      path, FileFlags::FILE_FLAGS_WRITE |
+              FileFlags::FILE_FLAGS_FILE_CREATE_NEW | FileLockType::WRITE_LOCK);
+    file->Write(const_cast<char*>(text.data()), text.size());
+    file->Close();
+  }
+
+  ClientContext& _context;
+  const Object& _place;
+  const CopyInfo& _written;
+  FileSystem& _files;
+  std::shared_ptr<Binder> _binder;
+  const CopyFunction& _format;
+  std::unique_ptr<CopyInfo> _read;
+  std::string _load;
+  std::vector<BoundStatement> _copies;
+  irs::containers::FlatHashSet<std::string> _taken;
+};
+
+std::string ReadScript(ClientContext& context, FileSystem& files,
+                       std::string_view directory, std::string_view name) {
+  const auto path = files.JoinPath(directory, name);
+  context.CheckFileAccess(path, RoleCapability::ReadServerFiles);
+  const auto file = files.OpenFile(path, FileFlags::FILE_FLAGS_READ);
+  std::string text;
+  text.resize_and_overwrite(file->GetFileSize(),
+                            [&](char* data, size_t size) {
+                              file->Read(data, size, 0);
+                              return size;
+                            });
+  return text;
 }
 
-void ReorderTableEntries(catalog_entry_vector_t &tables) {
-	catalog_entry_vector_t ordered;
-	catalog_entry_vector_t unordered = tables;
-	// First only move the tables that don't have any dependencies
-	ScanForeignKeyTable(ordered, unordered, true);
-	while (!unordered.empty()) {
-		// Now we will start moving tables that have foreign key constraints
-		// if the tables they reference are already moved
-		const auto remaining = unordered.size();
-		ScanForeignKeyTable(ordered, unordered, false);
-		if (unordered.size() == remaining) {
-			ordered.insert(ordered.end(), unordered.begin(), unordered.end());
-			break;
-		}
-	}
-	tables = ordered;
+void Import(ClientContext& context, std::string_view directory) {
+  auto& session = context.Session();
+  const sdb::catalog::CurrentPlace before{session.Place(), session.Path()};
+  const auto settings = KeepSettings(context, kScriptSettings);
+  auto& files = FileSystem::GetFileSystem(context);
+  for (const auto name : {kSchemaFile, kLoadFile}) {
+    auto parser = Parser::GetBuiltinParser();
+    parser.ParseQuery(ReadScript(context, files, directory, name));
+    for (auto& statement : parser.statements) {
+      if (statement->type == StatementType::COPY_STATEMENT) {
+        auto& info = *statement->Cast<CopyStatement>().info;
+        info.file_path =
+          files.JoinPath(directory, files.ExtractName(info.file_path));
+      }
+      context.RunNested(std::move(statement));
+    }
+  }
+  session.Use(before);
 }
 
-string CreateFileName(const string &id_suffix, TableCatalogEntry &table, const string &extension) {
-	auto name = SanitizeExportIdentifier(table.name);
-	if (table.ParentSchemaName() == DEFAULT_SCHEMA) {
-		return StringUtil::Format("%s%s.%s", name, id_suffix, extension);
-	}
-	auto schema = SanitizeExportIdentifier(table.ParentSchemaName());
-	return StringUtil::Format("%s_%s%s.%s", schema, name, id_suffix, extension);
+}  // namespace
+
+BoundStatement Binder::Bind(ExportStatement& statement) {
+  Check(CheckAs(), sdb::catalog::StatementRule::Export).Require();
+  const auto& place =
+    statement.database.empty()
+      ? CurrentPlace(*this)
+      : GetLookup().Get(NameSet::Places, Asked{.name = statement.database});
+  if (place.header.kind == sdb::catalog::Kind::Server) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot export server \"", place.header.name, "\""),
+      ERR_HINT("Copy it into a database with COPY FROM DATABASE first."));
+  }
+  auto& info = *statement.copy;
+  if (info.format == "csv" && !info.options.contains("header") &&
+      !info.parsed_options.contains("header")) {
+    info.options.emplace("header", std::vector{Value::BOOLEAN(true)});
+  }
+  BindCopyOptions(info);
+  info.is_format_auto_detected = false;
+  return BindRun(*this, "EXPORT",
+                 [place = place.header.oid,
+                  copy = std::move(statement.copy)](ClientContext& context) {
+                   Exporter{context, context.View().Get(place), *copy}.Run();
+                 });
 }
 
-static unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, child_list_t<LogicalType> &select_list) {
-	auto ref = make_uniq<BaseTableRef>();
-	ref->SetQualifiedName(stmt.info->GetQualifiedName());
-
-	auto statement = make_uniq<SelectNode>();
-	statement->from_table = std::move(ref);
-
-	vector<unique_ptr<ParsedExpression>> expressions;
-	for (auto &col : select_list) {
-		auto expression = make_uniq_base<ParsedExpression, ColumnRefExpression>(col.first);
-		expressions.push_back(std::move(expression));
-	}
-
-	statement->select_list = std::move(expressions);
-	return std::move(statement);
+BoundStatement Binder::Bind(ImportStatement& statement) {
+  return BindRun(*this, "IMPORT",
+                 [directory = statement.directory](ClientContext& context) {
+                   Import(context, directory);
+                 });
 }
 
-unique_ptr<LogicalOperator> Binder::UnionOperators(vector<unique_ptr<LogicalOperator>> nodes, idx_t column_count,
-                                                   TableIndex table_index) {
-	if (nodes.empty()) {
-		return nullptr;
-	}
-	if (nodes.size() == 1) {
-		return std::move(nodes[0]);
-	}
-	if (!table_index.IsValid()) {
-		table_index = GenerateTableIndex();
-	}
-	return make_uniq<LogicalSetOperation>(table_index, column_count, std::move(nodes),
-	                                      LogicalOperatorType::LOGICAL_UNION, true, false);
-}
-
-BoundStatement Binder::Bind(ExportStatement &stmt) {
-	Check<StatementRule::Export>(CheckAs()).Require();
-	// COPY TO a file
-	BoundStatement result;
-	result.types = {LogicalType::BOOLEAN};
-	result.names = {"Success"};
-
-	// bind copy options
-	const bool header_given = stmt.info->parsed_options.contains("header") || stmt.info->options.contains("header");
-	BindCopyOptions(*stmt.info);
-	if (!header_given && stmt.info->format == "csv") {
-		stmt.info->options["header"] = {Value::INTEGER(1)};
-	}
-
-	// lookup the format in the catalog
-	auto &copy_function = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, Identifier(stmt.info->format));
-	if (!copy_function.function.copy_to_bind && !copy_function.function.plan) {
-		throw NotImplementedException("COPY TO is not supported for FORMAT \"%s\"", stmt.info->format);
-	}
-
-	// gather a list of all the tables
-	string catalog = stmt.database;
-	catalog_entry_vector_t tables;
-	auto schemas = Catalog::GetSchemas(context, catalog);
-	for (auto &schema : schemas) {
-		auto &schema_catalog = schema.get().ParentCatalog();
-		if (schema_catalog.IsSystemCatalog() || schema_catalog.IsTemporaryCatalog()) {
-			continue;
-		}
-		schema.get().Scan(context, CatalogType::TABLE_ENTRY, [&](CatalogEntry &entry) {
-			if (entry.type == CatalogType::TABLE_ENTRY && !entry.internal) {
-				tables.push_back(entry.Cast<TableCatalogEntry>());
-			}
-		});
-	}
-
-	// reorder tables because of foreign key constraint
-	ReorderTableEntries(tables);
-
-	// check for self-referencing foreign keys, which cannot be exported currently, until ALTER TABLE constraints
-	// is supported, and we can export additional ALTER TABLEs for the self-references.
-	for (auto &t : tables) {
-		auto &table = t.get().Cast<TableCatalogEntry>();
-		for (auto &constraint : table.GetConstraints()) {
-			if (constraint->type != ConstraintType::FOREIGN_KEY) {
-				continue;
-			}
-			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			if (fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				throw BinderException("Failed to export database: table %s has a self-referencing foreign key "
-				                      "constraint which is currently not supported for exporting",
-				                      table.name);
-			}
-		}
-	}
-
-	// now generate the COPY statements for each of the tables
-	auto &fs = FileSystem::GetFileSystem(context);
-
-	auto exported_tables = make_uniq<BoundExportData>();
-
-	unordered_set<string> table_name_index;
-	vector<unique_ptr<LogicalOperator>> export_nodes;
-	for (auto &t : tables) {
-		auto &table = t.get().Cast<TableCatalogEntry>();
-		auto info = make_uniq<CopyInfo>();
-		// we copy the options supplied to the EXPORT
-		info->format = stmt.info->format;
-		info->options = stmt.info->options;
-		// set up the file name for the COPY TO
-
-		idx_t id = 0;
-		while (true) {
-			string id_suffix = id == 0 ? string() : "_" + to_string(id);
-			auto name = CreateFileName(id_suffix, table, copy_function.function.extension);
-			auto directory = stmt.info->file_path;
-			auto full_path = fs.JoinPath(directory, name);
-			info->file_path = full_path;
-			auto insert_result = table_name_index.insert(info->file_path);
-			if (insert_result.second) {
-				// this name was not yet taken: take it
-				break;
-			}
-			id++;
-		}
-		info->is_from = false;
-		// carry the full (possibly nested) schema path of the exported table
-		info->SetQualifiedName(table.GetQualifiedName(table.name));
-
-		// We can not export generated columns
-		child_list_t<LogicalType> select_list;
-		// Let's verify if any on these columns have not null constraints
-		vector<Identifier> not_null_columns;
-		for (auto &constraint : table.GetConstraints()) {
-			if (constraint->type == ConstraintType::NOT_NULL) {
-				auto &not_null_constraint = constraint->Cast<NotNullConstraint>();
-				not_null_columns.emplace_back(table.GetColumn(not_null_constraint.index).GetName().GetIdentifierName());
-			}
-		}
-		for (auto &col : table.GetColumns().Physical()) {
-			if (!col.Generated()) {
-				select_list.emplace_back(std::make_pair(col.Name(), col.Type()));
-			}
-		}
-
-		ExportedTableData exported_data;
-		exported_data.qualified_name = info->GetQualifiedName();
-
-		exported_data.file_path = info->file_path;
-
-		ExportedTableInfo table_info(table, std::move(exported_data), not_null_columns);
-		exported_tables->data.push_back(table_info);
-		id++;
-
-		// generate the copy statement and bind it
-		CopyStatement copy_stmt;
-		copy_stmt.info = std::move(info);
-		copy_stmt.info->select_statement = CreateSelectStatement(copy_stmt, select_list);
-
-		auto copy_binder = Binder::CreateBinder(context, this);
-		auto bound_statement = copy_binder->Bind(copy_stmt, CopyToType::EXPORT_DATABASE);
-
-		auto plan = std::move(bound_statement.plan);
-
-		export_nodes.push_back(std::move(plan));
-	}
-	auto child_operator = UnionOperators(std::move(export_nodes));
-
-	// try to create the directory, if it doesn't exist yet
-	// a bit hacky to do it here, but we need to create the directory BEFORE the copy statements run
-	if (!fs.DirectoryExists(stmt.info->file_path)) {
-		fs.CreateDirectory(stmt.info->file_path);
-	}
-
-	stmt.info->SetQualifiedName(QualifiedName(Identifier(catalog), stmt.info->GetQualifiedName().Schema(),
-	                                          stmt.info->GetQualifiedName().Name()));
-	// prepare the options for export
-	auto &format = stmt.info->format;
-	auto &options = stmt.info->options;
-	if (format == "csv") {
-		// insert default csv options, if not specified
-		if (options.find("header") == options.end()) {
-			options["header"].push_back(Value::INTEGER(1));
-		}
-		if (options.find("delimiter") == options.end() && options.find("sep") == options.end() &&
-		    options.find("delim") == options.end()) {
-			options["delimiter"].push_back(Value(","));
-		}
-		if (options.find("quote") == options.end()) {
-			options["quote"].push_back(Value("\""));
-		}
-		options.erase("force_quote");
-	}
-	// for any options that are write-only, use them for writing but don't put them in the COPY statements we generate
-	// for reading
-	auto &function = copy_function.function;
-	if (function.copy_options) {
-		auto copy_options = GetFullCopyOptionsList(function, CopyOptionMode::READ_ONLY);
-		vector<Identifier> erased_options;
-		for (auto &entry : options) {
-			if (copy_options.find(entry.first) == copy_options.end()) {
-				erased_options.push_back(entry.first);
-			}
-		}
-		for (auto &erased : erased_options) {
-			options.erase(erased);
-		}
-	}
-
-	// create the export node
-	auto export_node =
-	    make_uniq<LogicalExport>(copy_function.function, std::move(stmt.info), std::move(exported_tables));
-
-	if (child_operator) {
-		export_node->children.push_back(std::move(child_operator));
-	}
-
-	result.plan = std::move(export_node);
-
-	auto &properties = GetStatementProperties();
-	properties.result_eagerness = ResultEagerness::FORCED;
-	properties.return_type = StatementReturnType::NOTHING;
-	return result;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

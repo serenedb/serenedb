@@ -28,7 +28,7 @@ public:
 		UnifiedVectorFormat format;
 		input.ToUnifiedFormat(format);
 		idx_t size = to - from;
-		vector<sel_t> child_indices;
+		std::vector<sel_t> child_indices;
 		append_data.AppendValidity(format, from, to);
 		AppendOffsets(append_data, format, from, to, child_indices);
 
@@ -55,7 +55,7 @@ public:
 
 public:
 	static void AppendOffsets(ArrowAppendData &append_data, UnifiedVectorFormat &format, idx_t from, idx_t to,
-	                          vector<sel_t> &child_sel) {
+	                          std::vector<sel_t> &child_sel) {
 		// resize the offset buffer - the offset buffer holds the offsets into the child array
 		idx_t size = to - from;
 		auto &main_buffer = append_data.GetMainBuffer();
@@ -81,12 +81,12 @@ public:
 			// append the offset data
 			auto list_length = data[source_idx].length;
 			if (std::is_same<BUFTYPE, int32_t>::value == true &&
-			    (uint64_t)last_offset + list_length > NumericLimits<int32_t>::Maximum()) {
+			    (uint64_t)last_offset + list_length > std::numeric_limits<int32_t>::max()) {
 				throw InvalidInputException(
 				    "Arrow Appender: The maximum combined list offset for regular list buffers is "
 				    "%u but the offset of %lu exceeds this.\n* SET arrow_large_buffer_size=true to use large list "
 				    "buffers",
-				    NumericLimits<int32_t>::Maximum(), last_offset);
+				    std::numeric_limits<int32_t>::max(), last_offset);
 			}
 			last_offset += list_length;
 			offset_data[offset_idx] = last_offset;

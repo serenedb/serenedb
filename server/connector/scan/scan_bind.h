@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <array>
-#include <functional>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/function/table_function.hpp>
@@ -43,24 +43,24 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/relation.h"
 #include "connector/column_id.h"
 #include "connector/functions/ts_offsets.h"
 #include "connector/score_emit.h"
 #include "connector/view_fast_path.h"
+#include "search/index_form.h"
+#include "search/layout.h"
 #include "search/store.h"
 
-namespace sdb::catalog {
-
-class SearchTableEntry;
-
-}  // namespace sdb::catalog
 namespace sdb::connector {
 
-enum class ScanEntryKind : uint8_t {
-  InvertedIndex,
-  SearchTable,
-  SearchTableIndex,
+enum class ScanKind : uint8_t {
+  ViewIndex,
+  Table,
+  TableIndex,
 };
 
 struct RowFilter {
@@ -88,11 +88,11 @@ struct SearchSpec {
 };
 
 struct ScoreSpec {
-  std::optional<catalog::ScorerOptions> text;
+  std::optional<irs::ScorerOptions> text;
   std::shared_ptr<const duckdb::Expression> top_k_expr;
   std::shared_ptr<const duckdb::Expression> top_offset_expr;
   std::optional<VectorScorerOptions> vector;
-  std::optional<catalog::ScorerOptions> prune;
+  std::optional<irs::ScorerOptions> prune;
   std::optional<duckdb::OrderType> order;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
@@ -211,8 +211,6 @@ struct LookupSpec {
 };
 
 struct ViewSpec {
-  duckdb::idx_t id = 0;
-  std::string name;
   std::vector<std::string> column_names;
   std::optional<ViewFastPath> fast_path;
 };
@@ -223,40 +221,38 @@ struct ScanColumns {
 };
 
 struct RelationSpec {
-  duckdb::optional_ptr<duckdb::TableCatalogEntry> table_entry;
-  duckdb::optional_ptr<const catalog::InvertedIndexEntry> inverted_index;
-  std::shared_ptr<const catalog::InvertedIndexConfig> inverted_config;
-  ScanEntryKind kind = ScanEntryKind::InvertedIndex;
+  catalog::Oid oid = 0;
+  catalog::Oid scanned = 0;
+  const catalog::TableDefinition* table = nullptr;
+  const catalog::IndexDefinition* index = nullptr;
+  const catalog::Object* planned_table = nullptr;
+  std::string name;
+  search::Store* store = nullptr;
+  search::LayoutPtr layout;
+  const search::IndexConfig* config = nullptr;
+  std::shared_ptr<const catalog::InstanceDirectory> directory;
+  ScanKind kind = ScanKind::Table;
+  bool temporary = false;
   uint32_t row_group_size = 0;
+
+  std::string DisplayName() const {
+    return absl::StrCat(temporary ? "pg_temp." : "", name);
+  }
 
   uint64_t RowGroupSize() const noexcept {
     return row_group_size != 0 ? row_group_size : DEFAULT_ROW_GROUP_SIZE;
   }
-  bool IsInvertedIndex() const noexcept {
-    return kind != ScanEntryKind::SearchTable;
-  }
-  bool IsSearchTable() const noexcept {
-    return kind != ScanEntryKind::InvertedIndex;
-  }
-  const catalog::InvertedIndexConfig& ScannedIndex() const noexcept {
-    SDB_ASSERT(inverted_config);
-    return *inverted_config;
-  }
+  bool IsIndex() const noexcept { return kind != ScanKind::Table; }
+  bool OnTable() const noexcept { return kind != ScanKind::ViewIndex; }
   bool Stores(ColumnId column) const noexcept {
-    if (IsSearchTable()) {
+    if (OnTable()) {
       return true;
     }
-    const auto* info = ScannedIndex().FindColumnInfo(column);
+    const auto* info = config->FindColumnInfo(column);
     return info && info->IsStored();
   }
   bool StoresExpression(ColumnId field) const noexcept {
-    return inverted_config && !inverted_config->StoredExpression(field).empty();
-  }
-  catalog::IndexTokenizers ResolveTokenizers(
-    duckdb::ClientContext& context) const {
-    return {context,
-            inverted_index ? inverted_index->catalog : table_entry->catalog,
-            inverted_config};
+    return !config->StoredExpression(field).empty();
   }
 };
 
@@ -274,15 +270,13 @@ struct ScanBindData final : duckdb::FunctionData {
   std::optional<ViewSpec> view;
   bool share_payloads = false;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<ScanBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<ScanBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final;
   bool ReadsParametersAtExecution() const final;
-  bool RegistersDataVersions() const final { return true; }
   bool IsPointRead() const final;
 
-  search::Store& Storage() const;
   search::ReadView Read(duckdb::ClientContext& context) const;
 
   bool IsViewBacked() const noexcept { return view.has_value(); }
@@ -293,7 +287,7 @@ struct ScanBindData final : duckdb::FunctionData {
     return score.vector && score.vector->ChecksColumns();
   }
   bool ReadsRowsOnlySegments() const noexcept {
-    return relation.kind != ScanEntryKind::InvertedIndex && !score.vector;
+    return relation.OnTable() && !score.vector;
   }
   bool IsMatchAll() const noexcept {
     return search.MatchAll() && !score.vector.has_value();
@@ -304,46 +298,26 @@ struct ScanBindData final : duckdb::FunctionData {
   }
   bool HasPushdowns() const noexcept;
 
-  using ColumnVisitor =
-    std::function<void(ColumnId, const duckdb::LogicalType&)>;
-
+  std::optional<size_t> ViewColumnOf(ColumnId col_id) const;
   std::string_view ColumnNameById(ColumnId col_id) const;
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
   duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;
   std::string DisplayColumnName(ColumnId col_id) const;
   bool IsColumnNotNull(ColumnId col_id) const;
-  void IterateColumns(const ColumnVisitor& cb) const;
 
-  duckdb::idx_t RelationId() const {
-    return view ? view->id : relation.table_entry->oid;
-  }
-  std::string_view RelationName() const;
-  duckdb::unique_ptr<duckdb::NodeStatistics> Cardinality(
+  std::unique_ptr<duckdb::NodeStatistics> Cardinality(
     duckdb::ClientContext& context) const;
 
   void AppendSummary(
     duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names);
-
-inline bool IsSereneDBScan(const duckdb::LogicalGet& get) {
-  return get.function.bind == &ScanBind;
-}
+bool IsSereneDBScan(const duckdb::LogicalGet& get);
 
 void ShareScanPayloads(const duckdb::PhysicalOperator& write_input);
 
-duckdb::TableFunction BindSearchTableScan(
-  duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data);
-
-duckdb::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
-                                            const duckdb::Identifier& catalog,
-                                            duckdb::idx_t oid,
-                                            ScanEntryKind kind);
+std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
+                                       const catalog::LocalRelation& relation);
 
 bool LooksUpByPk(const ScanBindData& bind);
 
@@ -364,7 +338,7 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
 struct DeferredRowFilter {
   std::vector<ColumnId> columns;
   std::vector<duckdb::LogicalType> types;
-  duckdb::unique_ptr<duckdb::TableFilter> filter;
+  std::unique_ptr<duckdb::TableFilter> filter;
 };
 
 struct DeferredBuild {
@@ -389,8 +363,7 @@ std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
                                           const duckdb::Expression& filter);
 
 inline const irs::Scorer* ResolvePruneScorer(
-  const std::optional<catalog::ScorerOptions>& topk,
-  const irs::Scorer* scorer) {
+  const std::optional<irs::ScorerOptions>& topk, const irs::Scorer* scorer) {
   return topk && scorer && scorer->Compatible(*topk) ? scorer : nullptr;
 }
 

@@ -10,14 +10,12 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "parquet_types.h"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
@@ -115,27 +113,27 @@ public:
 	                                            ParquetColumnSchemaType schema_type);
 	static ParquetColumnSchema FromChildSchemas(std::string_view name, const LogicalType &type, idx_t max_define,
 	                                            idx_t max_repeat, idx_t schema_index, idx_t column_index,
-	                                            vector<ParquetColumnSchema> &&children,
+	                                            std::vector<ParquetColumnSchema> &&children,
 	                                            ParquetColumnSchemaType schema_type = ParquetColumnSchemaType::COLUMN);
 	static ParquetColumnSchema FileRowNumber();
 	static ParquetColumnSchema FileRowGroupNumber();
 
 public:
-	unique_ptr<BaseStatistics> Stats(const duckdb_parquet::FileMetaData &file_meta_data,
+	std::unique_ptr<BaseStatistics> Stats(const duckdb_parquet::FileMetaData &file_meta_data,
 	                                 const ParquetOptions &parquet_options, idx_t row_group_idx_p,
 	                                 const ArenaSpan<duckdb_parquet::ColumnChunk> &columns) const;
 	void ValidateColumnMetadata(const duckdb_parquet::ColumnChunk &column, int64_t row_group_num_rows,
 	                            bool validate_row_count, const char *file_name = nullptr) const;
 
 public:
-	optional_idx GetChildIndexByName(const string &name) const;
+	optional_idx GetChildIndexByName(const std::string &name) const;
 	const ParquetColumnSchema &GetChildByIndex(idx_t index) const;
 
 public:
 	void SetSchemaIndex(idx_t schema_idx);
 
 public:
-	string name;
+	std::string name;
 	idx_t max_define;
 	idx_t max_repeat;
 	//! Populated by FinalizeSchema if used in the parquet_writer path
@@ -148,7 +146,7 @@ public:
 	uint32_t type_scale = 0;
 	duckdb_parquet::Type::type parquet_type = duckdb_parquet::Type::INT32;
 	ParquetExtraTypeInfo type_info = ParquetExtraTypeInfo::NONE;
-	vector<ParquetColumnSchema> children;
+	std::vector<ParquetColumnSchema> children;
 	optional_idx field_id;
 	//! Whether a column is nullable or not
 	duckdb_parquet::FieldRepetitionType::type repetition_type = duckdb_parquet::FieldRepetitionType::OPTIONAL;

@@ -1,62 +1,52 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/planner/operator/logical_delete.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "connector/relation_plan.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
-LogicalDelete::LogicalDelete(TableCatalogEntry &table, TableIndex table_index)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_DELETE), table(table), table_index(table_index),
-      return_chunk(false) {
-}
-
-LogicalDelete::LogicalDelete(ClientContext &context, const unique_ptr<CreateInfo> &table_info)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_DELETE),
-      table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
-	auto binder = Binder::CreateBinder(context);
-	bound_constraints = binder->BindConstraints(table);
-}
-
-idx_t LogicalDelete::EstimateCardinality(ClientContext &context) {
-	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
-}
-
-vector<TableIndex> LogicalDelete::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
-}
-
-vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
-	if (return_chunk) {
-		// Include table columns + virtual columns (e.g., rowid)
-		return GenerateColumnBindings(table_index, table.GetTypes().size() + returning_virtual_columns.size());
-	}
-	return {ColumnBinding(table_index, ProjectionIndex(0))};
+std::vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
+  return GenerateColumnBindings(
+    table_index, return_chunk
+                   ? RowTypes().size() + returning_virtual_columns.size()
+                   : 1);
 }
 
 void LogicalDelete::ResolveTypes() {
-	if (return_chunk) {
-		types = table.GetTypes();
-		// Add virtual columns (e.g., rowid)
-		auto virtual_columns = table.GetVirtualColumns();
-		for (auto column_id : returning_virtual_columns) {
-			auto entry = virtual_columns.find(column_id);
-			D_ASSERT(entry != virtual_columns.end());
-			types.push_back(entry->second.type);
-		}
-	} else {
-		types.emplace_back(LogicalType::BIGINT);
-	}
+  if (!return_chunk) {
+    types = {LogicalType::BIGINT};
+    return;
+  }
+  types = RowTypes();
+  if (returning_virtual_columns.empty()) {
+    return;
+  }
+  const auto virtual_columns = sdb::connector::VirtualColumnsOf(relation);
+  for (const auto id : returning_virtual_columns) {
+    const auto column = virtual_columns.find(id);
+    SDB_ASSERT(column != virtual_columns.end());
+    types.push_back(column->second.type);
+  }
 }
 
-string LogicalDelete::GetName() const {
-#ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", table_index.index);
-	}
-#endif
-	return LogicalOperator::GetName();
-}
-
-} // namespace duckdb
+}  // namespace duckdb

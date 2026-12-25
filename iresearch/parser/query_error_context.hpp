@@ -12,6 +12,7 @@
 #include "iresearch/common/query_location.hpp"
 
 namespace duckdb {
+
 class ParsedExpression;
 
 class QueryErrorContext {
@@ -24,7 +25,7 @@ public:
 	QueryLocation query_location;
 
 public:
-	static string Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
+	static std::string Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
 	                     idx_t error_length = 0, bool add_line_indicator = true);
 };
 

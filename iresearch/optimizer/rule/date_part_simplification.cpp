@@ -8,23 +8,23 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 
 namespace duckdb {
 
 DatePartSimplificationRule::DatePartSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->function = make_uniq<SpecificFunctionMatcher>("date_part");
-	auto specifier = make_uniq<ConstantExpressionMatcher>();
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->function = std::make_unique<SpecificFunctionMatcher>("date_part");
+	auto specifier = std::make_unique<ConstantExpressionMatcher>();
 	// only the single-part overload is simplified - the struct overload takes a constant LIST of part names
-	specifier->type = make_uniq<SpecificTypeMatcher>(LogicalType::VARCHAR);
+	specifier->type = std::make_unique<SpecificTypeMatcher>(LogicalType::VARCHAR);
 	func->matchers.push_back(std::move(specifier));
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	root = std::move(func);
 }
 
-unique_ptr<Expression> DatePartSimplificationRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> DatePartSimplificationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                          bool &changes_made, bool is_root) {
 	auto &date_part = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[1].get().Cast<BoundConstantExpression>();
@@ -32,7 +32,7 @@ unique_ptr<Expression> DatePartSimplificationRule::Apply(LogicalOperator &op, ve
 
 	if (constant.IsNull()) {
 		// NULL specifier: return constant NULL
-		return make_uniq<BoundConstantExpression>(Value(date_part.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(date_part.GetReturnType()));
 	}
 	// otherwise check the specifier
 	auto specifier = GetDatePartSpecifier(StringValue::Get(constant));
@@ -93,11 +93,10 @@ unique_ptr<Expression> DatePartSimplificationRule::Apply(LogicalOperator &op, ve
 		return nullptr;
 	}
 	// found a replacement function: bind it
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(date_part.GetChildrenMutable()[1]));
 
-	FunctionBinder binder(rewriter.context);
-	return binder.BindScalarFunction(Identifier::DefaultSchema(), new_function_name, std::move(children));
+	return BindBuiltinScalarExpression(rewriter.context, new_function_name, std::move(children));
 }
 
 } // namespace duckdb

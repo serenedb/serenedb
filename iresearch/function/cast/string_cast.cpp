@@ -8,11 +8,13 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/vector.hpp"
+#include <utility>
+#include <vector>
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/text_parse.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -31,7 +33,7 @@ static bool StringEnumCastLoop(const VectorIterator<string_t> &source_data, Vect
 			result_data[i] =
 			    HandleVectorCastError::Operation<T>(HandleVectorCastError::NeedsMessage(vector_cast_data)
 			                                            ? CastExceptionText<string_t>(source_val, result_type)
-			                                            : string(),
+			                                            : std::string(),
 			                                        result_data, i, vector_cast_data);
 		} else {
 			result_data[i] = UnsafeNumericCast<T>(pos);
@@ -59,12 +61,12 @@ struct VectorTextParseOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(
-		        TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output).Ok())) {
+		if (TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output).Ok())
+		    [[likely]] {
 			return output;
 		}
 		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(),
+		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(),
 		    mask, idx, data);
 	}
 };
@@ -139,8 +141,8 @@ struct StringToListBoundCastData : public ListBoundCastData {
 	char array_delimiter;
 
 public:
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<StringToListBoundCastData>(child_cast_info.Copy(), array_delimiter);
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<StringToListBoundCastData>(child_cast_info.Copy(), array_delimiter);
 	}
 };
 
@@ -203,9 +205,9 @@ static bool StringToListCastLoop(const string_t *source_data, ValidityMask &sour
 		if (!SplitListParts<CUSTOM_DELIMITER>(source_data[idx], child_data, total, varchar_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
-			        : string();
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
+			        : std::string();
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
 		}
 		list_data[i].length = total - list_data[i].offset; // length is the amount of parts coming from this string
@@ -256,7 +258,7 @@ struct VectorStringToDelimitedList {
 static LogicalType InitVarcharStructType(const LogicalType &target) {
 	child_list_t<LogicalType> child_types;
 	for (auto &child : StructType::GetChildTypes(target)) {
-		child_types.push_back(make_pair(child.first, LogicalType::VARCHAR));
+		child_types.push_back(std::make_pair(child.first, LogicalType::VARCHAR));
 	}
 
 	return LogicalType::STRUCT(child_types);
@@ -275,7 +277,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 	auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
 	string_map_t<idx_t> child_names;
-	vector<reference<ValidityMask>> child_masks;
+	std::vector<std::reference_wrapper<ValidityMask>> child_masks;
 	for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
 		if (!is_unnamed) {
 			child_names.insert({StructType::GetChildName(result.GetType(), child_idx).GetIdentifierName(), child_idx});
@@ -297,9 +299,9 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 		if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i, child_names, child_masks)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
-			        : string();
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
+			        : std::string();
 			for (auto &child_mask : child_masks) {
 				child_mask.get().SetInvalid(i); // some values may have already been found and set valid
 			}
@@ -326,9 +328,9 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 //===--------------------------------------------------------------------===//
 // string -> map casting
 //===--------------------------------------------------------------------===//
-static unique_ptr<FunctionLocalState> InitMapCastLocalState(CastLocalStateParameters &parameters) {
+static std::unique_ptr<FunctionLocalState> InitMapCastLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<MapBoundCastData>();
-	auto result = make_uniq<MapCastLocalState>();
+	auto result = std::make_unique<MapCastLocalState>();
 
 	if (cast_data.key_cast.HasInitLocalState()) {
 		CastLocalStateParameters child_params(parameters, cast_data.key_cast.GetCastData());
@@ -381,9 +383,9 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(const string_t *source_data, 
 		                                       varchar_key_vector, varchar_val_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
-			        : string();
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
+			        : std::string();
 			FlatVector::SetNull(result, i, true);
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
 		}
@@ -447,9 +449,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 		if (array_size != str_array_size) {
 			if (all_lengths_match) {
 				all_lengths_match = false;
-				auto msg = StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s"
-				                              ", the size of the array must match the destination type",
-				                              source_data[idx].GetString(), result.GetType().ToString());
+				auto msg = absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+				                        "' can't be cast to the destination type ", result.GetType().ToString(),
+				                        ", the size of the array must match the destination type");
 				if (parameters.strict) {
 					throw ConversionException(msg);
 				}
@@ -487,9 +489,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 		if (!VectorStringToList::SplitStringList(source_data[idx], child_data, total, varchar_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
-			        : string();
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
+			        : std::string();
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
 		}
 	}
@@ -540,11 +542,11 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput &input, const Logical
 	}
 	if (array_delimiter == ',') {
 		return BoundCastInfo(&StringToNestedTypeCast<VectorStringToList>,
-		                     make_uniq<ListBoundCastData>(std::move(child_cast)),
+		                     std::make_unique<ListBoundCastData>(std::move(child_cast)),
 		                     ListBoundCastData::InitListLocalState);
 	}
 	return BoundCastInfo(&StringToNestedTypeCast<VectorStringToDelimitedList>,
-	                     make_uniq<StringToListBoundCastData>(std::move(child_cast), array_delimiter),
+	                     std::make_unique<StringToListBoundCastData>(std::move(child_cast), array_delimiter),
 	                     ListBoundCastData::InitListLocalState);
 }
 

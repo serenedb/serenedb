@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/render_tree.hpp"
 
@@ -23,15 +23,14 @@ class GRAPHVIZTreeRenderer : public TreeRenderer {
 public:
 	explicit GRAPHVIZTreeRenderer() {
 	}
-	~GRAPHVIZTreeRenderer() override {
-	}
+	~GRAPHVIZTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;
 
 	void ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) override;
 
-	string RenderProfilerDisabled() override;
+	std::string RenderProfilerDisabled() override;
 };
 
 } // namespace duckdb

@@ -196,6 +196,13 @@ void Buffer::Rewind(Chunk *mark_chunk, size_t mark_end) {
 }
 
 void Buffer::FlushDone() {
+	SequenceView next;
+	if (FlushDone(next) && _flush_callback) {
+		_flush_callback(next);
+	}
+}
+
+bool Buffer::FlushDone(SequenceView &next) {
 	D_ASSERT(_consumed);
 	D_ASSERT(_committed.load(std::memory_order_relaxed));
 	FreeTill(_consumed.chunk);
@@ -206,10 +213,11 @@ void Buffer::FlushDone() {
 	auto committed = _committed.load(std::memory_order_acquire);
 	if (committed == consumed &&
 	    _committed.compare_exchange_strong(committed, BufferOffset {}, std::memory_order_acq_rel)) {
-		return;
+		return false;
 	}
 	_consumed = committed;
-	SendData();
+	next = SequenceView {BufferOffset {_head, _head->GetBegin()}, _consumed};
+	return true;
 }
 
 void Buffer::SendData() const {
@@ -244,7 +252,7 @@ ChunkPool::~ChunkPool() {
 }
 
 Chunk *ChunkPool::Take(size_t capacity) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	if (_chunks.empty() || _chunks.back()->Capacity() < capacity) {
 		return nullptr;
 	}
@@ -255,7 +263,7 @@ Chunk *ChunkPool::Take(size_t capacity) {
 }
 
 void ChunkPool::Resize(size_t limit) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	_limit = limit;
 	while (_chunks.size() > _limit) {
 		Chunk::Destroy(_chunks.back());
@@ -264,7 +272,7 @@ void ChunkPool::Resize(size_t limit) {
 }
 
 void ChunkPool::Give(Chain chain) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	while (chain.head) {
 		auto *chunk = std::exchange(chain.head, chain.head->DetachNext());
 		if (_chunks.size() < _limit) {

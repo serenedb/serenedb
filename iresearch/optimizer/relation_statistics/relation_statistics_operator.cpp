@@ -5,13 +5,13 @@
 
 namespace duckdb {
 
-static optional<RelationStats>
-ProjectChildStats(LogicalOperator &op, const vector<reference<const RelationStats>> &children, idx_t cardinality) {
+static std::optional<RelationStats>
+ProjectChildStats(LogicalOperator &op, const std::vector<std::reference_wrapper<const RelationStats>> &children, idx_t cardinality) {
 	RelationStats result;
 	result.cardinality = cardinality;
 	result.stats_initialized = true;
 	result.table_name = Identifier(op.GetName());
-	vector<RelationColumnLookup> lookups;
+	std::vector<RelationColumnLookup> lookups;
 	lookups.reserve(children.size());
 	for (auto &child : children) {
 		lookups.emplace_back(child.get());
@@ -44,11 +44,11 @@ static idx_t JoinCardinality(LogicalComparisonJoin &join, const RelationStats &l
 	case JoinType::MARK:
 		return left.cardinality;
 	default:
-		return MaxValue(left.cardinality, right.cardinality);
+		return std::max(left.cardinality, right.cardinality);
 	}
 }
 
-static optional<RelationStats> ExtractGetWithChildStats(LogicalGet &get, ClientContext &context,
+static std::optional<RelationStats> ExtractGetWithChildStats(LogicalGet &get, ClientContext &context,
                                                         const RelationStats &child_stats) {
 	auto result = RelationStatisticsHelper::ExtractGetStats(get, context);
 	result.cardinality = child_stats.cardinality;
@@ -67,7 +67,7 @@ static optional<RelationStats> ExtractGetWithChildStats(LogicalGet &get, ClientC
 	return result;
 }
 
-static optional<RelationStats> ExtractUnnestStats(LogicalOperator &op, const RelationStats &child_stats) {
+static std::optional<RelationStats> ExtractUnnestStats(LogicalOperator &op, const RelationStats &child_stats) {
 	auto &unnest = op.Cast<LogicalUnnest>();
 	RelationStats result;
 	result.cardinality = child_stats.cardinality;
@@ -89,8 +89,8 @@ static optional<RelationStats> ExtractUnnestStats(LogicalOperator &op, const Rel
 	return result;
 }
 
-static optional<RelationStats> ExtractComparisonJoinStats(LogicalComparisonJoin &join,
-                                                          const vector<reference<const RelationStats>> &child_stats) {
+static std::optional<RelationStats> ExtractComparisonJoinStats(LogicalComparisonJoin &join,
+                                                          const std::vector<std::reference_wrapper<const RelationStats>> &child_stats) {
 	if (child_stats.size() != 2) {
 		return {};
 	}
@@ -111,7 +111,7 @@ static optional<RelationStats> ExtractComparisonJoinStats(LogicalComparisonJoin 
 			mark_result.columns.emplace_back(binding, column->distinct_count, column->name);
 		} else if (binding.table_index == join.mark_index) {
 			mark_result.columns.emplace_back(
-			    binding, DistinctCount(MinValue<idx_t>(cardinality, 3), DistinctCountSource::CARDINALITY),
+			    binding, DistinctCount(std::min<idx_t>(cardinality, 3), DistinctCountSource::CARDINALITY),
 			    Identifier("mark"));
 		} else {
 			return {};
@@ -121,15 +121,15 @@ static optional<RelationStats> ExtractComparisonJoinStats(LogicalComparisonJoin 
 	return mark_result;
 }
 
-static optional<RelationStats> ExtractCrossProductStats(LogicalOperator &op,
-                                                        const vector<reference<const RelationStats>> &child_stats) {
+static std::optional<RelationStats> ExtractCrossProductStats(LogicalOperator &op,
+                                                        const std::vector<std::reference_wrapper<const RelationStats>> &child_stats) {
 	if (child_stats.size() != 2) {
 		return {};
 	}
 	idx_t cardinality;
 	if (!TryMultiplyOperator::Operation(child_stats[0].get().cardinality, child_stats[1].get().cardinality,
 	                                    cardinality)) {
-		cardinality = NumericLimits<idx_t>::Maximum();
+		cardinality = std::numeric_limits<idx_t>::max();
 	}
 	return ProjectChildStats(op, child_stats, cardinality);
 }
@@ -147,9 +147,9 @@ RelationStats RelationStatisticsHelper::ExtractExplainStats(LogicalOperator &op)
 	return result;
 }
 
-optional<RelationStats>
+std::optional<RelationStats>
 RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContext &context,
-                                               const vector<reference<const RelationStats>> &child_stats) {
+                                               const std::vector<std::reference_wrapper<const RelationStats>> &child_stats) {
 	if (child_stats.size() != op.children.size()) {
 		return {};
 	}
@@ -165,7 +165,7 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 			return ExtractGetStats(op.Cast<LogicalGet>(), context);
 		}
 		return child_stats.size() == 1 ? ExtractGetWithChildStats(op.Cast<LogicalGet>(), context, child_stats[0].get())
-		                               : optional<RelationStats>();
+		                               : std::optional<RelationStats>();
 	case LogicalOperatorType::LOGICAL_DELIM_GET:
 		return ExtractDelimGetStats(op.Cast<LogicalDelimGet>(), context);
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
@@ -188,7 +188,7 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		}
 		auto cardinality = child_stats[0].get().cardinality;
 		if (cardinality > 0) {
-			cardinality = MaxValue<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
+			cardinality = std::max<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
 		}
 		return ProjectChildStats(op, child_stats, cardinality);
 	}
@@ -201,7 +201,7 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		auto cardinality = child_stats[0].get().cardinality;
 		auto &limit = op.Cast<LogicalLimit>();
 		if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-			cardinality = MinValue(cardinality, limit.limit_val.GetConstantValue());
+			cardinality = std::min(cardinality, limit.limit_val.GetConstantValue());
 		}
 		return ProjectChildStats(op, child_stats, cardinality);
 	}

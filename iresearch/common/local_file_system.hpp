@@ -15,16 +15,17 @@ namespace duckdb {
 
 class LocalFileSystem : public FileSystem {
 public:
-	unique_ptr<FileHandle> OpenFile(const string &path, FileOpenFlags flags,
+	std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                optional_ptr<FileOpener> opener = nullptr) override;
 
-	unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
+	std::unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
 	                                           const MMapOptions &options,
 	                                           optional_ptr<FileOpener> opener = nullptr) override;
 
 	//! Read exactly nr_bytes from the specified location in the file. Fails if nr_bytes could not be read. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Read().
 	void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override;
+	bool TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) override;
 	void ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) override;
 	//! Write exactly nr_bytes to the specified location in the file. Fails if nr_bytes could not be written. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Write().
@@ -45,55 +46,55 @@ public:
 	//! Returns the file last modified time of a file handle, returns timespec with zero on all attributes on error
 	timestamp_t GetLastModifiedTime(FileHandle &handle) override;
 	//! Returns a tag that uniquely identifies the version of the file
-	string GetVersionTag(FileHandle &handle) override;
+	std::string GetVersionTag(FileHandle &handle) override;
 	//! Returns the file last modified time of a file handle, returns timespec with zero on all attributes on error
 	FileType GetFileType(FileHandle &handle) override;
 	//! Returns the file stats of the attached handle.
 	FileMetadata Stats(FileHandle &handle) override;
-	optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file,
+	std::optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file,
 	                                        optional_ptr<FileOpener> opener = nullptr) override;
 	//! Truncate a file to a maximum size of new_size, new_size should be smaller than or equal to the current size of
 	//! the file
 	void Truncate(FileHandle &handle, int64_t new_size) override;
 
 	//! Check if a directory exists
-	FileExistence TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener = nullptr,
+	FileExistence TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener = nullptr,
 	                                 optional_ptr<ErrorData> error = nullptr) override;
 	//! Create a directory if it does not exist
-	void CreateDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr) override;
-	bool CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options,
+	void CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr) override;
+	bool CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener = nullptr) override;
-	void CreateDirectoriesRecursive(const string &path, optional_ptr<FileOpener> opener = nullptr) override;
+	void CreateDirectoriesRecursive(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Recursively remove a directory and all files in it
-	void RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr) override;
-	bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
+	void RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr) override;
+	bool RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener = nullptr) override;
 	//! Move a file from source path to the target, as an atomic action
-	void MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener = nullptr) override;
+	void MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Check if a file exists
-	FileExistence TryFileExists(const string &filename, optional_ptr<FileOpener> opener = nullptr,
+	FileExistence TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener = nullptr,
 	                            optional_ptr<ErrorData> error = nullptr) override;
 
 	//! Check if path is a pipe or character device
-	bool IsPipe(const string &filename, optional_ptr<FileOpener> opener = nullptr) override;
+	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Remove a file from disk
-	void RemoveFile(const string &filename, optional_ptr<FileOpener> opener = nullptr) override;
-	bool TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener = nullptr) override;
+	void RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener = nullptr) override;
+	bool TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Sync a file handle to disk
 	void FileSync(FileHandle &handle) override;
 	FileSyncParallelism SyncParallelism(FileHandle &handle) override;
 	void HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) override;
-	void SyncDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr) override;
-	void SyncFiles(const vector<string> &paths, optional_ptr<FileOpener> opener = nullptr) override;
+	void SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr) override;
+	void SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Close and remove an incomplete output file
 	void AbortFileWrite(FileHandle &handle) override;
 
 	//! Checks if path is is an absolute path
-	bool IsPathAbsolute(const string &path) override;
-	string MakePathAbsolute(const string &input, optional_ptr<FileOpener> opener);
-	bool PathStartsWithDrive(const string &path);
+	bool IsPathAbsolute(const std::string &path) override;
+	std::string MakePathAbsolute(const std::string &input, optional_ptr<FileOpener> opener);
+	bool PathStartsWithDrive(const std::string &path);
 
-	bool CanHandleFile(const string &fpath) override {
+	bool CanHandleFile(const std::string &fpath) override {
 		//! Whether or not a sub-system can handle a specific file path
 		return false;
 	}
@@ -122,30 +123,31 @@ public:
 	static std::string GetLastErrorAsString();
 
 	//! Checks a file is private (checks for 600 on linux/macos, TODO: currently always returns true on windows)
-	static bool IsPrivateFile(const string &path_p, FileOpener *opener);
+	static bool IsPrivateFile(const std::string &path_p, FileOpener *opener);
 
-	vector<OpenFileInfo> FetchFileWithoutGlob(const string &path, optional_ptr<FileOpener> opener, bool absolute_path);
+	std::vector<OpenFileInfo> FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener, bool absolute_path);
+	std::optional<FileType> DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener);
 
-	string CanonicalizePath(const string &path_p, optional_ptr<FileOpener> opener) override;
+	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
 
 protected:
-	bool ListFilesExtended(const string &directory, const std::function<void(OpenFileInfo &info)> &callback,
+	bool ListFilesExtended(const std::string &directory, const std::function<void(OpenFileInfo &info)> &callback,
 	                       optional_ptr<FileOpener> opener, const ListFilesOptions &options) override;
 
 	bool SupportsListFilesExtended() const override {
 		return true;
 	}
 
-	unique_ptr<MultiFileList> GlobFilesExtended(const string &path, const FileGlobInput &input,
+	std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
 	                                            optional_ptr<FileOpener> opener) override;
 	bool SupportsGlobExtended() const override {
 		return true;
 	}
 
-	bool TryCanonicalizeExistingPath(string &path_p);
+	bool TryCanonicalizeExistingPath(std::string &path_p);
 
-	string VersionTagFromMetadata(const FileMetadata &file_metadata);
-	void FillFileOptions(const FileMetadata &file_metadata, unordered_map<string, Value> &options);
+	std::string VersionTagFromMetadata(const FileMetadata &file_metadata);
+	void FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info);
 
 private:
 	//! Set the file pointer of a file handle to a specified location. Reads and writes will happen from this location

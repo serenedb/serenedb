@@ -20,604 +20,399 @@
 
 #include "replication/subscription_engine.h"
 
-#include <absl/random/random.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/time.h>
 
 #include <algorithm>
-#include <chrono>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/attached_database.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <utility>
-#include <yaclib/async/contract.hpp>
-#include <yaclib/coro/on.hpp>
+#include <vector>
 
-#include "backup/restore.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "network/io_context.h"
+#include "catalog/kind.h"
+#include "catalog/transaction.h"
+#include "catalog/transactions.h"
+#include "catalog/view.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 #include "replication/settings.h"
 
 namespace sdb::replication {
 namespace {
 
 constexpr auto kTransientRetry = std::chrono::milliseconds{50};
+constexpr uint32_t kMaxTransientDoublings = 7;
 
-bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
-  running.start_lsn = target.start_lsn;
-  if (running.relations.size() != target.relations.size()) {
-    return false;
-  }
-  for (size_t i = 0; i < running.relations.size(); ++i) {
-    running.relations[i].state = target.relations[i].state;
-    running.relations[i].lsn = target.relations[i].lsn;
-  }
-  return running == target;
-}
-
-duckdb::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
-  std::string_view name) {
-  auto& manager =
-    duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance());
-  auto database = manager.GetDatabase(duckdb::Identifier{name});
-  if (!database || !catalog::IsSereneDB(database->GetCatalog())) {
-    return nullptr;
-  }
-  return database;
-}
-
-template<typename Read>
-void ReadCommitted(duckdb::AttachedDatabase& attached,
-                   duckdb::idx_t subscription, Read&& read) {
-  attached.GetCatalog()
-    .Cast<catalog::SereneDBCatalog>()
-    .Subscriptions()
-    .ScanCommitted([&](duckdb::CatalogEntry& entry) {
-      if (entry.oid == subscription) {
-        read(entry.Cast<catalog::SubscriptionCatalogEntry>());
+std::vector<std::shared_ptr<SubscriptionState>> Subscriptions() {
+  std::vector<std::shared_ptr<SubscriptionState>> subscriptions;
+  catalog::Transactions::Get().Published()->ForEach(
+    [&](const catalog::ObjectPtr& object) {
+      if (object->header.kind == catalog::Kind::Subscription) {
+        subscriptions.push_back(
+          std::static_pointer_cast<SubscriptionState>(object->running));
       }
     });
-}
-
-enum class Presence : uint8_t {
-  Missing,
-  Disabled,
-  Enabled,
-};
-
-Presence Lookup(std::string_view database, duckdb::idx_t subscription) {
-  auto presence = Presence::Missing;
-  if (auto attached = FindDatabase(database)) {
-    ReadCommitted(*attached, subscription,
-                  [&](const catalog::SubscriptionCatalogEntry& entry) {
-                    presence = entry.Config().enabled ? Presence::Enabled
-                                                      : Presence::Disabled;
-                  });
-  }
-  return presence;
-}
-
-ReplicationTarget MakeReplicationTarget(
-  const duckdb::CreateSubscriptionInfo& config, duckdb::idx_t subscription,
-  std::string_view database) {
-  ReplicationTarget target;
-  auto roles = catalog::RolesOf(nullptr);
-  const auto owner = roles->Access(config.permissions.owner);
-  const bool superuser = owner && owner->is_superuser;
-  target.conninfo = ParseConnInfo(config.conninfo, superuser);
-  target.subscription_oid = subscription;
-  target.database_name.assign(database);
-  target.subscription_name =
-    config.GetQualifiedName().Name().GetIdentifierName();
-  target.publications = config.publications;
-  target.slot_name = config.slot_name;
-  target.binary = config.binary;
-  target.streaming = config.streaming != "off";
-  target.disable_on_error = config.disable_on_error;
-  target.run_as_owner = config.run_as_owner;
-  target.origin = config.origin;
-  target.start_lsn = config.remote_lsn;
-  target.skip_lsn = config.skip_lsn;
-  target.relations.assign(config.relations.begin(), config.relations.end());
-  target.owner_id = config.permissions.owner;
-  target.owner_name = roles->NameOf(target.owner_id);
-  target.require_password = config.password_required && !superuser;
-  if (target.conninfo.user.empty()) {
-    target.conninfo.user = target.owner_name;
-  }
-  return target;
-}
-
-std::optional<ReplicationTarget> ResolveTarget(std::string_view database,
-                                               duckdb::idx_t subscription) {
-  auto attached = FindDatabase(database);
-  if (!attached) {
-    return std::nullopt;
-  }
-  duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> config;
-  ReadCommitted(*attached, subscription,
-                [&](const catalog::SubscriptionCatalogEntry& entry) {
-                  if (entry.Config().enabled) {
-                    config =
-                      duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
-                        entry.GetInfo());
-                  }
-                });
-  if (!config) {
-    return std::nullopt;
-  }
-  auto target = MakeReplicationTarget(*config, subscription, database);
-  target.database_oid = attached->oid;
-  return target;
+  return subscriptions;
 }
 
 }  // namespace
 
-SubscriptionEngine::SubscriptionEngine(network::IoThreadPool& pool)
-  : _pool(pool) {
-  gInstance = this;
-  try {
-    start();
-  } catch (...) {
-    stop();
-    throw;
-  }
+void SubscriptionStats::Add(const ConflictCounters& conflicts) noexcept {
+  insert_exists += conflicts.insert_exists.load(std::memory_order_relaxed);
+  update_exists += conflicts.update_exists.load(std::memory_order_relaxed);
+  update_missing += conflicts.update_missing.load(std::memory_order_relaxed);
+  delete_missing += conflicts.delete_missing.load(std::memory_order_relaxed);
+  multiple_unique_conflicts +=
+    conflicts.multiple_unique_conflicts.load(std::memory_order_relaxed);
 }
 
-SubscriptionEngine::~SubscriptionEngine() { stop(); }
+std::optional<SubscriptionState::Current> SubscriptionState::Enabled() const {
+  auto stored = catalog::Transactions::Get().Published();
+  auto object = stored->Find(_subscription);
+  if (!object) {
+    return std::nullopt;
+  }
+  auto progress = Newest();
+  if (!progress.enabled) {
+    return std::nullopt;
+  }
+  return Current{std::move(stored), std::move(object), std::move(progress)};
+}
 
-void SubscriptionEngine::start() {
-  struct Enabled {
-    std::string database;
-    duckdb::idx_t oid;
-    std::string name;
+SubscriptionState::Configuration SubscriptionState::ConfigurationOf(
+  const Current& current) {
+  const auto& header = current.object->header;
+  const auto& owner = current.stored->Find(header.owner);
+  const auto* rights = current.stored->Roles().Find(header.owner);
+  return {
+    .definition = current.object->definition,
+    .name = header.name,
+    .owner_name = owner ? owner->header.name : std::string{},
+    .owner = header.owner,
+    .superuser = rights && rights->superuser,
+    .skip = current.progress.skip,
   };
-  std::vector<Enabled> subscriptions;
-  for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(
-         irs::DuckDBEngine::Instance().instance()))) {
-    database->GetCatalog()
-      .Cast<catalog::SereneDBCatalog>()
-      .Subscriptions()
-      .ScanCommitted([&](duckdb::CatalogEntry& entry) {
-        const auto& config =
-          entry.Cast<catalog::SubscriptionCatalogEntry>().Config();
-        if (config.enabled) {
-          subscriptions.push_back(
-            {database->GetName().GetIdentifierName(), entry.oid,
-             config.GetQualifiedName().Name().GetIdentifierName()});
-        }
-      });
-  }
-  if (backup::SubscriptionsHeld()) {
-    for (const auto& subscription : subscriptions) {
-      Disable(subscription.database, subscription.oid, subscription.name);
-      SDB_WARN(REPLICATION, "subscription \"", subscription.name,
-               "\" in database \"", subscription.database,
-               "\" was disabled because the server was restored from a "
-               "backup; check its replication slot, then ALTER SUBSCRIPTION "
-               "... ENABLE");
-    }
-    backup::ReleaseSubscriptionHold();
-    subscriptions.clear();
-  }
-  absl::MutexLock lock{&_mu};
-  for (const auto& subscription : subscriptions) {
-    LaunchLocked(subscription.database, subscription.oid);
-  }
-  SDB_INFO(REPLICATION, "subscription engine started (", _subs.size(),
-           " enabled subscriber(s))");
-  SDB_IF_FAILURE("subscriptions_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
 }
 
-void SubscriptionEngine::stop() noexcept {
-  _stopping.store(true, std::memory_order_release);
-  absl::MutexLock lock{&_mu};
-  for (auto& [_, state] : _subs) {
-    StopLocked(state);
+ReplicationTarget SubscriptionState::TargetOf(
+  const Current& current, const Configuration& configuration) {
+  const auto& definition =
+    current.object->As<catalog::SubscriptionDefinition>();
+  auto publisher = PublisherOf(*current.stored, *current.object);
+  ReplicationTarget target{
+    .subscription = current.object->header.oid,
+    .database = current.object->header.parent,
+    .owner = configuration.owner,
+    .name = configuration.name,
+    .owner_name = configuration.owner_name,
+    .connection = std::move(publisher.connection),
+    .publications = definition.publications,
+    .slot_name = definition.slot,
+    .origin = definition.origin,
+    .start_lsn = current.progress.position,
+    .skip_lsn = configuration.skip,
+    .binary = definition.binary,
+    .streaming =
+      definition.streaming != catalog::SubscriptionDefinition::Streaming::Off,
+    .disable_on_error = definition.disable_on_error,
+    .run_as_owner = definition.run_as_owner,
+    .require_password = publisher.require_password,
+  };
+  target.tables.reserve(definition.tables.size());
+  for (const auto& table : definition.tables) {
+    const auto* known = current.progress.Find(table);
+    target.tables.push_back(known ? *known
+                                  : catalog::TableProgress{.table = table});
   }
-  _mu.Await(absl::Condition(
-    +[](decltype(_subs)* subs) { return subs->empty(); }, &_subs));
-  gInstance = nullptr;
+  return target;
 }
 
-void SubscriptionEngine::Sync(std::string_view database,
-                              duckdb::idx_t subscription, bool restart) {
-  const auto presence = Lookup(database, subscription);
-  std::optional<ReplicationTarget> target;
-  if (presence == Presence::Enabled && !restart) {
-    try {
-      target = ResolveTarget(database, subscription);
-    } catch (const std::exception&) {
-    }
+std::optional<WorkerStatus> SubscriptionState::Worker() const {
+  absl::MutexLock lock{_run_mutex};
+  if (!_client || !_client->Connected()) {
+    return std::nullopt;
   }
-  absl::MutexLock lock{&_mu};
-  if (presence == Presence::Missing) {
-    _stats.erase(subscription);
-  }
-  auto it = _subs.find(subscription);
-  if (presence != Presence::Enabled) {
-    if (it != _subs.end()) {
-      StopLocked(it->second);
-    }
-    return;
-  }
-  if (it == _subs.end() || it->second.stopping) {
-    LaunchLocked(database, subscription);
-    return;
-  }
-  if (restart || !it->second.client || !target || !it->second.target ||
-      !SameConfig(*it->second.target, *target)) {
-    RestartLocked(it->second);
-  }
+  return WorkerStatus{
+    .received_lsn = _client->ReceivedLsn(),
+    .flushed_lsn = _client->FlushedLsn(),
+    .last_send_time = _client->LastSendTime(),
+    .last_receipt_time = _client->LastReceiptTime(),
+    .latest_end_time = _client->LatestEndTime(),
+  };
 }
 
-irs::containers::FlatHashMap<duckdb::idx_t, SubscriptionEngine::SubRuntime>
-SubscriptionEngine::RuntimeSnapshot(std::string_view database) const {
-  irs::containers::FlatHashMap<duckdb::idx_t, SubRuntime> result;
-  absl::MutexLock lock{&_mu};
-  for (const auto& [subscription, state] : _subs) {
-    if (!state.client || state.database != database ||
-        !state.client->Connected()) {
-      continue;
-    }
-    result.emplace(subscription,
-                   SubRuntime{
-                     .received_lsn = state.client->ReceivedLsn(),
-                     .flushed_lsn = state.client->FlushedLsn(),
-                     .last_send_time = state.client->LastSendTime(),
-                     .last_receipt_time = state.client->LastReceiptTime(),
-                     .latest_end_time = state.client->LatestEndTime(),
-                   });
-  }
-  return result;
-}
-
-irs::containers::FlatHashMap<duckdb::idx_t, SubscriptionEngine::SubStats>
-SubscriptionEngine::Stats() const {
-  absl::MutexLock lock{&_mu};
+SubscriptionStats SubscriptionState::Stats() const {
+  absl::MutexLock lock{_run_mutex};
   auto stats = _stats;
-  for (const auto& [subscription, state] : _subs) {
-    if (state.client) {
-      stats[subscription].Add(state.client->Conflicts());
-    }
+  if (_client) {
+    stats.Add(_client->Conflicts());
   }
   return stats;
 }
 
-void SubscriptionEngine::ResetStats(std::optional<duckdb::idx_t> subscription) {
-  const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
-                     std::chrono::system_clock::now().time_since_epoch())
-                     .count();
-  std::vector<duckdb::idx_t> subscriptions;
-  for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(
-         irs::DuckDBEngine::Instance().instance()))) {
-    database->GetCatalog()
-      .Cast<catalog::SereneDBCatalog>()
-      .Subscriptions()
-      .ScanCommitted([&](duckdb::CatalogEntry& entry) {
-        if (!subscription || *subscription == entry.oid) {
-          subscriptions.push_back(entry.oid);
-        }
-      });
-  }
-  absl::MutexLock lock{&_mu};
-  for (const auto id : subscriptions) {
-    _stats[id] = {.stats_reset = now};
-    if (auto it = _subs.find(id); it != _subs.end() && it->second.client) {
-      it->second.client->ResetConflicts();
-    }
+void SubscriptionState::ResetStats() {
+  absl::MutexLock lock{_run_mutex};
+  _stats = {.stats_reset = duckdb::Timestamp::GetCurrentTimestamp().value};
+  if (_client) {
+    _client->ResetConflicts();
   }
 }
 
-SubscriptionEngine::SubStats& SubscriptionEngine::StatsLocked(
-  duckdb::idx_t subscription) {
-  return _stats[subscription];
+bool SubscriptionState::IsRunning() const {
+  absl::MutexLock lock{_run_mutex};
+  return _client && !_stopping;
 }
 
-bool SubscriptionEngine::Running(duckdb::idx_t subscription) const {
-  absl::MutexLock lock{&_mu};
-  const auto it = _subs.find(subscription);
-  return it != _subs.end() && it->second.client && !it->second.stopping;
-}
-
-void SubscriptionEngine::Stop(duckdb::idx_t subscription) {
-  absl::MutexLock lock{&_mu};
-  if (auto it = _subs.find(subscription); it != _subs.end()) {
-    StopLocked(it->second);
+void SubscriptionState::Stop() {
+  _stopping = true;
+  if (_client) {
+    _client->StopClient();
   }
 }
 
-void SubscriptionEngine::LaunchLocked(std::string_view database,
-                                      duckdb::idx_t subscription) {
-  if (_stopping.load(std::memory_order_acquire)) {
-    return;
-  }
-  auto [it, inserted] = _subs.try_emplace(subscription);
-  if (!inserted) {
-    if (!it->second.stopping) {
-      return;
-    }
-    it->second.stopping = false;
-    it->second.restart = true;
-    return;
-  }
-  it->second.database.assign(database);
-  auto& exec = _pool.Next();
-  asio_ns::post(exec.Context(), [this, subscription, &exec] {
-    Supervise(subscription, exec).Detach();
-  });
+void SubscriptionState::Pause() noexcept {
+  absl::MutexLock lock{_run_mutex};
+  _paused = true;
+  Stop();
 }
 
-void SubscriptionEngine::StopLocked(SubState& state) {
-  state.stopping = true;
-  if (state.client) {
-    state.client->StopClient();
-  }
-  if (auto timer = state.retry) {
-    asio_ns::post(timer->get_executor(), [timer] { timer->cancel(); });
-  }
-}
-
-void SubscriptionEngine::RestartLocked(SubState& state) {
-  state.restart = true;
-  if (state.client) {
-    state.client->StopClient();
-  }
-  if (auto timer = state.retry) {
-    asio_ns::post(timer->get_executor(), [timer] { timer->cancel(); });
-  }
-}
-
-void SubscriptionEngine::Disable(std::string_view database,
-                                 duckdb::idx_t subscription,
-                                 std::string_view name) {
-  auto attached = FindDatabase(database);
-  if (!attached) {
-    return;
-  }
-  SystemConnection system{{.user = irs::StaticStrings::kDefaultUser,
-                           .role = pg::kRootUser,
-                           .database = database,
-                           .database_id = attached->oid},
-                          {.what = "disabling subscription", .name = name}};
-  auto& context = *system.conn->context;
-  context.RunFunctionInTransaction([&] {
-    auto& catalog = attached->GetCatalog().Cast<catalog::SereneDBCatalog>();
-    const auto transaction = catalog.GetCatalogTransaction(context);
-    auto entry = catalog.LookupOid(transaction, subscription);
-    if (!entry || entry->type != duckdb::CatalogType::SUBSCRIPTION_ENTRY) {
-      return;
-    }
-    auto& current = entry->Cast<catalog::SubscriptionCatalogEntry>();
-    auto definition = duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
-    definition->enabled = false;
-    duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
-    alter.SetQualifiedName(duckdb::QualifiedName(current.name));
-    catalog.Alter(transaction, alter);
-  });
-}
-
-yaclib::Task<bool> SubscriptionEngine::Backoff(
-  duckdb::idx_t subscription, network::IoExecutor& exec,
-  std::chrono::milliseconds delay) {
-  auto [future, promise] = yaclib::MakeContract<>();
-  auto timer = std::make_shared<asio_ns::steady_timer>(exec.Context(), delay);
+void SubscriptionState::Resume() {
   {
-    absl::MutexLock lock{&_mu};
-    auto it = _subs.find(subscription);
-    if (it == _subs.end() || it->second.stopping) {
-      co_return false;
-    }
-    it->second.retry = timer;
+    absl::MutexLock lock{_run_mutex};
+    _paused = false;
   }
-  timer->async_wait(
-    [timer, p = std::move(promise)](const asio_ns::error_code&) mutable {
-      std::move(p).Set();
-    });
-  co_await std::move(future);
-  absl::MutexLock lock{&_mu};
-  if (auto it = _subs.find(subscription); it != _subs.end()) {
-    it->second.retry.reset();
-  }
-  co_return true;
+  Changed();
 }
 
-yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
-                                             network::IoExecutor& exec) {
-  std::string name = absl::StrCat(subscription);
-  std::string database;
+void SubscriptionState::Skipped() noexcept {
+  absl::MutexLock lock{_run_mutex};
+  if (_configuration) {
+    _configuration->skip = 0;
+  }
+}
+
+void SubscriptionState::Changed() {
+  auto* engine = SubscriptionEngine::Instance();
+  if (!engine) {
+    return;
+  }
+  absl::MutexLock lock{_run_mutex};
+  const auto current = Enabled();
+  if (_paused || !current) {
+    Stop();
+    return;
+  }
+  if (!_supervised) {
+    _supervised = true;
+    _stopping = false;
+    engine->Launch(shared_from_this());
+    return;
+  }
+  if (!std::exchange(_stopping, false)) {
+    if (_configuration && *_configuration == ConfigurationOf(*current)) {
+      return;
+    }
+    if (_client) {
+      _client->StopClient();
+    }
+  }
+  _restart = true;
+}
+
+void SubscriptionState::Disable(std::string_view name) {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto& subscription = stored->Find(_subscription);
+  if (!subscription) {
+    return;
+  }
+  const duckdb::Connection connection{SessionIdentity{
+    .login = LoginAs(catalog::kBootstrapRole, subscription->header.parent),
+    .work = absl::StrCat("disabling subscription \"", name, "\""),
+  }};
+  auto& context = *connection.context;
+  context.RunFunctionInTransaction([&] {
+    if (const auto& own = context.View().Find(_subscription)) {
+      context.Transaction().Advance(
+        *own, {.enabled = catalog::ProgressSwap<bool>{.expected = true,
+                                                      .value = false}});
+    }
+  });
+}
+
+bool SubscriptionState::Backoff(std::chrono::milliseconds delay) {
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{_run_mutex};
+  const auto woken = [this] {
+    _run_mutex.AssertHeld();
+    return _stopping || _restart;
+  };
+  _run_mutex.AwaitWithTimeout(absl::Condition{&woken}, absl::FromChrono(delay));
+  return !_stopping;
+}
+
+void SubscriptionState::Supervise() {
   for (;;) {
-    if (_stopping.load(std::memory_order_acquire)) {
-      break;
+    Serve();
+    absl::MutexLock lock{_run_mutex};
+    _configuration.reset();
+    if (_stopping || !_restart) {
+      _supervised = false;
+      return;
     }
-    size_t host = 0;
-    size_t encryption = 0;
-    uint64_t host_seed = 0;
-    bool any_session = false;
+  }
+}
+
+void SubscriptionState::Serve() {
+  auto name = absl::StrCat(_subscription);
+  for (;;) {
     {
-      absl::MutexLock lock{&_mu};
-      auto it = _subs.find(subscription);
-      if (it == _subs.end() || it->second.stopping) {
-        break;
+      absl::MutexLock lock{_run_mutex};
+      if (_stopping) {
+        return;
       }
-      auto& state = it->second;
-      state.restart = false;
-      database = state.database;
-      host = state.host;
-      encryption = state.encryption;
-      if (host == 0 && encryption == 0 && !state.any_session) {
-        state.host_seed = absl::Uniform<uint64_t>(absl::BitGen{});
-      }
-      host_seed = state.host_seed;
-      any_session = state.any_session;
+      _restart = false;
     }
-    duckdb::shared_ptr<PgReplicationClient> client;
-    auto target_attrs = SessionAttrs::Any;
-    size_t hosts = 1;
+    std::unique_ptr<PgReplicationClient> client;
     try {
-      auto target = ResolveTarget(database, subscription);
-      if (!target) {
-        break;
+      const auto current = Enabled();
+      if (!current) {
+        return;
       }
-      ArrangeHosts(target->conninfo, host_seed, any_session);
-      name = target->subscription_name;
-      target_attrs = target->conninfo.target_session_attrs;
-      hosts = std::max<size_t>(target->conninfo.hosts.size(), 1);
-      host %= hosts;
-      client = duckdb::make_shared_ptr<PgReplicationClient>(exec, *target, host,
-                                                            encryption);
-      absl::MutexLock lock{&_mu};
-      auto it = _subs.find(subscription);
-      if (it == _subs.end() || it->second.stopping) {
-        break;
+      auto configuration = ConfigurationOf(*current);
+      name = configuration.name;
+      client = std::make_unique<PgReplicationClient>(
+        TargetOf(*current, configuration), *this);
+      absl::MutexLock lock{_run_mutex};
+      if (_stopping) {
+        return;
       }
-      if (it->second.restart) {
+      if (_restart) {
         continue;
       }
-      it->second.client = client;
-      it->second.target = std::move(*target);
+      _client = client.get();
+      _configuration = std::move(configuration);
     } catch (const std::exception& ex) {
       SDB_WARN(REPLICATION, "subscription '", name,
-               "' cannot start: ", ex.what());
+               "' cannot start: ", duckdb::ErrorData{ex}.RawMessage());
+      client.reset();
     }
     if (!client) {
-      if (!co_await Backoff(
-            subscription, exec,
+      if (!Backoff(
             std::chrono::milliseconds{WalRetrieveRetryIntervalMillis()})) {
-        break;
+        return;
       }
       continue;
     }
-    co_await client->RunClient();
-    co_await yaclib::On(exec);
-    const auto disable_subscription = [&] {
+    try {
+      client->RunClient();
+    } catch (const std::exception& ex) {
+      SDB_WARN(REPLICATION, "subscription '", name,
+               "' failed: ", duckdb::ErrorData{ex}.RawMessage());
+    }
+    const auto disable = [&] {
       try {
-        Disable(database, subscription, name);
+        Disable(name);
       } catch (const std::exception& ex) {
         SDB_WARN(REPLICATION, "subscription '", name,
-                 "' disable failed: ", ex.what());
+                 "' disable failed: ", duckdb::ErrorData{ex}.RawMessage());
       }
     };
-    const bool disable = client->DisableRequested();
-    if (disable) {
-      SDB_WARN(REPLICATION, "subscription \"", name,
-               "\" has been disabled because of an error");
-      disable_subscription();
-    }
     bool restart = false;
-    bool retry_now = false;
+    bool stopping = false;
     std::chrono::milliseconds delay{WalRetrieveRetryIntervalMillis()};
     {
-      absl::MutexLock lock{&_mu};
-      auto it = _subs.find(subscription);
-      if (it == _subs.end()) {
-        break;
-      }
-      auto& state = it->second;
-      auto& stats = StatsLocked(subscription);
-      stats.Add(client->Conflicts());
-      state.client.reset();
-      restart = state.restart;
-      const bool failed = !restart && !state.stopping &&
-                          !_stopping.load(std::memory_order_acquire);
-      if (client->Connected()) {
-        state.any_session = false;
-        state.encryption = 0;
-      }
-      if (failed || disable) {
-        if (!client->Connected()) {
-          if (client->RetryEncryption()) {
-            state.encryption = encryption + 1;
-            retry_now = true;
-          } else {
-            state.encryption = 0;
-            state.host = (host + 1) % hosts;
-            retry_now = state.host != 0;
-            if (state.host == 0 && !state.any_session &&
-                target_attrs == SessionAttrs::PreferStandby) {
-              state.any_session = true;
-              retry_now = true;
-            } else if (state.host == 0) {
-              state.any_session = false;
-            }
-          }
-        } else if (client->SyncFailed()) {
-          ++stats.sync_error_count;
+      absl::MutexLock lock{_run_mutex};
+      _stats.Add(client->Conflicts());
+      _client = nullptr;
+      restart = _restart;
+      stopping = _stopping;
+      if (((!restart && !stopping) || client->DisableRequested()) &&
+          client->Connected()) {
+        if (client->SyncFailed()) {
+          ++_stats.sync_error_count;
         } else if (client->Streaming() && !client->Transient()) {
-          ++stats.apply_error_count;
+          ++_stats.apply_error_count;
         }
       }
-      if (disable || state.stopping ||
-          _stopping.load(std::memory_order_acquire)) {
-        break;
-      }
       if (client->Transient()) {
-        state.transient_failures = std::min(state.transient_failures + 1, 7u);
-        delay = kTransientRetry * (1u << state.transient_failures);
+        _transient_failures =
+          std::min(_transient_failures + 1, kMaxTransientDoublings);
+        delay = kTransientRetry * (1u << _transient_failures);
       } else {
-        state.transient_failures = 0;
+        _transient_failures = 0;
       }
+    }
+    if (client->DisableRequested()) {
+      SDB_WARN(REPLICATION, "subscription \"", name,
+               "\" has been disabled because of an error");
+      disable();
+      return;
+    }
+    if (stopping) {
+      return;
     }
     SDB_IF_FAILURE("subscription_disable_after_failed_start") {
       if (client->Connected() && !client->Streaming()) {
-        disable_subscription();
-        break;
+        disable();
+        return;
       }
     }
+    client.reset();
     if (restart) {
       SDB_INFO(REPLICATION, "subscription '", name,
                "' restarting with updated configuration");
       continue;
     }
-    if (retry_now) {
-      continue;
-    }
-    if (!co_await Backoff(subscription, exec, delay)) {
-      break;
+    if (!Backoff(delay)) {
+      return;
     }
   }
-  const bool missing =
-    !database.empty() && Lookup(database, subscription) == Presence::Missing;
-  bool relaunch = false;
-  {
-    absl::MutexLock lock{&_mu};
-    auto it = _subs.find(subscription);
-    if (it != _subs.end()) {
-      relaunch = !it->second.stopping && it->second.restart &&
-                 !_stopping.load(std::memory_order_acquire);
-      if (relaunch) {
-        it->second.target.reset();
-      } else {
-        _subs.erase(it);
-      }
-    }
-    if (missing) {
-      _stats.erase(subscription);
-    }
+}
+
+SubscriptionEngine::SubscriptionEngine() {
+  gInstance = this;
+  absl::Cleanup stop = [this] { Stop(); };
+  size_t enabled = 0;
+  for (const auto& subscription : Subscriptions()) {
+    enabled += subscription->Newest().enabled ? 1 : 0;
+    subscription->Start();
   }
-  if (relaunch) {
-    auto& next = _pool.Next();
-    asio_ns::post(next.Context(), [this, subscription, &next] {
-      Supervise(subscription, next).Detach();
-    });
+  SDB_INFO(REPLICATION, "subscription engine started (", enabled,
+           " enabled subscriber(s))");
+  SDB_IF_FAILURE("subscriptions_start_throws") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  co_return {};
+  std::move(stop).Cancel();
+}
+
+SubscriptionEngine::~SubscriptionEngine() { Stop(); }
+
+void SubscriptionEngine::Stop() noexcept {
+  for (const auto& subscription : Subscriptions()) {
+    subscription->Pause();
+  }
+  duckdb::TaskScheduler::BlockingScope blocking;
+  _workers.Done();
+  _workers.Wait();
+  gInstance = nullptr;
+}
+
+void SubscriptionEngine::Launch(
+  std::shared_ptr<SubscriptionState> subscription) {
+  _workers.Add();
+  irs::AsyncRuntime::Get()
+    .Run([this, subscription = std::move(subscription)] {
+      subscription->Supervise();
+      _workers.Done();
+    })
+    .Detach();
 }
 
 }  // namespace sdb::replication

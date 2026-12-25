@@ -11,9 +11,10 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/limits.hpp"
 
+#include <compare>
 #include <functional>
+#include <limits>
 
 namespace duckdb {
 
@@ -31,24 +32,7 @@ struct date_t { // NOLINT
 	}
 
 	// comparison operators
-	inline bool operator==(const date_t &rhs) const {
-		return days == rhs.days;
-	};
-	inline bool operator!=(const date_t &rhs) const {
-		return days != rhs.days;
-	};
-	inline bool operator<=(const date_t &rhs) const {
-		return days <= rhs.days;
-	};
-	inline bool operator<(const date_t &rhs) const {
-		return days < rhs.days;
-	};
-	inline bool operator>(const date_t &rhs) const {
-		return days > rhs.days;
-	};
-	inline bool operator>=(const date_t &rhs) const {
-		return days >= rhs.days;
-	};
+	auto operator<=>(const date_t &rhs) const = default;
 
 	// arithmetic operators
 	inline date_t operator+(const int32_t &days) const {
@@ -70,10 +54,10 @@ struct date_t { // NOLINT
 
 	// special values
 	static inline date_t infinity() { // NOLINT
-		return date_t(NumericLimits<int32_t>::Maximum());
+		return date_t(std::numeric_limits<int32_t>::max());
 	}                                  // NOLINT
 	static inline date_t ninfinity() { // NOLINT
-		return date_t(-NumericLimits<int32_t>::Maximum());
+		return date_t(-std::numeric_limits<int32_t>::max());
 	}                              // NOLINT
 	static inline date_t epoch() { // NOLINT
 		return date_t(0);
@@ -125,23 +109,23 @@ public:
 
 public:
 	//! Convert a string in the format "YYYY-MM-DD" to a date object
-	DUCKDB_API static date_t FromString(const string &str, bool strict = false);
+	DUCKDB_API static date_t FromString(const std::string &str, bool strict = false);
 	//! Convert a string in the format "YYYY-MM-DD" to a date object
 	DUCKDB_API static date_t FromCString(const char *str, idx_t len, bool strict = false);
 	//! Convert an infinite temporal object to a string
 	template <typename T>
-	static inline string ToInfinity(const T &t) {
+	static inline std::string ToInfinity(const T &t) {
 		if (t == T::infinity()) {
 			return PINF.str;
 		} else if (t == T::ninfinity()) {
 			return NINF.str;
 		} else {
 			D_ASSERT(!t.IsFinite());
-			return string();
+			return std::string();
 		}
 	}
 	//! Convert a date object to a string in the format "YYYY-MM-DD"
-	DUCKDB_API static string ToString(date_t date);
+	DUCKDB_API static std::string ToString(date_t date);
 	//! Try to convert the string as a give "special" date (e.g, PINF, ...)
 	//! Returns true if it was successful and updates the scan pos.
 	DUCKDB_API static bool IsSpecialText(const char *buf, idx_t len);
@@ -232,11 +216,11 @@ public:
 	//! Helper function to parse two digits from a string (e.g. "30" -> 30, "03" -> 3, "3" -> 3)
 	DUCKDB_API static bool ParseDoubleDigit(const char *buf, idx_t len, idx_t &pos, int32_t &result);
 
-	DUCKDB_API static string FormatError(const string &str);
-	DUCKDB_API static string FormatError(string_t str);
+	DUCKDB_API static std::string FormatError(std::string_view str);
+	DUCKDB_API static std::string FormatError(string_t str);
 
-	DUCKDB_API static string RangeError(const string &str);
-	DUCKDB_API static string RangeError(string_t str);
+	DUCKDB_API static std::string RangeError(std::string_view str);
+	DUCKDB_API static std::string RangeError(string_t str);
 
 private:
 	static void ExtractYearOffset(int32_t &n, int32_t &year, int32_t &year_offset);

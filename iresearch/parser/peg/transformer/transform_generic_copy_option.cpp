@@ -8,26 +8,25 @@
 
 namespace duckdb {
 
-vector<GenericCopyOption>
+std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformGenericCopyOptionList(PEGTransformer &transformer,
-                                                      const vector<GenericCopyOption> &generic_copy_option) {
+                                                      const std::vector<GenericCopyOption> &generic_copy_option) {
 	identifier_set_t option_names;
 	for (const auto &option : generic_copy_option) {
-		if (option_names.find(option.name) != option_names.end()) {
+		if (!option_names.insert(option.name).second) {
 			throw ParserException("Unexpected duplicate option %s", option.name);
 		}
-		option_names.insert(option.name);
 	}
 	return generic_copy_option;
 }
 
-vector<GenericCopyOption>
+std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformCopyGenericOptionList(PEGTransformer &transformer,
-                                                      const vector<GenericCopyOption> &copy_generic_option) {
+                                                      const std::vector<GenericCopyOption> &copy_generic_option) {
 	return copy_generic_option;
 }
 
-static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, unique_ptr<ParsedExpression> expression) {
+static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, std::unique_ptr<ParsedExpression> expression) {
 	if (expression->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		copy_option.children.push_back(expression->Cast<ConstantExpression>().GetLiteral().ToValue());
 	} else if (expression->GetExpressionType() == ExpressionType::COLUMN_REF) {
@@ -41,10 +40,11 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, uniqu
 				copy_option.children.push_back(Value(child->Cast<ColumnRefExpression>().GetColumnName()));
 			} else {
 				throw InternalException("Unexpected expression type %s encountered for GenericCopyOption",
-				                        ExpressionClassToString(child->GetExpressionClass()));
+				                        magic_enum::enum_name(child->GetExpressionClass()));
 			}
 		}
-	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
+	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION ||
+	           expression->GetExpressionType() == ExpressionType::VALUE_PARAMETER) {
 		copy_option.expression = std::move(expression);
 	} else if (expression->GetExpressionType() == ExpressionType::STAR) {
 		copy_option.children.push_back(Value("*"));
@@ -70,12 +70,12 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, uniqu
 	}
 }
 
-static unique_ptr<ParsedExpression> CreateRowFunction(vector<unique_ptr<ParsedExpression>> &&children) {
-	return make_uniq<FunctionExpression>("row", std::move(children));
+static std::unique_ptr<ParsedExpression> CreateRowFunction(std::vector<std::unique_ptr<ParsedExpression>> &&children) {
+	return std::make_unique<FunctionExpression>("row", std::move(children));
 }
 
-static unique_ptr<ParsedExpression> CreateOrderByRowFunction(const vector<OrderByNode> &orders) {
-	vector<unique_ptr<ParsedExpression>> children;
+static std::unique_ptr<ParsedExpression> CreateOrderByRowFunction(const std::vector<OrderByNode> &orders) {
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.reserve(orders.size());
 	for (auto &order : orders) {
 		children.push_back(ConstantExpression::String(order.ToString()));
@@ -83,8 +83,8 @@ static unique_ptr<ParsedExpression> CreateOrderByRowFunction(const vector<OrderB
 	return CreateRowFunction(std::move(children));
 }
 
-static unique_ptr<ParsedExpression> CreateExpressionRowFunction(vector<OrderByNode> &orders) {
-	vector<unique_ptr<ParsedExpression>> children;
+static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(std::vector<OrderByNode> &orders) {
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.reserve(orders.size());
 	for (auto &order : orders) {
 		children.push_back(std::move(order.expression));
@@ -93,18 +93,18 @@ static unique_ptr<ParsedExpression> CreateExpressionRowFunction(vector<OrderByNo
 }
 
 static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_option_name,
-                                                optional<GenericCopyOptionValue> generic_copy_option_value) {
+                                                std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(StringUtil::Lower(generic_copy_option_name.GetIdentifierName()));
+	copy_option.name = generic_copy_option_name;
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
-	if (!has_value && copy_option.name == "PARTITION_PATH") {
+	if (!has_value && copy_option.name == "partition_path") {
 		throw ParserException("PARTITION_PATH expects an expression");
 	}
 	if (!has_value) {
 		return copy_option;
 	}
 
-	if (copy_option.name == "PARTITION_PATH") {
+	if (copy_option.name == "partition_path") {
 		// kept as-is, as it is bound against the partition columns
 		if (!generic_copy_option_value->is_order_list) {
 			copy_option.expression = std::move(generic_copy_option_value->expression);
@@ -130,7 +130,7 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 			}
 		}
 
-		if (copy_option.name == "ORDER_BY") {
+		if (copy_option.name == "order_by") {
 			copy_option.expression = CreateOrderByRowFunction(orders);
 		} else if (has_order_modifier) {
 			throw ParserException("ORDER BY modifiers are only supported in the ORDER BY option");
@@ -147,24 +147,24 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 
 GenericCopyOption
 PEGTransformerFactory::TransformGenericCopyOption(PEGTransformer &transformer, const Identifier &copy_option_name,
-                                                  optional<GenericCopyOptionValue> generic_copy_option_value) {
+                                                  std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	return BuildGenericCopyOption(copy_option_name, std::move(generic_copy_option_value));
 }
 
 GenericCopyOption
 PEGTransformerFactory::TransformOrderByCopyOption(PEGTransformer &transformer,
-                                                  optional<GenericCopyOptionValue> generic_copy_option_value) {
+                                                  std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	return BuildGenericCopyOption(Identifier("order_by"), std::move(generic_copy_option_value));
 }
 
 GenericCopyOption
 PEGTransformerFactory::TransformPartitionedByCopyOption(PEGTransformer &transformer,
-                                                        optional<GenericCopyOptionValue> generic_copy_option_value) {
+                                                        std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	return BuildGenericCopyOption(Identifier("partition_by"), std::move(generic_copy_option_value));
 }
 
 GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionOrderList(
-    PEGTransformer &transformer, vector<OrderByNode> generic_copy_option_parenthesized_expression_list) {
+    PEGTransformer &transformer, std::vector<OrderByNode> generic_copy_option_parenthesized_expression_list) {
 	GenericCopyOptionValue result;
 	result.has_value = true;
 	result.is_order_list = true;
@@ -174,83 +174,24 @@ GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionOrderLis
 
 GenericCopyOptionValue
 PEGTransformerFactory::TransformGenericCopyOptionExpression(PEGTransformer &transformer,
-                                                            unique_ptr<ParsedExpression> expression) {
+                                                            std::unique_ptr<ParsedExpression> expression) {
 	GenericCopyOptionValue result;
 	result.has_value = true;
 	result.expression = std::move(expression);
 	return result;
 }
 
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyFormatKeyword(PEGTransformer &transformer) {
+GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(PEGTransformer &transformer,
+                                                                                const std::string &col_label) {
 	GenericCopyOptionValue result;
 	result.has_value = true;
-	result.expression = ConstantExpression::String("binary");
+	result.expression = std::make_unique<ColumnRefExpression>(Identifier(col_label));
 	return result;
 }
 
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyBooleanKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("on");
-	return result;
-}
-
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyVerboseKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("verbose");
-	return result;
-}
-
-vector<OrderByNode> PEGTransformerFactory::TransformGenericCopyOptionParenthesizedExpressionList(
-    PEGTransformer &transformer, vector<OrderByNode> order_by_expression_list) {
+std::vector<OrderByNode> PEGTransformerFactory::TransformGenericCopyOptionParenthesizedExpressionList(
+    PEGTransformer &transformer, std::vector<OrderByNode> order_by_expression_list) {
 	return order_by_expression_list;
-}
-
-void PEGTransformerFactory::SplitGenericOptions(const vector<GenericCopyOption> &options_in,
-                                                case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
-                                                unordered_map<string, Value> &options, const char *statement_name) {
-	for (const auto &option : options_in) {
-		if (option.expression) {
-			parsed_options[option.name.GetIdentifierName()] = option.expression->Copy();
-			continue;
-		}
-		if (option.children.empty()) {
-			options[option.name.GetIdentifierName()] = Value(true);
-		} else if (option.children.size() == 1) {
-			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
-			}
-			options[option.name.GetIdentifierName()] = option.children[0];
-		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
-		}
-	}
-}
-
-void PEGTransformerFactory::CollectGenericOptions(const vector<GenericCopyOption> &options_in,
-                                                  case_insensitive_map_t<unique_ptr<ParsedExpression>> &options,
-                                                  const char *statement_name) {
-	for (const auto &option : options_in) {
-		auto name = option.name.GetIdentifierName();
-		if (option.expression) {
-			options[name] = option.expression->Copy();
-			continue;
-		}
-		if (option.children.empty()) {
-			// Bare flag (e.g. `(SPOT)`) binds to boolean true, as in SplitGenericOptions.
-			options[name] = ConstantExpression::Boolean(true);
-		} else if (option.children.size() == 1) {
-			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
-			}
-			options[name] = ConstantExpression::FromValue(option.children[0]);
-		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
-		}
-	}
 }
 
 } // namespace duckdb

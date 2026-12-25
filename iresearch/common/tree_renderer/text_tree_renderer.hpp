@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/render_tree.hpp"
 
@@ -75,14 +75,13 @@ class TextTreeRenderer : public TreeRenderer {
 public:
 	explicit TextTreeRenderer(TextTreeRendererConfig config_p = TextTreeRendererConfig()) : config(config_p) {
 	}
-	~TextTreeRenderer() override {
-	}
+	~TextTreeRenderer() override = default;
 
 public:
 	bool RendersLines() override {
 		return true;
 	}
-	string ToString(const Pipeline &op);
+	std::string ToString(const Pipeline &op);
 
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;
 	void Render(const Pipeline &op, BaseTreeRenderer &ss);
@@ -92,7 +91,7 @@ public:
 	//! Profiler text output: the framed query tree (with phase timings, total time, etc.)
 	void RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) override;
 
-	void Configure(const unordered_map<string, Value> &settings) override;
+	void Configure(const irs::containers::NodeHashMap<std::string, Value> &settings) override;
 
 	bool UsesRawKeyNames() override {
 		return true;

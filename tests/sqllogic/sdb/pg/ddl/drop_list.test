@@ -50,7 +50,7 @@ DROP MACRO dropl_tm3, dropl_sm;
 
 
 query
-SELECT count(*) AS n FROM sdb_functions() WHERE function_name LIKE 'dropl\_%' ESCAPE '\';
+SELECT count(*) AS n FROM sdb_functions() WHERE database_name = current_database() AND function_name LIKE 'dropl\_%' ESCAPE '\';
 ----
 n
 0
@@ -71,8 +71,7 @@ CREATE JOB dropl_j2 AFTER 1 HOUR AS INSERT INTO dropl_log VALUES (2);
 statement error
 DROP JOB dropl_j1, dropl_j_missing;
 ----
-db error: ERROR: Job with name dropl_j_missing does not exist!
-Did you mean "dropl_j1"?
+db error: ERROR: job "dropl_j_missing" does not exist<slt:ignore>
 
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -17,15 +16,16 @@ INSERT INTO tbl1 VALUES
     ({'k': 'key2', 'v': NULL}),
     ('key2')
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort
 SELECT * FROM tbl1
 ----
 NULL
 key2
 not a struct
-(,1)
-(key1,1)
-(key2,)
+{'k': NULL, 'v': 1}
+{'k': key1, 'v': 1}
+{'k': key2, 'v': NULL}
 
 query rowsort
 SELECT union_struct.obj.k FROM tbl1
@@ -57,10 +57,11 @@ NULL
 key2
 not a struct
 
+# as above
 query
 SELECT * FROM tbl1 as l JOIN tbl1 as r ON l.union_struct.str = r.union_struct.obj.k
 ----
-key2	(key2,)
+key2	{'k': key2, 'v': NULL}
 
 # Struct with union
 statement ok
@@ -75,14 +76,15 @@ INSERT INTO tbl2 VALUES
     ({'str': 'key3', 'alt': union_value(k := NULL)}),
     ({'str': 'key4', 'alt': 'key2'})
 
+# serened sends the UNION field as the text a cast to TEXT gives, as its docs say: a member that holds NULL is the word NULL
 query rowsort
 SELECT * FROM tbl2
 ----
 (,)
-(,)
+(,NULL)
 (key1,1)
 (key2,key2)
-(key3,)
+(key3,NULL)
 (key4,key2)
 
 query

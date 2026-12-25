@@ -1,230 +1,336 @@
-#include "iresearch/storage/table_storage_info.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/parser.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/postgres_logging.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 
-namespace duckdb {
+#include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
 
-OwnedPostgresConnection::OwnedPostgresConnection(PGconn *conn) : connection(conn) {
+#include <iresearch/common/message_buffer.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/database_connector/query_log.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+
+#include "iresearch/postgres/postgres_types.hpp"
+
+namespace sdb::remote {
+namespace {
+
+duckdb::Vector ArrayOf(duckdb::Vector& values, duckdb::idx_t count) {
+  values.Flatten();
+  duckdb::Vector array{duckdb::LogicalType::LIST(values.GetType()), 1};
+  duckdb::ListVector::GetChildMutable(array).Reference(values);
+  duckdb::ListVector::SetListSize(array, count);
+  *duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(array) = {
+    0,
+    count,
+  };
+  return array;
 }
 
-OwnedPostgresConnection::~OwnedPostgresConnection() {
-	if (!connection) {
-		return;
-	}
-	PQfinish(connection);
-	connection = nullptr;
+duckdb::Vector RowIds(duckdb::Vector& ids, duckdb::idx_t count) {
+  if (ids.GetType().id() != duckdb::LogicalTypeId::STRUCT) {
+    duckdb::Vector row_ids{irs::pg::TID(), nullptr};
+    row_ids.Reinterpret(ids);
+    return row_ids;
+  }
+  ids.Flatten();
+  auto& parts = duckdb::StructVector::GetEntries(ids);
+  for (auto& part : parts) {
+    part.Flatten();
+  }
+  const auto* pages = duckdb::FlatVector::GetData<uint32_t>(parts[0]);
+  const auto* tuples = duckdb::FlatVector::GetData<uint16_t>(parts[1]);
+  duckdb::Vector row_ids{irs::pg::TID(), count};
+  auto* packed = duckdb::FlatVector::GetDataMutable<int64_t>(row_ids);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    packed[i] = int64_t{pages[i]} << 16 | tuples[i];
+  }
+  duckdb::FlatVector::SetValidity(row_ids, duckdb::FlatVector::Validity(ids));
+  return row_ids;
 }
 
-PostgresConnection::PostgresConnection(shared_ptr<OwnedPostgresConnection> connection_p)
-    : connection(std::move(connection_p)) {
+duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
+                    duckdb::idx_t count) {
+  const auto type = keys.GetType().id();
+  if (type != duckdb::LogicalTypeId::ENUM &&
+      type != duckdb::LogicalTypeId::STRUCT) {
+    return ArrayOf(keys, count);
+  }
+  duckdb::Vector text{duckdb::LogicalType::VARCHAR, count};
+  duckdb::VectorOperations::Cast(context, keys, text, count);
+  return ArrayOf(text, count);
 }
 
-PostgresConnection::~PostgresConnection() {
-	Close();
+}  // namespace
+
+PostgresConnection::PostgresConnection(duckdb::ClientContext& context,
+                                       const catalog::Object& server,
+                                       const irs::pg::ConnInfo& info,
+                                       std::string_view token) {
+  Enter(context, server);
+  irs::pg::StartupOptions options;
+  options.oauth_token = token;
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  if (!_wire.Connect(info, options)) {
+    context.InterruptCheck();
+    catalog::ThrowCannotConnect(server, _wire.Error().errmsg);
+  }
 }
 
-PostgresConnection::PostgresConnection(PostgresConnection &&other) noexcept {
-	std::swap(connection, other.connection);
-	std::swap(dsn, other.dsn);
+void PostgresConnection::Enter(duckdb::ClientContext& context,
+                               const catalog::Object& server) noexcept {
+  _context = &context;
+  _server = &server;
+  _wire.WatchInterrupts(&context);
 }
 
-PostgresConnection &PostgresConnection::operator=(PostgresConnection &&other) noexcept {
-	std::swap(connection, other.connection);
-	std::swap(dsn, other.dsn);
-	return *this;
+bool PostgresConnection::Reset() noexcept {
+  _wire.WatchInterrupts(nullptr);
+  _context = nullptr;
+  _server = nullptr;
+  _before.clear();
+  if (!_wire.IsOpen()) {
+    return false;
+  }
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  const bool copying = _wire.InCopy();
+  if (copying && _copies_out) {
+    _wire.Cancel();
+  }
+  const auto status = _wire.TransactionStatus();
+  if ((copying || status == 'T' || status == 'E') &&
+      !_wire.Execute("ROLLBACK", nullptr)) {
+    return false;
+  }
+  irs::pg::Result result;
+  return _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
 }
 
-PostgresConnection PostgresConnection::Open(const string &dsn, const string &attach_path) {
-	PostgresConnection result;
-	result.connection = make_shared_ptr<OwnedPostgresConnection>(PostgresUtils::PGConnect(dsn, attach_path));
-	result.dsn = dsn;
-	return result;
+template<typename Statement>
+void PostgresConnection::Do(std::string_view sql, Statement&& statement) {
+  std::string joined;
+  auto sent = sql;
+  if (!_before.empty()) {
+    joined = absl::StrCat(_before, ";\n", sql);
+    _before.clear();
+    sent = joined;
+  }
+  const auto start = absl::Now();
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  const bool done = statement(sent);
+  LogQuery<PostgresQueryLog>(*_context, sent, start);
+  if (!done) {
+    Throw(sql);
+  }
 }
 
-static bool ResultHasError(PGresult *result) {
-	if (!result) {
-		return true;
-	}
-	switch (PQresultStatus(result)) {
-	case PGRES_COMMAND_OK:
-	case PGRES_TUPLES_OK:
-		return false;
-	default:
-		return true;
-	}
+template<typename Statement>
+irs::pg::Result PostgresConnection::DoAlone(std::string_view sql,
+                                            Statement&& statement) {
+  if (!_before.empty()) {
+    Run(std::exchange(_before, {}));
+  }
+  irs::pg::Result result;
+  Do(sql, [&](std::string_view sent) { return statement(sent, result); });
+  return result;
 }
 
-void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const string &query,
-                                  std::chrono::steady_clock::time_point start) {
-	if (!context) {
-		return;
-	}
-	auto duration =
-	    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
+irs::pg::Result PostgresConnection::Run(std::string_view sql) {
+  irs::pg::Result result;
+  Do(sql, [&](std::string_view sent) { return _wire.Execute(sent, &result); });
+  return result;
 }
 
-PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, const string &query,
-                                        const PostgresParameters &params, int result_format) {
-	TaskScheduler::BlockingScope blocking;
-	auto start = std::chrono::steady_clock::now();
-	PGconn *conn = GetConn();
-	PGresult *res = nullptr;
-
-	if (params.Empty()) {
-		res = PQexec(GetConn(), query.c_str());
-	} else {
-		// Unlike PQexec, PQexecParams allows at most one SQL command in the given string.
-		res = PQexecParams(conn, query.c_str(), params.Count(), params.Types(), params.Values(), params.Lengths(),
-		                   params.Formats(), result_format);
-	}
-	LogQuery(context, query, start);
-	return res;
+irs::pg::Result PostgresConnection::Run(std::string_view sql,
+                                        const irs::pg::Parameters& parameters,
+                                        bool binary) {
+  return DoAlone(sql, [&](std::string_view sent, irs::pg::Result& result) {
+    return _wire.Execute(sent, parameters, binary ? 1 : 0, result);
+  });
 }
 
-unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const string &query,
-                                                        optional_ptr<string> error_message,
-                                                        const PostgresParameters &params, int result_format) {
-	TaskScheduler::BlockingScope blocking;
-	lock_guard<mutex> guard(connection->connection_lock);
-	auto result = PQExecute(context, query.c_str(), params, result_format);
-
-	if (ResultHasError(result)) {
-		if (error_message) {
-			auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-			*error_message = StringUtil::Format("Failed to execute query \"" + query + "\": " + string(error));
-		}
-		PQclear(result);
-		return nullptr;
-	}
-	return make_uniq<PostgresResult>(result);
+std::vector<irs::pg::Result> PostgresConnection::RunAll(std::string_view sql) {
+  std::vector<irs::pg::Result> results;
+  Do(sql, [&](std::string_view sent) { return _wire.Execute(sent, results); });
+  return results;
 }
 
-unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const string &query,
-                                                     const PostgresParameters &params, int result_format) {
-	string error_msg;
-	auto result = TryQuery(context, query, &error_msg, params, result_format);
-	if (!result) {
-		throw std::runtime_error(error_msg);
-	}
-	return result;
+irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
+  return DoAlone(sql, [&](std::string_view sent, irs::pg::Result& result) {
+    return _wire.Describe(sent, result);
+  });
 }
 
-void PostgresConnection::Execute(optional_ptr<ClientContext> context, const string &query,
-                                 const PostgresParameters &params) {
-	Query(context, query, params);
+void PostgresConnection::CopyOut(std::string_view sql) {
+  Do(sql, [&](std::string_view sent) { return _wire.StartCopyOut(sent); });
+  _copies_out = true;
 }
 
-vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const string &queries) {
-	TaskScheduler::BlockingScope blocking;
-	auto start = std::chrono::steady_clock::now();
-	auto res = PQsendQuery(GetConn(), queries.c_str());
-	if (res == 0) {
-		LogQuery(context, queries, start);
-		throw std::runtime_error("Failed to execute query \"" + queries + "\": " + string(PQerrorMessage(GetConn())));
-	}
-	vector<unique_ptr<PostgresResult>> results;
-	string error_message;
-	while (true) {
-		auto res = PQgetResult(GetConn());
-		if (!res) {
-			break;
-		}
-		auto result = make_uniq<PostgresResult>(res);
-		if (ResultHasError(res)) {
-			if (error_message.empty()) {
-				error_message = "Failed to execute query \"" + queries + "\": " + string(PQresultErrorMessage(res));
-			}
-			continue;
-		}
-		if (PQresultStatus(res) != PGRES_TUPLES_OK) {
-			continue;
-		}
-		results.push_back(std::move(result));
-	}
-	LogQuery(context, queries, start);
-	if (!error_message.empty()) {
-		throw std::runtime_error(error_message);
-	}
-	return results;
+void PostgresConnection::CopyIn(std::string_view sql) {
+  Do(sql, [&](std::string_view sent) { return _wire.StartCopyIn(sent); });
+  _copies_out = false;
 }
 
-PostgresVersion PostgresConnection::GetPostgresVersion(ClientContext &context) {
-	auto result = TryQuery(context, "SELECT version(), (SELECT COUNT(*) FROM pg_settings WHERE name LIKE 'rds%')");
-	if (!result) {
-		PostgresVersion version;
-		version.type_v = PostgresInstanceType::UNKNOWN;
-		return version;
-	}
-	auto pg_version_string = result->GetString(0, 0);
-	auto version = PostgresUtils::ExtractPostgresVersion(pg_version_string);
-	if (result->GetInt64(0, 1) > 0) {
-		version.type_v = PostgresInstanceType::AURORA;
-	}
-	if (StringUtil::Contains(pg_version_string, "Redshift")) {
-		version.type_v = PostgresInstanceType::REDSHIFT;
-	}
-	return version;
+uint64_t PostgresConnection::EndCopyIn(std::string_view sql) {
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  irs::pg::Result result;
+  if (!_wire.EndCopyIn(&result)) {
+    Throw(sql);
+  }
+  return static_cast<uint64_t>(result.AffectedRows());
 }
 
-bool PostgresConnection::IsOpen() {
-	return connection.get();
+catalog::CommitResult PostgresConnection::Commit(bool wrote) {
+  if (!_before.empty() || (!wrote && _wire.InCopy())) {
+    return catalog::CommitResult::Done;
+  }
+  constexpr std::string_view kCommit = "COMMIT";
+  const auto start = absl::Now();
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  irs::pg::Result result;
+  const bool done = _wire.Execute(kCommit, &result);
+  LogQuery<PostgresQueryLog>(*_context, kCommit, start);
+  if (done) {
+    if (result.CommandTag() == "ROLLBACK") {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_TRANSACTION_ROLLBACK),
+                      ERR_MSG("server \"", _server->header.name,
+                              "\" rolled back the transaction"),
+                      ERR_DETAIL("A statement of the transaction failed "
+                                 "there."));
+    }
+    return catalog::CommitResult::Done;
+  }
+  if (_wire.IsOpen()) {
+    Throw(kCommit);
+  }
+  return wrote ? catalog::CommitResult::Unknown : catalog::CommitResult::Done;
 }
 
-void PostgresConnection::Close() {
-	if (!IsOpen()) {
-		return;
-	}
-	connection = nullptr;
+void PostgresConnection::Throw(std::string_view sql) const {
+  _context->InterruptCheck();
+  if (!_wire.IsOpen()) {
+    catalog::ThrowConnectionLost(*_server, _wire.ErrorText());
+  }
+  auto error = _wire.Error();
+  error.cursorpos = -1;
+  absl::StrAppend(&error.context, error.context.empty() ? "" : "\n",
+                  "remote SQL command: ", sql);
+  THROW_SQL_ERROR_FROM_DATA(std::move(error));
 }
 
-bool PostgresConnection::PingServer(const std::string &health_check_query) {
-	if (!IsOpen()) {
-		return false;
-	}
-	PGconn *conn = GetConn();
-	if (PQstatus(conn) != CONNECTION_OK) {
-		return false;
-	}
-	if (health_check_query.empty()) {
-		return true;
-	}
-	TaskScheduler::BlockingScope blocking;
-	PGresult *res = PQexec(conn, health_check_query.c_str());
-	PostgresResult res_holder(res);
-	return PQresultStatus(res) == PGRES_TUPLES_OK;
+PostgresParameters::PostgresParameters(duckdb::ClientContext& context,
+                                       std::span<const uint32_t> types,
+                                       std::span<const duckdb::Value> values)
+  : _types{types.begin(), types.end()} {
+  if (types.empty()) {
+    return;
+  }
+  std::vector<duckdb::LogicalType> sent;
+  std::vector<irs::pg::VarFormat> formats;
+  std::vector<irs::pg::RemoteType> remote;
+  sent.reserve(types.size());
+  formats.reserve(types.size());
+  remote.reserve(types.size());
+  for (const auto oid : types) {
+    PostgresType type;
+    sent.push_back(
+      FromPostgres({.oid = oid}, type,
+                   [](std::string_view, std::string_view) { return nullptr; }));
+    formats.push_back(WritesAsText(sent.back(), type)
+                        ? irs::pg::VarFormat::Text
+                        : irs::pg::VarFormat::Binary);
+    remote.push_back(WireType(type));
+  }
+  duckdb::DataChunk row;
+  row.Initialize(context, sent, 1);
+  for (size_t i = 0; i != values.size(); ++i) {
+    row.data[i].SetValue(0, values[i].DefaultCastAs(sent[i]));
+  }
+  row.SetChildCardinality(1);
+  Serialize(context, row, formats, remote);
 }
 
-void PostgresConnection::Reset(const std::string &health_check_query) {
-	if (!IsOpen()) {
-		throw InternalException("Cannot reset a connection that is not open");
-	}
-	TaskScheduler::BlockingScope blocking;
-	PGconn *conn = GetConn();
-	auto tx_status = PQtransactionStatus(conn);
-	if (tx_status == PQTRANS_INTRANS || tx_status == PQTRANS_INERROR) {
-		PGresult *res = PQexec(conn, "ROLLBACK");
-		PostgresResult res_holder(res);
-	}
-	{
-		PGresult *res = PQexec(conn, "DISCARD ALL");
-		PostgresResult res_holder(res);
-		if (PQresultStatus(res) == PGRES_COMMAND_OK) {
-			return;
-		}
-	}
-	PQreset(conn);
-	if (!PingServer(health_check_query)) {
-		throw InternalException("Connection reset failure");
-	}
+PostgresParameters::PostgresParameters(duckdb::ClientContext& context,
+                                       duckdb::DataChunk& keys, bool row_ids) {
+  const auto count = keys.size();
+  std::vector<duckdb::Vector> arrays;
+  std::vector<duckdb::LogicalType> types;
+  arrays.reserve(keys.ColumnCount());
+  types.reserve(keys.ColumnCount());
+  _types.reserve(keys.ColumnCount());
+  for (auto& column : keys.data) {
+    if (row_ids) {
+      auto ids = RowIds(column, count);
+      arrays.push_back(ArrayOf(ids, count));
+    } else {
+      arrays.push_back(Keys(context, column, count));
+    }
+    types.push_back(arrays.back().GetType());
+    _types.push_back(static_cast<uint32_t>(irs::pg::Type2Oid(types.back())));
+  }
+  duckdb::DataChunk row;
+  row.InitializeEmpty(types);
+  for (size_t i = 0; i != arrays.size(); ++i) {
+    row.data[i].Reference(arrays[i]);
+  }
+  row.SetChildCardinality(1);
+  const std::vector formats(types.size(), irs::pg::VarFormat::Binary);
+  Serialize(context, row, formats, {});
 }
 
-} // namespace duckdb
+void PostgresParameters::Serialize(
+  duckdb::ClientContext& context, duckdb::DataChunk& row,
+  std::span<const irs::pg::VarFormat> formats,
+  std::span<const irs::pg::RemoteType> remote) {
+  irs::pg::SerializationContext serialization;
+  irs::pg::FillContext(context, serialization);
+  irs::pg::ChunkSerializer serializer{row.GetTypes(), formats, serialization,
+                                      remote};
+  duckdb::message::Buffer out{1 << 10, 1 << 20};
+  serializer.Write(out, serialization, row, 0, 1, {});
+  for (const auto piece : out.Written()) {
+    _data.append(reinterpret_cast<const char*>(piece.data()), piece.size());
+  }
+  _values.reserve(formats.size());
+  _formats.reserve(formats.size());
+  const char* at = _data.data();
+  for (const auto format : formats) {
+    const auto size = static_cast<int32_t>(absl::big_endian::Load32(at));
+    at += sizeof(int32_t);
+    _formats.push_back(format == irs::pg::VarFormat::Binary ? 1 : 0);
+    if (size < 0) {
+      _values.emplace_back();
+      continue;
+    }
+    _values.emplace_back(at, static_cast<size_t>(size));
+    at += size;
+  }
+}
+
+}  // namespace sdb::remote

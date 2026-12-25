@@ -15,11 +15,11 @@ namespace duckdb {
 
 namespace {
 bool TryEvaluateAtConstants(ClientContext &context, const BoundFunctionExpression &func,
-                            const vector<Value> &arg_values, Value &result) {
-	vector<unique_ptr<Expression>> children;
+                            const std::vector<Value> &arg_values, Value &result) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.reserve(arg_values.size());
 	for (auto &v : arg_values) {
-		children.push_back(make_uniq<BoundConstantExpression>(v));
+		children.push_back(std::make_unique<BoundConstantExpression>(v));
 	}
 	// Functions such as alias() inspect expression metadata during execution.
 	auto clone = func.CopyWithChildren(std::move(children));
@@ -76,9 +76,9 @@ bool TryInferConstantBounds(const BaseStatistics &stats, Value &constant) {
 }
 } // namespace
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(ClientContext &context,
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(ClientContext &context,
                                                                          const BoundFunctionExpression &func,
-                                                                         const vector<BaseStatistics> &child_stats) {
+                                                                         const std::vector<BaseStatistics> &child_stats) {
 	if (func.Function().GetStability() != FunctionStability::CONSISTENT || func.GetChildren().empty()) {
 		return nullptr;
 	}
@@ -86,7 +86,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(ClientC
 	if (func.Function().HasBindLambdaCallback()) {
 		return nullptr;
 	}
-	vector<Value> values;
+	std::vector<Value> values;
 	values.reserve(func.GetChildren().size());
 	for (idx_t idx = 0; idx < func.GetChildren().size(); ++idx) {
 		auto &child = *func.GetChildren()[idx];
@@ -108,9 +108,9 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(ClientC
 
 //! Evaluate `func` at the lo/hi corner of each child's value range to derive output min/max.
 //! Decreasing args are swapped so f(lo_args) and f(hi_args) bracket the output range.
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(ClientContext &context,
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(ClientContext &context,
                                                                          const BoundFunctionExpression &func,
-                                                                         const vector<BaseStatistics> &child_stats) {
+                                                                         const std::vector<BaseStatistics> &child_stats) {
 	if (!func.Function().HasArgProperties() || func.GetChildren().empty()) {
 		return nullptr;
 	}
@@ -122,15 +122,15 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(ClientC
 		return nullptr;
 	}
 
-	vector<Value> lo_args(func.GetChildren().size());
-	vector<Value> hi_args(func.GetChildren().size());
+	std::vector<Value> lo_args(func.GetChildren().size());
+	std::vector<Value> hi_args(func.GetChildren().size());
 	// SPECIAL_HANDLING means the function may produce nulls on non-null inputs (e.g. try_cast).
 	bool output_can_have_null = (func.Function().GetNullHandling() != FunctionNullHandling::DEFAULT_NULL_HANDLING);
 
 	for (idx_t i = 0; i < func.GetChildren().size(); i++) {
 		auto &child = *func.GetChildren()[i];
 		auto &cs = child_stats[i];
-		auto &props = func.Function().GetArgProperties(i);
+		const auto props = func.Function().GetArgProperties(i);
 
 		if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 			auto &v = child.Cast<BoundConstantExpression>().GetValue();
@@ -214,15 +214,15 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(ClientC
 	return result.ToUnique();
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundFunctionExpression &func,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundFunctionExpression &func,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	if (func.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
 		return PropagateBetween(func, expr_ptr);
 	}
 	if (BoundComparisonExpression::IsComparison(func)) {
 		return PropagateComparison(func, expr_ptr);
 	}
-	vector<BaseStatistics> stats;
+	std::vector<BaseStatistics> stats;
 	stats.reserve(func.GetChildrenMutable().size());
 	for (idx_t i = 0; i < func.GetChildrenMutable().size(); i++) {
 		auto stat = PropagateExpression(func.GetChildrenMutable()[i]);
@@ -247,12 +247,12 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundFuncti
 	return PropagateMonotoneBounds(context, func, stats);
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(BoundFunctionExpression &invoke,
-                                                                 const vector<BaseStatistics> &stats) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(BoundFunctionExpression &invoke,
+                                                                 const std::vector<BaseStatistics> &stats) {
 	auto &children = invoke.GetChildrenMutable();
 	auto &lambda = children[0]->Cast<BoundLambdaExpression>();
 	const auto parameter_count = lambda.ParameterCount();
-	vector<BaseStatistics> columns;
+	std::vector<BaseStatistics> columns;
 	columns.reserve(children.size() - 1);
 	for (idx_t column = 0; column + 1 < children.size(); column++) {
 		columns.push_back(stats[column < parameter_count ? parameter_count - column : column + 1].Copy());
@@ -262,7 +262,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(BoundFunctionEx
 	lambda_columns = &columns;
 	auto result = PropagateExpression(body);
 	lambda_columns = outer_columns;
-	shared_ptr<Expression> shared_body = std::move(body);
+	std::shared_ptr<Expression> shared_body = std::move(body);
 	lambda.SetLambdaExpr(shared_body);
 	invoke.BindInfoMutable()->Cast<LambdaFunctionData>().SetLambdaExpression(std::move(shared_body));
 	return result;

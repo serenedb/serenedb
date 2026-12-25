@@ -8,8 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/name_lookup.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
+#include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
@@ -20,19 +22,28 @@ namespace duckdb {
 //! Bind state during a SelectNode
 struct SelectBindState {
 	// Mapping of (alias -> index) and a mapping of (Expression -> index) for the SELECT list
-	identifier_map_t<idx_t> alias_map;
+	NameIndex alias_map;
+	NameIndex name_map;
 	parsed_expression_map_t<idx_t> projection_map;
 	//! The original unparsed expressions. This is exported after binding, because the binding might change the
 	//! expressions (e.g. when a * clause is present)
-	vector<unique_ptr<ParsedExpression>> original_expressions;
-	vector<unique_ptr<ParsedExpression>> unbound_groups;
+	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
 	parsed_expression_map_t<ProjectionIndex> group_map;
-	identifier_map_t<ProjectionIndex> group_alias_map;
-	unordered_map<ProjectionIndex, ProjectionIndex> collated_groups;
-	unordered_set<idx_t> used_group_aliases;
+	NameIndex group_alias_map;
+	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
+	irs::containers::NodeHashSet<idx_t> used_group_aliases;
+	std::vector<ColumnSource> sources;
 
 public:
-	unique_ptr<ParsedExpression> BindAlias(idx_t index);
+	idx_t PlaceOf(idx_t position) const;
+	idx_t ItemAt(Binder &binder, idx_t position) const;
+	void NoteItem(Binder &binder, idx_t item) const;
+	bool HasAlias(const ColumnRefExpression &written) const;
+	NameMatch FindAlias(Binder &binder, const ColumnRefExpression &written) const;
+	NameMatch FindOutputExactly(Binder &binder, const ColumnRefExpression &written) const;
+	NameMatch FindOutput(Binder &binder, const ColumnRefExpression &written) const;
+	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {
 		return index + 1 < expanded_column_indices.size() &&
@@ -49,14 +60,16 @@ public:
 	ProjectionIndex GetFinalIndex(idx_t index) const;
 
 private:
+	NameMatch TakeItem(Binder &binder, const ColumnRefExpression &written, NameMatch match) const;
+
 	//! The set of referenced aliases
-	unordered_set<idx_t> referenced_aliases;
+	irs::containers::NodeHashSet<idx_t> referenced_aliases;
 	//! The set of expressions that is volatile
-	unordered_set<idx_t> volatile_expressions;
+	irs::containers::NodeHashSet<idx_t> volatile_expressions;
 	//! The set of expressions that contains a subquery
-	unordered_set<idx_t> subquery_expressions;
+	irs::containers::NodeHashSet<idx_t> subquery_expressions;
 	//! Column indices after expansion of Expanded expressions (e.g. UNNEST(STRUCT) clauses)
-	vector<ProjectionIndex> expanded_column_indices;
+	std::vector<ProjectionIndex> expanded_column_indices;
 };
 
 } // namespace duckdb

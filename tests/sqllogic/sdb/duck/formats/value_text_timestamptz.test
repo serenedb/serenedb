@@ -1,10 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3018
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-# description: CSV, JSON and Markdown write TIMESTAMPTZ as its cast to VARCHAR in the session time zone
+# description: CSV, JSON and Markdown write TIMESTAMPTZ as its cast to VARCHAR in the session time zone, except that CSV writes BC at the end, as PostgreSQL does
 
 skipif postgres
 statement ok
@@ -27,7 +26,7 @@ statement ok
 COPY tz TO '${__TEST_DIR__}/tz.csv' (HEADER false);
 
 query
-SELECT content = (SELECT string_agg(v::VARCHAR, chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.csv');
+SELECT content = (SELECT string_agg(regexp_replace(v::VARCHAR, ' \(BC\)(.*)', '\1 BC'), chr(10)) || chr(10) FROM tz) FROM read_text('${__TEST_DIR__}/tz.csv');
 ----
 t
 

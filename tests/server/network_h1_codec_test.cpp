@@ -251,6 +251,23 @@ TEST(NetworkH1Codec, DecodeChunkedBodyWithTrailers) {
   EXPECT_EQ(result.request.Header("x-checksum"), "");
 }
 
+TEST(NetworkH1Codec, RejectsMalformedChunkedBody) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  connection.recv.Consume(result.head_size);
+
+  sdb::message::Buffer out{256, 4096};
+  sdb::message::Writer writer{out};
+  const auto step = connection.codec.DecodeBody("zz\r\nhello\r\n", writer);
+  EXPECT_TRUE(step.error);
+  EXPECT_FALSE(step.done);
+  EXPECT_EQ(std::to_underlying(connection.codec.ErrorStatus()), 400);
+  EXPECT_TRUE(connection.codec.DecodeBody("0\r\n\r\n", writer).error);
+  writer.Commit(false);
+}
+
 TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {
   Connection connection;
   const HeadResult result = connection.ReadHead(
@@ -330,6 +347,13 @@ TEST(MessageSequenceView, RemovePrefixAndContiguous) {
   const auto first = buffer.ReadableView(10);
   EXPECT_EQ(first.Contiguous(scratch), "head-bytes");
   EXPECT_NE(first.Contiguous(scratch).data(), scratch.data());
+}
+
+TEST(MessageSequenceView, EmptyBufferHasNothingReadable) {
+  sdb::message::Buffer buffer{16, 16};
+  EXPECT_FALSE(buffer.Readable());
+  EXPECT_TRUE(buffer.ReadableView(0).Empty());
+  EXPECT_TRUE(buffer.ReadableView().Empty());
 }
 
 TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {

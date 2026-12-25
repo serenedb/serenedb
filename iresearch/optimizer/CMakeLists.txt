@@ -27,8 +27,10 @@ add_library_unity(
   cte_filter_pusher.cpp
   cte_join_filter_collector.cpp
   cte_join_filter_pusher.cpp
+  cte_runtime_filter_pushdown.cpp
   cte_inlining.cpp
   deliminator.cpp
+  distance_checks.cpp
   multi_stage_aggregate_rewriter.cpp
   expression_heuristics.cpp
   expression_rewriter.cpp
@@ -63,8 +65,7 @@ add_library_unity(
   type_pushdown.cpp
   scalar_fn_pushdown.cpp
   projection_pullup.cpp
-  projection_placement.cpp
-  remote_pushdown_optimizer.cpp)
+  projection_placement.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_optimizer>
     PARENT_SCOPE)

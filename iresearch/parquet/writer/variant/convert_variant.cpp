@@ -16,6 +16,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -54,7 +55,7 @@ static void MarkTypedValueShreddingGroupsRequired(ColumnWriter &typed_value) {
 	}
 }
 
-idx_t VariantColumnWriter::FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) {
+idx_t VariantColumnWriter::FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) {
 	idx_t schema_idx = schemas.size();
 
 	auto &schema = Schema();
@@ -136,11 +137,10 @@ static LogicalType GetParquetVariantType(optional_ptr<LogicalType> shredding = n
 	if (shredding && shredding->id() != LogicalTypeId::VARIANT) {
 		children.emplace_back("typed_value", VariantColumnWriter::TransformTypedValueRecursive(*shredding));
 	}
-	return LogicalType::STRUCT(std::move(children)).WithAlias("PARQUET_VARIANT");
+	return LogicalType::STRUCT(std::move(children)).WithOid(irs::pg::kSdbParquetVariant, "PARQUET_VARIANT");
 }
 
-static unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
+static std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
@@ -158,7 +158,7 @@ static unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
 			                      expr_return_type);
 		}
 		auto type_str = input.GetNonNullConstant(1);
-		auto shredded_type = TransformStringToLogicalType(type_str.GetValue<string>(), context);
+		auto shredded_type = input.GetNamedType(StringValue::Get(type_str));
 		bound_function.SetReturnType(GetParquetVariantType(shredded_type));
 	} else {
 		bound_function.SetReturnType(GetParquetVariantType());

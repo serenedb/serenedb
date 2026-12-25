@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -6,19 +5,26 @@ control comparemode duckdb
 
 # Original issue: https://github.com/duckdb/duckdb/issues/20142
 
+# the queries name DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and works in it
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+SET search_path = 'main';
+
 statement ok
 create type u as struct (i int, j int);
 
 statement error
 select cast (null as huh.what.u array);
 ----
-<slt:ignore>Type with name "huh.what.u" does not exist because schema "huh.what" does not exist.<slt:ignore>
+db error: ERROR: type "huh.what.u" does not exist<slt:ignore>
 
 
 statement error
 select cast (null as what.u array);
 ----
-<REGEX>:.*Type with name u does not exist.*
+<REGEX>:.*type "what\.u" does not exist.*
 
 
 query

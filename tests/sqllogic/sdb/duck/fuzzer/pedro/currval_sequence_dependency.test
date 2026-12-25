@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sequence dependency in currval
+
+# FIXME - during checkpoint recovery we no longer bind so we no longer have dependency information
+foreach fun nextval currval
+
+statement ok
+CREATE SEQUENCE seq;
+
+# a CHECK is boolean in serened, as in PostgreSQL
+statement error
+CREATE TABLE t1(c1 INT, CHECK(${fun}('seq')));
+----
+db error: ERROR: argument of CHECK must be type boolean, not type bigint
+
+
+statement ok
+CREATE TABLE t1(c1 INT, CHECK(${fun}('seq') > 0));
+
+# serened names the CHECK constraint that depends on the sequence, as PostgreSQL does
+statement error
+DROP SEQUENCE seq;
+----
+db error: ERROR: cannot drop sequence seq because other objects depend on it
+DETAIL: constraint t1_check on table t1 depends on sequence seq
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP SEQUENCE seq CASCADE;
+
+# serened's CASCADE drops the CHECK constraint and keeps the table, as PostgreSQL's does
+statement ok
+INSERT INTO t1 VALUES (1)
+
+# the next iteration creates t1 again
+statement ok
+DROP TABLE t1
+
+endloop

@@ -21,13 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -46,7 +44,7 @@ using sdb::connector::FillRowPositions;
 using sdb::connector::MakeRowPosition;
 using sdb::search::AddRowPositions;
 using sdb::search::LocalTableChangesEntry;
-using sdb::test::EngineDb;
+using sdb::test::EngineContext;
 using sdb::test::OneRowSegments;
 
 uint32_t IndexOf(uint64_t id) {
@@ -62,18 +60,17 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
     for (duckdb::idx_t i = 0; i < count; ++i) {
       values[i] = _next_row++;
     }
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     auto rows = std::make_unique<duckdb::ColumnDataCollection>(
-      duckdb::BufferManager::GetBufferManager(EngineDb()), _types);
+      duckdb::BufferManager::GetBufferManager(EngineContext()), _types);
     rows->Append(chunk);
     const auto bytes = chunk.GetDataSize();
-    changes.AppendInsertRows(std::move(rows), bytes, _columns,
-                             duckdb::Catalog::GetSystemCatalog(EngineDb()));
+    changes.AppendInsertRows(std::move(rows), bytes, _columns);
     return bytes;
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
+  std::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
   std::vector<sdb::connector::ColumnId> _columns{0};
   int64_t _next_row = 0;
 };
@@ -199,10 +196,10 @@ TEST_F(SearchTableChanges, DeleteChunksJoin) {
 }
 
 TEST_F(SearchTableChanges, PositionsKeepTheirSegments) {
-  const auto last = irs::doc_limits::eof() - 1;
+  const auto last = irs::doc_limits::kEOF - 1;
   const std::vector<uint64_t> positions{
     MakeRowPosition(3, last - 1), MakeRowPosition(3, last),
-    MakeRowPosition(4, irs::doc_limits::min()), MakeRowPosition(3, 2)};
+    MakeRowPosition(4, irs::doc_limits::kMin), MakeRowPosition(3, 2)};
   const auto removal = Removal(positions);
   std::vector<uint32_t> indexes;
   for (const auto& group : removal->groups) {
@@ -213,13 +210,13 @@ TEST_F(SearchTableChanges, PositionsKeepTheirSegments) {
     Positions(*removal),
     (std::vector<uint64_t>{MakeRowPosition(3, 2), MakeRowPosition(3, last - 1),
                            MakeRowPosition(3, last),
-                           MakeRowPosition(4, irs::doc_limits::min())}));
+                           MakeRowPosition(4, irs::doc_limits::kMin)}));
 }
 
 TEST_F(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
   irs::DocRemovalBuilder positions;
   std::vector<uint64_t> chunk(STANDARD_VECTOR_SIZE);
-  uint64_t next = MakeRowPosition(5, irs::doc_limits::min());
+  uint64_t next = MakeRowPosition(5, irs::doc_limits::kMin);
   for (size_t rows = 0; rows < 1000000; rows += chunk.size()) {
     for (auto& position : chunk) {
       position = next++;

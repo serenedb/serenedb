@@ -1,0 +1,175 @@
+# A function does not pass the domain of an argument on to its result unless its signature declares one: a value
+# it computes goes through the domain cast, and its checks, wherever it becomes the domain again.
+
+statement ok
+CREATE DOMAIN fn_pos AS int4 CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN fn_dnum AS numeric(10,2) CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN fn_parr AS int4[] CHECK (array_length(VALUE, 1) = 2);
+
+statement ok
+CREATE TABLE fn_t (n fn_pos, d fn_dnum, p fn_parr, a fn_pos[]);
+
+statement ok
+INSERT INTO fn_t VALUES (3, 50, ARRAY[1, 2], ARRAY[1, 2]);
+
+# Values a function computes from a domain are checked when they are stored in a column of the domain.
+
+statement error db error: ERROR: value for domain fn_dnum violates check constraint "fn_dnum_check"
+INSERT INTO fn_t (d) SELECT -d FROM fn_t;
+
+statement error db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
+INSERT INTO fn_t (p) SELECT p[1:1] FROM fn_t;
+
+statement error db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
+INSERT INTO fn_t (p) SELECT array_remove(p, 1) FROM fn_t;
+
+statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+INSERT INTO fn_t (n) SELECT -n FROM fn_t;
+
+statement ok
+INSERT INTO fn_t (d, p) SELECT abs(d), array_reverse(p) FROM fn_t;
+
+query
+SELECT count(*) AS c FROM fn_t;
+----
+c
+2
+
+# The result of such a function has the base type; a value itself, an array built of it and an element of one keep
+# the domain.
+
+query
+SELECT pg_typeof(-d) AS neg, pg_typeof(abs(d)) AS abs, pg_typeof(p[1:1]) AS slice, pg_typeof(n) AS n,
+       pg_typeof(ARRAY[n, n]) AS arr, pg_typeof(a[1]) AS elem
+FROM fn_t LIMIT 1;
+----
+neg	abs	slice	n	arr	elem
+numeric	numeric	integer[]	fn_pos	fn_pos[]	fn_pos
+
+query
+SELECT pg_typeof(max(n)) AS mx, pg_typeof(min(d)) AS mn, pg_typeof(array_agg(n)) AS agg FROM fn_t;
+----
+mx	mn	agg
+integer	numeric	fn_pos[]
+
+query
+SELECT max(n) AS mx, min(d) AS mn, max(p) AS lists FROM fn_t;
+----
+mx	mn	lists
+3	50.00	{2,1}
+
+# A value of the window keeps the domain, unless it shares its type with a default of another one, which doesn't have
+# to satisfy the domain.
+
+query
+SELECT pg_typeof(lag(n) OVER (ORDER BY n)) AS plain, pg_typeof(lag(n, 1, n) OVER (ORDER BY n)) AS same,
+       pg_typeof(lag(n, 1, 0) OVER (ORDER BY n)) AS other, pg_typeof(first_value(n) OVER (ORDER BY n)) AS first
+FROM fn_t LIMIT 1;
+----
+plain	same	other	first
+fn_pos	fn_pos	integer	fn_pos
+
+query
+SELECT n, lag(n, 1, 0) OVER (ORDER BY n) AS before FROM fn_t ORDER BY n;
+----
+n	before
+3	0
+NULL	3
+
+# A domain argument picks the overloads of its base type.
+
+statement ok
+CREATE DOMAIN fn_dmac AS macaddr;
+
+statement ok
+CREATE DOMAIN fn_dinet AS inet;
+
+query
+SELECT trunc('08:00:2b:01:02:03'::fn_dmac) AS t, host('10.1.2.3/8'::fn_dinet) AS h,
+       masklen('10.1.2.3/8'::fn_dinet) AS m, '10.1.2.3'::fn_dinet << '10.0.0.0/8'::inet AS c;
+----
+t	h	m	c
+08:00:2b:00:00:00	10.1.2.3	8	t
+
+# An overload for the domain itself comes before the one for its base type, which comes before one for another domain.
+
+statement ok
+CREATE FUNCTION fn_which(x int4) RETURNS text LANGUAGE sql AS 'SELECT ''base''';
+
+statement ok
+CREATE FUNCTION fn_which(x fn_pos) RETURNS text LANGUAGE sql AS 'SELECT ''domain''';
+
+statement ok
+CREATE DOMAIN fn_other AS int4;
+
+query
+SELECT fn_which(1) AS literal, fn_which(1::fn_pos) AS domain, fn_which(1::fn_other) AS other,
+       (SELECT fn_which(n) FROM fn_t ORDER BY n LIMIT 1) AS col;
+----
+literal	domain	other	col
+base	domain	base	domain
+
+# A function that declares a domain as its result returns the domain and checks the value it returns.
+
+statement ok
+CREATE FUNCTION fn_ret(x int4) RETURNS fn_pos LANGUAGE sql AS 'SELECT x';
+
+statement ok
+CREATE FUNCTION fn_neg(x fn_pos) RETURNS fn_pos LANGUAGE sql AS 'SELECT -x';
+
+query
+SELECT pg_typeof(fn_ret(1)) AS t;
+----
+t
+fn_pos
+
+statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+SELECT fn_ret(-1);
+
+statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+SELECT fn_neg(3);
+
+# A domain without constraints is the result type as well, though there is nothing to check.
+
+statement ok
+CREATE DOMAIN fn_plain AS int4;
+
+statement ok
+CREATE FUNCTION fn_ret_plain(x int4) RETURNS fn_plain LANGUAGE sql AS 'SELECT x';
+
+query
+SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
+----
+t	v
+fn_plain	1
+
+# A set-returning function checks each value it returns against a domain declared in its result, and the column has
+# the domain type.
+
+statement ok
+CREATE FUNCTION fn_setof(x int4) RETURNS SETOF fn_pos LANGUAGE sql AS 'SELECT x';
+
+statement ok
+CREATE FUNCTION fn_table(x int4) RETURNS TABLE (y fn_pos) LANGUAGE sql AS 'SELECT x';
+
+query
+SELECT pg_typeof(v) AS a, v FROM fn_setof(1) AS f(v);
+----
+a	v
+fn_pos	1
+
+query
+SELECT pg_typeof(y) AS a, y FROM fn_table(2);
+----
+a	y
+fn_pos	2
+
+statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+SELECT * FROM fn_setof(-1);
+
+statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+SELECT * FROM fn_table(-1);

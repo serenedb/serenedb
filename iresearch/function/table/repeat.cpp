@@ -1,11 +1,15 @@
 #include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
 
 struct RepeatFunctionData : public TableFunctionData {
 	RepeatFunctionData(Value value, idx_t target_count) : value(std::move(value)), target_count(target_count) {
+	}
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RepeatFunctionData>(*this);
 	}
 
 	Value value;
@@ -15,11 +19,11 @@ struct RepeatFunctionData : public TableFunctionData {
 struct RepeatOperatorData : public GlobalTableFunctionState {
 	RepeatOperatorData() : current_count(0) {
 	}
-	atomic<idx_t> current_count;
+	std::atomic<idx_t> current_count;
 };
 
-static unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunctionBindInput &input,
-                                           vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunctionBindInput &input,
+                                           std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	// the repeat function returns the type of the first argument
 	auto &inputs = input.inputs;
 	return_types.push_back(inputs[0].type());
@@ -31,18 +35,18 @@ static unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunction
 	if (repeat_count < 0) {
 		throw BinderException("Repeat second parameter cannot be be less than 0");
 	}
-	return make_uniq<RepeatFunctionData>(inputs[0], NumericCast<idx_t>(repeat_count));
+	return std::make_unique<RepeatFunctionData>(inputs[0], NumericCast<idx_t>(repeat_count));
 }
 
-static unique_ptr<GlobalTableFunctionState> RepeatInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<RepeatOperatorData>();
+static std::unique_ptr<GlobalTableFunctionState> RepeatInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<RepeatOperatorData>();
 }
 
 static void RepeatFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &bind_data = data_p.bind_data->Cast<RepeatFunctionData>();
 	auto &state = data_p.global_state->Cast<RepeatOperatorData>();
 
-	idx_t remaining = MinValue<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
+	idx_t remaining = std::min<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
 	output.data[0].Reference(bind_data.value, count_t(remaining));
 	output.SetChildCardinality(remaining);
 	state.current_count += remaining;
@@ -59,9 +63,9 @@ static double RepeatProgress(ClientContext &, const FunctionData *bind_data_p,
 	                                   : 100.0 * double(state.current_count.load()) / double(bind_data.target_count);
 }
 
-static unique_ptr<NodeStatistics> RepeatCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+static std::unique_ptr<NodeStatistics> RepeatCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<RepeatFunctionData>();
-	return make_uniq<NodeStatistics>(bind_data.target_count, bind_data.target_count);
+	return std::make_unique<NodeStatistics>(bind_data.target_count, bind_data.target_count);
 }
 
 void RepeatTableFunction::RegisterFunction(BuiltinFunctions &set) {

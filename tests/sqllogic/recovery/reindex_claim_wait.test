@@ -22,7 +22,7 @@ SET sdb_faults = 'pause_reindex_claimed';
 
 connection holder
 statement async ok
-SELECT * FROM sdb_reindex('rcw_idx');
+REINDEX INDEX rcw_idx;
 
 connection default
 query ok retry 40 backoff 250ms
@@ -33,7 +33,7 @@ refreshing index
 
 connection canceled
 statement async error canceling
-SELECT * FROM sdb_reindex('rcw_idx');
+REINDEX INDEX rcw_idx;
 
 connection default
 query ok retry 40 backoff 250ms
@@ -58,7 +58,7 @@ COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5, 8) t(i)) TO '${__TEST_DI
 
 connection waiter
 statement async ok
-SELECT * FROM sdb_reindex('rcw_idx');
+REINDEX INDEX rcw_idx;
 
 connection default
 query ok retry 40 backoff 250ms
@@ -85,11 +85,88 @@ SELECT count(*) FROM pg_stat_progress_create_index WHERE command = 'REINDEX' AND
 count
 0
 
+statement ok
+REINDEX INDEX rcw_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rcw_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rcw_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
+
+# The turn of a REINDEX lasts until its transaction ends.
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(8, 10) t(i)) TO '${__TEST_DIR__}/rcw_3.parquet' (FORMAT parquet);
+
+connection holder
+statement ok
+BEGIN;
+
+connection holder
+statement ok
+REINDEX INDEX rcw_idx;
+
+connection waiter
+statement async ok
+REINDEX INDEX rcw_idx;
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) FROM pg_stat_progress_create_index
+WHERE command = 'REINDEX' AND index_relid = 'rcw_idx'::regclass AND phase = 'waiting for running reindex';
+----
+count
+1
+
+connection holder
+statement ok
+COMMIT;
+
+wait
+
+query
+SELECT count(*) FROM rcw_idx WHERE body @@ ts_phrase('doc');
+----
+count
+10
+
+# One whose snapshot is from before another REINDEX would add the files again.
+
+connection holder
+statement ok
+BEGIN;
+
+connection holder
+query
+SELECT count(*) FROM rcw_idx;
+----
+count
+10
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 12) t(i)) TO '${__TEST_DIR__}/rcw_4.parquet' (FORMAT parquet);
+
+statement ok
+REINDEX INDEX rcw_idx;
+
+connection holder
+statement error
+REINDEX INDEX rcw_idx;
+----
+db error: ERROR: could not serialize access due to concurrent update of "rcw_idx"
+
+
+connection holder
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM rcw_idx WHERE body @@ ts_phrase('doc');
+----
+count
+12
 
 statement ok
 DROP INDEX rcw_idx;

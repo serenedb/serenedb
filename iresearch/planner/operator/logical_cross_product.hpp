@@ -20,12 +20,12 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
 
 public:
-	LogicalCrossProduct(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right);
+	LogicalCrossProduct(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
 
 public:
-	static unique_ptr<LogicalOperator> Create(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right);
+	static std::unique_ptr<LogicalOperator> Create(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 };
 } // namespace duckdb

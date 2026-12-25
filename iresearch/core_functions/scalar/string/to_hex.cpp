@@ -1,7 +1,9 @@
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/core_functions/scalar/hex_digits.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
+
+#include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -10,9 +12,11 @@ static void LowercaseHexFunction(DataChunk &args, ExpressionState &state, Vector
 	UnaryExecutor::Execute<T, string_t>(args.data[0], result, args.size(), [&](T value) {
 		using UNSIGNED = typename std::make_unsigned<T>::type;
 		const auto bits = static_cast<uint64_t>(static_cast<UNSIGNED>(value));
+		unsigned char bytes[8];
+		absl::big_endian::Store64(bytes, bits);
 		char buffer[16];
-		WriteHexDigits16<false>(bits, buffer);
-		const idx_t digits = MaxValue<idx_t>(16 - CountZeros<uint64_t>::Leading(bits) / 4, 1);
+		absl::BytesToHexStringInternal(bytes, buffer, sizeof(bytes));
+		const idx_t digits = std::max<idx_t>((std::bit_width(bits) + 3) / 4, 1);
 		return StringVector::AddString(result, buffer + 16 - digits, digits);
 	});
 }

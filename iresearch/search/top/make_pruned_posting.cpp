@@ -39,7 +39,7 @@ Root::ptr MakePrunedPosting(
   std::span<const irs::detail::PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   if (posting.stats.stats == nullptr) {
     return {};
   }
@@ -59,26 +59,84 @@ Root::ptr MakePrunedPosting(
   }
   const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(&ctx.fetcher);
-  return Resolve(irs::detail::DocOf(own), [&]<typename Input> -> Root::ptr {
-    if (excludes.empty() && exclude_filters.empty()) {
-      return MakeShape<PrunedPosting, Input, utils::Empty>(
-        ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
-        segment, own, args);
-    }
-    return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
-      excludes, exclude_filters, nullptr, segment,
-      PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
-      [&]<typename Exclude>(auto&& negated) -> Root::ptr {
-        return MakeShape<PrunedPosting, Input, Exclude>(
-          ctx, std::forward<decltype(negated)>(negated), meta, doc,
-          irs::detail::LayoutOf(own), segment, own, args);
+  auto exclusion = irs::detail::PlanExclusion(
+    irs::detail::ExcludeUse::PerBlock, excludes, exclude_filters, segment,
+    PrunedCandidates(meta.docs_count, ctx), meta.docs_count);
+  if (!exclusion) {
+    return {};
+  }
+  return ResolvePins<InputAxis>(
+    std::forward_as_tuple(doc), [&]<typename P> -> Root::ptr {
+      return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
+        const auto shape = [&]<typename Exclude>(auto&& excluded) -> Root::ptr {
+          return MakeShape<PrunedPosting, Input, Exclude>(
+            ctx, std::forward<decltype(excluded)>(excluded), meta, doc,
+            irs::detail::LayoutOf(own), segment, own, args);
+        };
+        if (exclusion->Empty()) {
+          return shape.template operator()<utils::Empty>(
+            std::forward_as_tuple());
+        }
+        return irs::detail::BuildExclusion<Root::ptr, P>(*exclusion, segment,
+                                                         shape);
       });
-  });
+    });
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
                             const SegmentView& segment, const Context& ctx) {
   return MakePrunedPosting(posting, {}, {}, segment, ctx);
+}
+
+score_t MaxScoreOf(const irs::detail::PostingClause& posting,
+                   const SegmentView& segment, const Context& ctx) {
+  SDB_ASSERT(posting.state.reader);
+  SDB_ASSERT(HasScoreBounds(posting.stats.scorer));
+  const auto& meta = posting.state.cookie;
+  if (!posting.stats.stats || meta.best_freq == 0) {
+    return std::numeric_limits<score_t>::max();
+  }
+  const auto args = posting.Args(&ctx.fetcher);
+  auto source = args.scorer->PrepareScoreBoundSource();
+  SDB_ASSERT(source);
+  const auto bound = irs::detail::PrepareScore(
+    args, segment, posting.state.reader->meta(), *source);
+  source->Set(meta.best_freq, meta.best_norm);
+  return bound.Score();
+}
+
+bool SeedsFromBestBlocks(const irs::detail::PostingClause& posting,
+                         const Context& ctx, uint32_t most_blocks) noexcept {
+  const auto docs = posting.state.cookie.docs_count;
+  return posting.stats.stats && docs >= ctx.k &&
+         docs > doc_limits::kBlockSize &&
+         BlockIndex::Blocks(docs) <= most_blocks;
+}
+
+score_t KthOfBestBlocks(const irs::detail::PostingClause& posting,
+                        const SegmentView& segment, const Context& ctx,
+                        uint32_t need, score_t bar) {
+  SDB_ASSERT(posting.state.reader);
+  const auto& meta = posting.state.cookie;
+  const auto& own = *posting.state.reader;
+  SDB_ASSERT(irs::detail::BoundsOf(own) && irs::detail::FreqOf(own) &&
+             HasScoreBounds(posting.stats.scorer));
+  const auto* const doc = irs::detail::DocOf(own);
+  const auto args = posting.Args(&ctx.fetcher);
+  return Resolve(doc, [&]<typename Input> -> score_t {
+    return irs::detail::WithTable(ctx.table, [&](auto table) -> score_t {
+      PrunedPosting<Input, utils::Empty, decltype(table)> root{
+        table,
+        std::forward_as_tuple(),
+        meta,
+        doc,
+        irs::detail::LayoutOf(own),
+        segment,
+        own,
+        args};
+      return root.KthOfBestBlocks(ctx.k, need, bar);
+    });
+  });
 }
 
 }  // namespace irs::top

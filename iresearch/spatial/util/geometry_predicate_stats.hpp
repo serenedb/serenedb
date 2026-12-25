@@ -68,8 +68,8 @@ struct GeometryPredicateBindData : public FunctionData {
 	idx_t column_idx = 0;
 	GeometryExtent const_extent = GeometryExtent::Empty();
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto copy = make_uniq<GeometryPredicateBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto copy = std::make_unique<GeometryPredicateBindData>();
 		copy->has_const = has_const;
 		copy->column_idx = column_idx;
 		copy->const_extent = const_extent;
@@ -118,8 +118,8 @@ inline bool TryCaptureGeometryPredicateConstant(BindScalarFunctionInput &input, 
 }
 
 template <bool SYMMETRIC>
-unique_ptr<FunctionData> BindGeometryPredicateOperands(BindScalarFunctionInput &input) {
-	auto bind = make_uniq<GeometryPredicateBindData>();
+std::unique_ptr<FunctionData> BindGeometryPredicateOperands(BindScalarFunctionInput &input) {
+	auto bind = std::make_unique<GeometryPredicateBindData>();
 	if (!TryCaptureGeometryPredicateConstant(input, SYMMETRIC, *bind)) {
 		return nullptr;
 	}

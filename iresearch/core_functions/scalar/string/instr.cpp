@@ -9,7 +9,7 @@ namespace duckdb {
 
 struct InstrOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA haystack, TB needle) {
+	static inline TR Operation(const TA &haystack, const TB &needle) {
 		int64_t string_position = 0;
 
 		auto location = FindStrInStr(haystack, needle);
@@ -28,13 +28,13 @@ struct InstrOperator {
 
 struct InstrAsciiOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA haystack, TB needle) {
+	static inline TR Operation(const TA &haystack, const TB &needle) {
 		auto location = FindStrInStr(haystack, needle);
 		return UnsafeNumericCast<TR>(location == DConstants::INVALID_INDEX ? 0U : location + 1U);
 	}
 };
 
-static unique_ptr<BaseStatistics> InStrPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> InStrPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 2);

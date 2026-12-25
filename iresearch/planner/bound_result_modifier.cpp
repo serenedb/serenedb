@@ -1,19 +1,20 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/parser/expression_map.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundResultModifier::BoundResultModifier(ResultModifierType type) : type(type) {
 }
 
-BoundResultModifier::~BoundResultModifier() {
-}
+BoundResultModifier::~BoundResultModifier() = default;
 
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order, unique_ptr<Expression> expression)
+BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<Expression> expression)
     : type(type), null_order(null_order), expression(std::move(expression)) {
 }
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order, unique_ptr<Expression> expression,
-                                   unique_ptr<BaseStatistics> stats)
+BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<Expression> expression,
+                                   std::unique_ptr<BaseStatistics> stats)
     : type(type), null_order(null_order), expression(std::move(expression)), stats(std::move(stats)) {
 }
 
@@ -36,42 +37,37 @@ bool BoundOrderByNode::Equals(const BoundOrderByNode &other) const {
 	return true;
 }
 
-string BoundOrderByNode::GetOrderModifier() const {
-	string modifier;
-	modifier += (type == OrderType::ASCENDING) ? "ASC" : "DESC";
-	modifier += " NULLS";
-	modifier += (null_order == OrderByNullType::NULLS_FIRST) ? " FIRST" : " LAST";
-	return modifier;
+std::string BoundOrderByNode::GetOrderModifier() const {
+	return absl::StrCat(type == OrderType::ASCENDING ? "ASC" : "DESC", " NULLS",
+	                    null_order == OrderByNullType::NULLS_FIRST ? " FIRST" : " LAST");
 }
 
-string BoundOrderByNode::ToString() const {
-	auto str = expression->ToString();
-	switch (type) {
-	case OrderType::ASCENDING:
-		str += " ASC";
-		break;
-	case OrderType::DESCENDING:
-		str += " DESC";
-		break;
-	default:
-		break;
-	}
-
-	switch (null_order) {
-	case OrderByNullType::NULLS_FIRST:
-		str += " NULLS FIRST";
-		break;
-	case OrderByNullType::NULLS_LAST:
-		str += " NULLS LAST";
-		break;
-	default:
-		break;
-	}
-	return str;
+std::string BoundOrderByNode::ToString() const {
+	const auto order = [&]() -> std::string_view {
+		switch (type) {
+		case OrderType::ASCENDING:
+			return " ASC";
+		case OrderType::DESCENDING:
+			return " DESC";
+		default:
+			return {};
+		}
+	}();
+	const auto nulls = [&]() -> std::string_view {
+		switch (null_order) {
+		case OrderByNullType::NULLS_FIRST:
+			return " NULLS FIRST";
+		case OrderByNullType::NULLS_LAST:
+			return " NULLS LAST";
+		default:
+			return {};
+		}
+	}();
+	return absl::StrCat(expression->ToString(), order, nulls);
 }
 
-unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
-	auto result = make_uniq<BoundOrderModifier>();
+std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
+	auto result = std::make_unique<BoundOrderModifier>();
 	for (auto &order : orders) {
 		result->orders.push_back(order.Copy());
 	}
@@ -90,8 +86,8 @@ bool BoundOrderModifier::Equals(const BoundOrderModifier &left, const BoundOrder
 	return true;
 }
 
-bool BoundOrderModifier::Equals(const unique_ptr<BoundOrderModifier> &left,
-                                const unique_ptr<BoundOrderModifier> &right) {
+bool BoundOrderModifier::Equals(const std::unique_ptr<BoundOrderModifier> &left,
+                                const std::unique_ptr<BoundOrderModifier> &right) {
 	if (left.get() == right.get()) {
 		return true;
 	}
@@ -101,8 +97,8 @@ bool BoundOrderModifier::Equals(const unique_ptr<BoundOrderModifier> &left,
 	return BoundOrderModifier::Equals(*left, *right);
 }
 
-bool BoundOrderModifier::Simplify(vector<BoundOrderByNode> &orders, const vector<unique_ptr<Expression>> &groups,
-                                  optional_ptr<vector<GroupingSet>> grouping_sets) {
+bool BoundOrderModifier::Simplify(std::vector<BoundOrderByNode> &orders, const std::vector<std::unique_ptr<Expression>> &groups,
+                                  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
 	// for each ORDER BY - check if it is actually necessary
 	// expressions that are in the groups do not need to be ORDERED BY
 	// `ORDER BY` on a group has no effect, because for each aggregate, the group is unique
@@ -113,7 +109,7 @@ bool BoundOrderModifier::Simplify(vector<BoundOrderByNode> &orders, const vector
 	for (auto &target : groups) {
 		group_expressions.insert({*target, group_idx++});
 	}
-	vector<BoundOrderByNode> new_order_nodes;
+	std::vector<BoundOrderByNode> new_order_nodes;
 	for (auto &order_node : orders) {
 		if (seen_expressions.find(*order_node.expression) != seen_expressions.end()) {
 			// we do not need to order by this node
@@ -140,13 +136,13 @@ bool BoundOrderModifier::Simplify(vector<BoundOrderByNode> &orders, const vector
 	return orders.empty(); // NOLINT
 }
 
-bool BoundOrderModifier::Simplify(const vector<unique_ptr<Expression>> &groups,
-                                  optional_ptr<vector<GroupingSet>> grouping_sets) {
+bool BoundOrderModifier::Simplify(const std::vector<std::unique_ptr<Expression>> &groups,
+                                  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
 	return Simplify(orders, groups, grouping_sets);
 }
 
 BoundLimitNode::BoundLimitNode(LimitNodeType type, idx_t constant_integer, double constant_percentage,
-                               unique_ptr<Expression> expression_p)
+                               std::unique_ptr<Expression> expression_p)
     : type(type), constant_integer(constant_integer), constant_percentage(constant_percentage),
       expression(std::move(expression_p)) {
 }
@@ -162,7 +158,7 @@ BoundLimitNode::BoundLimitNode(double percentage_value)
     : type(LimitNodeType::CONSTANT_PERCENTAGE), constant_percentage(percentage_value) {
 }
 
-BoundLimitNode::BoundLimitNode(unique_ptr<Expression> expression_p, bool is_percentage)
+BoundLimitNode::BoundLimitNode(std::unique_ptr<Expression> expression_p, bool is_percentage)
     : type(is_percentage ? LimitNodeType::EXPRESSION_PERCENTAGE : LimitNodeType::EXPRESSION_VALUE),
       expression(std::move(expression_p)) {
 }
@@ -175,11 +171,11 @@ BoundLimitNode BoundLimitNode::ConstantPercentage(double percentage) {
 	return BoundLimitNode(percentage);
 }
 
-BoundLimitNode BoundLimitNode::ExpressionValue(unique_ptr<Expression> expression) {
+BoundLimitNode BoundLimitNode::ExpressionValue(std::unique_ptr<Expression> expression) {
 	return BoundLimitNode(std::move(expression), false);
 }
 
-BoundLimitNode BoundLimitNode::ExpressionPercentage(unique_ptr<Expression> expression) {
+BoundLimitNode BoundLimitNode::ExpressionPercentage(std::unique_ptr<Expression> expression) {
 	return BoundLimitNode(std::move(expression), true);
 }
 

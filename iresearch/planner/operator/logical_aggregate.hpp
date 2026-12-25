@@ -27,7 +27,7 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
 
 public:
-	LogicalAggregate(TableIndex group_index, TableIndex aggregate_index, vector<unique_ptr<Expression>> select_list);
+	LogicalAggregate(TableIndex group_index, TableIndex aggregate_index, std::vector<std::unique_ptr<Expression>> select_list);
 
 	//! The table index for the groups of the LogicalAggregate
 	TableIndex group_index;
@@ -36,27 +36,27 @@ public:
 	//! The table index for the GROUPING function calls of the LogicalAggregate
 	TableIndex groupings_index;
 	//! The set of groups (optional).
-	vector<unique_ptr<Expression>> groups;
+	std::vector<std::unique_ptr<Expression>> groups;
 	//! The set of grouping sets (optional).
-	vector<GroupingSet> grouping_sets;
+	std::vector<GroupingSet> grouping_sets;
 	//! The list of grouping function calls (optional)
-	vector<unsafe_vector<ProjectionIndex>> grouping_functions;
+	std::vector<std::vector<ProjectionIndex>> grouping_functions;
 	//! Group statistics (optional)
-	vector<unique_ptr<BaseStatistics>> group_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> group_stats;
 	//! Whether the inputs to all expression are non-NULL
 	TupleDataValidityType distinct_validity;
 	GroupLimit group_limit;
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 	idx_t EstimateCardinality(ClientContext &context) override;
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetGroupExpression(ProjectionIndex group_index) const;

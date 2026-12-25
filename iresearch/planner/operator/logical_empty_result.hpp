@@ -24,20 +24,20 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EMPTY_RESULT;
 
 public:
-	explicit LogicalEmptyResult(unique_ptr<LogicalOperator> op);
-	LogicalEmptyResult(vector<LogicalType> return_types, vector<ColumnBinding> bindings);
+	explicit LogicalEmptyResult(std::unique_ptr<LogicalOperator> op);
+	LogicalEmptyResult(std::vector<LogicalType> return_types, std::vector<ColumnBinding> bindings);
 
 	//! The set of return types of the empty result
-	vector<LogicalType> return_types;
+	std::vector<LogicalType> return_types;
 	//! The columns that would be bound at this location (if the subtree was not optimized away)
-	vector<ColumnBinding> bindings;
+	std::vector<ColumnBinding> bindings;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override {
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return bindings;
 	}
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 	idx_t EstimateCardinality(ClientContext &context) override {
 		return 0;
 	}

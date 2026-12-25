@@ -105,9 +105,6 @@ class MockPostingsField final : public irs::TermReader {
       _docs_count{docs_count},
       _has_score_bounds{has_score_bounds} {}
 
-  irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
-    return nullptr;
-  }
   irs::SeekTermIterator::ptr iterator() const final {
     return irs::SeekTermIterator::empty();
   }
@@ -140,6 +137,7 @@ class MockPostingsField final : public irs::TermReader {
   const irs::FieldMeta& meta() const final { return _meta; }
   size_t size() const final { return 1; }
   uint64_t docs_count() const final { return _docs_count; }
+  uint64_t total_term_freq() const final { return 0; }
   irs::bytes_view min() const final { return {}; }
   irs::bytes_view max() const final { return {}; }
   bool HasScoreBounds() const final { return _has_score_bounds; }
@@ -221,7 +219,7 @@ SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
 
   auto add = [&](irs::doc_id_t i, irs::doc_id_t doc, irs::score_t freq) {
     for (auto& [step, level] : skip_list) {
-      if (level.size() * step < count) {
+      if (std::cmp_less(level.size() * step, count)) {
         ASSERT_FALSE(level.empty());
         level.back() = {doc, std::max(level.back().freq, freq)};
         if (0 == (i % step)) {
@@ -236,7 +234,7 @@ SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
   }
 
   for (auto& [step, level] : skip_list) {
-    level.back() = {irs::doc_limits::eof(),
+    level.back() = {irs::doc_limits::kEOF,
                     std::numeric_limits<irs::score_t>::max()};
   }
 
@@ -276,7 +274,7 @@ class Format15TestCase : public tests::FormatTestCase {
   Docs GenerateDocs(size_t count, float mean, float dev, size_t step);
 
   struct ReadMeta {
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     std::unique_ptr<irs::PostingsReader> reader;
     tests::Records records;
   };
@@ -287,23 +285,25 @@ class Format15TestCase : public tests::FormatTestCase {
   void AssertPostingsWalk(irs::PostingsReader& reader, DocsView docs,
                           irs::IndexFeatures field_features,
                           irs::IndexFeatures features,
-                          const irs::PostingMeta& meta);
+                          const irs::PostingRecord& meta);
   void AssertBackwardsNext(irs::PostingsReader& reader, DocsView docs,
                            irs::IndexFeatures field_features,
                            irs::IndexFeatures features,
-                           const irs::PostingMeta& meta, size_t part,
+                           const irs::PostingRecord& meta, size_t part,
                            size_t parts);
   void AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
                      irs::IndexFeatures field_features,
-                     irs::IndexFeatures features, const irs::PostingMeta& meta);
+                     irs::IndexFeatures features,
+                     const irs::PostingRecord& meta);
   void AssertDocsRandom(irs::PostingsReader& reader, DocsView docs,
                         irs::IndexFeatures field_features,
                         irs::IndexFeatures features,
-                        const irs::PostingMeta& meta, size_t seed, size_t inc);
+                        const irs::PostingRecord& meta, size_t seed,
+                        size_t inc);
   void AssertCornerCases(irs::PostingsReader& reader, DocsView docs,
                          irs::IndexFeatures field_features,
                          irs::IndexFeatures features,
-                         const irs::PostingMeta& meta);
+                         const irs::PostingRecord& meta);
   void AssertPostings(DocsView docs, irs::IndexFeatures field_features,
                       irs::IndexFeatures features, size_t part = 0,
                       size_t parts = 1);
@@ -322,13 +322,13 @@ class Format15TestCase : public tests::FormatTestCase {
   tests::SeekPostings::ptr GetIterator(irs::PostingsReader& reader,
                                        irs::IndexFeatures field_features,
                                        irs::IndexFeatures features,
-                                       const irs::PostingMeta& meta) const {
+                                       const irs::PostingRecord& meta) const {
     return tests::MakeSeekPostings(meta, reader.Handles(), field_features,
                                    features, HasScoreBounds(field_features));
   }
 
   static irs::top::Root::ptr MakePruned(const MockPostingsField& field,
-                                        const irs::PostingMeta& meta,
+                                        const irs::PostingRecord& meta,
                                         const irs::Scorer& scorer,
                                         irs::ColumnArgsFetcher& fetcher,
                                         uint32_t k) {
@@ -339,7 +339,7 @@ class Format15TestCase : public tests::FormatTestCase {
     }
 
     const irs::detail::PostingClause posting{
-      .state = irs::TermState{&field, meta},
+      .state = irs::TermState{&field, meta.meta, meta.pos},
       .stats = {.stats = kStats, .scorer = &scorer}};
     const irs::top::Context ctx{.scorer = scorer, .fetcher = fetcher, .k = k};
 
@@ -356,14 +356,14 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   irs::IndexFeatures features) {
   EXPECT_TRUE(scorer);
   irs::PostingsWriter writer;
-  irs::PostingMeta posting_meta;
+  irs::PostingRecord posting_meta;
 
   {
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SegmentView::Empty().Base().Reader().Norms(),
       .scorer = scorer,
-      .doc_count = docs.back().first + 1,
+      .doc_count = static_cast<uint32_t>(docs.back().first) + 1,
       .index_features = features,
     };
 
@@ -399,16 +399,23 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   auto records = tests::ReadRecords(in);
   const auto* begin = records.data.get();
 
-  irs::PostingMeta read_meta;
-  begin += tests::ReadRecord(begin, features, read_meta);
+  irs::PostingRecord read_meta;
+  begin +=
+    tests::ReadRecord(begin, features, HasScoreBounds(features), read_meta);
 
   {
-    EXPECT_EQ(posting_meta.docs_count, read_meta.docs_count);
-    EXPECT_EQ(posting_meta.doc_start, read_meta.doc_start);
-    EXPECT_EQ(posting_meta.pos_start, read_meta.pos_start);
-    EXPECT_EQ(posting_meta.pay_start, read_meta.pay_start);
-    EXPECT_EQ(posting_meta.pos_offset, read_meta.pos_offset);
-    EXPECT_EQ(posting_meta.doc_delta, read_meta.doc_delta);
+    EXPECT_EQ(posting_meta.meta.docs_count, read_meta.meta.docs_count);
+    EXPECT_EQ(posting_meta.meta.doc_start, read_meta.meta.doc_start);
+    EXPECT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
+    EXPECT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
+    EXPECT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
+    EXPECT_EQ(posting_meta.pos.pos_extent, read_meta.pos.pos_extent);
+    EXPECT_EQ(posting_meta.pos.pay_extent, read_meta.pos.pay_extent);
+    EXPECT_EQ(posting_meta.meta.first, read_meta.meta.first);
+    EXPECT_EQ(posting_meta.meta.last, read_meta.meta.last);
+    EXPECT_EQ(posting_meta.meta.best_freq, read_meta.meta.best_freq);
+    EXPECT_EQ(posting_meta.meta.best_norm, read_meta.meta.best_norm);
+    EXPECT_EQ(posting_meta.meta.index, read_meta.meta.index);
   }
 
   EXPECT_EQ(begin, records.end);
@@ -420,9 +427,9 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           DocsView docs,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
-                                          const irs::PostingMeta& meta) {
-  auto postings = reader.Postings(field_features, features, meta,
-                                  HasScoreBounds(field_features));
+                                          const irs::PostingRecord& meta) {
+  auto postings =
+    tests::PostingsOf(reader, field_features, features, meta.meta, meta.pos);
   ASSERT_NE(nullptr, postings);
   auto actual = tests::Docs(std::move(postings), features);
 
@@ -445,7 +452,7 @@ void Format15TestCase::AssertBackwardsNext(irs::PostingsReader& reader,
                                            DocsView docs,
                                            irs::IndexFeatures field_features,
                                            irs::IndexFeatures features,
-                                           const irs::PostingMeta& meta,
+                                           const irs::PostingRecord& meta,
                                            size_t part, size_t parts) {
   for (size_t back = part; back < docs.size(); back += parts) {
     const auto& doc = docs[docs.size() - 1 - back];
@@ -474,7 +481,7 @@ void Format15TestCase::AssertDocsRandom(irs::PostingsReader& reader,
                                         DocsView docs,
                                         irs::IndexFeatures field_features,
                                         irs::IndexFeatures features,
-                                        const irs::PostingMeta& meta,
+                                        const irs::PostingRecord& meta,
                                         size_t seed, size_t inc) {
   TestPostings expected{docs, features};
 
@@ -489,7 +496,7 @@ void Format15TestCase::AssertDocsRandom(irs::PostingsReader& reader,
     // Seek to the same doc
     ASSERT_EQ(doc.first, actual->Seek(doc.first));
     // Seek to the smaller doc
-    ASSERT_EQ(doc.first, actual->Seek(irs::doc_limits::invalid()));
+    ASSERT_EQ(doc.first, actual->Seek(irs::doc_limits::kInvalid));
 
     ASSERT_EQ(doc.first, expected.SeekTo(doc.first));
     AssertFrequencyAndPositions(expected, *actual, features);
@@ -507,7 +514,7 @@ void Format15TestCase::AssertDocsRandom(irs::PostingsReader& reader,
 void Format15TestCase::AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
                                      irs::IndexFeatures field_features,
                                      irs::IndexFeatures features,
-                                     const irs::PostingMeta& meta) {
+                                     const irs::PostingRecord& meta) {
   TestPostings expected{docs, features};
 
   auto actual = GetIterator(reader, field_features, features, meta);
@@ -524,7 +531,7 @@ void Format15TestCase::AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
     // seek to the same doc
     ASSERT_EQ(expected_doc_id, actual->Seek(expected_doc_id));
     // seek to the smaller doc
-    ASSERT_EQ(expected_doc_id, actual->Seek(irs::doc_limits::invalid()));
+    ASSERT_EQ(expected_doc_id, actual->Seek(irs::doc_limits::kInvalid));
 
     AssertFrequencyAndPositions(expected, *actual, features);
   }
@@ -542,7 +549,7 @@ Format15TestCase::Docs Format15TestCase::GenerateDocs(size_t count, float mean,
   docs.reserve(count);
   std::generate_n(
     std::back_inserter(docs), count,
-    [i = (irs::doc_limits::min)(), gen = std::mt19937{},
+    [i = irs::doc_limits::kMin, gen = std::mt19937{},
      distr = std::normal_distribution<float>{mean, dev}, step]() mutable {
       const irs::doc_id_t doc = i;
       const auto freq = static_cast<uint32_t>(std::roundf(distr(gen)));
@@ -568,7 +575,7 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
                                          DocsView docs,
                                          irs::IndexFeatures field_features,
                                          irs::IndexFeatures features,
-                                         const irs::PostingMeta& meta) {
+                                         const irs::PostingRecord& meta) {
   // next + seek to eof
   {
     auto it = GetIterator(reader, field_features, features, meta);
@@ -578,20 +585,20 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
     ASSERT_TRUE(irs::doc_limits::eof(it->Seek(docs.back().first + 42)));
   }
 
-  // Seek to irs::doc_limits::invalid()
+  // Seek to irs::doc_limits::kInvalid
   {
     auto it = GetIterator(reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
-    ASSERT_FALSE(irs::doc_limits::valid(it->Seek(irs::doc_limits::invalid())));
+    ASSERT_FALSE(irs::doc_limits::valid(it->Seek(irs::doc_limits::kInvalid)));
     ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
     ASSERT_EQ(docs.front().first, it->Value());
   }
 
-  // Seek to irs::doc_limits::eof()
+  // Seek to irs::doc_limits::kEOF
   {
     auto it = GetIterator(reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
-    ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::eof())));
+    ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::kEOF)));
     ASSERT_FALSE(!irs::doc_limits::eof(it->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(it->Value()));
   }
@@ -670,7 +677,7 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
     static_cast<irs::score_t>(threshold)};
   std::vector<irs::ScoreDoc> hits(k);
   irs::LoserScoreCollector collector{score_threshold, hits};
-  root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+  root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
 
   Docs expected;
   for (const auto& doc : docs) {
@@ -800,13 +807,13 @@ TEST_P(Format15TestCase, AReaderReadsTheBlocksItHintedWithoutTheirPages) {
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-    meta, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> follower{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
   ASSERT_EQ(docs.front().first, follower.Next());
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  const auto from = (meta.doc_start / page + 1) * page;
-  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  const auto from = (meta.meta.doc_start / page + 1) * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   doc_pages.prefetched.clear();
@@ -862,8 +869,8 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  const auto from = (meta.doc_start / page + 2) * page;
-  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  const auto from = (meta.meta.doc_start / page + 2) * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   const auto drop = [&] {
     ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
@@ -882,10 +889,11 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
     return static_cast<size_t>(absl::c_count(counts, 1U));
   };
 
-  irs::detail::PostingCount<duckdb::MemoryReader> lander{meta, doc_in.get(),
-                                                         kFreq, true, true};
+  irs::detail::PostingCount<duckdb::MemoryReader> lander{
+    meta.meta, doc_in.get(), kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
-  const auto index_from = ((meta.doc_start + meta.doc_delta) / page + 1) * page;
+  const auto index_from =
+    ((meta.meta.doc_start + meta.meta.index) / page + 1) * page;
   ASSERT_LT(index_from + page, doc_in->GetSize());
   ASSERT_NO_FATAL_FAILURE(
     doc_pages.Drop(index_from, doc_in->GetSize() - index_from));
@@ -899,8 +907,8 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
                                       index_from < range.offset + range.size;
                              }));
 
-  irs::detail::PostingCount<duckdb::MemoryReader> walker{meta, doc_in.get(),
-                                                         kFreq, true, true};
+  irs::detail::PostingCount<duckdb::MemoryReader> walker{
+    meta.meta, doc_in.get(), kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto first = docs.front().first;
   EXPECT_EQ(expected(first), counted(walker, first));
@@ -929,8 +937,8 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  const auto from = (meta.doc_start / page + 2) * page;
-  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  const auto from = (meta.meta.doc_start / page + 2) * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   duckdb::PageResidency::Invalidate();
@@ -947,7 +955,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
     static_cast<irs::score_t>(kThreshold)};
   std::vector<irs::ScoreDoc> hits(k);
   irs::LoserScoreCollector collector{score_threshold, hits};
-  root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+  root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
 
   Docs expected;
   for (const auto& doc : docs) {
@@ -985,8 +993,8 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  const auto from = (meta.doc_start / page + 2) * page;
-  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  const auto from = (meta.meta.doc_start / page + 2) * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   const auto expected = [&](irs::doc_id_t min) {
     return static_cast<size_t>(absl::c_count_if(docs, [&](const Doc& doc) {
@@ -1017,8 +1025,8 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
                           });
   };
 
-  irs::detail::PostingFill<duckdb::MemoryReader> fill{meta, doc_in.get(), kFreq,
-                                                      true, true};
+  irs::detail::PostingFill<duckdb::MemoryReader> fill{meta.meta, doc_in.get(),
+                                                      kFreq, true, true};
   const auto loads = docs[300 * block + 3].first;
   ASSERT_EQ(expected(loads), filled(fill, loads));
   ASSERT_NO_FATAL_FAILURE(drop());
@@ -1039,7 +1047,7 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   EXPECT_EQ(0, doc_pages.faults);
   EXPECT_FALSE(doc_pages.prefetched.empty());
 
-  irs::detail::PostingFill<duckdb::MemoryReader> fresh{meta, doc_in.get(),
+  irs::detail::PostingFill<duckdb::MemoryReader> fresh{meta.meta, doc_in.get(),
                                                        kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto farther = docs[1700 * block + 3].first;
@@ -1069,18 +1077,18 @@ TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
     const auto doc_in = open(irs::PostingsWriter::kDocExt);
     ASSERT_NE(nullptr, fs.mapped);
     auto& doc_pages = *fs.mapped;
-    irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-      meta, doc_in.get(), kPos, *pos_in, nullptr};
+    irs::detail::PostingPos<duckdb::MemoryReader> follower{
+      meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
     ASSERT_EQ(docs.front().first, follower.Next());
     const auto* index = follower.Blocks();
     ASSERT_NE(nullptr, index);
-    const auto last_block = meta.doc_start + index->End(index->Size() - 2);
-    const auto list_end = meta.doc_start + meta.doc_delta;
+    const auto last_block = meta.meta.doc_start + index->End(index->Size() - 2);
+    const auto list_end = meta.meta.doc_start + meta.meta.index;
     const auto index_page = list_end / page * page;
     if (last_block >= index_page) {
       continue;
     }
-    const auto from = (meta.doc_start / page + 1) * page;
+    const auto from = (meta.meta.doc_start / page + 1) * page;
     ASSERT_LE(from, last_block);
     ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, index_page - from));
     duckdb::PageResidency::Invalidate();
@@ -1129,16 +1137,16 @@ TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{
-    meta, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> fresh{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  const auto from = meta.doc_start / page * page;
-  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  const auto from = meta.meta.doc_start / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   ASSERT_NO_FATAL_FAILURE(
-    pos_pages.Drop(meta.pos_start, pos_in->GetSize() - meta.pos_start));
+    pos_pages.Drop(meta.pos.pos_start, pos_in->GetSize() - meta.pos.pos_start));
   duckdb::PageResidency::Invalidate();
 
   const auto near = docs[block / 2];
@@ -1182,8 +1190,8 @@ TEST_P(Format15TestCase, AReaderOfAListWithoutABlockIndexHintsNothing) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{
-    meta, doc_in.get(), kPos, *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader> leaf{
+    meta.meta, meta.pos, doc_in.get(), kPos, true, *pos_in, nullptr};
   ASSERT_EQ(nullptr, leaf.Blocks());
   doc_pages.prefetched.clear();
   pos_pages.prefetched.clear();

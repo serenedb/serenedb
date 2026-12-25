@@ -31,12 +31,12 @@ constexpr idx_t kParallelCompressBytes = 256 * 1024;
 ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(optional_ptr<const Value> compression,
                                                              optional_ptr<const Value> level) {
 	return FromCompression(
-	    ParseCompressionOptions(compression, level, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, nullopt, "Arrow IPC"));
+	    ParseCompressionOptions(compression, level, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, std::nullopt, "Arrow IPC"));
 }
 
-ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(const identifier_map_t<vector<Value>> &options) {
+ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(const identifier_map_t<std::vector<Value>> &options) {
 	return FromCompression(
-	    ParseCompressionOptions(options, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, nullopt, "Arrow IPC"));
+	    ParseCompressionOptions(options, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, std::nullopt, "Arrow IPC"));
 }
 
 ArrowIpcBodyCompressor::ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, Allocator &allocator,
@@ -59,7 +59,7 @@ void ArrowIpcBodyCompressor::Add(const_data_ptr_t src, idx_t size, ArrowIpcCompr
 		return;
 	}
 	if (!executor) {
-		executor = make_uniq<TaskExecutor>(*context);
+		executor = std::make_unique<TaskExecutor>(*context);
 	}
 	executor->ScheduleTask(
 	    [this, src, size, &dst]() {
@@ -79,7 +79,7 @@ void ArrowIpcBodyCompressor::Wait() {
 
 void ArrowIpcBodyCompressor::Compress(BlockCompressor &compressor, const_data_ptr_t src, idx_t size,
                                       ArrowIpcCompressedBuffer &dst) {
-	const auto bound = MaxValue(compressor.MaxCompressedSize(size), size);
+	const auto bound = std::max(compressor.MaxCompressedSize(size), size);
 	dst.data = allocator.Allocate(sizeof(int64_t) + bound);
 	const auto stored = compressor.CompressOrStore(src, size, dst.data.get() + sizeof(int64_t), bound);
 	const int64_t prefix = stored < size ? NumericCast<int64_t>(size) : -1;

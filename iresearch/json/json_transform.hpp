@@ -44,21 +44,17 @@ public:
 	//! Date format used for parsing (can be NULL)
 	optional_ptr<const DateFormatMap> date_format_map = nullptr;
 	//! String to store errors in
-	string error_message;
+	std::string error_message;
 	//! Index of the object where the error occurred
 	idx_t object_index = DConstants::INVALID_INDEX;
 	//! Cast parameters
 	CastParameters parameters;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static JSONTransformOptions Deserialize(Deserializer &deserializer);
 };
 
 struct TryParseDate {
 	template <class T>
 	static inline bool Operation(const StrpTimeFormat &format, const string_t &input, T &result,
-	                             string &error_message) {
+	                             std::string &error_message) {
 		return format.TryParseDate(input, result, error_message);
 	}
 };
@@ -66,7 +62,7 @@ struct TryParseDate {
 struct TryParseTimeStamp {
 	template <class T>
 	static inline bool Operation(const StrpTimeFormat &format, const string_t &input, T &result,
-	                             string &error_message) {
+	                             std::string &error_message) {
 		return format.TryParseTimestamp(input, result, error_message);
 	}
 };

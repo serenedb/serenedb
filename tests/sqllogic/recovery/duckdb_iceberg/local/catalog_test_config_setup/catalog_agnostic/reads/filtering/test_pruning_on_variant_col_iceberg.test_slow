@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -35,21 +30,26 @@ Insert into my_datalake.default_${__DATABASE__}.variant_bounds_tbl values
 ({'age': 100, 'name': 'Ian'}::VARIANT),
 ({'age': 110, 'name': 'Jill'}::VARIANT);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
+# A plain name in ORDER BY would be the cast column, as in PostgreSQL.
 query
-select * from my_datalake.default_${__DATABASE__}.variant_bounds_tbl where variant_col.age > 60 order by all;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_bounds_tbl where variant_col.age > 60 order by variant_bounds_tbl.variant_col;
 ----
-(70,Frank)
-(80,George)
-(90,Howard)
-(100,Ian)
-(110,Jill)
+variant_col
+{'age': 70, 'name': Frank}
+{'age': 80, 'name': George}
+{'age': 90, 'name': Howard}
+{'age': 100, 'name': Ian}
+{'age': 110, 'name': Jill}
 
 # FIXME: not being skipped currently
 # skipped the first file.
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1

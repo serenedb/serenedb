@@ -2,7 +2,6 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
@@ -16,7 +15,7 @@ static bool HasDirectRangeArguments(const BoundScalarFunction &function) {
 }
 
 bool WindowRangeCast::Capture(const Expression &expression, optional_ptr<const Expression> input,
-                              vector<WindowRangeCast> &casts) {
+                              std::vector<WindowRangeCast> &casts) {
 	optional_ptr<const Expression> current = expression;
 	while (current.get() != input.get()) {
 		if (!BoundCastExpression::IsCast(*current)) {
@@ -34,7 +33,7 @@ bool WindowRangeCast::Capture(const Expression &expression, optional_ptr<const E
 }
 
 optional_ptr<const Expression> WindowRangeCast::Match(const Expression &expression,
-                                                      const vector<WindowRangeCast> &casts) {
+                                                      const std::vector<WindowRangeCast> &casts) {
 	optional_ptr<const Expression> current = expression;
 	for (auto &origin : casts) {
 		if (!BoundCastExpression::IsCast(*current)) {
@@ -53,7 +52,7 @@ optional_ptr<const Expression> WindowRangeCast::Match(const Expression &expressi
 	return current;
 }
 
-unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &expression,
+std::unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &expression,
                                                              optional_ptr<const Expression> order,
                                                              optional_ptr<const Expression> offset) {
 	if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -61,17 +60,16 @@ unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &e
 	}
 	auto &call = expression.Cast<BoundFunctionExpression>();
 	auto &function = call.Function();
-	const auto &definition = function.GetDefinition();
 	if (!HasDirectRangeArguments(function) || call.GetChildren().size() != 2) {
 		return nullptr;
 	}
-	auto result = make_uniq<WindowRangeBoundary>();
-	vector<WindowRangeCast> offset_casts;
+	auto result = std::make_unique<WindowRangeBoundary>();
+	std::vector<WindowRangeCast> offset_casts;
 	if (!WindowRangeCast::Capture(*call.GetChildren()[0], order, result->order_casts) ||
 	    !WindowRangeCast::Capture(*call.GetChildren()[1], offset, offset_casts)) {
 		return nullptr;
 	}
-	result->function_name = definition->GetQualifiedName();
+	result->function_name = function.GetName();
 	result->arguments = function.GetLogicalArguments();
 	result->return_type = function.GetLogicalReturnType();
 	result->order_type = call.GetChildren()[0]->GetReturnType();
@@ -86,11 +84,10 @@ optional_ptr<const Expression> WindowRangeBoundary::Match(const Expression &expr
 	}
 	auto &call = endpoint->Cast<BoundFunctionExpression>();
 	auto &function = call.Function();
-	const auto &definition = function.GetDefinition();
 	if (!HasDirectRangeArguments(function) || call.GetChildren().size() != 2) {
 		return nullptr;
 	}
-	const bool matches_signature = definition->GetQualifiedName() == function_name &&
+	const bool matches_signature = function.GetName() == function_name &&
 	                               function.GetLogicalArguments() == arguments &&
 	                               function.GetLogicalReturnType() == return_type;
 	const bool matches_types = call.GetReturnType().EqualsIncludingCollation(return_type) &&
@@ -113,15 +110,6 @@ void WindowRangeCast::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(103, "default_cast", default_cast);
 }
 
-WindowRangeCast WindowRangeCast::Deserialize(Deserializer &deserializer) {
-	WindowRangeCast result;
-	deserializer.ReadProperty(100, "source_type", result.source_type);
-	deserializer.ReadProperty(101, "target_type", result.target_type);
-	deserializer.ReadProperty(102, "try_cast", result.try_cast);
-	deserializer.ReadProperty(103, "default_cast", result.default_cast);
-	return result;
-}
-
 void WindowRangeBoundary::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(100, "function_name", function_name);
 	serializer.WriteProperty(101, "arguments", arguments);
@@ -134,17 +122,4 @@ void WindowRangeBoundary::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(108, "direction", direction);
 }
 
-unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Deserialize(Deserializer &deserializer) {
-	auto result = make_uniq<WindowRangeBoundary>();
-	deserializer.ReadProperty(100, "function_name", result->function_name);
-	deserializer.ReadProperty(101, "arguments", result->arguments);
-	deserializer.ReadProperty(102, "return_type", result->return_type);
-	deserializer.ReadProperty(103, "order_type", result->order_type);
-	deserializer.ReadProperty(104, "offset_type", result->offset_type);
-	deserializer.ReadProperty(105, "order_casts", result->order_casts);
-	deserializer.ReadProperty(106, "result_casts", result->result_casts);
-	deserializer.ReadProperty(107, "boundary", result->boundary);
-	deserializer.ReadProperty(108, "direction", result->direction);
-	return result;
-}
 } // namespace duckdb

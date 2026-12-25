@@ -1,42 +1,50 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <vector>
+
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/to_string.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
-PrepareStatement::PrepareStatement() : SQLStatement(StatementType::PREPARE_STATEMENT), statement(nullptr), name("") {
+std::string PrepareStatement::ToString() const {
+  std::vector<const LogicalType*> hints;
+  hints.reserve(parameter_type_hints.size());
+  for (size_t position = 1;; ++position) {
+    const auto hint =
+      parameter_type_hints.find(absl::AlphaNum(position).Piece());
+    if (hint == parameter_type_hints.end()) {
+      break;
+    }
+    hints.push_back(&hint->second);
+  }
+  return absl::StrCat("PREPARE ", SQLIdentifier::ToString(name),
+                      hints.empty() ? "" : "(",
+                      absl::StrJoin(hints, ", ", ToStringFormatter{}),
+                      hints.empty() ? "" : ")", " AS ", statement->ToString());
 }
 
-PrepareStatement::PrepareStatement(const PrepareStatement &other)
-    : SQLStatement(other), statement(other.statement->Copy()), name(other.name),
-      parameter_type_hints(other.parameter_type_hints) {
-}
-
-unique_ptr<SQLStatement> PrepareStatement::Copy() const {
-	return unique_ptr<PrepareStatement>(new PrepareStatement(*this));
-}
-
-string PrepareStatement::ToString() const {
-	string result = "";
-	result += "PREPARE";
-	result += " ";
-	result += SQLIdentifier(name);
-	for (idx_t i = 1;; i++) {
-		auto hint = parameter_type_hints.find(to_string(i));
-		if (hint == parameter_type_hints.end()) {
-			result += i == 1 ? "" : ")";
-			break;
-		}
-		result += i == 1 ? "(" : ", ";
-		result += hint->second.ToString();
-	}
-	result += " ";
-	result += "AS";
-	result += " ";
-	result += statement->ToString();
-	// NOTE: We expect SQLStatement->ToString() to always end in a ';' ^
-	return result;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

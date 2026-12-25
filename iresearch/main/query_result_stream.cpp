@@ -1,13 +1,12 @@
 #include "iresearch/main/query_result_stream.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/result_unit.hpp"
 
 namespace duckdb {
 
-ResultStreamBase::ResultStreamBase(unique_ptr<QueryResult> result, const char *expected_format)
+ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result, const char *expected_format)
     : handle(std::move(result)) {
 	if (!handle) {
 		throw InvalidInputException("Attempting to open a stream on a query result that does not exist");
@@ -27,7 +26,7 @@ ResultStreamBase::ResultStreamBase(unique_ptr<QueryResult> result, const char *e
 	if (handle->GetBufferedData().Decide(ResultLifetime::DRAINING) != ResultLifetime::DRAINING) {
 		throw InvalidInputException("Attempting to open a stream on a query result that is being retained");
 	}
-	if (!StringUtil::Equals(handle->Format().Name(), expected_format)) {
+	if (std::string_view {handle->Format().Name()} != expected_format) {
 		throw InvalidInputException("Attempting to open a \"%s\" stream on a query result in the \"%s\" format",
 		                            expected_format, handle->Format().Name());
 	}
@@ -41,7 +40,7 @@ void ResultStreamBase::Close() {
 	handle->Close();
 }
 
-unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lock) {
+std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lock) {
 	auto &buffer = *handle->buffer;
 	try {
 		auto state = buffer.ReplenishBuffer(lock, *handle);
@@ -54,25 +53,22 @@ unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lo
 			return nullptr;
 		}
 		return unit;
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		handle->HandleFetchFailure(lock, ErrorData(ex));
-	} catch (...) { // LCOV_EXCL_START
-		handle->SetError(ErrorData("Unhandled exception in Fetch"));
-		handle->EndQuery(lock, true);
-	} // LCOV_EXCL_STOP
+	}
 	return nullptr;
 }
 
-unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
+std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
 	if (!handle->context && !handle->HasError()) {
 		// The stream ended cleanly. Keep reporting the end, the way TryFetch and Poll do
 		return nullptr;
 	}
-	unique_ptr<ResultUnit> unit;
+	std::unique_ptr<ResultUnit> unit;
 	{
 		auto lock = handle->LockContext();
-		handle->CheckExecutableInternal(*lock);
-		unit = FetchUnitInternal(*lock);
+		handle->CheckExecutableInternal(lock);
+		unit = FetchUnitInternal(lock);
 	}
 	if (!unit || unit->row_count == 0) {
 		if (!HasError()) {
@@ -88,15 +84,15 @@ bool ResultStreamBase::HasError() const {
 	return handle->HasError();
 }
 
-const string &ResultStreamBase::GetError() const {
+const std::string &ResultStreamBase::GetError() const {
 	return handle->GetError();
 }
 
-const vector<LogicalType> &ResultStreamBase::GetTypes() const {
+const std::vector<LogicalType> &ResultStreamBase::GetTypes() const {
 	return handle->GetTypes();
 }
 
-const vector<Identifier> &ResultStreamBase::GetNames() const {
+const std::vector<Identifier> &ResultStreamBase::GetNames() const {
 	return handle->GetNames();
 }
 

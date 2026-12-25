@@ -2,78 +2,92 @@
 
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 
 namespace duckdb {
+namespace {
+
+LogicalType Coordinates(const LogicalType &type, std::span<const std::string_view> names) {
+	child_list_t<LogicalType> children;
+	children.reserve(names.size());
+	for (const auto name : names) {
+		children.emplace_back(name, type);
+	}
+	return LogicalType::STRUCT(std::move(children));
+}
+
+constexpr std::string_view POINT_NAMES[] = {"x", "y", "z", "m"};
+constexpr std::string_view BOX_NAMES[] = {"min_x", "min_y", "max_x", "max_y"};
+
+LogicalType Point(size_t dimensions) {
+	return Coordinates(LogicalType::DOUBLE, std::span(POINT_NAMES).first(dimensions));
+}
+
+} // namespace
 
 LogicalType GeoTypes::POINT_2D() {
-	return LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}}).WithAlias("POINT_2D");
+	static const auto type = LogicalType::Builtin(Point(2), irs::pg::kSdbPoint2D, "POINT_2D");
+	return type;
 }
 
 LogicalType GeoTypes::POINT_3D() {
-	return LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"z", LogicalType::DOUBLE}})
-	    .WithAlias("POINT_3D");
+	static const auto type = LogicalType::Builtin(Point(3), irs::pg::kSdbPoint3D, "POINT_3D");
+	return type;
 }
 
 LogicalType GeoTypes::POINT_4D() {
-	return LogicalType::STRUCT({{"x", LogicalType::DOUBLE},
-	                            {"y", LogicalType::DOUBLE},
-	                            {"z", LogicalType::DOUBLE},
-	                            {"m", LogicalType::DOUBLE}})
-	    .WithAlias("POINT_4D");
+	static const auto type = LogicalType::Builtin(Point(4), irs::pg::kSdbPoint4D, "POINT_4D");
+	return type;
 }
 
 LogicalType GeoTypes::BOX_2D() {
-	return LogicalType::STRUCT({{"min_x", LogicalType::DOUBLE},
-	                            {"min_y", LogicalType::DOUBLE},
-	                            {"max_x", LogicalType::DOUBLE},
-	                            {"max_y", LogicalType::DOUBLE}})
-	    .WithAlias("BOX_2D");
+	static const auto type =
+	    LogicalType::Builtin(Coordinates(LogicalType::DOUBLE, BOX_NAMES), irs::pg::kSdbBox2D, "BOX_2D");
+	return type;
 }
 
 LogicalType GeoTypes::BOX_2DF() {
-	return LogicalType::STRUCT({{"min_x", LogicalType::FLOAT},
-	                            {"min_y", LogicalType::FLOAT},
-	                            {"max_x", LogicalType::FLOAT},
-	                            {"max_y", LogicalType::FLOAT}})
-	    .WithAlias("BOX_2DF");
+	static const auto type =
+	    LogicalType::Builtin(Coordinates(LogicalType::FLOAT, BOX_NAMES), irs::pg::kSdbBox2DF, "BOX_2DF");
+	return type;
 }
 
 LogicalType GeoTypes::LINESTRING_2D() {
-	return LogicalType::LIST(LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}}))
-	    .WithAlias("LINESTRING_2D");
+	static const auto type =
+	    LogicalType::Builtin(LogicalType::LIST(Point(2)), irs::pg::kSdbLinestring2D, "LINESTRING_2D");
+	return type;
 }
 
 LogicalType GeoTypes::LINESTRING_3D() {
-	return LogicalType::LIST(LogicalType::STRUCT(
-	                             {{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"z", LogicalType::DOUBLE}}))
-	    .WithAlias("LINESTRING_3D");
+	static const auto type =
+	    LogicalType::Builtin(LogicalType::LIST(Point(3)), irs::pg::kSdbLinestring3D, "LINESTRING_3D");
+	return type;
 }
 
 LogicalType GeoTypes::POLYGON_2D() {
-	return LogicalType::LIST(
-	           LogicalType::LIST(LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}})))
-	    .WithAlias("POLYGON_2D");
+	static const auto type =
+	    LogicalType::Builtin(LogicalType::LIST(LogicalType::LIST(Point(2))), irs::pg::kSdbPolygon2D, "POLYGON_2D");
+	return type;
 }
 
 LogicalType GeoTypes::POLYGON_3D() {
-	return LogicalType::LIST(LogicalType::LIST(LogicalType::STRUCT(
-	                             {{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"z", LogicalType::DOUBLE}})))
-	    .WithAlias("POLYGON_3D");
+	static const auto type =
+	    LogicalType::Builtin(LogicalType::LIST(LogicalType::LIST(Point(3))), irs::pg::kSdbPolygon3D, "POLYGON_3D");
+	return type;
 }
 
-LogicalType GeoTypes::CreateEnumType(const string &name, const vector<string> &members) {
-	auto varchar_vector = Vector(LogicalType::VARCHAR, members.size());
-	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
+LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name, std::span<const std::string_view> members) {
+	Vector labels(LogicalType::VARCHAR, members.size());
+	auto *data = FlatVector::GetDataMutable<string_t>(labels);
 	for (idx_t i = 0; i < members.size(); i++) {
-		auto str = string_t(members[i]);
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		data[i] = StringVector::AddString(labels, members[i]);
 	}
-	return LogicalType::ENUM(name, varchar_vector, members.size()).WithAlias(name);
+	return LogicalType::Builtin(LogicalType::ENUM(labels, members.size()), oid, std::string(name));
 }
 
-static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
-                                                       vector<unique_ptr<Expression>> &arguments) {
+static std::unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
+                                                       std::vector<std::unique_ptr<Expression>> &arguments) {
 
 	CoordinateReferenceSystem crs;
 	auto found_crs = false;
@@ -129,7 +143,7 @@ static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, B
 
 	return nullptr;
 }
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -137,7 +151,7 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) 
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -145,34 +159,16 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &inpu
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-void GeoTypes::Register(ExtensionLoader &loader) {
-
-	// POINT_2D
-	loader.RegisterType("POINT_2D", GeoTypes::POINT_2D());
-
-	// POINT_3D
-	loader.RegisterType("POINT_3D", GeoTypes::POINT_3D());
-
-	// POINT_4D
-	loader.RegisterType("POINT_4D", GeoTypes::POINT_4D());
-
-	// LineString2D
-	loader.RegisterType("LINESTRING_2D", GeoTypes::LINESTRING_2D());
-
-	// LineString3D
-	loader.RegisterType("LINESTRING_3D", GeoTypes::LINESTRING_3D());
-
-	// Polygon2D
-	loader.RegisterType("POLYGON_2D", GeoTypes::POLYGON_2D());
-
-	// Polygon3D
-	loader.RegisterType("POLYGON_3D", GeoTypes::POLYGON_3D());
-
-	// Box2D
-	loader.RegisterType("BOX_2D", GeoTypes::BOX_2D());
-
-	// Box2DF
-	loader.RegisterType("BOX_2DF", GeoTypes::BOX_2DF());
+void GeoTypes::Register(BuiltinFunctions &loader) {
+	loader.AddType("point_2d", GeoTypes::POINT_2D(), irs::pg::kSdbPoint2D);
+	loader.AddType("point_3d", GeoTypes::POINT_3D(), irs::pg::kSdbPoint3D);
+	loader.AddType("point_4d", GeoTypes::POINT_4D(), irs::pg::kSdbPoint4D);
+	loader.AddType("linestring_2d", GeoTypes::LINESTRING_2D(), irs::pg::kSdbLinestring2D);
+	loader.AddType("linestring_3d", GeoTypes::LINESTRING_3D(), irs::pg::kSdbLinestring3D);
+	loader.AddType("polygon_2d", GeoTypes::POLYGON_2D(), irs::pg::kSdbPolygon2D);
+	loader.AddType("polygon_3d", GeoTypes::POLYGON_3D(), irs::pg::kSdbPolygon3D);
+	loader.AddType("box_2d", GeoTypes::BOX_2D(), irs::pg::kSdbBox2D);
+	loader.AddType("box_2df", GeoTypes::BOX_2DF(), irs::pg::kSdbBox2DF);
 }
 
 } // namespace duckdb

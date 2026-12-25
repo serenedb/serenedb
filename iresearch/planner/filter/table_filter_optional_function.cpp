@@ -13,12 +13,12 @@
 
 namespace duckdb {
 
-OptionalFilterFunctionData::OptionalFilterFunctionData(unique_ptr<Expression> child_filter_expr_p)
+OptionalFilterFunctionData::OptionalFilterFunctionData(std::unique_ptr<Expression> child_filter_expr_p)
     : child_filter_expr(std::move(child_filter_expr_p)) {
 }
 
-unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
-	return make_uniq<OptionalFilterFunctionData>(child_filter_expr ? child_filter_expr->Copy() : nullptr);
+std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
+	return std::make_unique<OptionalFilterFunctionData>(child_filter_expr ? child_filter_expr->Copy() : nullptr);
 }
 
 bool OptionalFilterFunctionData::Equals(const FunctionData &other_p) const {
@@ -38,16 +38,12 @@ static void OptionalFilterSerialize(Serializer &serializer, const optional_ptr<F
 		return;
 	}
 	auto &data = bind_data->Cast<OptionalFilterFunctionData>();
-	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(200, "child_filter_expr", data.child_filter_expr);
-}
-
-static unique_ptr<FunctionData> OptionalFilterDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	auto child_filter_expr = deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(200, "child_filter_expr");
-	return make_uniq<OptionalFilterFunctionData>(std::move(child_filter_expr));
+	serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr", data.child_filter_expr);
 }
 
 static void OptionalFilterFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	SetAllTrue(args, result);
+	result.SetVectorType(VectorType::CONSTANT_VECTOR);
+	ConstantVector::GetData<bool>(result)[0] = true;
 }
 
 static idx_t OptionalFilterSelect(DataChunk &args, ExpressionState &state, optional_ptr<const SelectionVector> sel,
@@ -62,7 +58,6 @@ ScalarFunction OptionalFilterScalarFun::GetFunction(const LogicalType &input_typ
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(OptionalFilterSerialize);
-	func.SetDeserializeCallback(OptionalFilterDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }
@@ -82,7 +77,7 @@ FilterPropagateResult OptionalFilterScalarFun::FilterPrune(const FunctionStatist
 	return ExpressionFilter::CheckExpressionStatistics(*data.child_filter_expr, *column_stats);
 }
 
-string OptionalFilterScalarFun::ToString(const string &child_filter_string) {
+std::string OptionalFilterScalarFun::ToString(const std::string &child_filter_string) {
 	return FormatOptionalFilterString(child_filter_string);
 }
 

@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test views with explicit column aliases
 
-# load the DB from disk
-statement ok
-set enable_view_dependencies=true
-
 # create a database and insert the table/view
 statement ok
 CREATE SCHEMA test;
@@ -22,7 +18,7 @@ CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
 
 # check the view info
 query rowsort view_info
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
 
 statement ok
@@ -44,8 +40,8 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # can check info, but not query the view
-statement error Table with name v does not exist!
-PRAGMA table_info('test.v')
+statement error relation "test.v" does not exist
+DESCRIBE test.v
 
 statement error
 SELECT * FROM test.v

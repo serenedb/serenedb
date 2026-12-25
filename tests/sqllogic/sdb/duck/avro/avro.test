@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -32,49 +31,53 @@ select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}
 ----
 md5	BLOB
 
+# serened writes a BLOB in PostgreSQL's hex format
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/fixed.avro')
 ----
-47336f3f2497b70ac046cf23298e20a7
-a789a15a7ff7db4a0d1b186363ef0771
-ac441296bcbd44442301204a8f061cf2
-c9db7c67a6acb5a65c78b19e9e01d7b0
+\\x3437333336663366323439376237306163303436636632333239386532306137
+\\x6137383961313561376666376462346130643162313836333633656630373731
+\\x6163343431323936626362643434343432333031323034613866303631636632
+\\x6339646237633637613661636235613635633738623139653965303164376230
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/string_array.avro'));
 ----
 string_arr	VARCHAR[]
 
+# the rows are in the order rowsort gives serened's rows
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/string_array.avro')
 ----
 {Hello,World}
-{}
 {data}
 {is,cool,array}
 {this}
+{}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_string_array.avro'));
 ----
 string_arr	VARCHAR[]
 
+# as above
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_string_array.avro')
 ----
 NULL
 NULL
 {Hello,World}
-{}
 {data}
 {is,cool,array}
 {this}
+{}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_entry_string_array.avro'));
 ----
 string_arr	VARCHAR[]
 
+# as above
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_entry_string_array.avro')
 ----
@@ -82,15 +85,16 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_entry_string_array.a
 {NULL,NULL,NULL}
 {NULL,is,cool,NULL,array,NULL}
 {NULL}
-{}
 {data,NULL}
 {this}
+{}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/all_nullable_list.avro'));
 ----
 string_arr	VARCHAR[]
 
+# as above
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/all_nullable_list.avro')
 ----
@@ -100,27 +104,28 @@ NULL
 {NULL,NULL,NULL}
 {NULL,is,cool,NULL,array,NULL}
 {NULL}
-{}
 {data,NULL}
 {this}
+{}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nested_nullable_lists.avro'));
 ----
 nested_ints	INTEGER[][]
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query rowsort
-FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nested_nullable_lists.avro')
+SELECT nested_ints::TEXT[] FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nested_nullable_lists.avro')
 ----
 NULL
+{"[42, 43]",NULL,"[44, 45]"}
+{"[42, 43]"}
+{"[42, NULL, 43, NULL]",NULL,"[44, NULL, 45, NULL]",NULL,[46]}
 {NULL,NULL}
 {NULL}
-{"{42,43}",NULL,"{44,45}"}
-{"{42,43}"}
-{"{42,NULL,43,NULL}",NULL,"{44,NULL,45,NULL}",NULL,"{46}"}
-{"{42}","{43}"}
-{"{42}"}
-{"{NULL}","{NULL}"}
+{[42],[43]}
+{[42]}
+{[NULL],[NULL]}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/long_map.avro'));
@@ -157,34 +162,36 @@ NULL
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro'));
 ----
-avro_schema	UNION(u0 STRUCT("data" BLOB), u1 STRUCT(fatal BOOLEAN, "name" VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT(bytesScanned BIGINT, totalBytes BIGINT), u3 STRUCT(totalBytes BIGINT))
+avro_schema	UNION(u0 STRUCT(data BLOB), u1 STRUCT(fatal BOOLEAN, name VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT("bytesScanned" BIGINT, "totalBytes" BIGINT), u3 STRUCT("totalBytes" BIGINT))
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say, with a BLOB in PostgreSQL's hex format
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro')
 ----
-(1024,1024)
-("100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A")
-(1024)
+{'bytesScanned': 1024, 'totalBytes': 1024}
+{'data': \\x3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a3130302c3230302c3330302c3430300a3330302c3430302c3530302c3630300a}
+{'totalBytes': 1024}
 
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro'));
 ----
-events	STRUCT(cookie_id VARCHAR, tstamp BIGINT, edge VARCHAR, changes UNION(u0 STRUCT(daystamp VARCHAR, context VARCHAR, "type" ENUM('ADX', 'RETARGET'), count INTEGER), u1 STRUCT(operation ENUM('ADD', 'REPLACE', 'UPDATE', 'REMOVE'), association_id VARCHAR, network VARCHAR, segments INTEGER[])))[]
+events	STRUCT(cookie_id VARCHAR, tstamp BIGINT, edge VARCHAR, changes UNION(u0 STRUCT(daystamp VARCHAR, context VARCHAR, type ENUM('ADX', 'RETARGET'), count INTEGER), u1 STRUCT(operation ENUM('ADD', 'REPLACE', 'UPDATE', 'REMOVE'), association_id VARCHAR, network VARCHAR, segments INTEGER[])))[]
 visitor	STRUCT(cookie_id VARCHAR, segments STRUCT(id INTEGER, expiration BIGINT)[], edges MAP(VARCHAR, BIGINT), behaviors MAP(VARCHAR, MAP(VARCHAR, INTEGER)), birthdate BIGINT, association_ids MAP(VARCHAR, VARCHAR))
 
+# serened prints a MAP as an array of (key, value) records, so an empty one is {}, and sends a UNION value as the text a cast to TEXT gives, as its docs say
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro')
 ----
-(12aa3637e280000,{},"()","()",0,"()")	{"(12aa3637e280000,1403721383922,batchimport,\\"(ADD,,et,{49118})\\")"}
-(12b811f59080000,{},"()","()",0,"()")	{"(12b811f59080000,1403721375367,batchimport,\\"(ADD,,et,{49118})\\")"}
-(12bd0b8c6201000,{},"()","()",0,"()")	{"(12bd0b8c6201000,1403721384549,batchimport,\\"(ADD,,et,{49118})\\")"}
-(13114ef2b401000,{},"()","()",0,"()")	{"(13114ef2b401000,1403721375994,batchimport,\\"(ADD,,et,{49117})\\")"}
-(1317beb84b00000,{},"()","()",0,"()")	{"(1317beb84b00000,1403721380452,batchimport,\\"(ADD,,et,{49118})\\")"}
-(133263e9e100000,{},"()","()",0,"()")	{"(133263e9e100000,1403721385042,batchimport,\\"(REMOVE,,et,{49118})\\")","(133263e9e100000,1403721385042,batchimport,\\"(ADD,,et,{49117})\\")"}
-(133bc9432a80000,{},"()","()",0,"()")	{"(133bc9432a80000,1403721385810,batchimport,\\"(ADD,,et,{49118})\\")"}
-(134338dcf180000,{},"()","()",0,"()")	{"(134338dcf180000,1403721380483,batchimport,\\"(ADD,,et,{49118})\\")"}
-(134adb391b00000,{},"()","()",0,"()")	{"(134adb391b00000,1403721376988,batchimport,\\"(ADD,,et,{49118})\\")"}
-(134dbec12c80000,{},"()","()",0,"()")	{"(134dbec12c80000,1403721376778,batchimport,\\"(ADD,,et,{49117})\\")"}
+(12aa3637e280000,{},{},{},0,{})	{"(12aa3637e280000,1403721383922,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(12b811f59080000,{},{},{},0,{})	{"(12b811f59080000,1403721375367,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(12bd0b8c6201000,{},{},{},0,{})	{"(12bd0b8c6201000,1403721384549,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(13114ef2b401000,{},{},{},0,{})	{"(13114ef2b401000,1403721375994,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49117]}\\")"}
+(1317beb84b00000,{},{},{},0,{})	{"(1317beb84b00000,1403721380452,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(133263e9e100000,{},{},{},0,{})	{"(133263e9e100000,1403721385042,batchimport,\\"{'operation': REMOVE, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")","(133263e9e100000,1403721385042,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49117]}\\")"}
+(133bc9432a80000,{},{},{},0,{})	{"(133bc9432a80000,1403721385810,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(134338dcf180000,{},{},{},0,{})	{"(134338dcf180000,1403721380483,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(134adb391b00000,{},{},{},0,{})	{"(134adb391b00000,1403721376988,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49118]}\\")"}
+(134dbec12c80000,{},{},{},0,{})	{"(134dbec12c80000,1403721376778,batchimport,\\"{'operation': ADD, 'association_id': NULL, 'network': et, 'segments': [49117]}\\")"}
 
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/part-r-00000.avro'));
@@ -246,11 +253,12 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-2.avro')
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union.avro'));
 ----
-event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, "data" VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, updatedData VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
+event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, data VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, "updatedData" VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union.avro')
 ----
-(1,1704367260,"New record created")
-(1,1704367360,"Record updated")
-(1,1704367460)
+{'id': 1, 'timestamp': 1704367260, 'data': New record created}
+{'id': 1, 'timestamp': 1704367360, 'updatedData': Record updated}
+{'id': 1, 'timestamp': 1704367460}

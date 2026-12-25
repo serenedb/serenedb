@@ -20,43 +20,51 @@
 
 #pragma once
 
+#include <iresearch/common/table_column.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/database.hpp>
+#include <memory>
+#include <vector>
 
-#include "catalog/entry/system_table.h"
+#include "catalog/builtin.h"
+#include "catalog/oid.h"
+#include "catalog/relation.h"
+#include "connector/relation_plan.hpp"
 #include "pg/catalog/engine/system_table.h"
 
 namespace sdb::pg {
 
-struct SystemTableBindData final : duckdb::FunctionData {
-  SystemTableBindData(const SystemTable& table, catalog::BaseCatalog& catalog,
-                      catalog::SystemTableEntry* entry)
-    : table{table}, catalog{catalog}, entry{entry} {}
-  explicit SystemTableBindData(catalog::SystemTableEntry& entry)
-    : SystemTableBindData{entry.Table(),
-                          entry.catalog.Cast<catalog::BaseCatalog>(), &entry} {}
+struct SystemTableInfo final : duckdb::TableFunctionInfo {
+  explicit SystemTableInfo(const SystemTable& table);
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SystemTableBindData>(*this);
+  SystemTable table;
+  std::vector<duckdb::LogicalType> types;
+};
+
+struct SystemTableBindData final : duckdb::FunctionData {
+  SystemTableBindData(const SystemTableInfo& info, catalog::Oid place)
+    : info{info}, place{place} {}
+
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SystemTableBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& data = other.Cast<SystemTableBindData>();
-    return &table == &data.table && &catalog == &data.catalog &&
-           entry == data.entry;
+    return &info == &data.info && place == data.place;
   }
 
-  bool RegistersDataVersions() const final { return true; }
-
-  const SystemTable& table;
-  catalog::BaseCatalog& catalog;
-  catalog::SystemTableEntry* entry;
+  const SystemTableInfo& info;
+  catalog::Oid place;
 };
 
-duckdb::TableFunction BindSystemTableScan(
-  catalog::SystemTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data);
+const SystemTable& TableOf(const catalog::SystemTableDefinition& definition);
 
-void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db);
+duckdb::TableFunction MakeTableScan(const SystemTable& table);
+duckdb::TableFunction MakeTableFunction(const SystemTable& table);
+
+connector::RelationScan ScanOf(duckdb::ClientContext& context,
+                               const catalog::SystemRelation& relation);
+duckdb::virtual_column_map_t SystemVirtualColumns();
 
 }  // namespace sdb::pg

@@ -9,21 +9,41 @@ INSERT INTO amsr_t VALUES (1);
 
 
 statement error
-ATTACH ':memory:' AS amsr_mem (TYPE serenedb);
+ATTACH ':memory:' AS amsr_dir (TYPE serenedb);
+----
+db error: ERROR: could not open server directory ":memory:": No such file or directory
 
 
 statement error
 ATTACH '' AS amsr_nowal (TYPE serenedb);
 ----
-db error: ERROR: cannot attach "" as a SereneDB database: a SereneDB database is created with CREATE DATABASE
-HINT: Attach the server directory of another server with READ_ONLY.
+db error: ERROR: could not open server directory "": No such file or directory
+
+
+statement ok
+ATTACH ':memory:' AS amsr_mem;
+
+
+statement ok
+CREATE TABLE amsr_mem.public.u (b INT);
+
+
+statement count 3
+INSERT INTO amsr_mem.public.u VALUES (1), (2), (3);
 
 
 query
-SELECT count(*) AS n FROM sdb_databases() WHERE database_name IN ('amsr_mem', 'amsr_nowal');
+SELECT database_name FROM sdb_databases() WHERE database_name IN ('amsr_dir', 'amsr_nowal', 'amsr_mem');
+----
+database_name
+amsr_mem
+
+
+query
+SELECT count(*) AS n FROM amsr_mem.public.u, amsr_t;
 ----
 n
-0
+3
 
 
 statement ok
@@ -40,3 +60,11 @@ SELECT count(*) AS n FROM amsr_t;
 ----
 n
 1
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM sdb_databases() WHERE database_name = 'amsr_mem';
+----
+n
+0

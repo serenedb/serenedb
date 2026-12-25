@@ -1,10 +1,14 @@
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+
 #include <functional>
 #include <limits>
-#include <numeric>
 #include <vector>
 
 #include "iresearch/parquet/parquet_crypto.hpp"
@@ -17,6 +21,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -26,7 +31,6 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/helper.hpp"
@@ -35,14 +39,14 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/column/column_data_collection_iterators.hpp"
 #include "iresearch/common/types/date.hpp"
+#include "iresearch/common/build_info/build_info.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/original/std/memory.hpp"
+#include <memory>
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
@@ -63,7 +67,7 @@ using duckdb_parquet::Type;
 
 class ParquetStringWriteBuffer : public AsyncWriteBuffer {
 public:
-	explicit ParquetStringWriteBuffer(string bytes_p) : bytes(std::move(bytes_p)) {
+	explicit ParquetStringWriteBuffer(std::string bytes_p) : bytes(std::move(bytes_p)) {
 	}
 
 	data_ptr_t Ptr() override {
@@ -75,12 +79,12 @@ public:
 	}
 
 private:
-	string bytes;
+	std::string bytes;
 };
 
 class ParquetPreparedWriteBuffer : public AsyncWriteBuffer {
 public:
-	explicit ParquetPreparedWriteBuffer(unique_ptr<MemoryStream> stream_p) : stream(std::move(stream_p)) {
+	explicit ParquetPreparedWriteBuffer(std::unique_ptr<MemoryStream> stream_p) : stream(std::move(stream_p)) {
 		D_ASSERT(stream);
 		data = stream->GetData();
 		size = stream->GetPosition();
@@ -95,7 +99,7 @@ public:
 	}
 
 private:
-	unique_ptr<MemoryStream> stream;
+	std::unique_ptr<MemoryStream> stream;
 	data_ptr_t data;
 	idx_t size;
 };
@@ -350,7 +354,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 				if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
 					// Try to convert to GeoJSON
 					const auto lookup =
-					    CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
+					    CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 					if (lookup) {
 						schema_ele.logicalType.GEOMETRY.__isset.crs = true;
 						schema_ele.logicalType.GEOMETRY.crs = KeepString(lookup->GetDefinition());
@@ -374,44 +378,42 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 
 uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size) {
 	if (options.encryption_config) {
-		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey(),
-		                                *encryption_util);
+		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey());
 	}
 	batch->WriteData(buffer, buffer_size);
 	return buffer_size;
 }
 
-unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(string bytes) {
+std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(std::string bytes) {
 	if (!options.encryption_config) {
-		return make_uniq<ParquetStringWriteBuffer>(std::move(bytes));
+		return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
 	}
 	return PrepareEncrypted(const_data_ptr_cast(bytes.data()), bytes.size());
 }
 
-unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(unique_ptr<AsyncWriteBuffer> buffer) {
+std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
 	if (!options.encryption_config) {
 		return buffer;
 	}
 	return PrepareEncrypted(buffer->Ptr(), buffer->Size());
 }
 
-unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
+std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
 	auto required_capacity = size + ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES + ParquetCrypto::TAG_BYTES;
-	auto stream = make_uniq<MemoryStream>(BufferAllocator::Get(context), NextPowerOfTwo(required_capacity));
-	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey(),
-	                         *encryption_util);
-	return make_uniq<ParquetPreparedWriteBuffer>(std::move(stream));
+	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), std::bit_ceil(required_capacity));
+	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey());
+	return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
 }
 
-uint32_t ParquetWriter::WriteData(unique_ptr<AsyncWriteBuffer> buffer) {
+uint32_t ParquetWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
 	auto buffer_size = NumericCast<uint32_t>(buffer->Size());
 	batch->WriteData(std::move(buffer));
 	return buffer_size;
 }
 
-static void VerifyUniqueNames(const vector<string> &names) {
+static void VerifyUniqueNames(const std::vector<std::string> &names) {
 #ifdef DEBUG
-	unordered_set<string> name_set;
+	irs::containers::NodeHashSet<std::string> name_set;
 	name_set.reserve(names.size());
 	for (auto &column : names) {
 		auto res = name_set.insert(column);
@@ -425,11 +427,11 @@ static void VerifyUniqueNames(const vector<string> &names) {
 struct ColumnStatsUnifier {
 	virtual ~ColumnStatsUnifier() = default;
 
-	string column_name;
-	string global_min;
-	string global_max;
+	std::string column_name;
+	std::string global_min;
+	std::string global_max;
 	//! Only set by the 'metadata' of the VARIANT column
-	string variant_type;
+	std::string variant_type;
 	idx_t null_count = 0;
 	idx_t num_values = 0;
 	bool all_min_max_set = true;
@@ -443,35 +445,35 @@ struct ColumnStatsUnifier {
 	bool has_nan = false;
 	idx_t nan_count = 0;
 
-	unique_ptr<GeometryStatsData> geo_stats;
+	std::unique_ptr<GeometryStatsData> geo_stats;
 
 	virtual void UnifyGeoStats(const GeometryStatsData &other) {
 	}
 
 	virtual void UnifyMinMax(std::string_view new_min, std::string_view new_max) = 0;
-	virtual string StatsToString(const string &stats) = 0;
+	virtual std::string StatsToString(const std::string &stats) = 0;
 };
 
 class ParquetStatsAccumulator {
 public:
 	struct NestedColumnStats {
-		string column_name;
+		std::string column_name;
 		idx_t null_count = 0;
 		idx_t num_values = 0;
 	};
 
-	vector<unique_ptr<ColumnStatsUnifier>> stats_unifiers;
-	unordered_map<idx_t, NestedColumnStats> nested_stats;
+	std::vector<std::unique_ptr<ColumnStatsUnifier>> stats_unifiers;
+	irs::containers::NodeHashMap<idx_t, NestedColumnStats> nested_stats;
 };
 
-ParquetWriteTransformData::ParquetWriteTransformData(ClientContext &context, const vector<LogicalType> &types,
-                                                     vector<unique_ptr<Expression>> expressions_p)
+ParquetWriteTransformData::ParquetWriteTransformData(ClientContext &context, const std::vector<LogicalType> &types,
+                                                     std::vector<std::unique_ptr<Expression>> expressions_p)
     : buffer(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR), types(types),
       expressions(std::move(expressions_p)), executor(context, expressions) {
 	chunk.Initialize(buffer.GetAllocator(), this->types);
 }
 
-bool ParquetWriteTransformData::MatchesTypes(const vector<LogicalType> &other_types) const {
+bool ParquetWriteTransformData::MatchesTypes(const std::vector<LogicalType> &other_types) const {
 	return types == other_types;
 }
 
@@ -489,19 +491,17 @@ ColumnDataCollection &ParquetWriteTransformData::ApplyTransform(ColumnDataCollec
 }
 
 ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWriterOptions &&options_p,
-                             const vector<pair<string, string>> &kv_metadata)
+                             const std::vector<std::pair<std::string, std::string>> &kv_metadata)
     : context(context), options(std::move(options_p)),
-      arena(make_shared_ptr<ArenaAllocator>(BufferAllocator::Get(context))) {
+      arena(std::make_shared<ArenaAllocator>(BufferAllocator::Get(context))) {
 	BlockCodec block_codec;
 	if (TryGetParquetBlockCodec(options.codec, block_codec)) {
-		compressors = make_uniq<BlockCompressorPool>(block_codec, NumericCast<int>(options.compression_level));
+		compressors = std::make_unique<BlockCompressorPool>(block_codec, NumericCast<int>(options.compression_level));
 	}
 	// initialize the file writer
-	file = make_uniq<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, string(),
-	                                 nullopt, true);
+	file = std::make_unique<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", std::nullopt,
+	                                 true);
 	if (options.encryption_config) {
-		// Get the encryption util
-		encryption_util = context.db->GetEncryptionUtil(false);
 		// encrypted parquet files start with the string "PARE"
 		file->WriteFrame(const_data_ptr_cast("PARE"), 4);
 		// we only support this one for now, not "AES_GCM_CTR_V1"
@@ -515,8 +515,9 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(StringUtil::Format("DuckDB version %s (build %s)", DuckDB::LibraryVersion(), DuckDB::SourceID())));
+	    KeepString(absl::StrCat("SereneDB version ", irs::build::Version(), " (build ", irs::build::Commit(), ")")));
 
+	irs::containers::ReserveMore(key_values, kv_metadata.size());
 	for (auto &kv_pair : kv_metadata) {
 		duckdb_parquet::KeyValue kv;
 		kv.__set_key(KeepString(kv_pair.first));
@@ -553,8 +554,9 @@ void ParquetWriter::InitializeColumnWriters() {
 	// construct the column writers
 	column_writers.clear();
 	D_ASSERT(options.sql_types.size() == unique_names.size());
+	irs::containers::ReserveMore(column_writers, options.sql_types.size());
 	for (idx_t i = 0; i < options.sql_types.size(); i++) {
-		vector<Identifier> path_in_schema;
+		std::vector<Identifier> path_in_schema;
 		const bool can_have_nulls = options.not_null_columns.empty() || !options.not_null_columns[i];
 		column_writers.push_back(ColumnWriter::CreateWriterRecursive(
 		    context, *this, path_in_schema, types[i], Identifier(unique_names[i]), allow_geometry, &options.field_ids,
@@ -562,16 +564,15 @@ void ParquetWriter::InitializeColumnWriters() {
 	}
 }
 
-ParquetWriter::~ParquetWriter() {
-}
+ParquetWriter::~ParquetWriter() = default;
 
-void ParquetWriter::AnalyzeSchema(ColumnDataCollection &buffer, vector<unique_ptr<ColumnWriter>> &column_writers) {
+void ParquetWriter::AnalyzeSchema(ColumnDataCollection &buffer, std::vector<std::unique_ptr<ColumnWriter>> &column_writers) {
 	D_ASSERT(buffer.ColumnCount() == column_writers.size());
-	vector<unique_ptr<ParquetAnalyzeSchemaState>> states;
+	std::vector<std::unique_ptr<ParquetAnalyzeSchemaState>> states;
 	bool needs_analyze = false;
-	lock_guard<mutex> glock(lock);
+	absl::MutexLock glock(lock);
 
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	for (idx_t i = 0; i < column_writers.size(); i++) {
 		auto &writer = column_writers[i];
 		auto state = writer->AnalyzeSchemaInit();
@@ -651,8 +652,8 @@ void ParquetWriter::VerifyPreparedRowGroup(const PreparedRowGroup &prepared) con
 #endif
 }
 
-void ParquetWriter::InitializePreprocessing(unique_ptr<ParquetWriteTransformData> &transform_data) {
-	vector<LogicalType> transformed_types;
+void ParquetWriter::InitializePreprocessing(std::unique_ptr<ParquetWriteTransformData> &transform_data) {
+	std::vector<LogicalType> transformed_types;
 	for (idx_t col_idx = 0; col_idx < column_writers.size(); col_idx++) {
 		auto &column_writer = *column_writers[col_idx];
 		auto &original_type = options.sql_types[col_idx];
@@ -666,21 +667,21 @@ void ParquetWriter::InitializePreprocessing(unique_ptr<ParquetWriteTransformData
 		return;
 	}
 
-	vector<unique_ptr<Expression>> transform_expressions;
+	std::vector<std::unique_ptr<Expression>> transform_expressions;
 	for (idx_t col_idx = 0; col_idx < column_writers.size(); col_idx++) {
 		auto &column_writer = *column_writers[col_idx];
-		auto expr = make_uniq<BoundReferenceExpression>(options.sql_types[col_idx], col_idx);
+		auto expr = std::make_unique<BoundReferenceExpression>(options.sql_types[col_idx], col_idx);
 		if (!column_writer.HasTransform()) {
 			transform_expressions.push_back(std::move(expr));
 			continue;
 		}
 		transform_expressions.push_back(column_writer.TransformExpression(std::move(expr)));
 	}
-	transform_data = make_uniq<ParquetWriteTransformData>(context, transformed_types, std::move(transform_expressions));
+	transform_data = std::make_unique<ParquetWriteTransformData>(context, transformed_types, std::move(transform_expressions));
 }
 
 void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRowGroup &result,
-                                    unique_ptr<ParquetWriteTransformData> &transform_data) {
+                                    std::unique_ptr<ParquetWriteTransformData> &transform_data) {
 	AnalyzeSchema(raw_buffer, column_writers);
 
 	bool requires_transform = false;
@@ -693,7 +694,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 		}
 	}
 
-	reference<ColumnDataCollection> buffer_ref(raw_buffer);
+	std::reference_wrapper<ColumnDataCollection> buffer_ref(raw_buffer);
 	if (requires_transform) {
 		InitializePreprocessing(transform_data);
 		buffer_ref = transform_data->ApplyTransform(raw_buffer);
@@ -710,20 +711,21 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 
 	InitializeSchemaElements();
 	{
-		lock_guard<mutex> glock(lock);
+		absl::MutexLock glock(lock);
 		result.layout = ExportPreparedLayout();
 	}
 	result.arena = arena;
 
 	auto &states = result.states;
 	D_ASSERT(buffer.ColumnCount() == column_writers.size());
+	irs::containers::ReserveMore(states, buffer.ColumnCount());
 	for (idx_t col_idx = 0; col_idx < buffer.ColumnCount(); col_idx++) {
 		states.push_back(column_writers[col_idx]->InitializeWriteState(row_group));
 	}
 	const auto write_column = [&](idx_t col_idx) {
 		auto &col_writer = *column_writers[col_idx];
 		auto &write_state = *states[col_idx];
-		const vector<column_t> column_ids {col_idx};
+		const std::vector<column_t> column_ids {col_idx};
 		if (col_writer.HasAnalyze()) {
 			for (auto &chunk : buffer.Chunks(column_ids)) {
 				col_writer.Analyze(write_state, nullptr, chunk.data[0], chunk.size());
@@ -740,24 +742,24 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 		}
 		col_writer.PrepareWrite(write_state);
 	};
-	vector<idx_t> order(buffer.ColumnCount());
-	std::iota(order.begin(), order.end(), idx_t(0));
+	std::vector<idx_t> order(buffer.ColumnCount());
+	absl::c_iota(order, idx_t(0));
 	const auto codec = GetCodec();
 	if (codec == CompressionCodec::GZIP || codec == CompressionCodec::ZSTD || codec == CompressionCodec::BROTLI) {
 		const auto width = [&](idx_t col_idx) {
 			const auto physical = buffer.Types()[col_idx].InternalType();
-			return TypeIsConstantSize(physical) ? GetTypeIdSize(physical) : NumericLimits<idx_t>::Maximum();
+			return TypeIsConstantSize(physical) ? GetTypeIdSize(physical) : std::numeric_limits<idx_t>::max();
 		};
-		std::stable_sort(order.begin(), order.end(), [&](idx_t a, idx_t b) { return width(a) > width(b); });
+		absl::c_stable_sort(order, [&](idx_t a, idx_t b) { return width(a) > width(b); });
 	}
-	atomic<idx_t> next {0};
+	std::atomic<idx_t> next {0};
 	const auto write_columns = [&]() {
 		for (auto i = next.fetch_add(1, std::memory_order_relaxed); i < order.size();
 		     i = next.fetch_add(1, std::memory_order_relaxed)) {
 			write_column(order[i]);
 		}
 	};
-	const auto workers = MinValue<idx_t>(TaskScheduler::QueryThreads(context), order.size());
+	const auto workers = std::min<idx_t>(TaskScheduler::QueryThreads(context), order.size());
 	TaskExecutor executor(context);
 	for (idx_t worker = 1; worker < workers; worker++) {
 		executor.ScheduleTask(write_columns, "ParquetColumnTask");
@@ -768,8 +770,8 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 }
 
 // Validation code adapted from Impala
-static void ValidateOffsetInFile(const string &filename, idx_t col_idx, idx_t file_length, idx_t offset,
-                                 const string &offset_name) {
+static void ValidateOffsetInFile(const std::string &filename, idx_t col_idx, idx_t file_length, idx_t offset,
+                                 const std::string &offset_name) {
 	if (offset >= file_length) {
 		// LCOV_EXCL_START
 		throw IOException("File '%s': metadata is corrupt. Column %d has invalid "
@@ -779,7 +781,7 @@ static void ValidateOffsetInFile(const string &filename, idx_t col_idx, idx_t fi
 	}
 }
 
-static void ValidateColumnOffsets(const string &filename, idx_t file_length, const ParquetRowGroup &row_group) {
+static void ValidateColumnOffsets(const std::string &filename, idx_t file_length, const ParquetRowGroup &row_group) {
 	for (idx_t i = 0; i < row_group.columns.size(); ++i) {
 		const auto &col_chunk = row_group.columns[i];
 		ValidateOffsetInFile(filename, i, file_length, col_chunk.meta_data.data_page_offset, "data page offset");
@@ -810,9 +812,9 @@ static void ValidateColumnOffsets(const string &filename, idx_t file_length, con
 }
 
 void ParquetWriter::FlushRowGroup(PreparedRowGroup &prepared) {
-	batch = make_uniq<CopyFileWriter::Batch>(*file);
+	batch = std::make_unique<CopyFileWriter::Batch>(*file);
 	try {
-		lock_guard<mutex> glock(lock);
+		absl::MutexLock glock(lock);
 		auto &row_group = prepared.row_group;
 		auto &states = prepared.states;
 		if (states.empty()) {
@@ -856,7 +858,7 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup &prepared) {
 	batch.reset();
 }
 
-void ParquetWriter::Flush(ColumnDataCollection &buffer, unique_ptr<ParquetWriteTransformData> &transform_data) {
+void ParquetWriter::Flush(ColumnDataCollection &buffer, std::unique_ptr<ParquetWriteTransformData> &transform_data) {
 	if (buffer.Count() == 0) {
 		return;
 	}
@@ -899,18 +901,18 @@ struct BaseNumericStatsUnifier : public ColumnStatsUnifier {
 
 template <class T>
 struct NumericStatsUnifier : public BaseNumericStatsUnifier<T> {
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::CreateValue<T>(Load<T>(const_data_ptr_cast(stats.data()))).ToString();
 	}
 };
 
 struct TimeTZStatsUnifier : public BaseNumericStatsUnifier<int64_t> {
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::TIMETZ(ParquetIntToTimeTZ(Load<int64_t>(const_data_ptr_cast(stats.data())))).ToString();
 	}
@@ -924,9 +926,9 @@ struct DecimalStatsUnifier : public NumericStatsUnifier<T> {
 	uint8_t width;
 	uint8_t scale;
 
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		auto stats_data = const_data_ptr_cast(stats.data());
 		if (sizeof(T) == sizeof(hugeint_t)) {
@@ -991,25 +993,14 @@ struct BaseStringStatsUnifier : public ColumnStatsUnifier {
 };
 
 struct StringStatsUnifier : public BaseStringStatsUnifier {
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		return stats;
 	}
 };
 
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
-	string StatsToString(const string &stats) override {
-		// convert blobs to hexadecimal
-		auto data = const_data_ptr_cast(stats.c_str());
-		auto len = stats.size();
-		string result;
-		result.reserve(len * 2);
-		for (idx_t i = 0; i < len; i++) {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			result += Blob::HEX_TABLE[byte_a];
-			result += Blob::HEX_TABLE[byte_b];
-		}
-		return result;
+	std::string StatsToString(const std::string &stats) override {
+		return absl::BytesToHexString<true>(stats);
 	}
 };
 
@@ -1019,7 +1010,7 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 			geo_stats->Merge(other);
 		} else {
 			// Make copy
-			geo_stats = make_uniq<GeometryStatsData>();
+			geo_stats = std::make_unique<GeometryStatsData>();
 			geo_stats->extent = other.extent;
 			geo_stats->types = other.types;
 		}
@@ -1029,9 +1020,9 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 		// Do nothing
 	}
 
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		if (!geo_stats) {
-			return string();
+			return {};
 		}
 
 		const auto &bbox = geo_stats->extent;
@@ -1046,9 +1037,11 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 		                                       {"mmin", bbox.m_min},
 		                                       {"mmax", bbox.m_max}});
 
-		vector<Value> type_strings;
-		for (const auto &type : types.ToString(true)) {
-			type_strings.push_back(Value(StringUtil::Lower(type)));
+		const auto type_names = types.ToString(true);
+		std::vector<Value> type_strings;
+		type_strings.reserve(type_names.size());
+		for (const auto &type : type_names) {
+			type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 		}
 
 		return Value::STRUCT({{"bbox", bbox_value}, {"types", Value::LIST(type_strings)}}).ToString();
@@ -1056,22 +1049,15 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 };
 
 struct UUIDStatsUnifier : public BaseStringStatsUnifier {
-	string StatsToString(const string &stats) override {
+	std::string StatsToString(const std::string &stats) override {
 		if (stats.size() != 16) {
-			return string();
+			return {};
 		}
-		auto data_ptr = const_data_ptr_cast(stats.c_str());
-		static char const UUID_DIGITS[] = "0123456789abcdef";
-		string result;
-		// UUID format is XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXX
-		// i.e. dashes are at bytes 4, 6, 8, 10
-		for (idx_t i = 0; i < 16; i++) {
-			if (i == 4 || i == 6 || i == 8 || i == 10) {
-				result += "-";
-			}
-			result += UUID_DIGITS[data_ptr[i] >> 4];
-			result += UUID_DIGITS[data_ptr[i] & 0xf];
-		}
+		std::string result;
+		result.resize_and_overwrite(UUID::STRING_SIZE, [&](char *buf, size_t size) {
+			UUID::BytesToString(const_data_ptr_cast(stats.c_str()), buf);
+			return size;
+		});
 		return result;
 	}
 };
@@ -1079,79 +1065,79 @@ struct NullStatsUnifier : public ColumnStatsUnifier {
 	void UnifyMinMax(std::string_view new_min, std::string_view new_max) override {
 	}
 
-	string StatsToString(const string &stats) override {
-		return string();
+	std::string StatsToString(const std::string &stats) override {
+		return {};
 	}
 };
 
-static unique_ptr<ColumnStatsUnifier> GetBaseStatsUnifier(const LogicalType &type) {
+static std::unique_ptr<ColumnStatsUnifier> GetBaseStatsUnifier(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::BOOLEAN:
-		return make_uniq<NumericStatsUnifier<int8_t>>();
+		return std::make_unique<NumericStatsUnifier<int8_t>>();
 	case LogicalTypeId::TINYINT:
 	case LogicalTypeId::SMALLINT:
 	case LogicalTypeId::INTEGER:
 	case LogicalTypeId::UTINYINT:
 	case LogicalTypeId::USMALLINT:
-		return make_uniq<NumericStatsUnifier<int32_t>>();
+		return std::make_unique<NumericStatsUnifier<int32_t>>();
 	case LogicalTypeId::DATE:
-		return make_uniq<NumericStatsUnifier<date_t>>();
+		return std::make_unique<NumericStatsUnifier<date_t>>();
 	case LogicalTypeId::BIGINT:
-		return make_uniq<NumericStatsUnifier<int64_t>>();
+		return std::make_unique<NumericStatsUnifier<int64_t>>();
 	case LogicalTypeId::TIME:
-		return make_uniq<NumericStatsUnifier<dtime_t>>();
+		return std::make_unique<NumericStatsUnifier<dtime_t>>();
 	case LogicalTypeId::TIME_NS:
-		return make_uniq<NumericStatsUnifier<dtime_ns_t>>();
+		return std::make_unique<NumericStatsUnifier<dtime_ns_t>>();
 	case LogicalTypeId::TIMESTAMP_SEC:
 	case LogicalTypeId::TIMESTAMP:
-		return make_uniq<NumericStatsUnifier<timestamp_t>>();
+		return std::make_unique<NumericStatsUnifier<timestamp_t>>();
 	case LogicalTypeId::TIMESTAMP_TZ:
-		return make_uniq<NumericStatsUnifier<timestamp_tz_t>>();
+		return std::make_unique<NumericStatsUnifier<timestamp_tz_t>>();
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
-		return make_uniq<NumericStatsUnifier<timestamp_tz_ns_t>>();
+		return std::make_unique<NumericStatsUnifier<timestamp_tz_ns_t>>();
 	case LogicalTypeId::TIMESTAMP_MS:
-		return make_uniq<NumericStatsUnifier<timestamp_ms_t>>();
+		return std::make_unique<NumericStatsUnifier<timestamp_ms_t>>();
 	case LogicalTypeId::TIMESTAMP_NS:
-		return make_uniq<NumericStatsUnifier<timestamp_ns_t>>();
+		return std::make_unique<NumericStatsUnifier<timestamp_ns_t>>();
 	case LogicalTypeId::TIME_TZ:
-		return make_uniq<TimeTZStatsUnifier>();
+		return std::make_unique<TimeTZStatsUnifier>();
 	case LogicalTypeId::UINTEGER:
-		return make_uniq<NumericStatsUnifier<uint32_t>>();
+		return std::make_unique<NumericStatsUnifier<uint32_t>>();
 	case LogicalTypeId::UBIGINT:
-		return make_uniq<NumericStatsUnifier<uint64_t>>();
+		return std::make_unique<NumericStatsUnifier<uint64_t>>();
 	case LogicalTypeId::FLOAT:
-		return make_uniq<NumericStatsUnifier<float>>();
+		return std::make_unique<NumericStatsUnifier<float>>();
 	case LogicalTypeId::HUGEINT:
 	case LogicalTypeId::UHUGEINT:
 	case LogicalTypeId::DOUBLE:
-		return make_uniq<NumericStatsUnifier<double>>();
+		return std::make_unique<NumericStatsUnifier<double>>();
 	case LogicalTypeId::DECIMAL: {
 		auto width = DecimalType::GetWidth(type);
 		auto scale = DecimalType::GetScale(type);
 		switch (type.InternalType()) {
 		case PhysicalType::INT16:
 		case PhysicalType::INT32:
-			return make_uniq<DecimalStatsUnifier<int32_t>>(width, scale);
+			return std::make_unique<DecimalStatsUnifier<int32_t>>(width, scale);
 		case PhysicalType::INT64:
-			return make_uniq<DecimalStatsUnifier<int64_t>>(width, scale);
+			return std::make_unique<DecimalStatsUnifier<int64_t>>(width, scale);
 		case PhysicalType::INT128:
-			return make_uniq<DecimalStatsUnifier<hugeint_t>>(width, scale);
+			return std::make_unique<DecimalStatsUnifier<hugeint_t>>(width, scale);
 		default:
-			return make_uniq<NullStatsUnifier>();
+			return std::make_unique<NullStatsUnifier>();
 		}
 	}
 	case LogicalTypeId::BLOB:
-		return make_uniq<BlobStatsUnifier>();
+		return std::make_unique<BlobStatsUnifier>();
 	case LogicalTypeId::GEOMETRY:
-		return make_uniq<GeoStatsUnifier>();
+		return std::make_unique<GeoStatsUnifier>();
 	case LogicalTypeId::VARCHAR:
-		return make_uniq<StringStatsUnifier>();
+		return std::make_unique<StringStatsUnifier>();
 	case LogicalTypeId::UUID:
-		return make_uniq<UUIDStatsUnifier>();
+		return std::make_unique<UUIDStatsUnifier>();
 	case LogicalTypeId::INTERVAL:;
 	case LogicalTypeId::ENUM:
 	default:
-		return make_uniq<NullStatsUnifier>();
+		return std::make_unique<NullStatsUnifier>();
 	}
 }
 
@@ -1170,13 +1156,10 @@ static bool IsVariantMetadataField(const ColumnWriter &writer) {
 }
 
 static void GetStatsUnifier(const ColumnWriter &column_writer, ParquetStatsAccumulator &accumulator,
-                            string base_name = string()) {
+                            std::string base_name = {}) {
 	auto &schema = column_writer.Schema();
 	if (schema.repetition_type != duckdb_parquet::FieldRepetitionType::REPEATED) {
-		if (!base_name.empty()) {
-			base_name += ".";
-		}
-		base_name += SQLQuotedIdentifier(schema.name);
+		absl::StrAppend(&base_name, base_name.empty() ? "" : ".", SQLQuotedIdentifier::ToString(schema.name));
 	}
 
 	auto &children = column_writer.ChildWriters();
@@ -1261,16 +1244,15 @@ void ParquetWriter::FlushColumnStats(idx_t col_idx, duckdb_parquet::ColumnChunk 
 void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_stats) {
 	for (auto &entry : stats_accumulator->nested_stats) {
 		auto &stats = entry.second;
-		case_insensitive_map_t<Value> column_stats;
+		auto &column_stats = written_stats.column_statistics[stats.column_name];
 		column_stats["null_count"] = Value::UBIGINT(stats.null_count);
 		column_stats["num_values"] = Value::UBIGINT(stats.num_values);
-		written_stats.column_statistics.emplace(stats.column_name, std::move(column_stats));
 	}
 
 	// finalize the min/max values and write to column stats
 	for (idx_t c = 0; c < stats_accumulator->stats_unifiers.size(); c++) {
 		auto &stats_unifier = stats_accumulator->stats_unifiers[c];
-		case_insensitive_map_t<Value> column_stats;
+		auto &column_stats = written_stats.column_statistics[stats_unifier->column_name];
 		column_stats["column_size_bytes"] = Value::UBIGINT(stats_unifier->column_size_bytes);
 		column_stats["num_values"] = Value::UBIGINT(stats_unifier->num_values);
 		if (stats_unifier->all_min_max_set) {
@@ -1317,20 +1299,21 @@ void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_
 			}
 
 			if (!types.IsEmpty()) {
-				vector<Value> type_strings;
-				for (const auto &type : types.ToString(true)) {
-					type_strings.push_back(Value(StringUtil::Lower(type)));
+				const auto type_names = types.ToString(true);
+				std::vector<Value> type_strings;
+				type_strings.reserve(type_names.size());
+				for (const auto &type : type_names) {
+					type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 				}
 				column_stats["geo_types"] = Value::LIST(type_strings);
 			}
 		}
-		written_stats.column_statistics.emplace(stats_unifier->column_name, std::move(column_stats));
 	}
 }
 
 void ParquetWriter::InitializeSchemaElements() {
 	//! Populate the schema elements of the parquet file we're writing
-	lock_guard<mutex> glock(lock);
+	absl::MutexLock glock(lock);
 	if (!schema.empty()) {
 		return;
 	}
@@ -1362,7 +1345,7 @@ void ParquetWriter::InitializeColumnOrders(idx_t unique_columns) {
 	}
 	duckdb_parquet::ColumnOrder column_order;
 	column_order.__set_TYPE_ORDER(duckdb_parquet::TypeDefinedOrder());
-	file_meta_data.__set_column_orders(KeepList(vector<duckdb_parquet::ColumnOrder>(unique_columns, column_order)));
+	file_meta_data.__set_column_orders(KeepList(std::vector<duckdb_parquet::ColumnOrder>(unique_columns, column_order)));
 }
 
 void ParquetWriter::InitializeStatsUnifiers() {
@@ -1399,7 +1382,7 @@ void ParquetWriter::InitializeSchemaFromPreparedRowGroup(const PreparedRowGroup 
 
 void ParquetWriter::Finalize() {
 	InitializeSchemaElements();
-	batch = make_uniq<CopyFileWriter::Batch>(*file);
+	batch = std::make_unique<CopyFileWriter::Batch>(*file);
 	try {
 		WriteFooter();
 		batch->Finish();
@@ -1488,12 +1471,12 @@ void ParquetWriter::WriteFooter() {
 
 GeoParquetFileMetadata &ParquetWriter::GetGeoParquetData() {
 	if (!geoparquet_data) {
-		geoparquet_data = make_uniq<GeoParquetFileMetadata>(GetGeoParquetVersion());
+		geoparquet_data = std::make_unique<GeoParquetFileMetadata>(GetGeoParquetVersion());
 	}
 	return *geoparquet_data;
 }
 
-void ParquetWriter::BufferBloomFilter(idx_t col_idx, unique_ptr<ParquetBloomFilter> bloom_filter) {
+void ParquetWriter::BufferBloomFilter(idx_t col_idx, std::unique_ptr<ParquetBloomFilter> bloom_filter) {
 	if (options.encryption_config) {
 		return;
 	}
@@ -1506,7 +1489,7 @@ void ParquetWriter::BufferBloomFilter(idx_t col_idx, unique_ptr<ParquetBloomFilt
 
 void ParquetWriter::SetWrittenStatistics(CopyFunctionFileStatistics &written_stats) {
 	file->SetWrittenStatistics(written_stats);
-	stats_accumulator = make_uniq<ParquetStatsAccumulator>();
+	stats_accumulator = std::make_unique<ParquetStatsAccumulator>();
 	//! NOTE: the actual accumulators for the writers are created after FinalizeSchema() is called
 }
 

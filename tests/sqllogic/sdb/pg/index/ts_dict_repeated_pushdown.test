@@ -75,6 +75,14 @@ cherry
 date
 
 
+query
+WITH c AS MATERIALIZED (SELECT cat, count(*) AS n FROM rp_f_idx WHERE body @@ 'fig' GROUP BY cat)
+SELECT * FROM c WHERE cat <> 'blue' ORDER BY cat
+----
+cat	n
+red	2
+
+
 statement ok
 CREATE TABLE rp_t(id INT PRIMARY KEY, opt VARCHAR)
 
@@ -137,6 +145,14 @@ q	1
 
 query
 SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt = 'q' OR opt = 'p' ORDER BY opt
+----
+opt	n
+p	2
+q	1
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt @@ 'p' OR opt @@ 'q' ORDER BY opt
 ----
 opt	n
 p	2

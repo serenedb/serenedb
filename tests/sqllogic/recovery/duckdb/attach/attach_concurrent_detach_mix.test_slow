@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -10,18 +9,20 @@ concurrentloop i 0 40
 
 loop k 0 10
 
-statement maybe Unique file handle conflict
+# serened's writers don't wait for each other: of two that create a database the first to commit wins, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects
+statement maybe could not serialize access due to concurrent update
 CREATE DATABASE IF NOT EXISTS attach_mix_${k};
 
 onlyif i<20
 statement maybe .*
-CREATE TABLE attach_mix_${k}.tbl${i} AS SELECT * FROM range(${k} * ${i}) t(i)
+CREATE TABLE attach_mix_${k}.public.tbl${i} AS SELECT * FROM range(${k} * ${i}) t(i)
 
 onlyif i>=20
 statement maybe .*
-SELECT COUNT(*) FROM attach_mix_${k}.tbl${k}
+SELECT COUNT(*) FROM attach_mix_${k}.public.tbl${k}
 
-statement maybe database not found
+# a database another loop drops can't be dropped again, and one it dropped is gone, as in PostgreSQL
+statement maybe (does not exist|is being dropped by another session|could not serialize access due to concurrent update)
 DROP DATABASE attach_mix_${k};
 
 endloop

@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -7,10 +8,14 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -18,7 +23,7 @@ IcebergTransform::IcebergTransform() : raw_transform() {
 	type = IcebergTransformType::INVALID;
 }
 
-bool IcebergTransform::TransformFunctionSupported(const string &transform_name) {
+bool IcebergTransform::TransformFunctionSupported(const std::string &transform_name) {
 	if (transform_name == "day" || transform_name == "month" || transform_name == "year" || transform_name == "hour" ||
 	    transform_name == "truncate" || transform_name == "bucket") {
 		return true;
@@ -26,15 +31,33 @@ bool IcebergTransform::TransformFunctionSupported(const string &transform_name) 
 	return false;
 }
 
+static std::vector<Identifier> PathInSchema(const IcebergTableSchema &schema, const ColumnRefExpression &written) {
+	auto path = written.ColumnNames();
+	const auto *level = &schema.columns;
+	for (idx_t i = 0; i < path.size(); i++) {
+		const auto found =
+		    FindName(*level, path[i], [](const auto &column) -> std::string_view { return column->name; });
+		if (found.is_ambiguous) {
+			ThrowAmbiguousName(path[i], written.GetQueryLocation());
+		}
+		if (!found) {
+			break;
+		}
+		path[i] = Identifier(found.name);
+		level = &(*level)[found.position]->GetChildren();
+	}
+	return path;
+}
+
 IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, const IcebergTableSchema &schema,
-                                                  vector<reference<const IcebergColumnDefinition>> &source_columns) {
+                                                  std::vector<std::reference_wrapper<const IcebergColumnDefinition>> &source_columns) {
 	auto expr_type = expr.GetExpressionType();
 	switch (expr_type) {
 	case ExpressionType::COLUMN_REF: {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		auto column_lookup = schema.GetFromPath(colref.ColumnNames(), nullptr);
+		const auto path = PathInSchema(schema, expr.Cast<ColumnRefExpression>());
+		auto column_lookup = schema.GetFromPath(path, nullptr);
 		if (!column_lookup) {
-			auto column_name = StringUtil::Join(colref.ColumnNames(), ".");
+			auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}
@@ -48,31 +71,20 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 			break;
 		}
 		auto &base = children[0];
-		auto &remaining_fields = children[1];
+		auto &field = children[1];
 		if (base->GetExpressionType() != ExpressionType::COLUMN_REF) {
 			break;
 		}
-		if (remaining_fields->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		if (field->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 			break;
 		}
-		auto &base_column = base->Cast<ColumnRefExpression>();
-		auto &fields_literal = remaining_fields->Cast<ConstantExpression>().GetLiteral();
-		if (fields_literal.kind != LiteralKind::STRING) {
+		auto &field_literal = field->Cast<ConstantExpression>().GetLiteral();
+		if (field_literal.kind != LiteralKind::STRING) {
 			break;
 		}
-		auto fields = base_column.ColumnNames();
-		auto parsed_fields = QualifiedName::ParseComponents(fields_literal.text);
-		for (auto &parsed_field : parsed_fields) {
-			fields.push_back(std::move(parsed_field));
-		}
-		auto column_lookup = schema.GetFromPath(fields, nullptr);
-		if (!column_lookup) {
-			auto column_name = StringUtil::Join(fields, ".");
-			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
-			                            schema.schema_id);
-		}
-		source_columns.push_back(*column_lookup);
-		return IcebergTransform("identity");
+		auto fields = base->Cast<ColumnRefExpression>().ColumnNames();
+		fields.emplace_back(field_literal.text);
+		return FromExpression(ColumnRefExpression(std::move(fields)), schema, source_columns);
 	}
 	case ExpressionType::FUNCTION: {
 		auto &funcexpr = expr.Cast<FunctionExpression>();
@@ -104,7 +116,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 				throw InvalidInputException("%s requires a positive integer argument, got %d", transform, raw_val);
 			}
 			constant_value = NumericCast<idx_t>(raw_val);
-			transform = StringUtil::Format("%s[%d]", transform, constant_value);
+			absl::StrAppend(&transform, "[", constant_value, "]");
 			//! Source columns start behind the constant argument
 			source_columns_offset = 1;
 		}
@@ -131,7 +143,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 	throw NotImplementedException("Unsupported partition key type: %s", expr.ToString());
 }
 
-static int32_t TransformParameter(const string &transform, std::string_view name) {
+static int32_t TransformParameter(const std::string &transform, std::string_view name) {
 	const auto start = name.size();
 	const auto end = transform.size() - 1;
 	int32_t value = 0;
@@ -145,13 +157,13 @@ static int32_t TransformParameter(const string &transform, std::string_view name
 	return value;
 }
 
-IcebergTransform::IcebergTransform(const string &transform) : raw_transform(transform) {
+IcebergTransform::IcebergTransform(const std::string &transform) : raw_transform(transform) {
 	if (transform == "identity") {
 		type = IcebergTransformType::IDENTITY;
-	} else if (StringUtil::StartsWith(transform, "bucket")) {
+	} else if (absl::StartsWith(transform, "bucket")) {
 		type = IcebergTransformType::BUCKET;
 		modulo = TransformParameter(transform, "bucket");
-	} else if (StringUtil::StartsWith(transform, "truncate")) {
+	} else if (absl::StartsWith(transform, "truncate")) {
 		type = IcebergTransformType::TRUNCATE;
 		width = TransformParameter(transform, "truncate");
 	} else if (transform == "year") {
@@ -213,7 +225,7 @@ LogicalType IcebergTransform::GetSerializedType(const LogicalType &input) const 
 	}
 }
 
-string IcebergTransform::PartitionValueToString(const Value &partition_value) const {
+std::string IcebergTransform::PartitionValueToString(const Value &partition_value) const {
 	if (partition_value.IsNull()) {
 		return "NULL";
 	}
@@ -228,10 +240,10 @@ string IcebergTransform::PartitionValueToString(const Value &partition_value) co
 		// Floor-divide to correctly handle months before 1970
 		int32_t year = Date::EPOCH_YEAR + (m >= 0 ? m : m - 11) / 12;
 		int32_t month = ((m % 12) + 12) % 12 + 1;
-		return StringUtil::Format("%04d-%02d", year, month);
+		return absl::StrCat(absl::Dec(year, absl::kZeroPad4), "-", absl::Dec(month, absl::kZeroPad2));
 	}
 	case IcebergTransformType::YEAR: {
-		return std::to_string(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
+		return absl::StrCat(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
 	}
 	case IcebergTransformType::HOUR: {
 		int64_t hours = partition_value.GetValue<int32_t>();

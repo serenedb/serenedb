@@ -9,17 +9,17 @@
 #pragma once
 
 #include "iresearch/planner/table_filter.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 
 namespace duckdb {
 
 class TableFilterSet {
 public:
-	void PushFilter(ProjectionIndex col_idx, unique_ptr<TableFilter> filter);
-	void PushMultiColumnFilter(unique_ptr<TableFilter> filter);
+	void PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter);
+	void PushMultiColumnFilter(std::unique_ptr<TableFilter> filter);
 	bool HasFilters() const;
 	idx_t FilterCount() const;
 	bool HasMultiColumnFilters() const;
@@ -28,39 +28,38 @@ public:
 	optional_ptr<TableFilter> TryGetFilterByColumnIndexMutable(ProjectionIndex col_idx);
 	const TableFilter &GetFilterByColumnIndex(ProjectionIndex col_idx) const;
 	optional_ptr<const TableFilter> TryGetFilterByColumnIndex(ProjectionIndex col_idx) const;
-	void SetFilterByColumnIndex(ProjectionIndex col_idx, unique_ptr<TableFilter> filter);
+	void SetFilterByColumnIndex(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter);
 	void RemoveFilterByColumnIndex(ProjectionIndex col_idx);
 	void ClearFilters();
-	const vector<unique_ptr<TableFilter>> &GetMultiColumnFilters() const;
+	const std::vector<std::unique_ptr<TableFilter>> &GetMultiColumnFilters() const;
 
-	unique_ptr<TableFilterSet> Copy() const;
+	std::unique_ptr<TableFilterSet> Copy() const;
 
 	void Serialize(Serializer &serializer) const;
-	static TableFilterSet Deserialize(Deserializer &deserializer);
 
 public:
 	class TableFilterIteratorEntry {
 	public:
-		explicit TableFilterIteratorEntry(map<ProjectionIndex, unique_ptr<TableFilter>>::iterator);
+		explicit TableFilterIteratorEntry(std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator);
 
 		ProjectionIndex GetIndex() const;
 		TableFilter &Filter();
 		const TableFilter &Filter() const;
-		unique_ptr<TableFilter> TakeFilter();
+		std::unique_ptr<TableFilter> TakeFilter();
 
 	public:
-		map<ProjectionIndex, unique_ptr<TableFilter>>::iterator iterator;
+		std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator iterator;
 	};
 
 	class ConstTableFilterIteratorEntry {
 	public:
-		explicit ConstTableFilterIteratorEntry(map<ProjectionIndex, unique_ptr<TableFilter>>::const_iterator);
+		explicit ConstTableFilterIteratorEntry(std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator);
 
 		ProjectionIndex GetIndex() const;
 		const TableFilter &Filter() const;
 
 	public:
-		map<ProjectionIndex, unique_ptr<TableFilter>>::const_iterator iterator;
+		std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator iterator;
 	};
 
 	// iterator
@@ -75,8 +74,8 @@ public:
 			++entry.iterator;
 			return *this;
 		}
-		bool operator!=(const TableFilterIterator &other) const {
-			return entry.iterator != other.entry.iterator;
+		bool operator==(const TableFilterIterator &other) const {
+			return entry.iterator == other.entry.iterator;
 		}
 		T &operator*() {
 			return entry;
@@ -103,22 +102,33 @@ public:
 	}
 
 private:
-	map<ProjectionIndex, unique_ptr<TableFilter>> filters;
-	vector<unique_ptr<TableFilter>> multi_column_filters;
+	std::map<ProjectionIndex, std::unique_ptr<TableFilter>> filters;
+	std::vector<std::unique_ptr<TableFilter>> multi_column_filters;
 };
 
 class DynamicTableFilterSet {
 public:
 	void ClearFilters(const PhysicalOperator &op);
-	void PushFilter(const PhysicalOperator &op, ProjectionIndex column_index, unique_ptr<TableFilter> filter);
+	void PushFilter(const PhysicalOperator &op, ProjectionIndex column_index, std::unique_ptr<TableFilter> filter);
+
+	std::vector<std::shared_ptr<DynamicTableFilterSet>> AddDisjunction(ProjectionIndex column, idx_t alternative_count);
+	std::vector<std::reference_wrapper<DynamicTableFilterSet>> GetDisjunctionFilters() const;
 
 	bool HasFilters() const;
-	unique_ptr<TableFilterSet> GetFinalTableFilters(const PhysicalTableScan &scan,
+	std::unique_ptr<TableFilterSet> GetFinalTableFilters(const PhysicalTableScan &scan,
 	                                                optional_ptr<TableFilterSet> existing_filters) const;
 
 private:
-	mutable mutex lock;
-	reference_map_t<const PhysicalOperator, unique_ptr<TableFilterSet>> filters;
+	std::unique_ptr<Expression> CopyColumnFilter(ProjectionIndex column) const;
+
+	struct FilterDisjunction {
+		ProjectionIndex column;
+		std::vector<std::shared_ptr<DynamicTableFilterSet>> alternatives;
+	};
+
+	mutable absl::Mutex lock;
+	reference_map_t<const PhysicalOperator, std::unique_ptr<TableFilterSet>> filters;
+	std::vector<FilterDisjunction> disjunctions;
 };
 
 } // namespace duckdb

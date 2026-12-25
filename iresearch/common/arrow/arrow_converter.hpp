@@ -15,10 +15,10 @@
 
 namespace duckdb {
 class ArrowTypeExtensionData;
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowConverter {
-	DUCKDB_API static void ToArrowSchema(ArrowSchema *out_schema, const vector<LogicalType> &types,
-	                                     const vector<string> &names, ClientProperties &options);
+	DUCKDB_API static void ToArrowSchema(ArrowSchema *out_schema, const std::vector<LogicalType> &types,
+	                                     const std::vector<std::string> &names, ClientProperties &options);
 };
 
 //===--------------------------------------------------------------------===//
@@ -26,18 +26,20 @@ struct ArrowConverter {
 //===--------------------------------------------------------------------===//
 struct DuckDBArrowSchemaHolder {
 	// unused in children
-	vector<ArrowSchema> children;
+	std::vector<ArrowSchema> children;
 	// unused in children
-	vector<ArrowSchema *> children_ptrs;
+	std::vector<ArrowSchema *> children_ptrs;
 	//! used for nested structures
-	std::list<vector<ArrowSchema>> nested_children;
-	std::list<vector<ArrowSchema *>> nested_children_ptr;
+	std::list<std::vector<ArrowSchema>> nested_children;
+	std::list<std::vector<ArrowSchema *>> nested_children_ptr;
 	//! This holds strings created to represent decimal types
-	vector<unsafe_unique_array<char>> owned_type_names;
-	vector<unsafe_unique_array<char>> owned_column_names;
+	std::vector<std::unique_ptr<char[]>> owned_type_names;
+	std::vector<std::unique_ptr<char[]>> owned_column_names;
 	//! This holds any values created for metadata info
-	vector<unsafe_unique_array<char>> metadata_info;
-	vector<unsafe_unique_array<char>> extension_format;
+	std::vector<std::unique_ptr<char[]>> metadata_info;
+	std::vector<std::unique_ptr<char[]>> extension_format;
 };
+
+std::unique_ptr<char[]> AddName(std::string_view name);
 
 } // namespace duckdb

@@ -1,129 +1,204 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+
+#include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/checkpoint_statement.hpp"
+#include "iresearch/parser/statement/reindex_statement.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTransformer &transformer,
-                                                                         const optional<VacuumOptions> &vacuum_options,
-                                                                         optional<AnalyzeTarget> analyze_target) {
-	VacuumOptions options;
-	if (vacuum_options) {
-		options = *vacuum_options;
-	}
-	if (!options.serenedb_pragma_option.empty()) {
-		auto pragma = make_uniq<PragmaStatement>();
-		pragma->info->name = "sdb_vacuum";
-		pragma->info->parameters.push_back(ConstantExpression::String(options.serenedb_pragma_option));
-		if (analyze_target && analyze_target->ref) {
-			auto &base_ref = analyze_target->ref->Cast<BaseTableRef>();
-			auto &qualified_name = base_ref.GetQualifiedName();
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Name().GetIdentifierName()));
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Schema().GetIdentifierName()));
-			pragma->info->parameters.push_back(
-			    ConstantExpression::String(qualified_name.Catalog().GetIdentifierName()));
-		}
-		return std::move(pragma);
-	}
-	auto result = make_uniq<VacuumStatement>(options);
-	if (analyze_target && analyze_target->ref) {
-		result->info->columns = analyze_target->columns;
-		result->info->ref = std::move(analyze_target->ref);
-		result->info->has_table = true;
-	}
-	return std::move(result);
+struct MaintenanceOption {
+  std::string_view name;
+  VacuumMaintenance maintenance;
+  VacuumScope scope;
+};
+
+constexpr MaintenanceOption kMaintenanceOptions[] = {
+  {"compact_database", VacuumMaintenance::COMPACT, VacuumScope::DATABASE},
+  {"compact_schema", VacuumMaintenance::COMPACT, VacuumScope::SCHEMA},
+  {"compact_table", VacuumMaintenance::COMPACT, VacuumScope::TABLE},
+  {"compact_index", VacuumMaintenance::COMPACT, VacuumScope::INDEX},
+  {"compact_all", VacuumMaintenance::COMPACT, VacuumScope::ALL},
+  {"flush_database", VacuumMaintenance::FLUSH, VacuumScope::DATABASE},
+  {"flush_schema", VacuumMaintenance::FLUSH, VacuumScope::SCHEMA},
+  {"flush_table", VacuumMaintenance::FLUSH, VacuumScope::TABLE},
+  {"flush_index", VacuumMaintenance::FLUSH, VacuumScope::INDEX},
+  {"flush_all", VacuumMaintenance::FLUSH, VacuumScope::ALL},
+  {"pack_table", VacuumMaintenance::PACK, VacuumScope::TABLE},
+};
+
+constexpr std::string_view kUnsupported[] = {"full", "freeze", "verbose",
+                                             "disable_page_skipping"};
+
+void RefuseUnsupported(std::string_view option) {
+  if (absl::c_linear_search(kUnsupported, option)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(absl::AsciiStrToUpper(option), " is not yet implemented"));
+  }
 }
 
-VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer &transformer,
-                                                                  const optional<string> &opt_full,
-                                                                  const optional<string> &opt_freeze,
-                                                                  const optional<string> &opt_verbose,
-                                                                  const optional<string> &opt_analyze) {
-	VacuumOptions options;
-	options.vacuum = true;
-	options.analyze = opt_analyze.has_value();
-	if (opt_full) {
-		throw NotImplementedException("FULL is not yet implemented");
-	}
-	if (opt_freeze) {
-		throw NotImplementedException("FREEZE is not yet implemented");
-	}
-	if (opt_verbose) {
-		throw NotImplementedException("VERBOSE is not yet implemented");
-	}
-	return options;
+std::unique_ptr<SQLStatement> Vacuum(const VacuumOptions& options,
+                                     std::optional<AnalyzeTarget> target) {
+  VacuumInfo info{.options = options};
+  if (target) {
+    info.target = std::move(target->table);
+    info.columns = std::move(target->columns);
+  }
+  return std::make_unique<VacuumStatement>(std::move(info));
 }
 
-VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer &transformer,
-                                                                  const vector<string> &vacuum_option) {
-	static constexpr const char *kSerenedbOptions[] = {
-	    "compact_database", "compact_schema", "compact_table", "compact_index", "compact_all", "flush_database",
-	    "flush_schema",     "flush_table",    "flush_index",   "flush_all",     "pack_table",
-	};
-	VacuumOptions options;
-	options.vacuum = true;
-	bool any_standard_option = false;
-	for (auto &option : vacuum_option) {
-		if (StringUtil::CIEquals(option, "disable_page_skipping")) {
-			throw NotImplementedException("Disable Page Skipping vacuum option");
-		}
-		if (StringUtil::CIEquals(option, "freeze")) {
-			throw NotImplementedException("FREEZE is not yet implemented");
-		}
-		if (StringUtil::CIEquals(option, "full")) {
-			throw NotImplementedException("FULL is not yet implemented");
-		}
-		if (StringUtil::CIEquals(option, "verbose")) {
-			throw NotImplementedException("VERBOSE is not yet implemented");
-		}
-		if (StringUtil::CIEquals(option, "analyze")) {
-			options.analyze = true;
-			any_standard_option = true;
-			continue;
-		}
-		const char *matched = nullptr;
-		for (const auto *candidate : kSerenedbOptions) {
-			if (StringUtil::CIEquals(option, candidate)) {
-				matched = candidate;
-				break;
-			}
-		}
-		if (!matched) {
-			throw ParserException("unrecognized VACUUM option \"%s\"", option);
-		}
-		if (!options.serenedb_pragma_option.empty()) {
-			throw ParserException("VACUUM accepts at most one SereneDB option (got both '%s' and '%s')",
-			                      options.serenedb_pragma_option, matched);
-		}
-		options.serenedb_pragma_option = matched;
-	}
-	if (!options.serenedb_pragma_option.empty() && any_standard_option) {
-		throw ParserException("VACUUM SereneDB option '%s' cannot be combined with standard VACUUM options",
-		                      options.serenedb_pragma_option);
-	}
-	return options;
+}  // namespace
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(
+  PEGTransformer& transformer, const std::optional<VacuumOptions>& options,
+  std::optional<AnalyzeTarget> target) {
+  return Vacuum(options.value_or(VacuumOptions{.vacuum = true}),
+                std::move(target));
 }
 
-vector<string> PEGTransformerFactory::TransformNameList(PEGTransformer &transformer, const vector<Identifier> &col_id) {
-	return IdentifiersToStrings(col_id);
+VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
+  PEGTransformer& transformer, const std::optional<std::string>& full,
+  const std::optional<std::string>& freeze,
+  const std::optional<std::string>& verbose,
+  const std::optional<std::string>& analyze) {
+  for (const auto* option : {&full, &freeze, &verbose}) {
+    if (*option) {
+      RefuseUnsupported(**option);
+    }
+  }
+  return {.vacuum = true, .analyze = !!analyze};
 }
 
-string PEGTransformerFactory::TransformOptAnalyze(PEGTransformer &transformer, const Identifier &analyze_keyword) {
-	return "analyze";
+VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
+  PEGTransformer& transformer, const std::vector<std::string>& names) {
+  VacuumOptions options{.vacuum = true};
+  for (const auto& name : names) {
+    RefuseUnsupported(name);
+    if (name == "analyze") {
+      options.analyze = true;
+      continue;
+    }
+    const auto* option = absl::c_find_if(
+      kMaintenanceOptions,
+      [&](const auto& candidate) { return candidate.name == name; });
+    if (option == std::end(kMaintenanceOptions)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("unrecognized VACUUM option \"", name, "\""));
+    }
+    if (options.maintenance != VacuumMaintenance::NONE) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("VACUUM accepts at most one SereneDB option (got both '",
+                VacuumMaintenanceOption(options.maintenance, options.scope),
+                "' and '", option->name, "')"));
+    }
+    options.maintenance = option->maintenance;
+    options.scope = option->scope;
+  }
+  if (options.maintenance != VacuumMaintenance::NONE && options.analyze) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("VACUUM SereneDB option '",
+              VacuumMaintenanceOption(options.maintenance, options.scope),
+              "' cannot be combined with standard VACUUM options"));
+  }
+  return options;
 }
 
-string PEGTransformerFactory::TransformOptFull(PEGTransformer &transformer) {
-	return "full";
+std::string PEGTransformerFactory::TransformOptAnalyze(
+  PEGTransformer& transformer, const Identifier& keyword) {
+  return "analyze";
 }
 
-string PEGTransformerFactory::TransformOptFreeze(PEGTransformer &transformer) {
-	return "freeze";
+std::string PEGTransformerFactory::TransformOptFull(
+  PEGTransformer& transformer) {
+  return "full";
 }
 
-string PEGTransformerFactory::TransformOptVerbose(PEGTransformer &transformer) {
-	return "verbose";
+std::string PEGTransformerFactory::TransformOptFreeze(
+  PEGTransformer& transformer) {
+  return "freeze";
 }
 
-} // namespace duckdb
+std::string PEGTransformerFactory::TransformOptVerbose(
+  PEGTransformer& transformer) {
+  return "verbose";
+}
+
+std::vector<std::string> PEGTransformerFactory::TransformNameList(
+  PEGTransformer& transformer, const std::vector<Identifier>& names) {
+  return IdentifiersToStrings(names);
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
+  PEGTransformer& transformer, const Identifier& keyword,
+  const std::optional<bool>& verbose, std::optional<AnalyzeTarget> target) {
+  if (verbose) {
+    RefuseUnsupported("verbose");
+  }
+  return Vacuum({.analyze = true}, std::move(target));
+}
+
+bool PEGTransformerFactory::TransformAnalyzeVerbose(
+  PEGTransformer& transformer) {
+  return true;
+}
+
+AnalyzeTarget PEGTransformerFactory::TransformAnalyzeTarget(
+  PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
+  const std::optional<std::vector<std::string>>& columns) {
+  AnalyzeTarget target{.table = table->GetQualifiedName()};
+  if (columns) {
+    target.columns = StringsToIdentifiers(*columns);
+  }
+  return target;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCheckpointStatement(
+  PEGTransformer& transformer, const std::optional<bool>& force,
+  const std::optional<Identifier>& database) {
+  return std::make_unique<CheckpointStatement>(
+    database.value_or(Identifier{}));
+}
+
+bool PEGTransformerFactory::TransformCheckpointForce(
+  PEGTransformer& transformer) {
+  return true;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::optional<std::string>& concurrently,
+  std::unique_ptr<BaseTableRef> relation) {
+  return std::make_unique<ReindexStatement>(relation->GetQualifiedName(),
+                                            !!concurrently, kind == "table");
+}
+
+}  // namespace duckdb

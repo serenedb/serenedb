@@ -11,15 +11,14 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 namespace duckdb_parquet {
 struct ColumnChunk;
@@ -47,11 +46,11 @@ struct ParquetStatisticsUtils {
 	static constexpr const char *INTERVAL_BLOOM_FILTER_KEY = "duckdb.interval_bloom_filter";
 	static constexpr const char *INTERVAL_BLOOM_FILTER_VALUE = "normalized-v1";
 
-	static unique_ptr<BaseStatistics> TransformColumnStatistics(const ParquetColumnSchema &reader,
+	static std::unique_ptr<BaseStatistics> TransformColumnStatistics(const ParquetColumnSchema &reader,
 	                                                            const ArenaSpan<duckdb_parquet::ColumnChunk> &columns,
 	                                                            bool can_have_nan);
 
-	static unique_ptr<BaseStatistics>
+	static std::unique_ptr<BaseStatistics>
 	TransformParquetStatistics(const LogicalType &type, const ParquetColumnSchema &schema,
 	                           const duckdb_parquet::Statistics &parquet_stats, bool can_have_nan,
 	                           optional_ptr<const duckdb_parquet::ColumnChunk> column_chunk = nullptr);
@@ -64,7 +63,7 @@ struct ParquetStatisticsUtils {
 	static ParquetIntervalBloomFilterVersion
 	GetIntervalBloomFilterVersion(const duckdb_parquet::FileMetaData &file_meta_data);
 
-	static optional<ParquetBloomFilterHashStrategy>
+	static std::optional<ParquetBloomFilterHashStrategy>
 	GetBloomFilterHashStrategy(const ParquetColumnSchema &schema,
 	                           ParquetIntervalBloomFilterVersion interval_bloom_filter_version);
 
@@ -72,7 +71,7 @@ struct ParquetStatisticsUtils {
 	                                ThriftFileTransport &transport, Allocator &allocator,
 	                                const ParquetColumnSchema &schema, ParquetBloomFilterHashStrategy hash_strategy);
 
-	static unique_ptr<BaseStatistics> CreateNumericStats(const LogicalType &type, const ParquetColumnSchema &schema_ele,
+	static std::unique_ptr<BaseStatistics> CreateNumericStats(const LogicalType &type, const ParquetColumnSchema &schema_ele,
 	                                                     const duckdb_parquet::Statistics &parquet_stats);
 
 private:
@@ -85,14 +84,14 @@ class ParquetBloomFilter {
 
 public:
 	ParquetBloomFilter(idx_t num_entries, double bloom_filter_false_positive_ratio);
-	ParquetBloomFilter(unique_ptr<ResizeableBuffer> data_p);
+	ParquetBloomFilter(std::unique_ptr<ResizeableBuffer> data_p);
 	void FilterInsert(uint64_t x);
 	bool FilterCheck(uint64_t x);
 	void Shrink(idx_t new_block_count);
 	ResizeableBuffer *Get();
 
 private:
-	unique_ptr<ResizeableBuffer> data;
+	std::unique_ptr<ResizeableBuffer> data;
 	idx_t block_count;
 };
 

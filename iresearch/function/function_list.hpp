@@ -1,46 +1,67 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/function_list.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include <span>
+#include <string_view>
+#include <variant>
+
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/function_set.hpp"
 
 namespace duckdb {
 
-typedef ScalarFunction (*get_scalar_function_t)();
-typedef ScalarFunctionSet (*get_scalar_function_set_t)();
-typedef AggregateFunction (*get_aggregate_function_t)();
-typedef AggregateFunctionSet (*get_aggregate_function_set_t)();
-typedef WindowFunction (*get_window_function_t)();
-typedef WindowFunctionSet (*get_window_function_set_t)();
+struct StaticFunction {
+  using Make = std::variant<ScalarFunction (*)(), ScalarFunctionSet (*)(),
+                            AggregateFunction (*)(), AggregateFunctionSet (*)(),
+                            WindowFunction (*)(), WindowFunctionSet (*)()>;
 
-struct StaticFunctionDefinition {
-	const char *name;
-	const char *alias_of;
-	const char *parameters;
-	const char *description;
-	const char *example;
-	const char *categories;
-	get_scalar_function_t get_function;
-	get_scalar_function_set_t get_function_set;
-	get_aggregate_function_t get_aggregate_function;
-	get_aggregate_function_set_t get_aggregate_function_set;
-	get_window_function_t get_window_function;
-	get_window_function_set_t get_window_function_set;
+  std::string_view name;
+  std::string_view alias_of;
+  std::string_view parameters;
+  std::string_view description;
+  std::string_view example;
+  std::string_view categories;
+  Make make;
 };
 
-class Catalog;
-struct CatalogTransaction;
+template<typename F>
+consteval StaticFunction MakeStaticFunction() {
+  if constexpr (requires { typename F::ALIAS; }) {
+    auto function = MakeStaticFunction<typename F::ALIAS>();
+    function.alias_of = function.name;
+    function.name = F::Name;
+    return function;
+  } else if constexpr (requires { F::GetFunctions(); }) {
+    return {F::Name,    {},           F::Parameters,  F::Description,
+            F::Example, F::Categories, F::GetFunctions};
+  } else {
+    return {F::Name,    {},           F::Parameters, F::Description,
+            F::Example, F::Categories, F::GetFunction};
+  }
+}
 
-struct FunctionList {
-	static const StaticFunctionDefinition *GetInternalFunctionList();
-	static void RegisterFunctions(Catalog &catalog, CatalogTransaction transaction);
-	static void RegisterExtensionFunctions(ExtensionLoader &db, const StaticFunctionDefinition *functions);
-};
+void RegisterFunctions(BuiltinFunctions& builtins,
+                       std::span<const StaticFunction> functions);
 
-} // namespace duckdb
+void RegisterInternalFunctions(BuiltinFunctions& builtins);
+
+}  // namespace duckdb

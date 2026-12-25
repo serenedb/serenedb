@@ -4,6 +4,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
@@ -26,7 +27,7 @@ static void StructExtractFunction(DataChunk &args, ExpressionState &state, Vecto
 	result.Verify();
 }
 
-static unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(bound_function.GetArguments().size() == 2);
@@ -68,7 +69,7 @@ static unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &input
 	}
 
 	if (!found_key) {
-		vector<string> candidates;
+		std::vector<std::string> candidates;
 		candidates.reserve(struct_children.size());
 		for (auto &struct_child : struct_children) {
 			candidates.emplace_back(struct_child.first);
@@ -82,7 +83,7 @@ static unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &input
 	return StructExtractAtFun::GetBindData(key_index);
 }
 
-static unique_ptr<FunctionData> StructExtractBindInternal(BindScalarFunctionInput &input, bool struct_extract) {
+static std::unique_ptr<FunctionData> StructExtractBindInternal(BindScalarFunctionInput &input, bool struct_extract) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(bound_function.GetArguments().size() == 2);
@@ -111,15 +112,15 @@ static unique_ptr<FunctionData> StructExtractBindInternal(BindScalarFunctionInpu
 	return StructExtractAtFun::GetBindData(NumericCast<idx_t>(index - 1));
 }
 
-static unique_ptr<FunctionData> StructExtractBindIndex(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructExtractBindIndex(BindScalarFunctionInput &input) {
 	return StructExtractBindInternal(input, true);
 }
 
-static unique_ptr<FunctionData> StructExtractAtBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructExtractAtBind(BindScalarFunctionInput &input) {
 	return StructExtractBindInternal(input, false);
 }
 
-static unique_ptr<BaseStatistics> PropagateStructExtractStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateStructExtractStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &bind_data = input.bind_data;
 
@@ -128,8 +129,8 @@ static unique_ptr<BaseStatistics> PropagateStructExtractStats(ClientContext &con
 	return struct_child_stats[info.index].ToUnique();
 }
 
-unique_ptr<FunctionData> StructExtractAtFun::GetBindData(idx_t index) {
-	return make_uniq<StructExtractBindData>(index);
+std::unique_ptr<FunctionData> StructExtractAtFun::GetBindData(idx_t index) {
+	return std::make_unique<StructExtractBindData>(index);
 }
 
 ScalarFunction GetKeyExtractFunction() {
@@ -151,6 +152,17 @@ ScalarFunction GetExtractAtFunction() {
 	                   PropagateStructExtractStats);
 	fun.GetSignature().AddParameter("struct", LogicalTypeId::STRUCT).AddParameter("index", LogicalType::BIGINT);
 	return fun;
+}
+
+std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value, idx_t field) {
+	BoundScalarFunction function(GetExtractAtFunction());
+	function.SetReturnType(StructType::GetChildType(value->GetReturnType(), field));
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.reserve(2);
+	arguments.push_back(std::move(value));
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(static_cast<int64_t>(field + 1))));
+	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(arguments),
+	                                                 StructExtractAtFun::GetBindData(field));
 }
 
 ScalarFunctionSet StructExtractFun::GetFunctions() {

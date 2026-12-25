@@ -11,6 +11,7 @@ SELECT 3 / 2, weighted_avg(x, w) FROM (VALUES (1, 1), (2, 1)) t(x, w);
 ----
 1	1.5
 
+onlyif duckdb
 statement ok
 SET preserve_identifier_case = 'uppercase';
 
@@ -20,7 +21,14 @@ SELECT weighted_avg(x, w) FROM (VALUES (1, 1), (2, 1)) t(x, w);
 1.5
 
 # Internal view definitions also keep their built-in identifier spelling.
+onlyif duckdb
 query
 SELECT name FROM pragma_table_info('information_schema.tables') WHERE cid = 0;
+----
+table_catalog
+
+skipif duckdb
+query
+SELECT "column_name" FROM "information_schema"."columns" WHERE "table_schema" = 'information_schema' AND "table_name" = 'tables' AND "ordinal_position" = 1;
 ----
 table_catalog

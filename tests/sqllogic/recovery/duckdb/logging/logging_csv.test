@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -13,7 +12,7 @@ CALL enable_logging(['FileSystem'], storage='file', storage_config={'path': '${_
 
 # Read some data to trigger FileSystem log
 statement ok
-FROM "${TEST_RESOURCES}/duckdb/data/csv/big_number.csv"
+FROM '${TEST_RESOURCES}/duckdb/data/csv/big_number.csv'
 
 query rowsort
 DESCRIBE FROM '${__TEST_DIR__}/logging_csv_log.csv';
@@ -35,7 +34,7 @@ SELECT
 	scope, 
 	path: parse_sdb_log_message('FileSystem', message)['path'],
 	op: parse_sdb_log_message('FileSystem', message)['op'],
-FROM "${__TEST_DIR__}/logging_csv_log.csv"
+FROM '${__TEST_DIR__}/logging_csv_log.csv'
 WHERE path = '${TEST_RESOURCES}/duckdb/data/csv/big_number.csv';
 ----
 CONNECTION	<slt:ignore>data/csv/big_number.csv	CLOSE
@@ -50,7 +49,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 query
-select count(*) FROM "${__TEST_DIR__}/logging_csv_log.csv";
+select count(*) FROM '${__TEST_DIR__}/logging_csv_log.csv';
 ----
 0
 
@@ -60,33 +59,35 @@ CALL enable_logging(['FileSystem'], storage='file', storage_config={'path': '${_
 
 # Read some data to trigger FileSystem log
 statement ok
-FROM "${TEST_RESOURCES}/duckdb/data/csv/big_number.csv"
+FROM '${TEST_RESOURCES}/duckdb/data/csv/big_number.csv'
 
 # Ensure we can reparse the structured log message from the csv
+# serened names the normalized log's entries file sdb_log_entries.csv, as its docs on logging say, and prints true as t, as PostgreSQL does
 query rowsort
 SELECT 
 	context_id is not null, 
 	path: parse_sdb_log_message('FileSystem', message)['path'],
 	op: parse_sdb_log_message('FileSystem', message)['op'],
-FROM "${__TEST_DIR__}/logging_csv_logs_normalized/duckdb_log_entries.csv"
+FROM '${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_entries.csv'
 WHERE path = '${TEST_RESOURCES}/duckdb/data/csv/big_number.csv';
 ----
-1	<slt:ignore>data/csv/big_number.csv	CLOSE
-1	<slt:ignore>data/csv/big_number.csv	OPEN
-1	<slt:ignore>data/csv/big_number.csv	READ
+t	<slt:ignore>data/csv/big_number.csv	CLOSE
+t	<slt:ignore>data/csv/big_number.csv	OPEN
+t	<slt:ignore>data/csv/big_number.csv	READ
 
 # Contexts are now in a separate csv file
 # TODO: is this correct?
 query rowsort
 SELECT scope
-FROM "${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_contexts.csv";
+FROM '${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_contexts.csv';
 ----
 CONNECTION
 CONNECTION
 
 # Check schema
+# serened names the normalized log's entries file sdb_log_entries.csv, as its docs on logging say
 query rowsort
-DESCRIBE FROM '${__TEST_DIR__}/logging_csv_logs_normalized/duckdb_log_entries.csv';
+DESCRIBE FROM '${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_entries.csv';
 ----
 context_id	BIGINT	YES	NULL	NULL	NULL
 log_level	VARCHAR	YES	NULL	NULL	NULL
@@ -113,12 +114,13 @@ statement ok
 CALL truncate_sdb_logs();
 
 query
-select count(*) FROM "${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_contexts.csv";
+select count(*) FROM '${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_contexts.csv';
 ----
 0
 
+# serened names the normalized log's entries file sdb_log_entries.csv, as its docs on logging say
 query
-select count(*) FROM "${__TEST_DIR__}/logging_csv_logs_normalized/duckdb_log_entries.csv";
+select count(*) FROM '${__TEST_DIR__}/logging_csv_logs_normalized/sdb_log_entries.csv';
 ----
 0
 
@@ -198,4 +200,4 @@ SELECT 1;
 query
 SELECT message FROM read_csv('${__TEST_DIR__}/logging_csv_log_delim.csv', delim=';');
 ----
-SELECT 1
+SELECT 1;

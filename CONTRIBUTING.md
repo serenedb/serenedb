@@ -13,10 +13,15 @@ Thanks for your interest in contributing! SereneDB is an early-stage project, an
 ### Clone the repository
 
 ```bash
-git clone https://github.com/serenedb/serenedb.git
+git clone --filter=blob:none https://github.com/serenedb/serenedb.git
 cd serenedb
 git submodule update --init --depth 1 --jobs=$(nproc)
 ```
+
+- `--filter=blob:none` brings the whole history without the contents of old versions, a fifth of the download. Git fetches those when a command needs them, such as `git blame` or `git log -p`; leave the option out to have everything offline.
+- After a pull that moves a submodule, run the last command again. Without `--depth 1`, git downloads a submodule's whole history when it moved to a newer upstream.
+- `scripts/shrink_checkout.py` gives an older checkout the submodules of a new one, which saves most where there are worktrees, since each has its own copy of every submodule. It prints what would go, and `--yes` does it: the history of the submodules, and the submodules that `.gitmodules` no longer has. A submodule with something that exists only on your machine, such as a commit you never pushed, a stash or a change that would go with it, stays as it is and is listed with the reason. The files of the submodules that stay are not touched, so nothing rebuilds, and neither is anything of the main repository. It also takes other checkouts: `scripts/shrink_checkout.py ~/serenedb ~/serenedb2`.
+- The data that only tests read is in `tests/resources`, which the last command leaves out. `scripts/ci/test.py` checks out the directories of it that the tests it runs read; before running such a test by hand, run `git submodule update --init --checkout --depth 1 tests/resources`.
 
 > **Using SSH?** Submodule URLs are HTTPS for easy cloning. If you prefer SSH, add this to your global git config:
 > ```bash
@@ -25,7 +30,7 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 
 ### Build prerequisites
 
-- Compiler: clang-23 / clang++-23, the same as CI. `sudo scripts/setup_dev_toolchain.sh` installs it from apt.llvm.org on Ubuntu and points `clang`, `clang++`, `lld`, `lldb`, `clangd` and the other LLVM tools at it.
+- Compiler: the official LLVM 23.1.8 release, the same binary as CI's. On Ubuntu, `sudo scripts/setup_dev_toolchain.sh --yes` installs it under `/opt`, points `clang`, `clang++`, `lld`, `clangd` and the other LLVM tools at it, with and without `-23`, takes `lldb` from apt.llvm.org, gives the machine one compiler cache for all its users ([below](#debug-info-and-disk-use)), and removes every other LLVM and every user's own ccache. Without `--yes` it prints what it would do.
 - Build system: Ninja
 - CMake >= 3.28
 - Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
@@ -72,8 +77,8 @@ Every binary links most of the server statically, so debug info dominates its si
   ```
 
   lldb and gdb pick up `<binary>.dwp` beside the binary automatically.
-- **Relative paths**: no build output holds an absolute path. `__FILE__` and coverage name sources relative to the repo root (`server/...`); debug info names the build directory relative to the repo root and sources relative to it, so lldb, perf and `llvm-symbolizer` find sources and `.dwo` files when run from the repo root (or point lldb at the checkout with `settings set target.source-map . <checkout>`). The build directory must not be the repo root itself. With ccache's `base_dir` set to a directory above your checkouts and `hash_dir = false`, checkouts at different paths share the cache, CI's included.
-- **ccache**: one build of a preset takes about 2 GB of cache (measured: `clangd` 2.2 GB, `perf` 1.7 GB), so ccache's default `max_size` of 5 GB keeps about two builds. Give it about 10 GB per preset you build, `ccache --max-size=30G` for three, so switching branches still hits.
+- **Relative paths**: no build output holds an absolute path, except that the debug info of a build without ccache names libc++'s headers by theirs. `__FILE__` and coverage name sources relative to the repo root (`server/...`); debug info names the build directory relative to the repo root and sources relative to it, so lldb, perf and `llvm-symbolizer` find sources and `.dwo` files when run from the repo root (or point lldb at the checkout with `settings set target.source-map . <checkout>`). The build directory must not be the repo root itself.
+- **ccache**: once it is installed, every build compiles through it and nothing needs setting: checkouts at any path, whatever name the compiler is given, share results. `-DSDB_CCACHE=OFF` compiles without it. One build of a preset takes about 2 GB of cache (measured: `clangd` 2.2 GB, `perf` 1.7 GB), so ccache's default `max_size` of 5 GB keeps about two builds: give a cache of your own about 10 GB per preset you build, `ccache --max-size=30G` for three, so switching branches still hits. `sudo scripts/setup_build_cache.sh` gives all users of a machine one cache, which also asks the caches of other machines, or S3, for what it lacks; without `--yes` it prints what it would do ([CI](.claude/rules/ci.md), "The compiler cache").
 - **Thin archives**: static libraries (except on macOS) only reference their objects instead of holding copies, so they cannot be moved or installed without the build directory -- nothing in the build does that.
 
 The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
@@ -82,9 +87,11 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 - With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
 - The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
+`serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
+
 ### The search-benchmark-game build
 
-`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `icu` extension, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
+`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `core_functions` and `icu` extensions, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
 
 ```bash
 cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON
@@ -128,7 +135,7 @@ Connect via psql: `psql -h localhost -p 7890 -U postgres`
 Everything else has a page of its own under `.claude/rules/`. Claude Code loads a page when it opens a file the page covers, and "Branching, commits, PRs" in every session.
 
 - [Branching, commits, PRs](.claude/rules/pull-requests.md), forks included.
-- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the code from DuckDB](.claude/rules/cpp-duckdb.md) and [the submodules](.claude/rules/cpp-third-party.md).
+- [C++](.claude/rules/cpp.md): what all our C++ shares, performance and SIMD included, and the pages for [our code](.claude/rules/cpp-serenedb.md) and [the submodules](.claude/rules/cpp-third-party.md).
 - [Tests](.claude/rules/testing.md) and [writing sqllogic tests](.claude/rules/sqllogic.md).
 - [CI](.claude/rules/ci.md).
 - [Documentation](.claude/rules/docs.md).

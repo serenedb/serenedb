@@ -9,34 +9,27 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/vector_size.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+
+#include <bit>
+#include <memory>
+#include <string>
 
 namespace duckdb {
 
 class Vector;
 struct ClusteredAggrState;
 
-using DictProps = unsafe_unique_array<int64_t>;
+using DictProps = std::unique_ptr<int64_t[]>;
 
-// log2 is constexpr only from C++26.
-// Only powers of two are supported
-static_assert((STANDARD_VECTOR_SIZE & (STANDARD_VECTOR_SIZE - 1)) == 0);
-template <unsigned int Arg>
-constexpr uint64_t c_log2() {
-	if constexpr (Arg < 2) {
-		return 0;
-	} else {
-		return 1 + c_log2<Arg / 2>();
-	}
-}
+static_assert(std::has_single_bit(STANDARD_VECTOR_SIZE));
 
 // Users of I64VectorSumSafe accumulate sum into int64_t. One bit is for sign,
 // and there are log2(vector size) bits occupied by Vector values, so we can
 // guarantee no overflow if at most 64 - 1 - log2(size) bits are set.
-static constexpr uint64_t VECTOR_SIZE_LOG2 = c_log2<STANDARD_VECTOR_SIZE>();
+static constexpr uint64_t VECTOR_SIZE_LOG2 = std::countr_zero(STANDARD_VECTOR_SIZE);
 static constexpr uint64_t SUM_OVERFLOW_MAX_BITS = 64 - 1 - VECTOR_SIZE_LOG2;
 static constexpr uint64_t SUM_OVERFLOW_MASK = ~((uint64_t(1) << SUM_OVERFLOW_MAX_BITS) - 1);
 static inline bool I64VectorSumSafe(int64_t v) {
@@ -124,19 +117,21 @@ private:
 
 //! Scratch state shared by GroupedAggregateHashTable and PerfectAggregateHashTable.
 struct ClusteredAggrState {
-	unsafe_unique_array<sel_t> arena;
-	unsafe_unique_array<uint64_t> slots;
-	unsafe_unique_array<ClusteredAggr::GroupRun> group_runs;
-	mutable unsafe_unique_array<sel_t> composed_sel_data;
+	std::unique_ptr<sel_t[]> arena;
+	std::unique_ptr<uint64_t[]> slots;
+	std::unique_ptr<ClusteredAggr::GroupRun[]> group_runs;
+	mutable std::unique_ptr<sel_t[]> composed_sel_data;
 	bool all_clustered = false;
 	idx_t n_clustered = 0;
 	idx_t skipped_opportunities = 0;
 	idx_t retry_backoff = 1;
 
-	mutable unordered_map<string, DictProps> dict_props;
+	mutable irs::containers::NodeHashMap<std::string, DictProps> dict_props;
 
 	void Initialize();
 	bool TryBuild(ClusteredAggr &clustered, const uint64_t *group_ids, idx_t count);
+	void BuildRuns(ClusteredAggr &clustered, const sel_t starts[], idx_t runs, const data_ptr_t groups[],
+	               idx_t state_offset);
 	optional_ptr<const DictProps> GetDictProps(const Vector &input) const;
 };
 

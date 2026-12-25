@@ -8,15 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
 namespace duckdb {
 
 class BufferManager;
-class ClientContext;
 
-using batch_map_t = map<idx_t, unique_ptr<ColumnDataCollection>>;
+using batch_map_t = std::map<idx_t, std::unique_ptr<ColumnDataCollection>>;
 using batch_iterator_t = typename batch_map_t::iterator;
 
 struct BatchedChunkIteratorRange {
@@ -34,13 +33,7 @@ struct BatchedChunkScanState {
 class BatchedDataCollection {
 public:
 	DUCKDB_API
-	BatchedDataCollection(ClientContext &context, vector<LogicalType> types,
-	                      ColumnDataAllocatorType allocator_type = ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR,
-	                      ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
-	DUCKDB_API
-	BatchedDataCollection(ClientContext &context, vector<LogicalType> types, batch_map_t batches,
-	                      ColumnDataAllocatorType allocator_type = ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR,
-	                      ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
+	explicit BatchedDataCollection(std::vector<LogicalType> types, optional_ptr<BufferManager> buffer_manager = nullptr);
 
 	//! Appends a datachunk with the given batch index to the batched collection
 	DUCKDB_API void Append(DataChunk &input, idx_t batch_index);
@@ -58,7 +51,7 @@ public:
 	DUCKDB_API void Scan(BatchedChunkScanState &state, DataChunk &output);
 
 	//! Fetch a column data collection from the batched data collection - this consumes all of the data stored within
-	DUCKDB_API unique_ptr<ColumnDataCollection> FetchCollection();
+	DUCKDB_API std::unique_ptr<ColumnDataCollection> FetchCollection();
 
 	//! Inspect how many tuples this batched data collection contains
 	DUCKDB_API idx_t Count() const;
@@ -67,7 +60,7 @@ public:
 	BatchedChunkIteratorRange BatchRange(idx_t begin = 0, idx_t end = DConstants::INVALID_INDEX);
 
 private:
-	unique_ptr<ColumnDataCollection> CreateCollection() const;
+	std::unique_ptr<ColumnDataCollection> CreateCollection() const;
 
 	struct CachedCollection {
 		idx_t batch_index = DConstants::INVALID_INDEX;
@@ -75,12 +68,10 @@ private:
 		ColumnDataAppendState append_state;
 	};
 
-	ClientContext &context;
-	vector<LogicalType> types;
-	ColumnDataAllocatorType allocator_type;
-	ColumnDataCollectionLifetime lifetime;
+	std::vector<LogicalType> types;
+	optional_ptr<BufferManager> buffer_manager;
 	//! The data of the batched chunk collection - a set of batch_index -> ColumnDataCollection pointers
-	map<idx_t, unique_ptr<ColumnDataCollection>> data;
+	std::map<idx_t, std::unique_ptr<ColumnDataCollection>> data;
 	//! The last batch collection that was inserted into
 	CachedCollection last_collection;
 };

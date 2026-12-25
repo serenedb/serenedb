@@ -7,11 +7,11 @@ namespace duckdb {
 
 class VariantStringWriter {
 public:
-	explicit VariantStringWriter(VariantJSONWriter &json_writer, string &error)
+	explicit VariantStringWriter(VariantJSONWriter &json_writer, std::string &error)
 	    : error(error), json_writer(json_writer) {
 	}
 
-	void operator()(const optional<VariantNode> &node, VectorWriter<string_t> &string_writer) const {
+	void operator()(const std::optional<VariantNode> &node, VectorWriter<string_t> &string_writer) const {
 		if (!node || node->IsNull() || node->GetTypeId() == VariantLogicalType::VARIANT_NULL) {
 			string_writer.WriteNull();
 			return;
@@ -32,12 +32,12 @@ public:
 	}
 
 private:
-	string &error;
+	std::string &error;
 	VariantJSONWriter &json_writer;
 };
 
 static void VariantExtractStringFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	string error;
+	std::string error;
 	VariantJSONWriter json_writer(&state.GetContext());
 	VariantPathFunction::Execute<string_t>(input, state, result, VariantStringWriter(json_writer, error));
 }

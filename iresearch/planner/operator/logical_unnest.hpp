@@ -28,15 +28,15 @@ public:
 	TableIndex unnest_index;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::unique_ptr<LogicalOperator> Copy() const final;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 protected:
 	void ResolveTypes() override;
 	optional_ptr<LogicalOperator> GetBindingChild() override;
-	void DeriveColumnBindings(vector<ColumnBinding> &bindings) override;
+	void DeriveColumnBindings(std::vector<ColumnBinding> &bindings) override;
 };
 } // namespace duckdb

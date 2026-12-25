@@ -1,5 +1,7 @@
 #include "iresearch/inet/inet_ipaddress.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -292,9 +294,9 @@ static uint16_t classful_mask(uint32_t first_octet, size_t octets) {
 }
 
 INET_IPAddress cidr_from_string(const char *data, size_t size) {
-	const std::string text(data, size);
+	const std::string_view text(data, size);
 	const size_t slash = text.find('/');
-	const std::string address = text.substr(0, slash);
+	const auto address = text.substr(0, slash);
 	size_t octets = 1;
 	for (char ch : address) {
 		if (ch == ':') {
@@ -305,12 +307,9 @@ INET_IPAddress cidr_from_string(const char *data, size_t size) {
 	if (address.empty() || octets >= 4) {
 		return ipaddress_from_string(data, size);
 	}
-	std::string expanded = address;
-	for (size_t i = octets; i < 4; i++) {
-		expanded += ".0";
-	}
-	if (slash != std::string::npos) {
-		expanded += text.substr(slash);
+	const auto missing_octets = std::string_view(".0.0.0").substr(0, 2 * (4 - octets));
+	if (slash != std::string_view::npos) {
+		const auto expanded = absl::StrCat(address, missing_octets, text.substr(slash));
 		return ipaddress_from_string(expanded.data(), expanded.size());
 	}
 	uint32_t first_octet = 0;
@@ -320,7 +319,7 @@ INET_IPAddress cidr_from_string(const char *data, size_t size) {
 		}
 		first_octet = first_octet * 10 + (uint32_t)(address[i] - '0');
 	}
-	expanded += "/" + std::to_string(classful_mask(first_octet, octets));
+	const auto expanded = absl::StrCat(address, missing_octets, "/", classful_mask(first_octet, octets));
 	return ipaddress_from_string(expanded.data(), expanded.size());
 }
 
@@ -403,13 +402,10 @@ static size_t ipaddress_to_string_ipv6(const INET_IPAddress *ip, char *buffer, s
 				pos += snprintf(buffer + pos, buffer_size - pos, ":");
 			}
 		} else if (
-		    // Deprecated IPv4 form with all leading zeros (except handle special
-		    // case ::1)
-		    (i == 6 && zero_start == 0 && zero_end == 6 && quibbles[7] != 1)
+		    // Deprecated IPv4 form with all leading zeros
+		    (i == 6 && zero_start == 0 && zero_end == 6)
 		    // Ipv4-mapped addresses: ::ffff:111.222.33.44
-		    || (i == 6 && zero_start == 0 && zero_end == 5 && quibbles[5] == 0xffff)
-		    // Ipv4 translated addresses: ::ffff:0:111.222.33.44
-		    || (i == 6 && zero_start == 0 && zero_end == 4 && quibbles[4] == 0xffff && quibbles[5] == 0)) {
+		    || (i == 6 && zero_start == 0 && zero_end == 5 && quibbles[5] == 0xffff)) {
 			// Pass along the lower 2 quibbles, and use the IPv4 default mask to
 			// suppress IPv4 formatting from trying to print a mask value
 			uint32_t ipv4_addr = (uint32_t)(ip->address.lower & 0xffffffff);

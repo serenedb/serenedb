@@ -10,8 +10,12 @@ target_sources(
         count/make_subtract_disjunction.cpp
         count/make_term_counts.cpp
         detail/bitset_build.cpp
+        detail/bitset_of.cpp
+        detail/boolean_bitset.cpp
+        detail/clause_rank.cpp
         detail/collectors.cpp
         detail/compiled_phrase.cpp
+        detail/exclusion_of.cpp
         detail/pattern_cache.cpp
         detail/row_values.cpp
         detail/term_acceptor.cpp
@@ -73,41 +77,75 @@ target_sources(
         top/make_all.cpp
         top/make_posting.cpp
         top/make_pruned.cpp
+        top/make_pruned_boolean.cpp
         top/make_pruned_posting.cpp
         top/make_pruned_req_opt.cpp
         top/make_token_phrase.cpp
+        top/pruned_union.cpp
 )
 
 sdb_instantiation_axis(
     IRS_PLANS
-    "count FAMILY=count::Family CTX=count::Context MAKER=DocsMaker INCLUDE=iresearch/search/count/family.hpp"
-    "docs FAMILY=docs::Family CTX=docs::Context MAKER=DocsMaker INCLUDE=iresearch/search/docs/family.hpp"
-    "fill_docs FAMILY=fill::Family CTX=utils::Empty MAKER=DocsMaker INCLUDE=iresearch/search/fill/family.hpp"
-    "fill_scored FAMILY=fill::Family CTX=fill::Family::ScoredContext MAKER=ScoredMaker INCLUDE=iresearch/search/fill/family.hpp"
-    "hits FAMILY=hits::Family CTX=hits::Context MAKER=ScoredMaker INCLUDE=iresearch/search/hits/family.hpp"
-    "lead_docs FAMILY=lead::Family CTX=utils::Empty MAKER=DocsMaker INCLUDE=iresearch/search/lead/family.hpp"
-    "lead_scored FAMILY=lead::Family CTX=ScoredCtx MAKER=ScoredMaker INCLUDE=iresearch/search/lead/family.hpp"
-    "probe_docs FAMILY=probe::Family CTX=probe::Family::DocsContext MAKER=DocsMaker INCLUDE=iresearch/search/probe/family.hpp PLANNER=iresearch/search/probe/boolean_planner.hpp"
-    "probe_scored FAMILY=probe::Family CTX=probe::Family::ScoredContext MAKER=ScoredMaker INCLUDE=iresearch/search/probe/family.hpp PLANNER=iresearch/search/probe/boolean_planner.hpp"
-    "top FAMILY=top::Family CTX=top::Context MAKER=ScoredMaker INCLUDE=iresearch/search/top/family.hpp"
+    "count FAMILY=count::Family CTX=count::Context INCLUDE=iresearch/search/count/family.hpp"
+    "docs FAMILY=docs::Family CTX=docs::Context INCLUDE=iresearch/search/docs/family.hpp"
+    "fill_docs FAMILY=fill::Family CTX=utils::Empty INCLUDE=iresearch/search/fill/family.hpp"
+    "fill_scored FAMILY=fill::Family CTX=fill::Family::ScoredContext INCLUDE=iresearch/search/fill/family.hpp"
+    "hits FAMILY=hits::Family CTX=hits::Context INCLUDE=iresearch/search/hits/family.hpp"
+    "lead_docs FAMILY=lead::Family CTX=utils::Empty INCLUDE=iresearch/search/lead/family.hpp"
+    "lead_scored FAMILY=lead::Family CTX=ScoredCtx INCLUDE=iresearch/search/lead/family.hpp"
+    "probe_docs FAMILY=probe::Family CTX=probe::Family::DocsContext INCLUDE=iresearch/search/probe/family.hpp PLANNER=iresearch/search/probe/boolean_planner.hpp"
+    "probe_scored FAMILY=probe::Family CTX=probe::Family::ScoredContext INCLUDE=iresearch/search/probe/family.hpp PLANNER=iresearch/search/probe/boolean_planner.hpp"
+    "top FAMILY=top::Family CTX=top::Context INCLUDE=iresearch/search/top/family.hpp"
 )
+set(irs_makers
+    "count FAMILY=count::Family MAKER=DocsMaker INCLUDE=iresearch/search/count/family.hpp"
+    "docs FAMILY=docs::Family MAKER=DocsMaker INCLUDE=iresearch/search/docs/family.hpp"
+    "fill_docs FAMILY=fill::Family MAKER=DocsMaker INCLUDE=iresearch/search/fill/family.hpp"
+    "fill_constant FAMILY=fill::Family MAKER=ConstantMaker INCLUDE=iresearch/search/fill/family.hpp"
+    "fill_scored FAMILY=fill::Family MAKER=ScoredMaker INCLUDE=iresearch/search/fill/family.hpp"
+    "hits_constant FAMILY=hits::Family MAKER=ConstantMaker INCLUDE=iresearch/search/hits/family.hpp"
+    "hits_scored FAMILY=hits::Family MAKER=ScoredMaker INCLUDE=iresearch/search/hits/family.hpp"
+    "lead_docs FAMILY=lead::Family MAKER=DocsMaker INCLUDE=iresearch/search/lead/family.hpp"
+    "lead_constant FAMILY=lead::Family MAKER=ConstantMaker INCLUDE=iresearch/search/lead/family.hpp"
+    "lead_scored FAMILY=lead::Family MAKER=ScoredMaker INCLUDE=iresearch/search/lead/family.hpp"
+    "probe_docs FAMILY=probe::Family MAKER=DocsMaker INCLUDE=iresearch/search/probe/family.hpp"
+    "probe_constant FAMILY=probe::Family MAKER=ConstantMaker INCLUDE=iresearch/search/probe/family.hpp"
+    "probe_scored FAMILY=probe::Family MAKER=ScoredMaker INCLUDE=iresearch/search/probe/family.hpp"
+    "top_constant FAMILY=top::Family MAKER=ConstantMaker INCLUDE=iresearch/search/top/family.hpp"
+    "top_scored FAMILY=top::Family MAKER=ScoredMaker INCLUDE=iresearch/search/top/family.hpp"
+)
+sdb_instantiation_axis(IRS_MAKERS ${irs_makers})
 sdb_instantiation_axis(
-    IRS_MASK_SLICES
-    "unmasked PIN=irs::Pin<irs::detail::MaskedAxis,false>"
-    "bitsets PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Bitsets>"
-    "arrays PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Arrays>"
-    "runs PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Runs>"
-    "mixed PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Mixed>"
-    "bitset PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Bitset>"
-    "array PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Array>"
-    "run PIN=irs::Pin<irs::detail::MaskedAxis,true>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Run>"
+    IRS_PHRASE_MAKERS
+    ${irs_makers}
+    "top_pruned FAMILY=top::Family MAKER=PrunedMaker INCLUDE=iresearch/search/top/make_phrase_pruned.hpp"
+)
+set(irs_exclude_slices
+    "plain PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Plain>"
+    "bitsets PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Bitsets>"
+    "arrays PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Arrays>"
+    "runs PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Runs>"
+    "mixed PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Mixed>"
+    "bitset PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Bitset>"
+    "array PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Array>"
+    "run PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Masked>,irs::Pin<irs::DocsMaskAxis,irs::MaskKind::Run>"
+)
+set(irs_folded_slice
+    "folded PIN=irs::Pin<irs::detail::ExcludeKindAxis,irs::detail::ExcludeKind::Folded>"
+)
+sdb_instantiation_axis(IRS_EXCLUDE_SLICES ${irs_exclude_slices})
+sdb_instantiation_axis(IRS_FOLDED_SLICE ${irs_folded_slice})
+sdb_instantiation_axis(
+    IRS_ALL_EXCLUDE_SLICES
+    ${irs_exclude_slices}
+    ${irs_folded_slice}
 )
 sdb_instantiation_axis(
     IRS_INPUTS
     "mapped PIN=irs::Pin<irs::InputAxis,irs::InputKey::Mapped>"
     "stream PIN=irs::Pin<irs::InputAxis,irs::InputKey::Stream>"
 )
-set(irs_slice "irs::Pins<@MASK.PIN@,@INPUT.PIN@>")
+set(irs_slice "irs::Pins<@EXCLUDE.PIN@,@INPUT.PIN@>")
 set(irs_input_slice "irs::Pins<@INPUT.PIN@>")
 sdb_instantiation_axis(
     IRS_SCORING
@@ -124,6 +162,7 @@ sdb_instantiation_axis(
     "plain MATCH=Plain"
     "intervals MATCH=Intervals"
     "slop MATCH=Slop"
+    "open_gap MATCH=OpenGap"
 )
 sdb_instantiation_axis(IRS_NGRAM_MATCHES "all MATCH=All" "threshold MATCH=Threshold")
 sdb_instantiation_axis(
@@ -136,6 +175,126 @@ sdb_instantiation_axis(
     "phrase_variadic TYPE=VariadicPhraseQuery,PhraseQuery MAKE=iresearch/search/detail/phrase_of.hpp"
     "term TYPE=TermQuery MAKE=iresearch/search/detail/make_term.hpp HEADER=iresearch/search/queries/term_query.hpp"
     "token_phrase TYPE=TokenPhraseQuery MAKE=iresearch/search/detail/token_phrase_of.hpp"
+)
+
+sdb_instantiation_axis(
+    IRS_MASK_KINDS
+    "bitsets KIND=irs::MaskKind::Bitsets"
+    "arrays KIND=irs::MaskKind::Arrays"
+    "runs KIND=irs::MaskKind::Runs"
+    "mixed KIND=irs::MaskKind::Mixed"
+    "bitset KIND=irs::MaskKind::Bitset"
+    "array KIND=irs::MaskKind::Array"
+    "run KIND=irs::MaskKind::Run"
+)
+sdb_instantiation_axis(
+    IRS_MERGES
+    "sum MERGE=irs::ScoreMergeType::Sum"
+    "max MERGE=irs::ScoreMergeType::Max"
+)
+sdb_instantiation_axis(
+    IRS_READERS
+    "mapped READER=duckdb::MemoryReader"
+    "stream READER=duckdb::InputFileReader"
+)
+
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX docs_masks
+    NAMESPACE irs
+    INCLUDE iresearch/index/docs_mask/docs_mask.hpp
+    CALL
+        "template class DocsMaskBase<DocsMask<@KIND.KIND@>>;
+template class docs_mask::Chunked<DocsMask<@KIND.KIND@>, @KIND.KIND@>;
+template class DocsMask<@KIND.KIND@>;"
+    EXPAND KIND=IRS_MASK_KINDS
+)
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX postings
+    NAMESPACE irs
+    INCLUDE
+        iresearch/formats/posting/block_index.hpp
+        iresearch/search/detail/posting_count.hpp
+        iresearch/search/detail/posting_fill.hpp
+        iresearch/search/detail/posting_pos.hpp
+        iresearch/search/detail/posting_probe.hpp
+        iresearch/search/detail/posting_window_scored.hpp
+        iresearch/search/fill/leaves.hpp
+        iresearch/search/lead/posting_docs.hpp
+        iresearch/search/lead/posting_scored.hpp
+        iresearch/search/probe/posting_scored.hpp
+    CALL
+        "template void BlockCursor<@INPUT.READER@>::Load(const @INPUT.READER@&);
+template void detail::PostingLeaf<@INPUT.READER@, detail::kPosShape>::ReadLeafDelta(doc_id_t);
+template void detail::PostingLeaf<@INPUT.READER@, detail::kCursorShape>::ReadLeafDelta(doc_id_t);
+template bool detail::PostingLeaf<@INPUT.READER@, detail::kCursorShape>::ReadToDelta(doc_id_t);
+template void detail::PostingLeaf<@INPUT.READER@, detail::kCursorScoredShape>::ReadLeafDelta(doc_id_t);
+template bool detail::PostingLeaf<@INPUT.READER@, detail::kCursorScoredShape>::ReadToDelta(doc_id_t);
+template class detail::PostingCount<@INPUT.READER@>;
+template class detail::PostingFill<@INPUT.READER@>;
+template class fill::AndLeaves<detail::PostingFill<@INPUT.READER@>>;
+template class detail::PostingLead<@INPUT.READER@>;
+template class detail::PostingLeadScored<@INPUT.READER@>;
+template class detail::PostingPos<@INPUT.READER@, false>;
+template class detail::PostingPos<@INPUT.READER@, true>;
+template class detail::PostingProbe<@INPUT.READER@>;
+template class detail::PostingProbeScored<@INPUT.READER@>;"
+    EXPAND INPUT=IRS_READERS
+)
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX merges
+    NAMESPACE irs
+    INCLUDE
+        iresearch/search/detail/posting_fill.hpp
+        iresearch/search/detail/posting_window_scored.hpp
+    CALL
+        "template doc_id_t detail::PostingFill<@INPUT.READER@>::FillMerge<@MERGE.MERGE@>(doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
+template class detail::PostingWindowScored<@INPUT.READER@, @MERGE.MERGE@, false>;
+template class detail::PostingWindowScored<@INPUT.READER@, @MERGE.MERGE@, true>;"
+    EXPAND INPUT=IRS_READERS MERGE=IRS_MERGES
+)
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX pruned
+    NAMESPACE irs
+    INCLUDE
+        iresearch/search/top/disjunction_leaves.hpp
+        iresearch/search/top/posting_pruned_clause.hpp
+        iresearch/search/top/posting_pruned_disj.hpp
+        iresearch/search/top/posting_pruned_lead.hpp
+    CALL
+        "template void detail::PostingLeaf<@INPUT.READER@, top::kPrunedShape>::ReadLeafDelta(doc_id_t);
+template class top::PrunedLeafBase<@INPUT.READER@, false>;
+template class top::PrunedProbeBase<@INPUT.READER@>;
+template class top::PostingPrunedClause<@INPUT.READER@>;
+template class top::PostingPrunedDisj<@INPUT.READER@>;
+template class top::PostingPrunedLead<@INPUT.READER@>;
+template class top::DisjunctionLead<@INPUT.READER@>;"
+    EXPAND INPUT=IRS_READERS
+)
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX exclude_window
+    NAMESPACE irs
+    INCLUDE iresearch/search/detail/exclusion_of.hpp
+    CALL
+        "template class detail::BooleanWindowBase<detail::ExcludeWindow, utils::Empty, false, false>;
+template fill::SetLeaves<fill::Erased>::SetLeaves(size_t, fill::TakeNodes&&);"
+)
+sdb_instantiate(
+    iresearch
+    DIR search/leaves
+    PREFIX admit
+    NAMESPACE irs::top
+    INCLUDE iresearch/search/top/admit.hpp
+    CALL "template class Admit<irs::detail::TableFilter*>;"
 )
 
 sdb_instantiate(
@@ -184,8 +343,22 @@ sdb_instantiate(
         @PLAN.INCLUDE@
     CALL
         "template struct ExclusionMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_slice}>;"
-    AXES PLAN=IRS_PLANS MASK=IRS_MASK_SLICES
+    AXES PLAN=IRS_PLANS EXCLUDE=IRS_EXCLUDE_SLICES
     EXPAND INPUT=IRS_INPUTS
+    SKIP probe_docs probe_scored
+)
+sdb_instantiate(
+    iresearch
+    DIR search/boolean
+    PREFIX exclusion_folded
+    NAMESPACE irs::detail::builder
+    INCLUDE
+        iresearch/search/detail/boolean_exclusion.hpp
+        @PLAN.INCLUDE@
+    CALL
+        "template struct ExclusionMaker<@PLAN.FAMILY@, @PLAN.CTX@, ${irs_slice}>;"
+    AXES INPUT=IRS_INPUTS
+    EXPAND PLAN=IRS_PLANS EXCLUDE=IRS_FOLDED_SLICE
     SKIP probe_docs probe_scored
 )
 set(irs_exclusion_window_call
@@ -198,7 +371,7 @@ sdb_instantiate(
     NAMESPACE irs::detail::builder
     INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
     CALL "${irs_exclusion_window_call}"
-    AXES PLAN=IRS_PLANS MASK=IRS_MASK_SLICES INPUT=IRS_INPUTS
+    AXES PLAN=IRS_PLANS EXCLUDE=IRS_EXCLUDE_SLICES INPUT=IRS_INPUTS
     SKIP count docs fill_docs fill_scored lead_docs lead_scored probe_docs
          probe_scored
 )
@@ -209,9 +382,20 @@ sdb_instantiate(
     NAMESPACE irs::detail::builder
     INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
     CALL "${irs_exclusion_window_call}"
-    AXES PLAN=IRS_PLANS MASK=IRS_MASK_SLICES
+    AXES PLAN=IRS_PLANS EXCLUDE=IRS_EXCLUDE_SLICES
     EXPAND INPUT=IRS_INPUTS
     SKIP fill_scored hits lead_scored top probe_docs probe_scored
+)
+sdb_instantiate(
+    iresearch
+    DIR search/boolean
+    PREFIX exclusion_window_folded
+    NAMESPACE irs::detail::builder
+    INCLUDE iresearch/search/detail/boolean_exclusion_window.hpp @PLAN.INCLUDE@
+    CALL "${irs_exclusion_window_call}"
+    AXES INPUT=IRS_INPUTS
+    EXPAND PLAN=IRS_PLANS EXCLUDE=IRS_FOLDED_SLICE
+    SKIP fill_scored lead_scored probe_docs probe_scored
 )
 sdb_instantiate(
     iresearch
@@ -228,12 +412,37 @@ sdb_instantiate(
 sdb_instantiate(
     iresearch
     DIR search/boolean
+    PREFIX negation_scored
+    NAMESPACE irs::detail::builder
+    INCLUDE
+        iresearch/search/detail/boolean_negation.hpp
+        @PLAN.INCLUDE@
+    CALL "template struct ScoredNegationMaker<@PLAN.FAMILY@, @PLAN.CTX@>;"
+    EXPAND PLAN=IRS_PLANS
+    SKIP count docs fill_docs fill_scored lead_docs lead_scored probe_docs
+         probe_scored
+)
+sdb_instantiate(
+    iresearch
+    DIR search/boolean
     PREFIX probe_exclusion
     NAMESPACE irs::probe
     INCLUDE iresearch/search/probe/boolean_exclusion.hpp
     CALL "template struct ExclusionMaker<@SCORING.SCORING@, ${irs_slice}>;"
-    AXES SCORING=IRS_SCORING MASK=IRS_MASK_SLICES
+    AXES SCORING=IRS_SCORING EXCLUDE=IRS_EXCLUDE_SLICES
     EXPAND INPUT=IRS_INPUTS
+)
+sdb_instantiate(
+    iresearch
+    DIR search/boolean
+    PREFIX probe_exclusion_folded
+    NAMESPACE irs::probe
+    INCLUDE iresearch/search/probe/boolean_exclusion.hpp
+    CALL "template struct ExclusionMaker<@SCORING.SCORING@, ${irs_slice}>;"
+    EXPAND
+        SCORING=IRS_SCORING
+        EXCLUDE=IRS_FOLDED_SLICE
+        INPUT=IRS_INPUTS
 )
 sdb_instantiate(
     iresearch
@@ -251,7 +460,7 @@ sdb_instantiate(
     NAMESPACE irs::top
     INCLUDE iresearch/search/top/make_pruned_conjunction.hpp
     CALL "template struct PrunedConjunctionMaker<${irs_slice}>;"
-    AXES MASK=IRS_MASK_SLICES INPUT=IRS_INPUTS
+    AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
 sdb_instantiate(
     iresearch
@@ -260,7 +469,7 @@ sdb_instantiate(
     NAMESPACE irs::top
     INCLUDE iresearch/search/top/make_pruned_conjunction_nested.hpp
     CALL "template struct NestedPrunedConjunctionMaker<${irs_slice}>;"
-    AXES MASK=IRS_MASK_SLICES INPUT=IRS_INPUTS
+    AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
 sdb_instantiate(
     iresearch
@@ -268,20 +477,17 @@ sdb_instantiate(
     PREFIX pruned_disjunction
     NAMESPACE irs::top
     INCLUDE iresearch/search/top/make_pruned_disjunction.hpp
-    CALL
-        "template struct PrunedDisjunctionMaker<true, irs::detail::PostingClause, ${irs_slice}>;"
-    AXES MASK=IRS_MASK_SLICES INPUT=IRS_INPUTS
+    CALL "template struct PrunedDisjunctionMaker<${irs_slice}>;"
+    AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES INPUT=IRS_INPUTS
 )
 sdb_instantiate(
     iresearch
     DIR search/top
-    PREFIX pruned_phrase
+    PREFIX pruned_union
     NAMESPACE irs::top
-    INCLUDE iresearch/search/top/make_phrase_pruned.hpp
-    CALL
-        "template struct PhraseMaker<irs::detail::PhraseMatch::@MATCH.MATCH@, @PHRASE.QUERY@>;"
-    AXES PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
-    SKIP slop
+    INCLUDE iresearch/search/top/make_pruned_disjunction.hpp
+    CALL "template struct PrunedUnionMaker<irs::Pins<@EXCLUDE.PIN@>>;"
+    AXES EXCLUDE=IRS_ALL_EXCLUDE_SLICES
 )
 sdb_instantiate(
     iresearch
@@ -290,10 +496,11 @@ sdb_instantiate(
     INCLUDE
         iresearch/search/detail/make_impl.hpp
         iresearch/search/detail/phrase_of.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, PhraseKind<PhraseMatch::@MATCH.MATCH@>, @PHRASE.QUERY@>;"
-    AXES PLAN=IRS_PLANS PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, PhraseKind<PhraseMatch::@MATCH.MATCH@>, @PHRASE.QUERY@>;"
+    AXES PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
+    EXPAND MAKER=IRS_PHRASE_MAKERS
 )
 sdb_instantiate(
     iresearch
@@ -302,34 +509,37 @@ sdb_instantiate(
     INCLUDE
         iresearch/search/detail/make_impl.hpp
         iresearch/search/detail/ngram_of.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, NGramKind<NGramMatch::@MATCH.MATCH@>, NGramSimilarityQuery>;"
-    AXES PLAN=IRS_PLANS MATCH=IRS_NGRAM_MATCHES
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, NGramKind<NGramMatch::@MATCH.MATCH@>, NGramSimilarityQuery>;"
+    AXES MATCH=IRS_NGRAM_MATCHES
+    EXPAND MAKER=IRS_MAKERS
 )
 sdb_instantiate(
     iresearch
     DIR search/token_phrase
+    PREFIX token_phrase
     NAMESPACE irs::detail
     INCLUDE
         iresearch/search/detail/make_impl.hpp
         iresearch/search/detail/token_phrase_of.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, TokenPhraseKind, TokenPhraseQuery>;"
-    AXES PLAN=IRS_PLANS
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, TokenPhraseKind, TokenPhraseQuery>;"
+    EXPAND MAKER=IRS_MAKERS
 )
 sdb_instantiate(
     iresearch
     DIR search/wildcard_ngram
+    PREFIX wildcard_ngram
     NAMESPACE irs::detail
     INCLUDE
         iresearch/search/detail/make_impl.hpp
         iresearch/search/detail/wildcard_ngram_of.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, WildcardNGramKind, WildcardNGramQuery>;"
-    AXES PLAN=IRS_PLANS
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, WildcardNGramKind, WildcardNGramQuery>;"
+    EXPAND MAKER=IRS_MAKERS
 )
 sdb_instantiate(
     iresearch
@@ -452,11 +662,11 @@ sdb_instantiate(
         iresearch/search/filters/geo_filter.hpp
         iresearch/search/queries/geo_query.hpp
         iresearch/search/detail/make_impl.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
-    AXES PLAN=IRS_PLANS ACCEPTOR=IRS_GEO_ACCEPTORS
-    EXPAND PARSER=IRS_GEO_PARSERS
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
+    AXES ACCEPTOR=IRS_GEO_ACCEPTORS
+    EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
 )
 sdb_instantiate(
     iresearch
@@ -469,11 +679,11 @@ sdb_instantiate(
         iresearch/search/filters/geo_filter.hpp
         iresearch/search/queries/geo_query.hpp
         iresearch/search/detail/make_impl.hpp
-        @PLAN.INCLUDE@
+        @MAKER.INCLUDE@
     CALL
-        "template struct @PLAN.MAKER@<@PLAN.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
-    AXES PLAN=IRS_PLANS
-    EXPAND PARSER=IRS_GEO_PARSERS ACCEPTOR=IRS_GEO_DISTANCE_ACCEPTORS
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
+    AXES ACCEPTOR=IRS_GEO_DISTANCE_ACCEPTORS
+    EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
 )
 sdb_instantiate(
     iresearch

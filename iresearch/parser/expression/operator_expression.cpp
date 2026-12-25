@@ -1,4 +1,5 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include "iresearch/common/exception.hpp"
@@ -8,8 +9,8 @@ namespace duckdb {
 OperatorExpression::OperatorExpression() : ParsedExpression(ExpressionType::INVALID, ExpressionClass::OPERATOR) {
 }
 
-OperatorExpression::OperatorExpression(ExpressionType type, unique_ptr<ParsedExpression> left,
-                                       unique_ptr<ParsedExpression> right)
+OperatorExpression::OperatorExpression(ExpressionType type, std::unique_ptr<ParsedExpression> left,
+                                       std::unique_ptr<ParsedExpression> right)
     : ParsedExpression(type, ExpressionClass::OPERATOR) {
 	if (left) {
 		children.push_back(std::move(left));
@@ -19,16 +20,31 @@ OperatorExpression::OperatorExpression(ExpressionType type, unique_ptr<ParsedExp
 	}
 }
 
-OperatorExpression::OperatorExpression(ExpressionType type, vector<unique_ptr<ParsedExpression>> children)
+OperatorExpression::OperatorExpression(ExpressionType type, std::vector<std::unique_ptr<ParsedExpression>> children)
     : ParsedExpression(type, ExpressionClass::OPERATOR), children(std::move(children)) {
 }
 
-string OperatorExpression::ToString() const {
-	return ToString<OperatorExpression, ParsedExpression>(*this);
+std::string OperatorExpression::ToString() const {
+	if (GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
+		return ToString<OperatorExpression>(*this);
+	}
+	const auto &field = *children[1];
+	if (field.GetExpressionClass() == ExpressionClass::CONSTANT) {
+		if (const auto &literal = field.Cast<ConstantExpression>().GetLiteral(); literal.kind == LiteralKind::STRING) {
+			return absl::StrCat("(", children[0]->ToString(), ").", SQLIdentifier::ToString(literal.text));
+		}
+	}
+	return absl::StrCat("struct_extract(", children[0]->ToString(), ", ", field.ToString(), ")");
 }
 
-unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {
-	return make_uniq<FunctionExpression>("list_value", vector<unique_ptr<ParsedExpression>>());
+void OperatorExpression::VerifyChildCount() const {
+	if (GetExpressionType() == ExpressionType::ARROW && children.size() != 2) {
+		throw SerializationException("The -> operator must have two operands");
+	}
+}
+
+std::unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {
+	return std::make_unique<FunctionExpression>("list_value", std::vector<std::unique_ptr<ParsedExpression>>());
 }
 
 } // namespace duckdb

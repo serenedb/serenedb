@@ -9,8 +9,9 @@
 #pragma once
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <optional>
+#include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function.hpp"
@@ -24,30 +25,31 @@ class TimestampTzZone;
 struct ICUDateFunc {
 	struct BindData : public FunctionData {
 		explicit BindData(ClientContext &context);
-		BindData(const string &tz_setting, const string &cal_setting);
+		BindData(const std::string &tz_setting, const std::string &cal_setting);
 		BindData(const BindData &other);
 
-		string tz_setting;
-		string cal_setting;
+		std::string tz_setting;
+		std::string cal_setting;
 		CalendarPtr calendar;
-		shared_ptr<const ZoneLUT> lut;
-		shared_ptr<const TimestampTzZone> zone;
+		std::shared_ptr<const ZoneLUT> lut;
+		std::shared_ptr<const TimestampTzZone> zone;
 
 		bool Equals(const FunctionData &other_p) const override;
-		duckdb::unique_ptr<FunctionData> Copy() const override;
+		std::unique_ptr<FunctionData> Copy() const override;
 
 		void InitCalendar();
+		bool IsGregorian() const;
 	};
 
 	struct CastData : public BoundCastData {
-		explicit CastData(duckdb::unique_ptr<FunctionData> info_p) : info(std::move(info_p)) {
+		explicit CastData(std::unique_ptr<FunctionData> info_p) : info(std::move(info_p)) {
 		}
 
-		duckdb::unique_ptr<BoundCastData> Copy() const override {
-			return make_uniq<CastData>(info->Copy());
+		std::unique_ptr<BoundCastData> Copy() const override {
+			return std::make_unique<CastData>(info->Copy());
 		}
 
-		duckdb::unique_ptr<FunctionData> info;
+		std::unique_ptr<FunctionData> info;
 	};
 
 	//! Per-thread cache of resolved time zones. Resolving a time zone name looks the name up and
@@ -56,11 +58,12 @@ struct ICUDateFunc {
 	struct CalendarCacheState : public FunctionLocalState {
 		struct CacheEntry {
 			//! The resolved time zone (nullptr if the name is invalid)
-			duckdb::unique_ptr<TimeZone> tz;
+			std::unique_ptr<TimeZone> tz;
 			//! Copy of the base calendar with the time zone applied (nullptr if the name is invalid)
 			CalendarPtr calendar;
+			std::shared_ptr<const TimestampTzZone> zone;
 			//! The resolution error for invalid time zone names
-			string error;
+			std::string error;
 		};
 
 		explicit CalendarCacheState(Calendar &base) : base_calendar(base.Copy()) {
@@ -70,9 +73,10 @@ struct ICUDateFunc {
 		Calendar *GetCalendar(const string_t &tz_id);
 		//! Sets the time zone for the calendar.
 		//! For unknown zones, fills error_message if provided and throws otherwise.
-		void SetTimeZone(Calendar *calendar, const string_t &tz_id, string *error_message = nullptr);
+		void SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message = nullptr);
 		//! Sets the time zone for the calendar and returns false if it is not valid.
 		bool TrySetTimeZone(Calendar *calendar, const string_t &tz_id);
+		const TimestampTzZone *GetZone(const string_t &tz_id);
 		const TimeZone *TryGetTimeZone(const string_t &tz_id) {
 			return GetEntry(tz_id).tz.get();
 		}
@@ -85,18 +89,18 @@ struct ICUDateFunc {
 		const CacheEntry &GetEntry(const string_t &tz_id);
 
 		CalendarPtr base_calendar;
-		unordered_map<string, CacheEntry> cache;
+		irs::containers::NodeHashMap<std::string, CacheEntry> cache;
 		//! Exploit locality for timestamp rows
-		const std::pair<const string, CacheEntry> *last = nullptr;
+		const std::pair<const std::string, CacheEntry> *last = nullptr;
 	};
 
 	//! Binds a default calendar object for use by the function
-	static duckdb::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
 	//! Initializes a CalendarCacheState from the function's BindData
-	static duckdb::unique_ptr<FunctionLocalState>
+	static std::unique_ptr<FunctionLocalState>
 	InitCalendarCache(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data);
 	//! Initializes a CalendarCacheState from a cast's CastData
-	static duckdb::unique_ptr<FunctionLocalState> InitCastCalendarCache(CastLocalStateParameters &parameters);
+	static std::unique_ptr<FunctionLocalState> InitCastCalendarCache(CastLocalStateParameters &parameters);
 
 	//! Gets the timestamp from the calendar, throwing if it is not in range.
 	static bool TryGetTime(Calendar *calendar, uint64_t micros, timestamp_tz_t &result);
@@ -121,13 +125,15 @@ struct ICUDateFunc {
 	static timestamp_t LocalToday(const TimeZone &zone, int64_t now);
 	//! Extracts the UTC offset (in seconds) of the calendar, throws if a TIMETZ cannot represent it
 	static int32_t GetTimeTZOffset(Calendar *calendar);
-	static string TimeTZOffsetError(int32_t offset);
+	static std::string TimeTZOffsetError(int32_t offset);
 	//! Subtracts the field of the given date from the calendar
 	static int32_t SubtractField(Calendar *calendar, CalendarField field, timestamp_tz_t end_date);
 	//! Adds the timestamp and the interval using the calendar
 	static timestamp_tz_t Add(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
 	//! Subtracts the interval from the timestamp using the calendar
-	static timestamp_tz_t Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
+	static timestamp_tz_t Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval) {
+		return Add(calendar, timestamp, Interval::Invert(interval));
+	}
 	//! Pulls out the bin values from the timestamp assuming it is an instant,
 	//! constructs an ICU timestamp, and then converts that back to a DuckDB instant
 	//! Adding offset doesn't really work around DST because the bin values are ambiguous
@@ -136,6 +142,9 @@ struct ICUDateFunc {
 	//! Truncates the calendar time to the given part precision
 	typedef void (*part_trunc_t)(Calendar *calendar, uint64_t &micros);
 	static part_trunc_t TruncationFactory(DatePartSpecifier part);
+	static bool IsCalendarUnit(const TimestampTzZone *zone, DatePartSpecifier part);
+	static timestamp_tz_t Truncate(const TimestampTzZone *zone, Calendar *calendar, DatePartSpecifier part,
+	                               timestamp_tz_t input);
 	static timestamp_tz_t CurrentMidnight(Calendar *calendar, ExpressionState &state);
 
 	//! Subtracts the two times at the given part precision

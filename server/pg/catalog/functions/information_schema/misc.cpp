@@ -20,117 +20,74 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <optional>
-#include <string_view>
 
+#include "catalog/definition.h"
+#include "catalog/kind.h"
+#include "catalog/oid.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
+
+using sdb::catalog::Kind;
 
 namespace sdb::pg {
 namespace {
 
-using TypmodFn = std::optional<int32_t> (*)(int64_t, int32_t);
-
-template<TypmodFn Fn>
-void TypmodFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                    duckdb::Vector& result) {
-  duckdb::VariadicExecutor::Execute<int32_t, int64_t, int32_t>(
-    args, result,
-    [](int64_t typid, int32_t typmod) { return Fn(typid, typmod); });
-}
-
-void IntervalTypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                          duckdb::Vector& result) {
-  duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int32_t>(
-    args, result,
-    [&](int64_t typid, int32_t typmod) -> duckdb::optional<duckdb::string_t> {
-      const auto type = IntervalType(typid, typmod);
-      if (!type) {
-        return duckdb::nullopt;
-      }
-      return duckdb::StringVector::AddString(result, *type);
-    });
-}
-
-template<typename R>
-duckdb::optional<int32_t> Position(const R& attnums, int16_t column) {
-  const auto it = absl::c_find(attnums, column);
-  if (it == attnums.end()) {
-    return duckdb::nullopt;
+std::optional<int32_t> IndexPosition(const Session& session, uint64_t oid,
+                                     int16_t attnum) {
+  const auto index = FindRelation(session, oid);
+  if (!index) {
+    return std::nullopt;
   }
-  return static_cast<int32_t>(it - attnums.begin()) + 1;
-}
-
-duckdb::optional<int32_t> IndexPosition(const Session& session, int64_t oid,
-                                        int16_t column) {
-  if (auto entry = EntryByOid(session, static_cast<uint64_t>(oid))) {
-    if (entry->type != duckdb::CatalogType::INDEX_ENTRY) {
-      return duckdb::nullopt;
-    }
-    const auto& index = entry->Cast<duckdb::IndexCatalogEntry>();
-    auto relation = index.GetRelation(*session.transaction);
-    SDB_ASSERT(relation);
-    return Position(IndexAttnums(*session.context, index, *relation), column);
+  const auto position = [&](const auto& attnums) -> std::optional<int32_t> {
+    const auto it = absl::c_find(attnums, attnum);
+    return it == attnums.end()
+             ? std::nullopt
+             : std::optional{static_cast<int32_t>(it - attnums.begin()) + 1};
+  };
+  const auto& object = *index.object;
+  if (index.key) {
+    return position(
+      AttnumsOf(object.As<catalog::TableDefinition>(), index.key->columns));
   }
-  if (const auto key = FindKeyIndex(session, static_cast<uint64_t>(oid));
-      key.table) {
-    return Position(KeyAttnums(key.table->GetColumns(), *key.constraint),
-                    column);
-  }
-  return duckdb::nullopt;
-}
-
-void IndexPositionFunction(duckdb::DataChunk& args,
-                           duckdb::ExpressionState& state,
-                           duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  duckdb::VariadicExecutor::Execute<int32_t, int64_t, int16_t>(
-    args, result, [&](int64_t oid, int16_t column) {
-      return IndexPosition(session, oid, column);
-    });
+  return object.header.kind == Kind::Index
+           ? position(
+               IndexAttnums(object, session.View().Get(object.header.parent)))
+           : std::nullopt;
 }
 
 }  // namespace
 
-void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
-  const auto oid = OID();
+  const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int2 = duckdb::LogicalType::SMALLINT;
   const auto int4 = duckdb::LogicalType::INTEGER;
-  const std::string_view information_schema =
-    irs::StaticStrings::kInformationSchema;
-
-  for (const auto& [name, function] : {
-         NamedScalar{.name = "_pg_char_max_length",
-                     .function = TypmodFunction<CharMaxLength>},
-         NamedScalar{.name = "_pg_char_octet_length",
-                     .function = TypmodFunction<CharOctetLength>},
-         NamedScalar{.name = "_pg_numeric_precision",
-                     .function = TypmodFunction<NumericPrecision>},
-         NamedScalar{.name = "_pg_numeric_precision_radix",
-                     .function = TypmodFunction<NumericPrecisionRadix>},
-         NamedScalar{.name = "_pg_numeric_scale",
-                     .function = TypmodFunction<NumericScale>},
-         NamedScalar{.name = "_pg_datetime_precision",
-                     .function = TypmodFunction<DatetimePrecision>},
-       }) {
-    RegisterScalar(loader, information_schema, name, CONSISTENT, nullptr,
-                   {duckdb::ScalarFunction{{oid, int4}, int4, function}});
-  }
-  RegisterScalar(
-    loader, information_schema, "_pg_interval_type", CONSISTENT, nullptr,
-    {duckdb::ScalarFunction{{oid, int4}, text, IntervalTypeFunction}});
-  RegisterScalar(
-    loader, information_schema, "_pg_index_position", CONSISTENT_WITHIN_QUERY,
-    InitSession,
-    {duckdb::ScalarFunction{{oid, int2}, int4, IndexPositionFunction}});
+  auto schema =
+    loader.InSchema(static_cast<catalog::Oid>(irs::pg::kPgInformationSchema));
+  RegisterScalars(
+    schema, {
+              {"_pg_char_max_length", Scalar<&CharMaxLength>({oid, int4}, int4),
+               CONSISTENT},
+              {"_pg_char_octet_length",
+               Scalar<&CharOctetLength>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_precision",
+               Scalar<&NumericPrecision>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_precision_radix",
+               Scalar<&NumericPrecisionRadix>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_scale", Scalar<&NumericScale>({oid, int4}, int4),
+               CONSISTENT},
+              {"_pg_datetime_precision",
+               Scalar<&DatetimePrecision>({oid, int4}, int4), CONSISTENT},
+              {"_pg_interval_type", Scalar<&IntervalType>({oid, int4}, text),
+               CONSISTENT, true},
+              {"_pg_index_position", Scalar<&IndexPosition>({oid, int2}, int4)},
+            });
 }
 
 }  // namespace sdb::pg

@@ -32,8 +32,8 @@
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <map>
 #include <mutex>
@@ -149,7 +149,7 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
     const auto value = terms->value();
     const std::string key{reinterpret_cast<const char*>(value.data()),
                           value.size()};
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::Freq));
+    auto docs = ::tests::Docs(*reader, terms->cookie(), IndexFeatures::Freq);
     ASSERT_TRUE(docs);
     size_t seen = 0;
     for (auto doc = docs->Next(); !doc_limits::eof(doc); doc = docs->Next()) {
@@ -199,7 +199,8 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
     has_previous = true;
     ++nterms;
 
-    auto docs = ::tests::Docs(terms->postings(field.features), field.features);
+    auto docs = ::tests::Docs(*reader, terms->cookie(), field.features,
+                              terms->positions());
     ASSERT_TRUE(docs);
     auto* positions = docs->Positions();
     ASSERT_EQ(want_pos, positions != nullptr) << "term=" << term;
@@ -300,8 +301,7 @@ class IndexUnderTest {
   ::tests::Reader Read() { return _dir.Read(); }
 
  private:
-  ::tests::IndexDir _dir{DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       {}, DEFAULT_ROW_GROUP_SIZE, {},
@@ -331,9 +331,9 @@ void WriteBlock(::irs::SegmentSession& trx, irs::analysis::Tokenizer& tokenizer,
                            static_cast<uint32_t>(values[i].size())};
   }
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(n, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(n, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
   auto doc = trx.Insert(n);
   if (!doc) {
@@ -377,7 +377,7 @@ void WriteMultiValueDocs(::irs::SegmentSession& trx,
     key_slots[0] =
       duckdb::string_t{keys[d].data(), static_cast<uint32_t>(keys[d].size())};
     duckdb::UnifiedVectorFormat key_fmt;
-    key_vec.ToUnifiedFormat(1, key_fmt);
+    key_vec.ToUnifiedFormat(key_fmt);
 
     auto doc = trx.Insert(1);
     if (!doc) {
@@ -638,7 +638,7 @@ bool FillDocument(const SegmentWriter::Batch& doc,
   key_slots[0] =
     duckdb::string_t{key.data(), static_cast<uint32_t>(key.size())};
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(1, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
 
   duckdb::Vector text_vec{duckdb::LogicalType::VARCHAR};
   auto* text_slots =
@@ -648,7 +648,7 @@ bool FillDocument(const SegmentWriter::Batch& doc,
       ? duckdb::string_t{}
       : duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(1, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
   if (!doc.WithField(kKey, StringLayout::kStrings, IndexFeatures::Freq,
                      [&](FieldInverter& fld) {
@@ -806,7 +806,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
 
     IndexUnderTest index;
     StoreCollector store;
-    doc_id_t first_doc = doc_limits::invalid();
+    doc_id_t first_doc = doc_limits::kInvalid;
     {
       auto writer = index.Open();
       auto tokenizer = Make(*spec, *conn.context);
@@ -816,7 +816,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
       WriteBlock(trx, *tokenizer, reference->Traits(), plan, keys, values,
                  error, &store);
       ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
-      first_doc = doc_limits::min();
+      first_doc = doc_limits::kMin;
       index.dir().Commit(writer);
     }
 

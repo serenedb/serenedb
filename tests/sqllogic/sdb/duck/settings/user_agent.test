@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test user agent setting
+
+statement error unrecognized configuration parameter "duckdb_api"
+SET duckdb_api='something else'
+
+query
+SELECT regexp_matches(user_agent, '^serenedb/.*(.*) server') FROM pragma_user_agent()
+----
+t

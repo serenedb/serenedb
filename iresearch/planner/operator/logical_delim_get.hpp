@@ -18,7 +18,7 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DELIM_GET;
 
 public:
-	LogicalDelimGet(TableIndex table_index, vector<LogicalType> types)
+	LogicalDelimGet(TableIndex table_index, std::vector<LogicalType> types)
 	    : LogicalOperator(LogicalOperatorType::LOGICAL_DELIM_GET), table_index(table_index) {
 		D_ASSERT(!types.empty());
 		chunk_types = std::move(types);
@@ -27,17 +27,17 @@ public:
 	//! The table index in the current bind context
 	TableIndex table_index;
 	//! The types of the chunk
-	vector<LogicalType> chunk_types;
+	std::vector<LogicalType> chunk_types;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override {
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return GenerateColumnBindings(table_index, chunk_types.size());
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::unique_ptr<LogicalOperator> Copy() const final;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 protected:
 	void ResolveTypes() override {

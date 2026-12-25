@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
+
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/execution/perfect_hash_budget.hpp"
 #include "iresearch/optimizer/bucket_composition.hpp"
@@ -46,7 +48,7 @@ namespace {
 
 bool TryAddPerfectHashBits(const hugeint_t &min, const hugeint_t &max, idx_t &total_bits) {
 	uint64_t range = 0;
-	if (max < min || !Hugeint::TryCast(max - min, range) || range >= NumericLimits<int32_t>::Maximum()) {
+	if (max < min || !Hugeint::TryCast(max - min, range) || range >= std::numeric_limits<int32_t>::max()) {
 		return false;
 	}
 	total_bits += PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range + 2));
@@ -87,9 +89,9 @@ Expression &RewriteInput(Expression &group, const BucketRewrite &rewrite) {
 	return custom ? *custom : *BucketRewriteInput(group, rewrite.InputIndex());
 }
 
-using statistics_map_t = column_binding_map_t<unique_ptr<BaseStatistics>>;
+using statistics_map_t = column_binding_map_t<std::unique_ptr<BaseStatistics>>;
 
-unique_ptr<BaseStatistics> CopyStatistics(const statistics_map_t &statistics_map, const ColumnBinding &binding) {
+std::unique_ptr<BaseStatistics> CopyStatistics(const statistics_map_t &statistics_map, const ColumnBinding &binding) {
 	auto it = statistics_map.find(binding);
 	return it != statistics_map.end() && it->second ? it->second->ToUnique() : nullptr;
 }
@@ -106,7 +108,7 @@ bool UsableStatistics(optional_ptr<const BaseStatistics> stats) {
 	return stats && stats->GetStatsType() == StatisticsType::NUMERIC_STATS && NumericStats::HasMinMax(*stats);
 }
 
-unique_ptr<BaseStatistics> ExpressionStatistics(ClientContext &context, const statistics_map_t &statistics_map,
+std::unique_ptr<BaseStatistics> ExpressionStatistics(ClientContext &context, const statistics_map_t &statistics_map,
                                                 const Expression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_COLUMN_REF:
@@ -131,7 +133,7 @@ unique_ptr<BaseStatistics> ExpressionStatistics(ClientContext &context, const st
 		if (!function.Function().HasStatisticsCallback()) {
 			return nullptr;
 		}
-		vector<BaseStatistics> child_stats;
+		std::vector<BaseStatistics> child_stats;
 		for (auto &child : function.GetChildren()) {
 			auto stats = ExpressionStatistics(context, statistics_map, *child);
 			if (!stats) {
@@ -149,7 +151,7 @@ unique_ptr<BaseStatistics> ExpressionStatistics(ClientContext &context, const st
 }
 
 optional_ptr<const BaseStatistics> InputStatistics(ClientContext &context, const statistics_map_t &statistics_map,
-                                                   vector<unique_ptr<BaseStatistics>> &derived, const Expression &input,
+                                                   std::vector<std::unique_ptr<BaseStatistics>> &derived, const Expression &input,
                                                    optional_ptr<const BaseStatistics> fallback) {
 	auto stats = ColumnStatistics(statistics_map, input);
 	if (!UsableStatistics(stats) && BoundCastExpression::IsCast(input)) {
@@ -169,14 +171,14 @@ optional_ptr<const BaseStatistics> InputStatistics(ClientContext &context, const
 
 struct BucketedGroup {
 	idx_t group_idx;
-	unique_ptr<BucketRewrite> rewrite;
+	std::unique_ptr<BucketRewrite> rewrite;
 	int64_t min;
 	int64_t max;
-	unique_ptr<BaseStatistics> stats;
+	std::unique_ptr<BaseStatistics> stats;
 	idx_t bits = 0;
 	optional_idx provider;
-	unique_ptr<Expression> shell;
-	unique_ptr<Expression> input_template;
+	std::unique_ptr<Expression> shell;
+	std::unique_ptr<Expression> input_template;
 };
 
 void CountReferences(const Expression &expr, column_binding_map_t<idx_t> &counts) {
@@ -184,19 +186,19 @@ void CountReferences(const Expression &expr, column_binding_map_t<idx_t> &counts
 	    expr, [&](const BoundColumnRefExpression &column) { counts[column.Binding()]++; });
 }
 
-using ExpressionSlot = optional_ptr<unique_ptr<Expression>>;
+using ExpressionSlot = optional_ptr<std::unique_ptr<Expression>>;
 
-void CollectColumnSlots(unique_ptr<Expression> &expr, vector<ExpressionSlot> &slots) {
+void CollectColumnSlots(std::unique_ptr<Expression> &expr, std::vector<ExpressionSlot> &slots) {
 	ExpressionIterator::VisitExpressionClassMutable(expr, ExpressionClass::BOUND_COLUMN_REF,
-	                                                [&](unique_ptr<Expression> &child) { slots.push_back(&child); });
+	                                                [&](std::unique_ptr<Expression> &child) { slots.push_back(&child); });
 }
 
-unique_ptr<Expression> CanonicalShape(const Expression &expr) {
+std::unique_ptr<Expression> CanonicalShape(const Expression &expr) {
 	auto copy = expr.Copy();
-	vector<ExpressionSlot> slots;
+	std::vector<ExpressionSlot> slots;
 	CollectColumnSlots(copy, slots);
 	for (idx_t i = 0; i < slots.size(); i++) {
-		*slots[i] = make_uniq<BoundReferenceExpression>((*slots[i])->GetReturnType(), i);
+		*slots[i] = std::make_unique<BoundReferenceExpression>((*slots[i])->GetReturnType(), i);
 	}
 	return copy;
 }
@@ -206,9 +208,9 @@ bool SameShape(const Expression &left, const Expression &right) {
 }
 
 struct GroupAlias {
-	vector<ExpressionSlot> definitions;
+	std::vector<ExpressionSlot> definitions;
 	ExpressionSlot wrapper_slot;
-	vector<ExpressionSlot> links;
+	std::vector<ExpressionSlot> links;
 
 	bool Valid() const {
 		return !definitions.empty();
@@ -221,17 +223,17 @@ struct GroupAlias {
 		       (!rewrite.CustomInput() && input.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
 		        input.GetReturnType() == group_type);
 	}
-	unique_ptr<Expression> &Definition() {
+	std::unique_ptr<Expression> &Definition() {
 		return *definitions[0];
 	}
 };
 
-vector<vector<unique_ptr<BucketRewrite>>> CollectCandidates(ClientContext &context,
-                                                            const vector<reference<Expression>> &groups,
-                                                            const vector<unique_ptr<BaseStatistics>> &group_stats,
+std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(ClientContext &context,
+                                                            const std::vector<std::reference_wrapper<Expression>> &groups,
+                                                            const std::vector<std::unique_ptr<BaseStatistics>> &group_stats,
                                                             idx_t max_bits) {
 	auto coordinate_rewrites = CoordinateBucketRewrites(context, groups);
-	vector<vector<unique_ptr<BucketRewrite>>> candidates(groups.size());
+	std::vector<std::vector<std::unique_ptr<BucketRewrite>>> candidates(groups.size());
 	for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
 		auto &group = groups[group_idx].get();
 		auto &stats = group_stats[group_idx];
@@ -242,23 +244,27 @@ vector<vector<unique_ptr<BucketRewrite>>> CollectCandidates(ClientContext &conte
 		if (coordinate_rewrites[group_idx]) {
 			candidates[group_idx].push_back(std::move(coordinate_rewrites[group_idx]));
 		}
-		if (auto hooked = GetHookedBucketRewrite(context, group)) {
-			const bool cheap_date = RewriteInput(group, *hooked).GetReturnType().id() == LogicalTypeId::DATE &&
-			                        group.GetReturnType().IsTemporal();
-			if (!cheap_date) {
-				candidates[group_idx].push_back(std::move(hooked));
-			}
-		}
+		std::vector<std::unique_ptr<BucketRewrite>> composites;
 		if (!dense_already) {
-			for (auto &composite : CompositeBucketRewrites(context, group)) {
-				candidates[group_idx].push_back(std::move(composite));
+			composites = CompositeBucketRewrites(context, group);
+		}
+		if (auto hooked = GetHookedBucketRewrite(context, group)) {
+			const auto &input = RewriteInput(group, *hooked);
+			const bool cheap_date =
+			    input.GetReturnType().id() == LogicalTypeId::DATE && group.GetReturnType().IsTemporal();
+			if (!cheap_date) {
+				const auto same_input = absl::c_find_if(composites, [&](const std::unique_ptr<BucketRewrite> &composite) {
+					return &RewriteInput(group, *composite) == &input;
+				});
+				composites.insert(same_input, std::move(hooked));
 			}
 		}
+		absl::c_move(composites, std::back_inserter(candidates[group_idx]));
 	}
 	return candidates;
 }
 
-idx_t EliminateNested(vector<BucketedGroup> &bucketed, const vector<reference<Expression>> &groups) {
+idx_t EliminateNested(std::vector<BucketedGroup> &bucketed, const std::vector<std::reference_wrapper<Expression>> &groups) {
 	idx_t saved_bits = 0;
 	for (idx_t coarse_idx = 0; coarse_idx < bucketed.size(); coarse_idx++) {
 		auto &coarse_group = bucketed[coarse_idx];
@@ -303,7 +309,7 @@ public:
 		for (auto &expression : aggregate.expressions) {
 			CountReferences(*expression, references.back());
 		}
-		reference<LogicalOperator> node(child);
+		std::reference_wrapper<LogicalOperator> node(child);
 		while (node.get().type == LogicalOperatorType::LOGICAL_PROJECTION && projections.size() < MAX_DEPTH) {
 			auto &projection = node.get().Cast<LogicalProjection>();
 			projections.emplace_back(projection);
@@ -321,11 +327,11 @@ public:
 		}
 	}
 
-	GroupAlias Resolve(unique_ptr<Expression> &group) const {
+	GroupAlias Resolve(std::unique_ptr<Expression> &group) const {
 		GroupAlias alias;
 		ExpressionSlot current = &group;
 		if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-			vector<ExpressionSlot> slots;
+			std::vector<ExpressionSlot> slots;
 			CollectColumnSlots(group, slots);
 			if (slots.size() != 1) {
 				return GroupAlias();
@@ -354,7 +360,7 @@ public:
 		    (*current)->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 			const auto &binding = (*current)->Cast<BoundColumnRefExpression>().Binding();
 			if (binding.table_index == union_op->table_index && SingleReference(level, binding)) {
-				vector<ExpressionSlot> branch_links;
+				std::vector<ExpressionSlot> branch_links;
 				auto branches = UnionDefinitions(binding.column_index, branch_links);
 				if (!branches.empty()) {
 					if (level > 0) {
@@ -377,10 +383,10 @@ private:
 		return it != references[level].end() && it->second == 1;
 	}
 
-	vector<ExpressionSlot> UnionDefinitions(idx_t column_index, vector<ExpressionSlot> &branch_links) const {
-		vector<ExpressionSlot> branches;
+	std::vector<ExpressionSlot> UnionDefinitions(idx_t column_index, std::vector<ExpressionSlot> &branch_links) const {
+		std::vector<ExpressionSlot> branches;
 		for (auto &branch : union_op->children) {
-			reference<LogicalOperator> node(*branch);
+			std::reference_wrapper<LogicalOperator> node(*branch);
 			idx_t column = column_index;
 			ExpressionSlot slot;
 			for (idx_t depth = 0; depth < MAX_DEPTH; depth++) {
@@ -412,14 +418,14 @@ private:
 		return branches;
 	}
 
-	vector<reference<LogicalProjection>> projections;
-	vector<column_binding_map_t<idx_t>> references;
+	std::vector<std::reference_wrapper<LogicalProjection>> projections;
+	std::vector<column_binding_map_t<idx_t>> references;
 	optional_ptr<LogicalSetOperation> union_op;
 };
 
 } // namespace
 
-void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOperator> &op) {
 	auto &aggregate = op->Cast<LogicalAggregate>();
 	if (aggregate.grouping_sets.size() > 1 || !aggregate.grouping_functions.empty()) {
 		return;
@@ -437,9 +443,9 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 	}
 
 	const AliasResolver resolver(aggregate, *op->children[0]);
-	vector<GroupAlias> aliases;
-	vector<unique_ptr<Expression>> synthesized(groups.size());
-	vector<reference<Expression>> analysed_groups;
+	std::vector<GroupAlias> aliases;
+	std::vector<std::unique_ptr<Expression>> synthesized(groups.size());
+	std::vector<std::reference_wrapper<Expression>> analysed_groups;
 	for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
 		aliases.push_back(resolver.Resolve(groups[group_idx]));
 		auto &alias = aliases.back();
@@ -449,7 +455,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 			analysed_groups.emplace_back(*alias.Definition());
 		} else {
 			auto copy = groups[group_idx]->Copy();
-			vector<ExpressionSlot> slots;
+			std::vector<ExpressionSlot> slots;
 			CollectColumnSlots(copy, slots);
 			*slots[0] = alias.Definition()->Copy();
 			synthesized[group_idx] = std::move(copy);
@@ -462,13 +468,13 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 
 	const auto max_bits = PerfectHashBudget::MaxBits(context, aggregate.expressions);
 	auto candidates = CollectCandidates(context, analysed_groups, group_stats, max_bits);
-	if (absl::c_all_of(candidates, [](const vector<unique_ptr<BucketRewrite>> &options) { return options.empty(); })) {
+	if (absl::c_all_of(candidates, [](const std::vector<std::unique_ptr<BucketRewrite>> &options) { return options.empty(); })) {
 		return;
 	}
 
-	vector<unique_ptr<BaseStatistics>> derived_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> derived_stats;
 	idx_t total_bits = 0;
-	vector<BucketedGroup> bucketed;
+	std::vector<BucketedGroup> bucketed;
 	for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
 		auto &stats = group_stats[group_idx];
 		auto &options = candidates[group_idx];
@@ -518,7 +524,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 	}
 
 	const auto old_bindings = aggregate.GetColumnBindings();
-	vector<bool> removed(old_bindings.size(), false);
+	std::vector<bool> removed(old_bindings.size(), false);
 	bool projection_changed = false;
 	for (auto &group : bucketed) {
 		group.stats = std::move(group_stats[group.group_idx]);
@@ -527,7 +533,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 			removed[group.group_idx] = true;
 			removed_expressions = true;
 			for (auto &definition : alias.definitions) {
-				*definition = make_uniq<BoundConstantExpression>(Value((*definition)->GetReturnType()));
+				*definition = std::make_unique<BoundConstantExpression>(Value((*definition)->GetReturnType()));
 				projection_changed = true;
 			}
 			continue;
@@ -547,12 +553,12 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 			alias.Definition() = std::move(bucket);
 			for (auto &link : alias.links) {
 				const auto binding = (*link)->Cast<BoundColumnRefExpression>().Binding();
-				*link = make_uniq<BoundColumnRefExpression>(LogicalType::BIGINT, binding);
+				*link = std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT, binding);
 				statistics_map[binding] = bucket_stats.ToUnique();
 			}
 			auto &group_slot = alias.wrapper_slot ? *alias.wrapper_slot : groups[group.group_idx];
 			const auto binding = group_slot->Cast<BoundColumnRefExpression>().Binding();
-			groups[group.group_idx] = make_uniq<BoundColumnRefExpression>(LogicalType::BIGINT, binding);
+			groups[group.group_idx] = std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT, binding);
 			statistics_map[binding] = bucket_stats.ToUnique();
 			projection_changed = true;
 		} else {
@@ -582,7 +588,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 	op->ResolveOwnTypes();
 	const auto &types = op->types;
 	const auto kept_bindings = op->GetColumnBindings();
-	vector<idx_t> kept_position(old_bindings.size(), DConstants::INVALID_INDEX);
+	std::vector<idx_t> kept_position(old_bindings.size(), DConstants::INVALID_INDEX);
 	for (idx_t col_idx = 0, kept = 0; col_idx < old_bindings.size(); col_idx++) {
 		if (!removed[col_idx]) {
 			kept_position[col_idx] = kept++;
@@ -602,15 +608,15 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 			bucketed_groups.insert(moved);
 		}
 	}
-	auto kept_reference = [&](idx_t col_idx) -> unique_ptr<Expression> {
+	auto kept_reference = [&](idx_t col_idx) -> std::unique_ptr<Expression> {
 		const auto position = kept_position[col_idx];
-		return make_uniq<BoundColumnRefExpression>(types[position], kept_bindings[position]);
+		return std::make_unique<BoundColumnRefExpression>(types[position], kept_bindings[position]);
 	};
-	vector<optional_ptr<BucketedGroup>> bucket_of(old_bindings.size());
+	std::vector<optional_ptr<BucketedGroup>> bucket_of(old_bindings.size());
 	for (auto &group : bucketed) {
 		bucket_of[group.group_idx] = &group;
 	}
-	vector<unique_ptr<Expression>> projections;
+	std::vector<std::unique_ptr<Expression>> projections;
 	for (idx_t col_idx = 0; col_idx < old_bindings.size(); col_idx++) {
 		auto group = bucket_of[col_idx];
 		if (!group) {
@@ -624,7 +630,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 		}
 	}
 
-	auto projection = make_uniq<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(projections));
+	auto projection = std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(), std::move(projections));
 	if (op->has_estimated_cardinality) {
 		projection->SetEstimatedCardinality(op->estimated_cardinality);
 	}
@@ -640,7 +646,7 @@ void CompressedMaterialization::BucketDateTruncGroups(unique_ptr<LogicalOperator
 			}
 			continue;
 		}
-		if (auto stats = CopyStatistics(statistics_map, old_bindings[col_idx])) {
+		if (auto stats = CopyStatistics(statistics_map, kept_bindings[kept_position[col_idx]])) {
 			statistics_map[new_bindings[col_idx]] = std::move(stats);
 		}
 	}

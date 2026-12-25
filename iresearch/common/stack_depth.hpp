@@ -11,6 +11,7 @@
 #include "iresearch/common/common.hpp"
 
 #include <absl/base/config.h>
+#include <absl/base/optimization.h>
 
 #include <cstdint>
 #include <limits>
@@ -24,7 +25,7 @@ namespace duckdb {
 class StackDepth {
 public:
 	static void Check() {
-		if (DUCKDB_UNLIKELY(Exceeded())) {
+		if (Exceeded()) [[unlikely]] {
 			Throw();
 		}
 	}
@@ -36,11 +37,11 @@ public:
 		}
 #endif
 #ifdef SDB_FAULT_INJECTION
-		if (DUCKDB_UNLIKELY(SmallStack())) {
+		if (SmallStack()) [[unlikely]] {
 			return StackPointer() < SmallStackLimit();
 		}
 #endif
-		return DUCKDB_UNLIKELY(StackPointer() < limit) && StackPointer() < Limit();
+		return ABSL_PREDICT_FALSE(StackPointer() < limit) && StackPointer() < Limit();
 	}
 
 private:

@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -64,35 +64,34 @@ enum class StrTimeSpecifier : uint8_t {
 
 struct StrTimeFormat {
 public:
-	virtual ~StrTimeFormat() {
-	}
+	virtual ~StrTimeFormat() = default;
 
-	DUCKDB_API static string ParseFormatSpecifier(const string &format_string, StrTimeFormat &format);
+	DUCKDB_API static std::string ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format);
 
 	inline bool HasFormatSpecifier(StrTimeSpecifier s) const {
-		return std::find(specifiers.begin(), specifiers.end(), s) != specifiers.end();
+		return absl::c_linear_search(specifiers, s);
 	}
 	//! If the string format is empty
 	DUCKDB_API bool Empty() const;
 
 	//! The full format specifier, for error messages
-	string format_specifier;
+	std::string format_specifier;
 
 protected:
 	//! The format specifiers
-	vector<StrTimeSpecifier> specifiers;
+	std::vector<StrTimeSpecifier> specifiers;
 	//! The literals that appear in between the format specifiers
 	//! The following must hold: literals.size() = specifiers.size() + 1
 	//! Format is literals[0], specifiers[0], literals[1], ..., specifiers[n - 1], literals[n]
-	vector<string> literals;
+	std::vector<std::string> literals;
 	//! The constant size that appears in the format string
 	idx_t constant_size = 0;
 	//! The max numeric width of the specifier (if it is parsed as a number), or -1 if it is not a number
-	vector<int> numeric_width;
+	std::vector<int> numeric_width;
 
 protected:
-	void AddLiteral(string literal);
-	DUCKDB_API virtual void AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier);
+	void AddLiteral(std::string literal);
+	DUCKDB_API virtual void AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier);
 };
 
 struct StrfTimeFormat : public StrTimeFormat { // NOLINT: work-around bug in clang-tidy
@@ -103,7 +102,7 @@ struct StrfTimeFormat : public StrTimeFormat { // NOLINT: work-around bug in cla
 	DUCKDB_API void FormatString(date_t date, int32_t data[8], const char *tz_name, char *target);
 	void FormatString(date_t date, dtime_t time, char *target);
 
-	DUCKDB_API static string Format(timestamp_t timestamp, const string &format);
+	DUCKDB_API static std::string Format(timestamp_t timestamp, const std::string &format);
 
 	DUCKDB_API void ConvertDateVector(const Vector &input, Vector &result);
 	DUCKDB_API void ConvertTimestampVector(const Vector &input, Vector &result);
@@ -111,13 +110,13 @@ struct StrfTimeFormat : public StrTimeFormat { // NOLINT: work-around bug in cla
 
 protected:
 	//! The variable-length specifiers. To determine total string size, these need to be checked.
-	vector<StrTimeSpecifier> var_length_specifiers;
+	std::vector<StrTimeSpecifier> var_length_specifiers;
 	//! Whether or not the current specifier is a special "date" specifier (i.e. one that requires a date_t object to
 	//! generate)
-	vector<bool> is_date_specifier;
+	std::vector<bool> is_date_specifier;
 
 protected:
-	DUCKDB_API void AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) override;
+	DUCKDB_API void AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) override;
 	static idx_t GetSpecifierLength(StrTimeSpecifier specifier, date_t date, int32_t data[8], const char *tz_name);
 
 	string_t ConvertTimestampValue(const timestamp_t &input, StringHeap &heap) const;
@@ -128,6 +127,7 @@ protected:
 	char *WritePadded2(char *target, uint32_t value) const;
 	char *WritePadded3(char *target, uint32_t value) const;
 	char *WritePadded(char *target, uint32_t value, size_t padding) const;
+	char *WriteYear(char *target, int32_t year) const;
 	bool IsDateSpecifier(StrTimeSpecifier specifier);
 	char *WriteDateSpecifier(StrTimeSpecifier specifier, date_t date, char *target) const;
 	char *WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[], const char *tz_name, size_t tz_len,
@@ -141,8 +141,8 @@ public:
 	//! Type-safe parsing argument
 	struct ParseResult {
 		int32_t data[8]; // year, month, day, hour, min, sec, ns, offset
-		string tz;
-		string error_message;
+		std::string tz;
+		std::string error_message;
 		optional_idx error_position;
 
 		bool is_special;
@@ -160,14 +160,14 @@ public:
 		bool TryToTimestamp(timestamp_t &result);
 		bool TryToTimestampNS(timestamp_ns_t &result);
 
-		DUCKDB_API string FormatError(string_t input, const string &format_specifier);
+		DUCKDB_API std::string FormatError(string_t input, const std::string &format_specifier);
 	};
 
 public:
-	bool operator!=(const StrpTimeFormat &other) const {
-		return format_specifier != other.format_specifier;
+	bool operator==(const StrpTimeFormat &other) const {
+		return format_specifier == other.format_specifier;
 	}
-	DUCKDB_API static bool TryParse(const string &format, const string &text, ParseResult &result);
+	DUCKDB_API static bool TryParse(const std::string &format, const std::string &text, ParseResult &result);
 
 	DUCKDB_API bool Parse(string_t str, ParseResult &result, bool strict = false) const;
 
@@ -176,22 +176,16 @@ public:
 	DUCKDB_API bool TryParseDate(const char *data, size_t size, date_t &result) const;
 	DUCKDB_API bool TryParseTimestamp(const char *data, size_t size, timestamp_t &result) const;
 
-	DUCKDB_API bool TryParseDate(string_t str, date_t &result, string &error_message) const;
-	DUCKDB_API bool TryParseTimestamp(string_t str, timestamp_t &result, string &error_message) const;
-	DUCKDB_API bool TryParseTimestampNS(string_t str, timestamp_ns_t &result, string &error_message) const;
-
-	void Serialize(Serializer &serializer) const;
-	static StrpTimeFormat Deserialize(Deserializer &deserializer);
+	DUCKDB_API bool TryParseDate(string_t str, date_t &result, std::string &error_message) const;
+	DUCKDB_API bool TryParseTimestamp(string_t str, timestamp_t &result, std::string &error_message) const;
+	DUCKDB_API bool TryParseTimestampNS(string_t str, timestamp_ns_t &result, std::string &error_message) const;
 
 protected:
-	static string FormatStrpTimeError(const string &input, optional_idx position);
-	DUCKDB_API void AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) override;
+	static std::string FormatStrpTimeError(std::string_view input, optional_idx position);
+	DUCKDB_API void AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) override;
 	int NumericSpecifierWidth(StrTimeSpecifier specifier);
 	int32_t TryParseCollection(const char *data, idx_t &pos, idx_t size, const string_t collection[],
 	                           idx_t collection_count) const;
-
-private:
-	explicit StrpTimeFormat(const string &format_string);
 };
 
 } // namespace duckdb

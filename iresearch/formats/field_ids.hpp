@@ -8,28 +8,22 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 namespace duckdb {
 
 struct FieldID;
-class Deserializer;
-class Serializer;
 
 struct ChildFieldIDs {
 	ChildFieldIDs();
 	ChildFieldIDs Copy() const;
 	optional_ptr<const FieldID> Find(const Identifier &name) const;
-	unique_ptr<identifier_map_t<FieldID>> ids;
-
-	void Serialize(Serializer &serializer) const;
-	static ChildFieldIDs Deserialize(Deserializer &source);
+	std::unique_ptr<identifier_map_t<FieldID>> ids;
 };
 
 struct FieldID {
@@ -45,11 +39,8 @@ public:
 	bool nullable = true;
 	ChildFieldIDs child_field_ids;
 
-	void Serialize(Serializer &serializer) const;
-	static FieldID Deserialize(Deserializer &source);
-
 public:
-	static ChildFieldIDs Parse(const Value &input, const vector<Identifier> &names, const vector<LogicalType> &types,
+	static ChildFieldIDs Parse(const Value &input, const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
 	                           const char *element = "element");
 };
 

@@ -1,39 +1,62 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/bound_statement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "catalog/oid.h"
 #include "iresearch/common/enums/set_operation_type.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
 
 namespace duckdb {
 
-class LogicalOperator;
-struct LogicalType;
-struct BoundStatement;
-class ParsedExpression;
 class Binder;
+class LogicalOperator;
+class ParsedExpression;
+struct BoundStatement;
 
 struct ExtraBoundInfo {
-	SetOperationType setop_type = SetOperationType::NONE;
-	vector<shared_ptr<Binder>> child_binders;
-	vector<BoundStatement> bound_children;
-	vector<unique_ptr<ParsedExpression>> original_expressions;
+  SetOperationType setop_type = SetOperationType::NONE;
+  std::vector<std::shared_ptr<Binder>> child_binders;
+  std::vector<BoundStatement> bound_children;
+  std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
+};
+
+struct ColumnSource {
+  Identifier name;
+  Identifier key;
+  sdb::catalog::Oid column = 0;
+  uint32_t node = 0;
+  uint32_t position = 0;
 };
 
 struct BoundStatement {
-	unique_ptr<LogicalOperator> plan;
-	vector<LogicalType> types;
-	vector<Identifier> names;
-	ExtraBoundInfo extra_info;
+  std::unique_ptr<LogicalOperator> plan;
+  std::vector<LogicalType> types;
+  std::vector<Identifier> names;
+  ExtraBoundInfo extra_info;
+  std::vector<ColumnSource> sources;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

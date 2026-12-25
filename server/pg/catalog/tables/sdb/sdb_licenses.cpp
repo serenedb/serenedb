@@ -18,9 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "server/utils/credits.h"
+
+using irs::pg::kText;
 
 namespace sdb::pg {
 namespace {
@@ -44,7 +45,9 @@ constexpr SystemSql kSdbLicensesSql{
 
 using credits::License;
 
-SystemRows<License> LoadLicenses(SystemScan&) { return credits::Licenses(); }
+SystemRows<License> LoadLicenses(duckdb::ClientContext&) {
+  return credits::Licenses();
+}
 
 constexpr auto kLicense = Shape<kSdbLicensesSql, const License>(
   Col<"name">(&License::name), Col<"license">(&License::license),
@@ -56,6 +59,7 @@ constexpr auto kLicense = Shape<kSdbLicensesSql, const License>(
 
 }  // namespace
 
-SystemTable gSdbLicenses = SystemTableOf<ArrayTable<kLicense, &LoadLicenses>>();
+constinit const SystemTable gSdbLicenses =
+  SystemTableOf<ArrayTable<kLicense, &LoadLicenses>>();
 
 }  // namespace sdb::pg

@@ -3,6 +3,8 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundColumnRefExpression::BoundColumnRefExpression(Identifier alias_p, LogicalType type, ColumnBinding binding,
@@ -16,8 +18,8 @@ BoundColumnRefExpression::BoundColumnRefExpression(LogicalType type, ColumnBindi
     : BoundColumnRefExpression(Identifier(), std::move(type), binding, depth) {
 }
 
-unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
-	auto copy = make_uniq<BoundColumnRefExpression>(alias, return_type, binding, depth);
+std::unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
+	auto copy = std::make_unique<BoundColumnRefExpression>(alias, return_type, binding, depth);
 	copy->rewrite_guard = rewrite_guard;
 	return std::move(copy);
 }
@@ -39,16 +41,16 @@ bool BoundColumnRefExpression::Equals(const BaseExpression &other_p) const {
 
 Identifier BoundColumnRefExpression::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
-		return Identifier(StringUtil::Format("%s (%s)", binding.ToString(), return_type.ToString()));
+	if (RuntimeOptions::debug_print_bindings) {
+		return Identifier(absl::StrCat(binding.ToString(), " (", return_type.ToString(), ")"));
 	}
 #endif
 	return Expression::GetName();
 }
 
-string BoundColumnRefExpression::ToString() const {
+std::string BoundColumnRefExpression::ToString() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return binding.ToString();
 	}
 #endif

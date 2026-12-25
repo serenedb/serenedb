@@ -8,10 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/json_document.hpp"
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
-#include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/json_raw_reader.hpp"
@@ -22,7 +23,6 @@ namespace duckdb {
 class TableRef;
 class Expression;
 class ClientContext;
-struct ReplacementScanData;
 class CastFunctionSet;
 struct CastParameters;
 struct CastLocalStateParameters;
@@ -32,15 +32,15 @@ class BuiltinFunctions;
 // Scalar function stuff
 struct JSONReadFunctionData : public FunctionData {
 public:
-	JSONReadFunctionData(bool constant, string path_p, idx_t len, JSONCommon::JSONPathType path_type);
-	unique_ptr<FunctionData> Copy() const override;
+	JSONReadFunctionData(bool constant, std::string path_p, idx_t len, JSONCommon::JSONPathType path_type);
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
-	static JSONCommon::JSONPathType CheckPath(const Value &path_val, string &path, idx_t &len);
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static JSONCommon::JSONPathType CheckPath(const Value &path_val, std::string &path, idx_t &len);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
 
 public:
 	const bool constant;
-	const string path;
+	const std::string path;
 	const JSONCommon::JSONPathType path_type;
 	const idx_t len;
 	JSONPath parsed;
@@ -49,15 +49,15 @@ public:
 
 struct JSONReadManyFunctionData : public FunctionData {
 public:
-	JSONReadManyFunctionData(vector<string> paths_p, vector<idx_t> lens_p);
-	unique_ptr<FunctionData> Copy() const override;
+	JSONReadManyFunctionData(std::vector<std::string> paths_p, std::vector<idx_t> lens_p);
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
 
 public:
-	const vector<string> paths;
-	const vector<idx_t> lens;
-	vector<JSONPath> parsed;
+	const std::vector<std::string> paths;
+	const std::vector<idx_t> lens;
+	std::vector<JSONPath> parsed;
 	JSONPathTree tree;
 };
 
@@ -65,9 +65,9 @@ struct JSONFunctionLocalState : public FunctionLocalState {
 public:
 	explicit JSONFunctionLocalState(Allocator &allocator, JSONReadFlags read_flags = JSONCommon::READ_FLAG);
 	explicit JSONFunctionLocalState(ClientContext &context);
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data);
-	static unique_ptr<FunctionLocalState> InitCastLocalState(CastLocalStateParameters &parameters);
+	static std::unique_ptr<FunctionLocalState> InitCastLocalState(CastLocalStateParameters &parameters);
 	static JSONFunctionLocalState &ResetAndGet(ExpressionState &state);
 
 public:
@@ -80,7 +80,7 @@ public:
 		return std::get<JSONPathMatches<typename JSONPathValue<OUTPUT>::T>>(matches);
 	}
 
-	shared_ptr<ArenaAllocator> results;
+	std::shared_ptr<ArenaAllocator> results;
 	ArenaAllocator arena;
 	JSONTreeParser parser;
 	JSONTreeParser second_parser;
@@ -92,39 +92,34 @@ public:
 	JSONPathTree row_tree;
 
 private:
-	shared_ptr<const TimestampTzZone> zone;
+	std::shared_ptr<const TimestampTzZone> zone;
 	bool zone_ready = false;
 };
 
 class JSONFunctions {
 public:
-	static vector<ScalarFunctionSet> GetScalarFunctions();
-	static vector<PragmaFunctionSet> GetPragmaFunctions();
-	static vector<TableFunctionSet> GetTableFunctions();
-	static unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                optional_ptr<ReplacementScanData> data);
-	static TableFunction GetJSONTableFunction(Identifier name, shared_ptr<JSONScanInfo> function_info);
+	static std::vector<ScalarFunctionSet> GetScalarFunctions();
+	static std::vector<PragmaFunctionSet> GetPragmaFunctions();
+	static std::vector<TableFunctionSet> GetTableFunctions();
+	static TableFunction GetJSONTableFunction(Identifier name, std::shared_ptr<JSONScanInfo> function_info);
 	static CopyFunction GetJSONCopyFunction();
 	static ScalarFunction GetJSONCopyToJSONFunction();
 	static CopyFunction GetGeoJSONCopyFunction();
-	static LogicalType GetJSONCopyPayloadType(ClientContext &context, const LogicalType &type);
-	static unique_ptr<FunctionData> BindJSONCopyFormats(ClientContext &context, const string &date_format,
-	                                                    const string &timestamp_format);
-	static unique_ptr<FunctionData> BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,
-	                                                optional_ptr<const string> geometry_column,
-	                                                optional_ptr<const string> id_column, bool write_bbox,
-	                                                const string &date_format, const string &timestamp_format);
+	static LogicalType GetJSONCopyPayloadType(const LogicalType &type);
+	static std::unique_ptr<FunctionData> BindJSONCopyFormats(ClientContext &context, const std::string &date_format,
+	                                                    const std::string &timestamp_format);
+	static std::unique_ptr<FunctionData> BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,
+	                                                optional_ptr<const std::string> geometry_column,
+	                                                optional_ptr<const std::string> id_column, bool write_bbox,
+	                                                const std::string &date_format, const std::string &timestamp_format);
 	static void WriteJSONCopyRows(ClientContext &context, const FunctionData &formats, JSONFunctionLocalState &lstate,
 	                              Vector &payload, idx_t count, std::string_view separator, message::Buffer &out);
 	static void WriteGeoJSONCopyRows(ClientContext &context, const FunctionData &geojson,
 	                                 JSONFunctionLocalState &lstate, Vector &payload, idx_t count,
 	                                 std::string_view separator, message::Buffer &out);
-	//! Validation callback for the json_geometry_format setting, so an invalid value is rejected by SET rather
-	//! than by every subsequent conversion
-	static void ValidateGeometryFormat(ClientContext &context, SetScope scope, Value &parameter);
-	static void RegisterSimpleCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONCreateCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONTransformCastFunctions(ExtensionLoader &loader);
+	static void RegisterSimpleCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONCreateCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONTransformCastFunctions(BuiltinFunctions &loader);
 
 private:
 	// Scalar functions
@@ -169,7 +164,7 @@ private:
 	static PragmaFunctionSet GetExecuteJsonSerializedSqlPragmaFunction();
 
 	template <class FUNCTION_INFO>
-	static void AddAliases(const vector<string> &names, FUNCTION_INFO fun, vector<FUNCTION_INFO> &functions) {
+	static void AddAliases(const std::vector<std::string> &names, FUNCTION_INFO fun, std::vector<FUNCTION_INFO> &functions) {
 		for (auto &name : names) {
 			fun.name = Identifier(name);
 			functions.push_back(fun);
@@ -186,7 +181,7 @@ private:
 	static TableFunctionSet GetReadNDJSONFunction();
 	static TableFunctionSet GetReadJSONAutoFunction();
 	static TableFunctionSet GetReadNDJSONAutoFunction();
-	static TableFunction GetReadSingleJSONFileTableFunction(shared_ptr<JSONScanInfo> function_info);
+	static TableFunction GetReadSingleJSONFileTableFunction(std::shared_ptr<JSONScanInfo> function_info);
 	static TableFunctionSet GetReadSingleJSONFileFunction();
 
 	static TableFunctionSet GetJSONEachFunction();

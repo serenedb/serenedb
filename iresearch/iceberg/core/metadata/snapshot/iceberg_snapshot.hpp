@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/snapshot.hpp"
@@ -7,9 +9,10 @@
 namespace duckdb {
 
 struct IcebergTableMetadata;
-struct IcebergTable;
 
 enum class IcebergSnapshotOperationType : uint8_t { APPEND, REPLACE, OVERWRITE, DELETE };
+
+std::string_view IcebergOperationName(IcebergSnapshotOperationType type);
 
 //! An Iceberg snapshot https://iceberg.apache.org/spec/#snapshots
 class IcebergSnapshot {
@@ -18,7 +21,7 @@ public:
 	}
 	static int64_t NewSnapshotId();
 	static IcebergSnapshot ParseSnapshot(const rest_api_objects::Snapshot &snapshot, IcebergTableMetadata &metadata);
-	rest_api_objects::Snapshot ToRESTObject(const IcebergTableMetadata &table_metadata) const;
+	rest_api_objects::Snapshot ToRESTObject() const;
 
 public:
 	int32_t GetSchemaId() const;
@@ -28,16 +31,16 @@ private:
 
 public:
 	//! Snapshot metadata
-	optional<int64_t> snapshot_id;
-	optional<int64_t> parent_snapshot_id;
-	optional<int64_t> sequence_number;
-	optional<int64_t> first_row_id;
-	optional<int64_t> added_rows;
+	std::optional<int64_t> snapshot_id;
+	std::optional<int64_t> parent_snapshot_id;
+	std::optional<int64_t> sequence_number;
+	std::optional<int64_t> first_row_id;
+	std::optional<int64_t> added_rows;
 	IcebergSnapshotOperationType operation;
 	timestamp_ms_t timestamp_ms;
-	string manifest_list;
+	std::string manifest_list;
 	//! V1 snapshots may embed manifest file paths instead of referencing a manifest list.
-	vector<string> manifests;
+	std::vector<std::string> manifests;
 	IcebergSnapshotMetrics metrics;
 };
 

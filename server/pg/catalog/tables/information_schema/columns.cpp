@@ -22,97 +22,168 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
-#include <ranges>
+#include <optional>
+#include <string>
+#include <string_view>
 
+#include "catalog/names.h"
+#include "connector/table_columns.h"
 #include "pg/catalog/builtin/builtin.h"
+#include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
+
+constexpr Kind kWithColumns[] = {Kind::Table, Kind::View, Kind::SystemTable};
 
 constexpr SystemIndex kIndexes[] = {
   {kInfoColumnsSql["table_name"], SystemLookup::Object},
   {kInfoColumnsSql["table_schema"], SystemLookup::Namespace},
 };
 
-struct ColumnTypeInfo {
-  ColumnType described;
-  const BuiltinType* builtin;
-  const BuiltinType* base;
-  const BuiltinCollation* collation;
-  duckdb::optional_ptr<duckdb::CatalogEntry> entry;
-  bool array;
+struct ShownType {
+  const irs::pg::BuiltinType* builtin = nullptr;
+  const Object* object = nullptr;
+  bool array = false;
 };
 
+struct ColumnTypeInfo {
+  const BuiltinCollation* Collation() const {
+    const auto* found = FindBuiltinCollation(collation);
+    return found && found->provider != 'd' ? found : nullptr;
+  }
+
+  ShownType type;
+  std::optional<ShownType> domain;
+  int64_t collation = 0;
+  int32_t typmod = -1;
+  bool not_null = false;
+};
+
+ShownType FindType(SystemScan& scan, uint32_t oid) {
+  if (const auto* builtin = FindBuiltinType(oid)) {
+    return {.builtin = builtin};
+  }
+  const auto& object = scan.View().Holding(oid);
+  if (!object) {
+    return {};
+  }
+  return {.object = scan.Sees(*object) ? object.get() : nullptr,
+          .array = ArrayTypeOf(*object) == oid};
+}
+
+ColumnTypeInfo Describe(SystemScan& scan, const duckdb::LogicalType& type,
+                        const SystemSqlColumn* system) {
+  const auto described = DescribeColumnType(type);
+  ColumnTypeInfo info{
+    .type = FindType(scan, described.oid),
+    .collation = system ? system->collation : described.collation,
+    .typmod = described.typmod,
+  };
+  if (const auto* builtin = info.type.builtin) {
+    if (builtin->type == 'd') {
+      info.domain = info.type;
+      info.type = FindType(scan, static_cast<uint32_t>(builtin->basetype));
+      info.typmod = builtin->typmod;
+      info.not_null = builtin->notnull;
+    }
+  } else if (const auto& object = scan.View().Find(described.oid);
+             object && HasBaseType(*object)) {
+    const auto& definition = object->As<catalog::TypeDefinition>();
+    const auto base = DescribeColumnType(definition.type);
+    info.domain = info.type;
+    info.type = FindType(scan, base.oid);
+    info.typmod = base.typmod;
+    info.not_null = definition.domain && definition.domain->not_null;
+  }
+  return info;
+}
+
 struct InfoColumn {
-  const SystemScan& scan;
+  const ColumnTypeInfo& Info(SystemScan& scan) const {
+    if (!info) {
+      info = Describe(scan, type, system);
+    }
+    return *info;
+  }
+  bool IsRequiredByDomain(SystemScan& scan) const {
+    return type.Oid() != 0 && Info(scan).not_null;
+  }
+
   std::string_view database;
-  ArrayTypeNames& arrays;
   std::string_view schema;
   std::string_view relation;
   std::string_view name;
-  size_t position;
+  int32_t position = 0;
   const duckdb::LogicalType& type;
-  const duckdb::ColumnDefinition* column;
-  const SystemSqlColumn* system;
-  bool not_null;
-  bool internal;
+  ArrayTypeNames& arrays;
+  const SystemSqlColumn* system = nullptr;
   mutable std::optional<ColumnTypeInfo> info;
-
-  const ColumnTypeInfo& Info() const {
-    if (info) {
-      return *info;
-    }
-    const auto described = DescribeColumn(type, system);
-    const auto* builtin =
-      described.oid < kMaxSystem ? FindBuiltinType(described.oid) : nullptr;
-    if (!builtin) {
-      auto entry = scan.FindById(described.oid);
-      const auto array = !entry;
-      if (array) {
-        entry = scan.FindById(TypeElementOid(described.oid));
-      }
-      if (entry && !scan.Shows(*entry)) {
-        entry = nullptr;
-      }
-      return info.emplace(
-        ColumnTypeInfo{.described = described, .entry = entry, .array = array});
-    }
-    const auto* base =
-      builtin->type == 'd' ? FindBuiltinType(builtin->basetype) : builtin;
-    const auto* collation = FindBuiltinCollation(described.collation);
-    return info.emplace(ColumnTypeInfo{
-      .described = described,
-      .builtin = builtin,
-      .base = base,
-      .collation =
-        collation && collation->provider != 'd' ? collation : nullptr});
-  }
 };
 
-bool IsDomain(const ColumnTypeInfo& info) {
-  return info.builtin && info.builtin->type == 'd';
+struct InfoTableColumn : InfoColumn {
+  const catalog::Column& column;
+  bool not_null = false;
+};
+
+std::optional<std::string_view> SchemaOfType(const SystemScan& scan,
+                                             const ShownType& type) {
+  if (type.builtin) {
+    return FindSystemObject(irs::pg::kSystemNamespaces, type.builtin->nsp)
+      ->name;
+  }
+  if (!type.object) {
+    return std::nullopt;
+  }
+  const auto& view = scan.View();
+  return scan.SchemaName(view.Get(view.SchemaOf(*type.object)));
+}
+
+std::optional<SystemText> NameOfType(const SystemScan& scan,
+                                     const ShownType& type,
+                                     ArrayTypeNames& arrays) {
+  if (type.builtin) {
+    return type.builtin->name;
+  }
+  if (!type.object) {
+    return std::nullopt;
+  }
+  const auto& header = type.object->header;
+  return type.array ? arrays.Of(scan.View().VersionOf(header.oid), *type.object)
+                    : SystemText{std::string_view{header.name}};
+}
+
+std::optional<std::string> ValueOf(const catalog::Column& column,
+                                   SystemScan& scan) {
+  return DefaultText(scan.PrinterForReader(), column);
 }
 
 template<auto Measure>
-constexpr auto kBuiltinMeasure =
-  [](const auto& row) -> decltype(Measure(int64_t{}, int32_t{})) {
-  const auto& info = row.Info();
-  if (!info.builtin) {
+constexpr auto kMeasure =
+  [](const auto& row,
+     SystemScan& scan) -> decltype(Measure(int64_t{}, int32_t{})) {
+  const auto& info = row.Info(scan);
+  if (!info.type.builtin) {
     return std::nullopt;
   }
-  return Measure(info.base->oid, info.described.typmod != -1
-                                   ? info.described.typmod
-                                   : info.builtin->typmod);
+  return Measure(info.type.builtin->oid, info.typmod);
 };
+
+constexpr std::string_view YesOrNo(bool yes) { return yes ? "YES" : "NO"; }
+
+template<bool Yes>
+constexpr auto kIs = [](const auto&) { return YesOrNo(Yes); };
 
 constexpr std::tuple kRelationColumns{
   Col<"table_catalog">(&InfoColumn::database),
@@ -122,93 +193,73 @@ constexpr std::tuple kRelationColumns{
   Col<"ordinal_position">(&InfoColumn::position),
   Col<"dtd_identifier">(
     [](const auto& row) { return absl::StrCat(row.position); }),
-  Col<"is_self_referencing">(
-    [](const auto&) { return std::string_view{"NO"}; }),
-  Col<"is_identity">([](const auto&) { return std::string_view{"NO"}; }),
-  Col<"identity_cycle">([](const auto&) { return std::string_view{"NO"}; })};
+  Col<"is_self_referencing">(kIs<false>),
+  Col<"is_identity">(kIs<false>),
+  Col<"identity_cycle">(kIs<false>),
+};
 
 constexpr std::tuple kTypeColumns{
   Col<"udt_catalog">(&InfoColumn::database),
-  Col<"data_type">([](const auto& row) -> SystemText {
-    const auto& info = row.Info();
-    if (!info.builtin) {
-      return std::string_view{info.array ? "ARRAY" : "USER-DEFINED"};
-    }
-    if (info.base->elem != 0 && info.base->len == -1) {
+  Col<"data_type">([](const auto& row, SystemScan& scan) -> SystemText {
+    const auto& type = row.Info(scan).type;
+    const auto* builtin = type.builtin;
+    if (builtin ? builtin->elem != 0 && builtin->len == -1 : type.array) {
       return std::string_view{"ARRAY"};
     }
-    if (info.base->nsp != kPgCatalogSchema) {
+    if (!builtin || builtin->nsp != irs::pg::kPgCatalogSchema) {
       return std::string_view{"USER-DEFINED"};
     }
-    if (const auto name = SqlTypeName(info.base->oid); !name.empty()) {
+    if (const auto name = irs::pg::SqlTypeName(builtin->oid); !name.empty()) {
       return name;
     }
-    if (RequiresQuotes(info.base->name)) {
-      return SystemConcatText{{"\"", info.base->name, "\""}};
+    if (RequiresQuotes(builtin->name)) {
+      return SystemConcatText{{"\"", builtin->name, "\""}};
     }
-    return info.base->name;
+    return builtin->name;
   }),
-  Col<"udt_schema">([](const auto& row) -> std::optional<std::string_view> {
-    const auto& info = row.Info();
-    if (info.builtin) {
-      return FindSystemObject(kSystemNamespaces, info.base->nsp)->name;
-    }
-    if (!info.entry) {
-      return std::nullopt;
-    }
-    return NameOf(row.scan.Transaction(), *info.entry).schema;
+  Col<"udt_schema">([](const auto& row, SystemScan& scan) {
+    return SchemaOfType(scan, row.Info(scan).type);
   }),
-  Col<"udt_name">([](const auto& row) -> std::optional<SystemText> {
-    const auto& info = row.Info();
-    if (info.builtin) {
-      return info.base->name;
-    }
-    if (!info.entry) {
-      return std::nullopt;
-    }
-    if (!info.array) {
-      return std::string_view{info.entry->name.GetIdentifierName()};
-    }
-    return row.arrays.Of(*info.entry);
+  Col<"udt_name">([](const auto& row, SystemScan& scan) {
+    return NameOfType(scan, row.Info(scan).type, row.arrays);
   }),
-  Col<"domain_catalog">([](const auto& row) {
-    return IsDomain(row.Info()) ? std::optional<std::string_view>{row.database}
-                                : std::nullopt;
+  Col<"domain_catalog">([](const auto& row, SystemScan& scan) {
+    return row.Info(scan).domain ? std::optional{row.database} : std::nullopt;
   }),
-  Col<"domain_schema">([](const auto& row) {
-    const auto& info = row.Info();
-    return IsDomain(info) ? std::optional<std::string_view>{FindSystemObject(
-                                                              kSystemNamespaces,
-                                                              info.builtin->nsp)
-                                                              ->name}
-                          : std::nullopt;
+  Col<"domain_schema">([](const auto& row, SystemScan& scan) {
+    const auto& domain = row.Info(scan).domain;
+    return domain ? SchemaOfType(scan, *domain) : std::nullopt;
   }),
-  Col<"domain_name">([](const auto& row) {
-    const auto& info = row.Info();
-    return IsDomain(info) ? std::optional<std::string_view>{info.builtin->name}
-                          : std::nullopt;
+  Col<"domain_name">([](const auto& row, SystemScan& scan) {
+    const auto& domain = row.Info(scan).domain;
+    return domain ? NameOfType(scan, *domain, row.arrays) : std::nullopt;
   }),
-  Col<"character_maximum_length">(kBuiltinMeasure<&CharMaxLength>),
-  Col<"character_octet_length">(kBuiltinMeasure<&CharOctetLength>),
-  Col<"numeric_precision">(kBuiltinMeasure<&NumericPrecision>),
-  Col<"numeric_precision_radix">(kBuiltinMeasure<&NumericPrecisionRadix>),
-  Col<"numeric_scale">(kBuiltinMeasure<&NumericScale>),
-  Col<"datetime_precision">(kBuiltinMeasure<&DatetimePrecision>),
-  Col<"interval_type">(kBuiltinMeasure<&IntervalType>),
-  Col<"collation_catalog">([](const auto& row) {
-    return row.Info().collation ? std::optional<std::string_view>{row.database}
-                                : std::nullopt;
+  Col<"character_maximum_length">(kMeasure<&CharMaxLength>),
+  Col<"character_octet_length">(kMeasure<&CharOctetLength>),
+  Col<"numeric_precision">(kMeasure<&NumericPrecision>),
+  Col<"numeric_precision_radix">(kMeasure<&NumericPrecisionRadix>),
+  Col<"numeric_scale">(kMeasure<&NumericScale>),
+  Col<"datetime_precision">(kMeasure<&DatetimePrecision>),
+  Col<"interval_type">(kMeasure<&IntervalType>),
+  Col<"collation_catalog">([](const auto& row, SystemScan& scan) {
+    return row.Info(scan).Collation() ? std::optional{row.database}
+                                      : std::nullopt;
   }),
-  Col<"collation_schema">([](const auto& row) {
-    return row.Info().collation
+  Col<"collation_schema">([](const auto& row, SystemScan& scan) {
+    return row.Info(scan).Collation()
              ? std::optional{irs::StaticStrings::kPgCatalogSchema}
              : std::nullopt;
   }),
-  Col<"collation_name">([](const auto& row) {
-    const auto* collation = row.Info().collation;
-    return collation ? std::optional<std::string_view>{collation->name}
-                     : std::nullopt;
-  })};
+  Col<"collation_name">([](const auto& row, SystemScan& scan) {
+    const auto* collation = row.Info(scan).Collation();
+    return collation ? std::optional{collation->name} : std::nullopt;
+  }),
+};
+
+constexpr std::tuple kReadOnly{
+  Col<"is_updatable">(kIs<false>),
+  Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }),
+};
 
 class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
  public:
@@ -221,94 +272,115 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     {kSql["table_name"], SystemKey::Indexed},
   };
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kTableViewTypes, SystemSchemas::Visit, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kWithColumns,
+    .indexes = kIndexes,
+    .builtin = true,
+  }};
 
-  static constexpr auto kTableColumn = Shape<kSql, const InfoColumn>(
-    kRelationColumns, kTypeColumns, Col<"is_nullable">([](const auto& row) {
-      return std::string_view{row.not_null ? "NO" : "YES"};
+  static constexpr auto kTableColumn = Shape<kSql, const InfoTableColumn>(
+    kRelationColumns, kTypeColumns,
+    Col<"is_nullable">([](const auto& row, SystemScan& scan) {
+      return YesOrNo(!row.not_null && !row.IsRequiredByDomain(scan));
     }),
-    Col<"is_updatable">([](const auto& row) {
-      return std::string_view{row.internal ? "NO" : "YES"};
+    Col<"is_updatable">(kIs<true>), Col<"is_generated">([](const auto& row) {
+      return std::string_view{row.column.IsGenerated() ? "ALWAYS" : "NEVER"};
     }),
-    Col<"is_generated">([](const auto& row) {
-      return std::string_view{row.column->Generated() ? "ALWAYS" : "NEVER"};
+    Col<"generation_expression">([](const auto& row, SystemScan& scan) {
+      return row.column.IsGenerated() ? ValueOf(row.column, scan)
+                                      : std::nullopt;
     }),
-    Col<"generation_expression">([](const auto& row) {
-      return row.column->Generated()
-               ? std::optional{row.column->GeneratedExpression().ToString()}
-               : std::nullopt;
-    }),
-    Col<"column_default">([](const auto& row) {
-      return row.column->Generated() || !HasDefault(*row.column)
-               ? std::nullopt
-               : std::optional{row.column->DefaultValue().ToString()};
+    Col<"column_default">([](const auto& row, SystemScan& scan) {
+      return HasDefault(row.column) ? ValueOf(row.column, scan) : std::nullopt;
+    }));
+
+  static constexpr auto kSystemColumn = Shape<kSql, const InfoColumn>(
+    kRelationColumns, kTypeColumns, kReadOnly,
+    Col<"is_nullable">([](const auto& row, SystemScan& scan) {
+      return YesOrNo(!row.system->not_null && !row.IsRequiredByDomain(scan));
     }));
 
   static constexpr auto kViewColumn = Shape<kSql, const InfoColumn>(
-    kRelationColumns, kTypeColumns,
-    Col<"is_nullable">([](const auto&) { return std::string_view{"YES"}; }),
-    Col<"is_updatable">([](const auto&) { return std::string_view{"NO"}; }),
-    Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }));
+    kRelationColumns, kTypeColumns, kReadOnly,
+    Col<"is_nullable">([](const auto& row, SystemScan& scan) {
+      return YesOrNo(!row.IsRequiredByDomain(scan));
+    }));
 
-  void Row(const duckdb::TableCatalogEntry& table) {
-    const auto [schema, relation] = NameOf(Transaction(), table);
-    const auto not_null =
-      Reads<"is_nullable">() ? NotNullColumns(table) : std::vector<bool>{};
-    const auto system = SystemColumns(table);
-    for (const auto& column : table.GetColumns().Logical()) {
-      const auto index = column.Logical();
-      if (!ShowsColumn(table, {&index, 1})) {
-        continue;
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    const auto schema = SchemaNameOf(object);
+    if (Reads<"is_nullable">()) {
+      _required.Load(table.constraints);
+    }
+    int32_t position = 0;
+    for (const auto& column : table.columns) {
+      ++position;
+      if (SeesColumn(object, column.oid)) {
+        Emit<kTableColumn>({{.database = _database,
+                             .schema = schema,
+                             .relation = object.header.name,
+                             .name = column.name,
+                             .position = position,
+                             .type = column.type,
+                             .arrays = _arrays},
+                            column,
+                            _required.Has(column.oid)});
       }
-      Emit<kTableColumn>(
-        {.scan = *this,
-         .database = _database,
-         .arrays = _arrays,
-         .schema = schema,
-         .relation = relation,
-         .name = column.Name().GetIdentifierName(),
-         .position = static_cast<size_t>(Attnum(column)),
-         .type = column.Type(),
-         .column = &column,
-         .system = system.empty() ? nullptr : &system[column.Logical().index],
-         .not_null = !not_null.empty() && not_null[column.Logical().index],
-         .internal = table.internal});
     }
   }
 
-  void Row(duckdb::ViewCatalogEntry& view) {
-    if (view.column_acls.empty() && !ShowsColumn(view, {})) {
-      return;
-    }
-    const auto columns = ViewColumns(Context(), view);
-    if (!columns) {
-      return;
-    }
-    const auto [schema, relation] = NameOf(Transaction(), view);
-    for (size_t i = 0; i < columns->types.size(); ++i) {
-      const duckdb::LogicalIndex index{i};
-      if (!ShowsColumn(view, {&index, 1})) {
-        continue;
+  void Row(const Object& object,
+           const catalog::SystemTableDefinition& definition) {
+    const auto& info = definition.scan.function_info->Cast<SystemTableInfo>();
+    const auto& columns = info.table.Sql().columns;
+    const auto schema = SchemaNameOf(object);
+    for (size_t i = 0; i < columns.size(); ++i) {
+      if (SeesColumn(object, definition.columns[i].oid)) {
+        Emit<kSystemColumn>({.database = _database,
+                             .schema = schema,
+                             .relation = object.header.name,
+                             .name = columns[i].name,
+                             .position = static_cast<int32_t>(i + 1),
+                             .type = info.types[i],
+                             .arrays = _arrays,
+                             .system = &columns[i]});
       }
-      Emit<kViewColumn>({.scan = *this,
-                         .database = _database,
-                         .arrays = _arrays,
-                         .schema = schema,
-                         .relation = relation,
-                         .name = columns->names[i].GetIdentifierName(),
-                         .position = i + 1,
-                         .type = columns->types[i]});
+    }
+  }
+
+  void Row(const Object& object, const catalog::ViewDefinition&) {
+    if (object.header.parts.empty() && !SeesColumn(object, 0)) {
+      return;
+    }
+    const auto schema = SchemaNameOf(object);
+    int32_t position = 0;
+    for (const auto& column :
+         duckdb::Binder::ColumnsOfView(Context(), object)) {
+      ++position;
+      if (SeesColumn(object, column.oid)) {
+        Emit<kViewColumn>({.database = _database,
+                           .schema = schema,
+                           .relation = object.header.name,
+                           .name = column.name,
+                           .position = position,
+                           .type = column.type,
+                           .arrays = _arrays});
+      }
     }
   }
 
  private:
-  std::string_view _database = Database().GetName().GetIdentifierName();
-  ArrayTypeNames _arrays{*this};
+  std::string_view SchemaNameOf(const Object& object) const {
+    return SchemaName(*Version().Find(SchemaOf(object)));
+  }
+
+  std::string_view _database = Context().View().Get(Place()).header.name;
+  ArrayTypeNames _arrays;
+  connector::NotNullColumns _required;
 };
 
 }  // namespace
 
-SystemTable gInfoColumns = SystemTableOf<InfoColumns>();
+constinit const SystemTable gInfoColumns = SystemTableOf<InfoColumns>();
 
 }  // namespace sdb::pg

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -20,9 +19,12 @@ SET preserve_insertion_order=true;
 statement ok
 CREATE TABLE t AS SELECT range i FROM range(100);
 
-# plain scan with preserve_insertion_order=true: deterministic, no warning
-statement ok
+# a table keeps no insertion order, also with preserve_insertion_order=true
+statement error
 SELECT i FROM t OFFSET 5;
+----
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
+
 
 # LIMIT without OFFSET does not warn, even if the order is not guaranteed
 statement ok
@@ -32,14 +34,14 @@ SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2;
 statement error
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 OFFSET 1;
 ----
-<REGEX>:.*row order is not guaranteed.*
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
 
 
 # same for LIMIT combined with OFFSET
 statement error
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2 OFFSET 1;
 ----
-<REGEX>:.*row order is not guaranteed.*
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
 
 
 # ORDER BY makes it deterministic again
@@ -49,11 +51,11 @@ SELECT i % 3, COUNT(*) FROM t GROUP BY 1 ORDER BY 1 OFFSET 1;
 statement ok
 SET preserve_insertion_order=false;
 
-# without insertion order preservation even a plain scan warns
+# and without it
 statement error
 SELECT i FROM t OFFSET 5;
 ----
-<REGEX>:.*row order is not guaranteed.*
+db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
 
 
 # but not with LIMIT only

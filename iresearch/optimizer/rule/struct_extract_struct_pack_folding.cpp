@@ -8,21 +8,21 @@
 namespace duckdb {
 
 StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
+	auto func = std::make_unique<FunctionExpressionMatcher>();
 	// a bracket subscript on a struct binds to the "array_extract" overload - fold both the same way
-	static const case_insensitive_set_view_t functions {"struct_extract", "array_extract"};
-	func->function = make_uniq<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"struct_extract", "array_extract"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	func->policy = SetMatcher::Policy::ORDERED;
-	auto packed = make_uniq<FunctionExpressionMatcher>();
-	packed->function = make_uniq<SpecificFunctionMatcher>("struct_pack");
+	auto packed = std::make_unique<FunctionExpressionMatcher>();
+	packed->function = std::make_unique<SpecificFunctionMatcher>("struct_pack");
 	packed->policy = SetMatcher::Policy::SOME;
 	func->matchers.push_back(std::move(packed));
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	root = std::move(func);
 }
 
-unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(LogicalOperator &op,
-                                                                 vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(LogicalOperator &op,
+                                                                 std::vector<std::reference_wrapper<Expression>> &bindings,
                                                                  bool &changes_made, bool is_root) {
 	auto &extract = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &packed = bindings[1].get().Cast<BoundFunctionExpression>();

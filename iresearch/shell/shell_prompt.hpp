@@ -17,7 +17,7 @@ enum class PromptComponentType { LITERAL, SQL, SET_COLOR, SET_INTENSITY, SET_HIG
 
 struct PromptComponent {
 	PromptComponentType type;
-	string literal;
+	std::string literal;
 	PrintColor color;
 	PrintIntensity intensity;
 	HighlightElementType highlight_element;
@@ -30,24 +30,23 @@ struct Prompt {
 public:
 	virtual ~Prompt() = default;
 
-	void ParsePrompt(const string &prompt);
-	string GeneratePrompt(ShellState &state);
+	void ParsePrompt(const std::string &prompt);
+	std::string GeneratePrompt(ShellState &state);
 	void PrintPrompt(ShellState &state, PrintOutput output);
 
 protected:
-	vector<PromptComponent> components;
+	std::vector<PromptComponent> components;
 	optional_idx max_length;
 
 protected:
-	void AddLiteral(const string &str);
-	void AddComponent(const string &bracket_type, const string &value);
-	string EvaluateSQL(ShellState &state, const string &sql);
-	string HandleColor(const PromptComponent &component);
-	virtual bool ParseSetting(const string &bracket_type, const string &value);
-	virtual string HandleSetting(ShellState &state, const PromptComponent &component);
-	virtual vector<string> GetSupportedSettings();
-	string HandleText(ShellState &state, const string &text, idx_t &length);
-	string ExecuteSQL(ShellState &state, const string &query);
+	void AddLiteral(const std::string &str);
+	void AddComponent(const std::string &bracket_type, const std::string &value);
+	std::string HandleColor(const PromptComponent &component);
+	virtual bool ParseSetting(const std::string &bracket_type, const std::string &value);
+	virtual std::string HandleSetting(ShellState &state, const PromptComponent &component);
+	virtual std::vector<std::string> GetSupportedSettings();
+	std::string HandleText(ShellState &state, const std::string &text, idx_t &length);
+	std::string ExecuteSQL(ShellState &state, const std::string &query);
 	virtual duckdb::Connection &GetConnection(ShellState &state);
 };
 

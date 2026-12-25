@@ -31,6 +31,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -41,12 +42,11 @@
 #include <yaclib/lazy/make.hpp>
 
 #include "../http_server_harness.h"
-#include "app/embedded.h"
-#include "connector/functions/ai/ai.h"
 #include "gtest/gtest.h"
 #include "network/http/common.h"
 #include "network/http/handler.h"
 #include "query/config.h"
+#include "server/utils/simdjson_sink.h"
 
 using namespace sdb;
 
@@ -104,24 +104,109 @@ std::string ChatReply(std::string_view content, std::string_view finish,
     R"("}],"usage":{"prompt_tokens":1,"completion_tokens":)", tokens, "}}");
 }
 
-simdjson::dom::element Parse(simdjson::dom::parser& parser,
-                             std::string_view json) {
-  simdjson::dom::element element;
-  EXPECT_EQ(parser.parse(json.data(), json.size()).get(element),
-            simdjson::SUCCESS)
-    << json;
-  return element;
-}
+class Body {
+ public:
+  explicit Body(std::string_view text) {
+    EXPECT_EQ(_json.Parse(text), simdjson::SUCCESS) << text;
+  }
+
+  std::string String(std::string_view pointer) {
+    std::string_view value;
+    EXPECT_EQ(At(pointer).get_string().get(value), simdjson::SUCCESS)
+      << pointer;
+    return std::string{value};
+  }
+
+  int64_t Int(std::string_view pointer) {
+    int64_t value = 0;
+    EXPECT_EQ(At(pointer).get_int64().get(value), simdjson::SUCCESS) << pointer;
+    return value;
+  }
+
+  double Double(std::string_view pointer) {
+    double value = 0;
+    EXPECT_EQ(At(pointer).get_double().get(value), simdjson::SUCCESS)
+      << pointer;
+    return value;
+  }
+
+  bool Bool(std::string_view pointer) {
+    bool value = false;
+    EXPECT_EQ(At(pointer).get_bool().get(value), simdjson::SUCCESS) << pointer;
+    return value;
+  }
+
+  bool Has(std::string_view pointer) {
+    return At(pointer).error() == simdjson::SUCCESS;
+  }
+
+  size_t Size(std::string_view pointer) {
+    simdjson::ondemand::array array;
+    size_t size = 0;
+    EXPECT_EQ(At(pointer).get_array().get(array), simdjson::SUCCESS) << pointer;
+    EXPECT_EQ(array.count_elements().get(size), simdjson::SUCCESS) << pointer;
+    return size;
+  }
+
+  std::optional<size_t> Fields(std::string_view pointer) {
+    simdjson::ondemand::object object;
+    size_t size = 0;
+    if (At(pointer).get_object().get(object) != simdjson::SUCCESS ||
+        object.count_fields().get(size) != simdjson::SUCCESS) {
+      return std::nullopt;
+    }
+    return size;
+  }
+
+  std::vector<std::string> Keys(std::string_view pointer) {
+    std::vector<std::string> keys;
+    simdjson::ondemand::object object;
+    EXPECT_EQ(At(pointer).get_object().get(object), simdjson::SUCCESS)
+      << pointer;
+    for (auto field : object) {
+      std::string_view key;
+      EXPECT_EQ(field.unescaped_key().get(key), simdjson::SUCCESS) << pointer;
+      keys.emplace_back(key);
+    }
+    return keys;
+  }
+
+  std::vector<std::string> Strings(std::string_view pointer) {
+    std::vector<std::string> values;
+    simdjson::ondemand::array array;
+    EXPECT_EQ(At(pointer).get_array().get(array), simdjson::SUCCESS) << pointer;
+    for (auto element : array) {
+      std::string_view value;
+      EXPECT_EQ(element.get_string().get(value), simdjson::SUCCESS) << pointer;
+      values.emplace_back(value);
+    }
+    return values;
+  }
+
+  std::string Minified(std::string_view pointer) {
+    std::string_view raw;
+    EXPECT_EQ(simdjson::to_json_string(At(pointer)).get(raw), simdjson::SUCCESS)
+      << pointer;
+    std::string out(raw.size() + simdjson::SIMDJSON_PADDING, '\0');
+    size_t size = 0;
+    EXPECT_EQ(simdjson::minify(raw.data(), raw.size(), out.data(), size),
+              simdjson::SUCCESS)
+      << pointer;
+    out.resize(size);
+    return out;
+  }
+
+ private:
+  simdjson::simdjson_result<simdjson::ondemand::value> At(
+    std::string_view pointer) {
+    return _json.Document().at_pointer(pointer);
+  }
+
+  utils::JsonParser _json;
+};
 
 std::string Content(std::string_view body, size_t message) {
-  simdjson::dom::parser parser;
-  std::string_view content;
-  EXPECT_EQ(parser.parse(body.data(), body.size())["messages"]
-              .at(message)["content"]
-              .get(content),
-            simdjson::SUCCESS)
-    << body;
-  return std::string{content};
+  return Body{body}.String(absl::StrCat("/messages/", message, "/content"));
 }
 
 bool IsPartial(std::string_view body) {
@@ -171,10 +256,6 @@ std::chrono::steady_clock::duration Timed(Fn&& fn) {
 
 class AIFunctionsTest : public ::testing::Test {
  protected:
-  AIFunctionsTest() : _db{app::NewInstance()}, _conn{_db} {
-    connector::RegisterAIFunctions(*_db.instance);
-  }
-
   MockHandler& Mock(std::string_view path, MockHandler::Script script) {
     auto handler = std::make_unique<MockHandler>(std::move(script));
     auto& mock = *handler;
@@ -192,7 +273,7 @@ class AIFunctionsTest : public ::testing::Test {
     Run("SET sdb_ai_retry_initial_delay_ms = 1");
   }
 
-  duckdb::unique_ptr<duckdb::QueryResult> Run(const std::string& sql) {
+  std::unique_ptr<duckdb::QueryResult> Run(const std::string& sql) {
     auto result = _conn.Query(sql);
     EXPECT_FALSE(result->HasError()) << sql << ": " << result->GetError();
     return result;
@@ -208,7 +289,6 @@ class AIFunctionsTest : public ::testing::Test {
   network::HttpRouter _router;
   std::unique_ptr<test::HttpServerHarness> _harness;
   std::string _url;
-  duckdb::DuckDB _db;
   duckdb::Connection _conn;
 };
 
@@ -299,33 +379,27 @@ TEST_F(AIFunctionsTest, ChatRequestBody) {
 
   const auto bodies = mock.Bodies();
   ASSERT_EQ(bodies.size(), 2);
-  simdjson::dom::parser parser;
-  auto extract = Parse(parser, bodies[0]);
-  EXPECT_EQ(std::string_view{extract["model"]}, "m");
-  EXPECT_EQ(double{extract["temperature"]}, 0.0);
-  EXPECT_EQ(int64_t{extract["max_tokens"]}, 1024);
-  EXPECT_EQ(std::string_view{extract["response_format"]["type"]},
-            "json_schema");
-  auto schema = extract["response_format"]["json_schema"];
-  EXPECT_TRUE(bool{schema["strict"]});
-  EXPECT_EQ(std::string_view{schema["schema"]["required"].at(0)}, "city");
-  EXPECT_EQ(std::string_view{extract["messages"].at(0)["role"]}, "system");
-  EXPECT_EQ(std::string_view{extract["messages"].at(1)["content"]},
-            "Lives in Berlin.");
+  Body extract{bodies[0]};
+  EXPECT_EQ(extract.String("/model"), "m");
+  EXPECT_EQ(extract.Double("/temperature"), 0.0);
+  EXPECT_EQ(extract.Int("/max_tokens"), 1024);
+  EXPECT_EQ(extract.String("/response_format/type"), "json_schema");
+  EXPECT_TRUE(extract.Bool("/response_format/json_schema/strict"));
+  EXPECT_EQ(extract.String("/response_format/json_schema/schema/required/0"),
+            "city");
+  EXPECT_EQ(extract.String("/messages/0/role"), "system");
+  EXPECT_EQ(extract.String("/messages/1/content"), "Lives in Berlin.");
 
-  simdjson::dom::parser generate_parser;
-  auto generate = Parse(generate_parser, bodies[1]);
-  EXPECT_EQ(double{generate["temperature"]}, 0.2);
-  EXPECT_EQ(int64_t{generate["max_tokens"]}, 7);
-  EXPECT_EQ(std::string_view{generate["messages"].at(0)["content"]},
-            "be brief");
-  EXPECT_TRUE(generate["response_format"].error());
+  Body generate{bodies[1]};
+  EXPECT_EQ(generate.Double("/temperature"), 0.2);
+  EXPECT_EQ(generate.Int("/max_tokens"), 7);
+  EXPECT_EQ(generate.String("/messages/0/content"), "be brief");
+  EXPECT_FALSE(generate.Has("/response_format"));
 }
 
 TEST_F(AIFunctionsTest, EmbeddingBatchesAndDimensions) {
   auto& mock = Mock(kEmbeddings, [](std::string_view body) {
-    simdjson::dom::parser parser;
-    const auto n = Parse(parser, body)["input"].get_array().size();
+    const auto n = Body{body}.Size("/input");
     std::string data;
     for (size_t i = 0; i != n; ++i) {
       absl::StrAppend(&data, i == 0 ? "" : ",", R"({"embedding":[1,0]})");
@@ -343,10 +417,9 @@ TEST_F(AIFunctionsTest, EmbeddingBatchesAndDimensions) {
   ASSERT_EQ(bodies.size(), 2);
   std::vector<size_t> sizes;
   for (const auto& body : bodies) {
-    simdjson::dom::parser parser;
-    auto doc = Parse(parser, body);
-    EXPECT_EQ(int64_t{doc["dimensions"]}, 2);
-    sizes.push_back(doc["input"].get_array().size());
+    Body doc{body};
+    EXPECT_EQ(doc.Int("/dimensions"), 2);
+    sizes.push_back(doc.Size("/input"));
   }
   absl::c_sort(sizes);
   EXPECT_EQ(sizes, (std::vector<size_t>{
@@ -360,17 +433,14 @@ TEST_F(AIFunctionsTest, EmbeddingBatchesAndDimensions) {
 
 TEST_F(AIFunctionsTest, SystemOnePackingSplitsOn422) {
   auto& mock = Mock(kSystemOne, [](std::string_view body) -> Reply {
-    simdjson::dom::parser parser;
-    auto doc = Parse(parser, body);
-    simdjson::dom::object state;
-    if (doc["state"].get_object().get(state) == simdjson::SUCCESS &&
-        state.size() > 2) {
+    Body doc{body};
+    if (const auto state = doc.Fields("/state"); state && *state > 2) {
       return {422, R"({"detail":"state is too long"})"};
     }
     std::string answers;
-    for (auto question : doc["questions"].get_object()) {
+    for (const auto& question : doc.Keys("/questions")) {
       absl::StrAppend(
-        &answers, answers.empty() ? "" : ",", "\"", question.key,
+        &answers, answers.empty() ? "" : ",", "\"", question,
         R"(":{"type":"choice","choice":"billing","confidence":0.9,"probabilities":{"billing":0.9,"sales":0.1}})");
     }
     return {200,
@@ -388,29 +458,24 @@ TEST_F(AIFunctionsTest, SystemOnePackingSplitsOn422) {
 
   const auto bodies = mock.Bodies();
   ASSERT_EQ(bodies.size(), 4);
-  simdjson::dom::parser packed_parser;
-  auto packed = Parse(packed_parser, bodies[0]);
-  EXPECT_EQ(std::string_view{packed["model"]}, "jev-latest");
-  EXPECT_EQ(packed["state"].get_object().size(), 3);
-  EXPECT_EQ(std::string_view{packed["state"]["r2"]}, "c");
-  auto question = packed["questions"]["r1"];
-  EXPECT_EQ(std::string_view{question["type"]}, "choice");
-  EXPECT_EQ(std::string_view{question["instructions"]["question"]},
+  Body packed{bodies[0]};
+  EXPECT_EQ(packed.String("/model"), "jev-latest");
+  EXPECT_EQ(packed.Fields("/state"), size_t{3});
+  EXPECT_EQ(packed.String("/state/r2"), "c");
+  EXPECT_EQ(packed.String("/questions/r1/type"), "choice");
+  EXPECT_EQ(packed.String("/questions/r1/instructions/question"),
             "Which team?");
-  EXPECT_EQ(simdjson::minify(question["criteria"]),
+  EXPECT_EQ(packed.Minified("/questions/r1/criteria"),
             R"({"billing":"Invoices","sales":null})");
 
   std::vector<std::string> states;
   for (size_t i = 1; i != bodies.size(); ++i) {
-    simdjson::dom::parser parser;
-    auto doc = Parse(parser, bodies[i]);
-    std::string_view state;
-    if (doc["state"].get(state) == simdjson::SUCCESS) {
-      EXPECT_EQ(std::string_view{doc["questions"]["answer"]["instructions"]},
-                "Which team?");
-      states.emplace_back(state);
+    Body doc{bodies[i]};
+    if (const auto state = doc.Fields("/state")) {
+      states.push_back(absl::StrCat(*state));
     } else {
-      states.push_back(absl::StrCat(doc["state"].get_object().size()));
+      EXPECT_EQ(doc.String("/questions/answer/instructions"), "Which team?");
+      states.push_back(doc.String("/state"));
     }
   }
   absl::c_sort(states);
@@ -747,7 +812,7 @@ TEST_F(AIFunctionsTest, CancelDuringRetryAfter) {
     held->entered.WaitForNotification();
     _conn.Interrupt();
   }};
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   const auto elapsed = Timed([&] {
     result = _conn.Query("SELECT ai_generate('x', secret_name := 'chat')");
   });
@@ -889,10 +954,9 @@ TEST_F(AIFunctionsTest, ContextLengthErrorFailsOnlyLongRows) {
 
 TEST_F(AIFunctionsTest, EmbeddingBatchSplitsAroundOversizedText) {
   auto& mock = Mock(kEmbeddings, [](std::string_view body) -> Reply {
-    simdjson::dom::parser parser;
     std::string data;
-    for (auto input : Parse(parser, body)["input"].get_array()) {
-      if (std::string_view{input}.size() > 100) {
+    for (const auto& input : Body{body}.Strings("/input")) {
+      if (input.size() > 100) {
         return {
           400,
           R"({"error":{"message":"input is too long","type":"invalid_request_error"}})"};
@@ -917,8 +981,7 @@ TEST_F(AIFunctionsTest, EmbeddingBatchSplitsAroundOversizedText) {
   const auto bodies = mock.Bodies();
   std::vector<size_t> sizes;
   for (size_t i = before; i != bodies.size(); ++i) {
-    simdjson::dom::parser parser;
-    sizes.push_back(Parse(parser, bodies[i])["input"].get_array().size());
+    sizes.push_back(Body{bodies[i]}.Size("/input"));
   }
   absl::c_sort(sizes);
   EXPECT_EQ(sizes, (std::vector<size_t>{
@@ -951,16 +1014,13 @@ TEST_F(AIFunctionsTest, UniformRejectionStopsSplitting) {
 
 TEST_F(AIFunctionsTest, SizeRejectionStillSplits) {
   auto& mock = Mock(kSystemOne, [](std::string_view body) -> Reply {
-    simdjson::dom::parser parser;
-    auto doc = Parse(parser, body);
-    simdjson::dom::object state;
-    if (doc["state"].get_object().get(state) == simdjson::SUCCESS &&
-        state.size() > 2) {
+    Body doc{body};
+    if (const auto state = doc.Fields("/state"); state && *state > 2) {
       return {422, R"({"detail":"state is too long"})"};
     }
     std::string answers;
-    for (auto question : doc["questions"].get_object()) {
-      absl::StrAppend(&answers, answers.empty() ? "" : ",", "\"", question.key,
+    for (const auto& question : doc.Keys("/questions")) {
+      absl::StrAppend(&answers, answers.empty() ? "" : ",", "\"", question,
                       R"(":{"noul":0.9})");
     }
     return {200, absl::StrCat(R"({"answers":{)", answers, "}}")};
@@ -1008,11 +1068,10 @@ TEST_F(AIFunctionsTest, AggregateRespectsContextBudget) {
       continue;
     }
     ++partials;
-    simdjson::dom::parser parser;
     const auto message = Content(body, 1);
     size_t chars = 0;
-    for (auto value : Parse(parser, message)["values"].get_array()) {
-      chars += std::string_view{value}.size();
+    for (const auto& value : Body{message}.Strings("/values")) {
+      chars += value.size();
     }
     EXPECT_EQ(chars, 20) << message;
   }
@@ -1173,17 +1232,15 @@ TEST_F(AIFunctionsTest, PreparedStatementsResolveAtExecution) {
   auto& system_one_first = Mock(kSystemOne, system_one_ok);
   auto& system_one_second = Mock("/v2/systemone", system_one_ok);
   auto& embeddings = Mock(kEmbeddings, [](std::string_view body) {
-    simdjson::dom::parser parser;
     std::string data;
-    for (size_t i = 0, n = Parse(parser, body)["input"].get_array().size();
-         i != n; ++i) {
+    for (size_t i = 0, n = Body{body}.Size("/input"); i != n; ++i) {
       absl::StrAppend(&data, i == 0 ? "" : ",", R"({"embedding":[1,0]})");
     }
     return Reply{200, absl::StrCat(R"({"data":[)", data, "]}")};
   });
   Start();
   auto execute = [](duckdb::PreparedStatement& statement) {
-    duckdb::vector<duckdb::Value> values;
+    std::vector<duckdb::Value> values;
     return statement.Execute(values);
   };
   auto succeed = [&](duckdb::PreparedStatement& statement) {
@@ -1285,7 +1342,7 @@ TEST_F(AIFunctionsTest, CancelWithoutAsyncThreads) {
     _conn.Interrupt();
     held->release.Notify();
   }};
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   const auto elapsed = Timed([&] {
     result = _conn.Query(
       "SELECT ai_generate(range::VARCHAR, secret_name := 'chat') FROM "
@@ -1307,7 +1364,7 @@ TEST_F(AIFunctionsTest, PrepareAfterExhaustedQuota) {
   Run("SELECT ai_similarity('a', 'b', 'm', 'chat')");
   auto prepared = _conn.Prepare("SELECT ai_similarity('c', 'd', 'm', 'chat')");
   ASSERT_FALSE(prepared->HasError()) << prepared->GetError();
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   auto result = prepared->Execute(values);
   ASSERT_FALSE(result->HasError()) << result->GetError();
 }

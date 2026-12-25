@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -106,44 +105,12 @@ ALTER SCHEMA other_db.s3 RESET (foo);
 statement ok
 ALTER SCHEMA IF EXISTS other_db.s1 SET (foo='baz');
 
-# nested schemas
-statement ok
-CREATE SCHEMA s1.child
-
-statement ok
-CREATE SCHEMA s1.child.grandchild
-
-# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
-ALTER SCHEMA s1.child SET (foo='baz');
-
-
-statement ok
-CREATE SCHEMA other_db.s3.child
-
-statement ok
-CREATE SCHEMA other_db.s3.child.grandchild
-
-# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
-statement error
-ALTER SCHEMA other_db.s3.child.grandchild RESET (foo);
-
-
-statement error
-ALTER SCHEMA s1.missing SET (foo='baz');
+ALTER SCHEMA other_db.missing SET (foo='baz');
 ----
 <REGEX>:.*missing.*does not exist.*
 
 
-# IF EXISTS with a missing nested schema, and with a missing parent schema
+# serened renames a schema, as PostgreSQL does
 statement ok
-ALTER SCHEMA IF EXISTS s1.missing SET (foo='baz');
-
-statement ok
-ALTER SCHEMA IF EXISTS s1.missing_parent.child RESET (foo);
-
-# renaming schemas is still not supported
-statement error
 ALTER SCHEMA s1 RENAME TO s4;
-----
-<REGEX>:.*Altering schemas is not yet supported.*

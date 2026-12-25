@@ -3,13 +3,15 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
 //! Shared information about a collection of distinct aggregates
-DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(const vector<unique_ptr<Expression>> &aggregates,
-                                                                 vector<idx_t> indices)
+DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(const std::vector<std::unique_ptr<Expression>> &aggregates,
+                                                                 std::vector<idx_t> indices)
     : indices(std::move(indices)), aggregates(aggregates) {
 	table_count = CreateTableIndexMap();
 
@@ -56,13 +58,13 @@ DistinctAggregateState::DistinctAggregateState(const DistinctAggregateData &data
 		radix_states[table_idx] = radix_table.GetGlobalSinkState(client);
 
 		// Fill the chunk_types (group_by + children)
-		vector<LogicalType> chunk_types;
+		std::vector<LogicalType> chunk_types;
 		for (auto &group_type : data.grouped_aggregate_data[table_idx]->group_types) {
 			chunk_types.push_back(group_type);
 		}
 
 		// This is used in Finalize to get the data from the radix table
-		distinct_output_chunks[table_idx] = make_uniq<DataChunk>();
+		distinct_output_chunks[table_idx] = std::make_unique<DataChunk>();
 		distinct_output_chunks[table_idx]->Initialize(client, chunk_types);
 	}
 }
@@ -74,7 +76,7 @@ DistinctAggregateData::DistinctAggregateData(const DistinctAggregateCollectionIn
 }
 
 DistinctAggregateData::DistinctAggregateData(const DistinctAggregateCollectionInfo &info, const GroupingSet &groups,
-                                             const vector<unique_ptr<Expression>> *group_expressions,
+                                             const std::vector<std::unique_ptr<Expression>> *group_expressions,
                                              TupleDataValidityType distinct_validity)
     : info(info) {
 	grouped_aggregate_data.resize(info.table_count);
@@ -102,20 +104,20 @@ DistinctAggregateData::DistinctAggregateData(const DistinctAggregateCollectionIn
 			grouping_set.insert(ProjectionIndex(set_idx + group_by_size));
 		}
 		// Create the hashtable for the aggregate
-		grouped_aggregate_data[table_idx] = make_uniq<GroupedAggregateData>();
+		grouped_aggregate_data[table_idx] = std::make_unique<GroupedAggregateData>();
 		grouped_aggregate_data[table_idx]->InitializeDistinct(info.aggregates[i], group_expressions);
 		radix_tables[table_idx] =
-		    make_uniq<RadixPartitionedHashTable>(grouping_set, *grouped_aggregate_data[table_idx], distinct_validity);
+		    std::make_unique<RadixPartitionedHashTable>(grouping_set, *grouped_aggregate_data[table_idx], distinct_validity);
 
 		// Fill the chunk_types (only contains the payload of the distinct aggregates)
-		vector<LogicalType> chunk_types;
+		std::vector<LogicalType> chunk_types;
 		for (auto &child_p : aggregate.GetChildren()) {
 			chunk_types.push_back(child_p->GetReturnType());
 		}
 	}
 }
 
-using aggr_ref_t = reference<BoundAggregateExpression>;
+using aggr_ref_t = std::reference_wrapper<BoundAggregateExpression>;
 
 struct FindMatchingAggregate {
 	explicit FindMatchingAggregate(const aggr_ref_t &aggr) : aggr_r(aggr) {
@@ -142,15 +144,14 @@ struct FindMatchingAggregate {
 };
 
 idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
-	vector<aggr_ref_t> table_inputs;
+	std::vector<aggr_ref_t> table_inputs;
 
 	D_ASSERT(table_map.empty());
 	for (auto &agg_idx : indices) {
 		D_ASSERT(agg_idx < aggregates.size());
 		auto &aggregate = aggregates[agg_idx]->Cast<BoundAggregateExpression>();
 
-		auto matching_inputs =
-		    std::find_if(table_inputs.begin(), table_inputs.end(), FindMatchingAggregate(std::ref(aggregate)));
+		auto matching_inputs = absl::c_find_if(table_inputs, FindMatchingAggregate(std::ref(aggregate)));
 		if (matching_inputs != table_inputs.end()) {
 			//! Assign the existing table to the aggregate
 			auto found_idx = NumericCast<idx_t>(std::distance(table_inputs.begin(), matching_inputs));
@@ -169,12 +170,12 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
 	return table_inputs.size();
 }
 
-const unsafe_vector<idx_t> &DistinctAggregateCollectionInfo::Indices() const {
+const std::vector<idx_t> &DistinctAggregateCollectionInfo::Indices() const {
 	return this->indices;
 }
 
-static vector<idx_t> GetDistinctIndices(vector<unique_ptr<Expression>> &aggregates) {
-	vector<idx_t> distinct_indices;
+static std::vector<idx_t> GetDistinctIndices(std::vector<std::unique_ptr<Expression>> &aggregates) {
+	std::vector<idx_t> distinct_indices;
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		auto &aggregate = aggregates[i];
 		auto &aggr = aggregate->Cast<BoundAggregateExpression>();
@@ -185,13 +186,13 @@ static vector<idx_t> GetDistinctIndices(vector<unique_ptr<Expression>> &aggregat
 	return distinct_indices;
 }
 
-unique_ptr<DistinctAggregateCollectionInfo>
-DistinctAggregateCollectionInfo::Create(vector<unique_ptr<Expression>> &aggregates) {
-	vector<idx_t> indices = GetDistinctIndices(aggregates);
+std::unique_ptr<DistinctAggregateCollectionInfo>
+DistinctAggregateCollectionInfo::Create(std::vector<std::unique_ptr<Expression>> &aggregates) {
+	std::vector<idx_t> indices = GetDistinctIndices(aggregates);
 	if (indices.empty()) {
 		return nullptr;
 	}
-	return make_uniq<DistinctAggregateCollectionInfo>(aggregates, std::move(indices));
+	return std::make_unique<DistinctAggregateCollectionInfo>(aggregates, std::move(indices));
 }
 
 bool DistinctAggregateData::IsDistinct(idx_t index) const {

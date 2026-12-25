@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/task_scheduler_type.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
@@ -28,7 +28,7 @@ enum class AsyncResultsExecutionMode : uint8_t {
 
 class AsyncTask {
 public:
-	virtual ~AsyncTask() {};
+	virtual ~AsyncTask() = default;
 	virtual void Execute() = 0;
 	//! The number of bytes this task reads, when known (used to budget I/O scheduled ahead by the read-ahead)
 	virtual idx_t GetIOSize() const {
@@ -43,11 +43,11 @@ public:
 	AsyncResult() = default;
 	AsyncResult(AsyncResult &&) = default;
 	AsyncResult(SourceResultType t); // NOLINT
-	explicit AsyncResult(vector<unique_ptr<AsyncTask>> &&task,
+	explicit AsyncResult(std::vector<std::unique_ptr<AsyncTask>> &&task,
 	                     TaskSchedulerType pool_type = TaskSchedulerType::REGULAR);
 	AsyncResult &operator=(SourceResultType t);
 	AsyncResult &operator=(AsyncResultType t);
-	AsyncResult &operator=(AsyncResult &&) noexcept;
+	AsyncResult &operator=(AsyncResult &&) noexcept = default;
 	//! Schedule held async_tasks into the Executor, eventually unblocking InterruptState
 	//! needs to be called with non-empty async_tasks and from BLOCKED state, will empty the async_tasks and transform
 	//! into INVALID
@@ -59,7 +59,7 @@ public:
 
 	static AsyncResultType GetAsyncResultType(SourceResultType s);
 	//! Wraps tasks into a BLOCKED result, or HAVE_MORE_OUTPUT when there are none
-	static AsyncResult FromTasks(vector<unique_ptr<AsyncTask>> &&tasks,
+	static AsyncResult FromTasks(std::vector<std::unique_ptr<AsyncTask>> &&tasks,
 	                             TaskSchedulerType pool_type = TaskSchedulerType::REGULAR);
 	//! FINISHED when the chunk is empty, HAVE_MORE_OUTPUT otherwise
 	static AsyncResult FromChunk(const DataChunk &chunk);
@@ -70,7 +70,7 @@ public:
 	bool HasTasks() const;
 	AsyncResultType GetResultType() const;
 	//! Extract associated tasks, moving them away, will empty async_tasks and transform to INVALID
-	vector<unique_ptr<AsyncTask>> &&ExtractAsyncTasks();
+	std::vector<std::unique_ptr<AsyncTask>> &&ExtractAsyncTasks();
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 	//! Randomly generate a BLOCKED test result, returns false if no test tasks were generated
@@ -82,7 +82,7 @@ public:
 
 private:
 	AsyncResultType result_type {AsyncResultType::INVALID};
-	vector<unique_ptr<AsyncTask>> async_tasks {};
+	std::vector<std::unique_ptr<AsyncTask>> async_tasks {};
 	//! The thread pool that the async_tasks are scheduled onto when BLOCKED
 	TaskSchedulerType pool_type {TaskSchedulerType::REGULAR};
 };

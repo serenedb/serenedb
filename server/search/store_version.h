@@ -22,6 +22,7 @@
 
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -34,8 +35,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
 #include "connector/file_manifest.h"
+#include "search/index_form.h"
+#include "search/layout.h"
 #include "search/version_chain.h"
 
 namespace sdb::search {
@@ -58,16 +60,18 @@ struct StoreEntry {
     return {*segment, deleted.get(), patches.get(), first};
   }
   uint64_t Id() const noexcept { return segment->Id(); }
-  irs::doc_id_t Docs() const noexcept { return segment->Docs(); }
+  uint32_t Docs() const noexcept { return segment->Docs(); }
   bool Piece() const noexcept { return piece; }
 
   std::shared_ptr<const irs::Segment> segment;
   std::shared_ptr<const irs::DocumentMask> deleted;
   std::shared_ptr<const irs::SegmentPatches> patches;
+  NumbersPtr holds;
   std::vector<PatchedRows> patched;
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
   bool piece = false;
+  irs::SortFootprint sort_footprint;
 };
 
 struct MovedSegment {
@@ -108,17 +112,18 @@ class StoreVersion {
 
   std::vector<std::shared_ptr<const StoreEntry>> entries;
   std::shared_ptr<const MovedSegments> moved;
-  std::shared_ptr<const catalog::InvertedIndexConfig> config;
+  LayoutPtr layout;
   std::shared_ptr<const FileManifest> manifest;
   Tick tick = 0;
-  Tick layout = 0;
+  Tick written = 0;
+  Tick arranged = 0;
   uint64_t memory_end = 0;
 
  private:
   struct ColumnStatsEntry {
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
-    duckdb::unique_ptr<duckdb::BaseStatistics> published;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> published;
     uint64_t docs = 0;
   };
   struct SegmentTerms {

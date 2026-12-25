@@ -30,13 +30,14 @@ struct TimestampComponents;
 
 class TimestampTzZone {
 public:
-	TimestampTzZone(shared_ptr<const ZoneLUT> lut, shared_ptr<const datetime::TimeZone> time_zone,
-	                shared_ptr<const datetime::Calendar> calendar);
+	TimestampTzZone(std::shared_ptr<const ZoneLUT> lut, std::shared_ptr<const datetime::TimeZone> time_zone,
+	                std::shared_ptr<const datetime::Calendar> calendar);
 	~TimestampTzZone();
 
-	static shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
-	static shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
-	static shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
+	static std::shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
+	static std::shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
+	static std::shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
+	static std::shared_ptr<const TimestampTzZone> WithoutTable(const datetime::Calendar &calendar);
 
 	bool Gregorian() const {
 		return !calendar;
@@ -51,12 +52,17 @@ public:
 		return OffsetMicros(instant);
 	}
 
+	bool TryDayStart(int64_t local_day, int64_t &instant) const {
+		return (lut && lut->TryDayStart(local_day, instant)) || TryResolveMidnight(local_day, instant);
+	}
+
 private:
 	int64_t OffsetMicros(int64_t instant) const;
+	bool TryResolveMidnight(int64_t local_day, int64_t &instant) const;
 
-	shared_ptr<const ZoneLUT> lut;
-	shared_ptr<const datetime::TimeZone> time_zone;
-	shared_ptr<const datetime::Calendar> calendar;
+	std::shared_ptr<const ZoneLUT> lut;
+	std::shared_ptr<const datetime::TimeZone> time_zone;
+	std::shared_ptr<const datetime::Calendar> calendar;
 	uint64_t id;
 };
 
@@ -88,7 +94,7 @@ inline bool PostgresFloatShortest(int8_t extra_float_digits) {
 
 template <class T>
 inline int PostgresFloatDigits(int8_t extra_float_digits) {
-	return MaxValue<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
+	return std::max<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
 }
 
 template <class T>
@@ -117,7 +123,7 @@ public:
 		return !Alphabet<TextForm::DuckDB>(id).empty();
 	}
 	static bool Supports(const LogicalType &type) {
-		return !type.HasAlias() && HasText(type.id());
+		return !type.Base().IsNamed() && HasText(type.id());
 	}
 	static ValueTextSource Source(const LogicalType &type) {
 		if (type.id() == LogicalTypeId::VARCHAR) {

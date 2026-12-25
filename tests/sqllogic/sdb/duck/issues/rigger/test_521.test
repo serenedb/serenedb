@@ -1,0 +1,26 @@
+# description: Issue 521
+
+# ROUND() evaluates to -nan
+# serened's round keeps the value's one decimal, where PostgreSQL pads it to 1000: https://github.com/serenedb/serenedb/issues/3694
+query
+SELECT ROUND(0.1, 1000);
+----
+round
+0.1
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0(c0) VALUES (0);
+
+query
+SELECT * FROM t0 WHERE t0.c0 > ROUND(0.1, 1000);
+----
+c0
+
+query
+SELECT * FROM t0 WHERE t0.c0 <= ROUND(0.1, 1000);
+----
+c0
+0

@@ -1,43 +1,49 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Invalid make time
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(64, 64, 157);
 ----
-db error: ERROR: time field value out of range: 64:64:157
+<REGEX>:.*(time field value out of range: 64:64:157|Time out of range: 64:64:157\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(-1, 64, 157);
 ----
-db error: ERROR: time field value out of range: -1:64:157
+<REGEX>:.*(time field value out of range: -1:64:157|Time out of range: -1:64:157\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 64, 157);
 ----
-db error: ERROR: time field value out of range: 1:64:157
+<REGEX>:.*(time field value out of range: 1:64:157|Time out of range: 1:64:157\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, -1, 157);
 ----
-db error: ERROR: time field value out of range: 1:-1:157
+<REGEX>:.*(time field value out of range: 1:-1:157|Time out of range: 1:-1:157\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, -1);
 ----
-db error: ERROR: time field value out of range: 1:01:-1
+<REGEX>:.*(time field value out of range: 1:01:-1|Time out of range: 1:1:-1\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, 157);
 ----
-db error: ERROR: time field value out of range: 1:01:157
+<REGEX>:.*(time field value out of range: 1:01:157|Time out of range: 1:1:157\.0).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT make_time(1, 1, 9999999);
 ----
-db error: ERROR: time field value out of range: 1:01:1e+07
+<REGEX>:.*(time field value out of range: 1:01:1e\+07|Time out of range: 1:1:9999999\.0).*

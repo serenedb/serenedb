@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 
 #include "iresearch/execution/expression_executor_state.hpp"
@@ -25,22 +26,22 @@ void DynamicFilterData::SetValue(Value val) {
 	if (val.IsNull()) {
 		return;
 	}
-	lock_guard<mutex> l(lock);
+	absl::MutexLock l(lock);
 	constant = std::move(val);
 	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 }
 
 void DynamicFilterData::Reset() {
-	lock_guard<mutex> l(lock);
+	absl::MutexLock l(lock);
 	version.store(0, std::memory_order_release);
 }
 
-DynamicFilterFunctionData::DynamicFilterFunctionData(shared_ptr<DynamicFilterData> filter_data_p)
+DynamicFilterFunctionData::DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p)
     : filter_data(std::move(filter_data_p)) {
 }
 
-unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
-	return make_uniq<DynamicFilterFunctionData>(filter_data);
+std::unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
+	return std::make_unique<DynamicFilterFunctionData>(filter_data);
 }
 
 bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
@@ -50,12 +51,13 @@ bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
 
 struct DynamicFilterLocalState : public FunctionLocalState {
 	idx_t version = 0;
-	unique_ptr<Vector> constant;
+	std::unique_ptr<Vector> constant;
+	SelectionVector result_sel;
 };
 
-static unique_ptr<FunctionLocalState>
+static std::unique_ptr<FunctionLocalState>
 DynamicFilterInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
-	return make_uniq<DynamicFilterLocalState>();
+	return std::make_unique<DynamicFilterLocalState>();
 }
 
 static idx_t SelectDynamicFilter(const Vector &input, ExpressionType comparison_type, const Vector &constant,
@@ -95,13 +97,13 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	if (filter_data.version.load(std::memory_order_acquire) != local.version) {
 		Value constant;
 		{
-			lock_guard<mutex> lock(filter_data.lock);
+			absl::ReaderMutexLock lock(filter_data.lock);
 			constant = filter_data.constant;
 			local.version = filter_data.version.load(std::memory_order_relaxed);
 		}
 		local.constant.reset();
 		if (local.version != 0 && constant.type() == input.GetType()) {
-			local.constant = make_uniq<Vector>(constant, count_t(count));
+			local.constant = std::make_unique<Vector>(constant, count_t(count));
 		}
 	}
 	if (!local.constant) {
@@ -109,11 +111,10 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	}
 	FlatVector::SetSize(*local.constant, count);
 
-	SelectionVector temp_true(count);
-	auto result_true_sel = (!true_sel || (sel && true_sel.get() == sel.get())) ? &temp_true : true_sel.get();
+	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, local.result_sel);
 	const auto approved_count =
-	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, *result_true_sel, count);
-	return TranslateSelection(count, sel, *result_true_sel, approved_count, true_sel, false_sel);
+	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, result_true_sel, count);
+	return TranslateSelection(count, sel, result_true_sel, approved_count, true_sel, false_sel);
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(const LogicalType &input_type) {
@@ -124,7 +125,6 @@ ScalarFunction DynamicFilterScalarFun::GetFunction(const LogicalType &input_type
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(DynamicFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(TableFilterFunctionSerialize);
-	func.SetDeserializeCallback(TableFilterFunctionDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }
@@ -137,7 +137,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	lock_guard<mutex> lock(data.filter_data->lock);
+	absl::ReaderMutexLock lock(data.filter_data->lock);
 	if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
@@ -149,10 +149,11 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	    ->Check(*column_stats, nullptr);
 }
 
-string DynamicFilterScalarFun::ToString(const string &column_name, optional_ptr<const DynamicFilterData> filter_data) {
+std::string DynamicFilterScalarFun::ToString(const std::string &column_name, optional_ptr<const DynamicFilterData> filter_data) {
 	if (filter_data) {
 		// The comparison operator is fixed at plan time; the bound (?) is filled in at runtime.
-		return "Dynamic Filter (" + column_name + " " + ExpressionTypeToOperator(filter_data->comparison_type) + " ?)";
+		return absl::StrCat("Dynamic Filter (", column_name, " ", ExpressionTypeToOperator(filter_data->comparison_type),
+		                    " ?)");
 	}
 	return "Dynamic Filter";
 }

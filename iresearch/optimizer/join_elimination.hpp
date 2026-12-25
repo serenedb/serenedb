@@ -12,9 +12,9 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -27,7 +27,7 @@ class PipelineInfo;
 
 struct DistinctGroupRef {
 	column_binding_set_t distinct_group;
-	unordered_set<ProjectionIndex> ref_column_ids;
+	irs::containers::NodeHashSet<ProjectionIndex> ref_column_ids;
 };
 
 class PlanPositions {
@@ -36,20 +36,21 @@ public:
 	bool InSubtree(LogicalOperator &subtree_root, TableIndex table_index) const;
 
 private:
-	unordered_map<TableIndex, optional_idx> table_positions;
-	reference_map_t<LogicalOperator, pair<idx_t, idx_t>> subtrees;
+	irs::containers::NodeHashMap<TableIndex, optional_idx> table_positions;
+	reference_map_t<LogicalOperator, std::pair<idx_t, idx_t>> subtrees;
 	idx_t next_position = 0;
 };
 
 class PipelineInfo {
 public:
-	unique_ptr<LogicalOperator> root = nullptr;
-	unordered_map<TableIndex, column_binding_set_t> distinct_groups;
+	std::unique_ptr<LogicalOperator> root = nullptr;
+	irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups;
 
 	// pushdown filter condition(ex in table scan operator),
 	// if have outer table columns then cannot elimination
 	bool has_filter = false;
 	bool inner_referenced_above = false;
+	bool outer_distinct_above = false;
 
 	optional_ptr<LogicalOperator> join_parent = nullptr;
 	idx_t join_index = 0;
@@ -70,7 +71,7 @@ class JoinElimination : public LogicalOperatorVisitor {
 public:
 	JoinElimination() : referenced_tables(own_referenced_tables), positions(own_positions) {
 	}
-	JoinElimination(unordered_map<TableIndex, idx_t> &referenced_tables_p, PlanPositions &positions_p)
+	JoinElimination(irs::containers::NodeHashMap<TableIndex, idx_t> &referenced_tables_p, PlanPositions &positions_p)
 	    : referenced_tables(referenced_tables_p), positions(positions_p) {
 	}
 
@@ -82,32 +83,40 @@ public:
 	// 3. must ensure each outer row can match at most one inner table row, such as:
 	//  1) inner table join condition is unique(ex. 1. join conditions have inner table's primary key 2. inner table
 	//  join condition columns contains a whole distinct group) 2) join result columns contains a whole distinct group
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
-	void OptimizeInternal(unique_ptr<LogicalOperator> op);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
+	void OptimizeInternal(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
-	unique_ptr<JoinElimination> CreateChildren(LogicalOperator &child_root) {
-		auto result = make_uniq<JoinElimination>(referenced_tables, positions);
-		result->pipe_info = pipe_info.CreateChild(positions, child_root);
+	bool RemovedJoin() const {
+		return removed_join;
+	}
+
+	std::unique_ptr<JoinElimination> CreateChildren(LogicalOperator &op, idx_t child_idx) {
+		auto result = std::make_unique<JoinElimination>(referenced_tables, positions);
+		result->pipe_info = pipe_info.CreateChild(positions, *op.children[child_idx]);
+		result->selections.Add({op, child_idx, result->pipe_info.root});
 		return result;
 	}
 
 private:
-	unique_ptr<LogicalOperator> TryEliminateJoin();
+	std::unique_ptr<LogicalOperator> TryEliminateJoin();
+	bool CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx);
 	// void ExtractDistinctReferences(vector<Expression> &expressions, idx_t target_table_index);
-	bool ContainDistinctGroup(vector<ColumnBinding> &exprs);
+	bool ContainDistinctGroup(std::vector<ColumnBinding> &exprs);
 
 	PipelineInfo pipe_info;
-	unordered_map<TableIndex, idx_t> own_referenced_tables;
-	unordered_map<TableIndex, idx_t> &referenced_tables;
+	irs::containers::NodeHashMap<TableIndex, idx_t> own_referenced_tables;
+	irs::containers::NodeHashMap<TableIndex, idx_t> &referenced_tables;
 	PlanPositions own_positions;
 	PlanPositions &positions;
-	vector<TableIndex> references;
+	std::vector<TableIndex> references;
+	ChildSelections selections;
+	bool removed_join = false;
 
 	optional_ptr<LogicalOperator> children_root;
-	vector<unique_ptr<JoinElimination>> children;
+	std::vector<std::unique_ptr<JoinElimination>> children;
 
-	unique_ptr<JoinElimination> left_child;
-	unique_ptr<JoinElimination> right_child;
+	std::unique_ptr<JoinElimination> left_child;
+	std::unique_ptr<JoinElimination> right_child;
 };
 } // namespace duckdb

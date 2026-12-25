@@ -1,12 +1,15 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <span>
+#include <string_view>
+
+#include "catalog/oid.h"
 #include "iresearch/common/helper.hpp"
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 struct LogicalType;
 struct FunctionData;
 class ScalarFunction;
@@ -16,8 +19,8 @@ class Expression;
 class BindScalarFunctionInput;
 class BindAggregateFunctionInput;
 
-typedef unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
-typedef unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
 
 struct GeoTypes {
 	static LogicalType POINT_2D();
@@ -30,22 +33,22 @@ struct GeoTypes {
 	static LogicalType BOX_2D();
 	static LogicalType BOX_2DF();
 
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
-	static LogicalType CreateEnumType(const string &name, const vector<string> &members);
+	static LogicalType ENUM(sdb::catalog::Oid oid, std::string_view name, std::span<const std::string_view> members);
 
-	static unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input);
-	static unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input);
+	static std::unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input);
 
 
 	template <bind_scalar_function_t BIND>
-	static unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input) {
 		PropagateCRS(input);
 		return BIND(input);
 	}
 
 	template <bind_aggregate_function_t BIND>
-	static unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input) {
 		PropagateCRS(input);
 		return BIND(input);
 	}

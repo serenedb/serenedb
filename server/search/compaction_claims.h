@@ -21,14 +21,13 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
-#include <atomic>
 #include <cstdint>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
-#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -63,41 +62,19 @@ class CompactionClaims {
     irs::Compaction _segments;
   };
 
-  class [[nodiscard]] FloorGuard {
-   public:
-    FloorGuard() noexcept = default;
-    FloorGuard(FloorGuard&& other) noexcept
-      : _claims{std::exchange(other._claims, nullptr)}, _floor{other._floor} {}
-    FloorGuard& operator=(FloorGuard&& other) noexcept;
-    ~FloorGuard() { Release(); }
-
-    bool Arm(const std::atomic_uint64_t& ids) noexcept;
-    uint64_t Floor() const noexcept { return _floor; }
-
-   private:
-    friend class CompactionClaims;
-
-    FloorGuard(CompactionClaims& claims, uint64_t floor) noexcept
-      : _claims{&claims}, _floor{floor} {}
-
-    void Release() noexcept;
-
-    CompactionClaims* _claims = nullptr;
-    uint64_t _floor = 0;
-  };
+  using Wanted = absl::FunctionRef<bool(size_t segment)>;
 
   Claim Select(const irs::CompactionPolicy& policy,
-               std::span<const irs::SegmentView> segments);
-  FloorGuard ClaimFloor();
-  bool Compacting() const;
+               std::span<const irs::SegmentView> segments, size_t inputs_max,
+               Wanted wanted);
+  Claim Take(std::span<const irs::SegmentView> segments, uint64_t bytes_max,
+             Wanted wanted);
+  bool AnyClaimed(std::span<const irs::SegmentView> segments,
+                  Wanted wanted) const;
 
  private:
-  static constexpr uint64_t kPendingFloor =
-    std::numeric_limits<uint64_t>::max();
-
   mutable absl::Mutex _mutex;
   irs::CompactingSegments _segments ABSL_GUARDED_BY(_mutex);
-  uint64_t _floor ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace sdb::search

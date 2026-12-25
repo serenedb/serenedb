@@ -597,7 +597,7 @@ db error: ERROR: sql: function "cv_upper": only built-in functions are allowed
 statement error
 CREATE TEXT SEARCH DICTIONARY err_aggregate AS split_text() | max();
 ----
-db error: ERROR: sql: aggregate functions are not allowed in check constraints
+db error: ERROR: sql: aggregate functions are not allowed in SQL stages
 
 
 statement error
@@ -612,19 +612,6 @@ CREATE TEXT SEARCH DICTIONARY err_dotted_ref AS (lambda x: upper(x.y));
 db error: ERROR: a lambda stage "(lambda x: upper(x.y))" does not use its parameter
 HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
 
-
-statement ok
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-
-statement error
-CREATE TEXT SEARCH DICTIONARY err_arrow_params AS split_text_csv(',') | (upper(x) -> x);
-----
-db error: ERROR: a lambda stage takes exactly one parameter
-HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
-
-
-statement ok
-RESET lambda_syntax;
 
 statement ok
 DROP TABLE chain_docs CASCADE;

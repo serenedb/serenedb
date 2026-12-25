@@ -1,51 +1,65 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/vacuum_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include <cstdint>
+#include <string>
+#include <vector>
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+
 namespace duckdb {
-class Serializer;
-class Deserializer;
+
+enum class VacuumMaintenance : uint8_t {
+  NONE,
+  COMPACT,
+  FLUSH,
+  PACK,
+};
+
+enum class VacuumScope : uint8_t {
+  TABLE,
+  INDEX,
+  SCHEMA,
+  DATABASE,
+  ALL,
+};
+
+std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
+                                    VacuumScope scope);
 
 struct VacuumOptions {
-	VacuumOptions() : vacuum(false), analyze(false) {
-	}
-
-	bool vacuum;
-	bool analyze;
-	string serenedb_pragma_option;
-
-	void Serialize(Serializer &serializer) const;
-	static VacuumOptions Deserialize(Deserializer &deserializer);
+  bool vacuum = false;
+  bool analyze = false;
+  VacuumMaintenance maintenance = VacuumMaintenance::NONE;
+  VacuumScope scope = VacuumScope::TABLE;
 };
 
-struct VacuumInfo : public ParseInfo {
-public:
-	static constexpr const ParseInfoType TYPE = ParseInfoType::VACUUM_INFO;
+struct VacuumInfo {
+  std::string ToString() const;
 
-public:
-	explicit VacuumInfo(VacuumOptions options);
-
-	const VacuumOptions options;
-	vector<Identifier> columns;
-	bool has_table;
-	unique_ptr<TableRef> ref;
-
-public:
-	unique_ptr<VacuumInfo> Copy();
-	string ToString() const;
-
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+  VacuumOptions options;
+  QualifiedName target;
+  std::vector<Identifier> columns;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

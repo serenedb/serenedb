@@ -15,11 +15,12 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/execution/execution_context.hpp"
-#include "iresearch/common/stack.hpp"
+#include <stack>
 
 #include <functional>
 
 namespace duckdb {
+
 class Executor;
 
 //! The result of executing a PipelineExecutor
@@ -92,7 +93,7 @@ public:
 	//! Returns an empty chunk when finished.
 
 	//! Registers the task in the interrupt_state to allow Source/Sink operators to block the task
-	void SetTaskForInterrupts(weak_ptr<Task> current_task);
+	void SetTaskForInterrupts(std::weak_ptr<Task> current_task);
 	//! Replaces the interrupt state used by source/sink/finalize calls
 	void SetInterruptState(InterruptState interrupt_state_p);
 
@@ -122,16 +123,16 @@ private:
 	ExecutionContext context;
 
 	//! Intermediate chunks for the operators
-	vector<unique_ptr<DataChunk>> intermediate_chunks;
+	std::vector<std::unique_ptr<DataChunk>> intermediate_chunks;
 	//! Intermediate states for the operators
-	vector<unique_ptr<OperatorState>> intermediate_states;
+	std::vector<std::unique_ptr<OperatorState>> intermediate_states;
 
 	//! The global source state used by this executor
-	shared_ptr<GlobalSourceState> global_source_state;
+	std::shared_ptr<GlobalSourceState> global_source_state;
 	//! The local source state
-	unique_ptr<LocalSourceState> local_source_state;
+	std::unique_ptr<LocalSourceState> local_source_state;
 	//! The local sink state (if any)
-	unique_ptr<LocalSinkState> local_sink_state;
+	std::unique_ptr<LocalSinkState> local_sink_state;
 	//! The interrupt state, holding required information for sink/source operators to block
 	InterruptState interrupt_state;
 
@@ -140,7 +141,7 @@ private:
 
 	//! The operators that are not yet finished executing and have data remaining
 	//! If the stack of in_process_operators is empty, we fetch from the source instead
-	stack<idx_t> in_process_operators;
+	std::stack<idx_t> in_process_operators;
 	//! Whether or not the pipeline has been finalized (used for verification only)
 	bool finalized = false;
 	//! Whether or not the pipeline has finished processing
@@ -192,7 +193,7 @@ private:
 	//! Reports the last source chunk to the progress verifier (if any), once it has been fully processed
 	void SampleProgress();
 
-	void FinishProcessing(int32_t operator_idx = -1);
+	void FinishProcessing(int32_t operator_idx);
 	void NotifySourceFinished();
 	bool IsFinished() const;
 
@@ -218,9 +219,6 @@ private:
 	//! Tries to flush all state from intermediate operators. Will return true if all state is flushed, false in the
 	//! case of a blocked sink.
 	bool TryFlushCachingOperators(ExecutionBudget &chunk_budget);
-
-	static bool CanCacheType(const LogicalType &type);
-	void CacheChunk(DataChunk &input, idx_t operator_idx);
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 	//! Blocks until the target count is reached, spawning a thread that fires the interrupt callback shortly after

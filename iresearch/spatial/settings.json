@@ -1,0 +1,10 @@
+[
+  {
+    "name": "geometry_always_xy",
+    "description": "ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": null,
+    "context": "user"
+  }
+]

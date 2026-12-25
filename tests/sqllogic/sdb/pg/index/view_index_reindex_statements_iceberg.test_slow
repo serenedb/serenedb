@@ -4,7 +4,7 @@ statement ok retry 20 backoff 250ms
 ${ICEBERG_BOOTSTRAP}
 
 statement ok
-CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS}, max_table_staleness '10 minutes');
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS}, max_staleness '10 minutes');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY vrs_en AS
@@ -40,8 +40,12 @@ id
 3
 4
 
+statement ok
+REINDEX INDEX vrs_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrs_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrs_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -65,8 +69,12 @@ SELECT body FROM vrs_idx WHERE id = 1;
 body
 pudge goes mid
 
+statement ok
+REINDEX INDEX vrs_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrs_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrs_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -114,7 +122,7 @@ INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vrs_t VALUES (6, 'restart number
 
 # Unasserted because a tick that got there first reports up_to_date.
 statement ok
-SELECT * FROM sdb_reindex('vrs_idx');
+REINDEX INDEX vrs_idx;
 
 query
 SELECT id FROM vrs_idx WHERE body @@ ts_phrase('restart') ORDER BY id;
@@ -134,8 +142,12 @@ SELECT count(*) FROM (
 count
 0
 
+statement ok
+REINDEX INDEX vrs_stmt_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrs_stmt_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrs_stmt_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

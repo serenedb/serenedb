@@ -52,14 +52,13 @@ public:
 		return false;
 	}
 
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 	using Expression::Hash;
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	hash_t NodeHash() const override;

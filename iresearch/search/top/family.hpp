@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
@@ -43,6 +44,8 @@ namespace irs::top {
 
 struct Family : irs::detail::ScoredRootFamily<Context> {
   using Result = Root::ptr;
+  using Member = UnionMember::ptr;
+  using Clause = PrunedClause::ptr;
   using ScoredContext = Context;
 
   template<typename Node, typename... Args>
@@ -98,9 +101,8 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
       }
     }
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Result {
-      auto root =
-        memory::make_managed<Posting<Input, Exclude, decltype(table)>>(
-          table, std::piecewise_construct, std::forward<ExcludeArgs>(negated));
+      auto root = std::make_unique<Posting<Input, Exclude, decltype(table)>>(
+        table, std::piecewise_construct, std::forward<ExcludeArgs>(negated));
       root->Prepare(posting.state.cookie, doc, segment, own,
                     recipe.Args(posting.stats, posting.boost),
                     irs::detail::LayoutOf(own), irs::detail::BoundsOf(own));

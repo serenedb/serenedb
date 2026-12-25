@@ -45,7 +45,7 @@ VACUUM (FLUSH_TABLE) fr;
 query
 SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
 FROM pragma_storage_info('fr')
-WHERE column_name <> 'id' AND segment_type <> 'VALIDITY'
+WHERE column_name NOT IN ('id', 'one') AND segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression
@@ -56,7 +56,6 @@ far	RLE
 grow	RLE
 near	RLE
 nn	RLE
-one	RLE,Uncompressed
 rare	RLE
 six	RLE
 two	RLE

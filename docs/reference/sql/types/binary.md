@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types/blob
     - /docs/sql/data_types/bitstring
-title: "Binary and bit string types: BYTEA, BLOB and BIT"
+title: "SQL BLOB and BYTEA types, and BIT strings"
+sidebar_label: Binary and bit string types
 description: "BYTEA, also called BLOB, stores raw bytes such as files and hashes, written in hex or escape format. BIT stores a string of bits such as B'1011'."
 sidebar_position: 4
 split: headings
@@ -25,7 +26,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 An alias names the same type: a `BLOB` column is a `BYTEA` column, and clients see a `BIT` column as `bit varying`. The name `BLOB` is short for binary large object.
 
-A `BYTEA` value holds up to 4 GB. [Limits](../../../configuration/limits.md) gives the largest value a client can send and receive. Keep very large files out of the database: store each file on disk or in [object storage](../../../data/object-storage/index.md), and its path in a `TEXT` column.
+A `BYTEA` value holds up to 4 GB. [Limits](../../limits.md) gives the largest value a client can send and receive. Keep very large files out of the database: store each file on disk or in [object storage](../../../data/object-storage/index.md), and its path in a `TEXT` column.
 
 `BYTEA` takes no length:
 
@@ -76,14 +77,14 @@ These functions convert between `BYTEA` and text:
 | --- | --- |
 | `convert_from(bytes, encoding)` | Reads `bytes` as text in `encoding`, such as `'UTF8'` or `'LATIN1'`. |
 | `convert_to(text, encoding)` | The bytes of `text` in `encoding`. |
-| `encode(bytes, format)` | `bytes` written as text in `format`: `'hex'`, `'base64'` or `'escape'`. |
-| `decode(text, format)` | The bytes that `text` holds in `format`: `'hex'` or `'base64'`. |
+| `encode(bytes, format)` | `bytes` written as text in `format`: `'hex'`, `'base64'` in lines of 76 characters, or `'escape'`, which writes a zero byte and bytes from 128 as `\` and three octal digits and doubles a backslash. |
+| `decode(text, format)` | The bytes that `text` holds in `format`: `'hex'` or `'base64'`. Spaces and line breaks in `text` are skipped. |
 
 <SqlLogicTest id="reference/sql/types/binary/encode" />
 
 <a id="functions"></a>
 
-[Blob functions](../../../sql/functions/blob.md) lists the other functions on `BYTEA` values, such as `octet_length`, `substring` and `sha256`.
+[Blob functions](../functions/binary.md) lists the other functions on `BYTEA` values, such as `octet_length`, `substring` and `sha256`.
 
 ## Sort and compare BYTEA values
 
@@ -151,4 +152,4 @@ Bit strings compare bit by bit, `0` before `1`. When one bit string is the start
 
 <SqlLogicTest id="reference/sql/types/binary/bits_order" />
 
-[Bitstring functions](../../../sql/functions/bitstring.md) covers the bitwise operators and functions such as `get_bit` and `bit_count`.
+[Bitstring functions](../functions/binary.md) covers the bitwise operators and functions such as `get_bit` and `bit_count`.

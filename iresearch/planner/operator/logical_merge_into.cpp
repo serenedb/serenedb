@@ -1,44 +1,39 @@
-#include "iresearch/planner/operator/logical_merge_into.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/operator/logical_merge_into.hpp"
 
 namespace duckdb {
 
-LogicalMergeInto::LogicalMergeInto(TableCatalogEntry &table)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_MERGE_INTO), table(table) {
-}
-
-LogicalMergeInto::LogicalMergeInto(ClientContext &context, const unique_ptr<CreateInfo> &table_info)
-    : LogicalOperator(LogicalOperatorType::LOGICAL_MERGE_INTO),
-      table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
-	auto binder = Binder::CreateBinder(context);
-	bound_constraints = binder->BindConstraints(table);
-}
-
-idx_t LogicalMergeInto::EstimateCardinality(ClientContext &context) {
-	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
-}
-
-vector<TableIndex> LogicalMergeInto::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
-}
-
-vector<ColumnBinding> LogicalMergeInto::GetColumnBindings() {
-	if (return_chunk) {
-		return GenerateColumnBindings(table_index, table.GetTypes().size() + 1);
-	}
-	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};
+std::vector<ColumnBinding> LogicalMergeInto::GetColumnBindings() {
+  return GenerateColumnBindings(table_index,
+                                return_chunk ? RowTypes().size() + 1 : 1);
 }
 
 void LogicalMergeInto::ResolveTypes() {
-	if (return_chunk) {
-		types = table.GetTypes();
-		types.push_back(LogicalType::VARCHAR);
-	} else {
-		types.emplace_back(LogicalType::BIGINT);
-	}
+  if (!return_chunk) {
+    types = {LogicalType::BIGINT};
+    return;
+  }
+  types = RowTypes();
+  types.push_back(LogicalType::VARCHAR);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

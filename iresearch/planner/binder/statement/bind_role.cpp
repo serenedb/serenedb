@@ -1,385 +1,420 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/database_entry.hpp"
-#include "iresearch/catalog/catalog_entry/role_entry.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "catalog/oid.h"
+#include "catalog/rights.h"
+#include "catalog/session.h"
+#include "catalog/source.h"
+#include "catalog/statement/role.h"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_role_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/parser/parsed_data/alter_role_info.hpp"
+#include "iresearch/pg/scram.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "network/credentials.h"
+#include "query/config.h"
 
 namespace duckdb {
 
-static SettingAccess AccessOf(ClientContext &context, const Identifier &name) {
-	auto access = Settings::GetAccess(context, name);
-	return access ? *access : SettingAccess();
+using sdb::catalog::AclMode;
+using sdb::catalog::Change;
+using sdb::catalog::Check;
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::Object;
+using sdb::catalog::ObjectPtr;
+using sdb::catalog::Oid;
+using sdb::catalog::RoleAccess;
+using sdb::catalog::RoleDefinition;
+using sdb::catalog::RoleUse;
+using sdb::catalog::SettingsChange;
+
+namespace {
+
+constexpr std::string_view kOneRole =
+  "This session has one role, and everything in it belongs to that role.";
+
+bool HashesEmptyPassword(std::string_view role, std::string_view password) {
+  if (sdb::network::IsMd5Verifier(password)) {
+    return sdb::network::VerifyCleartextAgainstMd5(password, role, {});
+  }
+  const auto verifier = sdb::network::ParseScramVerifier(password);
+  return verifier && sdb::network::VerifyCleartextAgainstScram(*verifier, {});
 }
 
-static void CheckConfig(ClientContext &context, const vector<string> &set_config, const vector<string> &reset_config) {
-	for (auto &entry : set_config) {
-		Settings::CheckValue(context, Identifier(string(Settings::ConfigKey(entry))),
-		                     entry.find('=') == string::npos ? Value() : Value(string(Settings::ConfigValue(entry))));
-	}
-	for (auto &key : reset_config) {
-		Settings::CheckCustomName(Identifier(key));
-	}
+std::string StoredPassword(Change& change, std::string_view role,
+                           std::string password) {
+  if (password.empty() || HashesEmptyPassword(role, password)) {
+    change.Notice("empty string is not a valid password, clearing password");
+    return {};
+  }
+  if (sdb::network::IsScramVerifier(password) ||
+      sdb::network::IsMd5Verifier(password)) {
+    return password;
+  }
+  if (Settings::Get<"password_encryption", sdb::PasswordEncryption>(
+        change.Context()) == sdb::PasswordEncryption::Md5) {
+    return irs::pg::BuildMd5Verifier(role, password);
+  }
+  auto verifier = sdb::network::BuildScramVerifierString(password);
+  if (!verifier) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("could not hash the password"));
+  }
+  return *std::move(verifier);
 }
 
-static void CheckConfigChange(ClientContext &context, const RoleAccess &caller, const vector<string> &set_config,
-                              vector<string> &reset_config, bool &reset_all_config, const vector<string> &current) {
-	for (auto &entry : set_config) {
-		const Identifier name(string(Settings::ConfigKey(entry)));
-		Settings::CheckChange(caller, name, AccessOf(context, name), SetScope::SESSION);
-	}
-	for (auto &key : reset_config) {
-		const Identifier name(key);
-		Settings::CheckChange(caller, name, AccessOf(context, name), SetScope::SESSION);
-	}
-	if (!reset_all_config) {
-		return;
-	}
-	reset_all_config = false;
-	for (auto &entry : current) {
-		const auto key = Settings::ConfigKey(entry);
-		const Identifier name {string(key)};
-		if (Settings::MayChange(caller, AccessOf(context, name), SetScope::SESSION)) {
-			reset_config.emplace_back(key);
-		}
-	}
+std::shared_ptr<const RoleDefinition> Defined(Change& change,
+                                              std::string_view name,
+                                              const RoleDefinition& before,
+                                              RoleAttributes attributes) {
+  if (auto& password = attributes.password;
+      password && !attributes.null_password) {
+    password = StoredPassword(change, name, *std::move(password));
+  }
+  return std::make_shared<const RoleDefinition>(
+    WithAttributes(before, attributes));
 }
 
-enum class RoleChange : uint8_t { ALTER, RENAME, DROP, MEMBERS, GRANT, REVOKE };
-
-static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, const RoleEntry &role, RoleChange change) {
-	if (caller.is_superuser) {
-		return;
-	}
-	static constexpr const char *VERBS[] = {"alter", "rename", "drop", "alter", "grant", "revoke"};
-	const auto verb = VERBS[static_cast<uint8_t>(change)];
-	auto &name = role.name.GetIdentifierName();
-	const bool grant = change == RoleChange::GRANT || change == RoleChange::REVOKE;
-	const bool membership = grant || change == RoleChange::MEMBERS;
-	const auto message = grant ? StringUtil::Format("permission denied to %s role \"%s\"", verb, name)
-	                           : StringUtil::Format("permission denied to %s role", verb);
-	if (role.IsSuperuser()) {
-		throw PermissionException::WithDetail(
-		    StringUtil::Format("Only roles with the SUPERUSER attribute may %s roles with the SUPERUSER attribute.",
-		                       verb),
-		    message);
-	}
-	if (membership ? Check<AclMode::Admin>(context, caller, role) : Check<AclMode::Own>(context, caller, role)) {
-		return;
-	}
-	string detail;
-	if (change == RoleChange::MEMBERS) {
-		detail = StringUtil::Format("Only roles with the ADMIN option on role \"%s\" may add or drop members.", name);
-	} else if (membership) {
-		detail = StringUtil::Format("Only roles with the ADMIN option on role \"%s\" may %s this role.", name, verb);
-	} else {
-		detail = StringUtil::Format(
-		    "Only roles with the CREATEROLE attribute and the ADMIN option on role \"%s\" may %s this role.", name,
-		    verb);
-	}
-	throw PermissionException::WithDetail(detail, message);
+void GrantToCreator(Change& change, const Object& role) {
+  const auto& creator = change.Role();
+  if (creator.superuser) {
+    return;
+  }
+  const auto& member = change.Get(creator.role);
+  ChangeMembership(change, {
+                             .role = role,
+                             .member = member,
+                             .grantor = sdb::catalog::kBootstrapRole,
+                             .admin = true,
+                             .inherit = false,
+                             .set = false,
+                           });
+  if (const auto self = sdb::GetCreateroleSelfGrant(change.Context());
+      self.inherit || self.set) {
+    ChangeMembership(change, {
+                               .role = role,
+                               .member = member,
+                               .grantor = creator.role,
+                               .admin = false,
+                               .inherit = self.inherit,
+                               .set = self.set,
+                             });
+  }
 }
 
-static void CheckMembershipAuthorization(ClientContext &context, const RoleAccess &caller, const RoleEntry &granted,
-                                         bool revoke) {
-	if (!revoke && granted.oid == PredefinedRoleOid(RoleCapability::DatabaseOwner)) {
-		throw NotImplementedException("role \"%s\" cannot have explicit members", granted.name.GetIdentifierName());
-	}
-	RequireAdminOf(context, caller, granted, revoke ? RoleChange::REVOKE : RoleChange::GRANT);
+void CheckServersOf(const Change& change, Oid role) {
+  const auto after = change.After();
+  const auto& owner = *after.Role(role, 0);
+  after.Stored().ForEachIn(
+    0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
+      if (place->header.kind == Kind::Server && place->header.owner == role) {
+        sdb::catalog::CheckServer(*place, owner);
+      }
+    });
 }
 
-optional_ptr<RoleEntry> Binder::BindRole(const RoleSpec &role, OnEntryNotFound if_not_found) {
-	if (role.type == RoleSpecType::NAME) {
-		auto entry = entry_retriever.GetEntry(
-		    AclMode::NoRights, EntryLookupInfo(CatalogType::ROLE_ENTRY, QualifiedName(role.name)), if_not_found);
-		return entry ? &entry->Cast<RoleEntry>() : nullptr;
-	}
-	auto &system = Catalog::GetSystemCatalog(context);
-	auto entry = system.LookupOwner(system.GetCatalogTransaction(context), role.type == RoleSpecType::SESSION_USER
-	                                                                           ? context.security.session_role
-	                                                                           : context.security.current_role_id);
-	if (entry && entry->type == CatalogType::ROLE_ENTRY) {
-		return &entry->Cast<RoleEntry>();
-	}
-	throw CatalogException::MissingObject(CatalogType::ROLE_ENTRY, Identifier(role.ToString()));
+std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
+  std::vector<Oid> oids;
+  oids.reserve(roles.size());
+  for (const auto& role : roles) {
+    oids.push_back(FindRole(binder, role)->header.oid);
+  }
+  return oids;
 }
 
-string Binder::RoleName(idx_t role) {
-	auto &system = Catalog::GetSystemCatalog(context);
-	auto entry = system.LookupOwner(system.GetCatalogTransaction(context), role);
-	return entry && entry->type == CatalogType::ROLE_ENTRY ? entry->name.GetIdentifierName() : string();
+std::string CheckedName(ClientContext& context, const RoleAccess& role,
+                        std::string_view name) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (!option && !Settings::IsCustomName(name)) {
+    Settings::ThrowUnrecognized(context, name);
+  }
+  Settings::CheckChange(role, name, option ? option->access : SettingAccess{},
+                        SetScope::SESSION);
+  return std::string{option ? option->name : name};
 }
 
-static idx_t ResolveMembershipGrantor(Binder &binder, const RoleAccess &caller, const RoleEntry &granted,
-                                      const AlterRoleInfo &info) {
-	auto &context = binder.context;
-	const auto best_admin = [&](idx_t member) {
-		auto &snapshot = context.security.snapshot;
-		return snapshot ? snapshot->BestAdmin(member, granted.oid) : optional_idx();
-	};
-	if (info.granted_by.empty()) {
-		if (caller.is_superuser) {
-			return BOOTSTRAP_ROLE_OID;
-		}
-		auto grantor = best_admin(caller.role);
-		if (!grantor.IsValid()) {
-			throw InvalidInputException("no possible grantors");
-		}
-		return grantor.GetIndex();
-	}
-	auto &grantor = *binder.BindRole(info.granted_by);
-	auto &grantor_name = grantor.name.GetIdentifierName();
-	if (!Check<AclMode::Usage>(context, caller, grantor)) {
-		if (info.revoke) {
-			throw PermissionException::WithDetail(
-			    StringUtil::Format(
-			        "Only roles with privileges of role \"%s\" may revoke privileges granted by this role.",
-			        grantor_name),
-			    "permission denied to revoke privileges granted by role \"%s\"", grantor_name);
-		}
-		throw PermissionException::WithDetail(
-		    StringUtil::Format("Only roles with privileges of role \"%s\" may grant privileges as this role.",
-		                       grantor_name),
-		    "permission denied to grant privileges as role \"%s\"", grantor_name);
-	}
-	if (!info.revoke && grantor.oid != BOOTSTRAP_ROLE_OID) {
-		auto admin = best_admin(grantor.oid);
-		if (!admin.IsValid() || admin.GetIndex() != grantor.oid) {
-			throw PermissionException::WithDetail(
-			    StringUtil::Format("The grantor must have the ADMIN option on role \"%s\".",
-			                       granted.name.GetIdentifierName()),
-			    "permission denied to grant privileges as role \"%s\"", grantor_name);
-		}
-	}
-	return grantor.oid;
+void CheckValue(ClientContext& context, std::string_view name,
+                std::string_view value) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
+    static_cast<void>(
+      Value{std::string{value}}.CastAs(context, option->type));
+  }
 }
 
-static void BindMemberships(Binder &binder, const RoleAccess &caller, AlterRoleInfo &info) {
-	auto &context = binder.context;
-	vector<reference<RoleEntry>> members;
-	for (auto &spec : info.members) {
-		if (auto member = binder.BindRole(spec, OnEntryNotFound::RETURN_NULL)) {
-			spec = RoleSpec(member->name);
-			members.push_back(*member);
-		}
-	}
-	for (auto &spec : info.granted_roles) {
-		optional_ptr<RoleEntry> granted;
-		if (!members.empty() && !caller.IsSystem()) {
-			granted = binder.BindRole(spec, OnEntryNotFound::RETURN_NULL);
-		}
-		if (!granted) {
-			info.grantor_ids.push_back(0);
-			continue;
-		}
-		if (spec.type != RoleSpecType::NAME) {
-			spec = RoleSpec(granted->name);
-		}
-		if (info.alter_group) {
-			if (granted->IsPredefined()) {
-				throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
-				                ExceptionType::INVALID_INPUT,
-				                StringUtil::Format("role name \"%s\" is reserved", granted->name.GetIdentifierName()));
-			}
-			RequireAdminOf(context, caller, *granted, RoleChange::MEMBERS);
-		} else {
-			CheckMembershipAuthorization(context, caller, *granted, info.revoke);
-		}
-		info.grantor_ids.push_back(ResolveMembershipGrantor(binder, caller, *granted, info));
-		for (auto &member : members) {
-			if (!info.revoke && member.get().oid == PredefinedRoleOid(RoleCapability::DatabaseOwner)) {
-				throw NotImplementedException("role \"%s\" cannot be a member of any role",
-				                              member.get().name.GetIdentifierName());
-			}
-		}
-	}
+void ResetAll(const Change& change, SettingsChange& settings) {
+  const auto* now = SettingsOf(change, settings.database, settings.role);
+  if (!now) {
+    return;
+  }
+  for (const auto& [name, value] : now->values) {
+    if (Settings::MayChange(
+          change.Role(),
+          Settings::GetAccess(name).value_or(SettingAccess{}),
+          SetScope::SESSION)) {
+      settings.reset.push_back(name);
+    }
+  }
 }
 
-static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, const RoleEntry &role,
-                           const AlterRoleInfo &info) {
-	auto &name = role.name.GetIdentifierName();
-	const bool rename = !info.new_name.empty();
-	if (rename && role.oid == context.security.session_role) {
-		throw NotImplementedException("session user cannot be renamed");
-	}
-	if (rename && role.oid == context.security.current_role_id) {
-		throw NotImplementedException("current user cannot be renamed");
-	}
-	if (role.IsPredefined()) {
-		throw Exception(
-		    {{"error_subtype", "RESERVED_NAME"},
-		     {"detail", rename ? "Role names starting with \"pg_\" are reserved." : "Cannot alter reserved roles."}},
-		    ExceptionType::INVALID_INPUT, StringUtil::Format("role name \"%s\" is reserved", name));
-	}
-	if (rename) {
-		RequireAdminOf(context, caller, role, RoleChange::RENAME);
-		return;
-	}
-	if (caller.is_superuser) {
-		return;
-	}
-	const bool admin = static_cast<bool>(Check<AclMode::Own>(context, caller, role));
-	if (role.IsSuperuser()) {
-		throw PermissionException::WithDetail(
-		    "Only roles with the SUPERUSER attribute may alter roles with the SUPERUSER attribute.",
-		    "permission denied to alter role");
-	}
-	const auto changed = info.set_options | info.clear_options;
-	if (HasOption(changed, RoleOption::Superuser)) {
-		throw PermissionException::WithDetail(
-		    "Only roles with the SUPERUSER attribute may change the SUPERUSER attribute.",
-		    "permission denied to alter role");
-	}
-	const bool other = role.oid != caller.role;
-	const auto not_admin = StringUtil::Format(
-	    "Only roles with the CREATEROLE attribute and the ADMIN option on role \"%s\" may alter this role.", name);
-	if (!admin && (changed != RoleOption::None || info.set_conn_limit || info.set_valid_until)) {
-		throw PermissionException::WithDetail(not_admin, "permission denied to alter role");
-	}
-	if (!admin && other && (info.set_password || info.null_password)) {
-		throw PermissionException::WithDetail("To change another role's password, the current user must have the "
-		                                      "CREATEROLE attribute and the ADMIN option on the role.",
-		                                      "permission denied to alter role");
-	}
-	if (!admin && other) {
-		throw PermissionException::WithDetail(not_admin, "permission denied to alter role");
-	}
-	const auto attributes = changed & (RoleOption::CreateDb | RoleOption::Replication | RoleOption::BypassRls);
-	for (auto &named : ROLE_OPTIONS) {
-		if (HasOption(attributes, named.option) && !caller.Has(named.option)) {
-			throw PermissionException::WithDetail(
-			    StringUtil::Format("Only roles with the %s attribute may change the %s attribute.", named.keyword,
-			                       named.keyword),
-			    "permission denied to alter role");
-		}
-	}
+}  // namespace
+
+BoundStatement BindCreateRole(Binder& binder, CreateRoleInfo& info) {
+  constexpr std::string_view kCommand = "CREATE_ROLE";
+  RequireInstance(binder, "CREATE ROLE", kOneRole);
+  const Change checked{binder.context, binder.GetRunScope().get()};
+  CheckNewRole(checked, info.attributes.set);
+  if (auto skipped = SkipExisting(binder, kCommand, info, 0)) {
+    return *std::move(skipped);
+  }
+  for (const auto* roles : {&info.in_roles, &info.members, &info.admins}) {
+    for (const auto& role : *roles) {
+      if (role.name == info.name.name) {
+        sdb::catalog::ThrowMemberOf(role.name, role.name);
+      }
+    }
+  }
+  for (const auto& spec : info.in_roles) {
+    CheckAdminOf(checked, *FindRole(binder, spec), RoleUse::Grant);
+  }
+  const auto oid = checked.NewOid(false);
+  Writes(binder, oid);
+  return BindChange(
+    binder, kCommand,
+    [header = NewHeader(checked, Kind::Role, oid, 0,
+                        std::string{info.name.name}),
+     attributes = info.attributes, on_conflict = info.on_conflict,
+     in_roles = OidsOf(binder, info.in_roles),
+     members = OidsOf(binder, info.members),
+     admins = OidsOf(binder, info.admins)](Change& change) {
+      const auto* made = Create(
+        change, {
+                  .object = {.header = header,
+                             .definition = Defined(change, header.name, {},
+                                                   attributes)},
+                  .on_conflict = on_conflict,
+                });
+      if (!made) {
+        return;
+      }
+      const auto grant = [&](const Object& role, const Object& member,
+                             bool admin) {
+        ChangeMembership(
+          change,
+          {
+            .role = role,
+            .member = member,
+            .grantor = GrantorOfMembership(change, role, nullptr, false),
+            .admin = admin,
+          });
+      };
+      for (const auto role : in_roles) {
+        grant(change.Get(role), *made, false);
+      }
+      GrantToCreator(change, *made);
+      for (const auto member : members) {
+        grant(*made, change.Get(member), false);
+      }
+      for (const auto admin : admins) {
+        grant(*made, change.Get(admin), true);
+      }
+    });
 }
 
-void Binder::BindCreateRole(CreateRoleInfo &info) {
-	auto &caller = CheckAs();
-	Check<StatementRule::CreateRole>(caller).Require();
-	struct AttributeRule {
-		RoleOption option;
-		StatementRule rule;
-	};
-	static constexpr AttributeRule ATTRIBUTE_RULES[] = {
-	    {RoleOption::Superuser, StatementRule::CreateSuperuserRole},
-	    {RoleOption::CreateDb, StatementRule::CreateCreateDbRole},
-	    {RoleOption::Replication, StatementRule::CreateReplicationRole},
-	    {RoleOption::BypassRls, StatementRule::CreateBypassRlsRole},
-	};
-	for (auto &attribute : ATTRIBUTE_RULES) {
-		if (HasOption(info.options, attribute.option)) {
-			Check(caller, attribute.rule).Require();
-		}
-	}
-	const auto resolve = [&](RoleSpec &spec) {
-		auto role = BindRole(spec, OnEntryNotFound::RETURN_NULL);
-		if (role && spec.type != RoleSpecType::NAME) {
-			spec = RoleSpec(role->name);
-		}
-		return role;
-	};
-	for (auto &spec : info.in_roles) {
-		if (auto granted = resolve(spec)) {
-			CheckMembershipAuthorization(context, caller, *granted, false);
-		}
-	}
-	for (auto members : {&info.role_members, &info.admin_members}) {
-		for (auto &spec : *members) {
-			auto member = resolve(spec);
-			if (member && member->oid == PredefinedRoleOid(RoleCapability::DatabaseOwner)) {
-				throw NotImplementedException("role \"%s\" cannot be a member of any role",
-				                              member->name.GetIdentifierName());
-			}
-		}
-	}
+BoundStatement BindAlterRole(Binder& binder, AlterRoleInfo& info) {
+  RequireInstance(binder, "ALTER ROLE", kOneRole);
+  const auto& role = *FindRole(binder, info.role);
+  const auto oid = role.header.oid;
+  CheckAlterRole(Change{binder.context, binder.GetRunScope().get()}, role,
+                 info.attributes);
+  if (oid == sdb::catalog::kBootstrapRole &&
+      Has(info.attributes.clear, sdb::catalog::RoleOption::Superuser)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("permission denied to alter role"),
+      ERR_DETAIL("The bootstrap superuser must have the SUPERUSER attribute."));
+  }
+  Writes(binder, oid);
+  return BindChange(
+    binder, "ALTER_ROLE",
+    [oid, attributes = info.attributes](Change& change) {
+      const auto& now = change.Get(oid);
+      change.Put(now, Defined(change, now.header.name,
+                              now.As<RoleDefinition>(), attributes));
+      if (Has(attributes.clear, sdb::catalog::RoleOption::Superuser)) {
+        CheckServersOf(change, oid);
+      }
+    });
 }
 
-void Binder::BindAlterRole(AlterRoleInfo &info) {
-	auto &caller = CheckAs();
-	if (!info.granted_roles.empty()) {
-		BindMemberships(*this, caller, info);
-		return;
-	}
-	auto role = BindRole(info.Target(), OnEntryNotFound::RETURN_NULL);
-	if (role) {
-		info.SetQualifiedName(Identifier(), Identifier(), role->name);
-		info.role_type = RoleSpecType::NAME;
-	}
-	if (role && !caller.IsSystem()) {
-		CheckAlterRole(context, caller, *role, info);
-	}
-	const bool settings = !info.set_config.empty() || !info.reset_config.empty() || info.reset_all_config;
-	if (settings && !caller.IsSystem()) {
-		CheckConfig(context, info.set_config, info.reset_config);
-	}
-	if (settings && role && !caller.is_superuser) {
-		CheckConfigChange(context, caller, info.set_config, info.reset_config, info.reset_all_config,
-		                  role->GetInfo()->Cast<CreateRoleInfo>().config);
-	}
-	Settings::ResolveCurrentValues(context, info.set_config);
+BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
+  RequireInstance(binder, "ALTER ROLE ... SET",
+                  "Use SET to change a setting of this session.");
+  auto& context = binder.context;
+  const auto& caller = binder.CheckAs();
+  SettingsChange settings;
+  if (!info.role.empty()) {
+    const auto& role = *FindRole(binder, info.role);
+    CheckAlterRole(Change{context, binder.GetRunScope().get()}, role, {});
+    settings.role = role.header.oid;
+  }
+  if (!info.database.empty()) {
+    const ObjectName name{QualifiedName{info.database}};
+    settings.database =
+      FindTarget(binder, {
+                           .type = ObjectType::Database,
+                           .name = name,
+                           .use = info.role.empty() ? AclMode::Own
+                                                    : AclMode::NoRights,
+                         })
+        .object->header.oid;
+    if (sdb::catalog::IsSession(settings.database)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("a temporary database has no settings of its own"));
+    }
+  } else if (info.all_roles && !caller.superuser) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("permission denied to alter setting"),
+      ERR_DETAIL("Only roles with the SUPERUSER attribute may alter settings "
+                 "globally."));
+  }
+  for (const auto& change : info.changes) {
+    auto name = CheckedName(context, caller, change.name);
+    if (change.from_current) {
+      auto value =
+        Settings::CurrentText(context, binder.GetRunScope().get(), name);
+      settings.set.emplace_back(std::move(name), std::move(value));
+    } else if (change.value) {
+      CheckValue(context, name, *change.value);
+      settings.set.emplace_back(std::move(name), *change.value);
+    } else {
+      settings.reset.push_back(std::move(name));
+    }
+  }
+  Writes(binder, sdb::catalog::kBootstrapRole);
+  return BindChange(binder, "ALTER_SETTINGS",
+                    [settings = std::move(settings),
+                     reset_all = info.reset_all](Change& change) {
+                      auto changed = settings;
+                      if (reset_all) {
+                        ResetAll(change, changed);
+                      }
+                      ChangeSettings(change, changed);
+                    });
 }
 
-static void CheckDatabaseSettings(ClientContext &context, const RoleAccess &caller, optional_ptr<RoleEntry> role,
-                                  DatabaseEntry &database, AlterDatabaseSettingsInfo &info) {
-	if (role && role->IsPredefined()) {
-		throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
-		                ExceptionType::INVALID_INPUT,
-		                StringUtil::Format("role name \"%s\" is reserved", role->name.GetIdentifierName()));
-	}
-	if (role && role->oid != caller.role) {
-		RequireAdminOf(context, caller, *role, RoleChange::ALTER);
-	}
-	CheckConfig(context, info.set_config, info.reset_config);
-	if (caller.is_superuser) {
-		return;
-	}
-	auto current = database.SettingsOf(info.role_id);
-	CheckConfigChange(context, caller, info.set_config, info.reset_config, info.reset_all_config,
-	                  current ? *current : vector<string>());
+BoundStatement BindMembership(Binder& binder, MembershipInfo& info) {
+  RequireInstance(binder, info.revoke ? "REVOKE" : "GRANT", kOneRole);
+  const Change checked{binder.context, binder.GetRunScope().get()};
+  const auto use = info.group    ? RoleUse::Members
+                   : info.revoke ? RoleUse::Revoke
+                                 : RoleUse::Grant;
+  std::vector<Oid> roles;
+  roles.reserve(info.roles.size());
+  for (const auto& spec : info.roles) {
+    const auto& role = *FindRole(binder, spec);
+    if (info.group) {
+      CheckNotReserved(role, "Cannot alter reserved roles.");
+    }
+    CheckAdminOf(checked, role, use);
+    roles.push_back(role.header.oid);
+  }
+  const auto granted_by = info.granted_by.empty()
+                            ? Oid{0}
+                            : FindRole(binder, info.granted_by)->header.oid;
+  Writes(binder, sdb::catalog::kBootstrapRole);
+  return BindChange(
+    binder, info.revoke ? "REVOKE" : "GRANT",
+    [roles = std::move(roles), members = OidsOf(binder, info.members),
+     granted_by, admin = info.admin_option, inherit = info.inherit_option,
+     set = info.set_option, revoke = info.revoke,
+     cascade = info.cascade](Change& change) {
+      const auto* by = granted_by == 0 ? nullptr : &change.Get(granted_by);
+      for (const auto oid : roles) {
+        const auto& role = change.Get(oid);
+        const auto grantor = GrantorOfMembership(change, role, by, revoke);
+        for (const auto member : members) {
+          ChangeMembership(change, {
+                                     .role = role,
+                                     .member = change.Get(member),
+                                     .grantor = grantor,
+                                     .admin = admin,
+                                     .inherit = inherit,
+                                     .set = set,
+                                     .revoke = revoke,
+                                     .cascade = cascade,
+                                   });
+        }
+      }
+    });
 }
 
-void Binder::BindAlterDatabaseSettings(AlterDatabaseSettingsInfo &info) {
-	auto &caller = CheckAs();
-	optional_ptr<RoleEntry> role;
-	if (!info.role.empty()) {
-		role = BindRole(info.role);
-		info.role_id = role->oid;
-	}
-	auto database = entry_retriever.GetEntry(role ? AclMode::NoRights : AclMode::Own,
-	                                         EntryLookupInfo(CatalogType::DATABASE_ENTRY, info.GetQualifiedName()));
-	if (!caller.IsSystem()) {
-		CheckDatabaseSettings(context, caller, role, database->Cast<DatabaseEntry>(), info);
-	}
-	Settings::ResolveCurrentValues(context, info.set_config);
+BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
+  RequireInstance(binder, info.new_owner ? "REASSIGN OWNED" : "DROP OWNED",
+                  kOneRole);
+  const auto& view = binder.View();
+  const auto database = CurrentPlace(binder).header.oid;
+  const auto& caller = view.Roles().In(binder.CheckAs(), database);
+  const std::string_view action = info.new_owner ? "reassign" : "drop";
+  std::vector<Oid> roles;
+  roles.reserve(info.roles.size());
+  for (const auto& spec : info.roles) {
+    const auto& role = *FindRole(binder, spec);
+    if (!Check(view, caller, role, AclMode::Usage)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied to ", action, " objects"),
+        ERR_DETAIL("Only roles with privileges of role \"", role.header.name,
+                   "\" may ", action, " objects owned by it."));
+    }
+    roles.push_back(role.header.oid);
+  }
+  Writes(binder, sdb::catalog::kBootstrapRole);
+  if (!info.new_owner) {
+    return BindChange(binder, "DROP_OWNED",
+                      [roles = std::move(roles), database,
+                       cascade = info.cascade](Change& change) {
+                        DropOwned(change, roles, database, cascade);
+                      });
+  }
+  const auto& new_owner = *FindRole(binder, *info.new_owner);
+  Check(view, caller, new_owner, AclMode::SetRole).Require();
+  return BindChange(binder, "REASSIGN_OWNED",
+                    [roles = std::move(roles), database,
+                     to = new_owner.header.oid](Change& change) {
+                      ReassignOwned(change, roles, change.Get(to), database);
+                    });
 }
 
-void Binder::BindDropRole(const Identifier &name) {
-	auto &caller = CheckAs();
-	optional_ptr<RoleEntry> role;
-	if (!caller.IsSystem()) {
-		role = BindRole(RoleSpec(name), OnEntryNotFound::RETURN_NULL);
-	}
-	if (role) {
-		if (role->oid == caller.role || role->oid == context.security.current_role_id) {
-			throw Exception({{"error_subtype", "OBJECT_IN_USE"}}, ExceptionType::INVALID_INPUT,
-			                "current user cannot be dropped");
-		}
-		if (role->oid == context.security.session_role) {
-			throw Exception({{"error_subtype", "OBJECT_IN_USE"}}, ExceptionType::INVALID_INPUT,
-			                "session user cannot be dropped");
-		}
-		RequireAdminOf(context, caller, *role, RoleChange::DROP);
-	}
-	if (role && role->IsPredefined()) {
-		throw DependencyException("cannot drop role %s because it is required by the database system",
-		                          role->name.GetIdentifierName());
-	}
-}
-
-} // namespace duckdb
+}  // namespace duckdb

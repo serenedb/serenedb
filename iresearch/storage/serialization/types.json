@@ -13,7 +13,7 @@
       {
         "id": 101,
         "name": "label",
-        "type": "string"
+        "type": "std::string"
       }
     ],
     "pointer_type": "none",
@@ -30,13 +30,13 @@
       {
         "id": 100,
         "name": "modifiers",
-        "type": "vector<LogicalTypeModifier>"
+        "type": "std::vector<LogicalTypeModifier>"
       },
       {
         "id": 101,
         "name": "properties",
-        "type": "unordered_map<string, Value>",
-        "default": "unordered_map<string, Value>()"
+        "type": "irs::containers::NodeHashMap<std::string, Value>",
+        "default": "irs::containers::NodeHashMap<std::string, Value>()"
       }
     ]
   },
@@ -54,20 +54,38 @@
       },
       {
         "id": 101,
-        "name": "alias",
-        "type": "string"
+        "name": "oid",
+        "type": "uint32_t"
       },
       {
         "id": 102,
-        "name": "modifiers",
-        "type": "vector<Value>",
-        "status": "deleted"
+        "name": "array_oid",
+        "type": "uint32_t"
       },
       {
         "id": 103,
+        "name": "server",
+        "type": "uint32_t"
+      },
+      {
+        "id": 104,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 105,
         "name": "extension_info",
-        "type": "unique_ptr<ExtensionTypeInfo>"
+        "type": "std::unique_ptr<ExtensionTypeInfo>"
       }
+    ],
+    "text": [
+      "type",
+      {
+        "name": "alias",
+        "type": "std::string",
+        "property": "name"
+      },
+      "extension_info"
     ]
   },
   {
@@ -95,7 +113,7 @@
       {
         "id": 200,
         "name": "collation",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },
@@ -122,32 +140,6 @@
         "type": "child_list_t<LogicalType>"
       }
     ]
-  },
-  {
-    "class": "LegacyAggregateStateTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "LEGACY_AGGREGATE_STATE_TYPE_INFO",
-    "members": [
-      {
-        "id": 200,
-        "name": "function_name",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
-        "id": 201,
-        "name": "return_type",
-        "type": "LogicalType",
-        "status": "deleted"
-      },
-      {
-        "id": 202,
-        "name": "bound_argument_types",
-        "type": "vector<LogicalType>",
-        "status": "deleted"
-      }
-    ],
-    "constructor_method": "LegacyAggregateStateTypeInfo::LegacyDeserialize"
   },
   {
     "class": "ArrayTypeInfo",
@@ -177,16 +169,10 @@
     "custom_implementation": true
   },
   {
-    "class": "InvalidTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "INVALID_TYPE_INFO",
-    "custom_switch_code": "return nullptr;"
-  },
-  {
     "class": "GenericTypeInfo",
     "base": "LogicalTypeInfo",
     "enum": "GENERIC_TYPE_INFO",
-    "custom_switch_code": "result = make_uniq<LogicalTypeInfo>(type);\nbreak;"
+    "custom_switch_code": "result = std::make_unique<LogicalTypeInfo>(type);\nbreak;"
   },
   {
     "class": "AnyTypeInfo",
@@ -224,8 +210,8 @@
     "members": [
       {
         "id": 200,
-        "name": "name",
-        "type": "string"
+        "name": "template_name",
+        "type": "std::string"
       }
     ]
   },

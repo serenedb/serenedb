@@ -11,8 +11,12 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
+
+#include <memory>
+#include <span>
 
 namespace duckdb {
 class VectorBuffer;
@@ -38,7 +42,7 @@ struct SelectionVector {
 		Initialize(count);
 	}
 	SelectionVector(idx_t start, idx_t count) {
-		Initialize(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		Initialize(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			set_index(i, start + i);
 		}
@@ -50,7 +54,7 @@ struct SelectionVector {
 	    : sel_vector(other.sel_vector), selection_data(std::move(other.selection_data)), capacity(other.capacity) {
 		other.sel_vector = nullptr;
 	}
-	explicit SelectionVector(buffer_ptr<SelectionData> &&data) {
+	explicit SelectionVector(std::shared_ptr<SelectionData> &&data) {
 		Initialize(std::move(data));
 	}
 	SelectionVector &operator=(SelectionVector &&other) noexcept {
@@ -64,7 +68,7 @@ struct SelectionVector {
 public:
 	//! Generate an incremental selection vector with start "start" going up to "count"
 	static SelectionVector Incremental(idx_t start, idx_t count) {
-		SelectionVector result(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		SelectionVector result(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			result.set_index(i, start + i);
 		}
@@ -101,11 +105,11 @@ public:
 		capacity = capacity_p;
 	}
 	void Initialize(idx_t count = STANDARD_VECTOR_SIZE) {
-		selection_data = make_shared_ptr<SelectionData>(count);
+		selection_data = std::make_shared<SelectionData>(count);
 		sel_vector = reinterpret_cast<sel_t *>(selection_data->owned_data.get());
 		capacity = count;
 	}
-	void Initialize(buffer_ptr<SelectionData> data) {
+	void Initialize(std::shared_ptr<SelectionData> data) {
 		selection_data = std::move(data);
 		if (selection_data) {
 			sel_vector = reinterpret_cast<sel_t *>(selection_data->owned_data.get());
@@ -124,6 +128,11 @@ public:
 	inline void set_index(idx_t idx, idx_t loc) { // NOLINT: allow casing for legacy reasons
 		D_ASSERT(idx < capacity);
 		sel_vector[idx] = UnsafeNumericCast<sel_t>(loc);
+	}
+	//! Writes loc at position count and advances count only if keep is set, without a branch
+	inline void AppendIf(idx_t &count, idx_t loc, bool keep) {
+		set_index(count, loc);
+		count += keep;
 	}
 	inline void swap(idx_t i, idx_t j) { // NOLINT: allow casing for legacy reasons
 		D_ASSERT(i < capacity && j < capacity);
@@ -144,13 +153,13 @@ public:
 	const sel_t *data() const { // NOLINT: allow casing for legacy reasons
 		return sel_vector;
 	}
-	const buffer_ptr<SelectionData> &sel_data() { // NOLINT: allow casing for legacy reasons
+	const std::shared_ptr<SelectionData> &sel_data() { // NOLINT: allow casing for legacy reasons
 		return selection_data;
 	}
 	idx_t Capacity() const {
 		return capacity;
 	}
-	buffer_ptr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
+	std::shared_ptr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
 	idx_t SliceInPlace(const SelectionVector &sel, idx_t count);
 	idx_t SelectMask(const uint64_t *mask, idx_t count, const SelectionVector *sel = nullptr);
 	idx_t SelectMaskFrom(idx_t at, const uint64_t *mask, idx_t count, sel_t first);
@@ -170,9 +179,15 @@ public:
 	void Sort(idx_t count);
 	idx_t GetAllocationSize() const;
 
+	//! Select stable i + offset positions from optionally mapped matches; return the true count.
+	//! Outputs need count entries, including scratch; all buffers must be disjoint.
+	DUCKDB_API static idx_t SelectFromBoolean(const bool *matches, optional_ptr<const SelectionVector> match_sel,
+	                                          idx_t count, std::span<sel_t> true_sel, std::span<sel_t> false_sel = {},
+	                                          idx_t offset = 0);
+
 private:
 	sel_t *sel_vector;
-	buffer_ptr<SelectionData> selection_data;
+	std::shared_ptr<SelectionData> selection_data;
 	idx_t capacity;
 };
 

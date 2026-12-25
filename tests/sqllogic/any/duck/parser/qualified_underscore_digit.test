@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 control substitution on
@@ -36,12 +35,28 @@ query
 SELECT a FROM read_csv('${__TEST_DIR__}/underscore_digit.csv', columns={'a':'INTEGER'}, header=false, store_rejects=true, rejects_table='_0_errors', rejects_scan='_9e3');
 ----
 
+# DuckDB keeps temporary tables in temp.main and serened in pg_temp, as PostgreSQL does
+onlyif duckdb
 query
-SELECT count(*) FROM temp.main."_0_errors";
+SELECT count(*) FROM temp."_0_errors";
 ----
 1
 
+skipif duckdb
 query
-SELECT count(*) FROM temp.main."_9e3";
+SELECT count(*) FROM pg_temp."_0_errors";
+----
+1
+
+# the rejects scan, as above
+onlyif duckdb
+query
+SELECT count(*) FROM temp."_9e3";
+----
+1
+
+skipif duckdb
+query
+SELECT count(*) FROM pg_temp."_9e3";
 ----
 1

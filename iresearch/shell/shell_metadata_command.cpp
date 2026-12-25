@@ -1,31 +1,39 @@
 #include "iresearch/shell/shell_state.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
-#include "iresearch/shell/linenoise/shortcuts.hpp"
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
 #endif
 
 namespace duckdb_shell {
 
-MetadataResult ShowDocumentation(ShellState &state, const duckdb::vector<duckdb::string> &args);
+MetadataResult ShowDocumentation(ShellState &state, const std::vector<std::string> &args);
 
-MetadataResult ToggleAbout(ShellState &state, const vector<string> &args) {
-	string about_text = "SereneDB is a real-time search and analytics database with Postgres wire protocol support.\n\n"
+MetadataResult ToggleAbout(ShellState &state, const std::vector<std::string> &args) {
+	std::string about_text = "SereneDB is a real-time search and analytics database with Postgres wire protocol support.\n\n"
 	                    "Developed and maintained by SereneDB GmbH, "
 	                    "available under the Apache License 2.0.\n"
 	                    "For more information, visit https://serenedb.com or "
 	                    "https://github.com/serenedb/serenedb\n\n";
 
-	state.PrintF(PrintOutput::STDOUT, "SereneDB %s\n\n", SERENEDB_SHELL_VERSION);
+	state.Print(PrintOutput::STDOUT, absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n\n"));
 	state.Print(PrintOutput::STDOUT, about_text);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleBail(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleBail(ShellState &state, const std::vector<std::string> &args) {
 	if (args[1] == "auto") {
 		state.bail = BailOnError::AUTOMATIC;
 	} else if (state.StringToBool(args[1])) {
@@ -36,7 +44,7 @@ MetadataResult ToggleBail(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleBinary(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleBinary(ShellState &state, const std::vector<std::string> &args) {
 	if (state.StringToBool(args[1])) {
 		state.SetBinaryMode();
 	} else {
@@ -45,37 +53,39 @@ MetadataResult ToggleBinary(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ChangeDirectory(ShellState &state, const vector<string> &args) {
+MetadataResult ChangeDirectory(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
-		state.PrintF(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	auto result = state.ChangeDirectory(args[1]);
 	return result == SuccessState::SUCCESS ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
-MetadataResult ToggleChanges(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleChanges(ShellState &state, const std::vector<std::string> &args) {
 	state.SetOrClearFlag(ShellFlags::SHFLG_CountChanges, args[1]);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowDatabases(ShellState &state, const vector<string> &args) {
+MetadataResult ShowDatabases(ShellState &state, const std::vector<std::string> &args) {
 	auto result = state.ShowDatabases();
 	return result == SuccessState::SUCCESS ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
-MetadataResult SetSeparator(ShellState &state, const vector<string> &args, const char *separator_name,
+MetadataResult SetSeparator(ShellState &state, const std::vector<std::string> &args, const char *separator_name,
                             char &separator) {
 	if (args.size() == 1) {
-		state.PrintF("current %s separator: %c\n", separator_name, separator);
+		state.Print(
+		    absl::StrCat("current ", separator_name, " separator: ", std::string_view(&separator, 1), "\n"));
 	} else if (args.size() != 2) {
 		return MetadataResult::PRINT_USAGE;
-	} else if (StringUtil::Equals(args[1], "space")) {
+	} else if (args[1] == "space") {
 		separator = ' ';
-	} else if (StringUtil::Equals(args[1], "none")) {
+	} else if (args[1] == "none") {
 		separator = '\0';
 	} else if (args[1].size() != 1) {
-		state.PrintF(PrintOutput::STDERR, ".%s_sep SEP must be one byte, \"space\" or \"none\"\n", separator_name);
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(".", separator_name, "_sep SEP must be one byte, \"space\" or \"none\"\n"));
 		return MetadataResult::FAIL;
 	} else {
 		separator = args[1][0];
@@ -83,18 +93,18 @@ MetadataResult SetSeparator(ShellState &state, const vector<string> &args, const
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetDecimalSep(ShellState &state, const vector<string> &args) {
+MetadataResult SetDecimalSep(ShellState &state, const std::vector<std::string> &args) {
 	return SetSeparator(state, args, "decimal", state.decimal_separator);
 }
 
-MetadataResult SetThousandSep(ShellState &state, const vector<string> &args) {
+MetadataResult SetThousandSep(ShellState &state, const std::vector<std::string> &args) {
 	return SetSeparator(state, args, "thousand", state.thousand_separator);
 }
 
-MetadataResult SetLargeNumberRendering(ShellState &state, const vector<string> &args) {
-	if (StringUtil::Equals(args[1], "all")) {
+MetadataResult SetLargeNumberRendering(ShellState &state, const std::vector<std::string> &args) {
+	if (args[1] == "all") {
 		state.large_number_rendering = LargeNumberRendering::ALL;
-	} else if (StringUtil::Equals(args[1], "footer")) {
+	} else if (args[1] == "footer") {
 		state.large_number_rendering = LargeNumberRendering::FOOTER;
 	} else {
 		if (state.StringToBool(args[1])) {
@@ -106,10 +116,11 @@ MetadataResult SetLargeNumberRendering(ShellState &state, const vector<string> &
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
-	string zLike;
-	bool savedShowHeader = state.showHeader;
-	int savedShellFlags = state.shellFlgs;
+MetadataResult DumpTable(ShellState &state, const std::vector<std::string> &args) {
+	std::vector<std::string> patterns;
+	const absl::Cleanup restore = [&state, flags = state.shellFlgs] {
+		state.shellFlgs = flags;
+	};
 	state.ShellClearFlag(ShellFlags::SHFLG_Newlines);
 	state.ShellClearFlag(ShellFlags::SHFLG_Echo);
 	for (idx_t i = 1; i < args.size(); i++) {
@@ -118,63 +129,31 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 			if (z[0] == '-') {
 				z++;
 			}
-			if (StringUtil::Equals(z, "newlines")) {
+			if (std::string_view {z} == "newlines") {
 				state.ShellSetFlag(ShellFlags::SHFLG_Newlines);
 			} else {
-				state.PrintF(PrintOutput::STDERR, "Unknown option \"%s\" on \".dump\"\n", args[i].c_str());
+				state.Print(PrintOutput::STDERR, absl::StrCat("Unknown option \"", args[i], "\" on \".dump\"\n"));
 				return MetadataResult::FAIL;
 			}
-		} else if (!zLike.empty()) {
-			zLike = StringUtil::Format("%s OR name LIKE %s ESCAPE '\\'", zLike, SQLString(args[i]));
 		} else {
-			zLike = StringUtil::Format("name LIKE %s ESCAPE '\\'", SQLString(args[i]));
+			patterns.push_back(args[i]);
 		}
 	}
-
-	state.PrintSQL("BEGIN TRANSACTION;\n");
-	state.showHeader = 0;
-	state.nErr = 0;
-	if (zLike.empty()) {
-		zLike = "true";
+	try {
+		state.Dump(patterns);
+	} catch (const std::exception &ex) {
+		state.PrintDatabaseError(ErrorData(ex));
+		return MetadataResult::FAIL;
 	}
-
-	// Emit CREATE SCHEMA for non-main schemas first
-	auto zSql = StringUtil::Format("SELECT DISTINCT table_schema FROM information_schema.tables "
-	                               "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%%' "
-	                               "AND table_schema != 'information_schema' "
-	                               "AND table_name IN (SELECT name FROM sqlite_schema WHERE (%s) AND type=='table') "
-	                               "ORDER BY table_schema",
-	                               zLike);
-	auto result = state.conn->Query(zSql);
-	for (auto &row : *result) {
-		auto schema = row.GetValue<string>(0);
-		auto create_schema = StringUtil::Format("CREATE SCHEMA IF NOT EXISTS %s;", SQLIdentifier(schema));
-		state.PrintSQL(create_schema + ";\n");
-	}
-
-	zSql = StringUtil::Format("SELECT name, type, sql FROM sqlite_schema "
-	                          "WHERE (%s) AND type=='table'"
-	                          "  AND sql NOT NULL"
-	                          " ORDER BY tbl_name='sqlite_sequence'",
-	                          zLike);
-	state.RunSchemaDumpQuery(zSql);
-	zSql = StringUtil::Format("SELECT sql FROM sqlite_schema "
-	                          "WHERE (%s) AND sql NOT NULL"
-	                          "  AND type IN ('index','trigger','view')",
-	                          zLike);
-	state.RunTableDumpQuery(zSql);
-	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");
-	state.showHeader = savedShowHeader;
-	state.shellFlgs = savedShellFlags;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleEcho(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleEcho(ShellState &state, const std::vector<std::string> &args) {
 	state.SetOrClearFlag(ShellFlags::SHFLG_Echo, args[1]);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleAutoFormat(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleAutoFormat(ShellState &state, const std::vector<std::string> &args) {
 	if (state.StringToBool(args[1])) {
 		state.auto_format = AutoFormatMode::AUTO_FORMAT_COMPLETE_STATEMENTS;
 	} else {
@@ -183,25 +162,24 @@ MetadataResult ToggleAutoFormat(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ExitProcess(ShellState &state, const vector<string> &args) {
+MetadataResult ExitProcess(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	int rc = 0;
 	if (args.size() > 1 && (rc = (int)ShellState::StringToInt(args[1])) != 0) {
-		// exit immediately if a custom error code is provided
 		ShellState::Exit(rc);
 	}
 	return MetadataResult::EXIT;
 }
 
-MetadataResult ToggleHeaders(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHeaders(ShellState &state, const std::vector<std::string> &args) {
 	state.showHeader = state.StringToBool(args[1]);
 	state.ShellSetFlag(ShellFlags::SHFLG_HeaderSet);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetHighlightColors(ShellState &state, const vector<string> &args) {
+MetadataResult SetHighlightColors(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 3 || args.size() > 4) {
 		return MetadataResult::PRINT_USAGE;
 	}
@@ -212,12 +190,12 @@ MetadataResult SetHighlightColors(ShellState &state, const vector<string> &args)
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleHighlightErrors(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHighlightErrors(ShellState &state, const std::vector<std::string> &args) {
 	state.highlight_errors = state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleHighlightMode(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHighlightMode(ShellState &state, const std::vector<std::string> &args) {
 	if (args[1] == "mixed") {
 		state.highlight_mode = HighlightMode::MIXED_MODE;
 	} else if (args[1] == "dark") {
@@ -234,39 +212,41 @@ MetadataResult ToggleHighlightMode(ShellState &state, const vector<string> &args
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleHighlightResult(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHighlightResult(ShellState &state, const std::vector<std::string> &args) {
 	state.highlight_results = state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowHelp(ShellState &state, const vector<string> &args) {
+MetadataResult ShowHelp(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() >= 2) {
-		if (duckdb::StringUtil::CIEquals(args[1], "agent")) {
+		if (absl::EqualsIgnoreCase(args[1], "agent")) {
 			state.PrintAgentHelp(PrintOutput::STDOUT, false);
 			return MetadataResult::SUCCESS;
 		}
 #ifdef HAVE_LINENOISE
-		if (duckdb::StringUtil::CIEquals(args[1], "shortcuts")) {
+		if (absl::EqualsIgnoreCase(args[1], "shortcuts")) {
 			auto shortcuts = duckdb::GetShellShortcuts();
 			const char *current_category = nullptr;
 			for (auto &entry : shortcuts) {
 				if (!current_category || strcmp(current_category, entry.category) != 0) {
 					if (current_category) {
-						state.PrintF("\n");
+						state.Print("\n");
 					}
 					current_category = entry.category;
 					duckdb_shell::ShellHighlight highlighter(state);
 					highlighter.PrintText(entry.category, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
-					state.PrintF("\n");
+					state.Print("\n");
 				}
-				state.PrintF("  %-24s %s\n", entry.key_name, entry.description);
+				const std::string_view key_name = entry.key_name;
+				state.Print(absl::StrCat("  ", key_name, std::string(24 - std::min<size_t>(24, key_name.size()), ' '),
+				                         " ", entry.description, "\n"));
 			}
 			return MetadataResult::SUCCESS;
 		}
 #endif
 		idx_t n = state.PrintHelp(args[1].c_str());
 		if (n == 0) {
-			state.PrintF("Nothing matches '%s'\n", args[1].c_str());
+			state.Print(absl::StrCat("Nothing matches '", args[1], "'\n"));
 		}
 	} else {
 		state.PrintHelp(0);
@@ -274,7 +254,7 @@ MetadataResult ShowHelp(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult OpenProfileWeb(ShellState &state, const vector<string> &args) {
+MetadataResult OpenProfileWeb(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
 		state.Print(PrintOutput::STDERR, ".web cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
@@ -282,7 +262,7 @@ MetadataResult OpenProfileWeb(ShellState &state, const vector<string> &args) {
 	return OpenProfileInBrowser(state) ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
-MetadataResult RenderLastResult(ShellState &state, const vector<string> &args) {
+MetadataResult RenderLastResult(ShellState &state, const std::vector<std::string> &args) {
 	// if the last query produced a profiling tree (e.g. EXPLAIN ANALYZE), show the full expanded query tree
 	if (RenderExpandedQueryTree(state)) {
 		return MetadataResult::SUCCESS;
@@ -298,14 +278,14 @@ MetadataResult RenderLastResult(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
+MetadataResult PrintHistory(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	// query the history through the shell_history() table function
 	auto result = state.conn->Query("SELECT id, sql FROM shell_history()");
 	if (result->HasError()) {
-		state.PrintF(PrintOutput::STDERR, "%s: %s\n", state.program_name, result->GetError().c_str());
+		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": ", result->GetError(), "\n"));
 		return MetadataResult::FAIL;
 	}
 	idx_t row_count = result->RowCount();
@@ -320,20 +300,20 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 	auto rows = result->Collection().GetRows();
 	for (idx_t row = start; row < row_count; row++) {
 		auto id = rows.GetValue(0, row).GetValue<int64_t>();
-		auto sql = rows.GetValue(1, row).GetValue<string>();
+		auto sql = rows.GetValue(1, row).GetValue<std::string>();
 		state.HighlightSQL(sql);
 		// prefix each entry with its index - align any continuation lines (from multi-line
 		// statements) underneath the SQL by padding them with spaces to the prefix width
-		string prefix = StringUtil::Format("%5lld  ", static_cast<long long>(id));
-		sql = StringUtil::Replace(sql, "\n", "\n" + string(prefix.size(), ' '));
-		state.PrintF("%s%s\n", prefix.c_str(), sql.c_str());
+		const std::string prefix = absl::StrCat(absl::Dec(id, absl::kSpacePad5), "  ");
+		const auto continuation = absl::StrCat("\n", std::string(prefix.size(), ' '));
+		state.Print(absl::StrCat(prefix, absl::StrReplaceAll(sql, {{"\n", continuation}}).c_str(), "\n"));
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleLog(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleLog(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
-		state.PrintF(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	const char *zFile = args[1].c_str();
@@ -342,93 +322,88 @@ MetadataResult ToggleLog(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetMaxBytes(ShellState &state, const vector<string> &args) {
+MetadataResult SetMaxBytes(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max bytes: %zu\n", state.max_bytes);
+		state.Print(absl::StrCat("current max bytes: ", state.max_bytes, "\n"));
 		return MetadataResult::SUCCESS;
 	}
 	state.max_bytes = (size_t)ShellState::StringToInt(args[1]);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetMaxCellWidth(ShellState &state, const vector<string> &args) {
+MetadataResult SetMaxCellWidth(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max cell width: %zu\n", state.max_cell_width);
+		state.Print(absl::StrCat("current max cell width: ", state.max_cell_width, "\n"));
 		return MetadataResult::SUCCESS;
 	}
 	state.max_cell_width = (size_t)ShellState::StringToInt(args[1]);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetMaxRows(ShellState &state, const vector<string> &args) {
+MetadataResult SetMaxRows(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max rows: %zu\n", state.max_rows);
+		state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
 		return MetadataResult::SUCCESS;
 	}
-	state.max_rows = (size_t)ShellState::StringToInt(args[1]);
+	const auto max_rows = static_cast<size_t>(ShellState::StringToInt(args[1]));
 	if (args.size() > 2) {
 		state.max_analyze_rows = (size_t)ShellState::StringToInt(args[2]);
 	}
+	state.max_rows = max_rows;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetMaxWidth(ShellState &state, const vector<string> &args) {
+MetadataResult SetMaxWidth(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max rows: %zu\n", state.max_width);
+		state.Print(absl::StrCat("current max rows: ", state.max_width, "\n"));
 	} else {
 		state.max_width = (size_t)ShellState::StringToInt(args[1]);
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetColumnRendering(ShellState &state, const vector<string> &args) {
+MetadataResult SetColumnRendering(ShellState &state, const std::vector<std::string> &args) {
 	state.columns = 1;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetRowRendering(ShellState &state, const vector<string> &args) {
+MetadataResult SetRowRendering(ShellState &state, const std::vector<std::string> &args) {
 	state.columns = 0;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ImportData(ShellState &state, const vector<string> &args) {
+MetadataResult ImportData(ShellState &state, const std::vector<std::string> &args) {
 	if (!state.ImportData(args)) {
 		return MetadataResult::FAIL;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PrintArguments(ShellState &state, const vector<string> &args) {
-	for (idx_t i = 1; i < args.size(); i++) {
-		if (i > 1) {
-			state.PrintF(" ");
-		}
-		state.PrintF("%s", args[i].c_str());
-	}
-	state.PrintF("\n");
+MetadataResult PrintArguments(ShellState &state, const std::vector<std::string> &args) {
+	state.Print(absl::StrCat(absl::StrJoin(args.begin() + 1, args.end(), " "), "\n"));
 	return MetadataResult::SUCCESS;
 }
 
-void ShellState::SetPrompt(char *prompt, const string &new_value) {
+void ShellState::SetPrompt(char *prompt, const std::string &new_value) {
 	strncpy(prompt, new_value.c_str(), MAX_PROMPT_SIZE - 1);
 	prompt[MAX_PROMPT_SIZE - 1] = '\0';
 }
 
-MetadataResult SetPrompt(ShellState &state, const vector<string> &args) {
+MetadataResult SetPrompt(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() >= 2) {
-		auto new_prompt = make_uniq<Prompt>();
+		auto new_prompt = std::make_unique<Prompt>();
 		new_prompt->ParsePrompt(args[1]);
 		state.main_prompt = std::move(new_prompt);
 	}
@@ -447,7 +422,7 @@ MetadataResult SetPrompt(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ConfigureProgressBar(ShellState &state, const vector<string> &args) {
+MetadataResult ConfigureProgressBar(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2 || args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
@@ -467,12 +442,12 @@ MetadataResult ConfigureProgressBar(ShellState &state, const vector<string> &arg
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetOutputMode(ShellState &state, const vector<string> &args) {
+MetadataResult SetOutputMode(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current output mode: %s\n", ShellState::ModeToString(state.mode));
+		state.Print(absl::StrCat("current output mode: ", ShellState::ModeToString(state.mode), "\n"));
 	} else {
 		if (!state.SetOutputMode(args[1], args.size() > 2 ? args[2].c_str() : nullptr)) {
 			return MetadataResult::FAIL;
@@ -481,71 +456,64 @@ MetadataResult SetOutputMode(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult QuitProcess(ShellState &, const vector<string> &args) {
+MetadataResult QuitProcess(ShellState &, const std::vector<std::string> &args) {
 	return MetadataResult::EXIT;
 }
 
-MetadataResult SetOutput(ShellState &state, const vector<string> &args) {
+MetadataResult SetOutput(ShellState &state, const std::vector<std::string> &args) {
 	if (!state.SetOutputFile(args, OutputCommand::OUTPUT)) {
 		return MetadataResult::FAIL;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetOutputOnce(ShellState &state, const vector<string> &args) {
+MetadataResult SetOutputOnce(ShellState &state, const std::vector<std::string> &args) {
 	if (!state.SetOutputFile(args, OutputCommand::ONCE)) {
 		return MetadataResult::FAIL;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetOutputExcel(ShellState &state, const vector<string> &args) {
+MetadataResult SetOutputExcel(ShellState &state, const std::vector<std::string> &args) {
 	if (!state.SetOutputFile(args, OutputCommand::EXCEL)) {
 		return MetadataResult::FAIL;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ReadFromFile(ShellState &state, const vector<string> &args) {
+MetadataResult ReadFromFile(ShellState &state, const std::vector<std::string> &args) {
 	if (!state.ReadFromFile(args[1])) {
 		return MetadataResult::FAIL;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult DisplaySchemas(ShellState &state, const vector<string> &args) {
-	if (!state.DisplaySchemas(args)) {
-		return MetadataResult::FAIL;
-	}
-	return MetadataResult::SUCCESS;
+MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> &args) {
+	return state.DisplaySchemas(args);
 }
 
-MetadataResult RunShellCommand(ShellState &state, const vector<string> &args) {
+MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
-		state.Print(PrintOutput::STDERR, ".sh/.system cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
-	int x;
+	state.Print(PrintOutput::STDERR, "Command \"edit\" is unsupported in the current version of the CLI\n");
+	return MetadataResult::FAIL;
+}
+
+MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	auto zCmd = StringUtil::Format(StringUtil::Contains(args[1], ' ') ? "%s" : "\"%s\"", args[1]);
-	for (idx_t i = 2; i < args.size(); i++) {
-		zCmd += StringUtil::Format(StringUtil::Contains(args[i], ' ') ? " %s" : " \"%s\"", args[i]);
-	}
-	x = system(zCmd.c_str());
-	if (x) {
-		state.PrintF(PrintOutput::STDERR, "System command returns %d\n", x);
-	}
-	return MetadataResult::SUCCESS;
+	return state.RunSystemCommand(args[1]) ? MetadataResult::FAIL : MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowConfiguration(ShellState &state, const vector<string> &args) {
+MetadataResult ShowConfiguration(ShellState &state, const std::vector<std::string> &args) {
 	state.ShowConfiguration();
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetStartupText(ShellState &state, const vector<string> &args) {
+MetadataResult SetStartupText(ShellState &state, const std::vector<std::string> &args) {
 	auto prev_display = state.startup_text;
 	if (args[1] == "all") {
 		state.startup_text = StartupText::ALL;
@@ -559,93 +527,68 @@ MetadataResult SetStartupText(ShellState &state, const vector<string> &args) {
 	if (state.displayed_loading_resources_message && prev_display == StartupText::ALL &&
 	    state.startup_text != StartupText::ALL) {
 		ShellHighlight highlight(state);
-		string warning = "WARNING: .startup_text should be on top of your ~/" + state.InitFileName() +
-		                 " in order to "
-		                 "prevent the \"Loading resources\" message from being displayed\n";
-		highlight.PrintText(warning, PrintOutput::STDERR, HighlightElementType::STARTUP_TEXT);
+		highlight.PrintText(absl::StrCat("WARNING: .startup_text should be on top of your ~/", state.InitFileName(),
+		                                 " in order to "
+		                                 "prevent the \"Loading resources\" message from being displayed\n"),
+		                    PrintOutput::STDERR, HighlightElementType::STARTUP_TEXT);
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowVersion(ShellState &state, const vector<string> &args) {
-	state.PrintF("SereneDB %s\n", SERENEDB_SHELL_VERSION);
+MetadataResult ShowVersion(ShellState &state, const std::vector<std::string> &args) {
+	state.Print(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n"));
 #define CTIMEOPT_VAL_(opt) #opt
 #define CTIMEOPT_VAL(opt)  CTIMEOPT_VAL_(opt)
 #if defined(__clang__) && defined(__clang_major__)
-	state.PrintF("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(__clang_minor__) "." CTIMEOPT_VAL(
+	state.Print("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(__clang_minor__) "." CTIMEOPT_VAL(
 	    __clang_patchlevel__) "\n");
 #elif defined(_MSC_VER)
-	state.PrintF("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
+	state.Print("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
 #elif defined(__GNUC__) && defined(__VERSION__)
-	state.PrintF("gcc-" __VERSION__ "\n");
+	state.Print("gcc-" __VERSION__ "\n");
 #endif
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetWidths(ShellState &state, const vector<string> &args) {
-	state.colWidth.clear();
+MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args) {
+	std::vector<int> widths;
+	widths.reserve(args.size() - 1);
 	for (idx_t j = 1; j < args.size(); j++) {
-		state.colWidth.push_back((int)ShellState::StringToInt(args[j]));
+		widths.push_back((int)ShellState::StringToInt(args[j]));
 	}
+	state.colWidth = std::move(widths);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowIndexes(ShellState &state, const vector<string> &args) {
-	return state.DisplayEntries(args, 'i');
+MetadataResult ShowIndexes(ShellState &state, const std::vector<std::string> &args) {
+	return state.DisplayIndexes(args);
 }
 
-MetadataResult ShowManual(ShellState &state, const vector<string> &args) {
+MetadataResult ShowManual(ShellState &state, const std::vector<std::string> &args) {
 	return state.DisplayManual(args);
 }
 
-MetadataResult ShowTables(ShellState &state, const vector<string> &args) {
+MetadataResult ShowTables(ShellState &state, const std::vector<std::string> &args) {
 	return state.DisplayTables(args);
 }
 
-static string JoinArguments(const vector<string> &args) {
-	string command;
-	for (idx_t i = 1; i < args.size(); i++) {
-		if (i > 1) {
-			command += " ";
-		}
-		command += args[i];
-	}
-	return command;
-}
-
-MetadataResult SetServeCommand(ShellState &state, const vector<string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.serve_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetConnectCommand(ShellState &state, const vector<string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.connect_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult ToggleHighlighting(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHighlighting(ShellState &state, const std::vector<std::string> &args) {
 	ShellHighlight::SetHighlighting(state.StringToBool(args[1]));
 	return MetadataResult::SUCCESS;
 }
 
 #ifdef HAVE_LINENOISE
-MetadataResult ToggleErrorRendering(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleErrorRendering(ShellState &state, const std::vector<std::string> &args) {
 	linenoiseSetErrorRendering(state.StringToBool(args[1]));
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleCompletionRendering(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleCompletionRendering(ShellState &state, const std::vector<std::string> &args) {
 	linenoiseSetCompletionRendering(state.StringToBool(args[1]));
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleMultiLine(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleMultiLine(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() != 1) {
 		return MetadataResult::PRINT_USAGE;
 	}
@@ -653,69 +596,12 @@ MetadataResult ToggleMultiLine(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleSingleLine(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleSingleLine(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() != 1) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	linenoiseSetMultiLine(false);
 	return MetadataResult::SUCCESS;
-}
-
-MetadataResult TrySetHighlightColor(ShellState &state, const string &component, const string &code) {
-	vector<string> args;
-	args.push_back("highlight_colors");
-	args.push_back(component);
-	args.push_back(code);
-	return SetHighlightColors(state, args);
-}
-
-enum class DeprecatedHighlightColors {
-	COMMENT,
-	CONSTANT,
-	KEYWORD,
-	ERROR,
-	CONT,
-	CONT_SEL,
-};
-
-template <DeprecatedHighlightColors T>
-MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &args) {
-	string literal;
-	string hint;
-	switch (T) {
-	case DeprecatedHighlightColors::COMMENT:
-		literal = "comment";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONSTANT:
-		state.PrintF(PrintOutput::STDERR,
-		             ".constant has been split into numeric_constant and string_constant, use .highlight_colors "
-		             "numeric_constant %s and .highlight_colors string_constant %s instead\n",
-		             args[1].c_str(), args[1].c_str());
-		return MetadataResult::FAIL;
-	case DeprecatedHighlightColors::KEYWORD:
-		literal = "keyword";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::ERROR:
-		literal = "error";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONT:
-		literal = "cont";
-		hint = "continuation";
-		break;
-	case DeprecatedHighlightColors::CONT_SEL:
-		literal = "cont_sel";
-		hint = "continuation_selected";
-		break;
-	default:
-		throw std::runtime_error("eek");
-	}
-	state.PrintF(PrintOutput::STDERR,
-	             "WARNING: .%s [COLOR] will be removed in a future release, use .highlight_colors %s %s instead\n",
-	             literal.c_str(), hint.c_str(), args[1].c_str());
-	return TrySetHighlightColor(state, hint, args[1]);
 }
 
 #endif
@@ -751,11 +637,11 @@ double GetLum(const HighlightColorInfo &input) {
 	return sqrt(0.241 * input.r + 0.691 * input.g + 0.068 * input.b);
 }
 
-idx_t FindColorGroup(const vector<vector<string>> &groups, const string &name) {
+idx_t FindColorGroup(const std::vector<std::vector<std::string>> &groups, const std::string &name) {
 	optional_idx group_idx;
 	for (idx_t grp_idx = 0; grp_idx < groups.size(); grp_idx++) {
 		for (auto &group_name : groups[grp_idx]) {
-			if (StringUtil::Contains(name, group_name)) {
+			if (absl::StrContains(name, group_name)) {
 				group_idx = grp_idx;
 				break;
 			}
@@ -767,7 +653,7 @@ idx_t FindColorGroup(const vector<vector<string>> &groups, const string &name) {
 	return group_idx.GetIndex();
 }
 
-MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
+MetadataResult DisplayColors(ShellState &state, const std::vector<std::string> &args) {
 	bool bold = false;
 	bool underline = false;
 	for (idx_t i = 1; i < args.size(); i++) {
@@ -788,7 +674,8 @@ MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
 		intensity = PrintIntensity::UNDERLINE;
 	}
 	ShellHighlight highlighter(state);
-	vector<duckdb::const_reference<HighlightColorInfo>> color_list;
+	std::vector<std::reference_wrapper<const HighlightColorInfo>> color_list;
+	color_list.reserve(static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT));
 	for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT); i++) {
 		auto color = static_cast<PrintColor>(i);
 		color_list.push_back(*ShellHighlight::GetColorInfo(color));
@@ -796,7 +683,7 @@ MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
 	// group and sort the colors
 	// groups color by whether or not their name contains certain words
 	// this is the order in which colors are displayed
-	vector<vector<string>> color_groups {{"red", "maroon", "coral"},
+	std::vector<std::vector<std::string>> color_groups {{"red", "maroon", "coral"},
 	                                     {"orange"},
 	                                     {"yellow", "gold", "khaki", "wheat"},
 	                                     {"green", "chartreuse", "lime", "honeydew", "olive"},
@@ -807,7 +694,7 @@ MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
 	                                     {"brown"},
 	                                     {"grey", "gray", "black"},
 	                                     {"white", "silver", "cornsilk"}};
-	std::sort(color_list.begin(), color_list.end(), [&](const HighlightColorInfo &a, const HighlightColorInfo &b) {
+	absl::c_sort(color_list, [&](const HighlightColorInfo &a, const HighlightColorInfo &b) {
 		// find the group index of this color
 		auto a_group = FindColorGroup(color_groups, a.color_name);
 		auto b_group = FindColorGroup(color_groups, b.color_name);
@@ -835,7 +722,7 @@ MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetReadLineVersion(ShellState &state, const vector<string> &args) {
+MetadataResult SetReadLineVersion(ShellState &state, const std::vector<std::string> &args) {
 	if (args[1] == "linenoise") {
 #ifdef HAVE_LINENOISE
 		state.rl_version = ReadLineVersion::LINENOISE;
@@ -851,33 +738,32 @@ MetadataResult SetReadLineVersion(ShellState &state, const vector<string> &args)
 	return MetadataResult::PRINT_USAGE;
 }
 
-MetadataResult SetPager(ShellState &state, const vector<string> &args) {
+MetadataResult SetPager(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() == 1) {
 		// Show current pager status
-		string mode_str;
-		switch (state.pager_mode) {
-		case PagerMode::PAGER_OFF:
-			mode_str = "off";
-			break;
-		case PagerMode::PAGER_ON:
-			mode_str = "on";
-			break;
-		case PagerMode::PAGER_AUTOMATIC:
-			mode_str = "automatic";
-			break;
-		}
-		state.PrintF("Pager mode: %s\n", mode_str);
-		if (state.pager_mode == PagerMode::PAGER_AUTOMATIC) {
-			string page_mode = StringUtil::Format("Trigger pager when rows exceed %d", state.pager_min_rows);
-			if (state.max_width == 0) {
-				page_mode += " or result set is wider than terminal";
-			} else {
-				page_mode += StringUtil::Format(" or result set is wider than %d characters", state.max_width);
+		const auto mode_str = [&]() -> std::string_view {
+			switch (state.pager_mode) {
+			case PagerMode::PAGER_OFF:
+				return "off";
+			case PagerMode::PAGER_ON:
+				return "on";
+			case PagerMode::PAGER_AUTOMATIC:
+				return "automatic";
 			}
-			state.Print(page_mode);
+			return {};
+		}();
+		state.Print(absl::StrCat("Pager mode: ", mode_str, "\n"));
+		if (state.pager_mode == PagerMode::PAGER_AUTOMATIC) {
+			if (state.max_width == 0) {
+				state.Print(absl::StrCat("Trigger pager when rows exceed ", state.pager_min_rows,
+				                         " or result set is wider than terminal"));
+			} else {
+				state.Print(absl::StrCat("Trigger pager when rows exceed ", state.pager_min_rows,
+				                         " or result set is wider than ", state.max_width, " characters"));
+			}
 		}
 		if (state.pager_mode != PagerMode::PAGER_OFF || !state.pager_command.empty()) {
-			state.PrintF("Pager command: %s\n", state.pager_command);
+			state.Print(absl::StrCat("Pager command: ", state.pager_command, "\n"));
 		}
 		return MetadataResult::SUCCESS;
 	}
@@ -902,6 +788,10 @@ MetadataResult SetPager(ShellState &state, const vector<string> &args) {
 	} else if (args[1] == "automatic") {
 		state.pager_mode = PagerMode::PAGER_AUTOMATIC;
 	} else {
+		if (state.safe_mode) {
+			state.Print(PrintOutput::STDERR, ".pager cannot be used in -safe mode\n");
+			return MetadataResult::FAIL;
+		}
 		state.pager_command = args[1];
 	}
 	return MetadataResult::SUCCESS;
@@ -917,21 +807,9 @@ static const MetadataCommand metadata_commands[] = {
     {"cd", 2, ChangeDirectory, "DIRECTORY", "Change the working directory to DIRECTORY", 0, ""},
     {"changes", 2, ToggleChanges, "on|off", "Show number of rows changed by SQL", 3, ""},
     {"columns", 1, SetColumnRendering, "", "Column-wise rendering of query results", 0, ""},
-    {"connect_command", 0, SetConnectCommand, "COMMAND", "Set the command executed by -connect", 0,
-     "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
-#ifdef HAVE_LINENOISE
-    {"comment", 2, SetHighlightingColor<DeprecatedHighlightColors::COMMENT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for comment values", 0, nullptr},
-    {"constant", 2, SetHighlightingColor<DeprecatedHighlightColors::CONSTANT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for constant values", 0, nullptr},
-    {"cont", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-    {"cont_sel", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT_SEL>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-#endif
     {"decimal_sep", 0, SetDecimalSep, "SEP",
      "Sets the decimal separator used when rendering numbers. Only for duckbox mode.", 3, ""},
-    {"databases", 1, ShowDatabases, "", "List names and files of attached databases", 2, ""},
+    {"databases", 1, ShowDatabases, "", "List databases and attached servers with their types", 2, ""},
     {"docs", 0, ShowDocumentation, "?NAME|PATH|NUMBER?", "Show the SereneDB documentation for NAME, PATH or NUMBER", 3,
      "Notes:\n\t* With no argument, lists the top-level documentation sections\n"
      "\t* NAME is looked up among objects, sections and pages (e.g. .docs date_trunc)\n"
@@ -951,14 +829,10 @@ static const MetadataCommand metadata_commands[] = {
     },
     {"display_colors", 0, DisplayColors, "[bold|underline]", "Display all terminal colors and their names", 0, ""},
     {"echo", 2, ToggleEcho, "on|off", "Turn command echo on or off", 3, ""},
-    {"edit", 0, nullptr, "", "Opens an external text editor to edit a query.", 0,
+    {"edit", 0, EditQuery, "", "Opens an external text editor to edit a query.", 0,
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},
-#ifdef HAVE_LINENOISE
-    {"error", 2, SetHighlightingColor<DeprecatedHighlightColors::ERROR>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for errors", 0, nullptr},
-#endif
     {"excel", 0, SetOutputExcel, "", "Display the output of next command in spreadsheet", 0,
      "--bom\tPut a UTF8 byte-order mark on intermediate file"},
     {"exit", 0, ExitProcess, "?CODE?", "Exit this program with return-code CODE", 0, ""},
@@ -980,10 +854,6 @@ static const MetadataCommand metadata_commands[] = {
     {"indexes", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0,
      "Notes:\n\t* If TABLE is specified, only show indexes for\n\t  tables matching TABLE using the LIKE operator."},
     {"indices", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0},
-#ifdef HAVE_LINENOISE
-    {"keyword", 2, SetHighlightingColor<DeprecatedHighlightColors::KEYWORD>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for keywords", 0, nullptr},
-#endif
     {"last", 1, RenderLastResult, "",
      "Render the last result in full (after EXPLAIN ANALYZE: the full, expanded query tree)", 0, ""},
     {"large_number_rendering", 2, SetLargeNumberRendering, "MODE",
@@ -1044,20 +914,20 @@ static const MetadataCommand metadata_commands[] = {
     {"rows", 1, SetRowRendering, "", "Row-wise rendering of query results (default)", 0, ""},
     {"safe_mode", 0, ShellState::EnableSafeMode, "", "Enable safe-mode", 0, ""},
     {"separator", 0, ShellState::SetSeparator, "COL ?ROW?", "Change the column and row separators", 0, ""},
-    {"serve_command", 0, SetServeCommand, "COMMAND", "Set the command executed by -serve", 0,
-     "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
     {"schema", 0, DisplaySchemas, "?PATTERN?", "Show the CREATE statements matching PATTERN", 0,
      "By default the schema is pretty-printed using the SQL formatter.\nOptions:\n\t--no-indent\tPrint the schema as "
      "it is stored, without formatting\n\t--no-format\tAlias for --no-indent\n\t--indent\tForce pretty-printing (the "
      "default)\n\t--format\tAlias for --indent"},
-    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"show", 1, ShowConfiguration, "", "Show the current values for various settings", 0, ""},
 #ifdef HAVE_LINENOISE
     {"singleline", 1, ToggleSingleLine, "", "Sets the render mode to single-line", 0, ""},
 #endif
     {"startup_text", 2, SetStartupText, "none|version|all",
      "Start-up text to display. Set this as the first line in {RC}", 0, ""},
-    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"tables", 0, ShowTables, "?TABLE?", "List names of tables matching LIKE pattern TABLE", 2, ""},
     {"thousand_sep", 0, SetThousandSep, "SEP",
      "Sets the thousand separator used when rendering numbers. Only for duckbox mode.", 4, ""},
@@ -1067,17 +937,13 @@ static const MetadataCommand metadata_commands[] = {
     {"web", 1, OpenProfileWeb, "", "Open the last query profile (EXPLAIN ANALYZE) in a web browser", 0, ""},
     {"width", 0, SetWidths, "NUM1 NUM2 ...", "Set minimum column widths for columnar output", 0,
      "Negative values right-justify"},
-#if defined(_WIN32) || defined(WIN32)
-    {"utf8", 1, [](ShellState &, const vector<string> &) -> MetadataResult { return MetadataResult::SUCCESS; }, "",
-     "Deprecated. This option is accepted for compatibility but has no effect.", 0, ""},
-#endif
     {nullptr, 0, nullptr, 0, nullptr}};
 
-bool ShouldPrintCommand(const MetadataCommand &command, const string &glob_pattern) {
+bool ShouldPrintCommand(const MetadataCommand &command, const std::string &glob_pattern) {
 	if (!command.extra_description) {
 		return false;
 	}
-	if (StringUtil::Contains(command.description, "DEPRECATED")) {
+	if (absl::StrContains(command.description, "DEPRECATED")) {
 		return false;
 	}
 	// check if the command matches the pattern
@@ -1090,30 +956,30 @@ bool ShouldPrintCommand(const MetadataCommand &command, const string &glob_patte
 }
 
 struct PrintCommandInfo {
-	string command_name;
-	string first_part;
-	string second_part;
+	std::string command_name;
+	std::string first_part;
+	std::string second_part;
 	HighlightElementType first_part_highlight = HighlightElementType::NONE;
 };
 
 idx_t ShellState::PrintHelp(const char *pattern) {
 	bool print_extended = false;
-	string glob_pattern;
+	std::string glob_pattern;
 	if (pattern) {
 		// if a pattern is provided we always print extended info
 		print_extended = true;
-		if (StringUtil::Equals(pattern, "-a") || StringUtil::Equals(pattern, "-all") ||
-		    StringUtil::Equals(pattern, "--all")) {
+		const std::string_view option {pattern};
+		if (option == "-a" || option == "-all" || option == "--all") {
 			// --all matches all commands
-			glob_pattern = string();
+			glob_pattern.clear();
 		} else {
-			glob_pattern = StringUtil::Format("%s*", pattern);
+			glob_pattern = absl::StrCat(pattern, "*");
 		}
 	}
 
 	constexpr idx_t MIN_SPACING = 4;
 	constexpr idx_t SPACING_PER_LAYER = 2;
-	vector<PrintCommandInfo> print_info_list;
+	std::vector<PrintCommandInfo> print_info_list;
 	// gather a list of all print statements
 	for (idx_t i = 0; metadata_commands[i].command; i++) {
 		auto &command = metadata_commands[i];
@@ -1121,8 +987,8 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 			continue;
 		}
 		PrintCommandInfo print_info;
-		print_info.command_name = StringUtil::Format(".%s", command.command);
-		print_info.first_part += StringUtil::Format(" %s", command.usage);
+		print_info.command_name = absl::StrCat(".", command.command);
+		absl::StrAppend(&print_info.first_part, " ", command.usage);
 		print_info.second_part = FormatHelpText(command.description);
 		print_info.first_part_highlight = HighlightElementType::STRING_CONSTANT;
 		print_info_list.push_back(std::move(print_info));
@@ -1144,7 +1010,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 					// tab
 					if (after_newline) {
 						// tab right after newline - add spaces
-						current_command.first_part += string(SPACING_PER_LAYER, ' ');
+						current_command.first_part.append(SPACING_PER_LAYER, ' ');
 					} else {
 						// tab not right after newline move to second part
 						if (!first_part) {
@@ -1158,7 +1024,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 				} else {
 					if (after_newline) {
 						// add one more "layer" to commands
-						current_command.first_part += string(SPACING_PER_LAYER, ' ');
+						current_command.first_part.append(SPACING_PER_LAYER, ' ');
 						if (*c == '-') {
 							current_command.first_part_highlight = HighlightElementType::STRING_CONSTANT;
 						}
@@ -1193,31 +1059,31 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 	// print
 	for (auto &print_info : print_info_list) {
 		idx_t lhs_size = print_info.command_name.size() + print_info.first_part.size();
-		string spaces;
+		std::string spaces;
 		if (!print_info.second_part.empty()) {
 			// only add padding for lines that have extra info
-			spaces = string(max_lhs_size - lhs_size, ' ');
+			spaces.assign(max_lhs_size - lhs_size, ' ');
 		}
 		ShellHighlight highlighter(*this);
 		if (!print_info.command_name.empty()) {
 			highlighter.PrintText(print_info.command_name, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 		}
 		highlighter.PrintText(print_info.first_part, PrintOutput::STDOUT, print_info.first_part_highlight);
-		PrintF("%s%s\n", spaces.c_str(), print_info.second_part.c_str());
+		Print(absl::StrCat(spaces, print_info.second_part.c_str(), "\n"));
 	}
 	if (!print_extended) {
-		PrintF("\nRun .help --all for extended information\n");
+		Print("\nRun .help --all for extended information\n");
 #ifdef HAVE_LINENOISE
-		PrintF("Run .help shortcuts for keyboard shortcuts\n");
+		Print("Run .help shortcuts for keyboard shortcuts\n");
 #endif
-		PrintF("Run \\? for the psql backslash commands\n");
+		Print("Run \\? for the psql backslash commands\n");
 	}
 	return print_info_list.size();
 }
 
-vector<string> ShellState::GetMetadataCompletions(const char *zLine, idx_t nLine) {
+std::vector<std::string> ShellState::GetMetadataCompletions(const char *zLine, idx_t nLine) {
 	char zBuf[1000];
-	vector<string> result;
+	std::vector<std::string> result;
 	for (idx_t c = 0; metadata_commands[c].command; c++) {
 		auto &command = metadata_commands[c];
 		auto &line = command.command;
@@ -1240,7 +1106,7 @@ vector<string> ShellState::GetMetadataCompletions(const char *zLine, idx_t nLine
 	return result;
 }
 
-optional_ptr<const MetadataCommand> ShellState::FindMetadataCommand(const string &option, string &error_msg) const {
+optional_ptr<const MetadataCommand> ShellState::FindMetadataCommand(const std::string &option, std::string &error_msg) const {
 	idx_t n = option.size();
 	for (idx_t command_idx = 0; metadata_commands[command_idx].command; command_idx++) {
 		auto &command = metadata_commands[command_idx];
@@ -1251,16 +1117,14 @@ optional_ptr<const MetadataCommand> ShellState::FindMetadataCommand(const string
 		return command;
 	}
 	// no command found
-	error_msg = StringUtil::Format("Unknown Command Error: Unrecognized command '%s'\n", option);
-
-	vector<string> command_names;
+	std::vector<std::string> command_names;
 	for (idx_t command_idx = 0; metadata_commands[command_idx].command; command_idx++) {
 		auto &command = metadata_commands[command_idx];
-		command_names.push_back(string(".") + command.command);
+		command_names.push_back(absl::StrCat(".", command.command));
 	}
-	auto candidates_msg = StringUtil::CandidatesErrorMessage(command_names, option, "Did you mean");
-	error_msg += candidates_msg + "\n";
-	error_msg += "Run '.help' for more information.";
+	error_msg = absl::StrCat("Unknown Command Error: Unrecognized command '", option, "'\n",
+	                         StringUtil::CandidatesErrorMessage(command_names, option, "Did you mean"),
+	                         "\nRun '.help' for more information.");
 	return nullptr;
 }
 

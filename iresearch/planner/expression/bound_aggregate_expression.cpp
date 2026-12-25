@@ -1,17 +1,19 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 BoundAggregateExpression::BoundAggregateExpression(BoundAggregateFunction function,
-                                                   vector<unique_ptr<Expression>> children,
-                                                   unique_ptr<Expression> filter, unique_ptr<FunctionData> bind_info,
+                                                   std::vector<std::unique_ptr<Expression>> children,
+                                                   std::unique_ptr<Expression> filter, std::unique_ptr<FunctionData> bind_info,
                                                    AggregateType aggr_type)
     : Expression(ExpressionType::BOUND_AGGREGATE, ExpressionClass::BOUND_AGGREGATE, function.GetReturnType()),
       function(std::move(function)), children(std::move(children)), bind_info(std::move(bind_info)),
@@ -23,44 +25,23 @@ bool BoundAggregateExpression::IsNodeVolatile() const {
 	return function.GetStability() == FunctionStability::VOLATILE;
 }
 
-string BoundAggregateExpression::ToString() const {
-	auto distinct = IsDistinct();
-	auto &function_name = function.GetName();
-
-	string result;
-	result += SQLIdentifier(function_name);
-	result += "(";
-	if (distinct) {
-		result += "DISTINCT ";
-	}
-	result += StringUtil::Join(children, children.size(), ", ",
-	                           [&](const unique_ptr<Expression> &child) { return child->ToString(); });
-
+std::string BoundAggregateExpression::ToString() const {
 	// ordered aggregate
-	if (order_bys && !order_bys->orders.empty()) {
-		if (children.empty()) {
-			result += ") WITHIN GROUP (";
-		}
-		result += " ORDER BY ";
-		for (idx_t i = 0; i < order_bys->orders.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += order_bys->orders[i].ToString();
-		}
-	}
-	result += ")";
+	const bool ordered = order_bys && !order_bys->orders.empty();
+	return absl::StrCat(SQLIdentifier::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
+	                    absl::StrJoin(children, ", ", ToStringFormatter()),
+	                    ordered && children.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
+	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",
+	                    state_export_mode == AggregateStateExportMode::STATE_EXPORT ? " EXPORT_STATE" : "",
+	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : std::string(), filter ? ")" : "");
+}
 
-	if (state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
-		result += " EXPORT_STATE";
+void AggregateNameFormatter::operator()(std::string *out, const std::unique_ptr<Expression> &expression) const {
+	auto &aggregate = expression->Cast<BoundAggregateExpression>();
+	absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
+	if (aggregate.GetFilter()) {
+		absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
 	}
-
-	// filtered aggregate
-	if (filter) {
-		result += " FILTER (WHERE " + filter->ToString() + ")";
-	}
-
-	return result;
 }
 
 hash_t BoundAggregateExpression::NodeHash() const {
@@ -105,20 +86,20 @@ bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
 }
 
 bool BoundAggregateExpression::PropagatesNullValues() const {
-	return function.GetProperties().GetNullHandling() == FunctionNullHandling::SPECIAL_HANDLING
+	return function.GetNullHandling() == FunctionNullHandling::SPECIAL_HANDLING
 	           ? false
 	           : Expression::PropagatesNullValues();
 }
 
-unique_ptr<Expression> BoundAggregateExpression::Copy() const {
-	vector<unique_ptr<Expression>> new_children;
+std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {
+	std::vector<std::unique_ptr<Expression>> new_children;
 	new_children.reserve(children.size());
 	for (auto &child : children) {
 		new_children.push_back(child->Copy());
 	}
 	auto new_bind_info = bind_info ? bind_info->Copy() : nullptr;
 	auto new_filter = filter ? filter->Copy() : nullptr;
-	auto copy = make_uniq<BoundAggregateExpression>(function, std::move(new_children), std::move(new_filter),
+	auto copy = std::make_unique<BoundAggregateExpression>(function, std::move(new_children), std::move(new_filter),
 	                                                std::move(new_bind_info), aggr_type);
 	copy->CopyProperties(*this);
 	copy->state_export_mode = state_export_mode;
@@ -130,24 +111,24 @@ void BoundAggregateExpression::Serialize(Serializer &serializer) const {
 	Expression::Serialize(serializer);
 	serializer.WriteProperty(200, "return_type", return_type);
 	serializer.WriteProperty(201, "children", children);
-	FunctionSerializer::Serialize(serializer, function, bind_info.get());
+	WriteFunction(serializer, function, bind_info.get());
 	serializer.WriteProperty(203, "aggregate_type", aggr_type);
-	serializer.WritePropertyWithDefault(204, "filter", filter, unique_ptr<Expression>());
-	serializer.WritePropertyWithDefault(205, "order_bys", order_bys, unique_ptr<BoundOrderModifier>());
+	serializer.WritePropertyWithDefault(204, "filter", filter, std::unique_ptr<Expression>());
+	serializer.WritePropertyWithDefault(205, "order_bys", order_bys, std::unique_ptr<BoundOrderModifier>());
 	serializer.WritePropertyWithDefault(206, "state_export", state_export_mode, AggregateStateExportMode::NONE);
 }
 
-unique_ptr<Expression> BoundAggregateExpression::Deserialize(Deserializer &deserializer) {
+std::unique_ptr<Expression> BoundAggregateExpression::Deserialize(Deserializer &deserializer) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
-	auto children = deserializer.ReadProperty<vector<unique_ptr<Expression>>>(201, "children");
-	auto entry = FunctionSerializer::Deserialize<BoundAggregateFunction, AggregateFunctionCatalogEntry>(
-	    deserializer, CatalogType::AGGREGATE_FUNCTION_ENTRY, children, return_type);
+	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
+	auto resolved = ReadAggregateFunction(deserializer, children, return_type);
 	auto aggregate_type = deserializer.ReadProperty<AggregateType>(203, "aggregate_type");
 	auto filter =
-	    deserializer.ReadPropertyWithExplicitDefault<unique_ptr<Expression>>(204, "filter", unique_ptr<Expression>());
-	auto result = make_uniq<BoundAggregateExpression>(std::move(entry.first), std::move(children), std::move(filter),
-	                                                  std::move(entry.second), aggregate_type);
-	deserializer.ReadPropertyWithExplicitDefault(205, "order_bys", result->order_bys, unique_ptr<BoundOrderModifier>());
+	    deserializer.ReadPropertyWithExplicitDefault<std::unique_ptr<Expression>>(204, "filter", std::unique_ptr<Expression>());
+	auto result =
+	    std::make_unique<BoundAggregateExpression>(std::move(resolved.function), std::move(children), std::move(filter),
+	                                               std::move(resolved.bind_data), aggregate_type);
+	deserializer.ReadPropertyWithExplicitDefault(205, "order_bys", result->order_bys, std::unique_ptr<BoundOrderModifier>());
 	deserializer.ReadPropertyWithExplicitDefault(206, "state_export", result->state_export_mode,
 	                                             AggregateStateExportMode::NONE);
 	if (result->state_export_mode == AggregateStateExportMode::STATE_EXPORT) {

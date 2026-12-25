@@ -1,11 +1,11 @@
 #include "iresearch/common/operator/subtract.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -86,103 +86,6 @@ int64_t SubtractOperator::Operation(timestamp_t left, timestamp_t right) {
 }
 
 //===--------------------------------------------------------------------===//
-// - [subtract] with overflow check
-//===--------------------------------------------------------------------===//
-namespace {
-struct OverflowCheckedSubtract {
-	template <class SRCTYPE, class UTYPE>
-	static inline bool Operation(SRCTYPE left, SRCTYPE right, SRCTYPE &result) {
-		UTYPE uresult = SubtractOperator::Operation<UTYPE, UTYPE, UTYPE>(UTYPE(left), UTYPE(right));
-		if (uresult < NumericLimits<SRCTYPE>::Minimum() || uresult > NumericLimits<SRCTYPE>::Maximum()) {
-			return false;
-		}
-		result = SRCTYPE(uresult);
-		return true;
-	}
-};
-} // namespace
-
-template <>
-bool TrySubtractOperator::Operation(uint8_t left, uint8_t right, uint8_t &result) {
-	if (right > left) {
-		return false;
-	}
-	return OverflowCheckedSubtract::Operation<uint8_t, uint16_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(uint16_t left, uint16_t right, uint16_t &result) {
-	if (right > left) {
-		return false;
-	}
-	return OverflowCheckedSubtract::Operation<uint16_t, uint32_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(uint32_t left, uint32_t right, uint32_t &result) {
-	if (right > left) {
-		return false;
-	}
-	return OverflowCheckedSubtract::Operation<uint32_t, uint64_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(uint64_t left, uint64_t right, uint64_t &result) {
-	if (right > left) {
-		return false;
-	}
-	return OverflowCheckedSubtract::Operation<uint64_t, uint64_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(int8_t left, int8_t right, int8_t &result) {
-	return OverflowCheckedSubtract::Operation<int8_t, int16_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(int16_t left, int16_t right, int16_t &result) {
-	return OverflowCheckedSubtract::Operation<int16_t, int32_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(int32_t left, int32_t right, int32_t &result) {
-	return OverflowCheckedSubtract::Operation<int32_t, int64_t>(left, right, result);
-}
-
-template <>
-bool TrySubtractOperator::Operation(int64_t left, int64_t right, int64_t &result) {
-#if (__GNUC__ >= 5) || defined(__clang__)
-	if (__builtin_sub_overflow(left, right, &result)) {
-		return false;
-	}
-#else
-	if (right < 0) {
-		if (NumericLimits<int64_t>::Maximum() + right < left) {
-			return false;
-		}
-	} else {
-		if (NumericLimits<int64_t>::Minimum() + right > left) {
-			return false;
-		}
-	}
-	result = left - right;
-#endif
-	return true;
-}
-
-template <>
-bool TrySubtractOperator::Operation(hugeint_t left, hugeint_t right, hugeint_t &result) {
-	result = left;
-	return Hugeint::TrySubtractInPlace(result, right);
-}
-
-template <>
-bool TrySubtractOperator::Operation(uhugeint_t left, uhugeint_t right, uhugeint_t &result) {
-	result = left;
-	return Uhugeint::TrySubtractInPlace(result, right);
-}
-
-//===--------------------------------------------------------------------===//
 // subtract decimal with overflow check
 //===--------------------------------------------------------------------===//
 template <class T, T min, T max>
@@ -238,10 +141,14 @@ hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t righ
 //===--------------------------------------------------------------------===//
 // subtract time operator
 //===--------------------------------------------------------------------===//
+[[noreturn, gnu::noinline]] static void ThrowIntervalMicrosRange() {
+	throw OutOfRangeException("Interval micros value out of range");
+}
+
 template <>
 dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
-	if (right.micros == NumericLimits<int64_t>::Minimum()) {
-		throw OutOfRangeException("Interval micros value out of range");
+	if (right.micros == std::numeric_limits<int64_t>::min()) {
+		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(left, right);
@@ -249,8 +156,8 @@ dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 
 template <>
 dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left, interval_t right) {
-	if (right.micros == NumericLimits<int64_t>::Minimum()) {
-		throw OutOfRangeException("Interval micros value out of range");
+	if (right.micros == std::numeric_limits<int64_t>::min()) {
+		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(left, right);

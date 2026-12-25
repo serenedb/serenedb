@@ -1,0 +1,351 @@
+[
+  {
+    "name": "allow_asterisks_in_http_paths",
+    "description": "Allow '*' character in URLs users can query",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "auto_fallback_to_full_download",
+    "description": "Allows automatically falling back to full file downloads when possible.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "ca_cert_file",
+    "description": "Path to a custom certificate file for self-signed certificates.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "enable_curl_server_cert_verification",
+    "description": "Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "enable_global_s3_configuration",
+    "description": "Automatically fetch AWS credentials from environment variables.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "enable_server_cert_verification",
+    "description": "Has no effect; enable_curl_server_cert_verification turns certificate verification off.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "extra_http_headers",
+    "description": "Extra HTTP headers added to every request",
+    "type": "MAP(VARCHAR, VARCHAR)",
+    "scope": "global",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "secret": true
+  },
+  {
+    "name": "force_download",
+    "description": "Forces upfront download of file",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "force_download_threshold",
+    "description": "Forces upfront download of files smaller than the given size in bytes",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "0",
+    "superuser_read": true
+  },
+  {
+    "name": "gcs_user_project",
+    "description": "GCS billing project for Requester Pays",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "hf_endpoint",
+    "description": "Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "superuser_read": true
+  },
+  {
+    "name": "hf_max_per_page",
+    "description": "Debug option to limit number of items returned in list requests",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "0",
+    "superuser_read": true
+  },
+  {
+    "name": "http_connect_timeout_ms",
+    "description": "How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds), 0 for no limit; never longer than http_timeout",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "http_keep_alive",
+    "description": "Keep alive connections. Setting this to false can help when running into connection failures",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "http_retries",
+    "description": "HTTP retries on I/O error",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "http_retry_backoff",
+    "description": "Backoff factor for exponentially increasing retry wait time",
+    "type": "FLOAT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "http_retry_wait_ms",
+    "description": "Time between retries",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "http_timeout",
+    "description": "HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "httpfs_connection_caching",
+    "description": "Keep HTTP connections open between requests to the same server; off, every request opens its own connection.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "httpfs_enable_credential_refresh",
+    "description": "Enable credential refresh for HTTPFS S3 secrets",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "merge_http_secret_into_s3_request",
+    "description": "Merges HTTP secret parameters into S3 requests",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_access_key_id",
+    "description": "S3 Access Key ID",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "secret": true
+  },
+  {
+    "name": "s3_allow_recursive_globbing",
+    "description": "Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_enable_deprecated_url_parameters",
+    "description": "Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": null,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "s3_endpoint",
+    "description": "S3 Endpoint",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "s3_kms_key_id",
+    "description": "S3 KMS Key ID",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "s3_list_concurrency",
+    "description": "Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by async_threads + 1 and shrinks automatically when the server throttles.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "s3_region",
+    "description": "S3 Region",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "s3_requester_pays",
+    "description": "S3 use requester pays mode",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_secret_access_key",
+    "description": "S3 Access Key",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "secret": true
+  },
+  {
+    "name": "s3_session_token",
+    "description": "S3 Session Token",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "secret": true
+  },
+  {
+    "name": "s3_upload_checksum",
+    "description": "Send the CRC32C of every S3 upload, which the store checks against the bytes it receives and keeps with the object; for stores that refuse checksums, turn it off",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_uploader_max_filesize",
+    "description": "Maximum size of an S3 upload",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "80GB",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_uploader_max_parts_per_file",
+    "description": "Maximum number of parts in an S3 multipart upload",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "10000",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_uploader_parts_in_flight",
+    "description": "Parts of one S3 multipart upload sent at the same time, on the async threads; 1 sends each part from the write that fills it",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "s3_url_compatibility_mode",
+    "description": "Disable Globs and Query Parameters on S3 URLs",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_url_scheme_aliases",
+    "description": "Additional URL schemes routed to the S3-compatible filesystem (e.g. ['oss', 'cos']). Can only be set globally; secrets for aliased schemes need an explicit SCOPE.",
+    "type": "VARCHAR[]",
+    "scope": "global",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "s3_url_style",
+    "description": "S3 URL style",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "vhost",
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "s3_use_ssl",
+    "description": "S3 use SSL",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_version_id_pinning",
+    "description": "Pin S3 reads to a specific object version for consistency",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "unsafe_disable_etag_checks",
+    "description": "Disable checks on ETag consistency",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  }
+]

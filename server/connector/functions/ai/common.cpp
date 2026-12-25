@@ -28,26 +28,33 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/client_context_file_opener.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <thread>
 #include <tuple>
 #include <utility>
 
-#include "query/config.h"
+#include "catalog/definition.h"
+#include "catalog/secret.h"
+#include "catalog/view.h"
+#include "pg/connection_context.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
@@ -56,14 +63,11 @@ namespace {
 constexpr uint64_t kMaxRetryDelayMs = 60'000;
 constexpr size_t kMaxErrorBody = 256;
 
-std::string ReadStringSetting(duckdb::ClientContext& context,
-                              std::string_view name) {
-  duckdb::Value value;
-  if (!context.TryGetCurrentSetting(duckdb::Identifier{name}, value) ||
-      value.IsNull()) {
-    return {};
-  }
-  return value.ToString();
+template<typename Source>
+std::string DefaultSecretIn(const Source& source, const Api& api) {
+  using duckdb::Settings;
+  return duckdb::StringValue::Get(
+    Settings::Find(source, Settings::IndexOf(api.default_secret)).value);
 }
 
 bool IsSuccess(uint16_t status) { return status >= 200 && status < 300; }
@@ -85,11 +89,10 @@ bool IsRetryable(uint16_t status) {
 }
 
 bool IsQuotaExhausted(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::object error;
-  if (doc["error"].get_object().get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get_object().get(error) != simdjson::SUCCESS) {
     return false;
   }
   auto is_quota = [&](std::string_view key) {
@@ -168,11 +171,10 @@ std::string ReadableText(std::string_view text) {
 }
 
 std::string ProviderError(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::value error;
-  if (doc["error"].get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get(error) != simdjson::SUCCESS) {
     return ReadableText(body);
   }
   std::string_view message;
@@ -217,49 +219,51 @@ uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
                   kMaxRetryDelayMs);
 }
 
+void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
+  if (!ref.superuser &&
+      DefaultSecretIn(irs::Runtime::Get().Config(), *ref.api) != name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG(ref.fn, ": permission denied for secret '", name, "'"),
+      ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+               "other than the server-wide ",
+               ref.api->default_secret, "."));
+  }
+}
+
+catalog::ObjectPtr DefaultSecret(duckdb::ClientContext& context,
+                                 const EndpointRef& ref) {
+  const auto name = DefaultSecretIn(context, *ref.api);
+  if (name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(ref.fn, ": no secret given"),
+                    ERR_HINT("Pass secret_name := '<name>' or SET ",
+                             ref.api->default_secret, " = '<name>'."));
+  }
+  CheckSecretUse(ref, name);
+  return catalog::GetSecretByName(context, ref.secrets, name);
+}
+
 Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                          const EndpointRef& ref) {
   const auto& api = *ref.api;
   const std::string_view fn = ref.fn;
-  const auto name = ref.secret_name
-                      ? *ref.secret_name
-                      : ReadStringSetting(context, api.default_secret);
-  if (name.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(fn, ": no secret given"),
-                    ERR_HINT("Pass secret_name := '<name>' or SET ",
-                             api.default_secret, " = '<name>'."));
+  const auto secret = ref.secret != 0 ? context.View().Find(ref.secret)
+                                      : DefaultSecret(context, ref);
+  const std::string_view name = secret->header.name;
+  if (ref.secret != 0) {
+    CheckSecretUse(ref, name);
   }
-  if (!ref.superuser) {
-    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
-                                         api.default_secret);
-    if (shared.IsNull() || shared.ToString() != name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
-        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
-                 "other than the server-wide ",
-                 api.default_secret, "."));
-    }
-  }
-  auto& secret_manager = duckdb::SecretManager::Get(context);
-  auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
-  auto entry = secret_manager.GetSecretByName(txn, name);
-  if (!entry || !entry->secret) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG(fn, ": secret '", name, "' not found"));
-  }
-  const auto actual = entry->secret->GetType().GetIdentifierName();
+  const auto& actual = secret->As<catalog::SecretDefinition>().type;
   if (actual != api.secret_type) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(fn, ": secret '", name, "' has type '", actual,
                             "', expected '", api.secret_type, "'"));
   }
-  const auto& kv =
-    irs::utils::downCast<const duckdb::KeyValueSecret>(*entry->secret);
+  const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
     duckdb::Value v;
-    if (kv.TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
+    if (values->TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
       if (auto value = v.ToString(); !value.empty()) {
         return value;
       }
@@ -268,7 +272,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   };
   auto base_url = get("base_url", api.base_url);
   if (IsInsecureEndpoint(base_url) &&
-      !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
+      !duckdb::Settings::Get<"sdb_ai_allow_insecure_endpoint", bool>(context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
@@ -302,45 +306,32 @@ class Sender {
  public:
   explicit Sender(const AIExecution& exec) : _exec{exec} {}
 
-  ~Sender() {
-    if (_client) {
-      duckdb::HTTPUtil::Get(*_exec.context.db).CloseClient(std::move(_client));
-    }
-  }
-
   Response Send(
     std::string_view body,
     absl::FunctionRef<void(simdjson::ondemand::object&, std::string_view)>
       decode) {
-    auto& http = duckdb::HTTPUtil::Get(*_exec.context.db);
     const auto& target = _exec.target;
     const auto& endpoint = target.endpoint;
     const auto& settings = _exec.query.settings;
+    const std::span<const char> piece{body};
     Response response;
     for (uint32_t attempt = 0;; ++attempt) {
       _exec.context.InterruptCheck();
       if (!_exec.query.ReserveCall(endpoint.fn)) {
         return {.skipped = true};
       }
-      duckdb::PostRequestInfo request{
-        endpoint.url, target.headers, *target.params,
-        reinterpret_cast<duckdb::const_data_ptr_t>(body.data()), body.size()};
-      request.try_request = true;
-      auto result = http.Request(request, _client);
+      auto result = irs::http::Fetch({.method = irs::http::Method::Post,
+                                      .url = endpoint.url,
+                                      .headers = target.headers,
+                                      .body = {&piece, 1}},
+                                     target.options);
+      response.status = result.status;
       std::string retry_after;
-      if (!result || result->HasRequestError()) {
-        _client.reset();
-        response.status = 0;
-        response.body =
-          result ? result->GetRequestError() : std::string{"no response"};
+      if (result.status == 0) {
+        response.body = std::move(result.error);
       } else {
-        response.status = static_cast<uint16_t>(result->status);
-        response.body = request.buffer_out.empty()
-                          ? std::move(result->body)
-                          : std::move(request.buffer_out);
-        if (result->HasHeader("Retry-After")) {
-          retry_after = result->GetHeaderValue("Retry-After");
-        }
+        response.body = std::move(result.body);
+        retry_after = result.Find("Retry-After").value_or("");
       }
       if (IsSuccess(response.status)) {
         Decode(response, decode);
@@ -365,13 +356,9 @@ class Sender {
       const auto size = response.body.size();
       response.body.append(simdjson::SIMDJSON_PADDING, '\0');
       const std::string_view raw{response.body.data(), size};
-      simdjson::ondemand::document doc;
       simdjson::ondemand::object reply;
-      if (_parser
-              .iterate(simdjson::padded_string_view{raw.data(), size,
-                                                    response.body.size()})
-              .get(doc) != simdjson::SUCCESS ||
-          doc.get_object().get(reply) != simdjson::SUCCESS) {
+      if (_json.Parse(raw, response.body.size()) != simdjson::SUCCESS ||
+          _json.Document().get_object().get(reply) != simdjson::SUCCESS) {
         ThrowBadReply(endpoint.fn, "response is not valid JSON", raw);
       }
       if (!endpoint.usage_key.empty()) {
@@ -387,19 +374,13 @@ class Sender {
   }
 
   void Sleep(uint64_t ms) const {
-    const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds{ms};
-    for (auto now = std::chrono::steady_clock::now(); now < deadline;
-         now = std::chrono::steady_clock::now()) {
-      _exec.context.InterruptCheck();
-      std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
-        deadline - now, std::chrono::milliseconds{50}));
-    }
+    duckdb::TaskScheduler::BlockingScope blocking;
+    std::ignore = _exec.context.GetSchedulerAccount()->interrupts.Sleep(
+      absl::Milliseconds(ms));
   }
 
   const AIExecution& _exec;
-  duckdb::unique_ptr<duckdb::HTTPClient> _client;
-  simdjson::ondemand::parser _parser;
+  utils::JsonParser _json;
 };
 
 struct FetchState {
@@ -461,20 +442,19 @@ struct FetchState {
   }
 
   void Join() {
-    for (;;) {
-      duckdb::shared_ptr<duckdb::Task> task;
-      if (scheduler.GetTaskFromProducer(*token, task)) {
-        task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
-        continue;
-      }
+    {
       absl::MutexLock lock{&mutex};
-      if (helpers == 0) {
-        return;
-      }
+      stop.store(true, std::memory_order_relaxed);
+    }
+    for (std::shared_ptr<duckdb::Task> task;
+         scheduler.GetTaskFromProducer(*token, task);) {
+      task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
+    }
+    absl::MutexLock lock{&mutex};
+    if (helpers != 0) {
       duckdb::TaskScheduler::BlockingScope blocking;
-      mutex.AwaitWithTimeout(absl::Condition(
-                               +[](size_t* n) { return *n == 0; }, &helpers),
-                             absl::Milliseconds(5));
+      mutex.Await(
+        absl::Condition(+[](size_t* n) { return *n == 0; }, &helpers));
     }
   }
 
@@ -493,7 +473,7 @@ struct FetchState {
   AIWork& work;
   std::span<Response> out;
   duckdb::TaskScheduler& scheduler;
-  duckdb::unique_ptr<duckdb::ProducerToken> token;
+  std::unique_ptr<duckdb::ProducerToken> token;
   std::atomic_size_t next = 0;
   std::atomic_bool stop = false;
   absl::Mutex mutex;
@@ -503,15 +483,13 @@ struct FetchState {
 
 class FetchTask final : public duckdb::Task {
  public:
-  FetchTask(duckdb::shared_ptr<FetchState> state,
-            std::unique_ptr<Sender> sender)
+  FetchTask(std::shared_ptr<FetchState> state, std::unique_ptr<Sender> sender)
     : _state{std::move(state)}, _sender{std::move(sender)} {}
 
-  static void Schedule(const duckdb::shared_ptr<FetchState>& state,
+  static void Schedule(const std::shared_ptr<FetchState>& state,
                        std::unique_ptr<Sender> sender) {
     state->scheduler.ScheduleTask(
-      *state->token,
-      duckdb::make_shared_ptr<FetchTask>(state, std::move(sender)),
+      *state->token, std::make_shared<FetchTask>(state, std::move(sender)),
       duckdb::TaskSchedulerType::ASYNC);
   }
 
@@ -520,10 +498,10 @@ class FetchTask final : public duckdb::Task {
     auto& state = *_state;
     auto& limiter = state.exec.query.limiter;
     try {
-      if (!state.Stop() && state.Pending() &&
-          limiter.AcquireFor(absl::ZeroDuration())) {
+      if (!state.Stop() && state.Pending() && limiter.TryAcquire()) {
         state.SendOne(*_sender);
         limiter.Release();
+        absl::MutexLock lock{&state.mutex};
         if (!state.Stop() && state.Pending()) {
           Schedule(_state, std::move(_sender));
           return duckdb::TaskExecutionResult::TASK_FINISHED;
@@ -540,11 +518,11 @@ class FetchTask final : public duckdb::Task {
   std::string TaskType() const final { return "AIFetchTask"; }
 
  private:
-  duckdb::shared_ptr<FetchState> _state;
+  std::shared_ptr<FetchState> _state;
   std::unique_ptr<Sender> _sender;
 };
 
-void TopUp(const duckdb::shared_ptr<FetchState>& state) {
+void TopUp(const std::shared_ptr<FetchState>& state) {
   auto& s = *state;
   auto& query = s.exec.query;
   const auto remaining =
@@ -568,20 +546,18 @@ void TopUp(const duckdb::shared_ptr<FetchState>& state) {
 }
 
 void Fetch(const AIExecution& exec, AIWork& work, std::span<Response> out) {
-  auto state = duckdb::make_shared_ptr<FetchState>(exec, work, out);
+  auto state = std::make_shared<FetchState>(exec, work, out);
   auto& limiter = exec.query.limiter;
   {
-    absl::Cleanup join = [&] {
-      state->stop.store(true, std::memory_order_relaxed);
-      state->Join();
-    };
+    absl::Cleanup join = [&] { state->Join(); };
     Sender sender{exec};
     while (!state->Stop() && state->Pending()) {
       TopUp(state);
-      if (limiter.AcquireFor(absl::Milliseconds(50))) {
-        state->SendOne(sender);
-        limiter.Release();
+      if (!limiter.Acquire(&exec.context.GetSchedulerAccount()->interrupts)) {
+        break;
       }
+      state->SendOne(sender);
+      limiter.Release();
     }
   }
   state->Rethrow();
@@ -610,10 +586,10 @@ void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   work->Finish(result);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
+std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<AILocalState>(
+  return std::make_unique<AILocalState>(
     state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
 }
 
@@ -657,6 +633,34 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
   return value->ToString();
 }
 
+EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
+                         duckdb::optional_ptr<duckdb::Binder> binder,
+                         std::string_view fn, const Api& api,
+                         duckdb::idx_t secret_name,
+                         std::optional<std::string> model) {
+  auto& context = input.GetClientContext();
+  EndpointRef ref{
+    .fn = std::string{fn},
+    .api = &api,
+    .model = std::move(model),
+    .superuser = (binder ? binder->Role() : context.Role()).superuser,
+  };
+  if (binder) {
+    ref.secrets = binder->Scope().secrets;
+  }
+  if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
+    CheckSecretUse(ref, *name);
+    ref.secret =
+      binder
+        ? binder
+            ->GetNamed(catalog::NameSet::Secrets, *name,
+                       catalog::AclMode::NoRights)
+            .header.oid
+        : catalog::GetSecretByName(context, ref.secrets, *name)->header.oid;
+  }
+  return ref;
+}
+
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
 }
@@ -668,7 +672,8 @@ std::string ToJson(std::string_view text) {
 }
 
 std::string MinifyJson(std::string_view json) {
-  std::string out(json.size(), '\0');
+  std::string out;
+  out.resize_and_overwrite(json.size(), [](char*, size_t n) { return n; });
   size_t size = 0;
   if (simdjson::minify(json.data(), json.size(), out.data(), size) !=
       simdjson::SUCCESS) {
@@ -781,12 +786,26 @@ void Limiter::Reset(size_t permits) {
   _available = permits;
 }
 
-bool Limiter::AcquireFor(absl::Duration timeout) {
+bool Limiter::Acquire(duckdb::InterruptListeners* interrupts) {
+  duckdb::InterruptFlag interrupted{interrupts, _mutex};
   absl::MutexLock lock{&_mutex};
-  if (!_mutex.AwaitWithTimeout(
-        absl::Condition(
-          +[](size_t* n) { return *n != 0; }, &_available),
-        timeout)) {
+  auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    return _available != 0 || interrupted.Raised();
+  };
+  if (!ready()) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    _mutex.Await(absl::Condition(&ready));
+  }
+  if (_available == 0) {
+    return false;
+  }
+  --_available;
+  return true;
+}
+
+bool Limiter::TryAcquire() {
+  absl::MutexLock lock{&_mutex};
+  if (_available == 0) {
     return false;
   }
   --_available;
@@ -804,7 +823,8 @@ size_t Limiter::Available() {
 }
 
 AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
-  auto& query = *context.registered_state->GetOrCreate<AIQuery>("sdb_ai_query");
+  auto& query = *ConnectionContext::Get(context).ai_query.Get(
+    [] { return std::make_shared<AIQuery>(); });
   if (!query._active.load(std::memory_order_acquire)) {
     absl::MutexLock lock{&query._mutex};
     if (!query._active.load(std::memory_order_relaxed)) {
@@ -815,33 +835,29 @@ AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
 }
 
 void AIQuery::Begin(duckdb::ClientContext& context) {
+  using duckdb::Settings;
   settings = {
-    .max_calls = GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
+    .max_calls =
+      Settings::Get<"sdb_ai_max_api_calls_per_query", uint32_t>(context),
     .max_output_tokens =
-      GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
-    .max_retries = GetIntSetting(context, "sdb_ai_max_retries"),
-    .retry_delay_ms = GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
-    .timeout = GetIntSetting(context, "sdb_ai_request_timeout"),
-    .concurrency = GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
+      Settings::Get<"sdb_ai_max_output_tokens_per_query", uint32_t>(context),
+    .max_retries = Settings::Get<"sdb_ai_max_retries", uint32_t>(context),
+    .retry_delay_ms =
+      Settings::Get<"sdb_ai_retry_initial_delay_ms", uint32_t>(context),
+    .timeout = Settings::Get<"sdb_ai_request_timeout", uint32_t>(context),
+    .concurrency =
+      Settings::Get<"sdb_ai_max_concurrent_requests", uint32_t>(context),
     .embedding_batch =
-      GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
-    .throw_on_error = GetBoolSetting(context, "sdb_ai_throw_on_error"),
-    .throw_on_quota = GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
+      Settings::Get<"sdb_ai_embedding_max_batch_size", uint32_t>(context),
+    .throw_on_error = Settings::Get<"sdb_ai_throw_on_error", bool>(context),
+    .throw_on_quota =
+      Settings::Get<"sdb_ai_throw_on_quota_exceeded", bool>(context),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);
   limiter.Reset(settings.concurrency);
   _targets.clear();
   _active.store(true, std::memory_order_release);
-}
-
-void AIQuery::QueryBegin(duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_mutex};
-  Begin(context);
-}
-
-void AIQuery::QueryEnd(duckdb::ClientContext&) {
-  _active.store(false, std::memory_order_release);
 }
 
 const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,
@@ -854,15 +870,20 @@ const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,
   }
   auto target = std::make_unique<Target>();
   target->endpoint = ResolveEndpoint(context, ref);
-  target->params = duckdb::HTTPUtil::Get(*context.db)
-                     .InitializeParameters(context, target->endpoint.url);
-  target->params->retries = 0;
-  target->params->timeout = settings.timeout;
-  target->headers.Insert("Content-Type", "application/json");
-  target->headers.Insert("X-SereneDB-AI-Function", target->endpoint.fn);
+  duckdb::ClientContextFileOpener opener{context};
+  target->options = irs::http::ReadOptions(&opener);
+  target->options.retries = 0;
+  target->options.timeout = std::chrono::seconds{settings.timeout};
+  auto& owned = target->owned_headers;
+  owned.emplace_back("Content-Type", "application/json");
+  owned.emplace_back("X-SereneDB-AI-Function", target->endpoint.fn);
   if (!target->endpoint.api_key.empty()) {
-    target->headers.Insert("Authorization",
-                           absl::StrCat("Bearer ", target->endpoint.api_key));
+    owned.emplace_back("Authorization",
+                       absl::StrCat("Bearer ", target->endpoint.api_key));
+  }
+  target->headers.reserve(owned.size());
+  for (const auto& [name, value] : owned) {
+    target->headers.push_back({name, value});
   }
   return *_targets.emplace_back(ref, std::move(target)).second;
 }
@@ -934,6 +955,7 @@ void BatchWork::Decode(size_t k, simdjson::ondemand::object& reply,
 }
 
 void BatchWork::QueueBatches(size_t n, size_t batch_size) {
+  irs::containers::ReserveMore(_batches, (n + batch_size - 1) / batch_size);
   for (size_t begin = 0; begin < n; begin += batch_size) {
     _batches.push_back({
       .begin = begin,

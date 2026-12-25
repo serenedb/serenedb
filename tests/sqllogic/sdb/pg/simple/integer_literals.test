@@ -16,3 +16,55 @@ statement error
 SELECT ?0o1;
 ----
 db error: ERROR: trailing junk after parameter at or near "?0o1"
+
+
+# An integer in serialized SQL has at most one sign, before its digits: a text
+# with more signs, however many, with a sign or a space after a digit, or with
+# an exponent is not an integer and fails to bind.
+query
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"-5"'));
+----
+x
+-5
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"--5"'));
+----
+db error: ERROR: Could not convert string '--5' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"' || repeat('-', 100000) || '5"'));
+----
+db error: ERROR: Could not convert string '---<slt:ignore>
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0-5"'));
+----
+db error: ERROR: Could not convert string '0-5' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0_-5"'));
+----
+db error: ERROR: Could not convert string '0-5' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0+5"'));
+----
+db error: ERROR: Could not convert string '0+5' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"1__0000000000000000000000 "'));
+----
+db error: ERROR: Could not convert string '10000000000000000000000 ' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"1e400"'));
+----
+db error: ERROR: Could not convert string '1e400' to Bignum

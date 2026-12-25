@@ -4,13 +4,13 @@
 #include <utility>
 
 #include "iresearch/formats/utf8_validation.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
@@ -35,7 +35,7 @@ bool StringColumnReader::IsValid(const char *str_data, uint32_t str_len, const b
 	if (!is_varchar) {
 		return true;
 	}
-	return Utf8Proc::IsValid(str_data, str_len);
+	return irs::utf8_utils::IsValid(str_data, str_len);
 }
 
 string_t StringColumnReader::VerifyString(const char *str_data, uint32_t str_len, const bool is_varchar) const {
@@ -76,7 +76,7 @@ string_t StringColumnReader::VerifyString(const char *str_data, uint32_t str_len
 
 class ParquetStringVectorBuffer : public AuxiliaryDataHolder {
 public:
-	explicit ParquetStringVectorBuffer(shared_ptr<ResizeableBuffer> buffer_p) : buffer(std::move(buffer_p)) {
+	explicit ParquetStringVectorBuffer(std::shared_ptr<ResizeableBuffer> buffer_p) : buffer(std::move(buffer_p)) {
 	}
 
 	bool CertifiesImmutablePayloads() const override {
@@ -84,14 +84,14 @@ public:
 	}
 
 private:
-	shared_ptr<ResizeableBuffer> buffer;
+	std::shared_ptr<ResizeableBuffer> buffer;
 };
 
-void StringColumnReader::ReferenceBlock(Vector &result, shared_ptr<ResizeableBuffer> &block) {
-	StringVector::AddAuxiliaryData(result, make_uniq<ParquetStringVectorBuffer>(block));
+void StringColumnReader::ReferenceBlock(Vector &result, std::shared_ptr<ResizeableBuffer> &block) {
+	StringVector::AddAuxiliaryData(result, std::make_unique<ParquetStringVectorBuffer>(block));
 }
 
-void StringColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void StringColumnReader::Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                idx_t result_offset, Vector &result) {
 	ReferenceBlock(result, plain_data);
 	current_plain_result = &result;
@@ -99,7 +99,7 @@ void StringColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t
 	current_plain_result = nullptr;
 }
 
-void StringColumnReader::PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void StringColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                      Vector &result, const SelectionVector &sel, idx_t count, idx_t result_offset) {
 	ReferenceBlock(result, plain_data);
 	current_plain_result = &result;
@@ -119,7 +119,7 @@ void StringColumnReader::PlainPage(const ByteBuffer &values) {
 	}
 	const auto data = const_char_ptr_cast(values.ptr);
 	const idx_t size = values.len;
-	if (Utf8Proc::IsAscii(data, size)) {
+	if (irs::utf8_utils::IsAscii(data, size)) {
 		ascii_page = true;
 		return;
 	}
@@ -155,7 +155,7 @@ bool StringColumnReader::PlainFilters(const TableFilter &filter) {
 		raw_filter = &filter;
 		raw_predicates.clear();
 		auto &expression_filter = ExpressionFilter::GetExpressionFilter(filter, "read_parquet");
-		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().HasAlias();
+		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().IsNamed();
 		if (!expression_filter.column_indexes.empty() || fixed_width_string_length != 0 ||
 		    !CollectRawPredicates(*expression_filter.expr, string_column, raw_predicates)) {
 			raw_predicates.clear();
@@ -197,7 +197,7 @@ void StringColumnReader::PlainFilterContains(ByteBuffer &values, uint8_t *define
 	}
 }
 
-void StringColumnReader::PlainFilter(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void StringColumnReader::PlainFilter(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                      Vector &result, SelectionVector &sel, idx_t &approved_tuple_count) {
 	const auto max_define = MaxDefine();
 	ReferenceBlock(result, plain_data);

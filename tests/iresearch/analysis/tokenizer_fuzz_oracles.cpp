@@ -27,7 +27,6 @@
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <unordered_map>
 
 #include "pipeline_reference.hpp"
@@ -35,7 +34,7 @@
 namespace tests::fuzz {
 
 struct SqlOracle::Impl {
-  Impl() : con{irs::DuckDBEngine::Instance().instance()} {
+  Impl() {
     auto result = con.Query(
       "SET disabled_optimizers = "
       "'expression_rewriter,statistics_propagation,in_clause,regex_range'");
@@ -61,7 +60,7 @@ struct SqlOracle::Impl {
   }
 
   duckdb::Connection con;
-  std::unordered_map<std::string, duckdb::unique_ptr<duckdb::PreparedStatement>>
+  std::unordered_map<std::string, std::unique_ptr<duckdb::PreparedStatement>>
     prepared;
 };
 
@@ -105,7 +104,7 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
     return out;
   }
   try {
-    duckdb::vector<duckdb::Value> params;
+    std::vector<duckdb::Value> params;
     params.emplace_back(std::string{value});
     auto result = stmt->Execute(params);
     if (result->HasError()) {

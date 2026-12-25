@@ -28,6 +28,11 @@
 #include <string>
 #include <string_view>
 
+namespace duckdb {
+
+class Binder;
+
+}  // namespace duckdb
 namespace sdb::connector::ai {
 
 struct EndpointRef;
@@ -47,7 +52,8 @@ struct ChatTemplate {
 
 void AddChatOptions(duckdb::FunctionSignature& signature);
 
-ChatConfig BindChat(const duckdb::BindFunctionInput& input, bool superuser,
+ChatConfig BindChat(const duckdb::BindFunctionInput& input,
+                    duckdb::optional_ptr<duckdb::Binder> binder,
                     std::string_view fn, duckdb::idx_t options,
                     double default_temperature, EndpointRef& endpoint);
 

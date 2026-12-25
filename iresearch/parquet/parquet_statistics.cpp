@@ -36,9 +36,10 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <bit>
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -59,7 +60,7 @@ namespace duckdb {
 using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Type;
 
-unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(const LogicalType &type,
+std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(const LogicalType &type,
                                                                       const ParquetColumnSchema &schema_ele,
                                                                       const duckdb_parquet::Statistics &parquet_stats) {
 	auto stats = NumericStats::CreateUnknown(type);
@@ -87,7 +88,7 @@ unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(const Logi
 	return stats.ToUnique();
 }
 
-static unique_ptr<BaseStatistics> CreateFloatingPointStats(const LogicalType &type,
+static std::unique_ptr<BaseStatistics> CreateFloatingPointStats(const LogicalType &type,
                                                            const ParquetColumnSchema &schema_ele,
                                                            const duckdb_parquet::Statistics &parquet_stats) {
 	auto stats = NumericStats::CreateUnknown(type);
@@ -117,7 +118,7 @@ bool ParquetStatisticsUtils::CanHaveNaN(const duckdb_parquet::Statistics &parque
 
 Value ParquetStatisticsUtils::ConvertValue(const LogicalType &type, const ParquetColumnSchema &schema_ele,
                                            std::string_view stats) {
-	string error;
+	std::string error;
 	auto stats_val = ConvertValueInternal(type, schema_ele, stats);
 	auto result = stats_val.DefaultTryCastAs(type, &error);
 	if (!result) {
@@ -172,7 +173,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(const LogicalType &type, cons
 			}
 			val = Load<float>(stats_data);
 		}
-		if (!Value::FloatIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return Value();
 		}
 		return Value::FLOAT(val);
@@ -186,7 +187,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(const LogicalType &type, cons
 			throw InvalidInputException("Incorrect stats size for type DOUBLE");
 		}
 		auto val = Load<double>(stats_data);
-		if (!Value::DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return Value();
 		}
 		return Value::DOUBLE(val);
@@ -437,7 +438,7 @@ static bool StringStatsAreValid(std::string_view stats, bool is_varchar, StringS
 }
 
 static bool TryGetStringStats(std::string_view value, bool has_value, std::string_view fallback, bool has_fallback,
-                              bool is_varchar, StringStatsType stats_type, string &result) {
+                              bool is_varchar, StringStatsType stats_type, std::string &result) {
 	if (has_value && StringStatsAreValid(value, is_varchar, stats_type)) {
 		result = value;
 		return true;
@@ -449,7 +450,7 @@ static bool TryGetStringStats(std::string_view value, bool has_value, std::strin
 	return false;
 }
 
-unique_ptr<BaseStatistics>
+std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformParquetStatistics(const LogicalType &type, const ParquetColumnSchema &schema,
                                                    const duckdb_parquet::Statistics &parquet_stats, bool can_have_nan,
                                                    optional_ptr<const ColumnChunk> column_chunk) {
@@ -496,8 +497,8 @@ ParquetStatisticsUtils::TransformParquetStatistics(const LogicalType &type, cons
 		auto max_stats_type = parquet_stats.__isset.is_max_value_exact && parquet_stats.is_max_value_exact
 		                          ? StringStatsType::EXACT_STATS
 		                          : StringStatsType::TRUNCATED_STATS;
-		string min_stats;
-		string max_stats;
+		std::string min_stats;
+		std::string max_stats;
 		const bool has_min_stats =
 		    TryGetStringStats(parquet_stats.min_value, parquet_stats.__isset.min_value, parquet_stats.min,
 		                      parquet_stats.__isset.min, is_varchar, min_stats_type, min_stats);
@@ -577,7 +578,7 @@ ParquetStatisticsUtils::TransformParquetStatistics(const LogicalType &type, cons
 	return unknown_stats.ToUnique();
 }
 
-unique_ptr<BaseStatistics> ParquetStatisticsUtils::TransformColumnStatistics(const ParquetColumnSchema &schema,
+std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::TransformColumnStatistics(const ParquetColumnSchema &schema,
                                                                              const ArenaSpan<ColumnChunk> &columns,
                                                                              bool can_have_nan) {
 	// Not supported types
@@ -586,7 +587,7 @@ unique_ptr<BaseStatistics> ParquetStatisticsUtils::TransformColumnStatistics(con
 		return nullptr;
 	}
 
-	unique_ptr<BaseStatistics> row_group_stats;
+	std::unique_ptr<BaseStatistics> row_group_stats;
 
 	if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::MAP) {
 		auto list_stats = ListStats::CreateUnknown(type);
@@ -785,7 +786,7 @@ static uint64_t ValueXH64FixedWidth(T val) {
 	return duckdb_zstd::XXH64(&val, sizeof(val), 0);
 }
 
-static optional<uint64_t> TryHashTime(const Value &constant, const ParquetColumnSchema &schema) {
+static std::optional<uint64_t> TryHashTime(const Value &constant, const ParquetColumnSchema &schema) {
 	switch (constant.type().id()) {
 	case LogicalTypeId::TIME: {
 		auto value = constant.GetValue<dtime_t>().value;
@@ -796,9 +797,9 @@ static optional<uint64_t> TryHashTime(const Value &constant, const ParquetColumn
 			return ValueXH64FixedWidth(value);
 		case ParquetExtraTypeInfo::UNIT_NS:
 			// TIME loses sub-microsecond precision, so the Parquet hash cannot be recovered.
-			return nullopt;
+			return std::nullopt;
 		default:
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 	case LogicalTypeId::TIME_NS: {
@@ -811,7 +812,7 @@ static optional<uint64_t> TryHashTime(const Value &constant, const ParquetColumn
 		case ParquetExtraTypeInfo::UNIT_NS:
 			return ValueXH64FixedWidth(value);
 		default:
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 	case LogicalTypeId::TIME_TZ: {
@@ -823,18 +824,18 @@ static optional<uint64_t> TryHashTime(const Value &constant, const ParquetColumn
 			return ValueXH64FixedWidth(value);
 		case ParquetExtraTypeInfo::UNIT_NS:
 			// TIME_TZ loses sub-microsecond precision, so the Parquet hash cannot be recovered.
-			return nullopt;
+			return std::nullopt;
 		default:
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
 // Recreate the Parquet millisecond hash input from DuckDB's microsecond timestamp representation.
-static optional<uint64_t> TryHashTimestamp(const Value &constant, const ParquetColumnSchema &schema) {
+static std::optional<uint64_t> TryHashTimestamp(const Value &constant, const ParquetColumnSchema &schema) {
 	D_ASSERT(constant.type().id() == LogicalTypeId::TIMESTAMP || constant.type().id() == LogicalTypeId::TIMESTAMP_TZ);
 	auto value = constant.GetValue<int64_t>();
 	switch (schema.type_info) {
@@ -847,7 +848,7 @@ static optional<uint64_t> TryHashTimestamp(const Value &constant, const ParquetC
 	case ParquetExtraTypeInfo::UNIT_MICROS:
 		return ValueXH64FixedWidth(value);
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
@@ -858,7 +859,7 @@ static uint64_t HashNormalizedInterval(const Value &constant) {
 // TODO we can only this if the parquet representation of the type exactly matches the duckdb rep!
 // TODO TEST THIS!
 // TODO perhaps we can re-use some writer infra here
-static optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnSchema &schema,
+static std::optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnSchema &schema,
                                      ParquetBloomFilterHashStrategy hash_strategy) {
 	// Handle logical types whose Parquet representation needs special hashing.
 	switch (constant.type().id()) {
@@ -875,8 +876,8 @@ static optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnS
 	case LogicalTypeId::TIMESTAMP_TZ:
 		return TryHashTimestamp(constant, schema);
 	case LogicalTypeId::INTERVAL:
-		return UsesNormalizedIntervalHash(hash_strategy) ? optional<uint64_t>(HashNormalizedInterval(constant))
-		                                                 : nullopt;
+		return UsesNormalizedIntervalHash(hash_strategy) ? std::optional<uint64_t>(HashNormalizedInterval(constant))
+		                                                 : std::nullopt;
 	case LogicalTypeId::DECIMAL:
 		if (schema.parquet_type == duckdb_parquet::Type::INT32) {
 			return ValueXH64FixedWidth<int32_t>(constant);
@@ -886,7 +887,7 @@ static optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnS
 		// We do not support bloom filter hashing for FLBA/BYTE_ARRAY decimals yet.
 		// Returning nullopt safely disables pruning for this column without throwing an error,
 		// which is necessary for reading Parquet files generated by other systems.
-		return nullopt;
+		return std::nullopt;
 	default:
 		break;
 	}
@@ -911,7 +912,7 @@ static optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnS
 	case PhysicalType::INT128:
 		// We do not support bloom filter hashing for hugeints/large decimals yet.
 		// Returning nullopt safely disables pruning. Throwing an exception would crash valid reads.
-		return nullopt;
+		return std::nullopt;
 	case PhysicalType::FLOAT:
 		return ValueXH64FixedWidth<float>(constant);
 	case PhysicalType::DOUBLE:
@@ -921,7 +922,7 @@ static optional<uint64_t> ValueXXH64(const Value &constant, const ParquetColumnS
 		return duckdb_zstd::XXH64(val.data(), val.size(), 0);
 	}
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
@@ -1030,7 +1031,7 @@ ParquetStatisticsUtils::GetIntervalBloomFilterVersion(const duckdb_parquet::File
 	return ParquetIntervalBloomFilterVersion::NONE;
 }
 
-optional<ParquetBloomFilterHashStrategy>
+std::optional<ParquetBloomFilterHashStrategy>
 ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &schema,
                                                    ParquetIntervalBloomFilterVersion interval_bloom_filter_version) {
 	switch (schema.type.id()) {
@@ -1053,18 +1054,18 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 		    schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY && schema.type_length == 12) {
 			return ParquetBloomFilterHashStrategy::NORMALIZED_INTERVAL_V1;
 		}
-		return nullopt;
+		return std::nullopt;
 	case LogicalTypeId::UUID:
 		if (schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY && schema.type_length == 16) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	case LogicalTypeId::DECIMAL:
 		// We currently only support decimal bloom filters backed by 32-bit or 64-bit integers.
 		if (schema.parquet_type == duckdb_parquet::Type::INT32 || schema.parquet_type == duckdb_parquet::Type::INT64) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_TZ:
 		// When type info is UNIT_NS, DuckDB type TIMESTAMP_NS/TIMESTAMP_TZ_NS is used.
@@ -1073,13 +1074,13 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 		     schema.type_info == ParquetExtraTypeInfo::UNIT_MICROS)) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	case LogicalTypeId::TIMESTAMP_NS:
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		if (schema.parquet_type == duckdb_parquet::Type::INT64 && schema.type_info == ParquetExtraTypeInfo::UNIT_NS) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	case LogicalTypeId::TIME:
 	case LogicalTypeId::TIME_TZ: {
 		// Nanosecond values lose sub-microsecond precision when read as TIME or TIME_TZ.
@@ -1090,7 +1091,7 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 		    schema.type_info == ParquetExtraTypeInfo::UNIT_MICROS) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 	case LogicalTypeId::TIME_NS: {
 		if (schema.parquet_type == duckdb_parquet::Type::INT32 && schema.type_info == ParquetExtraTypeInfo::UNIT_MS) {
@@ -1103,10 +1104,10 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 		if (schema.parquet_type == duckdb_parquet::Type::INT64 && schema.type_info == ParquetExtraTypeInfo::UNIT_NS) {
 			return ParquetBloomFilterHashStrategy::STANDARD;
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
@@ -1170,7 +1171,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 		}
 	}
 
-	auto new_buffer = make_uniq<ResizeableBuffer>(allocator, bloom_filter_data_size);
+	auto new_buffer = std::make_unique<ResizeableBuffer>(allocator, bloom_filter_data_size);
 	transport.read(new_buffer->ptr, UnsafeNumericCast<uint32_t>(bloom_filter_data_size));
 	ParquetBloomFilter bloom_filter(std::move(new_buffer));
 	return ApplyBloomFilter(duckdb_filter, bloom_filter, schema, hash_strategy);
@@ -1183,17 +1184,17 @@ ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_fa
 	double k = 8.0;
 	double n = LossyNumericCast<double>(num_entries);
 	double m = -k * n / std::log(1 - std::pow(f, 1 / k));
-	auto b = MaxValue<idx_t>(NextPowerOfTwo(LossyNumericCast<idx_t>(m / k)) / 32, 1);
+	auto b = std::max<idx_t>(std::bit_ceil(LossyNumericCast<idx_t>(m / k)) / 32, 1);
 
-	D_ASSERT(b > 0 && IsPowerOfTwo(b));
+	D_ASSERT(std::has_single_bit(b));
 
-	data = make_uniq<ResizeableBuffer>(Allocator::DefaultAllocator(), sizeof(ParquetBloomBlock) * b);
+	data = std::make_unique<ResizeableBuffer>(Allocator::DefaultAllocator(), sizeof(ParquetBloomBlock) * b);
 	data->zero();
 	block_count = data->len / sizeof(ParquetBloomBlock);
 	D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
 }
 
-ParquetBloomFilter::ParquetBloomFilter(unique_ptr<ResizeableBuffer> data_p) {
+ParquetBloomFilter::ParquetBloomFilter(std::unique_ptr<ResizeableBuffer> data_p) {
 	D_ASSERT(data_p->len % sizeof(ParquetBloomBlock) == 0);
 	data = std::move(data_p);
 	block_count = data->len / sizeof(ParquetBloomBlock);

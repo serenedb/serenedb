@@ -1,78 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_view_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include "iresearch/common/enums/view_security_type.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/query_node.hpp"
+
 namespace duckdb {
-class Parser;
-class SchemaCatalogEntry;
 
-enum class CreateViewBindingMode { BIND_ON_CREATE, SKIP_BINDING };
+void RequireViewOption(std::string_view name);
+bool ParseViewOption(std::string_view name, const Value& value);
 
-struct CreateViewInfo : public CreateInfo {
-public:
-	CreateViewInfo();
-	CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &view_name);
-	explicit CreateViewInfo(const QualifiedName &view_name);
+struct CreateViewInfo final
+  : CreateInfoOf<CreateViewInfo, sdb::catalog::Kind::View> {
+  std::string ToString() const final;
 
-public:
-	//! View name
-	const Identifier &GetViewName() const {
-		return qualified_name.Name();
-	}
-	void SetViewName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	//! Aliases of the view
-	vector<Identifier> aliases;
-	//! Return types
-	vector<LogicalType> types;
-	//! Names of the query
-	vector<Identifier> names;
-	//! Comments on columns of the query. Note: vector can be empty when no comments are set
-	identifier_map_t<Value> column_comments_map;
-	//! The SelectStatement of the view
-	unique_ptr<SelectStatement> query;
-	//! Whether or not to bind the view on create
-	CreateViewBindingMode binding_mode = CreateViewBindingMode::BIND_ON_CREATE;
-	//! Whether this is a secure view - secure views act as an optimization barrier
-	ViewSecurityType security_type = ViewSecurityType::REGULAR_VIEW;
-	//! WITH (security_invoker=true) -> the view runs with the caller's privileges;
-	//! false (default) is definer rights (the view owner's), matching PostgreSQL.
-	bool security_invoker = false;
-	idx_t rule_oid = 0;
-	idx_t row_type_oid = 0;
-	vector<ColumnAcl> column_acls;
-	bool immutable_indexes = false;
-
-public:
-	unique_ptr<CreateInfo> Copy() const override;
-	unique_ptr<AlterInfo> GetAlterInfo() const override;
-
-	//! Gets a bound CreateViewInfo object from a SELECT statement and a view name, schema name, etc
-	DUCKDB_API static unique_ptr<CreateViewInfo> FromSelect(Parser &parser, unique_ptr<CreateViewInfo> info);
-	//! Parse a SELECT statement from a SQL string
-	DUCKDB_API static unique_ptr<SelectStatement> ParseSelect(Parser &parser, const string &sql);
-
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	string ToString() const override;
-
-private:
-	CreateViewInfo(vector<Identifier> names, vector<Value> comments, identifier_map_t<Value> column_comments);
-
-	vector<Value> GetColumnCommentsList() const;
+  std::vector<Identifier> columns;
+  std::shared_ptr<const QueryNode> query;
+  bool secure = false;
+  bool security_invoker = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,6 +1,8 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool IsPrepareableStatement(StatementType type) {
@@ -10,18 +12,20 @@ bool IsPrepareableStatement(StatementType type) {
 	case StatementType::UPDATE_STATEMENT:
 	case StatementType::COPY_STATEMENT:
 	case StatementType::DELETE_STATEMENT:
+	case StatementType::TRUNCATE_STATEMENT:
 	case StatementType::MERGE_INTO_STATEMENT:
+	case StatementType::EXECUTE_JOB_STATEMENT:
 		return true;
 	default:
 		return false;
 	}
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, const Identifier &identifier,
-                                                 const optional<vector<LogicalType>> &type_list,
-                                                 unique_ptr<SQLStatement> statement) {
-	auto result = make_uniq<PrepareStatement>();
+                                                 const std::optional<std::vector<LogicalType>> &type_list,
+                                                 std::unique_ptr<SQLStatement> statement) {
+	auto result = std::make_unique<PrepareStatement>();
 	result->name = identifier;
 	if (!IsPrepareableStatement(statement->type)) {
 		throw ParserException("%s is not a preparable statement", magic_enum::enum_name(statement->type));
@@ -29,7 +33,7 @@ PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, co
 	if (type_list) {
 		const bool named = transformer.last_param_type == PreparedParamType::NAMED;
 		for (idx_t i = 0; i < type_list->size(); i++) {
-			auto number = to_string(i + 1);
+			auto number = absl::StrCat(i + 1);
 			if (!named) {
 				statement->named_param_map.emplace(Identifier(number), i + 1);
 			}
@@ -41,8 +45,8 @@ PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, co
 	return std::move(result);
 }
 
-vector<LogicalType> PEGTransformerFactory::TransformTypeList(PEGTransformer &transformer,
-                                                             const vector<LogicalType> &type) {
+std::vector<LogicalType> PEGTransformerFactory::TransformTypeList(PEGTransformer &transformer,
+                                                             const std::vector<LogicalType> &type) {
 	return type;
 }
 

@@ -2,7 +2,8 @@
 #include "iresearch/common/atomic.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/base/internal/endian.h>
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
@@ -11,19 +12,22 @@
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "pdqsort.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, vector<LogicalType> types, vector<BoundOrderByNode> orders,
-                           idx_t limit, idx_t offset, shared_ptr<DynamicFilterData> dynamic_filter_p,
-                           idx_t estimated_cardinality, vector<idx_t> projections_p)
+PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders,
+                           idx_t limit, idx_t offset, std::shared_ptr<DynamicFilterData> dynamic_filter_p,
+                           idx_t estimated_cardinality, std::vector<idx_t> projections_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::TOP_N, std::move(types), estimated_cardinality),
       orders(std::move(orders)), limit(limit), offset(offset), dynamic_filter(std::move(dynamic_filter_p)),
       projections(std::move(projections_p)),
       sort_key_type(TupleDataLayout::GetSortKeyType(this->orders, LogicalType::BLOB, true)) {
 }
 
-PhysicalTopN::~PhysicalTopN() {
-}
+PhysicalTopN::~PhysicalTopN() = default;
 
 //===--------------------------------------------------------------------===//
 // Heaps
@@ -33,7 +37,7 @@ struct TopNScanState {
 	}
 
 	idx_t pos;
-	vector<sel_t> scan_order;
+	std::vector<sel_t> scan_order;
 	SelectionVector sel;
 };
 
@@ -43,10 +47,10 @@ public:
 	virtual ~TopNHeap() = default;
 
 	Allocator &allocator;
-	const vector<LogicalType> &payload_types;
-	const vector<BoundOrderByNode> &orders;
-	const vector<idx_t> &projections;
-	vector<OrderModifiers> modifiers;
+	const std::vector<LogicalType> &payload_types;
+	const std::vector<BoundOrderByNode> &orders;
+	const std::vector<idx_t> &projections;
+	std::vector<OrderModifiers> modifiers;
 	idx_t limit;
 	idx_t offset;
 	idx_t heap_size;
@@ -57,7 +61,7 @@ public:
 
 	SelectionVector matching_sel;
 
-	unique_ptr<SortKeyBoundaryFilter> boundary_filter;
+	std::unique_ptr<SortKeyBoundaryFilter> boundary_filter;
 	SelectionVector boundary_sel;
 	//! This heap's slot among the shared boundary's producers, and the size at which it next reports there
 	idx_t producer = DConstants::INVALID_INDEX;
@@ -83,11 +87,11 @@ public:
 
 public:
 	idx_t ReduceThreshold() const {
-		return MaxValue<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
+		return std::max<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
 	}
 
 	idx_t InitialHeapAllocSize() const {
-		return MinValue<idx_t>(STANDARD_VECTOR_SIZE * 100ULL, ReduceThreshold()) + STANDARD_VECTOR_SIZE;
+		return std::min<idx_t>(STANDARD_VECTOR_SIZE * 100ULL, ReduceThreshold()) + STANDARD_VECTOR_SIZE;
 	}
 
 protected:
@@ -116,8 +120,8 @@ public:
 	    : TopNHeap(context, op), arena_allocator(allocator), heap(arena_allocator), sort_key_heap(allocator) {
 		heap.reserve(InitialHeapAllocSize());
 		if (SORT_KEY::CONSTANT_SIZE) {
-			row_keys = make_unsafe_uniq_array_uninitialized<SORT_KEY>(STANDARD_VECTOR_SIZE);
-			row_targets = make_unsafe_uniq_array_uninitialized<data_ptr_t>(STANDARD_VECTOR_SIZE);
+			row_keys = std::make_unique_for_overwrite<SORT_KEY[]>(STANDARD_VECTOR_SIZE);
+			row_targets = std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
 		}
 	}
 
@@ -191,7 +195,7 @@ private:
 			}
 		}
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			Store<uint64_t>(BSwapIfLE((&entry.part0)[i]), key_bytes + i * sizeof(uint64_t));
+			absl::big_endian::Store64(key_bytes + i * sizeof(uint64_t), (&entry.part0)[i]);
 		}
 		return string_t(const_char_ptr_cast(key_bytes), UnsafeNumericCast<uint32_t>(SORT_KEY::INLINE_LENGTH));
 	}
@@ -217,20 +221,20 @@ private:
 		D_ASSERT(heap_size > 0);
 		if (heap.size() >= heap_size) {
 			D_ASSERT(!heap.empty());
-			std::pop_heap(heap.begin(), heap.end(), HeapOrder());
+			absl::c_pop_heap(heap, HeapOrder());
 			heap.pop_back();
 		}
 		heap.push_back(entry);
-		std::push_heap(heap.begin(), heap.end(), HeapOrder());
+		absl::c_push_heap(heap, HeapOrder());
 	}
 
 private:
 	ArenaAllocator arena_allocator;
-	unsafe_arena_vector<SORT_KEY> heap;
+	arena_vector<SORT_KEY> heap;
 	StringHeap sort_key_heap;
-	unsafe_unique_array<SORT_KEY> row_keys;
-	unsafe_unique_array<data_ptr_t> row_targets;
-	unsafe_vector<idx_t> row_offsets;
+	std::unique_ptr<SORT_KEY[]> row_keys;
+	std::unique_ptr<data_ptr_t[]> row_targets;
+	std::vector<idx_t> row_offsets;
 	data_t key_bytes[SORT_KEY::PARTS * sizeof(uint64_t)];
 };
 
@@ -241,27 +245,27 @@ TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
     : allocator(BufferAllocator::Get(context)), payload_types(op.children[0].get().types), orders(op.orders),
       projections(op.projections), limit(op.limit), offset(op.offset), heap_size(op.limit + op.offset),
       executor(context), matching_sel(STANDARD_VECTOR_SIZE), boundary_sel(STANDARD_VECTOR_SIZE),
-      next_contribution(MaxValue<idx_t>(heap_size / 16, 1)) {
+      next_contribution(std::max<idx_t>(heap_size / 16, 1)) {
 	// initialize the executor and the sort_chunk
-	vector<LogicalType> sort_types;
+	std::vector<LogicalType> sort_types;
 	for (auto &order : orders) {
 		auto &expr = order.expression;
 		sort_types.push_back(expr->GetReturnType());
 		executor.AddExpression(*expr);
 		modifiers.emplace_back(order.type, order.null_order);
 	}
-	vector<LogicalType> sort_keys_type {LogicalType::BLOB};
+	std::vector<LogicalType> sort_keys_type {LogicalType::BLOB};
 	sort_keys.Initialize(allocator, sort_keys_type);
 	heap_data.Initialize(allocator, payload_types, InitialHeapAllocSize());
 	sort_chunk.Initialize(allocator, sort_types);
-	boundary_filter = make_uniq<SortKeyBoundaryFilter>(allocator, sort_types, modifiers);
+	boundary_filter = std::make_unique<SortKeyBoundaryFilter>(allocator, sort_types, modifiers);
 }
 
-static unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const PhysicalTopN &op) {
+static std::unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const PhysicalTopN &op) {
 	switch (op.sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
 	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
-		return make_uniq<TopNKeyHeap<SortKeyType::SORT_KEY_TYPE>>(context, op);
+		return std::make_unique<TopNKeyHeap<SortKeyType::SORT_KEY_TYPE>>(context, op);
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
@@ -290,7 +294,7 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 			producer = boundary.NewProducer();
 		}
 		static constexpr idx_t QUANTILES = 8;
-		vector<SortKeyBoundary::Quantile> quantiles;
+		std::vector<SortKeyBoundary::Quantile> quantiles;
 		quantiles.reserve(QUANTILES);
 		D_ASSERT(heap.size() >= QUANTILES);
 		auto rest = heap.begin();
@@ -299,10 +303,10 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 			const auto nth = heap.begin() + NumericCast<int64_t>(rows - 1);
 			duckdb_pdqsort::nth_element_branchless(rest, nth, heap.end());
 			const auto bytes = KeyBytes(*nth);
-			quantiles.push_back({string(bytes.GetData(), bytes.GetSize()), rows});
+			quantiles.push_back({std::string(bytes.AsView()), rows});
 			rest = nth + 1;
 		}
-		std::make_heap(heap.begin(), heap.end(), HeapOrder());
+		absl::c_make_heap(heap, HeapOrder());
 		boundary.Contribute(producer, std::move(quantiles), heap_size);
 		next_contribution = heap.size() * 2;
 	}
@@ -311,7 +315,7 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 template <SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::AddSmallHeap(DataChunk &input) {
 	// insert the sort keys into the priority queue
-	constexpr idx_t BASE_INDEX = NumericLimits<uint32_t>::Maximum();
+	constexpr idx_t BASE_INDEX = std::numeric_limits<uint32_t>::max();
 
 	bool any_added = false;
 	for (idx_t r = 0; r < input.size(); r++) {
@@ -498,7 +502,7 @@ void TopNHeap::Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos) {
 		return;
 	}
 	SelectionVector sel(state.scan_order.data() + pos, state.scan_order.size() - pos);
-	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.scan_order.size() - pos);
+	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, state.scan_order.size() - pos);
 	pos += STANDARD_VECTOR_SIZE;
 
 	chunk.Reset();
@@ -507,7 +511,7 @@ void TopNHeap::Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos) {
 		D_ASSERT(projections[i] < heap_data.ColumnCount());
 		chunk.data[i].Slice(heap_data.data[projections[i]], sel, count);
 	}
-	chunk.SetCardinality(count);
+	chunk.SetCardinalityUnsafe(count);
 }
 
 class TopNGlobalSinkState : public GlobalSinkState {
@@ -518,8 +522,8 @@ public:
 	                     OrderModifiers(op.orders[0].type, op.orders[0].null_order), op.dynamic_filter) {
 	}
 
-	mutex lock;
-	unique_ptr<TopNHeap> heap;
+	absl::Mutex lock;
+	std::unique_ptr<TopNHeap> heap;
 	SortKeyBoundary boundary_value;
 };
 
@@ -528,18 +532,18 @@ public:
 	TopNLocalSinkState(ExecutionContext &context, const PhysicalTopN &op) : heap(CreateTopNHeap(context.client, op)) {
 	}
 
-	unique_ptr<TopNHeap> heap;
+	std::unique_ptr<TopNHeap> heap;
 };
 
-unique_ptr<LocalSinkState> PhysicalTopN::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<TopNLocalSinkState>(context, *this);
+std::unique_ptr<LocalSinkState> PhysicalTopN::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<TopNLocalSinkState>(context, *this);
 }
 
-unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(ClientContext &context) const {
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
 	}
-	return make_uniq<TopNGlobalSinkState>(context, *this);
+	return std::make_unique<TopNGlobalSinkState>(context, *this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -563,7 +567,7 @@ SinkCombineResultType PhysicalTopN::Combine(ExecutionContext &context, OperatorS
 
 	// scan the local top N and append it to the global heap
 	lstate.heap->Finalize();
-	lock_guard<mutex> guard(gstate.lock);
+	absl::MutexLock guard(gstate.lock);
 	gstate.heap->Combine(*lstate.heap);
 
 	return SinkCombineResultType::FINISHED;
@@ -594,11 +598,11 @@ class TopNGlobalSourceState : public GlobalSourceState {
 public:
 	explicit TopNGlobalSourceState(TopNGlobalSinkState &sink_p) : sink(sink_p), batch_index(0) {
 		sink.heap->InitializeScan(state, true);
-		total_rows = state.scan_order.size() - MinValue<idx_t>(sink.heap->offset, state.scan_order.size());
+		total_rows = state.scan_order.size() - std::min<idx_t>(sink.heap->offset, state.scan_order.size());
 	}
 
 	idx_t MaxThreads() override {
-		return MaxValue<idx_t>(sink.heap->Count() / TUPLES_PER_BATCH, 1);
+		return std::max<idx_t>(sink.heap->Count() / TUPLES_PER_BATCH, 1);
 	}
 
 public:
@@ -609,11 +613,11 @@ public:
 	TopNScanState state;
 	idx_t batch_index;
 	idx_t total_rows;
-	atomic<idx_t> rows_scanned {0};
+	std::atomic<idx_t> rows_scanned {0};
 };
 
-unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<TopNGlobalSourceState>(this->sink_state->Cast<TopNGlobalSinkState>());
+std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<TopNGlobalSourceState>(this->sink_state->Cast<TopNGlobalSinkState>());
 }
 
 ProgressData PhysicalTopN::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -624,9 +628,9 @@ ProgressData PhysicalTopN::GetProgress(ClientContext &context, GlobalSourceState
 	return ProgressData {double(state.rows_scanned.load()), double(state.total_rows), false};
 }
 
-unique_ptr<LocalSourceState> PhysicalTopN::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalTopN::GetLocalSourceState(ExecutionContext &context,
                                                                GlobalSourceState &gstate) const {
-	return make_uniq<TopNLocalSourceState>();
+	return std::make_unique<TopNLocalSourceState>();
 }
 
 SourceResultType PhysicalTopN::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -640,7 +644,7 @@ SourceResultType PhysicalTopN::GetDataInternal(ExecutionContext &context, DataCh
 
 	if (lstate.pos == lstate.end) {
 		// Obtain new scan indices from the global state
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		lstate.pos = gstate.state.pos;
 		gstate.state.pos += TopNGlobalSourceState::TUPLES_PER_BATCH;
 		lstate.end = gstate.state.pos;
@@ -663,22 +667,24 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &context, 
 	return OperatorPartitionData(lstate.batch_index);
 }
 
-InsertionOrderPreservingMap<string> PhysicalTopN::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["Top"] = to_string(limit);
+void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
+                                      const std::vector<OrderParam> &order_params) {
+	result["Top"] = absl::StrCat(limit);
 	if (offset > 0) {
-		result["Offset"] = to_string(offset);
+		result["Offset"] = absl::StrCat(offset);
 	}
+	result["Order By"] = absl::StrJoin(order_params, "\n", [](std::string *out, const OrderParam &order) {
+		absl::StrAppend(out, order.expression, " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+	});
+}
 
-	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (i > 0) {
-			orders_info += "\n";
-		}
-		orders_info += orders[i].expression->ToString() + " ";
-		orders_info += orders[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
+InsertionOrderPreservingMap<std::string> PhysicalTopN::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	std::vector<OrderParam> order_params;
+	for (auto &order : orders) {
+		order_params.push_back({order.expression->ToString(), order.type});
 	}
-	result["Order By"] = orders_info;
+	TopNParamsToString(result, limit, offset, order_params);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

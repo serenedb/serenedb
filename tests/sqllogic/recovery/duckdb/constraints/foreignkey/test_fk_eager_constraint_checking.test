@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -49,7 +48,6 @@ SELECT 1;
 
 # Now, we try to update the PK table.
 # The over-eager constraint checking fix is not yet supported for FKs, thus, we throw a constraint violation.
-statement error
-UPDATE fk_db.tbl_pk SET payload = {'v': 'new hello', 'i': [7]} WHERE i = 1;
-----
-<REGEX>:.*Violates foreign key constraint because.*
+# serened checks a foreign key only when a key changes, as PostgreSQL does, so the payload update passes
+statement ok
+UPDATE fk_db.public.tbl_pk SET payload = {'v': 'new hello', 'i': [7]} WHERE i = 1;

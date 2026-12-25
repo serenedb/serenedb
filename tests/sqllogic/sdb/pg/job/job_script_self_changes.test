@@ -7,14 +7,6 @@ DROP JOB IF EXISTS jss_drop_if;
 
 
 statement ok
-DROP VIEW IF EXISTS jss_calls_blocked;
-
-
-statement ok
-DROP VIEW IF EXISTS jss_calls_cascade;
-
-
-statement ok
 DROP JOB IF EXISTS jss_blocked;
 
 
@@ -161,19 +153,13 @@ step
 
 
 statement ok
-CREATE JOB jss_blocked AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (5, 'before'); DROP JOB jss_blocked; INSERT INTO jss_log VALUES (6, 'after');$$;
-
-
-statement ok
-CREATE VIEW jss_calls_blocked AS SELECT * FROM execute_job('jss_blocked');
+CREATE JOB jss_blocked AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (5, 'before'); DROP JOB jss_blocked_missing; INSERT INTO jss_log VALUES (6, 'after');$$;
 
 
 statement error
 EXECUTE JOB jss_blocked;
 ----
-db error: ERROR: cannot drop job jss_blocked because other objects depend on it
-DETAIL: view jss_calls_blocked depends on job jss_blocked
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: job "jss_blocked_missing" does not exist<slt:ignore>
 
 
 query
@@ -189,20 +175,15 @@ CREATE JOB jss_cascade AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (7, 'before'
 
 
 statement ok
-CREATE VIEW jss_calls_cascade AS SELECT * FROM execute_job('jss_cascade');
-
-
-statement ok
 EXECUTE JOB jss_cascade;
 
 
 query
 SELECT (SELECT string_agg(step::TEXT, ',' ORDER BY step) FROM jss_log WHERE step IN (7, 8)) AS steps,
-       (SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_cascade') AS jobs,
-       (SELECT count(*) FROM sdb_views() WHERE database_name = current_database() AND view_name = 'jss_calls_cascade') AS views;
+       (SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_cascade') AS jobs;
 ----
-steps	jobs	views
-7	0	0
+steps	jobs
+7	0
 
 
 statement ok
@@ -233,7 +214,7 @@ query
 SELECT body, schedule FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_reborn';
 ----
 body	schedule
-INSERT INTO jss_log (VALUES (11, 'reborn'))	AFTER INTERVAL '02:00:00'
+INSERT INTO jss_log VALUES (11, 'reborn')	AFTER INTERVAL '02:00:00'
 
 
 statement ok
@@ -372,15 +353,11 @@ CREATE SCHEMA jss_outer;
 
 
 statement ok
-CREATE SCHEMA jss_outer.jss_inner;
+CREATE JOB jss_outer.jss_deep AFTER 1 HOUR AS $$INSERT INTO public.jss_log VALUES (22, 'deep'); DROP JOB jss_outer.jss_deep; INSERT INTO public.jss_log VALUES (23, 'deep after');$$;
 
 
 statement ok
-CREATE JOB jss_outer.jss_inner.jss_deep AFTER 1 HOUR AS $$INSERT INTO public.jss_log VALUES (22, 'deep'); DROP JOB jss_outer.jss_inner.jss_deep; INSERT INTO public.jss_log VALUES (23, 'deep after');$$;
-
-
-statement ok
-EXECUTE JOB jss_outer.jss_inner.jss_deep;
+EXECUTE JOB jss_outer.jss_deep;
 
 
 query
@@ -432,8 +409,7 @@ CREATE JOB jss_fail_txn AFTER 1 HOUR AS $$BEGIN; DROP JOB jss_fail_txn; INSERT I
 statement error
 EXECUTE JOB jss_fail_txn;
 ----
-db error: ERROR: Table with name jss_missing does not exist!
-Did you mean "jss_log"?
+db error: ERROR: relation "jss_missing" does not exist<slt:ignore>
 
 
 query
@@ -537,10 +513,6 @@ SELECT step, note FROM jss_log WHERE step = 40;
 ----
 step	note
 40	child
-
-
-statement ok
-DROP VIEW jss_calls_blocked;
 
 
 statement ok

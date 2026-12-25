@@ -23,14 +23,9 @@
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector.hpp>
-#include <iresearch/function/table_function.hpp>
 #include <span>
-#include <string>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
 #include "connector/index_source_view.h"
 #include "connector/view_fast_path.h"
 
@@ -38,45 +33,22 @@ namespace sdb::connector {
 
 class ExternalLookupIndexSource final : public ViewIndexSourceBase {
  public:
-  ExternalLookupIndexSource(
-    duckdb::ClientContext& context, ViewFastPath fast_path,
-    std::span<const duckdb::idx_t> projected_columns,
-    std::span<const duckdb::LogicalType> projected_types,
-    std::span<const ColumnId> bind_column_ids);
+  ExternalLookupIndexSource(duckdb::ClientContext& context,
+                            ViewFastPath fast_path,
+                            const LookupColumns& columns);
 
   duckdb::idx_t Materialize(duckdb::ClientContext& context, duckdb::Vector& pk,
                             duckdb::idx_t count,
                             duckdb::DataChunk& output) final;
 
  private:
-  enum class Dialect : uint8_t {
-    Postgres,
-    ClickHouse,
-  };
-
-  void BuildQuery(duckdb::ClientContext& context, const CatalogTableRef& ref,
-                  const std::vector<std::string>& select_names);
-  void BuildPostgresQuery(duckdb::ClientContext& context,
-                          const CatalogTableRef& ref,
-                          const std::vector<std::string>& select_names);
-  void BuildClickHouseQuery(duckdb::ClientContext& context,
-                            const CatalogTableRef& ref,
-                            const std::vector<std::string>& select_names);
-  void PrepareLookup(duckdb::ClientContext& context, const std::string& catalog,
-                     const std::string& inner,
-                     duckdb::named_argument_map_t named);
   void BorrowKeyColumns(duckdb::Vector& pk, duckdb::idx_t count);
 
-  duckdb::idx_t _num_proj_cols = 0;
-  duckdb::idx_t _num_key_cols = 0;
-  bool _postgres_ctid = false;
-  Dialect _dialect = Dialect::Postgres;
-
-  duckdb::BoundTableFunction _lookup_func;
-  duckdb::unique_ptr<duckdb::FunctionData> _bind_data;
-  duckdb::unique_ptr<duckdb::GlobalTableFunctionState> _gstate;
+  std::vector<uint32_t> _key;
+  std::vector<uint32_t> _columns;
   //! Key columns referencing the current batch's pk; refilled per batch.
   duckdb::DataChunk _key_chunk;
+  duckdb::DataChunk _fetched;
 };
 
 }  // namespace sdb::connector

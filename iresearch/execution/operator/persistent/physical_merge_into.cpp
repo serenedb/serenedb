@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/persistent/physical_merge_into.hpp"
+#include "connector/relation_plan.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
@@ -13,9 +14,11 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/types/vector.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-static string MergeActionName(MergeActionType action_type) {
+static std::string_view MergeActionName(MergeActionType action_type) {
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
 		return "UPDATE";
@@ -35,7 +38,7 @@ static string MergeActionName(MergeActionType action_type) {
 //===--------------------------------------------------------------------===//
 // Merge Action Source
 //===--------------------------------------------------------------------===//
-PhysicalMergeActionSource::PhysicalMergeActionSource(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalMergeActionSource::PhysicalMergeActionSource(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                      idx_t estimated_cardinality, MergeActionCondition condition,
                                                      MergeActionType action_type, bool parallel)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_ACTION_SOURCE, std::move(types),
@@ -43,8 +46,7 @@ PhysicalMergeActionSource::PhysicalMergeActionSource(PhysicalPlan &physical_plan
       condition(condition), action_type(action_type), parallel(parallel) {
 }
 
-PhysicalMergeActionSource::~PhysicalMergeActionSource() {
-}
+PhysicalMergeActionSource::~PhysicalMergeActionSource() = default;
 
 class MergeActionGlobalSourceState : public GlobalSourceState {
 public:
@@ -72,7 +74,7 @@ public:
 			}
 			producer_threads += threads.GetIndex();
 		}
-		return producer_threads == 0 ? max_threads : MinValue(max_threads, producer_threads);
+		return producer_threads == 0 ? max_threads : std::min(max_threads, producer_threads);
 	}
 
 	//! Signal that the pipeline of this action no longer reads from the exchange - the merge into must not block on
@@ -84,31 +86,31 @@ public:
 		exchange->UnregisterConsumer(consumer_idx);
 	}
 
-	shared_ptr<PipelineBroadcastExchange> exchange;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
 	idx_t consumer_idx;
 	idx_t max_threads;
-	atomic<bool> unregistered {false};
+	std::atomic<bool> unregistered {false};
 	//! The exchange total grows while the producer outruns its estimate - keeps the scan progress monotonic
 	MonotonicProgress scan_progress;
 };
 
 class MergeActionLocalSourceState : public LocalSourceState {
 public:
-	explicit MergeActionLocalSourceState(shared_ptr<PipelineBroadcastExchangeScanState> scan_state_p)
+	explicit MergeActionLocalSourceState(std::shared_ptr<PipelineBroadcastExchangeScanState> scan_state_p)
 	    : scan_state(std::move(scan_state_p)) {
 	}
 
-	shared_ptr<PipelineBroadcastExchangeScanState> scan_state;
+	std::shared_ptr<PipelineBroadcastExchangeScanState> scan_state;
 	optional_idx exchange_batch_index;
 };
 
-unique_ptr<GlobalSourceState> PhysicalMergeActionSource::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<MergeActionGlobalSourceState>(context, *this);
+std::unique_ptr<GlobalSourceState> PhysicalMergeActionSource::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<MergeActionGlobalSourceState>(context, *this);
 }
 
-unique_ptr<LocalSourceState> PhysicalMergeActionSource::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalMergeActionSource::GetLocalSourceState(ExecutionContext &context,
                                                                             GlobalSourceState &gstate) const {
-	return make_uniq<MergeActionLocalSourceState>(exchange->GetScanState());
+	return std::make_unique<MergeActionLocalSourceState>(exchange->GetScanState());
 }
 
 SourceResultType PhysicalMergeActionSource::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -130,9 +132,10 @@ void PhysicalMergeActionSource::SourceFinished(ClientContext &context, GlobalSou
 	gstate_p.Cast<MergeActionGlobalSourceState>().Unregister();
 }
 
-InsertionOrderPreservingMap<string> PhysicalMergeActionSource::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["Action"] = MergeQueryNode::ActionConditionToString(condition) + " THEN " + MergeActionName(action_type);
+InsertionOrderPreservingMap<std::string> PhysicalMergeActionSource::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Action"] =
+	    absl::StrCat(MergeQueryNode::ActionConditionToString(condition), " THEN ", MergeActionName(action_type));
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }
@@ -140,23 +143,22 @@ InsertionOrderPreservingMap<string> PhysicalMergeActionSource::ParamsToString() 
 //===--------------------------------------------------------------------===//
 // Merge Into
 //===--------------------------------------------------------------------===//
-PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &child,
-                                     map<MergeActionCondition, vector<unique_ptr<MergeIntoOperator>>> actions_p,
+PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &child,
+                                     std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions_p,
                                      idx_t row_id_index, optional_idx source_marker, bool parallel_p,
-                                     bool return_chunk_p, bool serialize_actions_p,
-                                     optional_ptr<TableCatalogEntry> table_p)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO, std::move(types), 1), table(table_p),
+                                     bool return_chunk_p, bool serialize_actions_p, sdb::catalog::Oid table)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO, std::move(types), 1), table(table),
       row_id_index(row_id_index), source_marker(source_marker), parallel(parallel_p), return_chunk(return_chunk_p),
       serialize_actions(serialize_actions_p) {
 	children.push_back(child);
 
-	map<MergeActionCondition, MergeActionRange> ranges;
+	std::map<MergeActionCondition, MergeActionRange> ranges;
 	for (auto &entry : actions_p) {
 		MergeActionRange range;
 		range.condition = entry.first;
 		range.start = actions.size();
 		for (auto &action : entry.second) {
-			PlanAction(physical_plan, entry.first, *action);
+			PlanAction(physical_plan, *action);
 			actions.push_back(std::move(action));
 		}
 		range.end = actions.size();
@@ -175,8 +177,7 @@ PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, vector<Logical
 	}
 }
 
-void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeActionCondition condition,
-                                   MergeIntoOperator &action) {
+void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeIntoOperator &action) {
 	if (!action.op) {
 		// no operator to push data into (DO NOTHING/ERROR) - handled by the merge into directly
 		return;
@@ -184,35 +185,6 @@ void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeActionCondi
 	action_pipeline_count++;
 
 	auto &input = children[0].get();
-	if (!action.source) {
-		// the catalog planned the operators of this action without a merge action source - insert one
-		// FIXME: remove this once all catalogs plan their actions through PlanMergeActionSource
-		auto &source = physical_plan.Make<PhysicalMergeActionSource>(input.types, input.estimated_cardinality,
-		                                                             condition, action.action_type, parallel);
-		action.source = source.Cast<PhysicalMergeActionSource>();
-		action.source->merge_input = input;
-
-		reference<PhysicalOperator> action_input = source;
-		if (!action.expressions.empty()) {
-			// the action has expressions (e.g. the values of an INSERT) - execute them in a projection
-			vector<LogicalType> projection_types;
-			for (auto &expr : action.expressions) {
-				projection_types.push_back(expr->GetReturnType());
-			}
-			auto &projection = physical_plan.Make<PhysicalProjection>(
-			    std::move(projection_types), std::move(action.expressions), input.estimated_cardinality);
-			projection.children.push_back(action_input);
-			action.expressions.clear();
-			action_input = projection;
-		}
-		if (action.op->children.empty()) {
-			action.op->children.push_back(action_input);
-		} else {
-			// catalogs can plan their action operators with the merge input as their child - the data of an action
-			// is pushed in by the merge into, so the merge action source takes its place
-			action.op->children[0] = action_input;
-		}
-	}
 	action.source->parallel = parallel;
 
 	if (!return_chunk) {
@@ -220,11 +192,11 @@ void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeActionCondi
 		return;
 	}
 	// for RETURNING the action operator emits the modified rows - project them together with the merge action
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	for (idx_t c = 0; c + 1 < types.size(); c++) {
-		select_list.push_back(make_uniq<BoundReferenceExpression>(types[c], c));
+		select_list.push_back(std::make_unique<BoundReferenceExpression>(types[c], c));
 	}
-	select_list.push_back(make_uniq<BoundConstantExpression>(Value(MergeActionName(action.action_type))));
+	select_list.push_back(std::make_unique<BoundConstantExpression>(Value(MergeActionName(action.action_type))));
 	auto &returning_projection =
 	    physical_plan.Make<PhysicalProjection>(types, std::move(select_list), input.estimated_cardinality);
 	returning_projection.children.push_back(*action.op);
@@ -247,26 +219,26 @@ struct MergeSinkState {
 	SelectionVector selected_sel;
 	SelectionVector remaining_sel;
 	idx_t current_count;
-	unique_ptr<DataChunk> sliced_chunk;
+	std::unique_ptr<DataChunk> sliced_chunk;
 	optional_ptr<DataChunk> input_chunk;
 };
 
 //! Per-action state - the expression executors of the action
 struct MergeActionLocalState {
-	unique_ptr<ExpressionExecutor> condition_executor;
-	unique_ptr<ExpressionExecutor> expression_executor;
-	unique_ptr<DataChunk> expression_chunk;
+	std::unique_ptr<ExpressionExecutor> condition_executor;
+	std::unique_ptr<ExpressionExecutor> expression_executor;
+	std::unique_ptr<DataChunk> expression_chunk;
 };
 
 struct MatchResult {
-	MatchResult(ClientContext &context, const vector<LogicalType> &types) : sel(STANDARD_VECTOR_SIZE), count(0) {
-		chunk = make_uniq<DataChunk>();
+	MatchResult(ClientContext &context, const std::vector<LogicalType> &types) : sel(STANDARD_VECTOR_SIZE), count(0) {
+		chunk = std::make_unique<DataChunk>();
 		chunk->Initialize(context, types);
 	}
 
 	SelectionVector sel;
 	idx_t count;
-	unique_ptr<DataChunk> chunk;
+	std::unique_ptr<DataChunk> chunk;
 };
 
 class MergeIntoLocalState : public LocalSinkState {
@@ -275,15 +247,15 @@ public:
 		for (auto &action : op.actions) {
 			MergeActionLocalState state;
 			if (action->condition) {
-				state.condition_executor = make_uniq<ExpressionExecutor>(context.client, *action->condition);
+				state.condition_executor = std::make_unique<ExpressionExecutor>(context.client, *action->condition);
 			}
 			if (!action->expressions.empty()) {
-				state.expression_executor = make_uniq<ExpressionExecutor>(context.client, action->expressions);
-				vector<LogicalType> expression_types;
+				state.expression_executor = std::make_unique<ExpressionExecutor>(context.client, action->expressions);
+				std::vector<LogicalType> expression_types;
 				for (auto &expr : action->expressions) {
 					expression_types.push_back(expr->GetReturnType());
 				}
-				state.expression_chunk = make_uniq<DataChunk>();
+				state.expression_chunk = std::make_unique<DataChunk>();
 				state.expression_chunk->Initialize(context.client, expression_types);
 			}
 			states.push_back(std::move(state));
@@ -300,10 +272,10 @@ public:
 	}
 
 	MergeSinkState sink_state;
-	vector<MatchResult> match_results;
-	vector<MergeActionLocalState> states;
+	std::vector<MatchResult> match_results;
+	std::vector<MergeActionLocalState> states;
 	//! Per-action exchange state - NULL for actions that have no operator to push data into
-	vector<unique_ptr<PipelineBroadcastExchangeLocalState>> exchange_states;
+	std::vector<std::unique_ptr<PipelineBroadcastExchangeLocalState>> exchange_states;
 	idx_t merged_count = 0;
 
 public:
@@ -319,7 +291,7 @@ public:
 			return nullptr;
 		}
 		if (!sliced_chunk) {
-			sliced_chunk = make_uniq<DataChunk>();
+			sliced_chunk = std::make_unique<DataChunk>();
 			sliced_chunk->Initialize(context, chunk.GetTypes());
 		} else {
 			sliced_chunk->Reset();
@@ -365,11 +337,10 @@ public:
 class MergeIntoGlobalState : public GlobalSinkState {
 public:
 	MergeIntoGlobalState(ClientContext &context, const PhysicalMergeInto &op)
-	    : op(op), matched_rows(op.table ? op.table->GetMatchedRowSet(context, GetRowIdTypes(op))
-	                                    : make_uniq<LockedRowIdSet>(context, GetRowIdTypes(op))) {
+	    : op(op), matched_rows(sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
 		merged_count = 0;
 		for (auto &action : op.actions) {
-			shared_ptr<PipelineBroadcastExchange> exchange;
+			std::shared_ptr<PipelineBroadcastExchange> exchange;
 			if (action->source) {
 				exchange = action->source->exchange;
 				if (!exchange) {
@@ -389,21 +360,21 @@ public:
 		}
 	}
 
-	static vector<LogicalType> GetRowIdTypes(const PhysicalMergeInto &op) {
+	static std::vector<LogicalType> GetRowIdTypes(const PhysicalMergeInto &op) {
 		auto &input_types = op.children[0].get().types;
 		if (op.row_id_index >= input_types.size()) {
 			throw InternalException("MERGE row ID index is out of range");
 		}
-		auto row_id_offset = NumericCast<vector<LogicalType>::difference_type>(op.row_id_index);
-		return vector<LogicalType>(input_types.begin() + row_id_offset, input_types.end());
+		auto row_id_offset = NumericCast<std::vector<LogicalType>::difference_type>(op.row_id_index);
+		return std::vector<LogicalType>(input_types.begin() + row_id_offset, input_types.end());
 	}
 
 	const PhysicalMergeInto &op;
 	//! The exchange of every action - NULL for actions that have no operator to push data into
-	vector<shared_ptr<PipelineBroadcastExchange>> exchanges;
-	atomic<idx_t> merged_count;
+	std::vector<std::shared_ptr<PipelineBroadcastExchange>> exchanges;
+	std::atomic<idx_t> merged_count;
 	//! Target row-ids already matched by a WHEN MATCHED modifying action, to detect a second action on a row.
-	unique_ptr<RowIdSet> matched_rows;
+	std::unique_ptr<RowIdSet> matched_rows;
 
 	//! Record the matched target rows; throw if any row was already matched (cardinality violation). A distinct
 	//! count below the input count means a row ID repeated.
@@ -412,8 +383,10 @@ public:
 		if (matched_rows->Register(matched, row_id_index) == count) {
 			return;
 		}
-		const auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
+		auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
 		if (on_conflict_update) {
+			extra_info["hint"] = "Ensure that no rows proposed for insertion within the same command have duplicate "
+			                     "constrained values.";
 			throw InvalidInputException(extra_info, "ON CONFLICT DO UPDATE command cannot affect row a second time");
 		}
 		throw InvalidInputException(
@@ -450,16 +423,15 @@ public:
 			if (!action->op) {
 				if (action->action_type == MergeActionType::MERGE_ERROR) {
 					// abort - generate an error message
-					string merge_condition;
-					merge_condition += MergeQueryNode::ActionConditionToString(range.condition);
-					if (action->condition) {
-						merge_condition += " AND " + action->condition->ToString();
-					}
-					if (action_state.expression_executor) {
-						// if there are any user-provided error messages: add the first error message encountered
-						merge_condition += ": " + input_chunk->data[0].GetValue(0).ToString();
-					}
-					throw ConstraintException("Merge error condition %s", merge_condition);
+					// if there are any user-provided error messages: add the first error message encountered
+					throw ConstraintException(
+					    "Merge error condition %s",
+					    absl::StrCat(MergeQueryNode::ActionConditionToString(range.condition),
+					                 action->condition ? " AND " : "",
+					                 action->condition ? action->condition->ToString() : std::string(),
+					                 action_state.expression_executor ? ": " : "",
+					                 action_state.expression_executor ? input_chunk->data[0].GetValue(0).ToString()
+					                                                  : std::string()));
 				}
 				D_ASSERT(action->action_type == MergeActionType::MERGE_DO_NOTHING);
 				input_chunk = nullptr;
@@ -479,12 +451,12 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalMergeInto::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<MergeIntoGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalMergeInto::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<MergeIntoGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalMergeInto::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<MergeIntoLocalState>(context, *this);
+std::unique_ptr<LocalSinkState> PhysicalMergeInto::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<MergeIntoLocalState>(context, *this);
 }
 
 idx_t PhysicalMergeInto::GetIndex(MergeActionCondition condition) const {
@@ -653,7 +625,7 @@ void PhysicalMergeInto::BuildPipelines(Pipeline &current, MetaPipeline &meta_pip
 		}
 		auto buffer_mode = serialize_actions && !first_action ? PipelineBroadcastExchangeBufferMode::BUFFER_ALL
 		                                                      : PipelineBroadcastExchangeBufferMode::THROTTLE_PRODUCER;
-		auto exchange = make_shared_ptr<PipelineBroadcastExchange>(
+		auto exchange = std::make_shared<PipelineBroadcastExchange>(
 		    context, action->source->types, PipelineBroadcastExchangeCompletionMode::RUN_TO_COMPLETION,
 		    OrderPreservationType::NO_ORDER, /*use_batch_index=*/false, buffer_mode);
 		// every action has an exchange of its own - the source of the action is its only consumer
@@ -667,10 +639,10 @@ void PhysicalMergeInto::BuildPipelines(Pipeline &current, MetaPipeline &meta_pip
 	// build the pipelines that push data into the merge into
 	auto &child_meta_pipeline = meta_pipeline.CreateChildMetaPipeline(current, *this);
 	child_meta_pipeline.Build(children[0].get());
-	vector<shared_ptr<Pipeline>> producers;
+	std::vector<std::shared_ptr<Pipeline>> producers;
 	child_meta_pipeline.GetPipelines(producers, false);
 	std::erase_if(producers,
-	              [this](const shared_ptr<Pipeline> &pipeline) { return pipeline->GetSink().get() != this; });
+	              [this](const std::shared_ptr<Pipeline> &pipeline) { return pipeline->GetSink().get() != this; });
 	for (auto &action : actions) {
 		if (action->source && !producers.empty()) {
 			action->source->exchange->SetProducerPipelines(producers);
@@ -678,7 +650,7 @@ void PhysicalMergeInto::BuildPipelines(Pipeline &current, MetaPipeline &meta_pip
 	}
 
 	// with RETURNING every action emits its own set of rows - create a pipeline per action to emit them
-	vector<reference<Pipeline>> result_pipelines;
+	std::vector<std::reference_wrapper<Pipeline>> result_pipelines;
 	if (IsSource()) {
 		state.SetPipelineSource(current, *this);
 	} else {
@@ -694,7 +666,7 @@ void PhysicalMergeInto::BuildPipelines(Pipeline &current, MetaPipeline &meta_pip
 	// build the pipelines of the actions - these consume the data that the merge into pushes into their queue, and
 	// run concurrently with the pipelines that feed the merge into
 	idx_t action_idx = 0;
-	optional_ptr<shared_ptr<Pipeline>> previous_action_pipeline;
+	optional_ptr<std::shared_ptr<Pipeline>> previous_action_pipeline;
 	for (auto &action : actions) {
 		if (!action->op) {
 			continue;
@@ -725,11 +697,11 @@ void PhysicalMergeInto::BuildPipelines(Pipeline &current, MetaPipeline &meta_pip
 	}
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalMergeInto::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalMergeInto::GetSources() const {
 	if (IsSource()) {
 		return {*this};
 	}
-	vector<const_reference<PhysicalOperator>> result;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> result;
 	for (auto &action : actions) {
 		if (!action->op) {
 			continue;

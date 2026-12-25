@@ -10,8 +10,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
-#include "iresearch/main/settings.hpp"
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -22,14 +21,14 @@ namespace duckdb {
 //! a resulting lambda chunk.
 struct LambdaExecuteInfo final : public FunctionLocalState {
 	LambdaExecuteInfo(ExpressionState &state, const ListLambdaBindData &info, const BoundFunctionExpression &expr)
-	    : has_index(info.has_index), index_offset(info.index_offset), index_vector(LogicalType::BIGINT),
-	      child_sel(STANDARD_VECTOR_SIZE), row_sel(STANDARD_VECTOR_SIZE), filter_sel(STANDARD_VECTOR_SIZE),
+	    : has_index(info.has_index), index_vector(LogicalType::BIGINT), child_sel(STANDARD_VECTOR_SIZE),
+	      row_sel(STANDARD_VECTOR_SIZE), filter_sel(STANDARD_VECTOR_SIZE),
 	      captures(state, expr, info.has_index ? 2 : 1, 2) {
 		auto &lambda_expr = *info.lambda_expr;
-		expr_executor = make_uniq<ExpressionExecutor>(state, lambda_expr);
+		expr_executor = std::make_unique<ExpressionExecutor>(state, lambda_expr);
 
 		// get the input types for the input chunk
-		vector<LogicalType> input_types;
+		std::vector<LogicalType> input_types;
 		if (has_index) {
 			input_types.push_back(LogicalType::BIGINT);
 		}
@@ -44,7 +43,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
 		}
 
 		// get the result types
-		vector<LogicalType> result_types {lambda_expr.GetReturnType()};
+		std::vector<LogicalType> result_types {lambda_expr.GetReturnType()};
 
 		// initialize the data chunks
 		input_chunk.InitializeEmpty(input_types);
@@ -57,21 +56,19 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
 	};
 
 	//! The expression executor that executes the lambda expression
-	unique_ptr<ExpressionExecutor> expr_executor;
+	std::unique_ptr<ExpressionExecutor> expr_executor;
 	//! The input chunk on which we execute the lambda expression
 	DataChunk input_chunk;
 	//! The chunk holding the result of executing the lambda expression
 	DataChunk lambda_chunk;
 	//! True, if this lambda expression expects an index vector in the input chunk
 	bool has_index;
-	//! Added to child_idx to form the value the lambda sees in its index parameter (1 by default).
-	idx_t index_offset;
 	Vector index_vector;
 	SelectionVector child_sel;
 	SelectionVector row_sel;
-	vector<SelectionVector> slice_sels;
+	std::vector<SelectionVector> slice_sels;
 	SelectionVector filter_sel;
-	vector<idx_t> entry_lengths;
+	std::vector<idx_t> entry_lengths;
 	LambdaCaptures captures;
 	DataChunk placeholders;
 };
@@ -101,12 +98,12 @@ struct LambdaBatch {
 
 //! A helper struct with information that is specific to the list_filter function
 struct ListFilterInfo {
-	explicit ListFilterInfo(vector<idx_t> &entry_lengths) : entry_lengths(entry_lengths) {
+	explicit ListFilterInfo(std::vector<idx_t> &entry_lengths) : entry_lengths(entry_lengths) {
 		entry_lengths.clear();
 	}
 
 	//! The new list lengths after filtering out elements
-	vector<idx_t> &entry_lengths;
+	std::vector<idx_t> &entry_lengths;
 	//! The length of the current list
 	idx_t length = 0;
 	//! The offset of the current list
@@ -145,15 +142,15 @@ static void AppendToListChild(Vector &result, const Vector &source, const idx_t 
 
 //! ListTransformFunctor contains list_transform specific functionality
 struct ListTransformFunctor {
-	static void ReserveNewLengths(vector<idx_t> &, const idx_t) {
+	static void ReserveNewLengths(std::vector<idx_t> &, const idx_t) {
 		// NOP
 	}
-	static void PushEmptyList(vector<idx_t> &) {
+	static void PushEmptyList(std::vector<idx_t> &) {
 		// NOP
 	}
 	//! Sets the list entries of the result vector
 	static void SetResultEntry(list_entry_t *result_entries, idx_t &offset, const list_entry_t &entry,
-	                           const idx_t row_idx, vector<idx_t> &) {
+	                           const idx_t row_idx, std::vector<idx_t> &) {
 		result_entries[row_idx].offset = offset;
 		result_entries[row_idx].length = entry.length;
 		offset += entry.length;
@@ -168,16 +165,16 @@ struct ListTransformFunctor {
 //! ListFilterFunctor contains list_filter specific functionality
 struct ListFilterFunctor {
 	//! Initializes the entry_lengths vector
-	static void ReserveNewLengths(vector<idx_t> &entry_lengths, const idx_t row_count) {
+	static void ReserveNewLengths(std::vector<idx_t> &entry_lengths, const idx_t row_count) {
 		entry_lengths.reserve(row_count);
 	}
 	//! Pushes an empty list to the entry_lengths vector
-	static void PushEmptyList(vector<idx_t> &entry_lengths) {
+	static void PushEmptyList(std::vector<idx_t> &entry_lengths) {
 		entry_lengths.emplace_back(0);
 	}
 	//! Pushes the length of the original list to the entry_lengths vector
 	static void SetResultEntry(list_entry_t *, idx_t &, const list_entry_t &entry, const idx_t,
-	                           vector<idx_t> &entry_lengths) {
+	                           std::vector<idx_t> &entry_lengths) {
 		entry_lengths.push_back(entry.length);
 	}
 	//! Uses the lambda vector to filter the incoming list and to append the filtered list to the result vector
@@ -232,7 +229,7 @@ struct ListFilterFunctor {
 	}
 };
 
-unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(ExpressionState &state,
+std::unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(ExpressionState &state,
                                                                          const BoundFunctionExpression &expr,
                                                                          FunctionData *bind_data) {
 	if (!bind_data) {
@@ -241,7 +238,7 @@ unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(Express
 	if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
 		return nullptr;
 	}
-	return make_uniq<LambdaExecuteInfo>(state, bind_data->Cast<ListLambdaBindData>(), expr);
+	return std::make_unique<LambdaExecuteInfo>(state, bind_data->Cast<ListLambdaBindData>(), expr);
 }
 
 static void SliceBatchInput(Vector &target, Vector &source, const bool consecutive, const idx_t first,
@@ -303,21 +300,17 @@ void ListLambdaBindData::Serialize(Serializer &serializer, const optional_ptr<Fu
 	serializer.WriteProperty(100, "return_type", bind_data.return_type);
 	serializer.WriteProperty(102, "has_index", bind_data.has_index);
 	serializer.WritePropertyWithDefault<bool>(103, "has_initial", bind_data.has_initial, false);
-	serializer.WritePropertyWithDefault<idx_t>(16488, "index_offset", bind_data.index_offset, 1);
 }
 
-unique_ptr<FunctionData> ListLambdaBindData::Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
+std::unique_ptr<FunctionData> ListLambdaBindData::Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(100, "return_type");
 	auto has_index = deserializer.ReadProperty<bool>(102, "has_index");
 	auto has_initial = deserializer.ReadPropertyWithExplicitDefault<bool>(103, "has_initial", false);
-	auto index_offset = deserializer.ReadPropertyWithExplicitDefault<idx_t>(16488, "index_offset", 1);
-	auto &children = deserializer.Get<const const_expression_list_t &>();
-	if (children.size() < 2 || children[1].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw SerializationException("a list lambda function was serialized without its lambda");
-	}
-	auto &bound_lambda_expr = children[1].get().Cast<BoundLambdaExpression>();
-	return make_uniq<ListLambdaBindData>(return_type, bound_lambda_expr.SharedLambdaExpr(), has_index, has_initial,
-	                                     index_offset);
+	const auto &arguments = deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>();
+	SDB_ENSURE(arguments.size() >= 2 && arguments[1]->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA,
+	           "a function over a list was written without its lambda");
+	return std::make_unique<ListLambdaBindData>(
+	    return_type, arguments[1]->Cast<BoundLambdaExpression>().SharedLambdaExpr(), has_index, has_initial);
 }
 
 //===--------------------------------------------------------------------===//
@@ -336,7 +329,7 @@ LogicalType LambdaFunctions::DetermineListChildType(const LogicalType &child_typ
 	return child_type;
 }
 
-LogicalType LambdaFunctions::BindBinaryChildren(const vector<LogicalType> &function_child_types,
+LogicalType LambdaFunctions::BindBinaryChildren(const std::vector<LogicalType> &function_child_types,
                                                 const idx_t parameter_idx) {
 	auto list_type = DetermineListChildType(function_child_types[0]);
 
@@ -352,7 +345,7 @@ LogicalType LambdaFunctions::BindBinaryChildren(const vector<LogicalType> &funct
 
 static bool IsSingleElementRun(const LambdaFunctions::LambdaInfo &info) {
 	if (info.row_count == 0 || info.row_count > STANDARD_VECTOR_SIZE || info.list_column_format.sel->IsSet() ||
-	    !info.list_column_format.validity.AllValid()) {
+	    !info.list_column_format.validity.CannotHaveNull()) {
 		return false;
 	}
 	const auto first_offset = info.list_entries[0].offset;
@@ -367,7 +360,8 @@ static bool IsSingleElementRun(const LambdaFunctions::LambdaInfo &info) {
 LambdaCaptures::LambdaCaptures(ExpressionState &state_p, const BoundFunctionExpression &expr, idx_t first_column_p,
                                idx_t first_child_p)
     : state(state_p), first_column(first_column_p), first_child(first_child_p) {
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
+	types.reserve(expr.GetChildren().size() - first_child);
 	for (idx_t child = first_child; child < expr.GetChildren().size(); child++) {
 		types.push_back(expr.GetChildren()[child]->GetReturnType());
 	}
@@ -529,7 +523,7 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 			}
 			if (info.has_index) {
 				for (idx_t row_idx = 0; row_idx < info.row_count; row_idx++) {
-					index_data[row_idx] = NumericCast<int64_t>(execute_info.index_offset);
+					index_data[row_idx] = 1;
 				}
 			}
 			batch.count = info.row_count;
@@ -576,7 +570,7 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 			}
 
 			if (info.has_index) {
-				index_data[batch.count] = NumericCast<int64_t>(child_idx + execute_info.index_offset);
+				index_data[batch.count] = NumericCast<int64_t>(child_idx + 1);
 			}
 			batch.Add(execute_info, list_entry.offset + child_idx, row_idx);
 		}
@@ -596,14 +590,23 @@ static void ExecuteLambda(DataChunk &args, ExpressionState &state, Vector &resul
 	FlatVector::SetSize(result, count_t(info.row_count));
 }
 
-unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(vector<unique_ptr<Expression>> &arguments,
+void LambdaFunctions::RequireLambda(const Expression &argument) {
+	if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+		throw ParameterNotResolvedException();
+	}
+	if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
+		throw BinderException("Invalid lambda expression!");
+	}
+}
+
+std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(std::vector<std::unique_ptr<Expression>> &arguments,
                                                                 ClientContext &context,
                                                                 BoundScalarFunction &bound_function) {
 	// NULL list parameter
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
 		bound_function.GetArguments()[0] = LogicalType::SQLNULL;
 		bound_function.SetReturnType(LogicalType::SQLNULL);
-		return make_uniq<ListLambdaBindData>(bound_function.GetReturnType(),
+		return std::make_unique<ListLambdaBindData>(bound_function.GetReturnType(),
 		                                     arguments[1]->Cast<BoundLambdaExpression>().SharedLambdaExpr());
 	}
 	// prepared statements
@@ -616,19 +619,17 @@ unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(vector<unique_pt
 	return nullptr;
 }
 
-unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(ClientContext &context, BoundScalarFunction &bound_function,
-                                                         vector<unique_ptr<Expression>> &arguments,
+std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(ClientContext &context, BoundScalarFunction &bound_function,
+                                                         std::vector<std::unique_ptr<Expression>> &arguments,
                                                          const bool has_index) {
-	unique_ptr<FunctionData> bind_data = ListLambdaPrepareBind(arguments, context, bound_function);
+	std::unique_ptr<FunctionData> bind_data = ListLambdaPrepareBind(arguments, context, bound_function);
 	if (bind_data) {
 		return bind_data;
 	}
 
 	auto &bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
-	const idx_t index_offset =
-	    Settings::Get<DialectCompatibilityModeSetting>(context) == DialectCompatibilityMode::SPARK ? 0 : 1;
-	auto lambda_bind_data = make_uniq<ListLambdaBindData>(
-	    bound_function.GetReturnType(), bound_lambda_expr.SharedLambdaExpr(), has_index, false, index_offset);
+	auto lambda_bind_data = std::make_unique<ListLambdaBindData>(bound_function.GetReturnType(),
+	                                                      bound_lambda_expr.SharedLambdaExpr(), has_index);
 	if (lambda_bind_data->is_volatile) {
 		bound_function.SetVolatile();
 	}

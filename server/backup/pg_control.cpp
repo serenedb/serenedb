@@ -37,7 +37,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 
-#include "catalog/database_directory.h"
+#include "catalog/directory.h"
 #include "pg/version.h"
 
 namespace sdb::backup {
@@ -136,9 +136,10 @@ std::optional<ControlState> ReadPgControl(const std::string& directory) {
 void WritePgControl(const std::string& directory, const ControlState& state) {
   auto& fs = catalog::StorageFileSystem();
   const auto path = fs.JoinPath(directory, kPgControlFile);
-  fs.CreateDirectoryExtended(
-    fs.JoinPath(path, ".."),
-    {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+  fs.CreateDirectoryExtended(fs.JoinPath(path, ".."),
+                             {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                              .sync = true,
+                              .owner_only = true});
   std::string buffer(kPgControlFileSize, '\0');
   const auto data = MakeControl(state);
   std::memcpy(buffer.data(), &data, sizeof(data));
@@ -161,11 +162,11 @@ PositionSource& PositionSource::Instance() {
 
 void PositionSource::Adopt(const std::string& directory,
                            const UniqueId& server_id,
-                           const MockNonce& mock_nonce, bool fresh) {
+                           const MockNonce& mock_nonce) {
   ControlState state{.system_identifier = server_id.High(),
                      .mock_nonce = mock_nonce};
   if (!directory.empty()) {
-    const auto control = fresh ? std::nullopt : ReadPgControl(directory);
+    const auto control = ReadPgControl(directory);
     if (control && control->system_identifier != state.system_identifier) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATA_CORRUPTED),

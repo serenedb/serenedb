@@ -1,0 +1,228 @@
+control substitution on
+
+# DOCS_TEST: sample_size
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_formats_csv_detection_example_001_my_csv_file.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv('my_csv_file.csv', sample_size = -1);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/data_formats_csv_detection_example_001_my_csv_file.csv', sample_size = -1);
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: sniff_csv
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_formats_csv_detection_example_002_1_my_file_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| FROM sniff_csv('my_file.csv');
+#|
+#| FROM sniff_csv('my_file.csv', sample_size = 1000);
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    Delimiter,
+    Quote,
+    Escape,
+    NewLineDelimiter,
+    Comment,
+    SkipRows,
+    HasHeader,
+    Columns,
+    DateFormat,
+    TimestampFormat,
+    UserArguments,
+    regexp_replace(Prompt, '''${__TEST_DIR__}/[^'']*''', '''my_file.csv''') AS Prompt
+FROM sniff_csv('${__TEST_DIR__}/data_formats_csv_detection_example_002_1_my_file_csv.csv');
+----
+delimiter	quote	escape	newlinedelimiter	comment	skiprows	hasheader	columns	dateformat	timestampformat	userarguments	prompt
+,	(empty)	(empty)	\\n	(empty)	0	t	{"(id,BIGINT)","(name,VARCHAR)","(value,BIGINT)"}	NULL	NULL	NULL	FROM read_csv('my_file.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'id': 'BIGINT', 'name': 'VARCHAR', 'value': 'BIGINT'});
+
+
+query
+SELECT
+    Delimiter,
+    Quote,
+    Escape,
+    NewLineDelimiter,
+    Comment,
+    SkipRows,
+    HasHeader,
+    Columns,
+    DateFormat,
+    TimestampFormat,
+    UserArguments,
+    regexp_replace(Prompt, '''${__TEST_DIR__}/[^'']*''', '''my_file.csv''') AS Prompt
+FROM sniff_csv('${__TEST_DIR__}/data_formats_csv_detection_example_002_1_my_file_csv.csv', sample_size = 1000);
+----
+delimiter	quote	escape	newlinedelimiter	comment	skiprows	hasheader	columns	dateformat	timestampformat	userarguments	prompt
+,	(empty)	(empty)	\\n	(empty)	0	t	{"(id,BIGINT)","(name,VARCHAR)","(value,BIGINT)"}	NULL	NULL	sample_size=1000	FROM read_csv('my_file.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'id': 'BIGINT', 'name': 'VARCHAR', 'value': 'BIGINT'}, sample_size=1000);
+
+# DOCS_TEST: sniff_csv_prompt
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_formats_csv_detection_example_003_my_file_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT Prompt FROM sniff_csv('my_file.csv');
+
+# DOCS_TEST_BODY
+
+query
+SELECT regexp_replace(Prompt, '''${__TEST_DIR__}/[^'']*''', '''my_file.csv''') AS Prompt
+FROM sniff_csv('${__TEST_DIR__}/data_formats_csv_detection_example_003_my_file_csv.csv');
+----
+prompt
+FROM read_csv('my_file.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'id': 'BIGINT', 'name': 'VARCHAR', 'value': 'BIGINT'});
+
+# DOCS_TEST: people_table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (name VARCHAR, birth_date DATE);
+
+# DOCS_TEST: error_message
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Maria', '1990-01-01'), ('Pedro', 'The 90s')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_008_people.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| FROM read_csv('people.csv', columns = {'name': 'VARCHAR', 'birth_date': 'DATE'});
+
+# DOCS_TEST_BODY
+
+statement error Could not convert string 'The 90s' to DATE
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_008_people.csv', columns = {'name': 'VARCHAR', 'birth_date': 'DATE'});
+
+# DOCS_TEST: cast_error
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_002_faulty.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| FROM read_csv('faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'});
+
+# DOCS_TEST_BODY
+
+statement error Could not convert string
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_002_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'});
+
+# DOCS_TEST: ignore_errors
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_003_faulty.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| FROM read_csv(
+#|     'faulty.csv',
+#|     columns = {'name': 'VARCHAR', 'age': 'INTEGER'},
+#|     ignore_errors = true
+#| );
+
+# DOCS_TEST_BODY
+
+query
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_003_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'}, ignore_errors = true);
+----
+name	age
+Pedro	31
+
+# DOCS_TEST: unused_column
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_004_faulty.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT name
+#| FROM read_csv('faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'});
+
+# DOCS_TEST_BODY
+
+query
+SELECT name FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_004_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'});
+----
+name
+Pedro
+Oogie Boogie
+
+# DOCS_TEST: filtered_rows
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_009_faulty.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv('faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'})
+#| WHERE name = 'Pedro';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_009_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'})
+WHERE name = 'Pedro';
+----
+name	age
+Pedro	31
+
+# DOCS_TEST: store_rejects
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a, b)) TO '${__TEST_DIR__}/data_formats_csv_errors_example_005_faulty.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| FROM read_csv(
+#|     'faulty.csv',
+#|     columns = {'name': 'VARCHAR', 'age': 'INTEGER'},
+#|     store_rejects = true
+#| );
+
+# DOCS_TEST_BODY
+
+query
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_005_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'}, store_rejects = true);
+----
+name	age
+Pedro	31
+
+# DOCS_TEST: reject_scans
+
+
+# DOCS_TEST_BODY
+
+query
+SELECT delimiter, has_header, skip_rows FROM reject_scans;
+----
+delimiter	has_header	skip_rows
+,	f	0
+
+# DOCS_TEST: reject_errors
+
+
+# DOCS_TEST_BODY
+
+query
+SELECT line, column_name FROM reject_errors;
+----
+line	column_name
+2	age

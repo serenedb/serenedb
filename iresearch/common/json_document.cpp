@@ -10,17 +10,21 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/read_within_page.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <bit>
 #ifdef __BMI2__
 #include <immintrin.h>
@@ -88,6 +92,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto cursor = right.First();
 		uint32_t cursor_index = 0;
 		auto member = left.First();
@@ -118,6 +123,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto l = left.First();
 		auto r = right.First();
 		for (uint32_t i = 0; i < left.size; i++) {
@@ -226,7 +232,7 @@ struct JSONStateAllocator {
 	Allocator *allocator;
 };
 
-using JSONNodes = vector<JSONNode, true, JSONStateAllocator<JSONNode>>;
+using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
 
 struct JSONTreeParserState {
 	explicit JSONTreeParserState(Allocator &allocator)
@@ -238,21 +244,21 @@ struct JSONTreeParserState {
 	ondemand::parser parser;
 	AllocatedData input;
 	std::string_view utf8_replacement = "\xEF\xBF\xBD";
-	string cleaned;
-	string uncommaed;
-	string checked;
-	vector<idx_t> commas;
-	vector<idx_t> words;
+	std::string cleaned;
+	std::string uncommaed;
+	std::string checked;
+	std::vector<idx_t> commas;
+	std::vector<idx_t> words;
 	bool lenient = false;
 	JSONNodes nodes;
-	vector<JSONBuildFrame> frames;
-	vector<idx_t> open;
+	std::vector<JSONBuildFrame> frames;
+	std::vector<idx_t> open;
 	ArenaAllocator strings;
-	vector<uint32_t> active;
-	vector<uint64_t> stamps;
+	std::vector<uint32_t> active;
+	std::vector<uint64_t> stamps;
 	uint64_t stamp = 0;
-	vector<JSONWalkFrame> walk;
-	vector<idx_t> trailing;
+	std::vector<JSONWalkFrame> walk;
+	std::vector<idx_t> trailing;
 };
 
 bool ParseJSONInfOrNan(std::string_view token, double &result) {
@@ -261,11 +267,11 @@ bool ParseJSONInfOrNan(std::string_view token, double &result) {
 	if (negative) {
 		token.remove_prefix(1);
 	}
-	if (StringUtil::CIEquals(token, "nan")) {
+	if (absl::EqualsIgnoreCase(token, "nan")) {
 		result = std::numeric_limits<double>::quiet_NaN();
 		return true;
 	}
-	if (StringUtil::CIEquals(token, "inf") || StringUtil::CIEquals(token, "infinity")) {
+	if (absl::EqualsIgnoreCase(token, "inf") || absl::EqualsIgnoreCase(token, "infinity")) {
 		result = negative ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
 		return true;
 	}
@@ -293,7 +299,7 @@ static JSONNode MakeJSONNode(JSONValueType type) {
 struct JSONBuildContext {
 	JSONReadFlags flags;
 	JSONNodes &nodes;
-	vector<JSONBuildFrame> &frames;
+	std::vector<JSONBuildFrame> &frames;
 	optional_ptr<ArenaAllocator> keep;
 	const char *input;
 	const char *input_end;
@@ -312,7 +318,7 @@ struct JSONBuildContext {
 		node.str = keep && !text.empty() ? Keep(text) : text.data();
 		return node;
 	}
-	DUCKDB_NOINLINE const char *Keep(std::string_view text) {
+	[[gnu::noinline]] const char *Keep(std::string_view text) {
 		auto copy = keep->Allocate(text.size());
 		memcpy(copy, text.data(), text.size());
 		return const_char_ptr_cast(copy);
@@ -321,7 +327,7 @@ struct JSONBuildContext {
 
 class JSONNodeWriter {
 public:
-	JSONNodeWriter(JSONBuildContext &context_p, vector<idx_t> &open_p, idx_t reserve)
+	JSONNodeWriter(JSONBuildContext &context_p, std::vector<idx_t> &open_p, idx_t reserve)
 	    : context(context_p), open(open_p), first(nullptr), out(nullptr), end(nullptr) {
 		open.clear();
 		Grow(context.nodes.size(), reserve);
@@ -378,9 +384,9 @@ private:
 		}
 		return *out++;
 	}
-	DUCKDB_NOINLINE void GrowFull() {
+	[[gnu::noinline]] void GrowFull() {
 		const auto used = Size();
-		Grow(used, MaxValue<idx_t>(used, 16));
+		Grow(used, std::max<idx_t>(used, 16));
 	}
 	void Grow(idx_t used, idx_t extra) {
 		context.nodes.resize(used + extra);
@@ -390,7 +396,7 @@ private:
 	}
 
 	JSONBuildContext &context;
-	vector<idx_t> &open;
+	std::vector<idx_t> &open;
 	JSONNode *first;
 	JSONNode *out;
 	JSONNode *end;
@@ -398,7 +404,7 @@ private:
 
 class JSONNodeVisitor {
 public:
-	JSONNodeVisitor(JSONBuildContext &context, vector<idx_t> &open, idx_t len) : writer(context, open, len / 8 + 16) {
+	JSONNodeVisitor(JSONBuildContext &context, std::vector<idx_t> &open, idx_t len) : writer(context, open, len / 8 + 16) {
 	}
 
 	void Finish() {
@@ -484,7 +490,7 @@ struct JSONRootSizeVisitor : JSONCheckVisitor {
 template <class VALUE>
 static simdjson::error_code ReadJSONNumberOf(VALUE &value, std::string_view token, JSONReadFlags flags,
                                              JSONNumberRaw raw, JSONNumber &result) {
-	const bool special_sign = token.size() > 1 && token[0] == '-' && !StringUtil::CharacterIsDigit(token[1]);
+	const bool special_sign = token.size() > 1 && token[0] == '-' && !absl::ascii_isdigit(token[1]);
 	if (special_sign && HasFlag(flags, JSONReadFlags::ALLOW_INF_AND_NAN) && ParseJSONInfOrNan(token, result.real)) {
 		result.kind = JSONNumberKind::DOUBLE;
 		return simdjson::SUCCESS;
@@ -769,7 +775,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
                               optional_ptr<idx_t> consumed = nullptr);
 
 JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator &allocator)
-    : flags(flags_p), state(make_uniq<JSONTreeParserState>(allocator)) {
+    : flags(flags_p), state(std::make_unique<JSONTreeParserState>(allocator)) {
 	SetFlags(flags_p);
 }
 
@@ -836,7 +842,7 @@ static simdjson::error_code DiagnoseJSONRoot(const char *data, idx_t len, JSONRe
 	const std::string_view rest(data + start, len - start);
 	const auto literal = [&](std::string_view keyword, simdjson::error_code atom_error) {
 		const bool complete = rest.size() >= keyword.size() && rest.substr(0, keyword.size()) == keyword &&
-		                      (rest.size() == keyword.size() || !StringUtil::CharacterIsAlpha(rest[keyword.size()]));
+		                      (rest.size() == keyword.size() || !absl::ascii_isalpha(rest[keyword.size()]));
 		if (complete) {
 			return code;
 		}
@@ -863,7 +869,7 @@ static simdjson::error_code DiagnoseJSONRoot(const char *data, idx_t len, JSONRe
 		}
 		break;
 	default:
-		if (StringUtil::CharacterIsDigit(rest[0])) {
+		if (absl::ascii_isdigit(rest[0])) {
 			return code;
 		}
 		break;
@@ -878,11 +884,10 @@ static optional_idx JSONEscapeUnit(const char *data, idx_t len, idx_t pos) {
 	}
 	idx_t unit = 0;
 	for (idx_t i = pos + 2; i < pos + 6; i++) {
-		const int digit = Blob::HEX_MAP[static_cast<uint8_t>(data[i])];
-		if (digit < 0) {
+		if (!absl::IsHexDigit(data[i])) {
 			return optional_idx();
 		}
-		unit = unit * 16 + static_cast<idx_t>(digit);
+		unit = unit * 16 + static_cast<idx_t>(absl::HexDigitValue(data[i]));
 	}
 	return unit;
 }
@@ -957,7 +962,7 @@ static optional_idx RootContainerEnd(const char *data, idx_t len) {
 	return end == DConstants::INVALID_INDEX ? optional_idx() : optional_idx(pos + end);
 }
 
-static void FindJSONLenientTokens(const char *data, idx_t len, vector<idx_t> &commas, vector<idx_t> *words,
+static void FindJSONLenientTokens(const char *data, idx_t len, std::vector<idx_t> &commas, std::vector<idx_t> *words,
                                   char *copy = nullptr) {
 	commas.clear();
 	if (words) {
@@ -970,7 +975,7 @@ static void FindJSONLenientTokens(const char *data, idx_t len, vector<idx_t> &co
 	ScanJsonBlocks(data, len, escape_carry, in_string, [&](const JsonBlock &block) {
 		const idx_t offset = block.offset;
 		if (copy) {
-			memcpy(copy + offset, data + offset, MinValue<idx_t>(CSV_BLOCK_BYTES, len - offset));
+			memcpy(copy + offset, data + offset, std::min<idx_t>(CSV_BLOCK_BYTES, len - offset));
 		}
 		const uint64_t significant = ~block.vector.EqualAny(' ', '\n', '\r', '\t') & block.valid;
 		const uint64_t outside = ~(block.strings | block.quotes);
@@ -1025,7 +1030,7 @@ static void FindJSONLenientTokens(const char *data, idx_t len, vector<idx_t> &co
 	});
 }
 
-bool CopyWithoutJSONTrailingCommas(const char *data, idx_t len, char *out, vector<idx_t> &commas) {
+bool CopyWithoutJSONTrailingCommas(const char *data, idx_t len, char *out, std::vector<idx_t> &commas) {
 	FindJSONLenientTokens(data, len, commas, nullptr, out);
 	for (const auto comma : commas) {
 		out[comma] = ' ';
@@ -1037,7 +1042,7 @@ static bool HasJSONByteOrderMark(const char *data, idx_t len) {
 	return StringUtil::StartsWithBOM(std::string_view(data, len));
 }
 
-static bool PadWithoutJSONTrailingCommas(std::string_view input, string &buffer, vector<idx_t> &commas) {
+static bool PadWithoutJSONTrailingCommas(std::string_view input, std::string &buffer, std::vector<idx_t> &commas) {
 	bool found = false;
 	buffer.resize_and_overwrite(input.size() + JSONTreeParser::PADDING, [&](char *out, size_t size) {
 		found = CopyWithoutJSONTrailingCommas(input.data(), input.size(), out, commas);
@@ -1052,7 +1057,7 @@ static bool RemoveTrailingCommas(JSONTreeParserState &st, const char *data, idx_
 }
 
 static bool JSONWordByte(char c) {
-	return StringUtil::CharacterIsAlpha(c);
+	return absl::ascii_isalpha(c);
 }
 
 static const char *StrictJSONCopy(JSONTreeParserState &st, JSONReadFlags flags, const char *data, idx_t len) {
@@ -1140,7 +1145,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
 static const char *PadJSONInput(JSONTreeParserState &st, const char *data, idx_t len) {
 	const idx_t readable = len + JSONTreeParser::PADDING;
 	if (readable > st.input.GetSize()) {
-		st.input = st.buffers.allocator.Allocate(MaxValue<idx_t>(readable, st.input.GetSize() * 2));
+		st.input = st.buffers.allocator.Allocate(std::max<idx_t>(readable, st.input.GetSize() * 2));
 	}
 	auto input = char_ptr_cast(st.input.get());
 	CopyPaddedJSON(input, data, len);
@@ -1457,7 +1462,7 @@ void JSONPathTree::Clear() {
 	descends = false;
 }
 
-bool JSONPathTree::Add(const vector<JSONPathStep> &steps, idx_t path) {
+bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 	idx_t id = 0;
 	for (const auto &step : steps) {
 		idx_t next = DConstants::INVALID_INDEX;
@@ -1466,7 +1471,7 @@ bool JSONPathTree::Add(const vector<JSONPathStep> &steps, idx_t path) {
 			if (known == step) {
 				next = child;
 			} else if ((step.fold || known.fold) && step.IsKey() && known.IsKey() &&
-			           StringUtil::CIEquals(known.key, step.key)) {
+			           absl::EqualsIgnoreCase(known.key, step.key)) {
 				return false;
 			}
 		}
@@ -1497,23 +1502,15 @@ bool JSONPathTree::Add(const vector<JSONPathStep> &steps, idx_t path) {
 		id = next;
 	}
 	nodes[id].paths.push_back(NumericCast<uint32_t>(path));
-	depth = MaxValue<idx_t>(depth, steps.size());
+	depth = std::max<idx_t>(depth, steps.size());
 	paths++;
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+static IRS_FORCE_INLINE string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
-	auto copy = char_ptr_cast(arena.Allocate(size));
-	memcpy(copy, text.data(), size);
-	return string_t(copy, size);
-}
-
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
-	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
-		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
-	}
-	return CopyJSONText(arena, text);
+	const string_t value{text.data(), size};
+	return size <= string_t::INLINE_LENGTH || borrow ? value : arena.CopyLongString(value);
 }
 
 static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
@@ -1843,7 +1840,7 @@ struct JSONPathCapture {
 			}
 			if (size == capacity) {
 				ListVector::SetListSize(list, size);
-				ListVector::Reserve(list, MaxValue(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
+				ListVector::Reserve(list, std::max(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
 				capacity = ListVector::GetListCapacity(list);
 				keys = FlatVector::GetDataMutable<string_t>(ListVector::GetChildMutable(list));
 			}
@@ -1901,7 +1898,7 @@ struct JSONPathCapture {
 	ArenaAllocator &arena;
 	const JSONSource &source;
 	JSONPathMatches<T> &matches;
-	optional_ptr<vector<idx_t>> trailing;
+	optional_ptr<std::vector<idx_t>> trailing;
 	bool replace;
 	bool nan;
 	optional_ptr<JSONTreeParserState> validate;
@@ -1961,7 +1958,7 @@ public:
 			stamps.resize(tree.NodeCount(), 0);
 		}
 		if (!tree.Descends() && tree.Depth() <= PLAIN_DEPTH) {
-			remaining = EXHAUSTIVE || tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+			remaining = EXHAUSTIVE || tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 			return Plain(document, type, 0);
 		}
 		if constexpr (EXHAUSTIVE) {
@@ -1970,7 +1967,7 @@ public:
 		active.clear();
 		frames.clear();
 		active.push_back(0);
-		remaining = tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+		remaining = tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 		if (auto error = Enter(document, type, 0, 1, 0)) {
 			return error;
 		}
@@ -2078,15 +2075,15 @@ private:
 		if (index == matches.items.size()) {
 			GrowItems();
 		}
-		matches.items.template get<false>(index) = result;
-		matches.valid.template get<false>(index) = valid;
+		matches.items[index] = result;
+		matches.valid[index] = valid;
 		if (matches.named) {
-			matches.names.template get<false>(index) = KeepJSONText(*matches.arena, member, matches.borrowed);
+			matches.names[index] = KeepJSONText(*matches.arena, member, matches.borrowed);
 		}
 	}
 
-	DUCKDB_NOINLINE void GrowItems() {
-		const auto capacity = MaxValue<idx_t>(16, matches.items.size() * 2);
+	[[gnu::noinline]] void GrowItems() {
+		const auto capacity = std::max<idx_t>(16, matches.items.size() * 2);
 		matches.items.resize(capacity);
 		matches.valid.resize(capacity);
 		if (matches.named) {
@@ -2116,7 +2113,8 @@ private:
 					if (auto error = JSONMemberName(field, capture.replace, name, prefix)) {
 						return error;
 					}
-					if (step.fold ? !StringUtil::CIEquals(step.key, name) : tree.FindKey(node, name, prefix) != child) {
+					if (step.fold ? !absl::EqualsIgnoreCase(step.key, name)
+					              : tree.FindKey(node, name, prefix) != child) {
 						continue;
 					}
 				} else {
@@ -2447,7 +2445,7 @@ private:
 			auto child = tree.FindKey(node, name, prefix);
 			if (child == DConstants::INVALID_INDEX) {
 				for (const auto folded : node.folded) {
-					if (StringUtil::CIEquals(tree.Node(folded).step.key, name)) {
+					if (absl::EqualsIgnoreCase(tree.Node(folded).step.key, name)) {
 						child = folded;
 						break;
 					}
@@ -2832,10 +2830,10 @@ private:
 	const JSONPathTree &tree;
 	JSONPathCapture<OUTPUT> &capture;
 	JSONPathMatches<T> &matches;
-	vector<uint32_t> &active;
-	vector<uint64_t> &stamps;
+	std::vector<uint32_t> &active;
+	std::vector<uint64_t> &stamps;
 	uint64_t &stamp;
-	vector<JSONWalkFrame> &frames;
+	std::vector<JSONWalkFrame> &frames;
 	std::string_view member;
 	idx_t remaining = 0;
 };
@@ -2952,7 +2950,7 @@ bool JSONReader::Recover(JSONTreeParser &parser, const char *data, idx_t len, bo
                          JSONParseError &error) {
 	parser.state->buffers.ThrowIfFailed(code);
 	if (!first) {
-		throw InternalException("JSON that parses does not read: %s", string(data, len));
+		throw InternalException("JSON that parses does not read: %s", std::string_view(data, len));
 	}
 	return parser.Parse(data, len, error) != nullptr;
 }
@@ -3010,7 +3008,7 @@ void JSONStringWriter::Rewind(idx_t size) {
 }
 
 void JSONStringWriter::Grow(idx_t n) {
-	const idx_t size = MaxValue<idx_t>(MaxValue<idx_t>(Capacity() * 2, used + n), 1024);
+	const idx_t size = std::max<idx_t>(std::max<idx_t>(Capacity() * 2, used + n), 1024);
 	if (!target) {
 		buffer.resize_and_overwrite(size, [](char *, size_t new_size) { return new_size; });
 		return;
@@ -3020,7 +3018,7 @@ void JSONStringWriter::Grow(idx_t n) {
 		target_capacity = size;
 		return;
 	}
-	buffer.resize_and_overwrite(MaxValue<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
+	buffer.resize_and_overwrite(std::max<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
 		memcpy(out, target, used);
 		return new_size;
 	});
@@ -3059,12 +3057,8 @@ char *JSONStringWriter::WriteUnsignedInteger(char *out, uint64_t value) {
 	return NumberText::WriteUnsigned(value, out);
 }
 
-char *JSONStringWriter::WriteCheckedDouble(char *out, double value, JSONWriteFlags flags) {
-	auto end = WriteDouble(out, value, flags);
-	if (!end) {
-		throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
-	}
-	return end;
+void JSONStringWriter::ThrowNotFinite() {
+	throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
 }
 
 char *JSONStringWriter::WriteCheckedString(char *out, std::string_view value, JSONWriteFlags flags) {
@@ -3094,7 +3088,8 @@ void JSONStringWriter::PutSignedInteger(int64_t value) {
 	used += NumericCast<idx_t>(WriteSignedInteger(out, value) - out);
 }
 
-void JSONStringWriter::PutDouble(double value) {
+template <typename T>
+void JSONStringWriter::PutDouble(T value) {
 	auto out = Reserve(MAX_DOUBLE_LENGTH);
 	used += NumericCast<idx_t>(WriteCheckedDouble(out, value, flags) - out);
 }
@@ -3161,6 +3156,11 @@ void JSONStringWriter::UnsignedInteger(uint64_t value) {
 void JSONStringWriter::SignedInteger(int64_t value) {
 	BeforeValue();
 	PutSignedInteger(value);
+}
+
+void JSONStringWriter::Float(float value) {
+	BeforeValue();
+	PutDouble(value);
 }
 
 void JSONStringWriter::Double(double value) {
@@ -3255,7 +3255,7 @@ struct JSONBuildTree {
 };
 
 template <class TREE, class T>
-void JSONStringWriter::WriteTree(const T &root, vector<TreeFrame<T>> &frames) {
+void JSONStringWriter::WriteTree(const T &root, std::vector<TreeFrame<T>> &frames) {
 	BeforeValue();
 	const auto base = frames.size();
 	auto value = &root;
@@ -3330,13 +3330,6 @@ void JSONStringWriter::Value(const JSONBuildValue &root) {
 	WriteTree<JSONBuildTree>(root, build_frames);
 }
 
-char *JSONStringWriter::WriteDouble(char *out, double value, JSONWriteFlags flags) {
-	if (!std::isfinite(value) && !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
-		return nullptr;
-	}
-	return NumberText::WriteFloat<NumberText::Json>(value, out);
-}
-
 idx_t JSONStringWriter::StringLength(std::string_view value) {
 	return 2 + EscapedSize(value, JSON_QUOTED_BYTES, JsonEscapeExtra);
 }
@@ -3357,8 +3350,18 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value, JSONWriteFla
 
 static char *WriteEscapedContent(char *out, std::string_view value) {
 	return WriteEscaped(out, value, JSON_QUOTED_BYTES, [](char *cursor, char byte) {
-		simdjson::internal::escape_json_char(byte, cursor);
-		return cursor;
+		if (byte == '"' || byte == '\\') {
+			cursor[0] = '\\';
+			cursor[1] = byte;
+			return cursor + 2;
+		}
+		const char *escape = simdjson::internal::escape_tables<>::control[static_cast<uint8_t>(byte)];
+		if (escape[1] == 'u') {
+			memcpy(cursor, escape, 6);
+			return cursor + 6;
+		}
+		memcpy(cursor, escape, 2);
+		return cursor + 2;
 	});
 }
 
@@ -3369,8 +3372,8 @@ char *JSONStringWriter::WriteEscapedString(char *out, std::string_view value) {
 	return out;
 }
 
-string JSONStringWriter::EscapedString(std::string_view value, bool quoted) {
-	string result;
+std::string JSONStringWriter::EscapedString(std::string_view value, bool quoted) {
+	std::string result;
 	const auto length = StringLength(value) - (quoted ? 0 : 2);
 	result.resize_and_overwrite(length, [&](char *out, size_t) {
 		if (quoted) {
@@ -3571,11 +3574,11 @@ bool JSONValue::IsInteger() const {
 	return node && node->IsInteger();
 }
 
-string JSONValue::GetString() const {
+std::string_view JSONValue::GetString() const {
 	if (!node || (node->type != JSONValueType::STRING && node->type != JSONValueType::RAW)) {
-		return string();
+		return {};
 	}
-	return string(node->GetString());
+	return node->GetString();
 }
 
 bool JSONValue::GetBoolean() const {
@@ -3609,18 +3612,18 @@ void JSONValue::IterateArray(const std::function<void(JSONValue)> &callback) con
 	}
 }
 
-void JSONValue::IterateObject(const std::function<void(const string &, JSONValue)> &callback) const {
+void JSONValue::IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const {
 	if (!IsObject()) {
 		return;
 	}
 	auto member = node->First();
 	for (uint32_t i = 0; i < node->size; i++) {
-		callback(string(member->GetString()), JSONValue(member + 1));
+		callback(member->GetString(), JSONValue(member + 1));
 		member = (member + 1)->Next();
 	}
 }
 
-string JSONValue::ToString(JSONWriteFlags flags) const {
+std::string JSONValue::ToString(JSONWriteFlags flags) const {
 	if (!node) {
 		throw SerializationException("Failed to write JSON string");
 	}
@@ -3633,20 +3636,20 @@ JSONDocument::JSONDocument() = default;
 JSONDocument::~JSONDocument() = default;
 JSONDocument::JSONDocument(JSONDocument &&other) noexcept = default;
 
-unique_ptr<JSONDocument> JSONDocument::TryParse(const char *data, idx_t len, JSONParseError &error,
+std::unique_ptr<JSONDocument> JSONDocument::TryParse(const char *data, idx_t len, JSONParseError &error,
                                                 JSONReadFlags flags) {
-	auto parser = make_uniq<JSONTreeParser>(flags);
+	auto parser = std::make_unique<JSONTreeParser>(flags);
 	auto root = parser->Parse(data, len, error);
 	if (!root) {
 		return nullptr;
 	}
-	auto result = make_uniq<JSONDocument>();
+	auto result = std::make_unique<JSONDocument>();
 	result->parser = std::move(parser);
 	result->root = root;
 	return result;
 }
 
-unique_ptr<JSONDocument> JSONDocument::Parse(const char *data, idx_t len, JSONReadFlags flags) {
+std::unique_ptr<JSONDocument> JSONDocument::Parse(const char *data, idx_t len, JSONReadFlags flags) {
 	JSONParseError error;
 	auto result = TryParse(data, len, error, flags);
 	if (!result) {
@@ -3659,7 +3662,7 @@ JSONValue JSONDocument::GetRoot() const {
 	return JSONValue(root);
 }
 
-string JSONDocument::ToString(JSONWriteFlags flags) const {
+std::string JSONDocument::ToString(JSONWriteFlags flags) const {
 	return GetRoot().ToString(flags);
 }
 
@@ -3696,7 +3699,7 @@ struct JSONWriter::State {
 	JSONBuildValue *root = nullptr;
 };
 
-JSONWriter::JSONWriter() : state(make_uniq<State>()) {
+JSONWriter::JSONWriter() : state(std::make_unique<State>()) {
 }
 
 JSONWriter::~JSONWriter() = default;
@@ -3742,7 +3745,7 @@ void JSONWriter::SetRoot(JSONMutableValue value) {
 	state->root = value.value;
 }
 
-string JSONWriter::ToString(JSONWriteFlags flags) const {
+std::string JSONWriter::ToString(JSONWriteFlags flags) const {
 	if (!state->root) {
 		throw SerializationException("Failed to write JSON string");
 	}

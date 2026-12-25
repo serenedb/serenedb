@@ -24,11 +24,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -52,8 +51,8 @@ struct EmbeddingBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<EmbeddingBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<EmbeddingBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -183,7 +182,7 @@ class EmbeddingWork : public BatchWork {
     duckdb::ListVector::SetListSize(result, 0);
     duckdb::ListVector::Reserve(result, total);
     auto* data = duckdb::FlatVector::GetDataMutable<float>(
-      duckdb::ListVector::GetEntry(result));
+      duckdb::ListVector::GetChildMutable(result));
     auto* entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
@@ -308,7 +307,7 @@ std::unique_ptr<ScalarWork> EmbeddingBindData::Start(
     *this, exec, duckdb::Vector::Ref(args.data[0]), args.size());
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
+std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   const auto fn = input.GetBoundFunction().GetName().GetIdentifierName();
@@ -320,14 +319,9 @@ duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   }
   const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
 
-  auto bind = duckdb::make_uniq<EmbeddingBindData>();
-  bind->endpoint = {
-    .fn = fn,
-    .api = &kEmbeddingApi,
-    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
-    .model = std::move(model),
-    .superuser = input.Role().is_superuser,
-  };
+  auto bind = std::make_unique<EmbeddingBindData>();
+  bind->endpoint = BindEndpoint(input, BinderOf(input), fn, kEmbeddingApi,
+                                options + 1, std::move(model));
   LoadEndpoint(context, bind->endpoint);
   bind->similarity = fn == "ai_similarity";
   if (dimensions) {
@@ -360,16 +354,16 @@ duckdb::ScalarFunction MakeEmbeddingFunction(
 
 }  // namespace
 
-void RegisterEmbeddingFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterEmbeddingFunctions(duckdb::BuiltinFunctions& loader) {
   constexpr std::string_view kEmbedTexts[] = {"text"};
   constexpr std::string_view kSimilarityTexts[] = {
     "text1",
     "text2",
   };
-  loader.RegisterFunction(MakeEmbeddingFunction(
+  loader.AddFunction(MakeEmbeddingFunction(
     "ai_embed", duckdb::LogicalType::LIST(duckdb::LogicalType::FLOAT),
     kEmbedTexts));
-  loader.RegisterFunction(MakeEmbeddingFunction(
+  loader.AddFunction(MakeEmbeddingFunction(
     "ai_similarity", duckdb::LogicalType::DOUBLE, kSimilarityTexts));
 }
 

@@ -15,8 +15,8 @@ struct UnionValueBindData : public FunctionData {
 	}
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<UnionValueBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<UnionValueBindData>();
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
@@ -33,17 +33,17 @@ void UnionValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	ConstantVector::GetData<union_tag_t>(tag_vector)[0] = 0;
 }
 
-unique_ptr<FunctionData> UnionValueBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> UnionValueBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.size() != 1) {
 		throw BinderException("union_value takes exactly one argument");
 	}
 	child_list_t<LogicalType> union_members;
-	union_members.emplace_back(make_pair(input.GetArgumentNames()->at(0), arguments[0]->GetReturnType()));
+	union_members.emplace_back(input.GetArgumentName(0), arguments[0]->GetReturnType());
 
 	bound_function.SetReturnType(LogicalType::UNION(std::move(union_members)));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 } // namespace

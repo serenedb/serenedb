@@ -11,17 +11,16 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 
 class ZStdFileSystem : public CompressedFileSystem {
 public:
-	unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, unique_ptr<FileHandle> handle, bool write) override;
+	std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle, bool write) override;
 
 	std::string GetName() const override {
 		return "ZStdFileSystem";
@@ -31,16 +30,16 @@ public:
 		return FileCompressionType::ZSTD;
 	}
 
-	bool CanHandleFile(const string &fpath) override {
+	bool CanHandleFile(const std::string &fpath) override {
 		return IsFileCompressed(fpath, FileCompressionType::ZSTD);
 	}
 
-	unique_ptr<StreamWrapper> CreateStream() override;
+	std::unique_ptr<StreamWrapper> CreateStream() override;
 	idx_t InBufferSize() override;
 	idx_t OutBufferSize() override;
-	unique_ptr<PiecedFile> CreatePieces(optional<int64_t> level) override;
-	bool FindPieces(const_data_ptr_t data, idx_t size, vector<PieceSpan> &pieces) override;
-	unique_ptr<PieceDecompressor> CreateDecompressor() override;
+	std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t> level) override;
+	bool FindPieces(const_data_ptr_t data, idx_t size, std::vector<PieceSpan> &pieces) override;
+	std::unique_ptr<PieceDecompressor> CreateDecompressor() override;
 
 	static int64_t DefaultCompressionLevel();
 	static int64_t MaximumCompressionLevel();

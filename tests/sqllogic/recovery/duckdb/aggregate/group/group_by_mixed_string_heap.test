@@ -1,0 +1,59 @@
+show-column-names false
+
+control substitution on
+
+# description: rows with empty, inlined and heap strings, appended a few at a time to many partitions and spilled, keep their strings
+
+statement ok
+CREATE TABLE s AS
+SELECT i % 300000 AS k,
+	CASE WHEN i % 3 = 0 THEN '' WHEN i % 3 = 1 THEN 'short' || (i % 7) ELSE 'a string that is longer than twelve bytes ' || (i % 300000) END AS v
+FROM range(1500000) r(i)
+ORDER BY hash(i)
+
+foreach threads 3 8
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(*), count(DISTINCT v), sum(length(v)) FROM (SELECT k, v, count(*) AS c FROM s GROUP BY k, v)
+----
+700000	100008	7762965
+
+query
+SELECT count(*), count(*) FILTER (WHERE lo < hi), sum(c) FROM (SELECT k, min(v) AS lo, max(v) AS hi, count(*) AS c FROM s GROUP BY k)
+----
+300000	100000	1500000
+
+query
+SELECT count(*) FROM (SELECT k, min(v) AS lo, max(v) AS hi FROM s GROUP BY k)
+WHERE lo IS DISTINCT FROM CASE k % 3 WHEN 0 THEN '' WHEN 1 THEN 'short' || CASE WHEN k % 7 >= 3 THEN 0 ELSE k % 7 END ELSE 'a string that is longer than twelve bytes ' || k END
+	OR hi IS DISTINCT FROM CASE k % 3 WHEN 0 THEN '' WHEN 1 THEN 'short' || CASE WHEN k % 7 >= 3 THEN 6 ELSE k % 7 + 4 END ELSE 'a string that is longer than twelve bytes ' || k END
+----
+0
+
+query
+SELECT count(*), sum(length(a.v)) FROM s a JOIN (SELECT DISTINCT k, v FROM s) b ON a.k = b.k AND a.v = b.v
+----
+1500000	26814825
+
+statement ok
+SET memory_limit = '150MB'
+
+query
+SELECT count(*), count(DISTINCT v), sum(length(v)) FROM (SELECT k, v, count(*) AS c FROM s GROUP BY k, v)
+----
+700000	100008	7762965
+
+query
+SELECT count(*) FROM (SELECT k, min(v) AS lo, max(v) AS hi FROM s GROUP BY k)
+WHERE lo IS DISTINCT FROM CASE k % 3 WHEN 0 THEN '' WHEN 1 THEN 'short' || CASE WHEN k % 7 >= 3 THEN 0 ELSE k % 7 END ELSE 'a string that is longer than twelve bytes ' || k END
+	OR hi IS DISTINCT FROM CASE k % 3 WHEN 0 THEN '' WHEN 1 THEN 'short' || CASE WHEN k % 7 >= 3 THEN 6 ELSE k % 7 + 4 END ELSE 'a string that is longer than twelve bytes ' || k END
+----
+0
+
+statement ok
+RESET memory_limit
+
+endloop

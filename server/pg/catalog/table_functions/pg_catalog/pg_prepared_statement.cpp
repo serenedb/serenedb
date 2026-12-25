@@ -19,31 +19,30 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::Type2Oid;
 
 namespace sdb::pg {
 namespace {
 
 struct PreparedStatement {
   std::string name;
-  duckdb::shared_ptr<duckdb::PreparedStatementEntry> entry;
+  std::shared_ptr<duckdb::PreparedStatementEntry> entry;
   std::vector<uint32_t> parameter_types;
   std::optional<std::vector<uint32_t>> result_types;
 };
 
 std::vector<uint32_t> ParameterTypes(duckdb::PreparedStatementData& data) {
   const auto& parameters = data.unbound_statement->named_param_map;
-  std::vector<uint32_t> oids(parameters.size(), kUnknown);
+  std::vector<uint32_t> oids(parameters.size(), irs::pg::kUnknown);
   for (const auto& [identifier, index] : parameters) {
     if (index < 1 || index > oids.size()) {
       continue;
@@ -74,16 +73,14 @@ std::optional<std::vector<uint32_t>> ResultTypes(
   return oids;
 }
 
-SystemRows<PreparedStatement> LoadPreparedStatements(SystemScan& scan) {
-  auto& context = scan.Context();
+SystemRows<PreparedStatement> LoadPreparedStatements(
+  duckdb::ClientContext& context) {
   std::vector<PreparedStatement> rows;
-  for (const auto& [name, entry] :
-       duckdb::ClientData::Get(context).prepared_statements) {
+  for (const auto& [name, entry] : context.prepared_statements) {
     if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
       continue;
     }
-    const auto& text = name.GetIdentifierName();
-    rows.push_back({.name = text,
+    rows.push_back({.name = name,
                     .entry = entry,
                     .parameter_types = ParameterTypes(*entry->plan),
                     .result_types = ResultTypes(*entry->plan)});
@@ -123,6 +120,7 @@ class PgPreparedStatement final
 
 }  // namespace
 
-SystemTable gPgPreparedStatement = SystemTableOf<PgPreparedStatement>();
+constinit const SystemTable gPgPreparedStatement =
+  SystemTableOf<PgPreparedStatement>();
 
 }  // namespace sdb::pg

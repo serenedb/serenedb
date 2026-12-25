@@ -9,9 +9,8 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/versions/storage_version.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -26,8 +25,6 @@ enum class CompressionType : uint8_t {
 	COMPRESSION_PFOR_DELTA = 5,
 	COMPRESSION_BITPACKING = 6,
 	COMPRESSION_FSST = 7,
-	COMPRESSION_CHIMP = 8,
-	COMPRESSION_PATAS = 9,
 	COMPRESSION_ALP = 10,
 	COMPRESSION_ALPRD = 11,
 	COMPRESSION_ZSTD = 12,
@@ -57,11 +54,7 @@ inline bool IsSereneDBCompressionType(CompressionType type) {
 	return type >= CompressionType::COMPRESSION_DICT_LZ4 && type < CompressionType::COMPRESSION_SERENEDB_COUNT;
 }
 
-inline bool CompressionTypeIsDeprecated(CompressionType type) {
-	return type == CompressionType::COMPRESSION_PATAS || type == CompressionType::COMPRESSION_CHIMP;
-}
-
-string CompressionTypeToString(CompressionType type);
+std::string_view CompressionTypeToString(CompressionType type);
 
 } // namespace duckdb
 
@@ -87,10 +80,6 @@ customize::enum_name<duckdb::CompressionType>(duckdb::CompressionType value) noe
 		return "BITPACKING";
 	case duckdb::CompressionType::COMPRESSION_FSST:
 		return "FSST";
-	case duckdb::CompressionType::COMPRESSION_CHIMP:
-		return "CHIMP";
-	case duckdb::CompressionType::COMPRESSION_PATAS:
-		return "PATAS";
 	case duckdb::CompressionType::COMPRESSION_ALP:
 		return "ALP";
 	case duckdb::CompressionType::COMPRESSION_ALPRD:

@@ -10,6 +10,7 @@
 
 #include "iresearch/common/types/vector.hpp"
 
+#include <compare>
 #include <tuple>
 #include <utility>
 
@@ -18,7 +19,7 @@ namespace duckdb {
 //! Returns StructVector::GetEntries(vector) without requiring StructVector to
 //! be complete in this header (avoids a circular include via flat_vector.hpp).
 //! Defined in struct_vector.cpp.
-DUCKDB_API const vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector);
+DUCKDB_API const std::vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector);
 
 //! Returns ListVector::GetChild(vector) / ListVector::GetListSize(vector) without
 //! requiring list_vector.hpp to be complete in this header.
@@ -128,20 +129,8 @@ private:
 		bool operator==(const Iterator &other) const {
 			return index == other.index;
 		}
-		bool operator!=(const Iterator &other) const {
-			return index != other.index;
-		}
-		bool operator<(const Iterator &other) const {
-			return index < other.index;
-		}
-		bool operator<=(const Iterator &other) const {
-			return index <= other.index;
-		}
-		bool operator>(const Iterator &other) const {
-			return index > other.index;
-		}
-		bool operator>=(const Iterator &other) const {
-			return index >= other.index;
+		auto operator<=>(const Iterator &other) const {
+			return index <=> other.index;
 		}
 		ValueEntry operator*() const {
 			return GetEntry(index);
@@ -282,9 +271,6 @@ private:
 		bool operator==(const Iterator &other) const {
 			return index == other.index;
 		}
-		bool operator!=(const Iterator &other) const {
-			return index != other.index;
-		}
 		ValueEntry operator*() const {
 			return ValueEntry(format, children, index);
 		}
@@ -359,9 +345,6 @@ public:
 			}
 			bool operator==(const RangeIterator &other) const {
 				return pos == other.pos;
-			}
-			bool operator!=(const RangeIterator &other) const {
-				return pos != other.pos;
 			}
 			ChildEntryType operator*() const {
 				return child_iter[pos];
@@ -453,9 +436,6 @@ private:
 		bool operator==(const Iterator &other) const {
 			return index == other.index;
 		}
-		bool operator!=(const Iterator &other) const {
-			return index != other.index;
-		}
 		ValueEntry operator*() const {
 			return ValueEntry(format, list_data, child_iter, index);
 		}
@@ -540,8 +520,8 @@ private:
 			++(*this);
 			return tmp;
 		}
-		bool operator!=(const VectorScanIterator &other) const {
-			return r.index != other.r.index;
+		bool operator==(const VectorScanIterator &other) const {
+			return r.index == other.r.index;
 		}
 		const VectorValueEntry &operator*() const {
 			return r;

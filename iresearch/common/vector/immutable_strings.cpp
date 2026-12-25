@@ -27,7 +27,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -66,7 +66,7 @@ bool CopyImmutableStrings(const Vector &source, Vector &target, const SelectionV
 			tdata[target_offset + i] = ldata[sel.get_index(source_offset + i)];
 		}
 	}
-	StringVector::AddAuxiliaryData(target, make_uniq<CertifiedAuxiliaryDataSetHolder>(source_aux));
+	StringVector::AddAuxiliaryData(target, std::make_unique<CertifiedAuxiliaryDataSetHolder>(source_aux));
 	return true;
 }
 
@@ -132,15 +132,15 @@ void CopyImmutable(const Vector &source_p, Vector &target, const SelectionVector
 	if (copy_count == 0) {
 		return;
 	}
-	const_reference<Vector> source_ref(source_p);
-	const_reference<SelectionVector> sel_ref(sel_p);
+	std::reference_wrapper<const Vector> source_ref(source_p);
+	std::reference_wrapper<const SelectionVector> sel_ref(sel_p);
 	SelectionVector owned_sel;
 	while (source_ref.get().GetVectorType() == VectorType::DICTIONARY_VECTOR) {
 		auto &dictionary = source_ref.get();
 		auto &dict_sel = DictionaryVector::SelVector(dictionary);
 		if (sel_ref.get().IsSet()) {
 			auto &sel = sel_ref.get();
-			auto composed = make_buffer<SelectionData>(copy_count);
+			auto composed = std::make_shared<SelectionData>(copy_count);
 			auto composed_data = reinterpret_cast<sel_t *>(composed->owned_data.get());
 			for (idx_t i = 0; i < copy_count; i++) {
 				composed_data[i] = UnsafeNumericCast<sel_t>(dict_sel.get_index(sel.get_index(source_offset + i)));
@@ -186,16 +186,16 @@ void CopyImmutable(const Vector &source_p, Vector &target, const SelectionVector
 } // namespace
 
 bool ImmutableStrings::Certified(const AuxiliaryDataSet &set) {
-	return std::any_of(set.data.begin(), set.data.end(), [](const unique_ptr<AuxiliaryDataHolder> &holder) {
+	return absl::c_any_of(set.data, [](const std::unique_ptr<AuxiliaryDataHolder> &holder) {
 		return holder->CertifiesImmutablePayloads();
 	});
 }
 
-unique_ptr<AuxiliaryDataHolder> ImmutableStrings::Reference(buffer_ptr<AuxiliaryDataSet> set) {
+std::unique_ptr<AuxiliaryDataHolder> ImmutableStrings::Reference(std::shared_ptr<AuxiliaryDataSet> set) {
 	if (set && Certified(*set)) {
-		return make_uniq<CertifiedAuxiliaryDataSetHolder>(std::move(set));
+		return std::make_unique<CertifiedAuxiliaryDataSetHolder>(std::move(set));
 	}
-	return make_uniq<AuxiliaryDataSetHolder>(std::move(set));
+	return std::make_unique<AuxiliaryDataSetHolder>(std::move(set));
 }
 
 void ImmutableStrings::Copy(const Vector &source, Vector &target, idx_t source_count, idx_t source_offset,

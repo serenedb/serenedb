@@ -19,7 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -52,7 +54,7 @@ bool IsTokenizeListCall(const duckdb::Expression& expr) {
     return false;
   }
   return f.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
-         IsTSQueryStructType(duckdb::ListType::GetChildType(f.GetReturnType()));
+         irs::pg::IsTsquery(duckdb::ListType::GetChildType(f.GetReturnType()));
 }
 
 void FromTokenizeListInAnyAllOf(
@@ -97,7 +99,7 @@ void FromTokenizeListInAnyAllOf(
       ERR_HINT(kSyntaxHint));
   }
   bool use_identity = false;
-  catalog::Tokenizer::TokenizerWrapper override_wrapper;
+  irs::analysis::TokenizerPool::Lease override_wrapper;
   if (tokenize_call.GetChildren().size() == 2) {
     std::string analyzer_name;
     GetVarcharArg(*tokenize_call.GetChildren()[1], analyzer_name,
@@ -105,9 +107,8 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper =
-        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
-                         analyzer_name, FieldInput(column_info));
+      override_wrapper = AcquireTokenizer(
+        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -178,7 +179,7 @@ void FromTokenizeListInAnyAllOf(
 void ExtractAnyAllOfArgs(
   const duckdb::BoundFunctionExpression& func, bool is_any,
   std::vector<const duckdb::Expression*>& args,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>& synthesised,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised,
   uint32_t& min_match) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).";
@@ -204,9 +205,11 @@ void ExtractAnyAllOfArgs(
                       ERR_HINT(kSyntaxHint));
     }
     const auto& children = ListOrArrayChildren(val);
+    irs::containers::ReserveMore(args, children.size());
+    irs::containers::ReserveMore(synthesised, children.size());
     for (const auto& child_val : children) {
       synthesised.push_back(
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(child_val));
+        std::make_unique<duckdb::BoundConstantExpression>(child_val));
       args.push_back(synthesised.back().get());
     }
   } else if (list_expr.GetExpressionClass() ==
@@ -262,7 +265,7 @@ void FromAnyAllOf(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   std::vector<const duckdb::Expression*> args;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> synthesised;
+  std::vector<std::unique_ptr<duckdb::Expression>> synthesised;
   uint32_t min_match = 0;
   ExtractAnyAllOfArgs(func, is_any, args, synthesised, min_match);
   if (const auto value_min_match = is_any ? TakeMinMatch(ctx) : 0) {

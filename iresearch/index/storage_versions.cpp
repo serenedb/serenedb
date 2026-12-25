@@ -22,18 +22,18 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/storage/storage_info.hpp>
 #include <string>
+#include <utility>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
+static_assert(duckdb::SDB_VERSION_LOWER <= duckdb::SDB_VERSION_UPPER);
+
 std::string VersionName(duckdb::StorageVersion version) {
-  return duckdb::IsSereneDBStorageVersion(version)
-           ? absl::StrCat("sdb_v", duckdb::SereneDBVersionNumber(version))
-           : absl::StrCat(duckdb::StorageVersionToDisk(version));
+  return absl::StrCat("sdb_v", std::to_underlying(version));
 }
 
 }  // namespace

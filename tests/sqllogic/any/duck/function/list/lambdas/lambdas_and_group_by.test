@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test lambdas with aggregations
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 
@@ -33,8 +33,9 @@ SELECT 'gold' AS color, 10 AS forecast
 UNION ALL SELECT 'blue', 15
 UNION ALL SELECT 'red', 300;
 
+# the branches of a UNION ALL can arrive in any order in serened (https://github.com/serenedb/serenedb/issues/2105): order the list
 query
-FROM uniform_purchase_forecast SELECT list(forecast).list_transform(lambda x: x + 10);
+FROM uniform_purchase_forecast SELECT list(forecast ORDER BY forecast).list_transform(lambda x: x + 10);
 ----
 {20,25,310}
 

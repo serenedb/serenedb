@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/clients/grafana
-title: Grafana
+title: "Visualize SereneDB data in Grafana"
+sidebar_label: Grafana
 description: "Visualize SereneDB data in Grafana with the built-in PostgreSQL data source. Set up the connection and build dashboard panels from raw SQL queries."
 sidebar_position: 6
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Grafana
+# Visualize SereneDB data in Grafana
 
 [Grafana](https://grafana.com/) can visualize data stored in SereneDB using the built-in PostgreSQL data source.
 
@@ -25,7 +26,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | Host | `localhost:7890` |
 | Database | `postgres` |
 | User | `postgres` |
-| Password | leave empty for a local server; otherwise the [role password](../security/client_authentication.md) |
+| Password | leave empty for a local server; otherwise the [role password](../operate/security/client-authentication.md) |
 | TLS/SSL Mode | disable |
 
 5. Click **Save & test**

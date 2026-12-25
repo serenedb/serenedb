@@ -11,7 +11,6 @@
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -24,7 +23,7 @@ namespace duckdb {
 // Iceberg spec: bucket = (murmur3_hash(value) & 0x7FFFFFFF) % num_buckets
 //===--------------------------------------------------------------------===//
 
-static unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 
@@ -143,7 +142,7 @@ static void IcebergBucketDecimalHugeInt(DataChunk &input, ExpressionState &state
 	    [](int32_t n, hugeint_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashDecimalHugeInt(val)); });
 }
 
-static unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
@@ -177,7 +176,7 @@ static unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput
 	return nullptr;
 }
 
-ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
+static ScalarFunctionSet BucketFunctions() {
 	ScalarFunctionSet set("iceberg_bucket");
 	// (num_buckets, value) -> INTEGER
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
@@ -219,7 +218,7 @@ ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
 //   binary:    first L bytes
 //===--------------------------------------------------------------------===//
 
-static unique_ptr<FunctionData> IcebergTruncateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergTruncateBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 
@@ -273,7 +272,7 @@ static void IcebergTruncateDecimal(DataChunk &input, ExpressionState &state, Vec
 	                                       [](int32_t W, T v) -> T { return IcebergHash::TruncateDecimal(W, v); });
 }
 
-static unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
@@ -307,7 +306,7 @@ static unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInp
 	return nullptr;
 }
 
-ScalarFunctionSet IcebergFunctions::GetIcebergTruncateFunction() {
+static ScalarFunctionSet TruncateFunctions() {
 	ScalarFunctionSet set("iceberg_truncate");
 	// (width, value) -> same type as value
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
@@ -325,6 +324,11 @@ ScalarFunctionSet IcebergFunctions::GetIcebergTruncateFunction() {
 	}
 	set.SetFallible();
 	return set;
+}
+
+void AddIcebergTransforms(BuiltinFunctions &loader) {
+	loader.AddFunction(BucketFunctions());
+	loader.AddFunction(TruncateFunctions());
 }
 
 } // namespace duckdb

@@ -9,14 +9,13 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_class_hash.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/time_point.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
@@ -41,28 +40,21 @@ enum class TemporaryBufferSize : uint64_t {
 	DEFAULT = DEFAULT_BLOCK_ALLOC_SIZE,
 };
 
-//! The instance a temporary file belongs to: the process that created it, and which
-//! DatabaseInstance within that process.
 struct TemporaryFileOwner {
 	int64_t pid = 0;
 	idx_t instance = 0;
 
-	bool operator==(const TemporaryFileOwner &other) const {
-		return pid == other.pid && instance == other.instance;
-	}
+	bool operator==(const TemporaryFileOwner &other) const = default;
 };
 
-//! "<system object prefix>temp_<pid>_<instance>_" (the prefix ends in its own underscore: duckdb_temp_42_0_ by
-//! default), the start of every temporary file name. It keeps instances
-//! sharing a temp_directory off each other's paths, and says who to ask whether they are still live.
-DUCKDB_API string TemporaryFilePrefix(const string &file_prefix, const TemporaryFileOwner &owner);
+DUCKDB_API std::string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner);
 //! An empty file that exists for as long as an instance uses the directory. Creating it exclusively
 //! is what claims an id; no file of an instance's own is proof, since every one of them can be
 //! deleted again while the instance is still live and about to write more.
-DUCKDB_API string TemporaryOwnerMarkerName(const string &file_prefix, const TemporaryFileOwner &owner);
+DUCKDB_API std::string TemporaryOwnerMarkerName(std::string_view file_prefix, const TemporaryFileOwner &owner);
 //! Extracts the owner, if the name carries one. Names from a version that did not name files after
 //! their owner do not, and are left alone: a running instance of that version may still own them.
-DUCKDB_API bool TryParseTemporaryFileOwner(const string &file_prefix, const string &file_name,
+DUCKDB_API bool TryParseTemporaryFileOwner(const std::string &file_prefix, const std::string &file_name,
                                            TemporaryFileOwner &owner);
 
 //===--------------------------------------------------------------------===//
@@ -136,9 +128,9 @@ private:
 	//! The maximum block index
 	idx_t max_index;
 	//! Free indexes within the file
-	set<idx_t> free_indexes;
+	std::set<idx_t> free_indexes;
 	//! Used indexes within the file
-	set<idx_t> indexes_in_use;
+	std::set<idx_t> indexes_in_use;
 	//! The TemporaryFileManager that "owns" this BlockIndexManager
 	optional_ptr<TemporaryFileManager> manager;
 };
@@ -156,10 +148,10 @@ public:
 public:
 	struct TemporaryFileLock {
 	public:
-		explicit TemporaryFileLock(mutex &mutex);
+		explicit TemporaryFileLock(absl::Mutex &mutex);
 
 	public:
-		lock_guard<mutex> lock;
+		absl::MutexLock lock;
 	};
 
 public:
@@ -169,8 +161,8 @@ public:
 	void EraseBlockIndex(block_id_t block_index);
 
 	//! Read/Write temporary buffers at given positions in this file (potentially compressed)
-	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, const TemporaryFileIndex &index_in_file,
-	                                           unique_ptr<FileBuffer> buffer) const;
+	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, const TemporaryFileIndex &index_in_file,
+	                                           std::unique_ptr<FileBuffer> buffer) const;
 	void WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer, const TemporaryFileIndex &index,
 	                          AllocatedData &compressed_buffer) const;
 
@@ -188,17 +180,15 @@ private:
 	idx_t GetPositionInFile(idx_t index) const;
 
 private:
-	//! Reference to the DB instance
-	DatabaseInstance &db;
 	//! The identifier (size/file index) of this TemporaryFileHandle
 	const TemporaryFileIdentifier identifier;
 	//! The maximum allowed index
 	const idx_t max_allowed_index;
 	//! File path/handle
-	const string path;
-	unique_ptr<FileHandle> handle;
+	const std::string path;
+	std::unique_ptr<FileHandle> handle;
 	//! Lock for concurrent access and block index manager
-	mutex file_lock;
+	absl::Mutex file_lock;
 	BlockIndexManager index_manager;
 };
 
@@ -208,8 +198,8 @@ private:
 class TemporaryFileMap {
 private:
 	template <class T>
-	using temporary_buffer_size_map_t = unordered_map<TemporaryBufferSize, T, EnumClassHash>;
-	using temporary_file_map_t = unordered_map<idx_t, unique_ptr<TemporaryFileHandle>>;
+	using temporary_buffer_size_map_t = irs::containers::NodeHashMap<TemporaryBufferSize, T>;
+	using temporary_file_map_t = irs::containers::NodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
 
 public:
 	explicit TemporaryFileMap(TemporaryFileManager &manager);
@@ -288,8 +278,8 @@ class TemporaryFileManager {
 	friend class TemporaryFileHandle;
 
 public:
-	TemporaryFileManager(DatabaseInstance &db, const string &temp_directory_p, atomic<idx_t> &size_on_disk,
-	                     string file_prefix);
+	TemporaryFileManager(const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
+	                     std::string file_prefix);
 	~TemporaryFileManager();
 
 private:
@@ -302,24 +292,24 @@ private:
 public:
 	struct TemporaryFileManagerLock {
 	public:
-		explicit TemporaryFileManagerLock(mutex &mutex);
+		explicit TemporaryFileManagerLock(absl::Mutex &mutex);
 
 	public:
-		lock_guard<mutex> lock;
+		absl::MutexLock lock;
 	};
 
 	//! Whether [buffer] is written to the grouped files: its size is one of their size classes
 	static bool FitsGroupedFiles(const FileBuffer &buffer);
 	//! Create/Read/Update/Delete operations for temporary buffers
-	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, optional_idx used_size);
+	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, idx_t stored_size);
 	bool HasTemporaryBuffer(block_id_t block_id);
 	//! Reads the buffer [id], which stays in the file when [keep]
-	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,
-	                                           unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
+	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,
+	                                           std::unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
 	idx_t DeleteTemporaryBuffer(block_id_t id);
 
 	//! Get the list of temporary files and their sizes
-	vector<TemporaryFileInformation> GetTemporaryFiles();
+	std::vector<TemporaryFileInformation> GetTemporaryFiles();
 
 	//! Get/set maximum swap space
 	optional_idx GetMaxSwapSpace() const;
@@ -340,7 +330,7 @@ private:
 	                                 idx_t size, AllocatedData &compressed_buffer);
 
 	//! Create file name for given size/index
-	string CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const;
+	std::string CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const;
 
 	//! Get/erase a temporary block
 	TemporaryFileIndex GetTempBlockIndex(TemporaryFileManagerLock &, block_id_t id);
@@ -353,29 +343,27 @@ private:
 	void EraseFileHandle(TemporaryFileManagerLock &, const TemporaryFileIdentifier &identifier);
 
 private:
-	//! Reference to the DB instance
 	//! Prefix shared by every file this manager creates
-	string file_prefix;
-	DatabaseInstance &db;
+	std::string file_prefix;
 	//! The temporary directory
-	string temp_directory;
+	std::string temp_directory;
 	//! Lock for parallel access
-	mutex manager_lock;
+	absl::Mutex manager_lock;
 	//! The set of active temporary file handles
 	TemporaryFileMap files;
 	//! Map of block_id -> temporary file position
-	unordered_map<block_id_t, TemporaryFileIndex> used_blocks;
+	irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
 	//! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
-	unordered_map<TemporaryBufferSize, BlockIndexManager, EnumClassHash> index_managers;
+	irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager> index_managers;
 	//! The size in bytes of the temporary files that are currently alive
-	atomic<idx_t> &size_on_disk;
+	std::atomic<idx_t> &size_on_disk;
 	//! The max amount of disk space that can be used
 	idx_t max_swap_space;
 	optional_ptr<BlockCopyStore> copies;
 	//! How many compression adaptivities we have so that threads don't all share the same one
 	static constexpr idx_t COMPRESSION_ADAPTIVITIES = 64;
 	//! Class that oversees when/how much to compress
-	array<TemporaryFileCompressionAdaptivity, COMPRESSION_ADAPTIVITIES> compression_adaptivities;
+	std::array<TemporaryFileCompressionAdaptivity, COMPRESSION_ADAPTIVITIES> compression_adaptivities;
 };
 
 //===--------------------------------------------------------------------===//
@@ -383,7 +371,7 @@ private:
 //===--------------------------------------------------------------------===//
 class TemporaryDirectoryHandle {
 public:
-	TemporaryDirectoryHandle(DatabaseInstance &db, string path_p, atomic<idx_t> &size_on_disk,
+	TemporaryDirectoryHandle(std::string path_p, std::atomic<idx_t> &size_on_disk,
 	                         optional_idx max_swap_space);
 	~TemporaryDirectoryHandle();
 
@@ -393,7 +381,7 @@ public:
 	BlockCopyStore &GetCopies() const;
 	//! Removes what databases left in the temporary directory [directory]: their temporary files and, unless
 	//! [keep_copies], the copies that have a name. For a caller that knows no database uses the directory
-	DUCKDB_API static void RemoveLeftovers(DatabaseInstance &db, const string &directory, bool keep_copies);
+	static void RemoveLeftovers(const std::string &directory, bool keep_copies);
 
 private:
 	//! Removes this instance's temporary files and, if it created it, the directory. May throw; the
@@ -402,26 +390,25 @@ private:
 	//! Removes files of instances whose process is gone. Never throws.
 	void SweepAbandonedInstances();
 	//! Files in the directory that belong to this instance.
-	vector<string> ListOwnFiles();
+	std::vector<std::string> ListOwnFiles();
 	//! Names this instance after its process, taking an id by creating its marker exclusively.
 	//! Sets owner and file_prefix.
 	void ClaimOwner();
 
 public:
 	//! Prefix every temporary file of this instance carries.
-	const string &GetFilePrefix() const {
+	const std::string &GetFilePrefix() const {
 		return file_prefix;
 	}
 
 private:
-	DatabaseInstance &db;
-	string temp_directory;
+	std::string temp_directory;
 	bool created_directory = false;
 	//! Who this instance is in the directory, and the prefix built from it
 	TemporaryFileOwner owner;
-	string file_prefix;
-	unique_ptr<TemporaryFileManager> temp_file;
-	unique_ptr<BlockCopyStore> copies;
+	std::string file_prefix;
+	std::unique_ptr<TemporaryFileManager> temp_file;
+	std::unique_ptr<BlockCopyStore> copies;
 };
 
 } // namespace duckdb

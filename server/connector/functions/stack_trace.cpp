@@ -24,16 +24,16 @@
 #include <chrono>
 #include <cstdint>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "query/config.h"
 #include "server/utils/stack_trace.h"
 
 namespace sdb::connector {
@@ -46,10 +46,10 @@ struct StackTraceState final : duckdb::GlobalTableFunctionState {
   size_t offset = 0;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> StackTraceBind(
+std::unique_ptr<duckdb::FunctionData> StackTraceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -61,14 +61,15 @@ duckdb::unique_ptr<duckdb::FunctionData> StackTraceBind(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = duckdb::make_uniq<StackTraceState>();
+  auto result = std::make_unique<StackTraceState>();
   {
     duckdb::TaskScheduler::BlockingScope blocking;
-    result->stacks =
-      CollectStacks(context, std::chrono::milliseconds{GetIntSetting(
-                               context, "sdb_stack_trace_timeout")});
+    result->stacks = CollectStacks(
+      context,
+      std::chrono::milliseconds{
+        duckdb::Settings::Get<"sdb_stack_trace_timeout", uint32_t>(context)});
   }
   context.InterruptCheck();
   return result;
@@ -104,12 +105,11 @@ void StackTraceExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+void RegisterStackTraceFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::TableFunction function{
     kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
   function.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(function));
+  loader.AddFunction(std::move(function));
 }
 
 }  // namespace sdb::connector

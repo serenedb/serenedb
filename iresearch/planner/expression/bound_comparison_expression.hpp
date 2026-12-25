@@ -20,10 +20,10 @@ struct BoundComparisonExpression {
 	static const Expression &Left(const BoundFunctionExpression &comparison_expr);
 	static const Expression &Right(const BoundFunctionExpression &comparison_expr);
 
-	static unique_ptr<Expression> &LeftMutable(BoundFunctionExpression &between_expr);
-	static unique_ptr<Expression> &RightMutable(BoundFunctionExpression &between_expr);
-	static unique_ptr<Expression> Create(ExpressionType type, unique_ptr<Expression> left,
-	                                     unique_ptr<Expression> right);
+	static std::unique_ptr<Expression> &LeftMutable(BoundFunctionExpression &between_expr);
+	static std::unique_ptr<Expression> &RightMutable(BoundFunctionExpression &between_expr);
+	static std::unique_ptr<Expression> Create(ExpressionType type, std::unique_ptr<Expression> left,
+	                                     std::unique_ptr<Expression> right);
 
 	//! Flip the comparison type, updating both the expression type and the bind data.
 	//! Use instead of SetExpressionTypeUnsafe to keep the two in sync.

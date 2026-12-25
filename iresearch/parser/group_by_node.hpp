@@ -9,20 +9,20 @@
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/set.hpp"
-#include "iresearch/common/vector.hpp"
+#include <set>
+#include <vector>
 #include "iresearch/common/projection_index.hpp"
 
 namespace duckdb {
 
-using GroupingSet = set<ProjectionIndex>;
+using GroupingSet = std::set<ProjectionIndex>;
 
 class GroupByNode {
 public:
 	//! The total set of all group expressions
-	vector<unique_ptr<ParsedExpression>> group_expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> group_expressions;
 	//! The different grouping sets as they map to the group expressions
-	vector<GroupingSet> grouping_sets;
+	std::vector<GroupingSet> grouping_sets;
 
 public:
 	GroupByNode Copy() {

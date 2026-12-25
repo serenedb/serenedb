@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -21,61 +21,63 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <limits>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "connector/common.h"
+#include "catalog/definition.h"
+#include "catalog/print.h"
+#include "catalog/relation.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
+
+using irs::pg::kBit;
+using irs::pg::kBpchar;
+using irs::pg::kInterval;
+using irs::pg::kInvalidOid;
+using irs::pg::kNumeric;
+using irs::pg::kPgCatalogSchema;
+using irs::pg::kSystemNamespaces;
+using irs::pg::kTime;
+using irs::pg::kTimestamp;
+using irs::pg::kTimestamptz;
+using irs::pg::kTimetz;
+using irs::pg::kVarbit;
+using irs::pg::kVarchar;
+using irs::pg::kVarHdrSz;
+using irs::pg::RegKind;
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
-namespace {
-
-OutText OutName(std::string_view name) {
-  if (RequiresQuotes(name)) {
-    return QuoteIdentifier(name);
-  }
-  return name;
-}
-
-}  // namespace
-
-std::string QualifiedOutName(std::string_view schema, std::string_view name) {
-  return absl::StrCat(AsView(OutName(schema)), ".", AsView(OutName(name)));
-}
-
 namespace {
 
 constexpr size_t kMaxFunctionArgs = 100;
@@ -85,7 +87,22 @@ constexpr int32_t kMinNumericScale = -1000;
 constexpr int32_t kMaxNumericScale = 1000;
 constexpr int32_t kMaxTimePrecision = 6;
 
-using NameList = std::vector<std::string>;
+using NameParts = std::vector<duckdb::Identifier>;
+
+OutText OutName(std::string_view name) {
+  if (RequiresQuotes(name)) {
+    return QuoteIdentifier(name);
+  }
+  return name;
+}
+
+OutText ShortestName(const Session& session, Oid schema, NameSet set,
+                     std::string_view name) {
+  if (session.lookup.LeadsTo(schema, set, name)) {
+    return OutName(name);
+  }
+  return QualifiedOutName(session, schema, name);
+}
 
 std::nullopt_t Miss(irs::pg::SqlErrorData* soft_error,
                     irs::pg::SqlErrorData error) {
@@ -96,246 +113,40 @@ std::nullopt_t Miss(irs::pg::SqlErrorData* soft_error,
   return std::nullopt;
 }
 
-duckdb::optional_ptr<duckdb::SchemaCatalogEntry> LookupSchema(
-  const Session& session, std::string_view name, duckdb::AclMode use) {
-  if (!session.database) {
-    return nullptr;
-  }
-  const auto path = absl::c_find_if(
-    session.search_path,
-    [&](const SessionSchema& schema) { return schema.name == name; });
-  if (path != session.search_path.end() && path->entry) {
-    return path->entry;
-  }
-  const auto lookup = [&] {
-    return duckdb::CatalogEntryRetriever{*session.context, session.role}
-      .GetSchema(use,
-                 duckdb::EntryLookupInfo{
-                   duckdb::CatalogType::SCHEMA_ENTRY,
-                   duckdb::QualifiedName{session.database->GetName(),
-                                         duckdb::Identifier{},
-                                         duckdb::Identifier{name}}},
-                 duckdb::OnEntryNotFound::RETURN_NULL);
-  };
-  if (use != duckdb::AclMode::Usage) {
-    return lookup();
-  }
-  const auto [known, added] = session.usable_schemas.try_emplace(name);
-  if (added) {
-    known->second = lookup();
-  }
-  return known->second;
+std::string Joined(std::span<const duckdb::Identifier> parts) {
+  return absl::StrJoin(parts, ".", duckdb::IdentifierNameFormatter{});
 }
 
-duckdb::optional_ptr<duckdb::CatalogEntry> FindInSchema(
-  const Session& session, std::string_view schema_name,
-  duckdb::CatalogType type, std::string_view name) {
-  auto schema = LookupSchema(session, schema_name, duckdb::AclMode::Usage);
-  if (!schema) {
-    return nullptr;
-  }
-  auto entry =
-    FindMember(*session.transaction, *schema, type, duckdb::Identifier{name});
-  if (!entry || entry->internal || !Shown(session, *entry)) {
-    return nullptr;
-  }
-  return entry;
+std::string Joined(const duckdb::QualifiedName& name) {
+  return Joined(name.Parts());
 }
 
-}  // namespace
-
-std::optional<uint64_t> SchemaOid(const Session& session,
-                                  std::string_view schema,
-                                  irs::pg::SqlErrorData* soft_error) {
-  if (const auto* system = FindSystemObject(kSystemNamespaces, schema)) {
-    return system->oid;
-  }
-  if (auto entry = LookupSchema(session, schema, duckdb::AclMode::NoRights)) {
-    return entry->oid;
-  }
-  return Miss(soft_error, SQL_ERROR_DATA(
-                            ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
-                            ERR_MSG("schema \"", schema, "\" does not exist")));
+std::nullopt_t MissOfServer(irs::pg::SqlErrorData* soft_error,
+                            std::string_view noun,
+                            const duckdb::QualifiedName& name) {
+  return Miss(soft_error,
+              SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                             ERR_MSG(noun, " \"", Joined(name),
+                                     "\" is on a server and has no oid")));
 }
 
-namespace {
-
-IRS_NO_INLINE uint64_t UserRelationOid(const Session& session,
-                                       duckdb::SchemaCatalogEntry& schema,
-                                       std::string_view name) {
-  const duckdb::Identifier identifier{name};
-  for (const auto type : kRelationSets) {
-    if (auto member =
-          FindMember(*session.transaction, schema, type, identifier)) {
-      return Shown(session, *member) ? member->oid : kInvalidOid;
-    }
-  }
-  if (auto member = FindMember(*session.transaction, schema,
-                               duckdb::CatalogType::TYPE_ENTRY, identifier);
-      member && duckdb::StructType::IsStruct(
-                  member->Cast<duckdb::TypeCatalogEntry>().user_type)) {
-    return Shown(session, *member) ? member->oid : kInvalidOid;
-  }
-  const auto key = FindKeyIndex(*session.context, schema, name);
-  return key.constraint && Shown(session, *key.table)
-           ? key.constraint->index_oid
-           : kInvalidOid;
-}
-
-uint64_t RelationOid(const Session& session, const SessionSchema& schema,
-                     std::string_view name) {
-  if (schema.system) {
-    return SystemRelationOid(schema.name, name);
-  }
-  auto entry = schema.entry;
-  return entry ? UserRelationOid(session, *entry, name) : kInvalidOid;
-}
-
-uint64_t TemporaryRelationOid(const Session& session, std::string_view name) {
-  if (!session.temporary) {
-    return kInvalidOid;
-  }
-  const duckdb::Identifier identifier{name};
-  for (const auto type : kRelationSets) {
-    if (auto member = FindMember(session.temporary->transaction,
-                                 session.temporary->schema, type, identifier)) {
-      return Shown(session, *member) ? member->oid : kInvalidOid;
-    }
-  }
-  return kInvalidOid;
-}
-
-}  // namespace
-
-uint64_t ResolveRelation(const Session& session,
-                         const duckdb::QualifiedName& name) {
-  const auto& relation = name.Name().GetIdentifierName();
-  if (!name.Schema().empty()) {
-    const auto& schema = name.Schema().GetIdentifierName();
-    return RelationOid(
-      session,
-      SessionSchema{
-        .name = schema,
-        .entry = LookupSchema(session, schema, duckdb::AclMode::Usage),
-        .system = FindSystemObject(kSystemNamespaces, schema) != nullptr},
-      relation);
-  }
-  if (const auto oid = TemporaryRelationOid(session, relation);
-      oid != kInvalidOid) {
-    return oid;
-  }
-  for (const auto& schema : session.search_path) {
-    if (const auto oid = RelationOid(session, schema, relation);
-        oid != kInvalidOid) {
-      return oid;
-    }
-  }
-  return kInvalidOid;
-}
-
-MacroOverload FindMacro(const Session& session, uint64_t oid) {
-  if (!session.database || oid == kInvalidOid) {
-    return {};
-  }
-  auto entry = session.database->LookupOwner(*session.transaction, oid);
-  if (!entry || entry->internal ||
-      duckdb::ObjectKindOf(entry->type).pg_class != kPgProcTable ||
-      !Shown(session, *entry)) {
-    return {};
-  }
-  const auto& macro = entry->Cast<duckdb::MacroCatalogEntry>();
-  const auto overload = macro.FindOverload(oid);
-  if (!overload || !Shown(session, macro, *overload)) {
-    return {};
-  }
-  return {.entry = &macro, .macro = overload.get()};
-}
-
-namespace {
-
-bool IsWordStart(char c) {
-  return absl::ascii_isalpha(c) || c == '_' ||
-         static_cast<unsigned char>(c) >= 0x80;
-}
-
-std::optional<NameList> SplitNames(std::string_view text) {
-  NameList names;
-  duckdb::idx_t pos = 0;
-  const auto skip_spaces = [&] {
-    while (pos < text.size() && absl::ascii_isspace(text[pos])) {
-      ++pos;
-    }
-  };
-  skip_spaces();
-  if (pos == text.size()) {
-    return names;
-  }
-  while (true) {
-    std::string name;
-    if (text[pos] == '"') {
-      if (!duckdb::StringUtil::TryParseQuotedString(text, pos, name)) {
-        return std::nullopt;
-      }
-    } else {
-      const auto start = pos;
-      while (pos < text.size() && text[pos] != '.' &&
-             !absl::ascii_isspace(text[pos])) {
-        ++pos;
-      }
-      if (start == pos) {
-        return std::nullopt;
-      }
-      name = absl::AsciiStrToLower(text.substr(start, pos - start));
-    }
-    names.emplace_back(std::move(name));
-    skip_spaces();
-    if (pos == text.size()) {
-      return names;
-    }
-    if (text[pos] != '.') {
-      return std::nullopt;
-    }
-    ++pos;
-    skip_spaces();
-  }
-}
-
-std::optional<NameList> ParseNames(std::string_view text,
-                                   irs::pg::SqlErrorData* soft_error) {
-  auto names = SplitNames(text);
-  if (!names || names->empty()) {
+std::optional<NameParts> ParseParts(std::string_view text,
+                                    irs::pg::SqlErrorData* soft_error) {
+  auto parts = duckdb::QualifiedName::SplitParts(text);
+  if (!parts) {
     return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_NAME),
                                            ERR_MSG("invalid name syntax")));
   }
-  return names;
+  return parts;
 }
 
-std::optional<std::string> ParseSingleName(std::string_view text,
-                                           irs::pg::SqlErrorData* soft_error) {
-  auto names = SplitNames(text);
-  if (!names || names->size() != 1) {
-    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_NAME),
-                                           ERR_MSG("invalid name syntax")));
+std::optional<duckdb::QualifiedName> ParseName(
+  std::string_view text, irs::pg::SqlErrorData* soft_error) {
+  auto parts = ParseParts(text, soft_error);
+  if (!parts) {
+    return std::nullopt;
   }
-  return std::move(names->front());
-}
-
-ObjectName Deconstruct(const Session& session, const NameList& names) {
-  if (names.size() > 3) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("improper qualified name (too many dotted names): ",
-                            absl::StrJoin(names, ".")));
-  }
-  if (names.size() == 3 && duckdb::DatabaseManager::TryGetDefaultDatabase(
-                             *session.context) != names[0]) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cross-database references are not implemented: ",
-                            absl::StrJoin(names, ".")));
-  }
-  if (names.size() == 1) {
-    return {.schema = {}, .name = names.front()};
-  }
-  return {.schema = names[names.size() - 2], .name = names.back()};
+  return duckdb::QualifiedName::FromParts(std::move(*parts));
 }
 
 enum class TokenKind : uint8_t {
@@ -358,6 +169,11 @@ struct Token {
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG("syntax error at or near \"", token.text, "\""));
+}
+
+bool IsWordStart(char c) {
+  return absl::ascii_isalpha(c) || c == '_' ||
+         static_cast<unsigned char>(c) >= 0x80;
 }
 
 std::vector<Token> Tokenize(std::string_view text) {
@@ -414,7 +230,7 @@ std::vector<Token> Tokenize(std::string_view text) {
 }
 
 struct ParsedType {
-  NameList names;
+  NameParts names;
   bool keyword = false;
   std::vector<std::string> typmods;
   bool array = false;
@@ -519,7 +335,7 @@ class TypeParser {
   }
 
   static ParsedType Keyword(std::string_view name) {
-    return {.names = {std::string{name}}, .keyword = true};
+    return {.names = {duckdb::Identifier{name}}, .keyword = true};
   }
 
   ParsedType Simple() {
@@ -595,8 +411,9 @@ class TypeParser {
       return Varying("bpchar", "varchar", true);
     }
     if (word == "timestamp" || word == "time") {
+      const bool timestamp = word == "timestamp";
       ++_pos;
-      return Datetime(word == "timestamp");
+      return Datetime(timestamp);
     }
     if (word == "interval") {
       ++_pos;
@@ -792,7 +609,7 @@ int32_t NumericTypmodIn(std::span<const int32_t> typmods) {
                                     " must be between ", kMinNumericScale,
                                     " and ", kMaxNumericScale));
   }
-  return NumericTypmod(precision, scale);
+  return irs::pg::NumericTypmod(precision, scale);
 }
 
 int32_t TimeTypmod(std::span<const int32_t> typmods, std::string_view name,
@@ -874,53 +691,40 @@ int32_t TypmodIn(uint64_t oid, std::span<const std::string> texts,
   return IntervalTypmod(typmods);
 }
 
-uint64_t FindTypeIn(const Session& session, std::string_view schema,
-                    std::string_view name) {
-  if (const auto* system = FindSystemObject(kSystemNamespaces, schema)) {
-    if (const auto* builtin = FindBuiltinType(system->oid, name)) {
-      return static_cast<uint64_t>(builtin->oid);
-    }
+const irs::pg::BuiltinType* FindBuiltinTypeNamed(
+  const duckdb::QualifiedName& name) {
+  if (name.temporary) {
+    return nullptr;
   }
-  if (auto entry =
-        FindInSchema(session, schema, duckdb::CatalogType::TYPE_ENTRY, name)) {
-    return entry->oid;
-  }
-  if (auto entry =
-        FindInSchema(session, schema, duckdb::CatalogType::TABLE_ENTRY, name)) {
-    return RowTypeOid(*entry);
-  }
-  for (size_t strip = 1; strip < name.size() && name[strip - 1] == '_';
-       ++strip) {
-    for (const auto type :
-         {duckdb::CatalogType::TYPE_ENTRY, duckdb::CatalogType::TABLE_ENTRY}) {
-      if (auto entry = FindInSchema(session, schema, type, name.substr(strip));
-          entry && ArrayTypeName(*session.transaction, *entry) == name) {
-        return TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
-                              ? entry->oid
-                              : RowTypeOid(*entry));
-      }
-    }
-  }
-  return kInvalidOid;
+  const auto* schema =
+    name.schema.empty()
+      ? &kSystemNamespaces.front()
+      : FindSystemObject(kSystemNamespaces, name.schema.GetIdentifierName());
+  return schema ? FindBuiltinType(schema->oid, name.name) : nullptr;
 }
 
-uint64_t FindVisibleType(const Session& session, std::string_view name) {
-  for (const auto& schema : session.search_path) {
-    if (const auto oid = FindTypeIn(session, schema.name, name);
-        oid != kInvalidOid) {
-      return oid;
+std::optional<uint64_t> FindTypeNamed(const Session& session,
+                                      const duckdb::QualifiedName& name,
+                                      irs::pg::SqlErrorData* soft_error) {
+  const auto found = session.lookup.FindType({.name = name});
+  if (found && !catalog::IsBuiltin(found.object->header.oid)) {
+    if (found.object->header.oid == 0) {
+      return MissOfServer(soft_error, "type", name);
     }
+    return catalog::OidOf(found);
   }
-  return kInvalidOid;
+  const auto* builtin = FindBuiltinTypeNamed(name);
+  return builtin && (found || name.place.empty())
+           ? static_cast<uint64_t>(builtin->oid)
+           : kInvalidOid;
 }
 
-uint64_t ArrayTypeOf(const Session& session, uint64_t oid) {
-  if (oid < kMaxSystem) {
-    const auto* builtin = FindBuiltinType(static_cast<int32_t>(oid));
-    return builtin ? static_cast<uint64_t>(builtin->array) : kInvalidOid;
+uint64_t ArrayOf(const Session& session, uint64_t oid) {
+  if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
+    return static_cast<uint64_t>(builtin->array);
   }
-  return ArrayElementOid(session, oid) != kInvalidOid ? kInvalidOid
-                                                      : TypeArrayOid(oid);
+  const auto type = FindOwnType(session, oid);
+  return type.object && !type.array ? ArrayTypeOf(*type.object) : kInvalidOid;
 }
 
 struct ResolvedType {
@@ -931,417 +735,343 @@ struct ResolvedType {
 std::optional<ResolvedType> ResolveType(const Session& session,
                                         std::string_view text,
                                         irs::pg::SqlErrorData* soft_error) {
+  const auto invalid = [&] {
+    return Miss(soft_error,
+                SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                               ERR_MSG("invalid type name \"", text, "\"")));
+  };
   if (absl::c_all_of(text, absl::ascii_isspace)) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                               ERR_MSG("invalid type name \"", text, "\"")));
+    return invalid();
   }
-  const auto parsed = TypeParser{text}.Parse();
+  auto parsed = TypeParser{text}.Parse();
   if (!parsed) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                               ERR_MSG("invalid type name \"", text, "\"")));
+    return invalid();
   }
   const auto display =
-    absl::StrCat(absl::StrJoin(parsed->names, "."), parsed->array ? "[]" : "");
-  uint64_t element = kInvalidOid;
-  if (parsed->keyword) {
-    const auto* builtin =
-      FindBuiltinType(kPgCatalogSchema, parsed->names.front());
-    SDB_ASSERT(builtin);
-    element = static_cast<uint64_t>(builtin->oid);
-  } else {
-    const auto object = Deconstruct(session, parsed->names);
-    if (object.schema.empty()) {
-      element = FindVisibleType(session, object.name);
-    } else if (!SchemaOid(session, object.schema, soft_error)) {
-      return std::nullopt;
-    } else {
-      element = FindTypeIn(session, object.schema, object.name);
+    absl::StrCat(Joined(parsed->names), parsed->array ? "[]" : "");
+  const auto unknown = [&] {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                                           ERR_MSG("type \"", display,
+                                                   "\" does not exist")));
+  };
+  const auto element = [&] -> std::optional<uint64_t> {
+    if (parsed->keyword) {
+      const auto* builtin =
+        FindBuiltinType(kPgCatalogSchema, parsed->names.front());
+      SDB_ASSERT(builtin);
+      return static_cast<uint64_t>(builtin->oid);
     }
+    const auto name =
+      duckdb::QualifiedName::FromParts(std::move(parsed->names));
+    if (!name.schema.empty() && name.place.empty() && !name.temporary) {
+      const duckdb::QualifiedName schema{name.schema};
+      if (!session.lookup.Find(NameSet::Schemas, {.name = schema})) {
+        return Miss(soft_error,
+                    SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+                                   ERR_MSG("schema \"", Joined(schema),
+                                           "\" does not exist")));
+      }
+    }
+    return FindTypeNamed(session, name, soft_error);
+  }();
+  if (!element) {
+    return std::nullopt;
   }
-  if (element == kInvalidOid) {
-    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                           ERR_MSG("type \"", display,
-                                                   "\" does not exist")));
+  if (*element == kInvalidOid) {
+    return unknown();
   }
-  const auto typmod = TypmodIn(element, parsed->typmods, display);
+  const auto typmod = TypmodIn(*element, parsed->typmods, display);
   if (!parsed->array) {
-    return ResolvedType{.oid = element, .typmod = typmod};
+    return ResolvedType{.oid = *element, .typmod = typmod};
   }
-  const auto array = ArrayTypeOf(session, element);
+  const auto array = ArrayOf(session, *element);
   if (array == kInvalidOid) {
-    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                           ERR_MSG("type \"", display,
-                                                   "\" does not exist")));
+    return unknown();
   }
   return ResolvedType{.oid = array, .typmod = typmod};
 }
 
-}  // namespace
-
-duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
-  const Session& session, std::string_view text) {
-  const auto names = ParseNames(text, nullptr);
-  if (!names || names->size() != 3 ||
-      duckdb::DatabaseManager::TryGetDefaultDatabase(*session.context) ==
-        names->front()) {
-    return nullptr;
+OutText BuiltinTypeName(const Session& session,
+                        const irs::pg::BuiltinType& builtin, bool qualify) {
+  const auto schema = static_cast<Oid>(builtin.nsp);
+  if (qualify) {
+    return QualifiedOutName(session, schema, builtin.name);
   }
-  auto database = duckdb::Catalog::GetCatalogEntry(
-    *session.context, duckdb::Identifier{names->front()});
-  duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
-  if (!database || !retriever.Shows(database->GetAttached())) {
-    return nullptr;
-  }
-  const duckdb::QualifiedName name{duckdb::Identifier{(*names)[0]},
-                                   duckdb::Identifier{(*names)[1]},
-                                   duckdb::Identifier{(*names)[2]}};
-  for (const auto type : kRelationSets) {
-    if (auto entry = retriever.GetEntry(duckdb::AclMode::NoRights,
-                                        duckdb::EntryLookupInfo{type, name},
-                                        duckdb::OnEntryNotFound::RETURN_NULL)) {
-      return entry;
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-    ERR_MSG("relation \"", absl::StrJoin(*names, "."), "\" does not exist"));
+  return ShortestName(session, schema, NameSet::Types, builtin.name);
 }
 
-std::string_view SqlTypeName(int32_t oid) {
-  switch (oid) {
-    case kBit:
-      return "bit";
-    case kBool:
-      return "boolean";
-    case kBpchar:
-      return "character";
-    case kFloat4:
-      return "real";
-    case kFloat8:
-      return "double precision";
-    case kInt2:
-      return "smallint";
-    case kInt4:
-      return "integer";
-    case kInt8:
-      return "bigint";
-    case kNumeric:
-      return "numeric";
-    case kInterval:
-      return "interval";
-    case kTime:
-      return "time without time zone";
-    case kTimetz:
-      return "time with time zone";
-    case kTimestamp:
-      return "timestamp without time zone";
-    case kTimestamptz:
-      return "timestamp with time zone";
-    case kVarbit:
-      return "bit varying";
-    case kVarchar:
-      return "character varying";
-    case kJson:
-      return "json";
-  }
-  return {};
-}
-
-namespace {
-
-OutText BuiltinTypeName(const Session& session, const BuiltinType& builtin,
-                        bool qualify) {
-  if (!qualify && (builtin.nsp == kPgCatalogSchema ||
-                   FindVisibleType(session, builtin.name) ==
-                     static_cast<uint64_t>(builtin.oid))) {
-    return OutName(builtin.name);
-  }
-  return QualifiedOutName(
-    FindSystemObject(kSystemNamespaces, builtin.nsp)->name, builtin.name);
-}
-
-std::optional<OutText> FormatUserType(const Session& session, uint64_t oid,
-                                      std::optional<int32_t> typmod,
-                                      bool qualify) {
-  if (!session.context) {
-    return std::nullopt;
-  }
-  const auto array = ArrayElementOid(session, oid);
-  const auto element = array != kInvalidOid ? array : oid;
-  const auto object = TypeObject(session, element);
-  if (!object) {
-    return std::nullopt;
-  }
-  auto name = !qualify && FindVisibleType(session, object->name) == element
-                ? OutName(object->name)
-                : OutText{QualifiedOutName(object->schema, object->name)};
-  const std::string_view suffix = array != kInvalidOid ? "[]" : "";
+OutText OwnTypeName(const Session& session, const OwnType& type,
+                    std::optional<int32_t> typmod, bool qualify) {
+  const auto schema = session.View().SchemaOf(*type.object);
+  const std::string_view name = type.object->header.name;
+  auto text = qualify ? OutText{QualifiedOutName(session, schema, name)}
+                      : ShortestName(session, schema, NameSet::Types, name);
+  const std::string_view suffix = type.array ? "[]" : "";
   if (typmod && *typmod >= 0) {
-    return absl::StrCat(AsView(name), "(", *typmod, ")", suffix);
+    return absl::StrCat(AsView(text), "(", *typmod, ")", suffix);
   }
-  if (!suffix.empty()) {
-    return absl::StrCat(AsView(name), suffix);
+  if (type.array) {
+    return absl::StrCat(AsView(text), suffix);
   }
-  return name;
+  return text;
 }
 
 OutText FormatType(const Session& session, uint64_t oid, bool qualify) {
   if (oid == kInvalidOid) {
     return std::string_view{"-"};
   }
-  if (oid < kMaxSystem) {
-    const auto* builtin = FindBuiltinType(static_cast<int32_t>(oid));
-    if (!builtin) {
-      return absl::StrCat(oid);
-    }
+  if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
     if (builtin->IsArray()) {
       return absl::StrCat(
         AsView(
           FormatType(session, static_cast<uint64_t>(builtin->elem), qualify)),
         "[]");
     }
-    if (const auto name = SqlTypeName(builtin->oid); !name.empty()) {
+    if (const auto name = irs::pg::SqlTypeName(builtin->oid); !name.empty()) {
       return name;
     }
     return BuiltinTypeName(session, *builtin, qualify);
   }
-  if (auto name = FormatUserType(session, oid, std::nullopt, qualify)) {
-    return std::move(*name);
+  if (const auto type = FindOwnType(session, oid); type.object) {
+    return OwnTypeName(session, type, std::nullopt, qualify);
   }
   return absl::StrCat(oid);
 }
 
 OutText ClassOut(const Session& session, uint64_t oid) {
-  if (!session.context) {
-    return absl::StrCat(oid);
-  }
   const auto relation = FindRelation(session, oid);
   if (!relation) {
     return absl::StrCat(oid);
   }
-  const auto object = NameOf(*session.transaction, *relation);
-  if (IsTemporary(*relation)) {
-    return OutName(object.name);
-  }
-  return RelationName(session, object.schema, object.name);
+  return ShortestName(session, session.View().SchemaOf(*relation.object),
+                      NameSet::Relations, NameOf(relation));
 }
 
 std::optional<uint64_t> ClassIn(const Session& session, std::string_view text,
                                 irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  auto parts = ParseParts(text, soft_error);
+  if (!parts) {
     return std::nullopt;
   }
-  if (names->size() > 3) {
+  if (parts->size() > 4 ||
+      (parts->size() == 4 && parts->front() != catalog::kTemporarySchema)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("improper relation name (too many dotted names): ",
-                            absl::StrJoin(*names, ".")));
+                            Joined(*parts)));
   }
-  const auto database =
-    duckdb::DatabaseManager::TryGetDefaultDatabase(*session.context);
-  if (names->size() == 3 && database != names->front()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cross-database references are not implemented: \"",
-                            absl::StrJoin(*names, "."), "\""));
+  const auto name = duckdb::QualifiedName::FromParts(std::move(*parts));
+  const auto found = session.lookup.FindRelation({.name = name});
+  if (!found) {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                                           ERR_MSG("relation \"", Joined(name),
+                                                   "\" does not exist")));
   }
-  const duckdb::Identifier name{names->back()};
-  const auto qualified =
-    names->size() == 1
-      ? duckdb::QualifiedName{name}
-      : duckdb::QualifiedName{
-          database, duckdb::Identifier{(*names)[names->size() - 2]}, name};
-  if (const auto oid = ResolveRelation(session, qualified);
-      oid != kInvalidOid) {
-    return oid;
-  }
-  return Miss(soft_error,
-              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                             ERR_MSG("relation \"", absl::StrJoin(*names, "."),
-                                     "\" does not exist")));
+  using Found = std::optional<uint64_t>;
+  return std::visit(absl::Overload{
+                      [](const catalog::LocalRelation& relation) -> Found {
+                        return relation.part != 0 ? relation.part
+                                                  : relation.object->header.oid;
+                      },
+                      [](const catalog::SystemRelation& relation) -> Found {
+                        return relation.object->header.oid;
+                      },
+                      [&](const catalog::RemoteRelation&) -> Found {
+                        return MissOfServer(soft_error, "relation", name);
+                      },
+                    },
+                    *found);
 }
 
-struct ProcArgs {
-  std::span<const duckdb::idx_t> builtin;
-  std::vector<duckdb::idx_t> macro;
-};
+struct Proc {
+  std::span<const duckdb::idx_t> Types() const noexcept {
+    return own_types.empty() ? builtin_types : own_types;
+  }
 
-std::span<const duckdb::idx_t> ArgTypes(const ProcArgs& args) {
-  return args.macro.empty() ? args.builtin
-                            : std::span<const duckdb::idx_t>{args.macro};
-}
-
-struct ProcCandidate {
-  uint64_t oid;
-  uint64_t nsp;
-  ProcArgs args;
-};
-
-struct ProcInfo {
-  uint64_t nsp;
-  std::string_view schema;
+  uint64_t oid = 0;
+  Oid schema = 0;
   std::string_view name;
-  ProcArgs args;
+  std::span<const duckdb::idx_t> builtin_types;
+  std::vector<duckdb::idx_t> own_types;
 };
 
-std::vector<duckdb::idx_t> MacroArgs(const duckdb::MacroFunction& macro) {
-  std::vector<duckdb::idx_t> args;
-  args.reserve(macro.types.size());
-  for (const auto& type : macro.types) {
-    args.emplace_back(CatalogTypeOid(type));
-  }
-  return args;
-}
-
-void CollectProcs(const Session& session, const BuiltinFunctions& builtins,
-                  std::string_view schema, std::string_view name,
-                  std::vector<ProcCandidate>& candidates) {
-  const auto add = [&](uint64_t oid, uint64_t nsp, ProcArgs args) {
-    const auto types = ArgTypes(args);
-    if (absl::c_none_of(candidates, [&](const ProcCandidate& candidate) {
-          return absl::c_equal(ArgTypes(candidate.args), types);
-        })) {
-      candidates.emplace_back(
-        ProcCandidate{.oid = oid, .nsp = nsp, .args = std::move(args)});
-    }
+Proc ProcOf(const BuiltinFunction& function) {
+  return {
+    .oid = function.oid,
+    .schema = static_cast<Oid>(function.nsp),
+    .name = function.name,
+    .builtin_types = function.argtypes,
   };
-  if (const auto* system = FindSystemObject(kSystemNamespaces, schema)) {
-    for (const auto index : builtins.Named(name)) {
+}
+
+Proc ProcOf(const Object& function) {
+  const auto& header = function.header;
+  Proc proc{.oid = header.oid, .schema = header.parent, .name = header.name};
+  for (const auto& parameter :
+       function.As<catalog::FunctionDefinition>().parameters) {
+    if (parameter.IsInput()) {
+      proc.own_types.push_back(ParameterTypeOid(parameter));
+    }
+  }
+  return proc;
+}
+
+std::optional<Proc> FindProc(const Session& session, uint64_t oid) {
+  if (const auto* builtin = BuiltinFunctions::Get().Find(oid)) {
+    return ProcOf(*builtin);
+  }
+  const auto* function = FindShown(session, oid, Kind::Function);
+  return function ? std::optional{ProcOf(*function)} : std::nullopt;
+}
+
+template<typename Is>
+std::optional<Proc> FindProcIf(const Session& session,
+                               const duckdb::QualifiedName& name,
+                               const std::vector<duckdb::LogicalType>* types,
+                               Is&& is) {
+  const auto& builtins = BuiltinFunctions::Get();
+  std::optional<Proc> proc;
+  const auto find_builtin = [&](const Object* object) {
+    return absl::c_any_of(builtins.Named(name.name), [&](uint32_t index) {
       const auto& function = builtins.All()[index];
-      if (function.nsp == system->oid) {
-        add(function.oid, system->oid, ProcArgs{.builtin = function.argtypes});
+      return function.object == object && is(proc.emplace(ProcOf(function)));
+    });
+  };
+  if (!name.temporary && name.place.empty() &&
+      (name.schema.empty() ||
+       name.schema == irs::StaticStrings::kPgCatalogSchema) &&
+      find_builtin(nullptr)) {
+    return proc;
+  }
+  const auto functions =
+    session.lookup.FindFunctions({.name = name}, {.types = types});
+  const bool found = absl::c_any_of(functions, [&](const Object* function) {
+    return catalog::IsBuiltin(function->header.oid)
+             ? find_builtin(function)
+             : session.Sees(*function) && is(proc.emplace(ProcOf(*function)));
+  });
+  return found ? proc : std::nullopt;
+}
+
+struct NamedProcs {
+  std::optional<Proc> first;
+  bool several = false;
+};
+
+NamedProcs FindProcs(const Session& session,
+                     const duckdb::QualifiedName& name) {
+  NamedProcs procs;
+  const auto second = FindProcIf(session, name, nullptr, [&](const Proc& proc) {
+    if (!procs.first) {
+      procs.first = proc;
+    }
+    return !absl::c_equal(procs.first->Types(), proc.Types());
+  });
+  procs.several = static_cast<bool>(second);
+  return procs;
+}
+
+std::vector<duckdb::LogicalType> LogicalTypes(
+  const Session& session, std::span<const duckdb::idx_t> oids) {
+  std::vector<duckdb::LogicalType> types;
+  types.reserve(oids.size());
+  for (const auto oid : oids) {
+    auto& type = types.emplace_back(duckdb::LogicalTypeId::UNKNOWN);
+    if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
+      if (auto logical = BuiltinLogicalType(*builtin);
+          logical.id() != duckdb::LogicalTypeId::INVALID) {
+        type = std::move(logical);
       }
-    }
-    return;
-  }
-  for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
-                          duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
-    if (auto entry = FindInSchema(session, schema, type, name)) {
-      const auto& macro_entry = entry->Cast<duckdb::MacroCatalogEntry>();
-      for (const auto& macro : macro_entry.macros) {
-        if (Shown(session, macro_entry, *macro)) {
-          add(macro_entry.OverloadOid(*macro), entry->ParentSchemaOid(),
-              ProcArgs{.macro = MacroArgs(*macro)});
-        }
-      }
+    } else if (const auto own = FindOwnType(session, oid); own.object) {
+      type = duckdb::TypeOf(*own.object, static_cast<Oid>(oid));
     }
   }
+  return types;
 }
 
-std::vector<ProcCandidate> VisibleProcs(const Session& session,
-                                        const BuiltinFunctions& builtins,
-                                        std::string_view name) {
-  std::vector<ProcCandidate> candidates;
-  for (const auto& schema : session.search_path) {
-    CollectProcs(session, builtins, schema.name, name, candidates);
-  }
-  return candidates;
+std::optional<Proc> FindSignature(const Session& session,
+                                  const duckdb::QualifiedName& name,
+                                  std::span<const duckdb::idx_t> types) {
+  const auto logical = LogicalTypes(session, types);
+  const auto is_same = [&](const Proc& proc) {
+    return absl::c_equal(proc.Types(), types);
+  };
+  auto proc = FindProcIf(session, name, &logical, is_same);
+  return proc ? proc : FindProcIf(session, name, nullptr, is_same);
 }
 
-std::vector<ProcCandidate> FindProcs(const Session& session,
-                                     const BuiltinFunctions& builtins,
-                                     const NameList& names) {
-  const auto object = Deconstruct(session, names);
-  if (object.schema.empty()) {
-    return VisibleProcs(session, builtins, object.name);
-  }
-  std::vector<ProcCandidate> candidates;
-  CollectProcs(session, builtins, object.schema, object.name, candidates);
-  return candidates;
+bool ProcIsVisible(const Session& session, const Proc& proc) {
+  const auto first =
+    FindSignature(session, duckdb::QualifiedName{proc.name}, proc.Types());
+  return first && first->schema == proc.schema;
 }
 
-std::optional<ProcInfo> FindProc(const Session& session,
-                                 const BuiltinFunctions& builtins,
-                                 uint64_t oid) {
-  if (oid < kMaxSystem) {
-    if (const auto* function = builtins.Find(oid)) {
-      return ProcInfo{
-        .nsp = function->nsp,
-        .schema = FindSystemObject(kSystemNamespaces, function->nsp)->name,
-        .name = function->name,
-        .args = {.builtin = function->argtypes}};
-    }
-    return std::nullopt;
-  }
-  const auto found = FindMacro(session, oid);
-  if (!found.entry) {
-    return std::nullopt;
-  }
-  const auto object = NameOf(*session.transaction, *found.entry);
-  return ProcInfo{.nsp = found.entry->ParentSchemaOid(),
-                  .schema = object.schema,
-                  .name = object.name,
-                  .args = {.macro = MacroArgs(*found.macro)}};
+bool IsOnlyProc(const Session& session, const Proc& proc) {
+  const auto procs = FindProcs(session, duckdb::QualifiedName{proc.name});
+  return procs.first && !procs.several && procs.first->oid == proc.oid;
 }
 
-bool ProcVisible(const Session& session, const BuiltinFunctions& builtins,
-                 const ProcInfo& info, bool signature) {
-  const auto candidates = VisibleProcs(session, builtins, info.name);
-  return signature
-           ? absl::c_any_of(candidates,
-                            [&](const ProcCandidate& candidate) {
-                              return candidate.nsp == info.nsp &&
-                                     absl::c_equal(ArgTypes(candidate.args),
-                                                   ArgTypes(info.args));
-                            })
-           : candidates.size() == 1 && candidates.front().nsp == info.nsp;
+template<typename Name>
+std::string Signature(std::string_view name, const Proc& proc,
+                      const Name& type_name) {
+  return absl::StrCat(name, "(",
+                      absl::StrJoin(proc.Types(), ",",
+                                    [&](std::string* out, duckdb::idx_t type) {
+                                      out->append(AsView(type_name(type)));
+                                    }),
+                      ")");
 }
 
-std::string ProcOut(const Session& session, uint64_t oid, bool signature) {
-  if (!session.context) {
+OutText ProcOut(const Session& session, uint64_t oid, bool signature) {
+  const auto proc = FindProc(session, oid);
+  if (!proc) {
     return absl::StrCat(oid);
   }
-  const auto builtins = GetBuiltinFunctions(*session.context);
-  const auto info = FindProc(session, *builtins, oid);
-  if (!info) {
-    return absl::StrCat(oid);
-  }
-  auto name = ProcVisible(session, *builtins, *info, signature)
-                ? QuoteIdentifier(info->name)
-                : QualifiedOutName(info->schema, info->name);
+  auto name =
+    (signature ? ProcIsVisible(session, *proc) : IsOnlyProc(session, *proc))
+      ? OutName(proc->name)
+      : OutText{QualifiedOutName(session, proc->schema, proc->name)};
   if (!signature) {
     return name;
   }
-  return absl::StrCat(
-    name, "(",
-    absl::StrJoin(ArgTypes(info->args), ",",
-                  [&](std::string* out, duckdb::idx_t arg) {
-                    out->append(AsView(FormatType(session, arg, false)));
-                  }),
-    ")");
+  return Signature(AsView(name), *proc, [&](duckdb::idx_t type) {
+    return FormatType(session, type, false);
+  });
 }
 
 std::optional<uint64_t> ProcIn(const Session& session, std::string_view text,
                                irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  const auto name = ParseName(text, soft_error);
+  if (!name) {
     return std::nullopt;
   }
-  const auto builtins = GetBuiltinFunctions(*session.context);
-  const auto candidates = FindProcs(session, *builtins, *names);
-  if (candidates.empty()) {
+  const auto procs = FindProcs(session, *name);
+  if (!procs.first) {
     return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                                            ERR_MSG("function \"", text,
                                                    "\" does not exist")));
   }
-  if (candidates.size() > 1) {
+  if (procs.several) {
     return Miss(
       soft_error,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
                      ERR_MSG("more than one function named \"", text, "\"")));
   }
-  return candidates.front().oid;
+  return procs.first->oid;
 }
 
-struct Signature {
-  NameList names;
-  std::vector<duckdb::idx_t> args;
+struct WrittenSignature {
+  duckdb::QualifiedName name;
+  std::vector<duckdb::idx_t> types;
 };
 
-std::optional<Signature> ParseSignature(const Session& session,
-                                        std::string_view text, bool allow_none,
-                                        irs::pg::SqlErrorData* soft_error) {
+std::optional<WrittenSignature> ParseSignature(
+  const Session& session, std::string_view text, bool allow_none,
+  irs::pg::SqlErrorData* soft_error) {
+  const auto malformed = [&](std::string_view message) {
+    return Miss(soft_error,
+                SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                               ERR_MSG(message)));
+  };
   bool quoted = false;
   size_t open = 0;
   for (; open < text.size(); ++open) {
@@ -1352,21 +1082,17 @@ std::optional<Signature> ParseSignature(const Session& session,
     }
   }
   if (open == text.size()) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                               ERR_MSG("expected a left parenthesis")));
+    return malformed("expected a left parenthesis");
   }
-  auto names = ParseNames(text.substr(0, open), soft_error);
-  if (!names) {
+  auto name = ParseName(text.substr(0, open), soft_error);
+  if (!name) {
     return std::nullopt;
   }
   auto rest = absl::StripTrailingAsciiWhitespace(text.substr(open + 1));
   if (!absl::ConsumeSuffix(&rest, ")")) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                               ERR_MSG("expected a right parenthesis")));
+    return malformed("expected a right parenthesis");
   }
-  std::vector<duckdb::idx_t> args;
+  std::vector<duckdb::idx_t> types;
   size_t pos = 0;
   bool had_comma = false;
   while (true) {
@@ -1375,9 +1101,7 @@ std::optional<Signature> ParseSignature(const Session& session,
     }
     if (pos == rest.size()) {
       if (had_comma) {
-        return Miss(soft_error, SQL_ERROR_DATA(
-                                  ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                                  ERR_MSG("expected a type name")));
+        return malformed("expected a type name");
       }
       break;
     }
@@ -1396,9 +1120,7 @@ std::optional<Signature> ParseSignature(const Session& session,
       }
     }
     if (quoted || depth != 0) {
-      return Miss(soft_error,
-                  SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                                 ERR_MSG("improper type name")));
+      return malformed("improper type name");
     }
     const auto type_name =
       absl::StripTrailingAsciiWhitespace(rest.substr(start, pos - start));
@@ -1406,22 +1128,20 @@ std::optional<Signature> ParseSignature(const Session& session,
     if (had_comma) {
       ++pos;
     }
-    if (args.size() >= kMaxFunctionArgs) {
-      return Miss(soft_error,
-                  SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                                 ERR_MSG("too many arguments")));
+    if (types.size() >= kMaxFunctionArgs) {
+      return malformed("too many arguments");
     }
     if (allow_none && absl::EqualsIgnoreCase(type_name, "none")) {
-      args.emplace_back(0);
+      types.emplace_back(0);
       continue;
     }
     const auto type = ResolveType(session, type_name, soft_error);
     if (!type) {
       return std::nullopt;
     }
-    args.emplace_back(type->oid);
+    types.emplace_back(type->oid);
   }
-  return Signature{.names = std::move(*names), .args = std::move(args)};
+  return WrittenSignature{.name = std::move(*name), .types = std::move(types)};
 }
 
 std::optional<uint64_t> ProcedureIn(const Session& session,
@@ -1431,29 +1151,25 @@ std::optional<uint64_t> ProcedureIn(const Session& session,
   if (!signature) {
     return std::nullopt;
   }
-  const auto builtins = GetBuiltinFunctions(*session.context);
-  const auto candidates = FindProcs(session, *builtins, signature->names);
+  const auto proc = FindSignature(session, signature->name, signature->types);
   SDB_PARK_ONCE_ON_FAILURE("pause_procedure_in_after_find");
-  for (const auto& candidate : candidates) {
-    if (absl::c_equal(ArgTypes(candidate.args), signature->args)) {
-      return candidate.oid;
-    }
+  if (proc) {
+    return proc->oid;
   }
   return Miss(soft_error, SQL_ERROR_DATA(
                             ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                             ERR_MSG("function \"", text, "\" does not exist")));
 }
 
-std::optional<uint64_t> OperIn(const Session& session, std::string_view text,
+std::optional<uint64_t> OperIn(std::string_view text,
                                irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  const auto name = ParseName(text, soft_error);
+  if (!name) {
     return std::nullopt;
   }
-  Deconstruct(session, *names);
   return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                                          ERR_MSG("operator does not exist: ",
-                                                 absl::StrJoin(*names, "."))));
+                                                 Joined(*name))));
 }
 
 std::optional<uint64_t> OperatorIn(const Session& session,
@@ -1463,7 +1179,7 @@ std::optional<uint64_t> OperatorIn(const Session& session,
   if (!signature) {
     return std::nullopt;
   }
-  if (signature->args.size() == 1) {
+  if (signature->types.size() == 1) {
     return Miss(
       soft_error,
       SQL_ERROR_DATA(
@@ -1471,33 +1187,31 @@ std::optional<uint64_t> OperatorIn(const Session& session,
         ERR_HINT(
           "Use NONE to denote the missing argument of a unary operator.")));
   }
-  if (signature->args.size() != 2) {
+  if (signature->types.size() != 2) {
     return Miss(soft_error,
                 SQL_ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
                                ERR_MSG("too many arguments"),
                                ERR_HINT("Provide two argument types for "
                                         "operator.")));
   }
-  Deconstruct(session, signature->names);
   return Miss(soft_error,
               SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                              ERR_MSG("operator does not exist: ", text)));
 }
 
-std::optional<uint64_t> CollationIn(const Session& session,
-                                    std::string_view text,
+std::optional<uint64_t> CollationIn(std::string_view text,
                                     irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  const auto name = ParseName(text, soft_error);
+  if (!name) {
     return std::nullopt;
   }
-  const auto object = Deconstruct(session, *names);
-  if (object.schema.empty() ||
-      object.schema == irs::StaticStrings::kPgCatalogSchema) {
+  if (!name->temporary &&
+      (name->schema.empty() ||
+       name->schema == irs::StaticStrings::kPgCatalogSchema)) {
     const auto collations = BuiltinCollations();
     const auto it =
       absl::c_find_if(collations, [&](const BuiltinCollation& collation) {
-        return collation.name == object.name;
+        return name->name == collation.name;
       });
     if (it != collations.end()) {
       return static_cast<uint64_t>(it->oid);
@@ -1506,7 +1220,7 @@ std::optional<uint64_t> CollationIn(const Session& session,
   return Miss(
     soft_error,
     SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                   ERR_MSG("collation \"", absl::StrJoin(*names, "."),
+                   ERR_MSG("collation \"", Joined(*name),
                            "\" for encoding \"UTF8\" does not exist")));
 }
 
@@ -1517,108 +1231,96 @@ OutText CollationOut(uint64_t oid) {
   return absl::StrCat(oid);
 }
 
-std::optional<uint64_t> ConfigIn(const Session& session, std::string_view text,
+std::optional<uint64_t> ConfigIn(std::string_view text,
                                  irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  const auto name = ParseName(text, soft_error);
+  if (!name) {
     return std::nullopt;
   }
-  Deconstruct(session, *names);
-  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                         ERR_MSG("text search configuration \"",
-                                                 absl::StrJoin(*names, "."),
-                                                 "\" does not exist")));
-}
-
-uint64_t FindVisibleDictionary(const Session& session, std::string_view name) {
-  for (const auto& schema : session.search_path) {
-    if (auto entry = FindInSchema(session, schema.name,
-                                  duckdb::CatalogType::TOKENIZER_ENTRY, name)) {
-      return entry->oid;
-    }
-  }
-  return kInvalidOid;
+  return Miss(soft_error,
+              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                             ERR_MSG("text search configuration \"",
+                                     Joined(*name), "\" does not exist")));
 }
 
 std::optional<uint64_t> DictionaryIn(const Session& session,
                                      std::string_view text,
                                      irs::pg::SqlErrorData* soft_error) {
-  const auto names = ParseNames(text, soft_error);
-  if (!names) {
+  const auto name = ParseName(text, soft_error);
+  if (!name) {
     return std::nullopt;
   }
-  const auto object = Deconstruct(session, *names);
-  if (object.schema.empty()) {
-    if (const auto oid = FindVisibleDictionary(session, object.name);
-        oid != kInvalidOid) {
-      return oid;
-    }
-  } else if (auto entry = FindInSchema(session, object.schema,
-                                       duckdb::CatalogType::TOKENIZER_ENTRY,
-                                       object.name)) {
-    return entry->oid;
+  if (const auto* found =
+        session.lookup.Find(NameSet::Dictionaries, {.name = *name})) {
+    return found->header.oid;
   }
-  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                         ERR_MSG("text search dictionary \"",
-                                                 absl::StrJoin(*names, "."),
-                                                 "\" does not exist")));
+  return Miss(soft_error,
+              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                             ERR_MSG("text search dictionary \"", Joined(*name),
+                                     "\" does not exist")));
 }
 
 OutText DictionaryOut(const Session& session, uint64_t oid) {
-  auto entry = EntryByOid(session, oid);
-  if (!entry || entry->type != duckdb::CatalogType::TOKENIZER_ENTRY) {
+  const auto* dictionary = FindShown(session, oid, Kind::Dictionary);
+  if (!dictionary) {
     return absl::StrCat(oid);
   }
-  const auto object = NameOf(*session.transaction, *entry);
-  if (FindVisibleDictionary(session, object.name) == oid) {
-    return OutName(object.name);
-  }
-  return QualifiedOutName(object.schema, object.name);
+  const auto& header = dictionary->header;
+  return ShortestName(session, header.parent, NameSet::Dictionaries,
+                      header.name);
 }
 
 std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
                                irs::pg::SqlErrorData* soft_error) {
-  const auto name = ParseSingleName(text, soft_error);
-  if (!name) {
-    return std::nullopt;
+  const auto parts = duckdb::QualifiedName::SplitParts(text);
+  if (!parts || parts->size() != 1) {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_NAME),
+                                           ERR_MSG("invalid name syntax")));
   }
-  const auto roles = catalog::RolesOf(session.context);
-  if (const auto role = roles->FindByName(*name); role.IsValid()) {
-    return role.GetIndex();
+  if (const auto* role = FindRole(session.View(), parts->front())) {
+    return role->header.oid;
   }
-  return Miss(soft_error,
-              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                             ERR_MSG("role \"", *name, "\" does not exist")));
+  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                                         ERR_MSG("role \"", Joined(*parts),
+                                                 "\" does not exist")));
 }
 
-std::string RoleOut(const Session& session, uint64_t oid) {
-  if (session.context) {
-    const auto roles = catalog::RolesOf(session.context);
-    if (const auto name = roles->NameOf(oid); !name.empty()) {
-      return QuoteIdentifier(name);
-    }
-  }
-  return absl::StrCat(oid);
+OutText RoleOut(const Session& session, uint64_t oid) {
+  const auto* role = FindShown(session, oid, Kind::Role);
+  return role ? OutName(role->header.name) : OutText{absl::StrCat(oid)};
 }
 
 std::optional<uint64_t> NamespaceIn(const Session& session,
                                     std::string_view text,
                                     irs::pg::SqlErrorData* soft_error) {
-  const auto name = ParseSingleName(text, soft_error);
-  if (!name) {
+  auto parts = ParseParts(text, soft_error);
+  if (!parts) {
     return std::nullopt;
   }
-  return SchemaOid(session, *name, soft_error);
+  const auto name = duckdb::QualifiedName::SchemaFromParts(std::move(*parts));
+  const auto* found =
+    name.IsQualified() ? nullptr : FindTemporarySchema(session, name.name);
+  if (!found) {
+    found = session.lookup.Find(NameSet::Schemas, {.name = name});
+  }
+  if (!found) {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+                                           ERR_MSG("schema \"", Joined(name),
+                                                   "\" does not exist")));
+  }
+  if (found->header.oid == 0) {
+    return MissOfServer(soft_error, "schema", name);
+  }
+  return found->header.oid;
 }
 
 OutText NamespaceOut(const Session& session, uint64_t oid) {
-  if (const auto* system = FindSystemObject(kSystemNamespaces, oid)) {
-    return system->name;
+  const auto* schema = FindShown(session, oid, Kind::Schema);
+  if (!schema) {
+    return absl::StrCat(oid);
   }
-  if (auto schema = SchemaByOid(session, oid)) {
-    return OutName(schema->name.GetIdentifierName());
-  }
-  return absl::StrCat(oid);
+  return catalog::Printer{session.View(), session.lookup.Scope().place}.Name(
+    *schema);
 }
 
 bool IsNumericOid(std::string_view text) {
@@ -1627,11 +1329,12 @@ bool IsNumericOid(std::string_view text) {
 
 std::optional<uint64_t> ParseOid(std::string_view text,
                                  irs::pg::SqlErrorData* soft_error) {
-  int64_t oid = 0;
+  uint64_t oid = 0;
   const auto* end = text.data() + text.size();
   const auto parsed = fast_float::from_chars(
     text.data(), end, oid, text.size() > 1 && text.front() == '0' ? 8 : 10);
-  if (parsed.ec == std::errc::result_out_of_range) {
+  if (parsed.ec == std::errc::result_out_of_range ||
+      oid > std::numeric_limits<Oid>::max()) {
     return Miss(soft_error,
                 SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                                ERR_MSG("value \"", text,
@@ -1658,39 +1361,46 @@ std::string IntervalTypmodOut(int32_t typmod) {
   return out;
 }
 
-constexpr std::array kTypmodlessTypes{kBool,   kInt2,   kInt4, kInt8,
-                                      kFloat4, kFloat8, kJson};
+constexpr std::array kTypmodlessTypes{
+  irs::pg::kBool,   irs::pg::kInt2,   irs::pg::kInt4, irs::pg::kInt8,
+  irs::pg::kFloat4, irs::pg::kFloat8, irs::pg::kJson};
 
 }  // namespace
+
+std::string QualifiedOutName(const Session& session, Oid schema,
+                             std::string_view name) {
+  const auto& view = session.View();
+  const catalog::Printer printer{view, session.lookup.Scope().place};
+  return absl::StrCat(printer.Name(view.Get(schema)), ".",
+                      AsView(OutName(name)));
+}
 
 std::string TypeIdentity(const Session& session, uint64_t oid) {
   return std::string{AsView(FormatType(session, oid, true))};
 }
 
 std::string ProcIdentity(const Session& session, uint64_t oid) {
-  const auto builtins = GetBuiltinFunctions(*session.context);
-  const auto info = FindProc(session, *builtins, oid);
-  SDB_ASSERT(info);
-  return absl::StrCat(QualifiedOutName(info->schema, info->name), "(",
-                      absl::StrJoin(ArgTypes(info->args), ",",
-                                    [&](std::string* out, duckdb::idx_t arg) {
-                                      out->append(TypeIdentity(session, arg));
-                                    }),
-                      ")");
+  const auto proc = FindProc(session, oid);
+  SDB_ASSERT(proc);
+  return Signature(
+    QualifiedOutName(session, proc->schema, proc->name), *proc,
+    [&](duckdb::idx_t type) { return FormatType(session, type, true); });
 }
 
 OutText FormatTypeOut(const Session& session, uint64_t oid,
                       std::optional<int32_t> typmod) {
   if (oid == kInvalidOid) {
-    return FormatType(session, oid, false);
+    return std::string_view{"-"};
   }
-  if (oid >= kMaxSystem) {
-    return FormatUserType(session, oid, typmod, false)
-      .value_or(std::string_view{"???"});
-  }
-  const auto* builtin = FindBuiltinType(static_cast<int32_t>(oid));
+  const bool has_typmod = typmod && *typmod >= 0;
+  const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid));
   if (!builtin) {
-    return std::string_view{"???"};
+    const auto type = FindOwnType(session, oid);
+    if (!type.object) {
+      return std::string_view{"???"};
+    }
+    return has_typmod ? OwnTypeName(session, type, typmod, false)
+                      : RegOut(session, RegKind::Type, oid);
   }
   if (builtin->IsArray()) {
     return absl::StrCat(
@@ -1698,51 +1408,54 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
         FormatTypeOut(session, static_cast<uint64_t>(builtin->elem), typmod)),
       "[]");
   }
-  if (typmod && *typmod < 0 &&
-      (builtin->oid == kBit || builtin->oid == kBpchar)) {
-    return BuiltinTypeName(session, *builtin, false);
+  if (!has_typmod) {
+    return typmod && (builtin->oid == kBit || builtin->oid == kBpchar)
+             ? BuiltinTypeName(session, *builtin, false)
+             : RegOut(session, RegKind::Type, oid);
   }
-  if (typmod && *typmod >= 0) {
-    const auto sql = SqlTypeName(builtin->oid);
-    switch (builtin->oid) {
-      case kBit:
-      case kVarbit:
-        return absl::StrCat(sql, "(", *typmod, ")");
-      case kBpchar:
-      case kVarchar:
-        if (*typmod <= kVarHdrSz) {
-          return sql;
-        }
-        return absl::StrCat(sql, "(", *typmod - kVarHdrSz, ")");
-      case kNumeric:
-        if (*typmod < kVarHdrSz) {
-          return sql;
-        }
-        return absl::StrCat(sql, "(", NumericTypmodPrecision(*typmod), ",",
-                            NumericTypmodScale(*typmod), ")");
-      case kTime:
-      case kTimetz:
-      case kTimestamp:
-      case kTimestamptz: {
-        const auto space = sql.find(' ');
-        return absl::StrCat(sql.substr(0, space), "(", *typmod, ")",
-                            sql.substr(space));
+  const auto sql = irs::pg::SqlTypeName(builtin->oid);
+  switch (builtin->oid) {
+    case kBit:
+    case kVarbit:
+      return absl::StrCat(sql, "(", *typmod, ")");
+    case kBpchar:
+    case kVarchar:
+      if (*typmod <= kVarHdrSz) {
+        return sql;
       }
-      case kInterval:
-        return absl::StrCat(sql, IntervalTypmodOut(*typmod));
+      return absl::StrCat(sql, "(", *typmod - kVarHdrSz, ")");
+    case kNumeric:
+      if (*typmod < kVarHdrSz) {
+        return sql;
+      }
+      return absl::StrCat(sql, "(", irs::pg::NumericTypmodPrecision(*typmod),
+                          ",", irs::pg::NumericTypmodScale(*typmod), ")");
+    case kTime:
+    case kTimetz:
+    case kTimestamp:
+    case kTimestamptz: {
+      const auto space = sql.find(' ');
+      return absl::StrCat(sql.substr(0, space), "(", *typmod, ")",
+                          sql.substr(space));
     }
+    case kInterval:
+      return absl::StrCat(sql, IntervalTypmodOut(*typmod));
   }
-  if (typmod && *typmod >= 0 &&
-      !absl::c_linear_search(kTypmodlessTypes, builtin->oid)) {
-    return absl::StrCat(AsView(FormatType(session, oid, false)), "(", *typmod,
-                        ")");
-  }
-  return FormatType(session, oid, false);
+  auto name = RegOut(session, RegKind::Type, oid);
+  return absl::c_linear_search(kTypmodlessTypes, builtin->oid)
+           ? std::move(name)
+           : OutText{absl::StrCat(AsView(name), "(", *typmod, ")")};
 }
 
-namespace {
+OutText FormatTypeOut(const Session& session, const duckdb::LogicalType& type) {
+  return FormatTypeOut(session, irs::pg::CatalogTypeOid(type), std::nullopt);
+}
 
-OutText RegText(const Session& session, RegKind kind, uint64_t oid) {
+OutText RegOut(const Session& session, RegKind kind, uint64_t oid) {
+  if (oid == kInvalidOid) {
+    return std::string_view{
+      kind == RegKind::Oper || kind == RegKind::Operator ? "0" : "-"};
+  }
   switch (kind) {
     case RegKind::Proc:
       return ProcOut(session, oid, false);
@@ -1767,76 +1480,12 @@ OutText RegText(const Session& session, RegKind kind, uint64_t oid) {
   }
 }
 
-IRS_NO_INLINE std::string_view CacheRegOut(const Session& session, RegKind kind,
-                                           uint64_t oid, uint64_t key,
-                                           RegOutRecent& recent) {
-  if (session.reg_out.size() >= kRegOutLimit) {
-    session.reg_out.clear();
-    session.reg_out_texts.clear();
-    session.reg_out_recent = {};
+std::string_view RegTexts::Of(RegKind kind, uint64_t oid) {
+  auto& known = _known[oid % _known.size()];
+  if (known.oid != oid || known.kind != kind || oid == kInvalidOid) {
+    known = {.oid = oid, .kind = kind, .text = RegOut(_session, kind, oid)};
   }
-  const auto tag = std::to_underlying(kind);
-  const auto [it, inserted] = session.reg_out.try_emplace({tag, oid});
-  if (inserted) {
-    auto text = RegText(session, kind, oid);
-    auto* built = std::get_if<std::string>(&text);
-    it->second = built ? session.reg_out_texts.emplace_back(std::move(*built))
-                       : *std::get_if<std::string_view>(&text);
-  }
-  recent = {.key = key, .text = it->second};
-  return it->second;
-}
-
-}  // namespace
-
-std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid) {
-  if (oid == kInvalidOid) {
-    return kind == RegKind::Oper || kind == RegKind::Operator ? "0" : "-";
-  }
-  const auto key = oid ^ (uint64_t{std::to_underlying(kind)} << 56);
-  auto& recent =
-    session.reg_out_recent[(key * uint64_t{0x9E3779B97F4A7C15}) >> 58];
-  if (recent.key == key) {
-    return recent.text;
-  }
-  return CacheRegOut(session, kind, oid, key, recent);
-}
-
-std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
-  if (IsRegtype(type)) {
-    return RegKind::Type;
-  }
-  if (IsRegclass(type)) {
-    return RegKind::Class;
-  }
-  if (IsRegnamespace(type)) {
-    return RegKind::Namespace;
-  }
-  if (IsRegproc(type)) {
-    return RegKind::Proc;
-  }
-  if (IsRegprocedure(type)) {
-    return RegKind::Procedure;
-  }
-  if (IsRegoper(type)) {
-    return RegKind::Oper;
-  }
-  if (IsRegoperator(type)) {
-    return RegKind::Operator;
-  }
-  if (IsRegrole(type)) {
-    return RegKind::Role;
-  }
-  if (IsRegconfig(type)) {
-    return RegKind::Config;
-  }
-  if (IsRegdictionary(type)) {
-    return RegKind::Dictionary;
-  }
-  if (IsRegcollation(type)) {
-    return RegKind::Collation;
-  }
-  return std::nullopt;
+  return AsView(known.text);
 }
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
@@ -1854,7 +1503,7 @@ std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
     case RegKind::Procedure:
       return ProcedureIn(session, text, soft_error);
     case RegKind::Oper:
-      return OperIn(session, text, soft_error);
+      return OperIn(text, soft_error);
     case RegKind::Operator:
       return OperatorIn(session, text, soft_error);
     case RegKind::Class:
@@ -1865,9 +1514,9 @@ std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
       }
       return std::nullopt;
     case RegKind::Collation:
-      return CollationIn(session, text, soft_error);
+      return CollationIn(text, soft_error);
     case RegKind::Config:
-      return ConfigIn(session, text, soft_error);
+      return ConfigIn(text, soft_error);
     case RegKind::Dictionary:
       return DictionaryIn(session, text, soft_error);
     case RegKind::Role:
@@ -1877,136 +1526,111 @@ std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
   }
 }
 
-bool RelationVisible(const Session& session, std::string_view schema,
-                     std::string_view name) {
-  if (TemporaryRelationOid(session, name) != kInvalidOid) {
-    return false;
-  }
-  for (const auto& path : session.search_path) {
-    if (path.name == schema) {
-      return true;
-    }
-    if (RelationOid(session, path, name) != kInvalidOid) {
-      return false;
-    }
-  }
-  return false;
-}
-
-OutText RelationName(const Session& session, std::string_view schema,
-                     std::string_view name) {
-  if (RelationVisible(session, schema, name)) {
-    return OutName(name);
-  }
-  return QualifiedOutName(schema, name);
+bool TypeExists(const Session& session, uint64_t oid) {
+  return FindBuiltinType(static_cast<int64_t>(oid)) ||
+         FindOwnType(session, oid).object;
 }
 
 std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   const auto relation = FindRelation(session, oid);
   if (!relation) {
-    return std::nullopt;
+    const auto* other = FindOfOtherSession(session, oid);
+    return other && catalog::IsRelation(other->header.kind)
+             ? std::optional{false}
+             : std::nullopt;
   }
-  if (IsTemporary(*relation)) {
-    return true;
-  }
-  const auto object = NameOf(*session.transaction, *relation);
-  return RelationVisible(session, object.schema, object.name);
-}
-
-bool TypeExists(const Session& session, uint64_t oid) {
-  return TypeObject(session, oid) || ArrayElementEntry(session, oid);
+  return session.lookup.LeadsTo(session.View().SchemaOf(*relation.object),
+                                NameSet::Relations, NameOf(relation));
 }
 
 std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid) {
-  if (const auto object = TypeObject(session, oid)) {
-    return FindVisibleType(session, object->name) == oid;
+  if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
+    return session.lookup.LeadsTo(static_cast<Oid>(builtin->nsp),
+                                  NameSet::Types, builtin->name);
   }
-  const auto element = ArrayElementEntry(session, oid);
-  if (!element) {
-    return std::nullopt;
+  const auto type = FindOwnType(session, oid);
+  if (!type.object) {
+    const auto* other = FindOfOtherSession(session, oid);
+    return other && (TypeOidOf(*other) == oid || ArrayTypeOf(*other) == oid)
+             ? std::optional{false}
+             : std::nullopt;
   }
-  return FindVisibleType(session,
-                         ArrayTypeName(*session.transaction, *element)) == oid;
+  return session.lookup.LeadsTo(session.View().SchemaOf(*type.object),
+                                NameSet::Types, type.object->header.name);
 }
 
 std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid) {
-  const auto builtins = GetBuiltinFunctions(*session.context);
-  const auto info = FindProc(session, *builtins, oid);
-  if (!info) {
+  if (const auto proc = FindProc(session, oid)) {
+    return ProcIsVisible(session, *proc);
+  }
+  const auto* other = FindOfOtherSession(session, oid);
+  return other && other->header.kind == catalog::Kind::Function
+           ? std::optional{false}
+           : std::nullopt;
+}
+
+std::optional<bool> CollationIsVisible(const Session&, uint64_t oid) {
+  const auto* collation = FindBuiltinCollation(static_cast<int64_t>(oid));
+  if (!collation) {
     return std::nullopt;
   }
-  return ProcVisible(session, *builtins, *info, true);
+  const auto collations = BuiltinCollations();
+  return absl::c_find_if(collations, [&](const BuiltinCollation& other) {
+           return other.name == collation->name;
+         })->oid == collation->oid;
+}
+
+std::optional<bool> DictionaryIsVisible(const Session& session, uint64_t oid) {
+  const auto* dictionary = FindShown(session, oid, Kind::Dictionary);
+  if (!dictionary) {
+    return std::nullopt;
+  }
+  const auto& header = dictionary->header;
+  return session.lookup.LeadsTo(header.parent, NameSet::Dictionaries,
+                                header.name);
 }
 
 namespace {
 
 template<RegKind Kind>
-void ToRegFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                   duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
+std::optional<uint64_t> ToReg(const Session& session, std::string_view text) {
   irs::pg::SqlErrorData error;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t text) -> duckdb::optional<int64_t> {
-      const auto oid = RegIn(session, Kind, text.AsView(), &error);
-      if (!oid) {
-        return duckdb::nullopt;
-      }
-      return static_cast<int64_t>(*oid);
-    });
+  return RegIn(session, Kind, text, &error);
 }
 
-void ToRegtypmodFunction(duckdb::DataChunk& args,
-                         duckdb::ExpressionState& state,
-                         duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
+std::optional<int32_t> ToTypmod(const Session& session, std::string_view text) {
   irs::pg::SqlErrorData error;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t text) -> duckdb::optional<int32_t> {
-      const auto type = ResolveType(session, text.AsView(), &error);
-      if (!type) {
-        return duckdb::nullopt;
-      }
-      return type->typmod;
-    });
+  const auto type = ResolveType(session, text, &error);
+  return type ? std::optional{type->typmod} : std::nullopt;
 }
 
-void RegisterToRegFunction(duckdb::ExtensionLoader& loader,
-                           std::string_view name, duckdb::LogicalType type,
-                           duckdb::scalar_function_t function) {
-  duckdb::ScalarFunction scalar{
-    {duckdb::LogicalType::VARCHAR}, std::move(type), std::move(function)};
-  scalar.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  scalar.SetFallible();
-  RegisterScalar(loader, irs::StaticStrings::kPgCatalogSchema, name,
-                 duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-                 InitSession, {scalar});
+template<auto Of>
+SystemScalar FromText(std::string_view name, duckdb::LogicalType type) {
+  return {
+    .name = name,
+    .function = Scalar<Of>({duckdb::LogicalType::VARCHAR}, std::move(type)),
+    .fallible = true,
+  };
 }
 
 }  // namespace
 
-void RegisterRegprocFunctions(duckdb::ExtensionLoader& loader) {
-  RegisterToRegFunction(loader, "to_regproc", REGPROC(),
-                        ToRegFunction<RegKind::Proc>);
-  RegisterToRegFunction(loader, "to_regprocedure", REGPROCEDURE(),
-                        ToRegFunction<RegKind::Procedure>);
-  RegisterToRegFunction(loader, "to_regoper", REGOPER(),
-                        ToRegFunction<RegKind::Oper>);
-  RegisterToRegFunction(loader, "to_regoperator", REGOPERATOR(),
-                        ToRegFunction<RegKind::Operator>);
-  RegisterToRegFunction(loader, "to_regclass", REGCLASS(),
-                        ToRegFunction<RegKind::Class>);
-  RegisterToRegFunction(loader, "to_regtype", REGTYPE(),
-                        ToRegFunction<RegKind::Type>);
-  RegisterToRegFunction(loader, "to_regcollation", REGCOLLATION(),
-                        ToRegFunction<RegKind::Collation>);
-  RegisterToRegFunction(loader, "to_regrole", REGROLE(),
-                        ToRegFunction<RegKind::Role>);
-  RegisterToRegFunction(loader, "to_regnamespace", REGNAMESPACE(),
-                        ToRegFunction<RegKind::Namespace>);
-  RegisterToRegFunction(loader, "to_regtypemod", duckdb::LogicalType::INTEGER,
-                        ToRegtypmodFunction);
+void RegisterRegprocFunctions(duckdb::BuiltinFunctions& loader) {
+  using enum RegKind;
+  RegisterScalars(
+    loader,
+    {
+      FromText<&ToReg<Proc>>("to_regproc", irs::pg::REGPROC()),
+      FromText<&ToReg<Procedure>>("to_regprocedure", irs::pg::REGPROCEDURE()),
+      FromText<&ToReg<Oper>>("to_regoper", irs::pg::REGOPER()),
+      FromText<&ToReg<Operator>>("to_regoperator", irs::pg::REGOPERATOR()),
+      FromText<&ToReg<Class>>("to_regclass", irs::pg::REGCLASS()),
+      FromText<&ToReg<Type>>("to_regtype", irs::pg::REGTYPE()),
+      FromText<&ToReg<Collation>>("to_regcollation", irs::pg::REGCOLLATION()),
+      FromText<&ToReg<Role>>("to_regrole", irs::pg::REGROLE()),
+      FromText<&ToReg<Namespace>>("to_regnamespace", irs::pg::REGNAMESPACE()),
+      FromText<&ToTypmod>("to_regtypemod", duckdb::LogicalType::INTEGER),
+    });
 }
 
 }  // namespace sdb::pg

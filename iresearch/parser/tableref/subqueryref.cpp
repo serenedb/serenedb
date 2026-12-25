@@ -1,18 +1,19 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 
-#include "iresearch/common/limits.hpp"
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-string SubqueryRef::ToString() const {
-	string result = "(" + subquery->ToString() + ")";
-	return BaseToString(result, column_name_alias);
+std::string SubqueryRef::ToString() const {
+	return BaseToString(absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"), column_name_alias);
 }
 
 SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {
 }
 
-SubqueryRef::SubqueryRef(unique_ptr<SelectStatement> subquery_p, Identifier alias_p)
+SubqueryRef::SubqueryRef(std::unique_ptr<SelectStatement> subquery_p, Identifier alias_p)
     : TableRef(TableReferenceType::SUBQUERY), subquery(std::move(subquery_p)) {
 	this->alias = std::move(alias_p);
 }
@@ -22,12 +23,12 @@ bool SubqueryRef::Equals(const TableRef &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<SubqueryRef>();
-	return subquery->Equals(*other.subquery);
+	return lateral == other.lateral && subquery->Equals(*other.subquery);
 }
 
-unique_ptr<TableRef> SubqueryRef::Copy() {
-	auto copy = make_uniq<SubqueryRef>(unique_ptr_cast<SQLStatement, SelectStatement>(subquery->Copy()), alias);
-	copy->column_name_alias = column_name_alias;
+std::unique_ptr<TableRef> SubqueryRef::Copy() {
+	auto copy = std::make_unique<SubqueryRef>(irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
+	copy->lateral = lateral;
 	CopyProperties(*copy);
 	return std::move(copy);
 }

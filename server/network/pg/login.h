@@ -24,7 +24,10 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,11 +36,14 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/task.hpp>
 
+#include "catalog/oid.h"
+#include "catalog/role_graph.h"
+#include "catalog/version.h"
+#include "network/credentials.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
 #include "network/pg/oauth.h"
 #include "network/pg/tls_peer.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 
@@ -64,12 +70,32 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
                           hba::HostLookup& host);
 
 struct RoleLogin {
-  uint64_t oid = 0;
+  catalog::Oid oid = 0;
   bool can_login = false;
   bool password_expired = false;
+  int64_t valid_until = std::numeric_limits<int64_t>::max();
 };
 
 RoleLogin ReadRoleLogin(std::string_view user);
+
+std::optional<Credential> CredentialOf(std::string_view user);
+
+irs::pg::ScramVerifier MockScram(std::string_view user);
+
+class LoginMark final {
+ public:
+  LoginMark();
+
+  void Keep(catalog::Oid role);
+  bool IsCurrent();
+
+ private:
+  uint64_t _rules;
+  catalog::Tick _commit;
+  catalog::VersionPtr _stored;
+  catalog::ObjectPtr _role;
+  std::shared_ptr<const catalog::RoleGraph> _roles;
+};
 
 enum class LoginStatus : uint8_t {
   kOk,
@@ -85,7 +111,19 @@ struct LoginResult {
   LoginStatus status = LoginStatus::kFailed;
   hba::Method method = hba::Method::ImplicitReject;
   std::string system_user;
+  int64_t expires = std::numeric_limits<int64_t>::max();
+  std::string claims;
 };
+
+const hba::Rule* TokenRule(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                           std::string_view database, hba::HostLookup& host);
+
+std::string TokenRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                      std::string_view database, hba::HostLookup& host,
+                      std::string_view token);
+
+std::string CertRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                     std::string_view database, hba::HostLookup& host);
 
 template<typename Secrets, typename Services>
 yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
@@ -131,6 +169,16 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
                    hba::CheckUserMap(rule.map, user, identity, IsRoleMember));
   };
   std::string authn_id;
+  VerifiedToken verified;
+  const auto mapped_any = [&] {
+    for (const auto& identity : verified.identities) {
+      if (hba::CheckUserMap(rule.map, user, identity, IsRoleMember)) {
+        authn_id = identity;
+        return LoginStatus::kOk;
+      }
+    }
+    return LoginStatus::kFailed;
+  };
   auto status = LoginStatus::kOk;
   switch (method) {
     case Method::Trust:
@@ -187,12 +235,25 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
       if (status != LoginStatus::kOk) {
         break;
       }
-      authn_id = co_await services.Offload(
+      verified = co_await services.Offload(
         [&] { return ValidateBearer(rule.oauth, token); });
-      status = mapped(authn_id);
+      status = mapped_any();
       if (status == LoginStatus::kFailed) {
         status = co_await secrets.RefuseToken(rule.oauth);
       }
+      break;
+    }
+    case Method::Jwt: {
+      std::string token;
+      status = co_await secrets.Password(token);
+      if (status != LoginStatus::kOk) {
+        break;
+      }
+      if (!token.empty()) {
+        verified = co_await services.Offload(
+          [&] { return ValidateJwt(rule.jwt, token); });
+      }
+      status = mapped_any();
       break;
     }
     case Method::ImplicitReject:
@@ -209,12 +270,15 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
   if (status != LoginStatus::kOk) {
     co_return LoginResult{.status = status, .method = method};
   }
+  const bool token = !verified.identities.empty();
   co_return LoginResult{
     .status = LoginStatus::kOk,
     .method = method,
     .system_user = authn_id.empty()
                      ? std::string{}
                      : absl::StrCat(hba::MethodName(method), ":", authn_id),
+    .expires = token ? verified.expires : std::numeric_limits<int64_t>::max(),
+    .claims = std::move(verified.claims),
   };
 }
 

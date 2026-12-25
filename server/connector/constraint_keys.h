@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
@@ -35,8 +34,10 @@
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/object.h"
+#include "catalog/role_graph.h"
 #include "connector/column_id.h"
+#include "search/index_form.h"
 #include "search/key_spec.h"
 
 namespace sdb::connector {
@@ -55,55 +56,78 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads);
 class KeyEncoder {
  public:
   KeyEncoder(duckdb::Allocator& allocator,
-             const duckdb::vector<duckdb::LogicalType>& types);
+             const std::vector<duckdb::LogicalType>& types);
 
   void Encode(duckdb::DataChunk& input, duckdb::Vector& keys);
 
  private:
   std::vector<size_t> _intervals;
   duckdb::DataChunk _normalized;
-  duckdb::vector<duckdb::OrderModifiers> _modifiers;
+  std::vector<duckdb::OrderModifiers> _modifiers;
   duckdb::UnifiedVectorFormat _format;
 };
 
 class ConstraintKeyEncoder {
  public:
-  ConstraintKeyEncoder(duckdb::ClientContext& context, duckdb::idx_t table_id,
-                       const catalog::ConstraintKey& key);
+  ConstraintKeyEncoder(duckdb::ClientContext& context,
+                       const search::ConstraintKey& key);
 
-  const catalog::ConstraintKey& Key() const noexcept { return _key; }
+  const search::ConstraintKey& Key() const noexcept { return _key; }
 
   std::vector<KeyRead> ExpressionReads() const;
 
   const duckdb::Vector& Encode(duckdb::DataChunk& chunk,
                                std::span<const ColumnId> column_ids);
 
+  std::vector<duckdb::Value> ValuesOf(duckdb::DataChunk& chunk,
+                                      std::span<const ColumnId> column_ids,
+                                      duckdb::idx_t row) const;
+
  private:
+  struct KeptRows {
+    KeptRows(duckdb::ClientContext& context,
+             std::unique_ptr<duckdb::Expression> over_chunk,
+             const std::vector<duckdb::LogicalType>& types);
+
+    std::unique_ptr<duckdb::Expression> predicate;
+    duckdb::ExpressionExecutor executor;
+    duckdb::SelectionVector rows{STANDARD_VECTOR_SIZE};
+    duckdb::DataChunk chunk;
+    duckdb::DataChunk keys;
+  };
+
   struct Prepared {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
-    std::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
+    std::vector<std::unique_ptr<duckdb::Expression>> parts;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
     duckdb::DataChunk keys;
+    std::optional<KeptRows> kept;
   };
 
+  std::unique_ptr<duckdb::Expression> PartOf(
+    size_t part, const duckdb::DataChunk& chunk,
+    std::span<const ColumnId> column_ids) const;
   void Prepare(const duckdb::DataChunk& chunk,
                std::span<const ColumnId> column_ids);
+  void EncodeAll(duckdb::DataChunk& chunk, duckdb::Vector& keys);
+  void EncodeKept(duckdb::DataChunk& chunk, duckdb::Vector& keys);
 
   duckdb::ClientContext* _context;
-  duckdb::idx_t _table_id;
-  catalog::ConstraintKey _key;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> _expressions;
+  search::ConstraintKey _key;
+  std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> _predicate;
   std::unique_ptr<Prepared> _prepared;
 };
 
 // The key's values as PostgreSQL shows them in a DETAIL: `(a, b)=(1, x)`.
 std::optional<std::string> ConstraintKeyText(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  const duckdb::TableCatalogEntry& table, const search::KeySpec& spec,
-  std::string_view key);
+  duckdb::ClientContext& context, const catalog::RoleAccess& role,
+  const catalog::Object& table, const search::KeySpec& spec,
+  std::span<const duckdb::Value> values,
+  std::span<const catalog::Oid> order = {});
 
 std::string EncodeKeyValue(const duckdb::Value& value);
 

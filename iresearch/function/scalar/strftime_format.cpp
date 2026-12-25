@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -9,9 +9,15 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
+#include <cstdlib>
 
 namespace duckdb {
+
+static constexpr idx_t YEAR_DIGITS = 4;
 
 static idx_t StrfTimepecifierSize(StrTimeSpecifier specifier) {
 	switch (specifier) {
@@ -41,11 +47,19 @@ static idx_t StrfTimepecifierSize(StrTimeSpecifier specifier) {
 		return 3;
 	case StrTimeSpecifier::DAY_OF_YEAR_PADDED:
 		return 3;
+	case StrTimeSpecifier::YEAR_DECIMAL:
 	case StrTimeSpecifier::YEAR_ISO:
-		return 4;
+		return YEAR_DIGITS;
 	default:
 		return 0;
 	}
+}
+
+static idx_t StrfTimeYearLength(int32_t year) {
+	if (0 <= year && year <= 9999) {
+		return YEAR_DIGITS;
+	}
+	return UnsafeNumericCast<idx_t>(NumericHelper::SignedLength<int32_t, uint32_t>(year));
 }
 
 static void StrfTimeSplitOffset(int offset, int &hh, int &mm, int &ss) {
@@ -56,17 +70,17 @@ static void StrfTimeSplitOffset(int offset, int &hh, int &mm, int &ss) {
 	ss = offset % Interval::SECS_PER_MINUTE;
 }
 
-void StrTimeFormat::AddLiteral(string literal) {
+void StrTimeFormat::AddLiteral(std::string literal) {
 	constant_size += literal.size();
 	literals.push_back(std::move(literal));
 }
 
-void StrTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	AddLiteral(std::move(preceding_literal));
 	specifiers.push_back(specifier);
 }
 
-void StrfTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrfTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	is_date_specifier.push_back(IsDateSpecifier(specifier));
 	idx_t specifier_size = StrfTimepecifierSize(specifier);
 	if (specifier_size == 0) {
@@ -86,15 +100,6 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 		return Date::DAY_NAMES[Date::ExtractISODayOfTheWeek(date) % 7].GetSize();
 	case StrTimeSpecifier::FULL_MONTH_NAME:
 		return Date::MONTH_NAMES[data[1] - 1].GetSize();
-	case StrTimeSpecifier::YEAR_DECIMAL: {
-		auto year = data[0];
-		// Be consistent with WriteStandardSpecifier
-		if (0 <= year && year <= 9999) {
-			return 4;
-		} else {
-			return UnsafeNumericCast<idx_t>(NumericHelper::SignedLength<int32_t, uint32_t>(year));
-		}
-	}
 	case StrTimeSpecifier::MONTH_DECIMAL: {
 		idx_t len = 1;
 		auto month = data[1];
@@ -149,7 +154,7 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(Date::ExtractDayOfTheYear(date))));
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
 		return UnsafeNumericCast<idx_t>(
-		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100)));
+		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100)));
 	default:
 		throw InternalException("Unimplemented specifier for GetSpecifierLength");
 	}
@@ -157,25 +162,33 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 
 //! Returns the total length of the date formatted by this format specifier
 idx_t StrfTimeFormat::GetLength(date_t date, int32_t data[8], const char *tz_name) const {
+	const bool four_digits = 0 < data[0] && data[0] < 9999;
+	if (four_digits && var_length_specifiers.empty()) {
+		return constant_size;
+	}
 	idx_t size = constant_size;
-	if (!var_length_specifiers.empty()) {
-		for (auto &specifier : var_length_specifiers) {
-			size += GetSpecifierLength(specifier, date, data, tz_name);
+	if (!four_digits) {
+		for (const auto specifier : specifiers) {
+			if (specifier == StrTimeSpecifier::YEAR_DECIMAL) {
+				size = size - YEAR_DIGITS + StrfTimeYearLength(data[0]);
+			} else if (specifier == StrTimeSpecifier::YEAR_ISO) {
+				size = size - YEAR_DIGITS + StrfTimeYearLength(Date::ExtractISOYearNumber(date));
+			}
 		}
+	}
+	for (auto &specifier : var_length_specifiers) {
+		size += GetSpecifierLength(specifier, date, data, tz_name);
 	}
 	return size;
 }
 
 idx_t StrfTimeFormat::GetLength(date_t date, dtime_t time, int32_t utc_offset, const char *tz_name) {
-	if (!var_length_specifiers.empty()) {
-		int32_t data[8];
-		Date::Convert(date, data[0], data[1], data[2]);
-		Time::Convert(time, data[3], data[4], data[5], data[6]);
-		data[6] *= Interval::NANOS_PER_MICRO;
-		data[7] = utc_offset;
-		return GetLength(date, data, tz_name);
-	}
-	return constant_size;
+	int32_t data[8];
+	Date::Convert(date, data[0], data[1], data[2]);
+	Time::Convert(time, data[3], data[4], data[5], data[6]);
+	data[6] *= Interval::NANOS_PER_MICRO;
+	data[7] = utc_offset;
+	return GetLength(date, data, tz_name);
 }
 
 char *StrfTimeFormat::WriteString(char *target, const string_t &str) const {
@@ -232,6 +245,18 @@ char *StrfTimeFormat::WritePadded(char *target, uint32_t value, size_t padding) 
 		value /= 100;
 	}
 	return target + width;
+}
+
+char *StrfTimeFormat::WriteYear(char *target, int32_t year) const {
+	if (0 <= year && year <= 9999) {
+		return WritePadded(target, UnsafeNumericCast<uint32_t>(year), YEAR_DIGITS);
+	}
+	const auto end = target + StrfTimeYearLength(year);
+	NumericHelper::FormatUnsigned(std::abs(year), end);
+	if (year < 0) {
+		*target = '-';
+	}
+	return end;
 }
 
 bool StrfTimeFormat::IsDateSpecifier(StrTimeSpecifier specifier) {
@@ -291,7 +316,7 @@ char *StrfTimeFormat::WriteDateSpecifier(StrTimeSpecifier specifier, date_t date
 		break;
 	}
 	case StrTimeSpecifier::YEAR_ISO:
-		target = WritePadded(target, UnsafeNumericCast<uint32_t>(Date::ExtractISOYearNumber(date)), 4);
+		target = WriteYear(target, Date::ExtractISOYearNumber(date));
 		break;
 	case StrTimeSpecifier::WEEKDAY_ISO:
 		*target = char('0' + uint8_t(Date::ExtractISODayOfTheWeek(date)));
@@ -322,22 +347,10 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(data[1]));
 		break;
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
-		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100));
+		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100));
 		break;
 	case StrTimeSpecifier::YEAR_DECIMAL:
-		if (data[0] >= 0 && data[0] <= 9999) {
-			target = WritePadded(target, UnsafeNumericCast<uint32_t>(data[0]), 4);
-		} else {
-			int32_t year = data[0];
-			if (data[0] < 0) {
-				*target = '-';
-				year = -year;
-				target++;
-			}
-			auto len = NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(year));
-			NumericHelper::FormatUnsigned(year, target + len);
-			target += len;
-		}
+		target = WriteYear(target, data[0]);
 		break;
 	case StrTimeSpecifier::HOUR_24_PADDED: {
 		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(data[3]));
@@ -403,7 +416,7 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		break;
 	}
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY: {
-		target = Write2(target, UnsafeNumericCast<uint8_t>(AbsValue(data[0]) % 100));
+		target = Write2(target, UnsafeNumericCast<uint8_t>(std::abs(data[0]) % 100));
 		break;
 	}
 	case StrTimeSpecifier::HOUR_24_DECIMAL: {
@@ -466,7 +479,7 @@ void StrfTimeFormat::FormatString(date_t date, dtime_t time, char *target) {
 	FormatString(date, data, nullptr, target);
 }
 
-string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
+std::string StrfTimeFormat::Format(timestamp_t timestamp, const std::string &format_str) {
 	StrfTimeFormat format;
 	format.ParseFormatSpecifier(format_str, format);
 
@@ -474,12 +487,15 @@ string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
 	auto time = Timestamp::GetTime(timestamp);
 
 	auto len = format.GetLength(date, time, 0, nullptr);
-	auto result = make_unsafe_uniq_array_uninitialized<char>(len);
-	format.FormatString(date, time, result.get());
-	return string(result.get(), len);
+	std::string result;
+	result.resize_and_overwrite(len, [&](char *buffer, size_t size) {
+		format.FormatString(date, time, buffer);
+		return size;
+	});
+	return result;
 }
 
-string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeFormat &format) {
+std::string StrTimeFormat::ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format) {
 	if (format_string.empty()) {
 		return "Empty format string";
 	}
@@ -489,7 +505,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 	format.numeric_width.clear();
 	format.constant_size = 0;
 	idx_t pos = 0;
-	string current_literal;
+	std::string current_literal;
 	for (idx_t i = 0; i < format_string.size(); i++) {
 		if (format_string[i] == '%') {
 			if (i + 1 == format_string.size()) {
@@ -497,7 +513,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 			}
 			if (i > pos) {
 				// push the previous string to the current literal
-				current_literal += format_string.substr(pos, i - pos);
+				current_literal.append(format_string, pos, i - pos);
 			}
 			char format_char = format_string[++i];
 			if (format_char == '%') {
@@ -535,7 +551,8 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					specifier = StrTimeSpecifier::DAY_OF_YEAR_DECIMAL;
 					break;
 				default:
-					return "Unrecognized format for strftime/strptime: %-" + string(1, format_char);
+					return absl::StrCat("Unrecognized format for strftime/strptime: %-",
+					                    std::string_view(&format_char, 1));
 				}
 			} else {
 				switch (format_char) {
@@ -619,7 +636,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 				case 'x':
 				case 'X':
 				case 'T': {
-					string subformat;
+					std::string subformat;
 					if (format_char == 'c') {
 						// %c: Locale’s appropriate date and time representation.
 						// we push the ISO timestamp representation here
@@ -635,7 +652,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					}
 					// parse the subformat in a separate format specifier
 					StrfTimeFormat locale_format;
-					string error = StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
+					std::string error = StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
 					if (!error.empty()) {
 						throw InternalException("Failed to bind sub-format specifier \"%s\": %s", subformat, error);
 					}
@@ -650,7 +667,8 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					continue;
 				}
 				default:
-					return "Unrecognized format for strftime/strptime: %" + string(1, format_char);
+					return absl::StrCat("Unrecognized format for strftime/strptime: %",
+					                    std::string_view(&format_char, 1));
 				}
 			}
 			format.AddFormatSpecifier(std::move(current_literal), specifier);
@@ -660,10 +678,10 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 	}
 	// add the final literal
 	if (pos < format_string.size()) {
-		current_literal += format_string.substr(pos, format_string.size() - pos);
+		current_literal.append(format_string, pos);
 	}
 	format.AddLiteral(std::move(current_literal));
-	return string();
+	return std::string();
 }
 
 void StrfTimeFormat::ConvertDateVector(const Vector &input, Vector &result) {
@@ -672,10 +690,10 @@ void StrfTimeFormat::ConvertDateVector(const Vector &input, Vector &result) {
 	auto &heap = StringVector::GetStringHeap(result);
 	UnaryExecutor::Execute<date_t, string_t>(input, result, [&](date_t input) {
 		if (input.IsFinite()) {
-			dtime_t time(0);
-			idx_t len = GetLength(input, time, 0, nullptr);
-			string_t target = heap.EmptyString(len);
-			FormatString(input, time, target.GetDataWriteable());
+			int32_t data[8] = {};
+			Date::Convert(input, data[0], data[1], data[2]);
+			string_t target = heap.EmptyString(GetLength(input, data, nullptr));
+			FormatStringNS(input, data, nullptr, target.GetDataWriteable());
 			target.Finalize();
 			return target;
 		} else {
@@ -749,7 +767,7 @@ void StrfTimeFormat::ConvertTimestampNSVector(const Vector &input, Vector &resul
 	    input, result, [&](timestamp_ns_t ts) { return ConvertTimestampValue(ts, heap); });
 }
 
-void StrpTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrpTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	numeric_width.push_back(NumericSpecifierWidth(specifier));
 	StrTimeFormat::AddFormatSpecifier(std::move(preceding_literal), specifier);
 }
@@ -809,7 +827,7 @@ int32_t StrpTimeFormat::TryParseCollection(const char *data, idx_t &pos, idx_t s
 		// compare the characters
 		idx_t i;
 		for (i = 0; i < entry_size; i++) {
-			if (StringUtil::CharacterToLower(entry_data[i]) != StringUtil::CharacterToLower(data[pos + i])) {
+			if (absl::ascii_tolower(entry_data[i]) != absl::ascii_tolower(data[pos + i])) {
 				break;
 			}
 		}
@@ -837,7 +855,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	result_data[6] = 0;
 	result_data[7] = 0;
 	// skip leading spaces
-	while (size > 0 && StringUtil::CharacterIsSpace(*data)) {
+	while (size > 0 && absl::ascii_isspace(*data)) {
 		data++;
 		size--;
 	}
@@ -846,7 +864,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	idx_t pos = 0;
 	result.is_special = false;
 	if (size > 4) {
-		if (StringUtil::CharacterIsAlpha(*data)) {
+		if (absl::ascii_isalpha(*data)) {
 			if (Date::TryConvertDateSpecial(data, size, pos, Date::PINF)) {
 				result.is_special = true;
 				result.special = date_t::infinity();
@@ -861,7 +879,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	}
 	if (result.is_special) {
 		// skip trailing spaces
-		while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+		while (pos < size && absl::ascii_isspace(data[pos])) {
 			pos++;
 		}
 		if (pos != size) {
@@ -893,23 +911,23 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 		const auto &literal = literals[i];
 		for (size_t l = 0; l < literal.size();) {
 			// Match runs of spaces to runs of spaces.
-			if (StringUtil::CharacterIsSpace(literal[l])) {
-				if (pos >= size || !StringUtil::CharacterIsSpace(data[pos])) {
-					error_message = "Space does not match, expected " + literals[i];
+			if (absl::ascii_isspace(literal[l])) {
+				if (pos >= size || !absl::ascii_isspace(data[pos])) {
+					error_message = absl::StrCat("Space does not match, expected ", literals[i]);
 					error_position = pos;
 					return false;
 				}
-				for (++pos; pos < size && StringUtil::CharacterIsSpace(data[pos]); ++pos) {
+				for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
 					continue;
 				}
-				for (++l; l < literal.size() && StringUtil::CharacterIsSpace(literal[l]); ++l) {
+				for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
 					continue;
 				}
 				continue;
 			}
 			// literal does not match
 			if (pos >= size || data[pos] != literal[l]) {
-				error_message = "Literal does not match, expected " + literal;
+				error_message = absl::StrCat("Literal does not match, expected ", literal);
 				error_position = pos;
 				return false;
 			}
@@ -926,7 +944,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			int digits = 0;
 			size_t start_pos = pos;
 			size_t end_pos = start_pos + UnsafeNumericCast<size_t>(numeric_width[i]);
-			while (pos < size && pos < end_pos && StringUtil::CharacterIsDigit(data[pos])) {
+			while (pos < size && pos < end_pos && absl::ascii_isdigit(data[pos])) {
 				number = number * 10 + UnsafeNumericCast<uint64_t>(data[pos]) - '0';
 				pos++;
 				++digits;
@@ -1244,8 +1262,8 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 					error_position = pos;
 					return false;
 				}
-				char pa_char = StringUtil::CharacterToLower(data[pos]);
-				char m_char = StringUtil::CharacterToLower(data[pos + 1]);
+				char pa_char = absl::ascii_tolower(data[pos]);
+				char m_char = absl::ascii_tolower(data[pos + 1]);
 				if (m_char != 'm') {
 					error_message = "Expected AM/PM";
 					error_position = pos;
@@ -1310,7 +1328,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			}
 			case StrTimeSpecifier::TZ_NAME: {
 				// skip leading spaces
-				while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+				while (pos < size && absl::ascii_isspace(data[pos])) {
 					pos++;
 				}
 				const auto tz_begin = data + pos;
@@ -1335,7 +1353,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 		}
 	}
 	// skip trailing spaces
-	while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+	while (pos < size && absl::ascii_isspace(data[pos])) {
 		pos++;
 	}
 	if (pos != size) {
@@ -1346,7 +1364,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	if (ampm != TimeSpecifierAMOrPM::TIME_SPECIFIER_NONE) {
 		if (result_data[3] > 12) {
 			error_message =
-			    "Invalid hour: " + to_string(result_data[3]) + " AM/PM, expected an hour within the range [0..12]";
+			    absl::StrCat("Invalid hour: ", result_data[3], " AM/PM, expected an hour within the range [0..12]");
 			return false;
 		}
 		// adjust the hours based on the AM or PM specifier
@@ -1427,10 +1445,10 @@ bool StrpTimeFormat::Parse(string_t str, ParseResult &result, bool strict) const
 	return Parse(data, size, result, strict);
 }
 
-bool StrpTimeFormat::TryParse(const string &format_string, const string &text, ParseResult &result) {
+bool StrpTimeFormat::TryParse(const std::string &format_string, const std::string &text, ParseResult &result) {
 	StrpTimeFormat format;
 	format.format_specifier = format_string;
-	string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
+	std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 	if (!error.empty()) {
 		throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
 	}
@@ -1441,11 +1459,11 @@ bool StrTimeFormat::Empty() const {
 	return format_specifier.empty();
 }
 
-string StrpTimeFormat::FormatStrpTimeError(const string &input, optional_idx position) {
+std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input, optional_idx position) {
 	if (!position.IsValid()) {
-		return string();
+		return std::string();
 	}
-	return input + "\n" + string(position.GetIndex(), ' ') + "^";
+	return absl::StrCat(input, "\n", std::string(position.GetIndex(), ' '), "^");
 }
 
 date_t StrpTimeFormat::ParseResult::ToDate() {
@@ -1542,23 +1560,22 @@ bool StrpTimeFormat::ParseResult::TryToTimestampNS(timestamp_ns_t &result) {
 	return result.IsFinite();
 }
 
-string StrpTimeFormat::ParseResult::FormatError(string_t input, const string &format_specifier) {
-	return StringUtil::Format("Could not parse string \"%s\" according to format specifier \"%s\"\n%s\nError: %s",
-	                          input.GetString(), format_specifier,
-	                          FormatStrpTimeError(input.GetString(), error_position), error_message);
+std::string StrpTimeFormat::ParseResult::FormatError(string_t input, const std::string &format_specifier) {
+	return absl::StrCat("Could not parse string \"", input.AsView(), "\" according to format specifier \"",
+	                    format_specifier, "\"\n", FormatStrpTimeError(input.AsView(), error_position),
+	                    "\nError: ", error_message);
 }
 
-static bool ConvertedOrError(bool converted, string_t input, const string &format_specifier, const char *type,
-                             string &error_message) {
+static bool ConvertedOrError(bool converted, string_t input, const std::string &format_specifier, const char *type,
+                             std::string &error_message) {
 	if (!converted) {
-		error_message = StringUtil::Format("Could not convert string \"%s\" according to format specifier \"%s\" to a "
-		                                   "valid %s",
-		                                   input.GetString(), format_specifier, type);
+		error_message = absl::StrCat("Could not convert string \"", input.AsView(),
+		                             "\" according to format specifier \"", format_specifier, "\" to a valid ", type);
 	}
 	return converted;
 }
 
-bool StrpTimeFormat::TryParseDate(string_t input, date_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseDate(string_t input, date_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);
@@ -1575,7 +1592,7 @@ bool StrpTimeFormat::TryParseDate(const char *data, size_t size, date_t &result)
 	return parse_result.TryToDate(result);
 }
 
-bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);
@@ -1592,7 +1609,7 @@ bool StrpTimeFormat::TryParseTimestamp(const char *data, size_t size, timestamp_
 	return parse_result.TryToTimestamp(result);
 }
 
-bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);

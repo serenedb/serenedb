@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/geometry.hpp"
 
 #include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
@@ -11,12 +10,16 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 
+#include <absl/strings/str_join.h>
+
+#include "connector/row_checks.h"
+
 namespace duckdb {
 
 namespace {
 
-static bool HasMapParent(const vector<string> &column_names, const IcebergTableSchema &table_schema) {
-	vector<Identifier> path;
+static bool HasMapParent(const std::vector<std::string> &column_names, const IcebergTableSchema &table_schema) {
+	std::vector<Identifier> path;
 	for (idx_t i = 0; i + 1 < column_names.size(); i++) {
 		path.emplace_back(column_names[i]);
 		auto column = table_schema.GetFromPath(path, nullptr);
@@ -27,15 +30,15 @@ static bool HasMapParent(const vector<string> &column_names, const IcebergTableS
 	return false;
 }
 
-static string GetColumnNameBySourceId(const IcebergTableSchema &schema, idx_t source_id) {
+static std::string GetColumnNameBySourceId(const IcebergTableSchema &schema, idx_t source_id) {
 	return schema.GetColumnByFieldId(source_id).name;
 }
 
-static string ParseQuotedValue(const string &input, idx_t &pos) {
+static std::string ParseQuotedValue(const std::string &input, idx_t &pos) {
 	if (pos >= input.size() || input[pos] != '"') {
 		throw InvalidInputException("Failed to parse quoted value - expected a quote");
 	}
-	string result;
+	std::string result;
 	pos++;
 	for (; pos < input.size(); pos++) {
 		if (input[pos] == '"') {
@@ -51,8 +54,8 @@ static string ParseQuotedValue(const string &input, idx_t &pos) {
 	throw InvalidInputException("Failed to parse quoted value - unterminated quote");
 }
 
-static vector<string> ParseQuotedList(const string &input, char list_separator) {
-	vector<string> result;
+static std::vector<std::string> ParseQuotedList(const std::string &input, char list_separator) {
+	std::vector<std::string> result;
 	if (input.empty()) {
 		return result;
 	}
@@ -63,7 +66,7 @@ static vector<string> ParseQuotedList(const string &input, char list_separator) 
 			break;
 		}
 		if (input[pos] != list_separator) {
-			throw InvalidInputException("Failed to parse list - expected a %s", string(1, list_separator));
+			throw InvalidInputException("Failed to parse list - expected a %s", std::string_view(&list_separator, 1));
 		}
 		pos++;
 	}
@@ -75,7 +78,7 @@ static vector<string> ParseQuotedList(const string &input, char list_separator) 
 void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, IcebergDataFile &data_file,
                                                    const Value &column_stats,
                                                    const IcebergTableMetadata &table_metadata,
-                                                   const string &table_name) {
+                                                   std::string_view table_name) {
 	if (column_stats.IsNull()) {
 		return;
 	}
@@ -86,7 +89,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 
 	//! Variant columns emit stats for shredded containers and leaves — accumulate them
 	//! per variant column and serialize bounds once all entries are seen.
-	unordered_map<int32_t, IcebergVariantBounds> variant_bounds;
+	irs::containers::NodeHashMap<int32_t, IcebergVariantBounds> variant_bounds;
 	auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
 	for (idx_t col_idx = 0; col_idx < map_children.size(); col_idx++) {
@@ -101,7 +104,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		optional_idx name_offset;
 		auto column_info_p = ic_schema.GetFromPath(StringsToIdentifiers(column_names), &name_offset);
 		if (!column_info_p) {
-			auto normalized_col_name = StringUtil::Join(column_names, ".");
+			auto normalized_col_name = absl::StrJoin(column_names, ".");
 			throw InternalException("Column '%s' can not be found in the schema, but returned by RETURN_STATS",
 			                        normalized_col_name);
 		}
@@ -116,11 +119,10 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		//! The map's own container counts distinguish empty maps from null maps.
 		const bool is_map_leaf = stats.column_size_bytes && HasMapParent(column_names, ic_schema);
 		if (!is_map_leaf && column_info.required && stats.null_count && *stats.null_count > 0) {
-			auto normalized_col_name = StringUtil::Join(column_names, ".");
-			throw ConstraintException("NOT NULL constraint failed: %s.%s", table_name, normalized_col_name);
+			sdb::connector::ThrowNullValue(table_name, absl::StrJoin(column_names, "."));
 		}
 
-		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, StringUtil::Join(column_names, "."));
+		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, absl::StrJoin(column_names, "."));
 		if (metrics.mode == IcebergMetricsMode::NONE) {
 			continue;
 		}
@@ -147,8 +149,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		}
 		//! Iceberg v3 Appendix D geometry bounding-box encoding.
 		if (write_bounds && column_info.type.id() == LogicalTypeId::GEOMETRY && stats.has_bbox_xy) {
-			vector<double> lower {stats.bbox_xmin, stats.bbox_ymin};
-			vector<double> upper {stats.bbox_xmax, stats.bbox_ymax};
+			std::vector<double> lower {stats.bbox_xmin, stats.bbox_ymin};
+			std::vector<double> upper {stats.bbox_xmax, stats.bbox_ymax};
 			if (stats.has_bbox_z) {
 				lower.push_back(stats.bbox_zmin);
 				upper.push_back(stats.bbox_zmax);
@@ -189,8 +191,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		if (variant_metrics.mode != IcebergMetricsMode::TRUNCATE && variant_metrics.mode != IcebergMetricsMode::FULL) {
 			continue;
 		}
-		optional<string> lower_blob;
-		optional<string> upper_blob;
+		std::optional<std::string> lower_blob;
+		std::optional<std::string> upper_blob;
 		if (!entry.second.Finalize(context, lower_blob, upper_blob)) {
 			continue;
 		}

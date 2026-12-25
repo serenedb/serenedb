@@ -9,7 +9,7 @@ BoundSubqueryExpression::BoundSubqueryExpression(LogicalType return_type)
     : Expression(ExpressionType::SUBQUERY, ExpressionClass::BOUND_SUBQUERY, std::move(return_type)) {
 }
 
-string BoundSubqueryExpression::ToString() const {
+std::string BoundSubqueryExpression::ToString() const {
 	return "SUBQUERY";
 }
 
@@ -18,7 +18,7 @@ bool BoundSubqueryExpression::Equals(const BaseExpression &other_p) const {
 	return this == &other_p;
 }
 
-unique_ptr<Expression> BoundSubqueryExpression::Copy() const {
+std::unique_ptr<Expression> BoundSubqueryExpression::Copy() const {
 	throw SerializationException("Cannot copy BoundSubqueryExpression");
 }
 

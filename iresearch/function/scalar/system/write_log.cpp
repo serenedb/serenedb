@@ -1,11 +1,15 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -14,9 +18,9 @@ namespace {
 struct WriteLogBindData : FunctionData {
 	//! Config
 	bool disable_logging = false;
-	string scope;
+	std::string scope;
 	LogLevel level = LogLevel::LOG_INFO;
-	string type;
+	std::string type;
 
 	//! Context
 	optional_ptr<ClientContext> context;
@@ -26,28 +30,18 @@ struct WriteLogBindData : FunctionData {
 	LogicalType return_type;
 
 	explicit WriteLogBindData() {};
-	WriteLogBindData(const WriteLogBindData &other) : FunctionData(other) {
-		disable_logging = other.disable_logging;
-		scope = other.scope;
-		level = other.level;
-		type = other.type;
-
-		context = other.context;
-
-		output_col = other.output_col;
-		return_type = other.return_type;
-	}
+	WriteLogBindData(const WriteLogBindData &other) = default;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<WriteLogBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<WriteLogBindData>(*this);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
 	}
 };
 
-unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -61,43 +55,44 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	}
 
 	// Used to replace the actual log call with a nop: useful for benchmarking
-	auto result = make_uniq<WriteLogBindData>();
+	auto result = std::make_unique<WriteLogBindData>();
 
 	// Default return type
 	bound_function.SetReturnType(LogicalType::VARCHAR);
 
-	auto &names = *input.GetArgumentNames();
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		auto &arg = arguments[i];
 		if (arg->HasParameter()) {
 			throw ParameterNotResolvedException();
 		}
-		if (names[i] == "disable_logging") {
+		const auto name = input.GetArgumentName(i);
+		if (name == "disable_logging") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
 				throw BinderException("write_log: 'disable_logging' argument must be a boolean");
 			}
 			result->disable_logging = BooleanValue::Get(input.GetConstant(i));
-		} else if (names[i] == "scope") {
+		} else if (name == "scope") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'scope' argument must be a string");
 			}
 			result->scope = StringValue::Get(input.GetConstant(i));
-		} else if (names[i] == "level") {
+		} else if (name == "level") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'level' argument must be a string");
 			}
 			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
-		} else if (names[i] == "log_type") {
+		} else if (name == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'log_type' argument must be a string");
 			}
 			result->type = StringValue::Get(input.GetConstant(i));
-		} else if (names[i] == "return_value") {
+		} else if (name == "return_value") {
 			result->return_type = arg->GetReturnType();
 			result->output_col = i;
 			bound_function.SetReturnType(result->return_type);
 		} else {
-			throw BinderException(StringUtil::Format("write_log: Unknown argument '%s'", names[i]));
+			throw BinderException(
+			    absl::StrCat("write_log: Unknown argument ", SQLQuotedIdentifier::ToString(name)));
 		}
 	}
 
@@ -106,13 +101,16 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	return std::move(result);
 }
 
-template <class T>
-void WriteLogValues(T &LogSource, LogLevel level, const string_t *data, const SelectionVector *sel, idx_t size,
-                    const string &type) {
-	for (idx_t i = 0; i < size; i++) {
-		auto &entry = data[sel->get_index(i)];
-		DUCKDB_LOG_INTERNAL(LogSource, type.c_str(), level, std::string_view(entry.GetData(), entry.GetSize()));
+Logger &LoggerOf(const WriteLogBindData &info) {
+	if (info.scope.empty() || info.scope == "connection" || info.scope == "file_opener") {
+		return info.context->GetLogger();
 	}
+	if (info.scope == "database") {
+		return irs::Runtime::Get().Logs().GlobalLogger();
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("write_log: 'scope' argument unknown: '", info.scope,
+	                        "'. Valid values are [connection, database, file_opener]"));
 }
 
 void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -127,19 +125,11 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto input_data = UnifiedVectorFormat::GetData<string_t>(idata);
 
 	if (!info.disable_logging) {
-		if (info.scope.empty() || info.scope == "connection") {
-			WriteLogValues<const ClientContext>(*info.context, info.level, input_data, idata.sel, args.size(),
-			                                    info.type);
-		} else if (info.scope == "database") {
-			WriteLogValues<const DatabaseInstance>(*info.context->db, info.level, input_data, idata.sel, args.size(),
-			                                       info.type);
-		} else if (info.scope == "file_opener") {
-			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info.level, input_data, idata.sel,
-			                                 args.size(), info.type);
-		} else {
-			throw InvalidInputException(
-			    "write_log: 'scope' argument unknown: '%s'. Valid values are [connection, database, file_opener]",
-			    info.scope);
+		auto &logger = LoggerOf(info);
+		if (logger.ShouldLog(info.type, info.level)) {
+			for (idx_t i = 0; i < args.size(); i++) {
+				logger.WriteLog(info.type, info.level, input_data[idata.sel->get_index(i)].AsView());
+			}
 		}
 	}
 
@@ -152,8 +142,8 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 //! write_log captures its named arguments as child aliases rather than as named parameters, so they are reattached
 //! as names when the call is rendered
-static unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
-	vector<FunctionArgument> arguments;
+static std::unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		auto name = i == 0 ? Identifier() : input.expression.GetChildren()[i]->GetAlias();
 		if (i > 0 && name.empty()) {
@@ -161,8 +151,7 @@ static unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
 		}
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
-	                                     std::move(arguments));
+	return FunctionExpression::Builtin(input.expression.Function().GetDefinition()->name, std::move(arguments));
 }
 
 } // namespace
@@ -175,6 +164,7 @@ ScalarFunctionSet WriteLogFun::GetFunctions() {
 	fun.GetSignature().AddKwargs("kwargs", LogicalType::ANY);
 	fun.GetProperties().SetRequiresExpressionNames(true);
 	fun.SetUnbindCallback(WriteLogUnbind);
+	fun.SetFallible();
 	fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(std::move(fun));
 

@@ -11,8 +11,12 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/types/value.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 
 namespace duckdb {
 
@@ -24,15 +28,15 @@ struct LogicalPlanVerificationPathComponent {
 	LogicalPlanVerificationPathComponentType type;
 	idx_t ordinal;
 
-	DUCKDB_API bool operator==(const LogicalPlanVerificationPathComponent &other) const;
+	bool operator==(const LogicalPlanVerificationPathComponent &other) const = default;
 };
 
 struct LogicalPlanVerificationPath {
 	LogicalPlanVerificationPathRoot root = LogicalPlanVerificationPathRoot::LOGICAL_PLAN;
-	vector<LogicalPlanVerificationPathComponent> components;
+	std::vector<LogicalPlanVerificationPathComponent> components;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationPath &other) const;
+	bool operator==(const LogicalPlanVerificationPath &other) const = default;
 	DUCKDB_API bool operator<(const LogicalPlanVerificationPath &other) const;
 };
 
@@ -48,14 +52,12 @@ enum class LogicalPlanVerificationConstructType {
 };
 
 struct LogicalPlanVerificationFunctionIdentity {
-	string catalog;
-	string schema;
-	string name;
-	vector<LogicalType> arguments;
+	std::string name;
+	std::vector<LogicalType> arguments;
 	LogicalType return_type;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationFunctionIdentity &other) const;
+	bool operator==(const LogicalPlanVerificationFunctionIdentity &other) const = default;
 };
 
 struct LogicalPlanVerificationTypeMismatch {
@@ -63,17 +65,17 @@ struct LogicalPlanVerificationTypeMismatch {
 	LogicalType actual_type;
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationTypeMismatch &other) const;
+	bool operator==(const LogicalPlanVerificationTypeMismatch &other) const = default;
 };
 
 struct LogicalPlanVerificationConstructIdentity {
 	LogicalPlanVerificationConstructType type = LogicalPlanVerificationConstructType::LOGICAL_OPERATOR;
-	optional<LogicalOperatorType> logical_operator;
-	optional<ExpressionClass> expression;
-	optional<LogicalPlanVerificationFunctionIdentity> function;
-	optional<LogicalType> logical_type;
-	optional<LogicalPlanVerificationTypeMismatch> type_mismatch;
-	optional<string> identifier;
+	std::optional<LogicalOperatorType> logical_operator;
+	std::optional<ExpressionClass> expression;
+	std::optional<LogicalPlanVerificationFunctionIdentity> function;
+	std::optional<LogicalType> logical_type;
+	std::optional<LogicalPlanVerificationTypeMismatch> type_mismatch;
+	std::optional<std::string> identifier;
 
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity LogicalOperator(LogicalOperatorType type);
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity Expression(ExpressionClass expression_class);
@@ -83,11 +85,11 @@ struct LogicalPlanVerificationConstructIdentity {
 	SourceFunction(LogicalPlanVerificationFunctionIdentity identity);
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity BindingTypeMismatch(LogicalType expected_type,
 	                                                                               LogicalType actual_type);
-	DUCKDB_API static LogicalPlanVerificationConstructIdentity Extension(string identifier);
-	DUCKDB_API static LogicalPlanVerificationConstructIdentity ExportFeature(string identifier);
+	DUCKDB_API static LogicalPlanVerificationConstructIdentity Extension(std::string identifier);
+	DUCKDB_API static LogicalPlanVerificationConstructIdentity ExportFeature(std::string identifier);
 
 	DUCKDB_API bool IsValid() const;
-	DUCKDB_API bool operator==(const LogicalPlanVerificationConstructIdentity &other) const;
+	bool operator==(const LogicalPlanVerificationConstructIdentity &other) const = default;
 	DUCKDB_API bool operator<(const LogicalPlanVerificationConstructIdentity &other) const;
 };
 
@@ -109,10 +111,10 @@ enum class LogicalPlanVerificationPhase : int32_t { VERIFY, EXPRESSION_EXPORT, P
 struct LogicalPlanVerificationIssue {
 	LogicalPlanVerificationIssueCode code = LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT;
 	LogicalPlanVerificationPhase phase = LogicalPlanVerificationPhase::VERIFY;
-	optional<LogicalPlanVerificationPath> path;
-	optional<LogicalPlanVerificationConstructIdentity> construct;
-	vector<pair<string, Value>> facts;
-	string message;
+	std::optional<LogicalPlanVerificationPath> path;
+	std::optional<LogicalPlanVerificationConstructIdentity> construct;
+	std::vector<std::pair<std::string, Value>> facts;
+	std::string message;
 
 	DUCKDB_API bool IsValid() const;
 	DUCKDB_API void Normalize();
@@ -121,37 +123,35 @@ struct LogicalPlanVerificationIssue {
 };
 
 struct LogicalPlanVerificationSuccess {
-	bool operator==(const LogicalPlanVerificationSuccess &other) const {
-		return true;
-	}
+	bool operator==(const LogicalPlanVerificationSuccess &other) const = default;
 };
 
 template <class T>
 class LogicalPlanVerificationResult {
 public:
 	static LogicalPlanVerificationResult Success(T value) {
-		return LogicalPlanVerificationResult(optional<T>(std::move(value)), {});
+		return LogicalPlanVerificationResult(std::optional<T>(std::move(value)), {});
 	}
 
 	//! Propagate the normalized issues of a failed result carrying a different value type
 	template <class U>
 	static LogicalPlanVerificationResult Failure(const LogicalPlanVerificationResult<U> &failed) {
 		D_ASSERT(failed.HasError());
-		return LogicalPlanVerificationResult(optional<T>(), failed.GetIssues());
+		return LogicalPlanVerificationResult(std::optional<T>(), failed.GetIssues());
 	}
 
-	static LogicalPlanVerificationResult Failure(vector<LogicalPlanVerificationIssue> issues) {
+	static LogicalPlanVerificationResult Failure(std::vector<LogicalPlanVerificationIssue> issues) {
 		for (auto &issue : issues) {
 			if (!issue.IsValid()) {
-				return LogicalPlanVerificationResult(optional<T>(), std::move(issues));
+				return LogicalPlanVerificationResult(std::optional<T>(), std::move(issues));
 			}
 		}
 		for (auto &issue : issues) {
 			issue.Normalize();
 		}
-		std::sort(issues.begin(), issues.end());
-		issues.erase(std::unique(issues.begin(), issues.end()), issues.end());
-		return LogicalPlanVerificationResult(optional<T>(), std::move(issues));
+		absl::c_sort(issues);
+		issues.erase(std::ranges::unique(issues).begin(), issues.end());
+		return LogicalPlanVerificationResult(std::optional<T>(), std::move(issues));
 	}
 
 	bool IsSuccess() const {
@@ -176,7 +176,7 @@ public:
 		return *value;
 	}
 
-	const vector<LogicalPlanVerificationIssue> &GetIssues() const {
+	const std::vector<LogicalPlanVerificationIssue> &GetIssues() const {
 		return issues;
 	}
 
@@ -196,13 +196,13 @@ public:
 	}
 
 private:
-	LogicalPlanVerificationResult(optional<T> value_p, vector<LogicalPlanVerificationIssue> issues_p)
+	LogicalPlanVerificationResult(std::optional<T> value_p, std::vector<LogicalPlanVerificationIssue> issues_p)
 	    : value(std::move(value_p)), issues(std::move(issues_p)) {
 	}
 
 private:
-	optional<T> value;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::optional<T> value;
+	std::vector<LogicalPlanVerificationIssue> issues;
 };
 
 } // namespace duckdb

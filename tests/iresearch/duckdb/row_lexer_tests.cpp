@@ -42,9 +42,8 @@ Counted Count(const duckdb::CsvGrammar& grammar, const std::string& buffer,
   duckdb::RowCursor cursor;
   lexer.Start(cursor, 0, true, false);
   cursor.file_start = true;
-  duckdb::vector<duckdb::RowCount> rows;
-  duckdb::RowShapes shapes{rows,
-                           duckdb::NumericLimits<duckdb::idx_t>::Maximum()};
+  std::vector<duckdb::RowCount> rows;
+  duckdb::RowShapes shapes{rows, std::numeric_limits<duckdb::idx_t>::max()};
   lexer.CountRows(cursor, buffer.data(), 0, size, true, shapes);
   lexer.FinishCount(cursor, rows);
   Counted counted{"", cursor.invalid, cursor.unterminated};

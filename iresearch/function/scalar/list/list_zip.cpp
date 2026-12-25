@@ -9,14 +9,16 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	idx_t count = args.size();
-	vector<optional<VectorIterator<list_entry_t>>> input_lists;
-	optional<VectorIterator<bool>> truncate_flag;
+	std::vector<std::optional<VectorIterator<list_entry_t>>> input_lists;
+	std::optional<VectorIterator<bool>> truncate_flag;
 	for (idx_t i = 0; i < args.ColumnCount(); i++) {
 		if (i + 1 == args.ColumnCount() && args.data[i].GetType().id() == LogicalTypeId::BOOLEAN) {
 			truncate_flag = args.data[i].Values<bool>();
@@ -24,14 +26,14 @@ static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &res
 			input_lists.emplace_back(args.data[i].Values<list_entry_t>());
 		} else {
 			// SQLNULL — no list iterator possible; treated as always-null input
-			input_lists.emplace_back(nullopt);
+			input_lists.emplace_back(std::nullopt);
 		}
 	}
 	idx_t args_size = input_lists.size();
 
 	// Handling output row for each input row
 	idx_t result_size = 0;
-	vector<idx_t> lengths;
+	std::vector<idx_t> lengths;
 	for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 		bool truncate_to_shortest = false;
 		if (truncate_flag) {
@@ -43,7 +45,7 @@ static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &res
 		}
 
 		// Calculation of the outgoing list size
-		idx_t len = truncate_to_shortest ? NumericLimits<idx_t>::Maximum() : 0;
+		idx_t len = truncate_to_shortest ? std::numeric_limits<idx_t>::max() : 0;
 		for (idx_t i = 0; i < args_size; i++) {
 			idx_t curr_size = 0;
 			if (input_lists[i].has_value() && ListVector::GetListSize(args.data[i]) > 0) {
@@ -67,8 +69,8 @@ static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &res
 	ListVector::Reserve(result, result_size);
 	auto &result_struct = ListVector::GetChildMutable(result);
 	auto &struct_entries = StructVector::GetEntries(result_struct);
-	vector<SelectionVector> selections;
-	vector<ValidityMask> masks;
+	std::vector<SelectionVector> selections;
+	std::vector<ValidityMask> masks;
 	for (idx_t i = 0; i < args_size; i++) {
 		selections.push_back(SelectionVector(result_size));
 		masks.push_back(ValidityMask(result_size));
@@ -134,7 +136,7 @@ static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &res
 	}
 }
 
-static unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -143,11 +145,13 @@ static unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
 	// The last argument could be a flag to be set if we want a minimal list or a maximal list
 	idx_t size = arguments.size();
 	if (size == 0) {
-		throw BinderException("Provide at least one argument to " + bound_function.GetName());
+		throw BinderException(
+		    absl::StrCat("Provide at least one argument to ", bound_function.GetName().GetIdentifierName()));
 	}
 	if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
 		if (--size == 0) {
-			throw BinderException("Provide at least one list argument to " + bound_function.GetName());
+			throw BinderException(
+			    absl::StrCat("Provide at least one list argument to ", bound_function.GetName().GetIdentifierName()));
 		}
 	}
 
@@ -158,10 +162,10 @@ static unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
 		case LogicalTypeId::LIST:
 		case LogicalTypeId::ARRAY:
 			child = BoundCastExpression::AddArrayCastToList(context, std::move(child));
-			struct_children.emplace_back(make_pair(string(), ListType::GetChildType(child->GetReturnType())));
+			struct_children.emplace_back(std::make_pair(std::string(), ListType::GetChildType(child->GetReturnType())));
 			break;
 		case LogicalTypeId::SQLNULL:
-			struct_children.emplace_back(make_pair(string(), LogicalTypeId::SQLNULL));
+			struct_children.emplace_back(std::make_pair(std::string(), LogicalTypeId::SQLNULL));
 			break;
 		case LogicalTypeId::UNKNOWN:
 			throw ParameterNotResolvedException();
@@ -170,7 +174,7 @@ static unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
 		}
 	}
 	bound_function.SetReturnType(LogicalType::LIST(LogicalType::TUPLE(struct_children)));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 ScalarFunction ListZipFun::GetFunction() {

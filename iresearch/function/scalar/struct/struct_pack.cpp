@@ -33,7 +33,7 @@ void StructPackFunction(DataChunk &args, ExpressionState &state, Vector &result)
 		}
 		// same holds for this
 		child_entries[i].Reference(args.data[i]);
-		children_size = MaxValue<idx_t>(children_size, child_entries[i].size());
+		children_size = std::max<idx_t>(children_size, child_entries[i].size());
 	}
 	// set only the struct buffer's type/size - do not propagate to children
 	// since children reference external vectors (args) that may have incompatible buffer types.
@@ -45,28 +45,27 @@ void StructPackFunction(DataChunk &args, ExpressionState &state, Vector &result)
 }
 
 template <bool IS_STRUCT_PACK>
-static unique_ptr<FunctionData> StructPackBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructPackBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &args = input.GetArguments();
 
 	if (IS_STRUCT_PACK) {
-		auto &names = *input.GetArgumentNames();
 		child_list_t<LogicalType> fields;
 		for (idx_t i = 0; i < args.size(); i++) {
-			fields.emplace_back(names[i], args[i]->GetReturnType());
+			fields.emplace_back(input.GetArgumentName(i), args[i]->GetReturnType());
 		}
 		bound_function.SetReturnType(LogicalType::STRUCT(std::move(fields)));
 	} else {
-		vector<LogicalType> fields;
+		std::vector<LogicalType> fields;
 		for (idx_t i = 0; i < args.size(); i++) {
 			fields.push_back(args[i]->GetReturnType());
 		}
 		bound_function.SetReturnType(LogicalType::TUPLE(std::move(fields)));
 	}
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-static unique_ptr<BaseStatistics> StructPackStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> StructPackStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	auto struct_stats = StructStats::CreateUnknown(expr.GetReturnType());
@@ -78,15 +77,14 @@ static unique_ptr<BaseStatistics> StructPackStats(ClientContext &context, Functi
 }
 
 template <bool IS_STRUCT_PACK>
-static unique_ptr<ParsedExpression> StructPackUnbind(FunctionUnbindInput &input) {
+static std::unique_ptr<ParsedExpression> StructPackUnbind(FunctionUnbindInput &input) {
 	auto &expression = input.expression;
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		auto name = IS_STRUCT_PACK ? StructType::GetChildName(expression.GetReturnType(), i) : Identifier();
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(expression.Function().GetDefinition()->GetQualifiedName(),
-	                                     std::move(arguments));
+	return FunctionExpression::Builtin(expression.Function().GetDefinition()->name, std::move(arguments));
 }
 
 template <bool IS_STRUCT_PACK>

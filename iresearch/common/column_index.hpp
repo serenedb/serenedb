@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {
@@ -30,15 +30,15 @@ public:
 	explicit ColumnIndex(idx_t index)
 	    : has_index(true), index(index), type(LogicalType::INVALID), index_type(ColumnIndexType::FULL_READ) {
 	}
-	explicit ColumnIndex(const string &field)
+	explicit ColumnIndex(const std::string &field)
 	    : has_index(false), field(field), type(LogicalType::INVALID), index_type(ColumnIndexType::FULL_READ) {
 	}
 
-	ColumnIndex(idx_t index, vector<ColumnIndex> child_indexes_p)
+	ColumnIndex(idx_t index, std::vector<ColumnIndex> child_indexes_p)
 	    : has_index(true), index(index), index_type(ColumnIndexType::FULL_READ),
 	      child_indexes(std::move(child_indexes_p)) {
 	}
-	ColumnIndex(const string &field, vector<ColumnIndex> child_indexes_p)
+	ColumnIndex(const std::string &field, std::vector<ColumnIndex> child_indexes_p)
 	    : has_index(false), field(field), index_type(ColumnIndexType::FULL_READ),
 	      child_indexes(std::move(child_indexes_p)) {
 	}
@@ -76,9 +76,6 @@ public:
 		}
 		return true;
 	}
-	inline bool operator!=(const ColumnIndex &rhs) const {
-		return !(*this == rhs);
-	}
 	inline bool operator<(const ColumnIndex &rhs) const {
 		//! FIXME: does it make sense to check children here?
 		return index < rhs.index;
@@ -96,7 +93,7 @@ public:
 		}
 		return index;
 	}
-	const string &GetFieldName() const {
+	const std::string &GetFieldName() const {
 		if (has_index) {
 			throw InternalException("Attempted to get the field identifier (string) for an index that consists of a "
 			                        "primary index (numeric: %d)",
@@ -122,10 +119,10 @@ public:
 	ColumnIndex &GetChildIndex(idx_t idx) {
 		return child_indexes[idx];
 	}
-	const vector<ColumnIndex> &GetChildIndexes() const {
+	const std::vector<ColumnIndex> &GetChildIndexes() const {
 		return child_indexes;
 	}
-	vector<ColumnIndex> &GetChildIndexesMutable() {
+	std::vector<ColumnIndex> &GetChildIndexesMutable() {
 		return child_indexes;
 	}
 
@@ -166,24 +163,23 @@ public:
 	void VerifySinglePath() const;
 	bool IsChildPathOf(const ColumnIndex &path) const;
 
-	string GetName(const string &column_name) const;
+	std::string GetName(const std::string &column_name) const;
 
 public:
 	void Serialize(Serializer &serializer) const;
-	static ColumnIndex Deserialize(Deserializer &deserializer);
 
 private:
 	//! The column/field index (if structured type)
 	bool has_index = true;
 	idx_t index;
 	//! The column/field name (if semi-structured type)
-	string field;
+	std::string field;
 
 	//! The logical type of the column this references (if pushdown extract)
 	LogicalType type = LogicalType::INVALID;
 	//! The type of index, controlling how it's interpreted
 	ColumnIndexType index_type;
-	vector<ColumnIndex> child_indexes;
+	std::vector<ColumnIndex> child_indexes;
 };
 
 } // namespace duckdb

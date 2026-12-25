@@ -30,16 +30,16 @@ struct AsyncBatchCompletion {
 	}
 
 private:
-	atomic<idx_t> counter;
-	atomic<bool> callback_sent;
+	std::atomic<idx_t> counter;
+	std::atomic<bool> callback_sent;
 };
 
 class AsyncExecutionTask : public ExecutorTask {
 	enum class CompletionSignal { BATCH_FINISHED, BATCH_ERRORED };
 
 public:
-	AsyncExecutionTask(Executor &executor, unique_ptr<AsyncTask> &&async_task, InterruptState &interrupt_state,
-	                   shared_ptr<AsyncBatchCompletion> completion)
+	AsyncExecutionTask(Executor &executor, std::unique_ptr<AsyncTask> &&async_task, InterruptState &interrupt_state,
+	                   std::shared_ptr<AsyncBatchCompletion> completion)
 	    : ExecutorTask(executor, nullptr), async_task(std::move(async_task)), interrupt_state(interrupt_state),
 	      completion(std::move(completion)) {
 	}
@@ -54,7 +54,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "AsyncTask";
 	}
 
@@ -72,9 +72,9 @@ private:
 		}
 	}
 
-	unique_ptr<AsyncTask> async_task;
+	std::unique_ptr<AsyncTask> async_task;
 	InterruptState interrupt_state;
-	shared_ptr<AsyncBatchCompletion> completion;
+	std::shared_ptr<AsyncBatchCompletion> completion;
 };
 
 AsyncResult::AsyncResult(SourceResultType t) : AsyncResult(GetAsyncResultType(t)) {
@@ -86,7 +86,7 @@ AsyncResult::AsyncResult(AsyncResultType t) : result_type(t) {
 	}
 }
 
-AsyncResult::AsyncResult(vector<unique_ptr<AsyncTask>> &&tasks, TaskSchedulerType pool_type_p)
+AsyncResult::AsyncResult(std::vector<std::unique_ptr<AsyncTask>> &&tasks, TaskSchedulerType pool_type_p)
     : result_type(AsyncResultType::BLOCKED), async_tasks(std::move(tasks)), pool_type(pool_type_p) {
 	if (async_tasks.empty()) {
 		throw InternalException("AsyncResult constructed from empty vector of tasks");
@@ -105,13 +105,6 @@ AsyncResult &AsyncResult::operator=(duckdb::AsyncResultType t) {
 	return *this;
 }
 
-AsyncResult &AsyncResult::operator=(AsyncResult &&other) noexcept {
-	result_type = other.result_type;
-	async_tasks = std::move(other.async_tasks);
-	pool_type = other.pool_type;
-	return *this;
-}
-
 void AsyncResult::ScheduleTasks(InterruptState &interrupt_state, Executor &executor) {
 	if (result_type != AsyncResultType::BLOCKED) {
 		throw InternalException("AsyncResult::ScheduleTasks called on non BLOCKED AsyncResult");
@@ -125,11 +118,11 @@ void AsyncResult::ScheduleTasks(InterruptState &interrupt_state, Executor &execu
 	    pool_type == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncPool(executor.context) : pool_type;
 	DUCKDB_LOG(executor.context, AsyncTaskScheduleLogType, magic_enum::enum_name(target_pool), async_tasks.size());
 
-	shared_ptr<AsyncBatchCompletion> completion = make_shared_ptr<AsyncBatchCompletion>(async_tasks.size());
+	std::shared_ptr<AsyncBatchCompletion> completion = std::make_shared<AsyncBatchCompletion>(async_tasks.size());
 
 	auto &scheduler = TaskScheduler::GetScheduler(executor.context);
 	for (auto &async_task : async_tasks) {
-		auto task = make_uniq<AsyncExecutionTask>(executor, std::move(async_task), interrupt_state, completion);
+		auto task = std::make_unique<AsyncExecutionTask>(executor, std::move(async_task), interrupt_state, completion);
 		scheduler.ScheduleTask(executor.GetToken(), std::move(task), target_pool);
 	}
 
@@ -155,7 +148,7 @@ void AsyncResult::ExecuteTasksSynchronously() {
 	result_type = AsyncResultType::HAVE_MORE_OUTPUT;
 }
 
-AsyncResult AsyncResult::FromTasks(vector<unique_ptr<AsyncTask>> &&tasks, TaskSchedulerType pool_type) {
+AsyncResult AsyncResult::FromTasks(std::vector<std::unique_ptr<AsyncTask>> &&tasks, TaskSchedulerType pool_type) {
 	if (tasks.empty()) {
 		return AsyncResult(SourceResultType::HAVE_MORE_OUTPUT);
 	}
@@ -205,7 +198,7 @@ AsyncResultType AsyncResult::GetResultType() const {
 	D_ASSERT(async_tasks.empty() || result_type == AsyncResultType::BLOCKED);
 	return result_type;
 }
-vector<unique_ptr<AsyncTask>> &&AsyncResult::ExtractAsyncTasks() {
+std::vector<std::unique_ptr<AsyncTask>> &&AsyncResult::ExtractAsyncTasks() {
 	D_ASSERT(result_type != AsyncResultType::INVALID);
 	result_type = AsyncResultType::INVALID;
 	return std::move(async_tasks);
@@ -213,21 +206,21 @@ vector<unique_ptr<AsyncTask>> &&AsyncResult::ExtractAsyncTasks() {
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 bool AsyncResult::TryGenerateTestResult(AsyncResult &result) {
-	vector<unique_ptr<AsyncTask>> tasks;
+	std::vector<std::unique_ptr<AsyncTask>> tasks;
 	auto random_number = rand() % 16;
 	switch (random_number) {
 	case 0:
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
-		tasks.push_back(make_uniq<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
 #ifndef AVOID_DUCKDB_DEBUG_ASYNC_THROW
 	case 1:
-		tasks.push_back(make_uniq<ThrowAsyncTask>(rand() % 32));
+		tasks.push_back(std::make_unique<ThrowAsyncTask>(rand() % 32));
 #endif
 	default:
 		break;
@@ -244,8 +237,6 @@ AsyncResultsExecutionMode
 AsyncResult::ConvertToAsyncResultExecutionMode(const PhysicalTableScanExecutionStrategy &execution_mode) {
 	switch (execution_mode) {
 	case PhysicalTableScanExecutionStrategy::DEFAULT:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
 		return AsyncResultsExecutionMode::TASK_EXECUTOR;
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		return AsyncResultsExecutionMode::SYNCHRONOUS;

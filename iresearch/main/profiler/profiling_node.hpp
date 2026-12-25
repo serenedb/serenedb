@@ -19,7 +19,7 @@ struct OperatorMetrics {
 		ResetMetrics();
 	}
 
-	string name;
+	std::string name;
 	PhysicalOperatorType operator_type;
 
 	double time;
@@ -30,7 +30,7 @@ struct OperatorMetrics {
 	idx_t rows_scanned;
 	idx_t row_groups_scanned;
 	idx_t total_row_groups_to_scan;
-	shared_ptr<const InsertionOrderPreservingMap<ExplainValue>> final_extra_info;
+	std::shared_ptr<const InsertionOrderPreservingMap<ExplainValue>> final_extra_info;
 	idx_t final_extra_info_version;
 
 	profiler_metrics_t GetMetrics(const GatheredMetrics &info) const;
@@ -48,8 +48,8 @@ struct OperatorMetrics {
 		final_extra_info.reset();
 		final_extra_info_version = 0;
 	}
-	void AddExtraInfo(string key, ExplainValue value) {
-		extra_info.insert(make_pair(std::move(key), std::move(value)));
+	void AddExtraInfo(std::string key, ExplainValue value) {
+		extra_info.insert(std::make_pair(std::move(key), std::move(value)));
 	}
 	void SetExtraInfo(InsertionOrderPreservingMap<ExplainValue> info) {
 		extra_info = std::move(info);
@@ -73,8 +73,7 @@ class OperatorProfiler {
 
 public:
 	DUCKDB_API explicit OperatorProfiler(ClientContext &context);
-	~OperatorProfiler() {
-	}
+	~OperatorProfiler() = default;
 
 public:
 	DUCKDB_API void StartOperator(optional_ptr<const PhysicalOperator> phys_op);
@@ -109,14 +108,14 @@ class ProfilingNode {
 public:
 	explicit ProfilingNode() {
 	}
-	virtual ~ProfilingNode() {};
+	virtual ~ProfilingNode() = default;
 
 private:
 	OperatorMetrics operator_info;
 
 public:
 	idx_t depth = 0;
-	vector<unique_ptr<ProfilingNode>> children;
+	std::vector<std::unique_ptr<ProfilingNode>> children;
 
 public:
 	idx_t GetChildCount() {
@@ -131,7 +130,7 @@ public:
 	optional_ptr<ProfilingNode> GetChild(idx_t idx) {
 		return children[idx].get();
 	}
-	optional_ptr<ProfilingNode> AddChild(unique_ptr<ProfilingNode> child) {
+	optional_ptr<ProfilingNode> AddChild(std::unique_ptr<ProfilingNode> child) {
 		children.push_back(std::move(child));
 		return children.back().get();
 	}

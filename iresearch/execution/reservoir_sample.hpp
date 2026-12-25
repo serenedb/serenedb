@@ -14,7 +14,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/windows_undefs.hpp"
 
-#include "iresearch/common/queue.hpp"
+#include <queue>
 
 // Originally intended to be the vector size, but in order to run on
 // vector size = 2, we had to change it.
@@ -60,12 +60,10 @@ public:
 
 	void UpdateMinWeightThreshold();
 
-	//! Go from the naive sampling to the reservoir sampling
-	//! Naive sampling will not collect weights, but when we serialize
-	//! we need to serialize weights again.
+	//! Go from the naive sampling, which collects no weights, to the reservoir sampling
 	void FillWeights(SelectionVector &sel, idx_t &sel_size);
 
-	unique_ptr<BaseReservoirSampling> Copy();
+	std::unique_ptr<BaseReservoirSampling> Copy();
 
 	//! The random generator
 	ReservoirRNG random;
@@ -85,9 +83,6 @@ public:
 	//! Priority queue of [random element, index] for each of the elements in the sample
 	std::priority_queue<std::pair<double, idx_t>> reservoir_weights;
 
-	void Serialize(Serializer &serializer) const;
-	static unique_ptr<BaseReservoirSampling> Deserialize(Deserializer &deserializer);
-
 	// static unordered_map<idx_t, double> tuples_to_min_weight_map;
 	// Blocking sample is a virtual class. It should be allowed to see the weights and
 	// of tuples in the sample. The blocking sample can then easily maintain statistical properties
@@ -99,32 +94,21 @@ class BlockingSample {
 public:
 	static constexpr const SampleType TYPE = SampleType::BLOCKING_SAMPLE;
 
-	unique_ptr<BaseReservoirSampling> base_reservoir_sample;
+	std::unique_ptr<BaseReservoirSampling> base_reservoir_sample;
 	//! The sample type
 	SampleType type;
-	//! has the sample been destroyed due to updates to the referenced table
-	bool destroyed;
 
 public:
 	explicit BlockingSample(int64_t seed = -1)
-	    : base_reservoir_sample(make_uniq<BaseReservoirSampling>(seed)), type(SampleType::BLOCKING_SAMPLE),
-	      destroyed(false) {
+	    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)), type(SampleType::BLOCKING_SAMPLE) {
 	}
-	virtual ~BlockingSample() {
-	}
+	virtual ~BlockingSample() = default;
 
 	//! Add a chunk of data to the sample
 	virtual void AddToReservoir(DataChunk &input) = 0;
-	virtual unique_ptr<BlockingSample> Copy() const = 0;
+	virtual std::unique_ptr<BlockingSample> Copy() const = 0;
 	virtual void Finalize() = 0;
-	virtual void Destroy();
-
-	//! Fetches a chunk from the sample. destroy = true should only be used when
-	//! querying from a sample defined in a query and not a duckdb_table_sample.
-	virtual unique_ptr<DataChunk> GetChunk() = 0;
-
-	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
+	virtual std::unique_ptr<DataChunk> GetChunk() = 0;
 
 	//! Helper functions needed to merge two reservoirs while respecting weights of sampled rows
 	std::pair<double, idx_t> PopFromWeightQueue();
@@ -148,16 +132,6 @@ public:
 	}
 };
 
-class ReservoirChunk {
-public:
-	ReservoirChunk() {
-	}
-
-	DataChunk chunk;
-	void Serialize(Serializer &serializer) const;
-	static unique_ptr<ReservoirChunk> Deserialize(Deserializer &deserializer);
-};
-
 struct SelectionVectorHelper {
 	SelectionVector sel;
 	uint32_t size;
@@ -169,21 +143,14 @@ public:
 
 	constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
 	// size is small enough, then the threshold to switch
-	// MinValue between std vec size and fixed sample size.
+	// The smaller of the std vec size and the fixed sample size.
 	// During 'fast' sampling, we want every new vector to have the potential
 	// to add to the sample. If the threshold is too far below the standard vector size, then
 	// samples in the sample have a higher weight than new samples coming in.
 	// i.e during vector_size=2, 2 new samples will not be significant compared 2048 samples from 204800 tuples.
-	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = MinValue<idx_t>(STANDARD_VECTOR_SIZE, 60);
-
-	// If the table has less than 204800 rows, this is the percentage
-	// of values we save when serializing/returning a sample.
-	constexpr static double SAVE_PERCENTAGE = 0.01;
+	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
 
 	ReservoirSample(Allocator &allocator, idx_t sample_count, int64_t seed = 1);
-	explicit ReservoirSample(idx_t sample_count, unique_ptr<ReservoirChunk> = nullptr);
-
-	void ExpandSerializedSample();
 
 	SamplingState GetSamplingState() const;
 
@@ -198,9 +165,7 @@ public:
 	template <typename T>
 	T GetReservoirChunkCapacity() const;
 
-	//! If for_serialization=true then the sample_chunk is not padded with extra spaces for
-	//! future sampling values
-	unique_ptr<BlockingSample> Copy() const override;
+	std::unique_ptr<BlockingSample> Copy() const override;
 
 	//! create the first chunk called by AddToReservoir()
 	idx_t FillReservoir(DataChunk &chunk);
@@ -214,16 +179,10 @@ public:
 	idx_t GetTuplesSeen() const;
 	idx_t NumSamplesCollected() const;
 	idx_t GetActiveSampleCount() const;
-	static bool ValidSampleType(const LogicalType &type);
-
-	// get the chunk from Reservoir chunk
-	DataChunk &Chunk();
 
 	//! Fetches a chunk from the sample. Note that this method is destructive and should only be used after the
 	//! sample is completely built.
-	// unique_ptr<DataChunk> GetChunkAndDestroy() override;
-	unique_ptr<DataChunk> GetChunk() override;
-	void Destroy() override;
+	std::unique_ptr<DataChunk> GetChunk() override;
 	void Finalize() override;
 	void Verify();
 
@@ -236,9 +195,6 @@ public:
 	//! Get indexes from current sample that can be replaced.
 	SelectionVectorHelper GetReplacementIndexes(idx_t sample_chunk_offset, idx_t theoretical_chunk_length);
 
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
-
 private:
 	SelectionVectorHelper GetReplacementIndexesSlow(const idx_t sample_chunk_offset, const idx_t chunk_length);
 	SelectionVectorHelper GetReplacementIndexesFast(const idx_t sample_chunk_offset, const idx_t chunk_length);
@@ -247,16 +203,15 @@ private:
 	// Shrink has different logic depending on if the Reservoir sample is still in
 	// "Random" mode or in "reservoir" mode. This function creates a new sample chunk
 	// to copy the old sample chunk into
-	unique_ptr<ReservoirChunk> CreateNewSampleChunk(vector<LogicalType> &types, idx_t size) const;
+	std::unique_ptr<DataChunk> CreateNewSampleChunk(const std::vector<LogicalType> &types) const;
 
 	// Get a vector where each index is a random int in the range 0, size.
 	// This is used to shuffle selection vector indexes
-	vector<uint32_t> GetRandomizedVector(uint32_t range, uint32_t size) const;
+	std::vector<uint32_t> GetRandomizedVector(uint32_t range, uint32_t size) const;
 
 	idx_t sample_count;
 	Allocator &allocator;
-	unique_ptr<ReservoirChunk> reservoir_chunk;
-	bool stats_sample;
+	std::unique_ptr<DataChunk> reservoir_chunk;
 	SelectionVector sel;
 	idx_t sel_size;
 };
@@ -274,17 +229,17 @@ public:
 	//! Add a chunk of data to the sample
 	void AddToReservoir(DataChunk &input) override;
 
-	unique_ptr<BlockingSample> Copy() const override;
+	std::unique_ptr<BlockingSample> Copy() const override;
 
 	//! Fetches a chunk from the sample. If destroy = true this method is descructive
-	unique_ptr<DataChunk> GetChunk() override;
+	std::unique_ptr<DataChunk> GetChunk() override;
 	void Finalize() override;
 	idx_t GetActiveSampleCount() const;
 
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
-
 private:
+	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
+	//! GetChunkAndShrink();
+	bool is_finalized;
 	Allocator &allocator;
 	//! The sample_size to sample
 	double sample_percentage;
@@ -292,16 +247,13 @@ private:
 	idx_t reservoir_sample_size;
 
 	//! The current sample
-	unique_ptr<ReservoirSample> current_sample;
+	std::unique_ptr<ReservoirSample> current_sample;
 
 	//! The set of finished samples of the reservoir sample
-	vector<unique_ptr<ReservoirSample>> finished_samples;
+	std::vector<std::unique_ptr<ReservoirSample>> finished_samples;
 
 	//! The amount of tuples that have been processed so far (not put in the reservoir, just processed)
 	idx_t current_count = 0;
-	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
-	//! GetChunkAndShrink();
-	bool is_finalized;
 };
 
 } // namespace duckdb

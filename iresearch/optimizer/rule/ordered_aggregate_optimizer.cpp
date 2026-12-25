@@ -6,23 +6,27 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/optimizer/rule/ordered_aggregate_optimizer.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 OrderedAggregateOptimizer::OrderedAggregateOptimizer(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// we match on an OR expression within a LogicalFilter node
-	root = make_uniq<ExpressionMatcher>();
+	root = std::make_unique<ExpressionMatcher>();
 	root->expr_class = ExpressionClass::BOUND_AGGREGATE;
 }
 
-unique_ptr<Expression> OrderedAggregateOptimizer::Apply(ClientContext &context, BoundAggregateExpression &aggr,
-                                                        vector<unique_ptr<Expression>> &groups,
-                                                        optional_ptr<vector<GroupingSet>> grouping_sets,
+std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(ClientContext &context, BoundAggregateExpression &aggr,
+                                                        std::vector<std::unique_ptr<Expression>> &groups,
+                                                        optional_ptr<std::vector<GroupingSet>> grouping_sets,
                                                         bool &changes_made) {
 	if (!aggr.GetOrderBys()) {
 		// no ORDER BYs defined
 		return nullptr;
 	}
-	if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT) {
+	if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT &&
+	    absl::c_none_of(aggr.GetOrderBys()->orders,
+	                    [](const BoundOrderByNode &order) { return order.expression->IsVolatile(); })) {
 		// not an order dependent aggregate but we have an ORDER BY clause - remove it
 		aggr.GetOrderBysMutable().reset();
 		changes_made = true;
@@ -42,7 +46,7 @@ unique_ptr<Expression> OrderedAggregateOptimizer::Apply(ClientContext &context, 
 	return rewrite;
 }
 
-unique_ptr<Expression> OrderedAggregateOptimizer::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                         bool &changes_made, bool is_root) {
 	auto &aggr = bindings[0].get().Cast<BoundAggregateExpression>();
 

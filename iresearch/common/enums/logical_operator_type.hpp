@@ -29,7 +29,6 @@ enum class LogicalOperatorType : uint8_t {
 	LOGICAL_DISTINCT = 11,
 	LOGICAL_SAMPLE = 12,
 	LOGICAL_PIVOT = 14,
-	LOGICAL_COPY_DATABASE = 15,
 	LOGICAL_SECURE_VIEW = 16,
 
 	// -----------------------------
@@ -75,27 +74,10 @@ enum class LogicalOperatorType : uint8_t {
 	// -----------------------------
 	// Schema
 	// -----------------------------
-	LOGICAL_ALTER = 125,
-	LOGICAL_CREATE_TABLE = 126,
-	LOGICAL_CREATE_INDEX = 127,
-	LOGICAL_CREATE_SEQUENCE = 128,
-	LOGICAL_CREATE_VIEW = 129,
-	LOGICAL_CREATE_SCHEMA = 130,
-	LOGICAL_CREATE_MACRO = 131,
-	LOGICAL_DROP = 132,
+	LOGICAL_COMMAND = 125,
+	LOGICAL_FILL_TABLE = 126,
+	LOGICAL_BUILD_INDEX = 127,
 	LOGICAL_PRAGMA = 133,
-	LOGICAL_TRANSACTION = 134,
-	LOGICAL_CREATE_TYPE = 135,
-	LOGICAL_ATTACH = 136,
-	LOGICAL_DETACH = 137,
-	LOGICAL_CREATE_TRIGGER = 138,
-	LOGICAL_CREATE_JOB = 139,
-	LOGICAL_CREATE_ROLE = 140,
-	LOGICAL_CREATE_FOREIGN_SERVER = 141,
-	LOGICAL_CREATE_TOKENIZER = 142,
-	LOGICAL_CREATE_DATABASE = 143,
-	LOGICAL_CREATE_TABLESPACE = 144,
-	LOGICAL_CREATE_SUBSCRIPTION = 145,
 
 	// -----------------------------
 	// Explain
@@ -107,22 +89,12 @@ enum class LogicalOperatorType : uint8_t {
 	// -----------------------------
 	LOGICAL_PREPARE = 175,
 	LOGICAL_EXECUTE = 176,
-	LOGICAL_EXPORT = 177,
-	LOGICAL_VACUUM = 178,
 	LOGICAL_SET = 179,
 	LOGICAL_RESET = 181,
-	LOGICAL_CONNECT = 183,
-	LOGICAL_DISCONNECT = 184,
-	LOGICAL_EXTERNAL_RESOURCE = 185,
-
-	// -----------------------------
-	// Secrets
-	// -----------------------------
-	LOGICAL_CREATE_SECRET = 190,
 
 	LOGICAL_EXTENSION_OPERATOR = 255
 };
 
-DUCKDB_API string LogicalOperatorToString(LogicalOperatorType type);
+DUCKDB_API std::string_view LogicalOperatorToString(LogicalOperatorType type);
 
 } // namespace duckdb

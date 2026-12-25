@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/common/tree_renderer/base_tree_renderer.hpp"
@@ -29,8 +29,7 @@ class TreeRenderer {
 public:
 	explicit TreeRenderer() {
 	}
-	virtual ~TreeRenderer() {
-	}
+	virtual ~TreeRenderer() = default;
 
 public:
 	//! Render the tree into a BaseTreeRenderer (e.g. a StringTreeRenderer, or a highlighting-aware sink)
@@ -54,20 +53,20 @@ public:
 	//! Returns the sink to render into when printing this format's output directly. Only invoked when we are about
 	//! to print (the default renderer writes straight to the output stream), so it is never created for the
 	//! string-producing paths. Formats can override this to provide a highlighting-aware sink.
-	virtual unique_ptr<BaseTreeRenderer> GetPrintRenderer();
+	virtual std::unique_ptr<BaseTreeRenderer> GetPrintRenderer();
 	//! Create a renderer for the given format, consulting the pluggable registry and configuring built-ins from the
 	//! client's "profiling_renderer_settings". Matched case-insensitively; throws if unknown, nullptr for "no_output".
-	static unique_ptr<TreeRenderer> CreateRenderer(ClientContext &context, const string &name);
-	static unique_ptr<TreeRenderer> CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format);
+	static std::unique_ptr<TreeRenderer> CreateRenderer(ClientContext &context, const std::string &name);
+	static std::unique_ptr<TreeRenderer> CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format);
 
 	//! Create a built-in renderer without configuring it or consulting the registry (no ClientContext available)
-	static unique_ptr<TreeRenderer> CreateRenderer(const string &name);
-	static unique_ptr<TreeRenderer> CreateRenderer(const ProfilerPrintFormat &format);
+	static std::unique_ptr<TreeRenderer> CreateRenderer(const std::string &name);
+	static std::unique_ptr<TreeRenderer> CreateRenderer(const ProfilerPrintFormat &format);
 
 	//! Generic configuration of the renderer: passes renderer settings (e.g. from the "profiling_renderer_settings"
 	//! setting) to the renderer. Renderers override this to handle the settings they support, and throw on invalid
 	//! setting values. Unrecognized settings are ignored - they may be intended for a different renderer.
-	virtual void Configure(const unordered_map<string, Value> &settings) {
+	virtual void Configure(const irs::containers::NodeHashMap<std::string, Value> &settings) {
 	}
 
 	virtual bool UsesRawKeyNames() {
@@ -80,7 +79,7 @@ public:
 	//! implementation renders the profiling node tree; formats with richer output (text, JSON) override this.
 	virtual void RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss);
 	//! The message shown (in this format) when profiling is disabled.
-	virtual string RenderProfilerDisabled();
+	virtual std::string RenderProfilerDisabled();
 };
 
 } // namespace duckdb

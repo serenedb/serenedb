@@ -6,11 +6,11 @@
 namespace duckdb {
 
 //! Function to do schema discovery over one CSV file or a list/glob of CSV files
-CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, shared_ptr<CSVBufferManager> &buffer_manager,
+CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::shared_ptr<CSVBufferManager> &buffer_manager,
                                               CSVReaderOptions &options, const MultiFileOptions &file_options,
-                                              vector<LogicalType> &return_types, vector<Identifier> &names,
+                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                               MultiFileList &multi_file_list, bool replace_null_with_varchar) {
-	vector<CSVSchema> schemas;
+	std::vector<CSVSchema> schemas;
 	const auto option_og = options;
 
 	const auto file_paths = multi_file_list.GetAllFiles();
@@ -23,7 +23,7 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, shared_ptr
 	idx_t current_file = 0;
 	options.file_path = file_paths[current_file].path;
 
-	buffer_manager = CSVBufferManager::Open(context, options, options.file_path, false);
+	buffer_manager = CSVBufferManager::Open(context, options, file_paths[current_file], false);
 	idx_t only_header_or_empty_files = 0;
 
 	{
@@ -43,13 +43,13 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, shared_ptr
 
 	// We do a copy of the options to not pollute the options of the first file.
 	idx_t max_files_to_sniff = static_cast<idx_t>(options.files_to_sniff == -1)
-	                               ? NumericLimits<idx_t>::Maximum()
+	                               ? std::numeric_limits<idx_t>::max()
 	                               : static_cast<idx_t>(options.files_to_sniff);
 	idx_t files_to_sniff = file_paths.size() > max_files_to_sniff ? max_files_to_sniff : file_paths.size();
 	while (total_number_of_rows < required_number_of_lines && current_file < files_to_sniff) {
 		auto option_copy = option_og;
 		option_copy.file_path = file_paths[current_file].path;
-		auto file_buffer_manager = CSVBufferManager::Open(context, option_copy, option_copy.file_path, false);
+		auto file_buffer_manager = CSVBufferManager::Open(context, option_copy, file_paths[current_file], false);
 		// TODO: We could cache the sniffer to be reused during scanning. Currently that's an exercise left to the
 		// reader
 		CSVSniffer sniffer(option_copy, file_options, file_buffer_manager);
@@ -97,12 +97,9 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, shared_ptr
 		                            "file contains a header or data row.");
 	}
 	if (replace_null_with_varchar && only_header_or_empty_files == current_file && !options.columns_set) {
+		const auto types = options.TypesByName(names);
 		for (idx_t i = 0; i < return_types.size(); i++) {
-			if (!options.sql_types_per_column.empty()) {
-				if (options.sql_types_per_column.find(names[i]) != options.sql_types_per_column.end()) {
-					continue;
-				}
-			} else if (i < options.sql_type_list.size()) {
+			if (options.sql_types_per_column.empty() ? i < options.sql_type_list.size() : types[i].IsValid()) {
 				continue;
 			}
 			// we default to varchar if all files are empty or only have a header after all the sniffing

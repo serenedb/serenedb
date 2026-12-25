@@ -21,23 +21,23 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/shared_ptr.hpp>
-#include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "catalog/transaction.h"
+#include "catalog/log.h"
+#include "catalog/transactions.h"
+#include "catalog/version.h"
 #include "search/store.h"
-#include "search/store_commit.h"
 
 namespace sdb::search {
 
-bool RecoverSearchStorages(
-  duckdb::ClientContext& context,
-  std::span<const duckdb::shared_ptr<duckdb::AttachedDatabase>> attached);
-void StartSearchStorageTasks();
+std::vector<std::shared_ptr<Store>> StoresOf(
+  const catalog::CatalogVersion& version);
+bool RecoverSearchStorages(duckdb::ClientContext& context,
+                           std::span<const std::shared_ptr<Store>> tables);
+void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores);
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
 std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables);
 std::vector<catalog::RecordBuffer> SnapshotRecords(

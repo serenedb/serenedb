@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -10,7 +9,7 @@ control comparemode duckdb
 # down.
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 # an aggregate in a condition and a union variable both travel with the matcher's bind data, so
 # every plan below is also taken through the serializer and back
@@ -24,16 +23,17 @@ create table ticks(rn integer, price integer);
 statement ok
 insert into ticks values (1,10),(2,16),(3,13),(4,9);
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, mn, cls, ra FROM ticks MATCH_RECOGNIZE(
     ORDER BY rn MEASURES MATCH_NUMBER() AS mn, CLASSIFIER() AS cls, RUNNING avg(A.price) AS ra
     ALL ROWS PER MATCH PATTERN (A+) DEFINE A AS A.price >= avg(A.price)
 ) ORDER BY rn
 ----
-1	1	A	10.0
-2	1	A	13.0
-3	1	A	13.0
-4	2	A	9.0
+1	1	a	10.0
+2	1	a	13.0
+3	1	a	13.0
+4	2	a	9.0
 
 # An unqualified reference inside an aggregate is the universal row pattern variable, so the rows it
 # reads are the whole match so far rather than one variable's (5.5).
@@ -47,15 +47,16 @@ SELECT n FROM (VALUES (1,10),(2,20),(3,5)) t(rn,v) MATCH_RECOGNIZE(
 
 # Naming a variable reads only the rows mapped to it. Here avg(A.v) is 1, so B needs a value above 3;
 # had the aggregate read the whole match the average would be 4 and nothing would match.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT cls FROM (VALUES (1,1),(2,1),(3,10)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A+ B) DEFINE A AS v < 5, B AS v > avg(A.v) * 3
 ) ORDER BY rn
 ----
-A
-A
-B
+a
+a
+b
 
 # A variable named twice keeps its rows in one run as long as nothing else can match between the two
 # namings, so an aggregate over it is still a fold over a range of the match.
@@ -68,16 +69,17 @@ SELECT n FROM (VALUES (1,1),(2,2),(3,3)) t(rn,v) MATCH_RECOGNIZE(
 
 # Giving rows back has to give back what they contributed: A+ takes every row first, finds no row for
 # B, and hands one back - so the sum A reads must drop that row with it.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT cls FROM (VALUES (1,1),(2,2),(3,3),(4,10)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A+ B) DEFINE A AS sum(A.v) < 100, B AS v = 10
 ) ORDER BY rn
 ----
-A
-A
-A
-B
+a
+a
+a
+b
 
 # nulls are what the aggregate itself makes of them: sum and count skip them, count(*) does not
 query
@@ -138,15 +140,16 @@ SELECT n FROM (VALUES (1,1),(2,2),(3,3)) t(rn,v) MATCH_RECOGNIZE(
 3
 
 # an aggregate and a navigation read the same match in one condition
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT cls FROM (VALUES (1,4),(2,6),(3,2)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A+) DEFINE A AS v >= avg(A.v) AND v >= FIRST(A.v)
 ) ORDER BY rn
 ----
-A
-A
-A
+a
+a
+a
 
 # the same aggregate in a condition and in a measure
 query
@@ -171,30 +174,33 @@ SELECT n FROM (VALUES (1,5),(2,7),(3,9),(4,2)) t(rn,v) MATCH_RECOGNIZE(
 # A pattern may leave a variable and come back to it, so the rows it matched need not be one run of
 # the match. The aggregate reads them wherever they lie. Every answer was checked against another
 # engine before it was written down.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A B A) DEFINE A AS sum(A.v) < 70, B AS true
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	A
+1	a
+2	b
+3	a
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN ((A B)+) DEFINE A AS sum(A.v) < 70, B AS true
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	A
-4	B
-5	A
-6	B
+1	a
+2	b
+3	a
+4	b
+5	a
+6	b
 
 # the variable's rows interleave with another's under an alternation
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10,'a'),(2,20,'b'),(3,30,'a'),(4,40,'c'),(5,50,'a'),(6,60,'b')) t(rn,v,p)
 MATCH_RECOGNIZE(
@@ -202,28 +208,30 @@ MATCH_RECOGNIZE(
     PATTERN ((A | B)+) DEFINE A AS p = 'a' AND sum(A.v) < 100, B AS p <> 'a'
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	A
-4	B
-5	A
-6	B
+1	a
+2	b
+3	a
+4	b
+5	a
+6	b
 
 # and rows are given back across the gap: (A B){1,2} takes two pairs, C fails, and one pair goes back
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN ((A B){1,2} C) DEFINE A AS count(A.v) <= 2, B AS true, C AS v = 30
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	C
+1	a
+2	b
+3	c
 
 # ---------------------------------------------------------------- union variables
 
 # A union row pattern variable stands for the rows of any of its members, and a condition may read
 # one (4.16). The standard's own example: D reads the greatest price of the rows mapped to B or C.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
@@ -231,57 +239,61 @@ SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) M
     DEFINE A AS v > 5, B AS B.v > A.v, C AS C.v < avg(B.v) + 100, D AS D.v > max(BC.v)
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
-4	B
-5	C
-6	D
+1	a
+2	b
+3	b
+4	b
+5	c
+6	d
 
 # a navigation over a union reads the last row mapped to any member; the row being tested is one of
 # them, so the row before it is at offset one
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A B+) SUBSET U = (A, B) DEFINE A AS v < 15, B AS v > LAST(U.v, 1) AND v < 50
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
-4	B
+1	a
+2	b
+3	b
+4	b
 
 # an ordinary reference to a union is the last row mapped to any member so far (5.7)
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS v < 15, C AS v = U.v + 10
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	C
+1	a
+2	b
+3	c
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A B+ C) SUBSET U = (A, B) DEFINE A AS v < 15, B AS v < 40, C AS v < sum(U.v)
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
-4	C
+1	a
+2	b
+3	b
+4	c
 
 # The standard's 5.6.2 example: a row more than a fraction of the average of the two rows either
 # side of it, written with exclusion and a union rather than with NEXT
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN ({- Y Y -} X {- Y Z -}) SUBSET W = (Y, Z) DEFINE Z AS X.v > 0.7 * avg(W.v)
 ) ORDER BY rn
 ----
-3	X
+3	x
 
 # ---------------------------------------------------------------- read together
 
@@ -289,17 +301,18 @@ SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) M
 # rows back has to give them back to both at once. Every answer below was checked against another
 # engine before it was written down.
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT cls FROM (VALUES (1,2),(2,4),(3,6),(4,3),(5,20)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A+ B) DEFINE A AS v >= FIRST(A.v) AND sum(A.v) < 50, B AS v > 10
 ) ORDER BY rn
 ----
-A
-A
-A
-A
-B
+a
+a
+a
+a
+b
 
 # two aggregates over one variable
 query
@@ -321,16 +334,17 @@ SELECT n FROM (VALUES (1,9),(2,3),(3,7),(4,1)) t(rn,v) MATCH_RECOGNIZE(
 3
 
 # an aggregate over one variable read from the condition of another, alongside a navigation of it
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT cls FROM (VALUES (1,1),(2,2),(3,9),(4,10)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A+ B+) DEFINE A AS v < 5, B AS v > sum(A.v) AND v > FIRST(A.v)
 ) ORDER BY rn
 ----
-A
-A
-B
-B
+a
+a
+b
+b
 
 # a navigation over the whole match, which reads its ends rather than a variable's rows, beside an
 # aggregate that does read one variable's
@@ -346,28 +360,31 @@ SELECT n FROM (VALUES (1,3),(2,4),(3,5),(4,1)) t(rn,v) MATCH_RECOGNIZE(
 # while changing which rows they are, so a running state cannot carry on from what it holds. Here A
 # takes two rows, B is tried on the last row and fails, and A gives one back - which puts B on a row
 # it can match, reading only that row.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,8),(2,11),(3,-2)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A{1,2} B+) DEFINE A AS true, B AS min(B.v) > 0
 ) ORDER BY rn
 ----
-1	A
-2	B
+1	a
+2	b
 
 # the same, giving back two rows over two attempts before the match is found
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,5),(2,5),(3,5),(4,-1),(5,9)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN (A{1,3} B{2}) DEFINE A AS true, B AS min(B.v) > 0
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
+1	a
+2	b
+3	b
 
 # ---------------------------------------------------------------- everything at once
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH AFTER MATCH SKIP TO LAST BC
@@ -375,12 +392,12 @@ SELECT rn, cls FROM (VALUES (1,10),(2,20),(3,30),(4,40),(5,50),(6,60)) t(rn,v) M
     DEFINE A AS v > 5, B AS B.v > A.v, C AS C.v < avg(B.v) + 100, D AS D.v > max(BC.v) AND count(*) > 0
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
-4	B
-5	C
-6	D
+1	a
+2	b
+3	b
+4	b
+5	c
+6	d
 
 # ---------------------------------------------------------------- what is refused
 

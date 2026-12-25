@@ -10,12 +10,12 @@
 
 #include <stdint.h>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <limits>
+#include <vector>
 
 namespace duckdb_parquet {
 struct ColumnChunk;
@@ -50,7 +50,7 @@ public:
 		row_group_offset += num_values;
 	}
 	idx_t GroupRowsAvailable() override {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	};
 	uint64_t TotalCompressedSize() override {
 		return 0;
@@ -82,7 +82,7 @@ public:
 	void Skip(idx_t num_values) override {
 	}
 	idx_t GroupRowsAvailable() override {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	};
 	uint64_t TotalCompressedSize() override {
 		return 0;

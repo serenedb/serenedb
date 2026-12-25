@@ -24,7 +24,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 
 	// Create the working_table that the PhysicalRecursiveCTE will use for evaluation.
 	const auto &working_types = !op.key_targets.empty() && !op.union_all ? op.types : op.internal_types;
-	auto working_table = make_shared_ptr<ColumnDataCollection>(context, working_types);
+	auto working_table = std::make_shared<ColumnDataCollection>(context, working_types);
 
 	// Add the ColumnDataCollection to the context of this PhysicalPlanGenerator
 	recursive_cte_tables[op.table_index] = working_table;
@@ -33,7 +33,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 
 	// If the logical operator has no key targets, then we create a normal recursive CTE operator.
 	if (op.key_targets.empty()) {
-		auto recurring_table = make_shared_ptr<ColumnDataCollection>(context, op.types);
+		auto recurring_table = std::make_shared<ColumnDataCollection>(context, op.types);
 		recurring_cte_tables[op.table_index] = recurring_table;
 		planning_recursive_cte_depth++;
 		auto &right = CreatePlan(*op.children[1]);
@@ -49,13 +49,13 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 		return cte;
 	}
 
-	vector<LogicalType> distinct_types, payload_types;
-	vector<idx_t> distinct_idx, payload_idx;
-	vector<unique_ptr<Expression>> payload_aggregates;
-	vector<unique_ptr<Expression>> payload_comparisons;
+	std::vector<LogicalType> distinct_types, payload_types;
+	std::vector<idx_t> distinct_idx, payload_idx;
+	std::vector<std::unique_ptr<Expression>> payload_aggregates;
+	std::vector<std::unique_ptr<Expression>> payload_comparisons;
 
 	// create a group for each target, these are the columns that should be grouped
-	unordered_map<idx_t, idx_t> group_by_references;
+	irs::containers::NodeHashMap<idx_t, idx_t> group_by_references;
 	for (idx_t i = 0; i < op.key_targets.size(); i++) {
 		auto &target = op.key_targets[i];
 		D_ASSERT(target->GetExpressionType() == ExpressionType::BOUND_REF);
@@ -84,15 +84,15 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 		}
 	}
 
-	vector<LogicalType> hash_key_types;
-	vector<LogicalType> aggregate_types = payload_types;
-	vector<unique_ptr<Expression>> key_normalizers;
-	vector<bool> key_requires_normalization;
-	vector<idx_t> key_representative_indices(distinct_types.size(), DConstants::INVALID_INDEX);
+	std::vector<LogicalType> hash_key_types;
+	std::vector<LogicalType> aggregate_types = payload_types;
+	std::vector<std::unique_ptr<Expression>> key_normalizers;
+	std::vector<bool> key_requires_normalization;
+	std::vector<idx_t> key_representative_indices(distinct_types.size(), DConstants::INVALID_INDEX);
 	bool has_key_normalizers = false;
 	FunctionBinder function_binder(context);
 	for (idx_t key_idx = 0; key_idx < distinct_types.size(); key_idx++) {
-		unique_ptr<Expression> normalizer = make_uniq<BoundReferenceExpression>(distinct_types[key_idx], key_idx);
+		std::unique_ptr<Expression> normalizer = std::make_unique<BoundReferenceExpression>(distinct_types[key_idx], key_idx);
 		const auto requires_normalization = ExpressionBinder::PushCollation(
 		    context, normalizer, distinct_types[key_idx], CollationType::EQUALITY_COLLATIONS);
 		has_key_normalizers = has_key_normalizers || requires_normalization;
@@ -103,8 +103,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 			continue;
 		}
 
-		vector<unique_ptr<Expression>> children;
-		children.push_back(make_uniq<BoundReferenceExpression>(distinct_types[key_idx], distinct_idx[key_idx]));
+		std::vector<std::unique_ptr<Expression>> children;
+		children.push_back(std::make_unique<BoundReferenceExpression>(distinct_types[key_idx], distinct_idx[key_idx]));
 		auto representative = function_binder.BindAggregateFunction(
 		    GetBuiltinAggregateFunction(context, FirstFun::Name, {distinct_types[key_idx]}), std::move(children));
 		key_representative_indices[key_idx] = payload_aggregates.size();
@@ -116,9 +116,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 	}
 	if (!op.union_all) {
 		for (idx_t i = 0; i < payload_types.size(); i++) {
-			unique_ptr<Expression> previous = make_uniq<BoundReferenceExpression>(payload_types[i], i);
-			unique_ptr<Expression> current =
-			    make_uniq<BoundReferenceExpression>(payload_types[i], payload_types.size() + i);
+			std::unique_ptr<Expression> previous = std::make_unique<BoundReferenceExpression>(payload_types[i], i);
+			std::unique_ptr<Expression> current =
+			    std::make_unique<BoundReferenceExpression>(payload_types[i], payload_types.size() + i);
 			const auto normalize_previous = ExpressionBinder::PushCollation(context, previous, payload_types[i],
 			                                                                CollationType::EQUALITY_COLLATIONS);
 #ifdef D_ASSERT_IS_ENABLED
@@ -138,7 +138,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 	}
 
 	// If the key variant has been used, a recurring table will be created.
-	auto recurring_table = make_shared_ptr<ColumnDataCollection>(context, op.types);
+	auto recurring_table = std::make_shared<ColumnDataCollection>(context, op.types);
 	recurring_cte_tables[op.table_index] = recurring_table;
 	{
 		auto &planning_info = recursive_cte_planning[op.table_index];

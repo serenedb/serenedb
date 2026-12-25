@@ -1,62 +1,56 @@
 #include "iresearch/icu/icu-dateadd.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "catalog/transaction.h"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/icu/icu-current.hpp"
 #include "iresearch/icu/icu-casts.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
-static timestamp_t GetTransactionTimestamp(ExpressionState &state) {
-	return MetaTransaction::Get(state.GetContext()).start_timestamp;
-}
-
 static void CurrentTimeFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	D_ASSERT(input.ColumnCount() == 0);
-	auto instant = GetTransactionTimestamp(state);
-	ICUDateFunc::BindData data(state.GetContext());
+	auto &context = state.GetContext();
+	ICUDateFunc::BindData data(context);
 
 	dtime_tz_t result_time(dtime_t(0), 0);
-	ICUToTimeTZ::ToTimeTZ(data.calendar.get(), timestamp_tz_t(instant), result_time);
+	ICUToTimeTZ::ToTimeTZ(data.calendar.get(), context.Transaction().Start(), result_time);
 	auto val = Value::TIMETZ(result_time);
 	result.Reference(val, count_t(input.size()));
 }
 
 static void CurrentDateFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	D_ASSERT(input.ColumnCount() == 0);
-	auto instant = GetTransactionTimestamp(state);
-
-	auto val = Value::DATE(ICUMakeDate::ToDate(state.GetContext(), timestamp_tz_t(instant)));
+	auto &context = state.GetContext();
+	auto val = Value::DATE(ICUMakeDate::ToDate(context, context.Transaction().Start()));
 	result.Reference(val, count_t(input.size()));
 }
 
-ScalarFunction GetCurrentTimeFun() {
+static ScalarFunction GetCurrentTimeFunction() {
 	ScalarFunction current_time({}, LogicalType::TIME_TZ, CurrentTimeFunction);
 	current_time.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
 	current_time.SetFallible();
 	return current_time;
 }
 
-ScalarFunction GetCurrentDateFun() {
+static ScalarFunction GetCurrentDateFunction() {
 	ScalarFunction current_date({}, LogicalType::DATE, CurrentDateFunction);
 	current_date.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
 	return current_date;
 }
 
-void RegisterICUCurrentFunctions(ExtensionLoader &loader) {
-	//	temporal + interval
+void RegisterICUCurrentFunctions(BuiltinFunctions &loader) {
 	ScalarFunctionSet current_time("get_current_time");
-	current_time.AddFunction(GetCurrentTimeFun());
-	loader.RegisterFunction(current_time);
+	current_time.AddFunction(GetCurrentTimeFunction());
+	loader.AddFunction(std::move(current_time));
 
-	ScalarFunctionSet current_date("current_date");
-	current_date.AddFunction(GetCurrentDateFun());
-	loader.RegisterFunction(current_date);
-
-	current_date.SetName("today");
-	loader.RegisterFunction(current_date);
+	for (const auto name : {"current_date", "today"}) {
+		ScalarFunctionSet current_date(name);
+		current_date.AddFunction(GetCurrentDateFunction());
+		loader.AddFunction(std::move(current_date));
+	}
 }
 
 } // namespace duckdb

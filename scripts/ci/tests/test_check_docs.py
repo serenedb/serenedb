@@ -117,7 +117,7 @@ def test_pages_are_checked_against_the_corpora_and_the_list(check, monkeypatch):
     write(root, "scripts/check_docs.txt", "copied.md copied\nalone.md unlinked\nown.md copied\nown.md unlinked\n"
                                           "gone.md copied\nown.md\nalone.md unlinked\n")
     assert problems_of(check, check.check_pages) == [
-        "scripts/check_docs.txt:6: expected '<page> copied|unlinked'",
+        "scripts/check_docs.txt:6: expected '<page> copied|unlinked' or '<link or function> dropped'",
         "scripts/check_docs.txt:7: alone.md is listed twice",
         "docs/gone.md: no such page, remove it from scripts/check_docs.txt",
         "docs/own.md: 0% copied, within the limit: remove its 'copied' line from scripts/check_docs.txt",
@@ -144,6 +144,32 @@ def test_drafts_are_left_out_of_the_links(check, monkeypatch):
         "docs/index.md: links to the draft docs/plans/draft.md, which the site leaves out: link a published page "
         "instead",
     ]
+
+
+def test_a_link_to_a_page_that_does_not_exist_fails_the_check(check, monkeypatch):
+    root = check.ROOT
+    monkeypatch.setattr(check, "duckdb_pages", lambda: {})
+    monkeypatch.setattr(check, "postgres_pages", lambda: {})
+    # A page moved since the link was written, as #3383 moved docs/sql/statements/ under docs/reference/.
+    write(root, "docs/index.md", "---\ntitle: Home\n---\n\nRead [the guide](guide.md) and "
+                                 "[CREATE SUBSCRIPTION](sql/statements/create_subscription/index.md#create-subscription)."
+                                 " Another site's page is no page of ours: [the spec]"
+                                 "(https://github.com/apache/parquet-format/blob/master/Encryption.md)."
+                                 "\n\n```md\nA link in a code block is text: [example](nowhere.md)\n```\n")
+    write(root, "docs/guide.md", "---\ntitle: Guide\n---\n\nBack to [the home page](./index.md) and "
+                                 "[the statement](reference/sql/statements/create-subscription.md).\n")
+    write(root, "docs/reference/sql/statements/create-subscription.md",
+          "---\ntitle: CREATE SUBSCRIPTION\n---\n\nSee [the guide](../../../guide.md).\n")
+    # The site leaves a draft out, so its links cannot fail the build.
+    write(root, "docs/plans/draft.md", "---\ntitle: Draft\ndraft: true\n---\n\nRead [the page](../gone.md).\n")
+    write(root, "scripts/check_docs.txt", "")
+    assert problems_of(check, check.check_pages) == [
+        "docs/index.md: links to docs/sql/statements/create_subscription/index.md, which does not exist, and the "
+        "site's build fails on it: link the page where it is now",
+    ]
+    write(root, "docs/index.md", "---\ntitle: Home\n---\n\nRead [the guide](guide.md) and [CREATE SUBSCRIPTION]"
+                                 "(reference/sql/statements/create-subscription.md#create-subscription).\n")
+    assert problems_of(check, check.check_pages) == []
 
 
 def test_corpora_come_from_the_pinned_commits(check, monkeypatch, tmp_path):
@@ -234,16 +260,85 @@ def test_main_checks_only_changes_that_touch_the_docs(check, monkeypatch):
     write(root, "docs/page.md", "Text.\n")
     commit(root)
     calls = []
-    monkeypatch.setattr(check, "check_pages", lambda problems: calls.append("pages"))
+    monkeypatch.setattr(check, "check_pages", lambda problems: calls.append("pages") or {"dropped": {"x"}})
+    monkeypatch.setattr(check, "check_removed", lambda problems, dropped: calls.append(("removed", dropped)))
     monkeypatch.setattr(sys, "argv", ["check_docs.py"])
     write(root, "server/a.cpp", "int b;\n")
     assert check.main() == 0
     assert calls == []
     monkeypatch.setattr(sys, "argv", ["check_docs.py", "--all"])
     assert check.main() == 0
-    assert calls == ["pages"]
+    assert calls == ["pages", ("removed", {"x"})]
     monkeypatch.setattr(sys, "argv", ["check_docs.py"])
     write(root, "docs/page.md", "Text\nwrapped.\n")
     write(root, "docs/_category_.json", "{}\n")
     assert check.main() == 1
-    assert calls == ["pages", "pages"]
+    assert calls == ["pages", ("removed", {"x"})] * 2
+
+
+def test_content_a_change_removes_stays_on_a_page(check):
+    root = check.ROOT
+    git(root, "init", "-q")
+    write(root, "docs/guide.md", "---\ntitle: Guide\n---\n\n# Guide\n\n## Setup {#start}\n\nCall `make_it(x)` and read "
+                                 "[the spec](https://example.com/spec).\n\n## Use `run(x)`\n\n<a id=\"old-name\"></a>\n\n"
+                                 "```sql\n# not a heading\n```\n")
+    write(root, "docs/kept.md", "---\ntitle: Kept\n---\n\n## First steps\n\nSee [the site](<https://example.com/site>).\n")
+    write(root, "docs/gone.md", "---\ntitle: Gone\n---\n\n## Gone section\n\nUse `vanish()`.\n")
+    write(root, "docs/plans/draft.md", "---\ntitle: Draft\ndraft: true\n---\n\nSee [a plan](https://example.com/plan) "
+                                       "and `plan_it()`.\n")
+    write(root, "docs/same.md", "---\ntitle: Same\n---\n\n## Same section\n\nText.\n")
+    commit(root)
+    git(root, "rm", "-q", "docs/guide.md", "docs/gone.md", "docs/plans/draft.md")
+    write(root, "docs/new/guide.md", "---\nredirect_from:\n    - /docs/guide\ntitle: New guide\n---\n\n# New guide\n\n"
+                                     "## Setup\n\nCall `make_it(x)`.\n")
+    write(root, "docs/kept.md", "---\ntitle: Kept\n---\n\n## Getting started\n\nNo link.\n")
+    write(root, "docs/same.md", "---\ntitle: Same\n---\n\n## Same section\n\nOther text.\n")
+    git(root, "add", "-A")
+    problems = []
+    check.check_removed(problems, set())
+    assert problems == [
+        "docs/gone.md: no page lists /docs/gone in redirect_from: add it to the page that took its content "
+        "(.claude/rules/docs.md)",
+        "docs/gone.md: `vanish` is on no page: keep it with its content, or list 'vanish dropped' in "
+        "scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #old-name of docs/guide.md is gone: put <a id=\"old-name\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #start of docs/guide.md is gone: put <a id=\"start\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #use-runx of docs/guide.md is gone: put <a id=\"use-runx\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/guide.md: the link to https://example.com/spec is on no page: keep it with its content, or list "
+        "'https://example.com/spec dropped' in scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)",
+        "docs/guide.md: `run` is on no page: keep it with its content, or list 'run dropped' in "
+        "scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)",
+        "docs/kept.md: the anchor #first-steps of docs/kept.md is gone: put <a id=\"first-steps\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/kept.md: the link to https://example.com/site is on no page: keep it with its content, or list "
+        "'https://example.com/site dropped' in scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)",
+    ]
+    problems = []
+    check.check_removed(problems, {"https://example.com/spec", "https://example.com/site", "run", "vanish",
+                                   "make_it", "https://example.com/new/guide"})
+    assert problems == [
+        "make_it: on a page again: remove its 'dropped' line from scripts/check_docs.txt",
+        "docs/gone.md: no page lists /docs/gone in redirect_from: add it to the page that took its content "
+        "(.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #old-name of docs/guide.md is gone: put <a id=\"old-name\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #start of docs/guide.md is gone: put <a id=\"start\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/new/guide.md: the anchor #use-runx of docs/guide.md is gone: put <a id=\"use-runx\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+        "docs/kept.md: the anchor #first-steps of docs/kept.md is gone: put <a id=\"first-steps\"></a> above the "
+        "heading that took its content (.claude/rules/docs.md)",
+    ]
+    write(root, "docs/new/guide.md", "---\nredirect_from:\n    - /docs/guide\n    - /docs/gone\ntitle: New guide\n---\n\n"
+                                     "# New guide\n\n<a id=\"old-name\"></a>\n\n## Setup {#start}\n\nCall `make_it(x)` "
+                                     "and read [the spec](https://example.com/spec).\n\n## Use `run(x)`\n\n"
+                                     "### Gone section\n\nUse `vanish()`.\n")
+    write(root, "docs/kept.md", "---\ntitle: Kept\n---\n\n<a id=\"first-steps\"></a>\n\n## Getting started\n\n"
+                                "See [the site](https://example.com/site).\n")
+    git(root, "add", "-A")
+    problems = []
+    check.check_removed(problems, set())
+    assert problems == []

@@ -8,12 +8,12 @@
 
 #pragma once
 
+#include <langinfo.h>
+
 #include "iresearch/common/constants.hpp"
 
 // <langinfo.h>, pulled in by libc++ locale support, defines ERA as a macro
-#ifdef ERA
 #undef ERA
-#endif
 
 namespace duckdb {
 
@@ -61,5 +61,6 @@ inline bool IsBigintDatepart(DatePartSpecifier part_code) {
 
 DUCKDB_API bool TryGetDatePartSpecifier(std::string_view specifier, DatePartSpecifier &result);
 DUCKDB_API DatePartSpecifier GetDatePartSpecifier(std::string_view specifier);
+DUCKDB_API std::string_view DatePartUnaryFunctionName(DatePartSpecifier part);
 
 } // namespace duckdb

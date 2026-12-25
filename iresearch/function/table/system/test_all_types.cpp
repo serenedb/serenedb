@@ -1,8 +1,10 @@
 #include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/table/system_functions.hpp"
+
+#include <absl/strings/str_cat.h>
 
 #include <cmath>
 #include <limits>
@@ -15,12 +17,12 @@ struct TestAllTypesData : public GlobalTableFunctionState {
 	TestAllTypesData() : offset(0) {
 	}
 
-	vector<vector<Value>> entries;
+	std::vector<std::vector<Value>> entries;
 	idx_t offset;
 };
 
-vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const bool use_large_bignum) {
-	vector<TestType> result;
+std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
+	std::vector<TestType> result;
 
 	// Numeric types.
 	result.emplace_back(LogicalType::BOOLEAN, "bool");
@@ -37,7 +39,7 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 
 	// BIGNUM.
 	if (use_large_bignum) {
-		string data;
+		std::string data;
 		constexpr idx_t total_data_size = Bignum::BIGNUM_HEADER_SIZE + Bignum::MAX_DATA_SIZE;
 		data.resize(total_data_size);
 
@@ -59,15 +61,21 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	}
 
 	// Time-types.
+	const auto add_timestamp = [&](const LogicalType &type, std::string name, int64_t first_day, int64_t units_per_day) {
+		result.emplace_back(type, std::move(name), Value::Numeric(type, first_day * units_per_day),
+		                    Value::MaximumValue(type));
+	};
+	const auto first_day = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY).days;
+	const auto first_day_ns = std::numeric_limits<int64_t>::min() / Interval::NANOS_PER_DAY;
 	result.emplace_back(LogicalType::DATE, "date");
 	result.emplace_back(LogicalType::TIME, "time");
-	result.emplace_back(LogicalType::TIMESTAMP, "timestamp");
-	result.emplace_back(LogicalType::TIMESTAMP_S, "timestamp_s");
-	result.emplace_back(LogicalType::TIMESTAMP_MS, "timestamp_ms");
-	result.emplace_back(LogicalType::TIMESTAMP_NS, "timestamp_ns");
+	add_timestamp(LogicalType::TIMESTAMP, "timestamp", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_S, "timestamp_s", first_day, Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_MS, "timestamp_ms", first_day, Interval::MSECS_PER_SEC * Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_NS, "timestamp_ns", first_day_ns, Interval::NANOS_PER_DAY);
 	result.emplace_back(LogicalType::TIME_TZ, "time_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ, "timestamp_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns");
+	add_timestamp(LogicalType::TIMESTAMP_TZ, "timestamp_tz", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns", first_day_ns, Interval::NANOS_PER_DAY);
 
 	// More complex numeric types.
 	result.emplace_back(LogicalType::FLOAT, "float", Value::FLOAT(std::numeric_limits<float>::lowest()),
@@ -95,7 +103,7 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 
 	// VARCHAR / BLOB / Bitstrings.
 	result.emplace_back(LogicalType::VARCHAR, "varchar", Value("🦆🦆🦆🦆🦆🦆"),
-	                    Value(string("goo\x00se", 6)));
+	                    Value(std::string("goo\x00se", 6)));
 	result.emplace_back(LogicalType::BLOB, "blob", Value::BLOB("thisisalongblob\\x00withnullbytes"),
 	                    Value::BLOB("\\x00\\x00\\x00a"));
 	result.emplace_back(LogicalType::BIT, "bit", Value::BIT("0010001001011100010101011010111"), Value::BIT("10101"));
@@ -110,7 +118,7 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	Vector medium_enum(LogicalType::VARCHAR, 300);
 	auto medium_enum_ptr = FlatVector::Writer<string_t>(medium_enum, 300);
 	for (idx_t i = 0; i < 300; i++) {
-		medium_enum_ptr.WriteValue(string_t(string("enum_") + to_string(i)));
+		medium_enum_ptr.WriteValue(string_t(absl::StrCat("enum_", i)));
 	}
 	result.emplace_back(LogicalType::ENUM(medium_enum, 300), "medium_enum");
 
@@ -119,27 +127,27 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 		Vector large_enum(LogicalType::VARCHAR, 70000);
 		auto large_enum_ptr = FlatVector::Writer<string_t>(large_enum, 70000);
 		for (idx_t i = 0; i < 70000; i++) {
-			large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(i)));
+			large_enum_ptr.WriteValue(string_t(absl::StrCat("enum_", i)));
 		}
 		result.emplace_back(LogicalType::ENUM(large_enum, 70000), "large_enum");
 	} else {
 		Vector large_enum(LogicalType::VARCHAR, 2);
 		auto large_enum_ptr = FlatVector::Writer<string_t>(large_enum, 2);
-		large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(0)));
-		large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(69999)));
+		large_enum_ptr.WriteValue(string_t("enum_0"));
+		large_enum_ptr.WriteValue(string_t("enum_69999"));
 		result.emplace_back(LogicalType::ENUM(large_enum, 2), "large_enum");
 	}
 
 	// ARRAYs.
 	auto int_list_type = LogicalType::LIST(LogicalType::INTEGER);
-	auto empty_int_list = Value::LIST(LogicalType::INTEGER, vector<Value>());
+	auto empty_int_list = Value::LIST(LogicalType::INTEGER, std::vector<Value>());
 	auto int_list =
 	    Value::LIST(LogicalType::INTEGER, {Value::INTEGER(42), Value::INTEGER(999), Value(LogicalType::INTEGER),
 	                                       Value(LogicalType::INTEGER), Value::INTEGER(-42)});
 	result.emplace_back(int_list_type, "int_array", empty_int_list, int_list);
 
 	auto double_list_type = LogicalType::LIST(LogicalType::DOUBLE);
-	auto empty_double_list = Value::LIST(LogicalType::DOUBLE, vector<Value>());
+	auto empty_double_list = Value::LIST(LogicalType::DOUBLE, std::vector<Value>());
 	auto double_list = Value::LIST(LogicalType::DOUBLE, {Value::DOUBLE(42), Value::DOUBLE(NAN),
 	                                                     Value::DOUBLE(std::numeric_limits<double>::infinity()),
 	                                                     Value::DOUBLE(-std::numeric_limits<double>::infinity()),
@@ -147,14 +155,14 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	result.emplace_back(double_list_type, "double_array", empty_double_list, double_list);
 
 	auto date_list_type = LogicalType::LIST(LogicalType::DATE);
-	auto empty_date_list = Value::LIST(LogicalType::DATE, vector<Value>());
+	auto empty_date_list = Value::LIST(LogicalType::DATE, std::vector<Value>());
 	auto date_list = Value::LIST(LogicalType::DATE, {Value::DATE(date_t()), Value::DATE(date_t::infinity()),
 	                                                 Value::DATE(date_t::ninfinity()), Value(LogicalType::DATE),
 	                                                 Value::DATE(Date::FromString("2022-05-12"))});
 	result.emplace_back(date_list_type, "date_array", empty_date_list, date_list);
 
 	auto timestamp_list_type = LogicalType::LIST(LogicalType::TIMESTAMP);
-	auto empty_timestamp_list = Value::LIST(LogicalType::TIMESTAMP, vector<Value>());
+	auto empty_timestamp_list = Value::LIST(LogicalType::TIMESTAMP, std::vector<Value>());
 	auto timestamp_list =
 	    Value::LIST(LogicalType::TIMESTAMP, {Value::TIMESTAMP(timestamp_t()), Value::TIMESTAMP(timestamp_t::infinity()),
 	                                         Value::TIMESTAMP(timestamp_t::ninfinity()), Value(LogicalType::TIMESTAMP),
@@ -162,7 +170,7 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	result.emplace_back(timestamp_list_type, "timestamp_array", empty_timestamp_list, timestamp_list);
 
 	auto timestamptz_list_type = LogicalType::LIST(LogicalType::TIMESTAMP_TZ);
-	auto empty_timestamptz_list = Value::LIST(LogicalType::TIMESTAMP_TZ, vector<Value>());
+	auto empty_timestamptz_list = Value::LIST(LogicalType::TIMESTAMP_TZ, std::vector<Value>());
 	auto timestamptz_list =
 	    Value::LIST(LogicalType::TIMESTAMP_TZ,
 	                {Value::TIMESTAMPTZ(timestamp_tz_t()), Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
@@ -171,32 +179,32 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	result.emplace_back(timestamptz_list_type, "timestamptz_array", empty_timestamptz_list, timestamptz_list);
 
 	auto varchar_list_type = LogicalType::LIST(LogicalType::VARCHAR);
-	auto empty_varchar_list = Value::LIST(LogicalType::VARCHAR, vector<Value>());
+	auto empty_varchar_list = Value::LIST(LogicalType::VARCHAR, std::vector<Value>());
 	auto varchar_list = Value::LIST(LogicalType::VARCHAR, {Value("🦆🦆🦆🦆🦆🦆"), Value("goose"),
 	                                                       Value(LogicalType::VARCHAR), Value("")});
 	result.emplace_back(varchar_list_type, "varchar_array", empty_varchar_list, varchar_list);
 
 	// nested arrays
 	auto nested_list_type = LogicalType::LIST(int_list_type);
-	auto empty_nested_list = Value::LIST(int_list_type, vector<Value>());
+	auto empty_nested_list = Value::LIST(int_list_type, std::vector<Value>());
 	auto nested_int_list =
 	    Value::LIST(int_list_type, {empty_int_list, int_list, Value(int_list_type), empty_int_list, int_list});
 	result.emplace_back(nested_list_type, "nested_int_array", empty_nested_list, nested_int_list);
 
 	// structs
 	child_list_t<LogicalType> struct_type_list;
-	struct_type_list.emplace_back(make_pair("a", LogicalType::INTEGER));
-	struct_type_list.emplace_back(make_pair("b", LogicalType::VARCHAR));
+	struct_type_list.emplace_back(std::make_pair("a", LogicalType::INTEGER));
+	struct_type_list.emplace_back(std::make_pair("b", LogicalType::VARCHAR));
 	auto struct_type = LogicalType::STRUCT(struct_type_list);
 
 	child_list_t<Value> min_struct_list;
-	min_struct_list.emplace_back(make_pair("a", Value(LogicalType::INTEGER)));
-	min_struct_list.emplace_back(make_pair("b", Value(LogicalType::VARCHAR)));
+	min_struct_list.emplace_back(std::make_pair("a", Value(LogicalType::INTEGER)));
+	min_struct_list.emplace_back(std::make_pair("b", Value(LogicalType::VARCHAR)));
 	auto min_struct_val = Value::STRUCT(std::move(min_struct_list));
 
 	child_list_t<Value> max_struct_list;
-	max_struct_list.emplace_back(make_pair("a", Value::INTEGER(42)));
-	max_struct_list.emplace_back(make_pair("b", Value("🦆🦆🦆🦆🦆🦆")));
+	max_struct_list.emplace_back(std::make_pair("a", Value::INTEGER(42)));
+	max_struct_list.emplace_back(std::make_pair("b", Value("🦆🦆🦆🦆🦆🦆")));
 	auto max_struct_val = Value::STRUCT(std::move(max_struct_list));
 
 	result.emplace_back(struct_type, "struct", min_struct_val, max_struct_val);
@@ -210,18 +218,18 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 
 	// structs with lists
 	child_list_t<LogicalType> struct_list_type_list;
-	struct_list_type_list.emplace_back(make_pair("a", int_list_type));
-	struct_list_type_list.emplace_back(make_pair("b", varchar_list_type));
+	struct_list_type_list.emplace_back(std::make_pair("a", int_list_type));
+	struct_list_type_list.emplace_back(std::make_pair("b", varchar_list_type));
 	auto struct_list_type = LogicalType::STRUCT(struct_list_type_list);
 
 	child_list_t<Value> min_struct_vl_list;
-	min_struct_vl_list.emplace_back(make_pair("a", Value(int_list_type)));
-	min_struct_vl_list.emplace_back(make_pair("b", Value(varchar_list_type)));
+	min_struct_vl_list.emplace_back(std::make_pair("a", Value(int_list_type)));
+	min_struct_vl_list.emplace_back(std::make_pair("b", Value(varchar_list_type)));
 	auto min_struct_val_list = Value::STRUCT(std::move(min_struct_vl_list));
 
 	child_list_t<Value> max_struct_vl_list;
-	max_struct_vl_list.emplace_back(make_pair("a", int_list));
-	max_struct_vl_list.emplace_back(make_pair("b", varchar_list));
+	max_struct_vl_list.emplace_back(std::make_pair("a", int_list));
+	max_struct_vl_list.emplace_back(std::make_pair("b", varchar_list));
 	auto max_struct_val_list = Value::STRUCT(std::move(max_struct_vl_list));
 
 	result.emplace_back(struct_list_type, "struct_of_arrays", std::move(min_struct_val_list),
@@ -229,23 +237,23 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 
 	// array of structs
 	auto array_of_structs_type = LogicalType::LIST(struct_type);
-	auto min_array_of_struct_val = Value::LIST(struct_type, vector<Value>());
+	auto min_array_of_struct_val = Value::LIST(struct_type, std::vector<Value>());
 	auto max_array_of_struct_val = Value::LIST(struct_type, {min_struct_val, max_struct_val, Value(struct_type)});
 	result.emplace_back(array_of_structs_type, "array_of_structs", std::move(min_array_of_struct_val),
 	                    std::move(max_array_of_struct_val));
 
 	// map
 	auto map_type = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	auto min_map_value = Value::MAP(ListType::GetChildType(map_type), vector<Value>());
+	auto min_map_value = Value::MAP(ListType::GetChildType(map_type), std::vector<Value>());
 
 	child_list_t<Value> map_struct1;
-	map_struct1.emplace_back(make_pair("key", Value("key1")));
-	map_struct1.emplace_back(make_pair("value", Value("🦆🦆🦆🦆🦆🦆")));
+	map_struct1.emplace_back(std::make_pair("key", Value("key1")));
+	map_struct1.emplace_back(std::make_pair("value", Value("🦆🦆🦆🦆🦆🦆")));
 	child_list_t<Value> map_struct2;
-	map_struct2.emplace_back(make_pair("key", Value("key2")));
-	map_struct2.emplace_back(make_pair("value", Value("goose")));
+	map_struct2.emplace_back(std::make_pair("key", Value("key2")));
+	map_struct2.emplace_back(std::make_pair("value", Value("goose")));
 
-	vector<Value> map_values;
+	std::vector<Value> map_values;
 	map_values.push_back(Value::STRUCT(map_struct1));
 	map_values.push_back(Value::STRUCT(map_struct2));
 
@@ -381,12 +389,12 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 }
 
 struct TestAllTypesBindData : public TableFunctionData {
-	vector<TestType> test_types;
+	std::vector<TestType> test_types;
 };
 
-static unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<TestAllTypesBindData>();
+static std::unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<TestAllTypesBindData>();
 	bool use_large_enum = false;
 	bool use_large_bignum = false;
 	auto entry = input.named_parameters.find("use_large_enum");
@@ -403,7 +411,7 @@ static unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, TableFu
 		}
 		use_large_bignum = BooleanValue::Get(entry->second);
 	}
-	result->test_types = TestAllTypesFun::GetTestTypes(use_large_enum, use_large_bignum);
+	result->test_types = TestTypes(use_large_enum, use_large_bignum);
 	for (auto &test_type : result->test_types) {
 		return_types.push_back(test_type.type);
 		names.emplace_back(test_type.name);
@@ -411,9 +419,9 @@ static unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, TableFu
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> TestAllTypesInit(ClientContext &context, TableFunctionInitInput &input) {
+static std::unique_ptr<GlobalTableFunctionState> TestAllTypesInit(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<TestAllTypesBindData>();
-	auto result = make_uniq<TestAllTypesData>();
+	auto result = std::make_unique<TestAllTypesData>();
 	// 3 rows: min, max and NULL
 	result->entries.resize(3);
 	// initialize the values
@@ -443,12 +451,12 @@ static void TestAllTypesFunction(ClientContext &context, TableFunctionInput &dat
 	}
 }
 
-void TestAllTypesFun::RegisterFunction(BuiltinFunctions &set) {
+TableFunction TestAllTypes() {
 	TableFunction test_all_types("test_all_types", {}, TestAllTypesFunction, TestAllTypesBind, TestAllTypesInit);
 	test_all_types.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("use_large_enum", LogicalType::BOOLEAN).Add("use_large_bignum", LogicalType::BOOLEAN);
 	});
-	set.AddFunction(test_all_types);
+	return test_all_types;
 }
 
 } // namespace duckdb

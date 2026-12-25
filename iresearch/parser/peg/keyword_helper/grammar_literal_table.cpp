@@ -5,55 +5,111 @@
 #include "iresearch/parser/peg/matcher_token.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <algorithm>
+
 namespace duckdb {
 
 static uint32_t NextLiteralTableId() {
-	static atomic<uint32_t> next_id {1};
+	static std::atomic<uint32_t> next_id {1};
 	auto result = next_id.fetch_add(1, std::memory_order_relaxed);
 	D_ASSERT(result != 0);
 	return result;
 }
 
-GrammarLiteralTable::GrammarLiteralTable(const ParsedGrammar &grammar,
-                                         const case_insensitive_map_t<LiteralInfo> &keywords)
-    : cache_id(NextLiteralTableId()) {
-	vector<reference<const PEGExpression>> pending;
+GrammarLiteralTable::GrammarLiteralTable(const ParsedGrammar &grammar, std::span<const KeywordRule> keyword_rules)
+    : cache_id(NextLiteralTableId()), literal_ids(INITIAL_SLOTS) {
+	literals.reserve(INITIAL_SLOTS / 2);
 	for (auto &entry : grammar.rules) {
-		pending.push_back(entry.second->recipe.expression);
+		AddLiterals(entry.second->recipe.expression);
 	}
-	while (!pending.empty()) {
-		auto &expression = pending.back().get();
-		pending.pop_back();
-		if (expression.type == PEGExpression::Type::LITERAL) {
-			Register(expression.text.GetString());
+	std::vector<std::string_view> active_rules;
+	for (auto &keyword_rule : keyword_rules) {
+		AddKeywords(grammar, keyword_rule, keyword_rule.name, active_rules);
+	}
+	for (auto &literal : literals) {
+		max_literal_length = std::max<idx_t>(max_literal_length, literal.text.size());
+		auto lower = static_cast<uint8_t>(absl::ascii_tolower(literal.text[0]));
+		auto upper = static_cast<uint8_t>(absl::ascii_toupper(literal.text[0]));
+		first_bytes[lower] = true;
+		first_bytes[upper] = true;
+		if (literal.text.size() == 1) {
+			single_byte_literals[lower] = literal.info;
+			single_byte_literals[upper] = literal.info;
 		}
+	}
+}
+
+void GrammarLiteralTable::AddLiterals(const PEGExpression &expression) {
+	if (expression.type == PEGExpression::Type::LITERAL) {
+		Add(expression.text.AsView());
+	}
+	for (auto &child : expression.children) {
+		AddLiterals(child);
+	}
+}
+
+void GrammarLiteralTable::AddKeywords(const ParsedGrammar &grammar, const KeywordRule &keyword_rule,
+                                      std::string_view rule_name, std::vector<std::string_view> &active_rules) {
+	if (absl::c_any_of(active_rules, [&](std::string_view name) { return absl::EqualsIgnoreCase(name, rule_name); })) {
+		throw InvalidInputException("Keyword grammar rule '%s' contains a recursive reference to rule '%s'",
+		                            keyword_rule.name, rule_name);
+	}
+	auto rule = grammar.GetRule(rule_name);
+	if (!rule) {
+		throw InvalidInputException("No registered data exists for keyword rule '%s'", rule_name);
+	}
+	if (!rule->recipe.parameters.empty()) {
+		throw InvalidInputException("Keyword grammar rule '%s' references parameterized rule '%s'", keyword_rule.name,
+		                            rule_name);
+	}
+	active_rules.push_back(rule_name);
+	AddKeywords(grammar, keyword_rule, rule->recipe.expression, active_rules);
+	active_rules.pop_back();
+}
+
+void GrammarLiteralTable::AddKeywords(const ParsedGrammar &grammar, const KeywordRule &keyword_rule,
+                                      const PEGExpression &expression, std::vector<std::string_view> &active_rules) {
+	switch (expression.type) {
+	case PEGExpression::Type::LITERAL:
+		Add(expression.text.AsView()).AddCategories(keyword_rule.category);
+		break;
+	case PEGExpression::Type::REFERENCE:
+		AddKeywords(grammar, keyword_rule, expression.text.AsView(), active_rules);
+		break;
+	case PEGExpression::Type::CHOICE:
 		for (auto &child : expression.children) {
-			pending.push_back(child);
+			AddKeywords(grammar, keyword_rule, child, active_rules);
 		}
-	}
-	for (auto &entry : keywords) {
-		Register(entry.first, entry.second.CategoryFlags());
+		break;
+	default:
+		throw InvalidInputException("Keyword grammar rule '%s' contains unsupported token '%s' in rule '%s'",
+		                            keyword_rule.name, expression.text.AsView(), active_rules.back());
 	}
 }
 
-void GrammarLiteralTable::Register(const string &text, keyword_categories_t categories) {
-	auto entry = literals.find(text);
-	if (entry == literals.end()) {
-		if (literals.size() >= LiteralInfo::MAX_LITERAL_ID) {
-			throw InvalidInputException("Grammar has too many distinct literals");
-		}
-		auto id = static_cast<uint16_t>(literals.size() + 1);
-		entry = literals.emplace(text, LiteralInfo(id)).first;
+LiteralInfo &GrammarLiteralTable::Add(std::string_view text) {
+	auto &slot = literal_ids[FindSlot(text)];
+	if (slot) {
+		return literals[slot - 1].info;
 	}
-	entry->second.AddCategories(categories);
-	if (text.size() == 1 && static_cast<uint8_t>(text[0]) < SINGLE_BYTE_LITERALS) {
-		single_byte_literals[static_cast<uint8_t>(StringUtil::CharacterToLower(text[0]))] = entry->second;
+	if (literals.size() == TokenSymbol::MAX_LITERAL_ID) {
+		throw InvalidInputException("Grammar has too many distinct literals");
 	}
+	slot = static_cast<uint16_t>(literals.size() + 1);
+	auto &literal = literals.emplace_back(LiteralKey(text), LiteralInfo(slot), std::string(text));
+	if (2 * literals.size() > literal_ids.size()) {
+		Grow();
+	}
+	return literal.info;
 }
 
-void MatcherToken::CacheLiteralInfo(const GrammarLiteralTable &table) {
-	literal_info = table.Lookup(text);
-	literal_table_id = table.CacheId();
+void GrammarLiteralTable::Grow() {
+	literal_ids.assign(2 * literal_ids.size(), 0);
+	for (auto &literal : literals) {
+		literal_ids[FindSlot(literal.text)] = literal.info.LiteralId();
+	}
 }
 
 } // namespace duckdb

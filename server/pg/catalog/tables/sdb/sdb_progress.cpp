@@ -23,33 +23,35 @@
 #include <string_view>
 #include <tuple>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
 #include "pg/progress_registry.h"
+
+using irs::pg::kInt4;
+using irs::pg::kInt8;
+using irs::pg::kText;
 
 namespace sdb::pg {
 namespace {
 
 constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"pid", kInt4, 0, false, false, 0, 0, SystemKey::None},
-  {"datid", kOid, 0, false, false, 0, 0, SystemKey::None},
-  {"usesysid", kOid, 0, false, false, 0, 0, SystemKey::None},
-  {"usename", kName, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"datname", kName, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"datid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"usesysid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"usename", irs::pg::kName, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"datname", irs::pg::kName, 0, false, false, kCCollation, 0, SystemKey::None},
   {"state", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"query", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"backend_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"xact_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"query_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"state_change_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"percent", kFloat8, 0, false, false, 0, 0, SystemKey::None},
+  {"percent", irs::pg::kFloat8, 0, false, false, 0, 0, SystemKey::None},
   {"rows_processed", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"rows_total", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"command", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"io_type", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"relid", kOid, 0, false, false, 0, 0, SystemKey::None},
-  {"current_relid", kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"relid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"current_relid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
   {"phase", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"bytes_processed", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"bytes_total", kInt8, 0, false, false, 0, 0, SystemKey::None},
@@ -65,7 +67,7 @@ constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"client_addr", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"client_hostname", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"client_port", kInt4, 0, false, false, 0, 0, SystemKey::None},
-  {"ssl", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"ssl", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
   {"sslversion", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"sslcipher", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"sslbits", kInt4, 0, false, false, 0, 0, SystemKey::None},
@@ -82,7 +84,7 @@ constexpr SystemSql kSdbProgressSql{.oid = kSdbProgressTable,
                                     .replident = 'n',
                                     .columns = kSdbProgressColumns};
 
-SystemRows<ProgressSnapshot> LoadSnapshots(SystemScan&) {
+SystemRows<ProgressSnapshot> LoadSnapshots(duckdb::ClientContext&) {
   return ProgressRegistry::Instance().GetSnapshots();
 }
 
@@ -227,12 +229,13 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
     kProgressCommand);
 
   void Row(const ProgressSnapshot& s) {
-    if (const auto database = FindDatabase(Context(), s.database);
-        database && !Shows(*database)) {
+    const auto datid = static_cast<catalog::Oid>(s.datid);
+    if (const auto& database = View().Find(datid);
+        database && !Sees(*database)) {
       Emit<kHiddenDatabase>(s);
       return;
     }
-    if (!ShowsActivityOf(s.role, s.database)) {
+    if (!catalog::SeesActivityOf(View(), Role(), s.role, datid)) {
       Emit<kHidden>(s);
       return;
     }
@@ -249,6 +252,6 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
 
 }  // namespace
 
-SystemTable gSdbProgress = SystemTableOf<SdbProgress>();
+constinit const SystemTable gSdbProgress = SystemTableOf<SdbProgress>();
 
 }  // namespace sdb::pg

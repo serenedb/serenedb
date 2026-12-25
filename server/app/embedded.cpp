@@ -20,70 +20,44 @@
 
 #include "app/embedded.h"
 
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <iresearch/main/builtins.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <optional>
 
 #include "jobs/scheduler.h"
-#include "pg/connection_context.h"
 #include "query/server_engine.h"
-#include "runtime/runtime.h"
 #include "storage/storage.h"
 
 namespace sdb::app {
 namespace {
 
 struct Services {
-  explicit Services(bool default_database)
-    : storage{runtime, {.default_database = default_database}} {}
+  Services(irs::AsyncRuntime& runtime, bool default_database)
+    : storage{runtime, {.default_database = default_database}},
+      jobs{runtime, nullptr} {}
 
-  Runtime runtime{ReadIoThreads()};
   Storage storage;
-  JobScheduler jobs{runtime};
+  JobScheduler jobs;
 };
 
+std::optional<irs::AsyncRuntime> gRuntime;
 std::optional<Services> gServices;
 
 }  // namespace
 
 void StartEmbedded(bool default_database) {
-  if (gServices) {
+  if (gRuntime) {
     return;
   }
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize(&server::query::ConfigureShellDBConfig);
-  server::query::RegisterServerExtensions(engine.instance());
-  gServices.emplace(default_database);
-  if (default_database) {
-    duckdb::DatabaseManager::Get(engine.instance())
-      .SetDefaultDatabase(
-        duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-  }
+  duckdb::RegisterBuiltins(true);
+  auto& runtime = gRuntime.emplace(&server::query::ConfigureShell);
+  duckdb::SetupModules();
+  gServices.emplace(runtime, default_database);
 }
 
 void StopEmbedded() {
-  if (!gServices) {
-    return;
-  }
   gServices.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
-}
-
-duckdb::DuckDB NewInstance(duckdb::DBConfig& config) {
-  server::query::ConfigureShellDBConfig(config);
-  config.create_client_context = [](duckdb::DatabaseInstance& db) {
-    auto context = CreateClientContext(db);
-    context->security.SetCurrentRole(*context,
-                                     duckdb::DConstants::INVALID_INDEX);
-    return context;
-  };
-  return duckdb::DuckDB{*duckdb::DuckDB::CreateEmpty(&config)->instance};
-}
-
-duckdb::DuckDB NewInstance() {
-  duckdb::DBConfig config;
-  return NewInstance(config);
+  gRuntime.reset();
 }
 
 }  // namespace sdb::app

@@ -7,22 +7,20 @@ IcebergAvroScanInfo::IcebergAvroScanInfo(AvroScanInfoType type, const IcebergTab
                                          const IcebergSnapshotScanInfo &snapshot_info)
     : type(type), metadata(metadata), snapshot_info(snapshot_info) {
 }
-IcebergAvroScanInfo::~IcebergAvroScanInfo() {
-}
+IcebergAvroScanInfo::~IcebergAvroScanInfo() = default;
 
 IcebergManifestListScanInfo::IcebergManifestListScanInfo(const IcebergTableMetadata &metadata,
                                                          const IcebergSnapshotScanInfo &snapshot_info,
-                                                         vector<IcebergManifestListEntry> &result)
+                                                         std::vector<IcebergManifestListEntry> &result)
     : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), result(result) {
 }
-IcebergManifestListScanInfo::~IcebergManifestListScanInfo() {
-}
+IcebergManifestListScanInfo::~IcebergManifestListScanInfo() = default;
 
 IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     const IcebergTableMetadata &metadata, const IcebergSnapshotScanInfo &snapshot_info,
-    vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options, FileSystem &fs,
-    const string &iceberg_path, optional_ptr<ManifestEntryReadState> read_state, vector<idx_t> manifest_indexes_p)
-    : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), manifest_files(manifest_files), options(options), fs(fs),
+    std::vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options,
+    const std::string &iceberg_path, optional_ptr<ManifestEntryReadState> read_state, std::vector<idx_t> manifest_indexes_p)
+    : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), manifest_files(manifest_files), options(options),
       iceberg_path(iceberg_path), read_state(read_state) {
 	if (manifest_indexes_p.empty()) {
 		manifest_indexes_p.reserve(manifest_files.size());
@@ -33,9 +31,9 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
 	manifest_indexes = std::move(manifest_indexes_p);
 	manifest_locks.reserve(manifest_files.size());
 	for (idx_t manifest_idx = 0; manifest_idx < manifest_files.size(); manifest_idx++) {
-		manifest_locks.push_back(make_uniq<mutex>());
+		manifest_locks.push_back(std::make_unique<absl::Mutex>());
 	}
-	unordered_set<int32_t> partition_spec_ids;
+	irs::containers::NodeHashSet<int32_t> partition_spec_ids;
 	for (auto manifest_idx : manifest_indexes) {
 		if (manifest_idx >= manifest_files.size()) {
 			throw InternalException("Manifest selection index %llu is out of bounds", manifest_idx);
@@ -52,8 +50,7 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
 	partition_field_id_to_type = IcebergDataFile::GetFieldIdToTypeMapping(snapshot_info, metadata, partition_spec_ids);
 }
 
-IcebergManifestFileScanInfo::~IcebergManifestFileScanInfo() {
-}
+IcebergManifestFileScanInfo::~IcebergManifestFileScanInfo() = default;
 
 idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
 	if (scan_index >= manifest_indexes.size()) {
@@ -62,17 +59,16 @@ idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
 	return manifest_indexes[scan_index];
 }
 
-mutex &IcebergManifestFileScanInfo::GetManifestLock(idx_t manifest_index) {
+absl::Mutex &IcebergManifestFileScanInfo::GetManifestLock(idx_t manifest_index) {
 	if (manifest_index >= manifest_locks.size()) {
 		throw InternalException("Manifest lock index %llu is out of bounds", manifest_index);
 	}
 	return *manifest_locks[manifest_index];
 }
 
-IcebergAvroMultiFileList::IcebergAvroMultiFileList(shared_ptr<IcebergAvroScanInfo> info, vector<OpenFileInfo> paths)
+IcebergAvroMultiFileList::IcebergAvroMultiFileList(std::shared_ptr<IcebergAvroScanInfo> info, std::vector<OpenFileInfo> paths)
     : SimpleMultiFileList(std::move(paths)), info(info) {
 }
-IcebergAvroMultiFileList::~IcebergAvroMultiFileList() {
-}
+IcebergAvroMultiFileList::~IcebergAvroMultiFileList() = default;
 
 } // namespace duckdb

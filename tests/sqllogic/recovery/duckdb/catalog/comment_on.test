@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -13,11 +12,15 @@ statement error syntax error
 COMMENT ON TABLE test IS 1337
 
 # Catalog entry not found is error
-statement error Table with name hahahoehoe does not exist!
+statement error relation "hahahoehoe" does not exist
 COMMENT ON TABLE hahahoehoe IS 'blablabloebloe'
 
-statement error Can not comment on System Catalog entries
+# without its arguments a function with several overloads is not unique, as in PostgreSQL
+statement error function name "add" is not unique
 COMMENT ON FUNCTION add IS 'foobar'
+
+statement error permission denied for function add
+COMMENT ON FUNCTION add(INTEGER, INTEGER) IS 'foobar'
 
 ### Comment on Tables
 statement ok
@@ -441,11 +444,12 @@ statement ok
 DROP MACRO TABLE test_table_macro
 
 ### Comment on DATABASE
-statement error Adding comments to databases is not implemented
+# serened keeps comments on databases, and a database that does not exist only produces a warning, as in PostgreSQL
+statement ok
 COMMENT ON DATABASE blabla IS 'bloebloe'
 
 ### Comment on schemas
-statement error Adding comments to schemas is not implemented
+statement error schema "blabla" does not exist
 COMMENT ON SCHEMA blabla IS 'bloebloe'
 
 statement ok

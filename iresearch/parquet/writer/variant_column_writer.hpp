@@ -14,10 +14,12 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-using variant_type_map = array<idx_t, static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE)>;
+using variant_type_map = std::array<idx_t, static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE)>;
 
 struct ObjectAnalyzeData;
 struct ArrayAnalyzeData;
@@ -36,8 +38,8 @@ public:
 	idx_t total_count = 0;
 
 	//! Map for every decimal value what physical type it has
-	unique_ptr<ObjectAnalyzeData> object_data;
-	unique_ptr<ArrayAnalyzeData> array_data;
+	std::unique_ptr<ObjectAnalyzeData> object_data;
+	std::unique_ptr<ArrayAnalyzeData> array_data;
 };
 
 struct ObjectAnalyzeData {
@@ -46,7 +48,7 @@ public:
 	}
 
 public:
-	case_insensitive_map_t<VariantAnalyzeData> fields;
+	irs::containers::NodeHashMap<std::string, VariantAnalyzeData> fields;
 };
 
 struct ArrayAnalyzeData {
@@ -62,8 +64,7 @@ struct VariantAnalyzeSchemaState : public ParquetAnalyzeSchemaState {
 public:
 	VariantAnalyzeSchemaState() {
 	}
-	~VariantAnalyzeSchemaState() override {
-	}
+	~VariantAnalyzeSchemaState() override = default;
 
 public:
 	VariantAnalyzeData analyze_data;
@@ -71,16 +72,16 @@ public:
 
 class VariantColumnWriter : public StructColumnWriter {
 public:
-	VariantColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path_p,
-	                    vector<unique_ptr<ColumnWriter>> child_writers_p, bool auto_shred)
+	VariantColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p,
+	                    std::vector<std::unique_ptr<ColumnWriter>> child_writers_p, bool auto_shred)
 	    : StructColumnWriter(writer, std::move(column_schema), std::move(schema_path_p), std::move(child_writers_p)),
 	      is_analyzed(!auto_shred) {
 	}
 	~VariantColumnWriter() override = default;
 
 public:
-	idx_t FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) override;
-	unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() override;
+	idx_t FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) override;
+	std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() override;
 	void AnalyzeSchema(ParquetAnalyzeSchemaState &state, Vector &input, idx_t count) override;
 	void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState &state) override;
 	bool TryExportPreparedShreddingType(ShreddingType &result) const override;
@@ -90,6 +91,7 @@ public:
 	}
 	LogicalType TransformedType() const override {
 		child_list_t<LogicalType> children;
+		children.reserve(child_writers.size());
 		for (auto &writer : child_writers) {
 			auto &child_name = writer->Schema().name;
 			auto &child_type = writer->Schema().type;
@@ -97,14 +99,14 @@ public:
 		}
 		return LogicalType::STRUCT(std::move(children));
 	}
-	unique_ptr<Expression> TransformExpression(unique_ptr<BoundReferenceExpression> expr) override {
-		vector<unique_ptr<Expression>> arguments;
-		arguments.push_back(unique_ptr_cast<BoundReferenceExpression, Expression>(std::move(expr)));
+	std::unique_ptr<Expression> TransformExpression(std::unique_ptr<BoundReferenceExpression> expr) override {
+		std::vector<std::unique_ptr<Expression>> arguments;
+		arguments.push_back(irs::utils::downCast<Expression>(std::move(expr)));
 
 		BoundScalarFunction bound_func(GetTransformFunction(true));
 		bound_func.SetReturnType(TransformedType());
 
-		return make_uniq<BoundFunctionExpression>(std::move(bound_func), std::move(arguments), nullptr);
+		return std::make_unique<BoundFunctionExpression>(std::move(bound_func), std::move(arguments), nullptr);
 	}
 
 public:

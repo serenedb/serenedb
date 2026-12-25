@@ -1,68 +1,59 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/sql_statement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-//! SQLStatement is the base class of any type of SQL statement.
 class SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::INVALID_STATEMENT;
+ public:
+  explicit SQLStatement(StatementType type) noexcept : type{type} {}
+  virtual ~SQLStatement() = default;
 
-public:
-	explicit SQLStatement(StatementType type) : type(type) {
-	}
-	virtual ~SQLStatement() {
-	}
+  virtual std::string ToString() const = 0;
+  virtual std::unique_ptr<SQLStatement> Copy() const = 0;
 
-	//! The statement type
-	StatementType type;
-	//! The source location of the statement within the query string
-	QueryLocation stmt_location = QueryLocation(0, 0);
-	//! The map of named parameter to param index
-	identifier_map_t<idx_t> named_param_map;
-	//! Whether the statement contains any anonymous (? or $N) parameters
-	bool has_anonymous_parameters = false;
-	//! The query text that corresponds to this SQL statement
-	string query;
+  template<typename Statement>
+  auto& Cast(this auto& self) {
+    SDB_ASSERT(self.type == Statement::TYPE);
+    return irs::utils::downCast<Statement>(self);
+  }
 
-protected:
-	SQLStatement(const SQLStatement &other) = default;
+  StatementType type;
+  bool has_anonymous_parameters = false;
+  QueryLocation stmt_location{0, 0};
+  identifier_map_t<uint64_t> named_param_map;
+  std::string query;
 
-public:
-	virtual string ToString() const = 0;
-	//! Create a copy of this SelectStatement
-	DUCKDB_API virtual unique_ptr<SQLStatement> Copy() const = 0;
-
-public:
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		if (type != TARGET::TYPE && TARGET::TYPE != StatementType::INVALID_STATEMENT) {
-			throw InternalException("Failed to cast statement to type - statement type mismatch");
-		}
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		if (type != TARGET::TYPE && TARGET::TYPE != StatementType::INVALID_STATEMENT) {
-			throw InternalException("Failed to cast statement to type - statement type mismatch");
-		}
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+ protected:
+  SQLStatement(const SQLStatement&) = default;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

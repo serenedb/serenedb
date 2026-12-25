@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -21,6 +20,12 @@ FROM range(20000) t(i);
 # The default (no CODEC) writes uncompressed blocks.
 statement ok
 COPY src TO '${__TEST_DIR__}/codec_default.avro' (FORMAT AVRO);
+
+# avro_metadata returns the value as a BLOB, and serened writes a BLOB in PostgreSQL's hex format
+query
+SELECT value FROM avro_metadata('${__TEST_DIR__}/codec_default.avro') WHERE key = 'avro.codec';
+----
+\\x6e756c6c
 
 foreach codec null deflate snappy zstandard
 
@@ -79,13 +84,16 @@ COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'snappy',
 statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, COMPRESSION_LEVEL 1);
 
-statement error COMPRESSION_LEVEL requires exactly one argument
+statement error
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL);
+----
+db error: ERROR: Copy option "compression_level" requires an argument of type BIGINT
+
 
 statement error
 COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL NULL);
 ----
-<REGEX>:(?i).*compression_level.*non-null integer.*
+db error: ERROR: NULL is not supported as a valid option for COPY option "compression_level"
 
 
 # A gzip container compresses the whole file, each thread its own blocks.
@@ -105,11 +113,12 @@ foreach spelling zstd ZStandard
 statement ok
 COPY src TO '${__TEST_DIR__}/compression_${spelling}.avro' (FORMAT AVRO, COMPRESSION '${spelling}');
 
+# avro_metadata returns the value as a BLOB, and serened writes a BLOB in PostgreSQL's hex format
 query
 SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_${spelling}.avro'))
 FROM avro_metadata('${__TEST_DIR__}/compression_${spelling}.avro') WHERE key = 'avro.codec';
 ----
-zstandard	20000
+\\x7a7374616e64617264	20000
 
 endloop
 
@@ -118,11 +127,12 @@ foreach spelling none uncompressed NULL
 statement ok
 COPY src TO '${__TEST_DIR__}/compression_${spelling}.avro' (FORMAT AVRO, COMPRESSION '${spelling}');
 
+# as above
 query
 SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_${spelling}.avro'))
 FROM avro_metadata('${__TEST_DIR__}/compression_${spelling}.avro') WHERE key = 'avro.codec';
 ----
-null	20000
+\\x6e756c6c	20000
 
 endloop
 
@@ -150,10 +160,11 @@ SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/compression_level
 statement ok
 COPY src TO '${__TEST_DIR__}/compression_both.avro' (FORMAT AVRO, COMPRESSION 'zstd', CODEC 'zstandard');
 
+# as above
 query
 SELECT value FROM avro_metadata('${__TEST_DIR__}/compression_both.avro') WHERE key = 'avro.codec';
 ----
-zstandard
+\\x7a7374616e64617264
 
 statement error COMPRESSION 'deflate' and CODEC 'snappy' name different codecs
 COPY src TO '${__TEST_DIR__}/compression_conflict.avro' (FORMAT AVRO, COMPRESSION 'deflate', CODEC 'snappy');
@@ -164,11 +175,12 @@ COPY src TO '${__TEST_DIR__}/compression_gzip.avro' (FORMAT AVRO, COMPRESSION 'g
 statement ok
 COPY src TO '${__TEST_DIR__}/compression_container.avro.gz' (FORMAT AVRO, COMPRESSION 'zstd');
 
+# as above
 query
 SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_container.avro.gz'))
 FROM avro_metadata('${__TEST_DIR__}/compression_container.avro.gz') WHERE key = 'avro.codec';
 ----
-zstandard	20000
+\\x7a7374616e64617264	20000
 
 statement ok
 COPY src TO '${__TEST_DIR__}/compression_copy_from.avro' (FORMAT AVRO, COMPRESSION 'deflate');

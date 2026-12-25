@@ -23,22 +23,20 @@ static bool IsRemappable(const LogicalType &type) {
 struct RemapColumnInfo {
 	optional_idx index;
 	optional_idx default_index;
-	vector<RemapColumnInfo> child_remap_info;
+	std::vector<RemapColumnInfo> child_remap_info;
 
-	inline bool operator==(const RemapColumnInfo &rhs) const {
-		return index == rhs.index && default_index == rhs.default_index && child_remap_info == rhs.child_remap_info;
-	};
+	bool operator==(const RemapColumnInfo &rhs) const = default;
 };
 
 struct RemapStructBindData : public FunctionData {
-	explicit RemapStructBindData(vector<RemapColumnInfo> remap_info_p) : remap_info(std::move(remap_info_p)) {
+	explicit RemapStructBindData(std::vector<RemapColumnInfo> remap_info_p) : remap_info(std::move(remap_info_p)) {
 	}
 
-	vector<RemapColumnInfo> remap_info;
+	std::vector<RemapColumnInfo> remap_info;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<RemapStructBindData>(remap_info);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<RemapStructBindData>(remap_info);
 	};
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -48,10 +46,10 @@ public:
 };
 
 void RemapNested(Vector &input, Vector &default_vector, Vector &result, idx_t result_size,
-                 const vector<RemapColumnInfo> &remap_info);
+                 const std::vector<RemapColumnInfo> &remap_info);
 
-void RemapChildVectors(const Vector &result, const vector<reference<Vector>> &input_vectors,
-                       const vector<reference<Vector>> &result_vectors, const vector<RemapColumnInfo> &remap_info,
+void RemapChildVectors(const Vector &result, const std::vector<std::reference_wrapper<Vector>> &input_vectors,
+                       const std::vector<std::reference_wrapper<Vector>> &result_vectors, const std::vector<RemapColumnInfo> &remap_info,
                        Vector &default_vector, const bool has_top_level_null, idx_t count) {
 	// set up the correct vector references
 	for (idx_t i = 0; i < remap_info.size(); i++) {
@@ -59,7 +57,7 @@ void RemapChildVectors(const Vector &result, const vector<reference<Vector>> &in
 		if (remap.index.IsValid() && !remap.child_remap_info.empty()) {
 			// nested remap - recurse
 			auto &input_vector = input_vectors[remap.index.GetIndex()];
-			reference<Vector> child_default = default_vector;
+			std::reference_wrapper<Vector> child_default = default_vector;
 			if (remap.default_index.IsValid()) {
 				auto &defaults = StructVector::GetEntries(default_vector);
 				child_default = defaults[remap.default_index.GetIndex()];
@@ -116,7 +114,7 @@ bool CopyListEntries(Vector &input, Vector &result, idx_t result_size) {
 }
 
 void RemapMap(Vector &input, Vector &default_vector, Vector &result, idx_t result_size,
-              const vector<RemapColumnInfo> &remap_info) {
+              const std::vector<RemapColumnInfo> &remap_info) {
 	auto &input_key_vector = MapVector::GetKeys(input);
 	auto &input_value_vector = MapVector::GetValues(input);
 
@@ -134,11 +132,11 @@ void RemapMap(Vector &input, Vector &default_vector, Vector &result, idx_t resul
 	D_ASSERT(remap_info.size() == 2);
 
 	//! Build up the inputs for remapping the children of the map
-	vector<reference<Vector>> input_vectors;
+	std::vector<std::reference_wrapper<Vector>> input_vectors;
 	input_vectors.emplace_back(input_key_vector);
 	input_vectors.emplace_back(input_value_vector);
 
-	vector<reference<Vector>> result_vectors;
+	std::vector<std::reference_wrapper<Vector>> result_vectors;
 	result_vectors.emplace_back(result_key_vector);
 	result_vectors.emplace_back(result_value_vector);
 
@@ -146,7 +144,7 @@ void RemapMap(Vector &input, Vector &default_vector, Vector &result, idx_t resul
 }
 
 void RemapList(Vector &input, Vector &default_vector, Vector &result, idx_t result_size,
-               const vector<RemapColumnInfo> &remap_info) {
+               const std::vector<RemapColumnInfo> &remap_info) {
 	auto &input_vector = ListVector::GetChildMutable(input);
 	auto &result_vector = ListVector::GetChildMutable(result);
 	auto list_size = ListVector::GetListSize(input);
@@ -159,17 +157,17 @@ void RemapList(Vector &input, Vector &default_vector, Vector &result, idx_t resu
 	}
 
 	//! Build up the input for remapping the child of the list
-	vector<reference<Vector>> input_vectors;
+	std::vector<std::reference_wrapper<Vector>> input_vectors;
 	input_vectors.emplace_back(input_vector);
 
-	vector<reference<Vector>> result_vectors;
+	std::vector<std::reference_wrapper<Vector>> result_vectors;
 	result_vectors.emplace_back(result_vector);
 
 	RemapChildVectors(result, input_vectors, result_vectors, remap_info, default_vector, false, list_size);
 }
 
 void RemapStruct(Vector &input, Vector &default_vector, Vector &result, idx_t result_size,
-                 const vector<RemapColumnInfo> &remap_info) {
+                 const std::vector<RemapColumnInfo> &remap_info) {
 	auto &input_child_vectors = StructVector::GetEntries(input);
 	auto &result_child_vectors = StructVector::GetEntries(result);
 	if (result_child_vectors.size() != remap_info.size()) {
@@ -196,12 +194,12 @@ void RemapStruct(Vector &input, Vector &default_vector, Vector &result, idx_t re
 	}
 
 	//! Build up the input for remapping the children of the struct
-	vector<reference<Vector>> input_vectors;
+	std::vector<std::reference_wrapper<Vector>> input_vectors;
 	for (auto &child : input_child_vectors) {
 		input_vectors.emplace_back(child);
 	}
 
-	vector<reference<Vector>> result_vectors;
+	std::vector<std::reference_wrapper<Vector>> result_vectors;
 	for (auto &child : result_child_vectors) {
 		result_vectors.emplace_back(child);
 	}
@@ -211,7 +209,7 @@ void RemapStruct(Vector &input, Vector &default_vector, Vector &result, idx_t re
 }
 
 void RemapNested(Vector &input, Vector &default_vector, Vector &result, idx_t result_size,
-                 const vector<RemapColumnInfo> &remap_info) {
+                 const std::vector<RemapColumnInfo> &remap_info) {
 	auto &source_type = input.GetType();
 	D_ASSERT(IsRemappable(source_type));
 	switch (source_type.id()) {
@@ -237,7 +235,7 @@ void RemapStructFunction(DataChunk &args, ExpressionState &state, Vector &result
 struct RemapIndex {
 	idx_t index;
 	LogicalType type;
-	unique_ptr<identifier_map_t<RemapIndex>> child_map;
+	std::unique_ptr<identifier_map_t<RemapIndex>> child_map;
 
 	static identifier_map_t<RemapIndex> GetMap(const LogicalType &type) {
 		identifier_map_t<RemapIndex> result;
@@ -273,7 +271,7 @@ struct RemapIndex {
 		index.index = idx;
 		index.type = type;
 		if (IsRemappable(type)) {
-			index.child_map = make_uniq<identifier_map_t<RemapIndex>>(GetMap(type));
+			index.child_map = std::make_unique<identifier_map_t<RemapIndex>>(GetMap(type));
 		}
 		return index;
 	}
@@ -283,12 +281,12 @@ struct RemapEntry {
 	optional_idx index;
 	optional_idx default_index;
 	LogicalType target_type;
-	unique_ptr<identifier_map_t<RemapEntry>> child_remaps;
+	std::unique_ptr<identifier_map_t<RemapEntry>> child_remaps;
 
 	static void PerformRemap(const Identifier &remap_target, const Value &remap_val,
 	                         identifier_map_t<RemapIndex> &source_map, identifier_map_t<RemapIndex> &target_map,
 	                         identifier_map_t<RemapEntry> &result, const LogicalType &parent_type) {
-		string remap_source;
+		std::string remap_source;
 		Value struct_val;
 		if (remap_val.type().id() == LogicalTypeId::VARCHAR) {
 			remap_source = remap_val.ToString();
@@ -331,7 +329,7 @@ struct RemapEntry {
 		auto &target_type = target_entry->second.type;
 
 		bool source_is_nested = IsRemappable(source_type);
-		bool target_is_nested = IsRemappable(target_type) && (source_is_nested || !target_type.HasAlias());
+		bool target_is_nested = IsRemappable(target_type) && (source_is_nested || !target_type.IsNamed());
 		RemapEntry remap;
 		remap.index = entry->second.index;
 		remap.target_type = target_entry->second.type;
@@ -353,7 +351,7 @@ struct RemapEntry {
 					                      struct_val.ToString(), entry->second.type.ToString(),
 					                      target_entry->second.type.ToString());
 				}
-				remap.child_remaps = make_uniq<identifier_map_t<RemapEntry>>();
+				remap.child_remaps = std::make_unique<identifier_map_t<RemapEntry>>();
 				auto &remap_types = StructType::GetChildTypes(struct_val.type());
 				auto &remap_values = StructValue::GetChildren(struct_val);
 				for (idx_t child_idx = 0; child_idx < remap_types.size(); child_idx++) {
@@ -365,7 +363,7 @@ struct RemapEntry {
 		result.emplace(remap_target, std::move(remap));
 	}
 
-	static void HandleDefault(idx_t default_idx, const string &default_target, const LogicalType &default_type,
+	static void HandleDefault(idx_t default_idx, const std::string &default_target, const LogicalType &default_type,
 	                          identifier_map_t<RemapIndex> &target_map, identifier_map_t<RemapEntry> &result) {
 		auto entry = target_map.find(default_target);
 		if (entry == target_map.end()) {
@@ -386,7 +384,7 @@ struct RemapEntry {
 			if (result_entry == result.end()) {
 				result.emplace(default_target, std::move(remap));
 				result_entry = result.find(default_target);
-				result_entry->second.child_remaps = make_uniq<identifier_map_t<RemapEntry>>();
+				result_entry->second.child_remaps = std::make_unique<identifier_map_t<RemapEntry>>();
 			} else {
 				// the entry exists - add the default index
 				result_entry->second.default_index = default_idx;
@@ -413,9 +411,9 @@ struct RemapEntry {
 		}
 	}
 
-	static vector<RemapColumnInfo> ConstructMapFromChildren(const child_list_t<LogicalType> &target_children,
+	static std::vector<RemapColumnInfo> ConstructMapFromChildren(const child_list_t<LogicalType> &target_children,
 	                                                        const identifier_map_t<RemapEntry> &remap_map) {
-		vector<RemapColumnInfo> result;
+		std::vector<RemapColumnInfo> result;
 		for (idx_t target_idx = 0; target_idx < target_children.size(); target_idx++) {
 			auto &target_name = target_children[target_idx].first;
 			auto &child_type = target_children[target_idx].second;
@@ -435,7 +433,7 @@ struct RemapEntry {
 		return result;
 	}
 
-	static vector<RemapColumnInfo> ConstructMap(const LogicalType &type,
+	static std::vector<RemapColumnInfo> ConstructMap(const LogicalType &type,
 	                                            const identifier_map_t<RemapEntry> &remap_map) {
 		D_ASSERT(IsRemappable(type));
 		switch (type.id()) {
@@ -464,7 +462,7 @@ struct RemapEntry {
 
 	static child_list_t<LogicalType> RemapCastChildren(const child_list_t<LogicalType> &source_children,
 	                                                   const identifier_map_t<RemapEntry> &remap_map,
-	                                                   const unordered_map<idx_t, string> &source_name_map) {
+	                                                   const irs::containers::NodeHashMap<idx_t, std::string> &source_name_map) {
 		child_list_t<LogicalType> new_source_children;
 		for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
 			auto &child_name = source_children[source_idx].first;
@@ -490,7 +488,7 @@ struct RemapEntry {
 	}
 
 	static LogicalType RemapCast(const LogicalType &type, const identifier_map_t<RemapEntry> &remap_map) {
-		unordered_map<idx_t, string> source_name_map;
+		irs::containers::NodeHashMap<idx_t, std::string> source_name_map;
 		for (auto &entry : remap_map) {
 			if (entry.second.index.IsValid()) {
 				source_name_map.emplace(entry.second.index.GetIndex(), entry.first);
@@ -516,7 +514,7 @@ struct RemapEntry {
 	}
 };
 
-unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(arguments.size() == 4);
@@ -594,7 +592,7 @@ unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments()[3] = arguments[3]->GetReturnType();
 	bound_function.SetReturnType(arguments[1]->GetReturnType());
 
-	return make_uniq<RemapStructBindData>(std::move(remap));
+	return std::make_unique<RemapStructBindData>(std::move(remap));
 }
 
 } // namespace

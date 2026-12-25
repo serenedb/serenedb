@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -28,7 +29,6 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -96,6 +96,14 @@ class Erased {
 
  private:
   Node::ptr _node;
+};
+
+struct TakeLeaves {
+  void operator()(Erased& leaf, size_t i) const noexcept {
+    leaf = std::move(leaves[i]);
+  }
+
+  std::span<Erased> leaves;
 };
 
 }  // namespace irs::probe

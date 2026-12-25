@@ -16,13 +16,15 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
 
 struct LimitSQLExport {
-	unique_ptr<LimitModifier> modifier;
-	vector<LogicalPlanSQLExportSource> sources;
+	std::unique_ptr<LimitModifier> modifier;
+	std::vector<LogicalPlanSQLExportSource> sources;
 };
 
 class LimitSQLExporter {
@@ -32,8 +34,8 @@ public:
 	LogicalPlanVerificationResult<LimitSQLExport> Export(LogicalLimit &limit, const LogicalPlanVerificationPath &path);
 
 private:
-	using LimitExpressionResult = LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>;
-	static bool ProducesOneRow(const LogicalOperator &op, const vector<TableIndex> &single_row_ctes = {});
+	using LimitExpressionResult = LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>;
+	static bool ProducesOneRow(const LogicalOperator &op, const std::vector<TableIndex> &single_row_ctes = {});
 	static LimitExpressionResult LimitBindingFailure(const LogicalPlanVerificationPath &path);
 	LimitExpressionResult ResolveLimitColumn(const ColumnBinding &binding, LogicalOperator &input,
 	                                         const LogicalPlanVerificationPath &path);
@@ -43,10 +45,10 @@ private:
 
 private:
 	LogicalPlanSQLExportContext &context;
-	vector<LogicalPlanSQLExportSource> sources;
+	std::vector<LogicalPlanSQLExportSource> sources;
 };
 
-bool LimitSQLExporter::ProducesOneRow(const LogicalOperator &op, const vector<TableIndex> &single_row_ctes) {
+bool LimitSQLExporter::ProducesOneRow(const LogicalOperator &op, const std::vector<TableIndex> &single_row_ctes) {
 	if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
 		return true;
 	}
@@ -73,7 +75,7 @@ bool LimitSQLExporter::ProducesOneRow(const LogicalOperator &op, const vector<Ta
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		auto index = op.Cast<LogicalCTERef>().cte_index;
-		return std::find(single_row_ctes.begin(), single_row_ctes.end(), index) != single_row_ctes.end();
+		return absl::c_linear_search(single_row_ctes, index);
 	}
 	return false;
 }
@@ -87,7 +89,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
                                                                              LogicalOperator &input,
                                                                              const LogicalPlanVerificationPath &path) {
 	auto bindings = input.GetColumnBindings();
-	auto found = std::find(bindings.begin(), bindings.end(), binding);
+	auto found = absl::c_find(bindings, binding);
 	if (found == bindings.end()) {
 		return LimitBindingFailure(path);
 	}
@@ -106,7 +108,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
 	for (idx_t child_index = 0; child_index < input.children.size(); child_index++) {
 		auto &child = *input.children[child_index];
 		auto child_bindings = child.GetColumnBindings();
-		auto child_column = std::find(child_bindings.begin(), child_bindings.end(), binding);
+		auto child_column = absl::c_find(child_bindings, binding);
 		if (child_column == child_bindings.end()) {
 			continue;
 		}
@@ -128,14 +130,12 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
 			sources.push_back(
 			    {child, std::move(exported.GetValue().relation_alias), std::move(exported.GetValue().relation)});
 		}
-		auto scalar = make_uniq<SelectNode>();
-		auto table = make_uniq<BaseTableRef>();
-		table->SetTable(sources[source_index].name);
-		scalar->from_table = std::move(table);
-		scalar->select_list.push_back(make_uniq<ColumnRefExpression>(
+		auto scalar = std::make_unique<SelectNode>();
+		scalar->from_table = std::make_unique<BaseTableRef>(sources[source_index].name);
+		scalar->select_list.push_back(std::make_unique<ColumnRefExpression>(
 		    LogicalPlanSQLExportHelpers::FieldIdentifier(NumericCast<idx_t>(child_column - child_bindings.begin()))));
-		auto subquery = make_uniq<SubqueryExpression>();
-		subquery->SubqueryMutable() = make_uniq<SelectStatement>();
+		auto subquery = std::make_unique<SubqueryExpression>();
+		subquery->SubqueryMutable() = std::make_unique<SelectStatement>();
 		subquery->SubqueryMutable()->node = std::move(scalar);
 		subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 		return LimitExpressionResult::Success(std::move(subquery));
@@ -154,20 +154,19 @@ LimitSQLExporter::ExportLimitExpression(const Expression &expression, LogicalOpe
 	if (expression.IsVolatile()) {
 		return LimitBindingFailure(path);
 	}
-	vector<pair<vector<Identifier>, unique_ptr<ParsedExpression>>> replacements;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::pair<std::vector<Identifier>, std::unique_ptr<ParsedExpression>>> replacements;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	BoundExpressionSQLExportContext expression_context;
-	expression_context.client_context = context.GetClientContext();
-	expression_context.resolve_binding = [&](const ColumnBinding &binding) -> optional<ResolvedSQLColumnReference> {
+	expression_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		auto resolved = ResolveLimitColumn(binding, input, path);
 		if (resolved.HasError()) {
 			issues = resolved.GetIssues();
 			return {};
 		}
 		auto bindings = input.GetColumnBindings();
-		auto found = std::find(bindings.begin(), bindings.end(), binding);
+		auto found = absl::c_find(bindings, binding);
 		D_ASSERT(found != bindings.end());
-		vector<Identifier> names {context.NextRelationAlias(), LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
+		std::vector<Identifier> names {context.NextRelationAlias(), LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
 		replacements.emplace_back(names, std::move(resolved.GetValue()));
 		return ResolvedSQLColumnReference {
 		    std::move(names), input.types[NumericCast<idx_t>(found - bindings.begin())], {}};
@@ -179,7 +178,7 @@ LimitSQLExporter::ExportLimitExpression(const Expression &expression, LogicalOpe
 	if (result.HasError()) {
 		return result;
 	}
-	std::function<void(unique_ptr<ParsedExpression> &)> replace = [&](unique_ptr<ParsedExpression> &expr) {
+	std::function<void(std::unique_ptr<ParsedExpression> &)> replace = [&](std::unique_ptr<ParsedExpression> &expr) {
 		if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			for (auto &entry : replacements) {
 				if (expr->Cast<ColumnRefExpression>().ColumnNames() == entry.first) {
@@ -196,7 +195,7 @@ LimitSQLExporter::ExportLimitExpression(const Expression &expression, LogicalOpe
 
 LogicalPlanVerificationResult<LimitSQLExport> LimitSQLExporter::Export(LogicalLimit &limit,
                                                                        const LogicalPlanVerificationPath &path) {
-	auto modifier = make_uniq<LimitModifier>();
+	auto modifier = std::make_unique<LimitModifier>();
 	idx_t expression_ordinal = 0;
 	for (idx_t i = 0; i < 2; i++) {
 		auto &value = i == 0 ? limit.limit_val : limit.offset_val;
@@ -277,7 +276,7 @@ LogicalPlanSQLExportResult LogicalLimit::ToSQL(LogicalPlanSQLExportContext &expo
 	for (auto &existing : child.GetValue().relation.query->modifiers) {
 		has_limit |= existing->type == ResultModifierType::LIMIT_MODIFIER;
 	}
-	unique_ptr<QueryNode> query;
+	std::unique_ptr<QueryNode> query;
 	if (has_limit) {
 		auto select = export_context.ForwardFields(child.GetValue(), fields.GetValue());
 		select->from_table = LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
@@ -287,7 +286,7 @@ LogicalPlanSQLExportResult LogicalLimit::ToSQL(LogicalPlanSQLExportContext &expo
 	}
 	query->modifiers.push_back(std::move(modifier));
 	for (auto &source : sources) {
-		auto info = make_uniq<CommonTableExpressionInfo>();
+		auto info = std::make_unique<CommonTableExpressionInfo>();
 		for (idx_t i = 0; i < source.relation.fields.size(); i++) {
 			info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 		}

@@ -6,7 +6,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 
 namespace duckdb_shell {
-
 namespace {
 
 constexpr const char *COPY_STDIN_PATH = "/dev/stdin";
@@ -14,7 +13,7 @@ constexpr const char *COPY_STDOUT_PATH = "/dev/stdout";
 
 class CopyStreamHandle : public duckdb::FileHandle {
 public:
-	CopyStreamHandle(duckdb::FileSystem &file_system, const string &path, duckdb::FileOpenFlags flags)
+	CopyStreamHandle(duckdb::FileSystem &file_system, const std::string &path, duckdb::FileOpenFlags flags)
 	    : FileHandle(file_system, path, flags), input(path == COPY_STDIN_PATH) {
 	}
 
@@ -34,11 +33,11 @@ ShellState &CopyShell() {
 
 class ShellCopyFileSystem : public duckdb::FileSystem {
 public:
-	string GetName() const override {
+	std::string GetName() const override {
 		return "ShellCopyFileSystem";
 	}
 
-	bool CanHandleFile(const string &path) override {
+	bool CanHandleFile(const std::string &path) override {
 		if (path == COPY_STDOUT_PATH) {
 			return true;
 		}
@@ -49,16 +48,16 @@ public:
 		return !state || !state->CopyInputIsFile();
 	}
 
-	bool IsPipe(const string &path, optional_ptr<duckdb::FileOpener> opener) override {
+	bool IsPipe(const std::string &path, optional_ptr<duckdb::FileOpener> opener) override {
 		return CanHandleFile(path);
 	}
 
-	unique_ptr<duckdb::FileHandle> OpenFile(const string &path, duckdb::FileOpenFlags flags,
+	std::unique_ptr<duckdb::FileHandle> OpenFile(const std::string &path, duckdb::FileOpenFlags flags,
 	                                        optional_ptr<duckdb::FileOpener> opener) override {
 		if (!CanHandleFile(path)) {
 			throw duckdb::IOException("Cannot open \"%s\"", path);
 		}
-		return make_uniq<CopyStreamHandle>(*this, path, flags);
+		return std::make_unique<CopyStreamHandle>(*this, path, flags);
 	}
 
 	int64_t Read(duckdb::FileHandle &handle, void *buffer, int64_t nr_bytes) override {
@@ -85,17 +84,17 @@ public:
 		throw duckdb::IOException("Cannot write \"%s\" at a position", handle.path);
 	}
 
-	duckdb::FileExistence TryFileExists(const string &path, optional_ptr<duckdb::FileOpener> opener,
+	duckdb::FileExistence TryFileExists(const std::string &path, optional_ptr<duckdb::FileOpener> opener,
 	                                    optional_ptr<duckdb::ErrorData> error) override {
 		return CanHandleFile(path) ? duckdb::FileExistence::EXISTS : duckdb::FileExistence::MISSING;
 	}
 
-	bool TryRemoveFile(const string &path, optional_ptr<duckdb::FileOpener> opener) override {
+	bool TryRemoveFile(const std::string &path, optional_ptr<duckdb::FileOpener> opener) override {
 		return false;
 	}
 
-	vector<duckdb::OpenFileInfo> Glob(const string &path, duckdb::FileOpener *opener) override {
-		vector<duckdb::OpenFileInfo> result;
+	std::vector<duckdb::OpenFileInfo> Glob(const std::string &path, duckdb::FileOpener *opener) override {
+		std::vector<duckdb::OpenFileInfo> result;
 		if (CanHandleFile(path)) {
 			result.emplace_back(path);
 		}
@@ -140,8 +139,8 @@ public:
 
 } // namespace
 
-void RegisterCopyFileSystem(duckdb::DatabaseInstance &db) {
-	duckdb::FileSystem::GetFileSystem(db).RegisterSubSystem(make_uniq<ShellCopyFileSystem>());
+std::unique_ptr<duckdb::FileSystem> MakeCopyFileSystem() {
+	return std::make_unique<ShellCopyFileSystem>();
 }
 
 } // namespace duckdb_shell

@@ -22,14 +22,13 @@
 
 #include <atomic>
 #include <cstdint>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <memory>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
 #include "network/acceptor.h"
 #include "network/cancel_registry.h"
-#include "network/credentials.h"
-#include "network/io_context.h"
 #include "network/listen_spec.h"
 #include "network/tls_context.h"
 
@@ -45,22 +44,21 @@ ServerConfig ReadServerConfig();
 
 class Server final {
  public:
-  Server(network::IoThreadPool& pool, ServerConfig config);
+  Server(irs::network::IoThreadPool& pool, ServerConfig config,
+         network::CancelRegistry& cancel);
   ~Server();
 
  private:
   void StartListeners();
-  void SetupAuth();
 
-  network::IoThreadPool& _pool;
+  irs::network::IoThreadPool& _pool;
   const ServerConfig _config;
 
-  network::CancelRegistry _cancel;
+  network::CancelRegistry& _cancel;
   std::atomic<std::uint32_t> _active{0};
   // Every accepted session's Run() future; the slot is taken by the acceptor
   // at spawn and the initial hold is released by ~Server().
   yaclib::WaitGroup<> _sessions{1};
-  std::unique_ptr<network::CredentialProvider> _credentials;
 
   std::vector<std::unique_ptr<network::AcceptorBase>> _listeners;
 };

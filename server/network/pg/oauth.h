@@ -20,12 +20,25 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "network/pg/hba.h"
 
 namespace sdb::network::pg {
+
+struct VerifiedToken {
+  std::vector<std::string> identities;
+  int64_t expires = 0;
+  std::string claims;
+};
+
+std::chrono::seconds KeySetLifetime(
+  std::optional<std::string_view> cache_control);
 
 std::string_view ParseOauthBearer(std::string_view message);
 
@@ -33,7 +46,15 @@ std::string_view BearerToken(std::string_view header);
 
 std::string OauthErrorChallenge(const hba::OauthOptions& options);
 
-std::string ValidateBearer(const hba::OauthOptions& options,
-                           std::string_view token);
+VerifiedToken ValidateBearer(const hba::OauthOptions& options,
+                             std::string_view token);
+
+VerifiedToken ValidateJwt(const hba::JwtOptions& options,
+                          std::string_view token);
+
+std::vector<std::string> UnverifiedIdentities(std::string_view token,
+                                              std::string_view claim);
+
+void StopKeySetRefreshes();
 
 }  // namespace sdb::network::pg

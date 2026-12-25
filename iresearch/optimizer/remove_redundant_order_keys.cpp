@@ -1,9 +1,10 @@
 #include "iresearch/optimizer/remove_redundant_order_keys.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
+#include "catalog/definition.h"
+#include "connector/relation_plan.hpp"
+#include "connector/table_columns.h"
+#include <algorithm>
+#include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
@@ -13,6 +14,8 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -24,7 +27,7 @@ public:
 	}
 
 	void VisitOperator(LogicalOperator &op) override;
-	void VisitExpression(unique_ptr<Expression> *expression) override;
+	void VisitExpression(std::unique_ptr<Expression> *expression) override;
 
 private:
 	void VisitLogicalGet(LogicalGet &get);
@@ -35,21 +38,21 @@ private:
 
 	void VisitWindowExpression(BoundWindowExpression &wexpr) const;
 
-	void VisitPartitioning(vector<unique_ptr<Expression>> &partitions) const;
-	void VisitOrderBys(vector<BoundOrderByNode> &orders) const;
+	void VisitPartitioning(std::vector<std::unique_ptr<Expression>> &partitions) const;
+	void VisitOrderBys(std::vector<BoundOrderByNode> &orders) const;
 
-	vector<column_binding_set_t> result;
+	std::vector<column_binding_set_t> result;
 };
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	VisitOperatorChildren(get);
 
-	// the keys of any table its catalog enforces the unique constraints of - its scan produces each row once
-	auto table = get.GetTable();
+	// a table enforces its keys, and its scan produces each row once
+	const auto *table = get.GetTable();
 	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
 		return;
 	}
-	unordered_map<idx_t, ColumnBinding> column_bindings;
+	irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
 	for (auto &binding : get.GetColumnBindings()) {
 		auto &column_index = get.GetColumnIndex(binding);
 		if (!column_index.HasPrimaryIndex() || column_index.HasChildren() || column_index.IsVirtualColumn()) {
@@ -57,40 +60,22 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 		}
 		column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
 	}
-	auto &columns = table->GetColumns();
-	auto &constraints = table->GetConstraints();
-	unordered_set<idx_t> not_null_columns;
-	for (auto &constraint : constraints) {
-		if (constraint->type == ConstraintType::NOT_NULL) {
-			not_null_columns.insert(constraint->Cast<NotNullConstraint>().index.index);
-		}
-	}
-	for (auto &constraint : constraints) {
-		if (constraint->type != ConstraintType::UNIQUE) {
+	const sdb::connector::NotNullColumns not_null {table->constraints};
+	for (const auto &key : sdb::connector::KeysOf(*get.relation)) {
+		if (key.deferred) {
 			continue;
 		}
-		auto &unique = constraint->Cast<UniqueConstraint>();
-		if (unique.IsDeferred()) {
-			continue;
-		}
-		auto &names = unique.GetColumnNames();
-		if (!unique.HasIndex() && !std::all_of(names.begin(), names.end(),
-		                                       [&](const Identifier &name) { return columns.ColumnExists(name); })) {
-			continue;
-		}
-		column_binding_set_t key;
-		bool usable = true;
-		for (auto &column : unique.GetLogicalIndexes(columns)) {
-			auto entry = column_bindings.find(column.index);
-			if (entry == column_bindings.end() ||
-			    (!unique.IsPrimaryKey() && not_null_columns.find(column.index) == not_null_columns.end())) {
-				usable = false;
-				break;
+		column_binding_set_t bindings;
+		const bool usable = absl::c_all_of(key.columns, [&](uint32_t column) {
+			const auto entry = column_bindings.find(column);
+			if (entry == column_bindings.end() || (!key.primary && !not_null.Has(table->columns[column].oid))) {
+				return false;
 			}
-			key.insert(entry->second);
-		}
-		if (usable && !key.empty()) {
-			result.push_back(std::move(key));
+			bindings.insert(entry->second);
+			return true;
+		});
+		if (usable && !bindings.empty()) {
+			result.push_back(std::move(bindings));
 		}
 	}
 }
@@ -145,7 +130,7 @@ void ApplyFunctionalDependencies::VisitLogicalDistinct(LogicalDistinct &distinct
 void ApplyFunctionalDependencies::VisitLogicalProjection(LogicalProjection &projection) {
 	VisitOperatorChildren(projection);
 
-	vector<column_binding_set_t> child_sets;
+	std::vector<column_binding_set_t> child_sets;
 	child_sets.swap(result);
 	if (child_sets.empty()) {
 		return;
@@ -181,7 +166,7 @@ void ApplyFunctionalDependencies::VisitLogicalOrder(LogicalOrder &order) {
 	VisitOrderBys(order.orders);
 }
 
-void ApplyFunctionalDependencies::VisitOrderBys(vector<BoundOrderByNode> &orders) const {
+void ApplyFunctionalDependencies::VisitOrderBys(std::vector<BoundOrderByNode> &orders) const {
 	if (orders.size() < 2) {
 		return;
 	}
@@ -231,7 +216,7 @@ void ApplyFunctionalDependencies::VisitOrderBys(vector<BoundOrderByNode> &orders
 	}
 }
 
-void ApplyFunctionalDependencies::VisitPartitioning(vector<unique_ptr<Expression>> &partitions) const {
+void ApplyFunctionalDependencies::VisitPartitioning(std::vector<std::unique_ptr<Expression>> &partitions) const {
 	//	Remove partitioning keys that are FD on the others
 	FunctionalDependencies others;
 	for (auto &partition : partitions) {
@@ -281,7 +266,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(vector<unique_ptr<Expression
 	if (smallest.IsValid()) {
 		//	Replace the partitioning with the unique bindings
 		auto &unique_set = result.at(smallest.GetIndex());
-		vector<unique_ptr<Expression>> reduced;
+		std::vector<std::unique_ptr<Expression>> reduced;
 		for (auto &expr : partitions) {
 			if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 				continue;
@@ -306,10 +291,13 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	//	Equivalence 3: Remove a single ORDER BY if it is FD on the partitioning
 	//	Note that this implies that the ordering expression is constant on the partition,
 	//	so there is only one peer group, which is the same as having no ORDER BY clause.
+	//	A RANGE offset needs the ordering expression: it is an offset from its value.
 	auto &partition_bys = wexpr.Partitions();
 	auto &order_bys = wexpr.OrderByMutable();
-	if (!partition_bys.empty() && order_bys.size() == 1) {
-		vector<reference<Expression>> refs;
+	const bool range_offset =
+	    WindowBoundariesState::HasPrecedingRange(wexpr) || WindowBoundariesState::HasFollowingRange(wexpr);
+	if (!partition_bys.empty() && order_bys.size() == 1 && !range_offset) {
+		std::vector<std::reference_wrapper<Expression>> refs;
 		for (auto &arg : partition_bys) {
 			refs.emplace_back(*arg);
 		}
@@ -319,7 +307,7 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	}
 }
 
-void ApplyFunctionalDependencies::VisitExpression(unique_ptr<Expression> *expression) {
+void ApplyFunctionalDependencies::VisitExpression(std::unique_ptr<Expression> *expression) {
 	switch ((*expression)->GetExpressionClass()) {
 	case ExpressionClass::BOUND_WINDOW:
 		VisitWindowExpression((*expression)->Cast<BoundWindowExpression>());

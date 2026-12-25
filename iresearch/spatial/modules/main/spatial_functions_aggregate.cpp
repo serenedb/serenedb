@@ -138,7 +138,7 @@ static constexpr const char *DOC_ALIAS_DESCRIPTION = R"(
 //------------------------------------------------------------------------
 // Register
 //------------------------------------------------------------------------
-void RegisterSpatialAggregateFunctions(ExtensionLoader &loader) {
+void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader) {
 
 	auto agg = AggregateFunction::UnaryAggregate<ExtentAggState, string_t, string_t, ExtentAggFunction>(
 	    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
@@ -151,8 +151,7 @@ void RegisterSpatialAggregateFunctions(ExtensionLoader &loader) {
 		func.SetExample(DOC_EXAMPLE);
 		func.CanThrowErrors();
 
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	FunctionBuilder::RegisterAggregate(loader, "ST_Envelope_Agg", [&](AggregateFunctionBuilder &func) {
@@ -161,8 +160,7 @@ void RegisterSpatialAggregateFunctions(ExtensionLoader &loader) {
 		func.SetExample(DOC_EXAMPLE);
 		func.CanThrowErrors();
 
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 

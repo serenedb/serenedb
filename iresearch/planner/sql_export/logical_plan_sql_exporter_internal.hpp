@@ -35,52 +35,52 @@ class LogicalAggregate;
 struct LogicalExtensionOperator;
 class ClientContext;
 
-using LogicalPlanSQLFieldResult = LogicalPlanVerificationResult<vector<LogicalPlanSQLExportField>>;
+using LogicalPlanSQLFieldResult = LogicalPlanVerificationResult<std::vector<LogicalPlanSQLExportField>>;
 struct SQLSourceQueryResult {
-	unique_ptr<QueryNode> query;
-	string unsupported_reason;
+	std::unique_ptr<QueryNode> query;
+	std::string unsupported_reason;
 };
 
 //! Helpers shared by the logical operators' SQL reconstruction
 struct LogicalPlanSQLExportHelpers {
 	static SQLSourceQueryResult ReconstructSQLSource(ClientContext &context, const LogicalGet &get,
-	                                                 unique_ptr<TableRef> input, const Identifier &relation_alias,
+	                                                 std::unique_ptr<TableRef> input, const Identifier &relation_alias,
 	                                                 bool source_ordinality);
 
 	static LogicalPlanVerificationPath PlanChildPath(const LogicalPlanVerificationPath &path, idx_t ordinal);
 
 	static LogicalPlanVerificationPath PlanExpressionPath(const LogicalPlanVerificationPath &path, idx_t ordinal);
 
-	static LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+	static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 	ExportTypedNull(const LogicalType &type, const LogicalPlanVerificationPath &path);
 
-	static LogicalPlanVerificationIssue PlanUnsupportedFeature(const LogicalPlanVerificationPath &path, string feature,
-	                                                           string message);
+	static LogicalPlanVerificationIssue PlanUnsupportedFeature(const LogicalPlanVerificationPath &path, std::string feature,
+	                                                           std::string message);
 
 	static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity();
 
 	static LogicalPlanVerificationFunctionIdentity LogicalSourceIdentity(const LogicalGet &get);
 
 	static LogicalPlanVerificationIssue UnsupportedSource(const LogicalPlanVerificationPath &path,
-	                                                      LogicalPlanVerificationFunctionIdentity source, string guard);
+	                                                      LogicalPlanVerificationFunctionIdentity source, std::string guard);
 
 	static Identifier FieldIdentifier(idx_t ordinal);
 
 	static LogicalPlanSQLFieldResult CreateFields(LogicalOperator &op, const LogicalPlanVerificationPath &path);
 
 	static BoundExpressionSQLExportContext
-	CreateBindingContext(ClientContext &context, const vector<reference<const LogicalPlanSQLExportedChild>> &children,
-	                     const vector<optional_ptr<const SelectNode>> &plain_scopes = {});
+	CreateBindingContext(const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
+	                     const std::vector<optional_ptr<const SelectNode>> &plain_scopes = {});
 
-	static void PropagateSemanticTypes(vector<LogicalPlanSQLExportField> &fields,
-	                                   const vector<reference<const LogicalPlanSQLExportedChild>> &children);
+	static void PropagateSemanticTypes(std::vector<LogicalPlanSQLExportField> &fields,
+	                                   const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children);
 
-	static unique_ptr<TableRef> CreateSubquery(LogicalPlanSQLExportedChild child);
+	static std::unique_ptr<TableRef> CreateSubquery(LogicalPlanSQLExportedChild child);
 
-	static unique_ptr<ParsedExpression> ChildColumn(const LogicalPlanSQLExportedChild &child, idx_t field_index,
+	static std::unique_ptr<ParsedExpression> ChildColumn(const LogicalPlanSQLExportedChild &child, idx_t field_index,
 	                                                optional_ptr<const SelectNode> plain = nullptr);
 
-	static vector<reference<const Expression>> CollectExpressions(const LogicalOperator &op);
+	static std::vector<std::reference_wrapper<const Expression>> CollectExpressions(const LogicalOperator &op);
 
 	static bool HasEffectfulExpressions(const LogicalOperator &op);
 
@@ -104,6 +104,6 @@ struct LogicalPlanSQLExportHelpers {
 	                         const BoundExpressionSQLExportContext &context, const LogicalPlanVerificationPath &path);
 
 	static bool IsIdentityProjection(const LogicalProjection &projection,
-	                                 const vector<LogicalPlanSQLExportField> &fields);
+	                                 const std::vector<LogicalPlanSQLExportField> &fields);
 };
 } // namespace duckdb

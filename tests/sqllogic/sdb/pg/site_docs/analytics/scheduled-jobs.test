@@ -1,0 +1,246 @@
+control substitution on
+
+# DOCS_TEST: tables
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE events (id BIGINT, kind TEXT, at TIMESTAMPTZ);
+
+statement ok
+CREATE TABLE events_hourly (
+    hour TIMESTAMPTZ,
+    kind TEXT,
+    events BIGINT,
+    PRIMARY KEY (hour, kind)
+);
+
+# DOCS_TEST: rollup
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO events VALUES
+    (1, 'login', now() - INTERVAL '40 minutes'),
+    (2, 'login', now() - INTERVAL '30 minutes'),
+    (3, 'logout', now() - INTERVAL '20 minutes');
+
+statement ok
+CREATE JOB rollup_events EVERY 1 HOUR OFFSET 5 MINUTES AS
+    INSERT INTO events_hourly
+    SELECT
+        date_trunc('hour', at) AS hour,
+        kind,
+        count(*) AS events
+    FROM events
+    WHERE at >= date_trunc('hour', now()) - INTERVAL '2 hours'
+    GROUP BY ALL
+    ON CONFLICT (hour, kind) DO UPDATE SET events = excluded.events;
+
+statement ok
+EXECUTE JOB rollup_events;
+
+query
+SELECT
+    kind,
+    sum(events) AS events
+FROM events_hourly
+GROUP BY kind
+ORDER BY kind;
+----
+kind	events
+login	2
+logout	1
+
+# DOCS_TEST: rollup_again
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO events VALUES (4, 'login', now() - INTERVAL '10 minutes');
+
+statement ok
+EXECUTE JOB rollup_events;
+
+query
+SELECT
+    kind,
+    sum(events) AS events
+FROM events_hourly
+GROUP BY kind
+ORDER BY kind;
+----
+kind	events
+login	3
+logout	1
+
+# DOCS_TEST: retention
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO events VALUES
+    (5, 'login', now() - INTERVAL '100 days'),
+    (6, 'logout', now() - INTERVAL '120 days');
+
+statement ok
+CREATE JOB purge_events EVERY 1 DAY OFFSET 3 HOURS AS
+    DELETE FROM events WHERE at < now() - INTERVAL '90 days';
+
+statement ok
+EXECUTE JOB purge_events;
+
+query
+SELECT
+    count(*) AS events,
+    count(*) FILTER (WHERE at < now() - INTERVAL '90 days') AS older_than_90_days
+FROM events;
+----
+events	older_than_90_days
+4	0
+
+# DOCS_TEST: archive
+
+statement ok
+INSERT INTO events VALUES
+    (7, 'login', TIMESTAMPTZ '2024-01-05 12:00:00+00'),
+    (8, 'logout', TIMESTAMPTZ '2024-01-05 13:00:00+00'),
+    (9, 'login', TIMESTAMPTZ '2024-02-07 12:00:00+00');
+
+# DOCS_TEST_RAW
+#| CREATE JOB archive_events EVERY 1 DAY OFFSET 2 HOURS AS $$
+#|     BEGIN ISOLATION LEVEL REPEATABLE READ;
+#|     COPY (
+#|         SELECT *, CAST(at AS DATE) AS day
+#|         FROM events
+#|         WHERE at < now() - INTERVAL '90 days'
+#|     ) TO 's3://my-bucket/events' (FORMAT parquet, PARTITION_BY (day), APPEND true);
+#|     DELETE FROM events WHERE at < now() - INTERVAL '90 days';
+#|     COMMIT;
+#| $$;
+#|
+#| EXECUTE JOB archive_events;
+#|
+#| SELECT id, kind, day
+#| FROM read_parquet('s3://my-bucket/events/**/*.parquet', hive_partitioning = true)
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE JOB archive_events EVERY 1 DAY OFFSET 2 HOURS AS $$
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
+    COPY (
+        SELECT *, CAST(at AS DATE) AS day
+        FROM events
+        WHERE at < now() - INTERVAL '90 days'
+    ) TO '${__TEST_DIR__}/events' (FORMAT parquet, PARTITION_BY (day), APPEND true);
+    DELETE FROM events WHERE at < now() - INTERVAL '90 days';
+    COMMIT;
+$$;
+
+statement ok
+EXECUTE JOB archive_events;
+
+query
+SELECT id, kind, day
+FROM read_parquet('${__TEST_DIR__}/events/**/*.parquet', hive_partitioning = true)
+ORDER BY id;
+----
+id	kind	day
+7	login	2024-01-05
+8	logout	2024-01-05
+9	login	2024-02-07
+
+# DOCS_TEST: archive_left
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS events
+FROM events
+WHERE at < now() - INTERVAL '90 days';
+----
+events
+0
+
+# DOCS_TEST: jobs
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    job_name,
+    schedule,
+    last_status,
+    last_error
+FROM sdb_jobs()
+WHERE database_name = current_database()
+ORDER BY job_name;
+----
+job_name	schedule	last_status	last_error
+archive_events	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00'	success	NULL
+purge_events	EVERY INTERVAL '1 day' OFFSET INTERVAL '03:00:00'	success	NULL
+rollup_events	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	success	NULL
+
+# DOCS_TEST: runs
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    job_name,
+    trigger,
+    success,
+    error
+FROM sdb_job_runs()
+WHERE database_name = current_database() AND job_name = 'archive_events'
+ORDER BY finish_time;
+----
+job_name	trigger	success	error
+archive_events	manual	t	NULL
+
+# DOCS_TEST: change
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER JOB purge_events SET SCHEDULE EVERY 6 HOURS;
+
+statement ok
+ALTER JOB rollup_events SUSPEND;
+
+query
+SELECT
+    job_name,
+    schedule,
+    suspended
+FROM sdb_jobs()
+WHERE database_name = current_database()
+ORDER BY job_name;
+----
+job_name	schedule	suspended
+archive_events	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00'	f
+purge_events	EVERY INTERVAL '06:00:00'	f
+rollup_events	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:05:00'	t
+
+# DOCS_TEST: drop
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP JOB rollup_events;
+
+# DOCS_TEST_END
+
+statement ok
+DROP JOB purge_events;
+
+statement ok
+DROP JOB archive_events;
+
+statement ok
+DROP TABLE events_hourly;
+
+statement ok
+DROP TABLE events;

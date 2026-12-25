@@ -15,8 +15,8 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 
@@ -35,26 +35,26 @@ public:
 	static constexpr const PhysicalType TYPE = PhysicalType::INVALID;
 
 public:
-	ExpressionColumnReader(ClientContext &context_p, vector<unique_ptr<ColumnReader>> child_readers,
-	                       unique_ptr<Expression> expr, const ParquetColumnSchema &schema);
-	ExpressionColumnReader(ClientContext &context_p, vector<unique_ptr<ColumnReader>> child_readers,
-	                       unique_ptr<Expression> expr, unique_ptr<ParquetColumnSchema> owned_schema);
+	ExpressionColumnReader(ClientContext &context_p, std::vector<std::unique_ptr<ColumnReader>> child_readers,
+	                       std::unique_ptr<Expression> expr, const ParquetColumnSchema &schema);
+	ExpressionColumnReader(ClientContext &context_p, std::vector<std::unique_ptr<ColumnReader>> child_readers,
+	                       std::unique_ptr<Expression> expr, std::unique_ptr<ParquetColumnSchema> owned_schema);
 
 	//! Reader(s) to produce the input(s) for the expression
-	vector<unique_ptr<ColumnReader>> child_readers;
+	std::vector<std::unique_ptr<ColumnReader>> child_readers;
 	DataChunk intermediate_chunk;
-	unique_ptr<Expression> expr;
+	std::unique_ptr<Expression> expr;
 	ExpressionExecutor executor;
 
 	// If this reader was created on top of a child reader, after-the-fact, the schema needs to live somewhere
-	unique_ptr<ParquetColumnSchema> owned_schema;
+	std::unique_ptr<ParquetColumnSchema> owned_schema;
 
 public:
 	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
 	                    ThriftFileTransport &transport_p) override;
 
 	idx_t Read(ColumnReaderInput &input, Vector &result) override;
-	unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) override;
+	std::unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) override;
 
 	void Select(ColumnReaderInput &input, Vector &result, const SelectionVector &sel,
 	            idx_t approved_tuple_count) override;

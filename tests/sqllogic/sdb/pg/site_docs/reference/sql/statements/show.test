@@ -1,0 +1,186 @@
+control substitution on
+
+# DOCS_TEST: list_tables_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE tbl (i INTEGER);
+
+# DOCS_TEST_RAW
+#| CREATE TABLE tbl (i INTEGER);
+#|
+#| SHOW TABLES;
+
+# DOCS_TEST_BODY
+
+query
+SHOW TABLES;
+----
+name
+tbl
+
+# DOCS_TEST: list_tables_002
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS tbl;
+
+# DOCS_TEST_RAW
+#| CREATE TABLE tbl (i INTEGER);
+#|
+#| CREATE SCHEMA s1;
+#|
+#| CREATE TABLE s1.tbl (v VARCHAR);
+#|
+#| SHOW ALL TABLES;
+#| ----
+#| database	schema	name	column_names	column_types	temporary
+#| postgres	public	tbl	{i}	{INTEGER}	f
+#| postgres	s1	tbl	{v}	{VARCHAR}	f
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE tbl (i INTEGER);
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE TABLE s1.tbl (v VARCHAR);
+
+statement ok
+SHOW ALL TABLES;
+
+# DOCS_TEST: list_tables_003
+
+statement ok
+DROP DATABASE IF EXISTS db61;
+
+statement ok
+CREATE DATABASE db61;
+
+statement ok
+CREATE TABLE db61.public.main_tbl (u VARCHAR);
+
+statement ok
+CREATE SCHEMA db61.s1;
+
+statement ok
+CREATE TABLE db61.s1.schema_tbl (v VARCHAR);
+
+# DOCS_TEST_RAW
+#| CREATE DATABASE db;
+#|
+#| CREATE TABLE db.public.main_tbl (u VARCHAR);
+#|
+#| CREATE SCHEMA db.s1;
+#|
+#| CREATE TABLE db.s1.schema_tbl (v VARCHAR);
+#|
+#| SHOW TABLES FROM db;
+
+# DOCS_TEST_BODY
+
+query
+SHOW TABLES FROM db61;
+----
+name
+main_tbl
+schema_tbl
+
+# DOCS_TEST: list_tables_004
+
+# DOCS_TEST_BODY
+
+query
+SHOW TABLES FROM db61.s1;
+----
+name
+schema_tbl
+
+statement ok
+DROP DATABASE IF EXISTS db61;
+
+# DOCS_TEST: example_001
+
+# DOCS_TEST_BODY
+
+statement ok
+SHOW DATABASES;
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+statement ok
+SHOW SCHEMAS;
+
+# DOCS_TEST: example_004
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS tbl;
+
+statement ok
+CREATE TABLE products (id INTEGER, name VARCHAR);
+
+# DOCS_TEST_BODY
+
+query
+SHOW TABLES;
+----
+name
+products
+
+# DOCS_TEST: example_005
+
+statement ok
+RESET search_path;
+
+# DOCS_TEST_BODY
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+statement ok
+SHOW ALL;
+
+# DOCS_TEST: server_version
+
+# DOCS_TEST_BODY
+
+query
+SHOW server_version;
+----
+server_version
+18.6
+
+# DOCS_TEST: version
+
+# DOCS_TEST_RAW
+#| SELECT version();
+#| ----
+#| version
+#| PostgreSQL 18.6 (SereneDB 26.12.0)
+
+# DOCS_TEST_BODY
+
+query
+SELECT version();
+----
+version
+PostgreSQL 18.6 (SereneDB <slt:ignore>)

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
@@ -28,11 +28,11 @@ public:
 	void VisitOperator(LogicalOperator &op) override;
 
 public:
-	static void ExtractColumnBindings(const Expression &expr, vector<ColumnBinding> &bindings);
+	static void ExtractColumnBindings(const Expression &expr, std::vector<ColumnBinding> &bindings);
 
 protected:
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
-	unique_ptr<Expression> VisitReplace(BoundReferenceExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundReferenceExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
 private:
 	Optimizer &optimizer;
@@ -46,10 +46,10 @@ private:
 private:
 	void VisitOperatorInternal(LogicalOperator &op);
 	void StandardVisitOperator(LogicalOperator &op);
-	void ExtractUnusedColumnBindings(const vector<ColumnBinding> &bindings, column_binding_set_t &unused_bindings);
-	static void GenerateProjectionMap(vector<ColumnBinding> bindings, column_binding_set_t &unused_bindings,
-	                                  vector<ProjectionIndex> &map);
+	void ExtractUnusedColumnBindings(const std::vector<ColumnBinding> &bindings, column_binding_set_t &unused_bindings);
+	static void GenerateProjectionMap(std::vector<ColumnBinding> bindings, column_binding_set_t &unused_bindings,
+	                                  std::vector<ProjectionIndex> &map);
 	void Verify(LogicalOperator &op);
-	void AddVerificationProjection(unique_ptr<LogicalOperator> &child);
+	void AddVerificationProjection(std::unique_ptr<LogicalOperator> &child, std::vector<ProjectionIndex> &projection_map);
 };
 } // namespace duckdb

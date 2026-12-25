@@ -10,7 +10,6 @@
 
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
 
 namespace duckdb {
 
@@ -35,17 +34,13 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_TRIGGER;
 
 public:
-	LogicalTrigger(string trigger_name, TriggerTiming timing, TriggerEventType event_type,
-	               CorrelatedColumns correlated_columns);
+	explicit LogicalTrigger(CorrelatedColumns correlated_columns);
 
-	string trigger_name;
-	TriggerTiming timing;
-	TriggerEventType event_type;
 	//! The NEW.col references from child[1] that correlate with child[0]
 	CorrelatedColumns correlated_columns;
 
 protected:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	void ResolveTypes() override;
 	optional_ptr<LogicalOperator> GetBindingChild() override {
 		return children[0].get();

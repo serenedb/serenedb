@@ -20,118 +20,126 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <atomic>
 #include <chrono>
-#include <iresearch/common/shared_ptr.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
-#include <yaclib/coro/task.hpp>
+#include <yaclib/algo/wait_group.hpp>
 
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/progress.h"
+#include "catalog/version.h"
 #include "replication/pg_replication_client.h"
-#include "server/utils/asio_ns.h"
+#include "replication/sync_session.h"
 
-namespace sdb {
-namespace network {
+namespace sdb::replication {
 
-class IoExecutor;
-class IoThreadPool;
+struct WorkerStatus {
+  uint64_t received_lsn = 0;
+  uint64_t flushed_lsn = 0;
+  int64_t last_send_time = 0;
+  int64_t last_receipt_time = 0;
+  int64_t latest_end_time = 0;
+};
 
-}  // namespace network
-namespace replication {
+struct SubscriptionStats {
+  void Add(const ConflictCounters& conflicts) noexcept;
+
+  uint64_t apply_error_count = 0;
+  uint64_t sync_error_count = 0;
+  uint64_t insert_exists = 0;
+  uint64_t update_exists = 0;
+  uint64_t update_missing = 0;
+  uint64_t delete_missing = 0;
+  uint64_t multiple_unique_conflicts = 0;
+  int64_t stats_reset = 0;
+};
+
+class SubscriptionState final
+  : public catalog::Progress,
+    public std::enable_shared_from_this<SubscriptionState> {
+ public:
+  SubscriptionState(catalog::Oid subscription, catalog::ProgressValue value)
+    : Progress{std::move(value)}, _subscription{subscription} {}
+
+  std::optional<WorkerStatus> Worker() const ABSL_LOCKS_EXCLUDED(_run_mutex);
+  SubscriptionStats Stats() const ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void ResetStats() ABSL_LOCKS_EXCLUDED(_run_mutex);
+  bool IsRunning() const ABSL_LOCKS_EXCLUDED(_run_mutex);
+
+  void Pause() noexcept ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Resume() ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Skipped() noexcept ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Supervise() ABSL_LOCKS_EXCLUDED(_run_mutex);
+
+  void Start() final { Changed(); }
+  void Changed() final ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Dropped() noexcept final { Pause(); }
+
+ private:
+  struct Current {
+    catalog::VersionPtr stored;
+    catalog::ObjectPtr object;
+    catalog::ProgressValue progress;
+  };
+
+  struct Configuration {
+    bool operator==(const Configuration&) const = default;
+
+    std::shared_ptr<const catalog::Definition> definition;
+    std::string name;
+    std::string owner_name;
+    catalog::Oid owner = 0;
+    bool superuser = false;
+    uint64_t skip = 0;
+  };
+
+  std::optional<Current> Enabled() const;
+  static Configuration ConfigurationOf(const Current& current);
+  static ReplicationTarget TargetOf(const Current& current,
+                                    const Configuration& configuration);
+  void Stop() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_run_mutex);
+  bool Backoff(std::chrono::milliseconds delay) ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Serve() ABSL_LOCKS_EXCLUDED(_run_mutex);
+  void Disable(std::string_view name);
+
+  const catalog::Oid _subscription;
+  mutable absl::Mutex _run_mutex;
+  std::optional<Configuration> _configuration ABSL_GUARDED_BY(_run_mutex);
+  PgReplicationClient* _client ABSL_GUARDED_BY(_run_mutex) = nullptr;
+  SubscriptionStats _stats ABSL_GUARDED_BY(_run_mutex);
+  uint32_t _transient_failures ABSL_GUARDED_BY(_run_mutex) = 0;
+  bool _supervised ABSL_GUARDED_BY(_run_mutex) = false;
+  bool _paused ABSL_GUARDED_BY(_run_mutex) = false;
+  bool _stopping ABSL_GUARDED_BY(_run_mutex) = false;
+  bool _restart ABSL_GUARDED_BY(_run_mutex) = false;
+};
 
 class SubscriptionEngine final {
  public:
-  inline static SubscriptionEngine* gInstance = nullptr;
+  static SubscriptionEngine* Instance() noexcept { return gInstance; }
 
-  explicit SubscriptionEngine(network::IoThreadPool& pool);
+  SubscriptionEngine();
   ~SubscriptionEngine();
 
-  void Sync(std::string_view database, duckdb::idx_t subscription,
-            bool restart = false);
-  void Stop(duckdb::idx_t subscription);
+  SubscriptionEngine(const SubscriptionEngine&) = delete;
+  SubscriptionEngine& operator=(const SubscriptionEngine&) = delete;
 
-  struct SubRuntime {
-    uint64_t received_lsn = 0;
-    uint64_t flushed_lsn = 0;
-    int64_t last_send_time = 0;
-    int64_t last_receipt_time = 0;
-    int64_t latest_end_time = 0;
-  };
-  irs::containers::FlatHashMap<duckdb::idx_t, SubRuntime> RuntimeSnapshot(
-    std::string_view database) const;
-
-  struct SubStats {
-    uint64_t apply_error_count = 0;
-    uint64_t sync_error_count = 0;
-    uint64_t insert_exists = 0;
-    uint64_t update_exists = 0;
-    uint64_t update_missing = 0;
-    uint64_t delete_missing = 0;
-    uint64_t multiple_unique_conflicts = 0;
-    int64_t stats_reset = 0;
-
-    void Add(const ConflictCounters& conflicts) noexcept {
-      insert_exists += conflicts.insert_exists.load(std::memory_order_relaxed);
-      update_exists += conflicts.update_exists.load(std::memory_order_relaxed);
-      update_missing +=
-        conflicts.update_missing.load(std::memory_order_relaxed);
-      delete_missing +=
-        conflicts.delete_missing.load(std::memory_order_relaxed);
-      multiple_unique_conflicts +=
-        conflicts.multiple_unique_conflicts.load(std::memory_order_relaxed);
-    }
-  };
-  irs::containers::FlatHashMap<duckdb::idx_t, SubStats> Stats() const;
-  void ResetStats(std::optional<duckdb::idx_t> subscription);
-  bool Running(duckdb::idx_t subscription) const;
+  void Launch(std::shared_ptr<SubscriptionState> subscription);
 
  private:
-  struct SubState {
-    std::string database;
-    std::optional<ReplicationTarget> target;
-    duckdb::shared_ptr<PgReplicationClient> client;
-    std::shared_ptr<asio_ns::steady_timer> retry;
-    bool stopping = false;
-    bool restart = false;
-    size_t host = 0;
-    size_t encryption = 0;
-    uint32_t transient_failures = 0;
-    uint64_t host_seed = 0;
-    bool any_session = false;
-  };
+  void Stop() noexcept;
 
-  void LaunchLocked(std::string_view database, duckdb::idx_t subscription)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
-  void StopLocked(SubState& state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
-  SubStats& StatsLocked(duckdb::idx_t subscription)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
-  void RestartLocked(SubState& state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
-  yaclib::Task<bool> Backoff(duckdb::idx_t subscription,
-                             network::IoExecutor& exec,
-                             std::chrono::milliseconds delay);
-  yaclib::Task<> Supervise(duckdb::idx_t subscription,
-                           network::IoExecutor& exec);
-  void Disable(std::string_view database, duckdb::idx_t subscription,
-               std::string_view name);
-  void start();
-  void stop() noexcept;
+  inline static SubscriptionEngine* gInstance = nullptr;
 
-  network::IoThreadPool& _pool;
-  std::atomic<bool> _stopping{false};
-  mutable absl::Mutex _mu;
-  irs::containers::NodeHashMap<duckdb::idx_t, SubState> _subs
-    ABSL_GUARDED_BY(_mu);
-  irs::containers::FlatHashMap<duckdb::idx_t, SubStats> _stats
-    ABSL_GUARDED_BY(_mu);
+  yaclib::WaitGroup<> _workers{1};
 };
 
-}  // namespace replication
-}  // namespace sdb
+}  // namespace sdb::replication

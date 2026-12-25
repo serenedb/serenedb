@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
 
@@ -26,7 +26,7 @@ struct TemplatedValidityData {
 
 public:
 	inline explicit TemplatedValidityData(idx_t count) : capacity(count) {
-		owned_data = make_unsafe_uniq_array_uninitialized<V>(EntryCount(count));
+		owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
 		SetAllValid(count);
 	}
 	inline void SetAllValid(idx_t count) {
@@ -39,13 +39,13 @@ public:
 	inline TemplatedValidityData(const V *validity_mask, idx_t count) : capacity(count) {
 		D_ASSERT(validity_mask);
 		auto entry_count = EntryCount(count);
-		owned_data = make_unsafe_uniq_array_uninitialized<V>(entry_count);
+		owned_data = std::make_unique_for_overwrite<V[]>(entry_count);
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 			owned_data[entry_idx] = validity_mask[entry_idx];
 		}
 	}
 
-	unsafe_unique_array<V> owned_data;
+	std::unique_ptr<V[]> owned_data;
 	idx_t capacity;
 
 public:
@@ -87,10 +87,6 @@ public:
 	}
 	inline bool CanHaveNull() const {
 		return validity_mask;
-	}
-	//! Deprecated - use CannotHaveNull() instead
-	[[deprecated("Use CannotHaveNull() instead")]] inline bool AllValid() const {
-		return CannotHaveNull();
 	}
 	inline bool CheckAllValid(idx_t count) const {
 		return CountValid(count) == count;
@@ -285,7 +281,7 @@ public:
 			return;
 		}
 		const auto last_entry_index = ValidityBuffer::EntryCount(count) - 1;
-		for (idx_t i = begin_entry; i < MinValue(last_entry_index, end_entry); i++) {
+		for (idx_t i = begin_entry; i < std::min(last_entry_index, end_entry); i++) {
 			validity_mask[i] = 0;
 		}
 		if (end_entry <= last_entry_index) {
@@ -347,7 +343,7 @@ public:
 		if (!validity_mask && validity_data && validity_data.use_count() == 1 && validity_data->capacity >= count) {
 			validity_data->SetAllValid(count);
 		} else {
-			validity_data = make_buffer<ValidityBuffer>(count);
+			validity_data = std::make_shared<ValidityBuffer>(count);
 		}
 		validity_mask = validity_data->owned_data.get();
 	}
@@ -360,14 +356,14 @@ public:
 			validity_data = nullptr;
 			validity_mask = nullptr;
 		} else {
-			validity_data = make_buffer<ValidityBuffer>(other.validity_mask, count);
+			validity_data = std::make_shared<ValidityBuffer>(other.validity_mask, count);
 			validity_mask = validity_data->owned_data.get();
 		}
 	}
 
 protected:
 	V *validity_mask;
-	buffer_ptr<ValidityBuffer> validity_data;
+	std::shared_ptr<ValidityBuffer> validity_data;
 	idx_t capacity;
 };
 
@@ -408,14 +404,10 @@ struct ValidityArray {
 	inline bool CanHaveNull() const {
 		return validity_mask;
 	}
-	//! Deprecated - use CannotHaveNull() instead
-	[[deprecated("Use CannotHaveNull() instead")]] inline bool AllValid() const {
-		return CannotHaveNull();
-	}
 
 	inline void Initialize(idx_t count, bool initial = true) {
 		capacity = count;
-		validity_data = make_unsafe_uniq_array<bool>(count);
+		validity_data = std::make_unique<bool[]>(count);
 		validity_mask = validity_data.get();
 		memset(validity_mask, initial, sizeof(bool) * count);
 	}
@@ -504,7 +496,7 @@ struct ValidityArray {
 
 private:
 	bool *validity_mask = nullptr;
-	unsafe_unique_array<bool> validity_data;
+	std::unique_ptr<bool[]> validity_data;
 	idx_t capacity = 0;
 };
 

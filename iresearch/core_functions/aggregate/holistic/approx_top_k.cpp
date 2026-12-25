@@ -5,6 +5,10 @@
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
+#include <absl/algorithm/container.h>
+#include <bit>
+#include <span>
+
 namespace duckdb {
 
 namespace {
@@ -34,7 +38,7 @@ struct ApproxTopKEquality {
 };
 
 template <typename T>
-using approx_topk_map_t = unordered_map<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
+using approx_topk_map_t = irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
 
 // approx top k algorithm based on "A parallel space saving algorithm for frequent items and the Hurwitz zeta
 // distribution" arxiv link -  https://arxiv.org/pdf/1401.0702
@@ -56,10 +60,10 @@ struct InternalApproxTopKState {
 	// the top-k data structure has two components
 	// a list of k values sorted on "count" (i.e. values[0] has the lowest count)
 	// a lookup map: string_t -> idx in "values" array
-	unsafe_unique_array<ApproxTopKValue> stored_values;
-	unsafe_vector<reference<ApproxTopKValue>> values;
-	approx_topk_map_t<reference<ApproxTopKValue>> lookup_map;
-	unsafe_vector<idx_t> filter;
+	std::unique_ptr<ApproxTopKValue[]> stored_values;
+	std::vector<std::reference_wrapper<ApproxTopKValue>> values;
+	approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
+	std::vector<idx_t> filter;
 	idx_t k = 0;
 	idx_t capacity = 0;
 	idx_t filter_mask;
@@ -75,11 +79,11 @@ struct InternalApproxTopKState {
 			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", kval, MAX_APPROX_K);
 		}
 		capacity = kval * MONITORED_VALUES_RATIO;
-		stored_values = make_unsafe_uniq_array_uninitialized<ApproxTopKValue>(capacity);
+		stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
 		values.reserve(capacity);
 
 		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = NextPowerOfTwo(capacity * FILTER_RATIO);
+		idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
 		filter_mask = filter_size - 1;
 		filter.resize(filter_size);
 	}
@@ -94,7 +98,7 @@ struct InternalApproxTopKState {
 		value.size = UnsafeNumericCast<uint32_t>(input.str.GetSize());
 		if (value.size > value.capacity) {
 			// need to re-allocate for this value
-			value.capacity = NextPowerOfTwo(value.size);
+			value.capacity = std::bit_ceil(idx_t {value.size});
 			value.dataptr = char_ptr_cast(allocator.Allocate(value.capacity));
 		}
 		// copy over the data
@@ -133,7 +137,7 @@ struct InternalApproxTopKState {
 			lookup_map.erase(value.str_val);
 		}
 		CopyValue(value, input, aggr_input.allocator);
-		lookup_map.insert(make_pair(value.str_val, reference<ApproxTopKValue>(value)));
+		lookup_map.insert(std::make_pair(value.str_val, std::reference_wrapper<ApproxTopKValue>(value)));
 		IncrementCount(value, increment);
 	}
 
@@ -239,7 +243,7 @@ struct ApproxTopKOperation {
 			return;
 		}
 		source.Verify();
-		auto min_source = source.values.back().get().count;
+		auto min_source = source.values.size() < source.capacity ? 0 : source.values.back().get().count;
 		idx_t min_target;
 		if (target.values.empty()) {
 			min_target = 0;
@@ -249,7 +253,7 @@ struct ApproxTopKOperation {
 				throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
 				                              "K values must be the same for all entries within the same group");
 			}
-			min_target = target.values.back().get().count;
+			min_target = target.values.size() < target.capacity ? 0 : target.values.back().get().count;
 		}
 		// for all entries in target
 		// check if they are tracked in source
@@ -350,7 +354,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		// get up to k values for each state
 		// this can be less of fewer unique values were found
-		new_entries += MinValue<idx_t>(state.values.size(), state.k);
+		new_entries += std::min<idx_t>(state.values.size(), state.k);
 	}
 	// reserve space in the list vector
 	ListVector::Reserve(result, old_len + new_entries);
@@ -366,7 +370,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		list_entry_t list_entry;
 		list_entry.offset = current_offset;
-		for (idx_t val_idx = 0; val_idx < MinValue<idx_t>(state.values.size(), state.k); val_idx++) {
+		for (idx_t val_idx = 0; val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
 			auto &val = state.values[val_idx].get();
 			D_ASSERT(val.count > 0);
 			OP::template HistogramFinalize<string_t>(val.str_val.str, child_data, current_offset);
@@ -510,7 +514,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 			// NULL input - leave the state empty
 			continue;
 		}
-		auto internal_state = make_uniq<InternalApproxTopKState>();
+		auto internal_state = std::make_unique<InternalApproxTopKState>();
 		auto &target = *internal_state;
 		target.Initialize(k_data[i]);
 		if (value_entries[i].length > target.capacity || filter_entries[i].length != target.filter.size()) {
@@ -533,7 +537,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 			ApproxTopKString topk_string(str_val, Hash(str_val));
 			InternalApproxTopKState::CopyValue(val, topk_string, allocator);
 			const bool inserted =
-			    target.lookup_map.insert(make_pair(val.str_val, reference<ApproxTopKValue>(val))).second;
+			    target.lookup_map.insert(std::make_pair(val.str_val, std::reference_wrapper<ApproxTopKValue>(val))).second;
 			if (!inserted) {
 				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
 			}
@@ -546,15 +550,18 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 				    "Invalid approx_top_k state - the state values must be ordered by descending count");
 			}
 		}
-		for (idx_t filter_idx = 0; filter_idx < filter_entries[i].length; filter_idx++) {
-			target.filter[filter_idx] = filter_data[filter_entries[i].offset + filter_idx];
+		const std::span filter(filter_data + filter_entries[i].offset, filter_entries[i].length);
+		if (target.values.size() < target.capacity && absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
+			throw InvalidInputException(
+			    "Invalid approx_top_k state - the filter must be empty unless the state holds 3 * k values");
 		}
+		absl::c_copy(filter, target.filter.begin());
 		target.Verify();
 		state.state = internal_state.release();
 	}
 }
 
-unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	for (auto &arg : arguments) {

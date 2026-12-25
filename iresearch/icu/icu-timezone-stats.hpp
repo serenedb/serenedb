@@ -38,14 +38,14 @@ struct ICUTimeZoneStats {
 		return TryGetMicrosRange(stats, min, max, zoned);
 	}
 
-	static unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
+	static std::unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
 		if (input.child_stats.empty()) {
 			return nullptr;
 		}
 		auto &child = input.child_stats.back();
 		int64_t min = 0;
 		int64_t max = 0;
-		const auto limit = NumericLimits<int64_t>::Maximum() - 2 * Interval::MICROS_PER_DAY;
+		const auto limit = std::numeric_limits<int64_t>::max() - 2 * Interval::MICROS_PER_DAY;
 		if (!TryGetMicros(child, min, max) || min > max || min < -limit || max > limit) {
 			return nullptr;
 		}

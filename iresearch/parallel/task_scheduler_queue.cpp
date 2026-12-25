@@ -9,7 +9,7 @@ struct SchedulerAccountTasks {
 	SchedulerAccountTasks() : queue(0) {
 	}
 
-	duckdb_moodycamel::ConcurrentQueue<shared_ptr<Task>> queue;
+	duckdb_moodycamel::ConcurrentQueue<std::shared_ptr<Task>> queue;
 };
 
 struct SchedulerProducerTasks {
@@ -20,7 +20,7 @@ struct SchedulerProducerTasks {
 };
 
 SchedulerAccount::SchedulerAccount(TaskSchedulerQueue &queue_p, SchedulerClass scheduler_class_p)
-    : queue(queue_p), scheduler_class(scheduler_class_p), tasks(make_uniq<SchedulerAccountTasks>()) {
+    : queue(queue_p), scheduler_class(scheduler_class_p), tasks(std::make_unique<SchedulerAccountTasks>()) {
 }
 
 SchedulerAccount::~SchedulerAccount() {
@@ -31,9 +31,9 @@ TaskSchedulerQueue::TaskSchedulerQueue() {
 }
 
 TaskSchedulerQueue::~TaskSchedulerQueue() {
-	vector<shared_ptr<SchedulerAccount>> listed_accounts;
+	std::vector<std::shared_ptr<SchedulerAccount>> listed_accounts;
 	{
-		const annotated_lock_guard<annotated_mutex> guard(lock);
+		const absl::MutexLock guard(lock);
 		DrainInbox();
 		DrainRekeys();
 		for (auto &level : levels) {
@@ -112,7 +112,7 @@ void TaskSchedulerQueue::Level::Remove(SchedulerAccount &account) {
 idx_t TaskSchedulerQueue::Level::FirstOccupied(idx_t from, idx_t to) const {
 	while (from < to) {
 		const auto word = from / 64;
-		const auto limit = MinValue<idx_t>(to, (word + 1) * 64);
+		const auto limit = std::min<idx_t>(to, (word + 1) * 64);
 		const auto bits = occupied[word] >> (from % 64);
 		if (bits) {
 			const auto position = from + static_cast<idx_t>(__builtin_ctzll(bits));
@@ -140,9 +140,9 @@ optional_ptr<SchedulerAccount> TaskSchedulerQueue::Level::Top() {
 	if (position != SLOTS) {
 		return buckets[position].head;
 	}
-	int64_t lowest = NumericLimits<int64_t>::Maximum();
+	int64_t lowest = std::numeric_limits<int64_t>::max();
 	for (auto account = buckets[OVERFLOW_BUCKET].head; account; account = account->bucket_next) {
-		lowest = MinValue(lowest, account->key);
+		lowest = std::min(lowest, account->key);
 	}
 	Advance(lowest);
 	return Top();
@@ -182,7 +182,7 @@ void TaskSchedulerQueue::Push(SchedulerAccount &account) {
 		occupied_levels.resize(index / 64 + 1);
 	}
 	if (!levels[index]) {
-		levels[index] = make_uniq<Level>();
+		levels[index] = std::make_unique<Level>();
 	}
 	levels[index]->Push(account);
 	occupied_levels[index / 64] |= uint64_t(1) << (index % 64);
@@ -203,10 +203,10 @@ void TaskSchedulerQueue::Remove(SchedulerAccount &account) {
 
 int64_t TaskSchedulerQueue::Clamp(int64_t vruntime) const {
 	const auto lowest = floor.load(std::memory_order_relaxed);
-	return MinValue(MaxValue(vruntime, lowest), lowest + TURN_NANOS);
+	return std::min(std::max(vruntime, lowest), lowest + TURN_NANOS);
 }
 
-void TaskSchedulerQueue::List(shared_ptr<SchedulerAccount> account) {
+void TaskSchedulerQueue::List(std::shared_ptr<SchedulerAccount> account) {
 	auto &listed_account = *account;
 	auto live = listed_account.vruntime.load(std::memory_order_relaxed);
 	while (live != Clamp(live) &&
@@ -351,7 +351,7 @@ void TaskSchedulerQueue::Arrived() {
 	arrivals_leaving.fetch_sub(1, std::memory_order_relaxed);
 }
 
-bool TaskSchedulerQueue::Enqueue(ProducerToken &token, shared_ptr<Task> *tasks, idx_t count, bool keep_claim) {
+bool TaskSchedulerQueue::Enqueue(ProducerToken &token, std::shared_ptr<Task> *tasks, idx_t count, bool keep_claim) {
 	auto &account = *token.account;
 	auto &queue = account.tasks->queue;
 	if (tasks[0]->blocking) {
@@ -379,7 +379,7 @@ bool TaskSchedulerQueue::Enqueue(ProducerToken &token, shared_ptr<Task> *tasks, 
 	return false;
 }
 
-bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, shared_ptr<Task> &task) {
+bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, std::shared_ptr<Task> &task) {
 	if (!account.tasks->queue.try_dequeue(task)) {
 		return false;
 	}
@@ -391,7 +391,7 @@ bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, shared_ptr<Task> &ta
 	return true;
 }
 
-bool TaskSchedulerQueue::DequeueFromProducer(ProducerToken &token, shared_ptr<Task> &task) {
+bool TaskSchedulerQueue::DequeueFromProducer(ProducerToken &token, std::shared_ptr<Task> &task) {
 	if (!token.account->tasks->queue.try_dequeue_from_producer(token.tasks->token, task)) {
 		return false;
 	}
@@ -416,15 +416,15 @@ void TaskSchedulerQueue::PublishTop() {
 	top_account.store(selected.get(), std::memory_order_relaxed);
 	if (selected) {
 		top_key.store(selected->key, std::memory_order_relaxed);
-		bound = MinValue<uint64_t>(selected->bound.load(std::memory_order_relaxed), NO_TOP - 1);
+		bound = std::min<uint64_t>(selected->bound.load(std::memory_order_relaxed), NO_TOP - 1);
 	}
 	top.store((uint64_t(generation) << 32) | bound, std::memory_order_release);
 }
 
-shared_ptr<SchedulerAccount> TaskSchedulerQueue::Select() {
+std::shared_ptr<SchedulerAccount> TaskSchedulerQueue::Select() {
 	DrainInbox();
 	DrainRekeys();
-	shared_ptr<SchedulerAccount> selected;
+	std::shared_ptr<SchedulerAccount> selected;
 	while (auto first = First()) {
 		auto &account = *first;
 		const auto queued_tasks = account.queued_tasks.load(std::memory_order_seq_cst);
@@ -483,11 +483,10 @@ void TaskSchedulerQueue::Forget(SchedulerAccount &account) {
 	}
 }
 
-ProducerToken::ProducerToken(TaskScheduler &scheduler_p, shared_ptr<SchedulerAccount> account_p)
-    : scheduler(scheduler_p), account(std::move(account_p)), tasks(make_uniq<SchedulerProducerTasks>(*account->tasks)) {
+ProducerToken::ProducerToken(TaskScheduler &scheduler_p, std::shared_ptr<SchedulerAccount> account_p)
+    : scheduler(scheduler_p), account(std::move(account_p)), tasks(std::make_unique<SchedulerProducerTasks>(*account->tasks)) {
 }
 
-ProducerToken::~ProducerToken() {
-}
+ProducerToken::~ProducerToken() = default;
 
 } // namespace duckdb

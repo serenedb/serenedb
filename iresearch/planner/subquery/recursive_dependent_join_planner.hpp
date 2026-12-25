@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -26,29 +26,29 @@ class LogicalJoin;
  */
 class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
 public:
-	static void Plan(Binder &binder, unique_ptr<LogicalOperator> &op);
+	static void Plan(Binder &binder, std::unique_ptr<LogicalOperator> &op);
 
 private:
 	explicit RecursiveDependentJoinPlanner(Binder &binder) : binder(binder) {
 	}
-	static bool TryRewritePairDependentJoinCondition(Binder &binder, unique_ptr<LogicalOperator> &op,
+	static bool TryRewritePairDependentJoinCondition(Binder &binder, std::unique_ptr<LogicalOperator> &op,
 	                                                 BindingReplacementGraph &replacements);
 	static bool CanRewritePairDependentJoinCondition(LogicalOperator &op);
-	static unique_ptr<LogicalOperator> PlanPairDependentLateralJoin(Binder &binder, unique_ptr<LogicalOperator> left,
-	                                                                unique_ptr<LogicalOperator> right,
-	                                                                unique_ptr<Expression> condition,
-	                                                                const unordered_set<TableIndex> &left_bindings,
+	static std::unique_ptr<LogicalOperator> PlanPairDependentLateralJoin(Binder &binder, std::unique_ptr<LogicalOperator> left,
+	                                                                std::unique_ptr<LogicalOperator> right,
+	                                                                std::unique_ptr<Expression> condition,
+	                                                                const irs::containers::NodeHashSet<TableIndex> &left_bindings,
 	                                                                JoinType join_type);
-	BindingReplacementGraph PlanOperator(unique_ptr<LogicalOperator> &op);
-	BindingReplacementGraph PlanAnyJoinCondition(unique_ptr<LogicalOperator> &op);
+	BindingReplacementGraph PlanOperator(std::unique_ptr<LogicalOperator> &op);
+	BindingReplacementGraph PlanAnyJoinCondition(std::unique_ptr<LogicalOperator> &op);
 	void PlanJoinChildFilters(LogicalOperator &op);
 	void PlanJoinExpressions(LogicalOperator &op);
-	void PlanJoinSubqueries(LogicalJoin &join, unique_ptr<Expression> &expr, JoinSide uncorrelated_side);
+	void PlanJoinSubqueries(LogicalJoin &join, std::unique_ptr<Expression> &expr, JoinSide uncorrelated_side);
 	bool HasUnplannedSubqueries(LogicalOperator &op);
 	void RegisterCTEs(LogicalOperator &op);
-	unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
-	unique_ptr<LogicalOperator> root;
+	std::unique_ptr<LogicalOperator> root;
 	Binder &binder;
 	reference_map_t<LogicalOperator, bool> unplanned_subqueries;
 };

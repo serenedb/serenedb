@@ -5,16 +5,16 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 
 namespace duckdb {
 
-unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindCastInput &input, const LogicalType &source,
                                                                       const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_children = StructType::GetChildTypes(source);
 	auto &target_children = StructType::GetChildTypes(target);
 
@@ -26,65 +26,48 @@ unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindCastIn
 		throw TypeMismatchException(input.query_location, source, target, "Cannot cast STRUCTs of different size");
 	}
 
-	InsertionOrderPreservingMap<idx_t, Identifier, identifier_map_t<idx_t>> target_children_map;
-	if (!is_unnamed) {
-		for (idx_t i = 0; i < target_children.size(); i++) {
-			auto &name = target_children[i].first;
-			if (target_children_map.find(name) != target_children_map.end()) {
-				throw NotImplementedException("Error while casting - duplicate name %s in struct", name);
-			}
-			target_children_map[name] = i;
-		}
-	}
-
-	vector<idx_t> source_indexes;
-	vector<idx_t> target_indexes;
-	vector<idx_t> target_null_indexes;
-	bool has_any_match = is_unnamed;
+	const auto matches = MatchFields(target, source);
+	std::vector<idx_t> source_indexes;
+	std::vector<idx_t> target_indexes;
+	std::vector<bool> is_filled(target_children.size());
 
 	for (idx_t i = 0; i < source_children.size(); i++) {
-		auto &source_child = source_children[i];
-		auto target_idx = i;
-
-		// Map to the correct index for names structs.
-		if (!is_unnamed) {
-			auto target_child = target_children_map.find(source_child.first);
-			if (target_child == target_children_map.end()) {
-				// Skip any children that have no target.
-				continue;
-			}
-			target_idx = target_child->second;
-			target_children_map.erase(target_child);
-			has_any_match = true;
+		if (!matches[i].IsValid()) {
+			// Skip any children that have no target.
+			continue;
 		}
-
+		const auto target_idx = matches[i].GetIndex();
+		is_filled[target_idx] = true;
 		source_indexes.push_back(i);
 		target_indexes.push_back(target_idx);
-		auto child_cast = input.GetCastFunction(source_child.second, target_children[target_idx].second);
+		auto child_cast = input.GetCastFunction(source_children[i].second, target_children[target_idx].second);
 		child_cast_info.push_back(std::move(child_cast));
 	}
 
-	if (!has_any_match) {
+	if (!is_unnamed && source_indexes.empty()) {
 		throw BinderException("STRUCT to STRUCT cast must have at least one matching member, inputs are (%s) and (%s)",
 		                      source.ToString(), target.ToString());
 	}
 
 	// The remaining target children have no match in the source struct.
 	// Thus, they become NULL.
-	for (const auto &target_child : target_children_map) {
-		target_null_indexes.push_back(target_child.second);
+	std::vector<idx_t> target_null_indexes;
+	for (idx_t i = 0; i < target_children.size(); i++) {
+		if (!is_filled[i]) {
+			target_null_indexes.push_back(i);
+		}
 	}
 
-	return make_uniq<StructBoundCastData>(std::move(child_cast_info), target, std::move(source_indexes),
+	return std::make_unique<StructBoundCastData>(std::move(child_cast_info), target, std::move(source_indexes),
 	                                      std::move(target_indexes), std::move(target_null_indexes));
 }
 
-unique_ptr<FunctionLocalState> StructBoundCastData::InitStructCastLocalState(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> StructBoundCastData::InitStructCastLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<StructBoundCastData>();
-	auto result = make_uniq<StructCastLocalState>();
+	auto result = std::make_unique<StructCastLocalState>();
 
 	for (auto &entry : cast_data.child_cast_info) {
-		unique_ptr<FunctionLocalState> child_state;
+		std::unique_ptr<FunctionLocalState> child_state;
 		if (entry.HasInitLocalState()) {
 			CastLocalStateParameters child_params(parameters, entry.GetCastData());
 			child_state = entry.InitLocalState(child_params);
@@ -143,7 +126,7 @@ static bool StructToVarcharCast(Vector &source, Vector &result, idx_t count, Cas
 	auto &child_types = StructType::GetChildTypes(source.GetType());
 	auto &children = StructVector::GetEntries(varchar_struct);
 	auto source_validity = varchar_struct.Validity();
-	vector<VectorIterator<string_t>> child_iterators;
+	std::vector<VectorIterator<string_t>> child_iterators;
 	child_iterators.reserve(children.size());
 	for (auto &child : children) {
 		child_iterators.emplace_back(child.Values<string_t>());
@@ -151,8 +134,8 @@ static bool StructToVarcharCast(Vector &source, Vector &result, idx_t count, Cas
 	static constexpr idx_t SEP_LENGTH = 2;
 	static constexpr idx_t NAME_SEP_LENGTH = 2;
 	static constexpr idx_t NULL_LENGTH = 4;
-	auto key_needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(children.size());
-	auto value_needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(children.size());
+	auto key_needs_quotes = std::make_unique_for_overwrite<bool[]>(children.size());
+	auto value_needs_quotes = std::make_unique_for_overwrite<bool[]>(children.size());
 	auto &child_texts = cast_data.child_texts;
 	idx_t keys_length = 0;
 	for (idx_t c = 0; c < children.size(); c++) {
@@ -220,7 +203,7 @@ static bool StructToVarcharCast(Vector &source, Vector &result, idx_t count, Cas
 	return true;
 }
 
-unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(BindCastInput &input, const LogicalType &source,
                                                                         const LogicalType &target) {
 	if (StructType::IsUnnamed(source)) {
 		throw TypeMismatchException(input.query_location, source, target, "Cannot cast unnamed STRUCTs to MAP");
@@ -228,19 +211,19 @@ unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(BindCast
 	// Get a cast function for the keys (struct has varchar keys, map has single-type keys)
 	auto key_cast = input.GetCastFunction(LogicalType::VARCHAR, MapType::KeyType(target));
 	// Get cast function for the values (struct may have different value types per key, map has single-type values)
-	vector<BoundCastInfo> value_casts;
+	std::vector<BoundCastInfo> value_casts;
 	auto target_value_type = MapType::ValueType(target);
 	for (idx_t i = 0; i < StructType::GetChildCount(source); i++) {
 		auto value_cast = input.GetCastFunction(StructType::GetChildType(source, i), target_value_type);
 		value_casts.push_back(std::move(value_cast));
 	}
-	return make_uniq<StructToMapBoundCastData>(std::move(key_cast), std::move(value_casts));
+	return std::make_unique<StructToMapBoundCastData>(std::move(key_cast), std::move(value_casts));
 }
 
-unique_ptr<FunctionLocalState>
+std::unique_ptr<FunctionLocalState>
 StructToMapBoundCastData::InitStructToMapCastLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<StructToMapBoundCastData>();
-	auto result = make_uniq<StructToMapCastLocalState>();
+	auto result = std::make_unique<StructToMapCastLocalState>();
 
 	if (cast_data.key_cast.HasInitLocalState()) {
 		CastLocalStateParameters child_params(parameters, cast_data.key_cast.GetCastData());
@@ -248,7 +231,7 @@ StructToMapBoundCastData::InitStructToMapCastLocalState(CastLocalStateParameters
 	}
 
 	for (auto &entry : cast_data.value_casts) {
-		unique_ptr<FunctionLocalState> child_state;
+		std::unique_ptr<FunctionLocalState> child_state;
 		if (entry.HasInitLocalState()) {
 			CastLocalStateParameters child_params(parameters, entry.GetCastData());
 			child_state = entry.InitLocalState(child_params);

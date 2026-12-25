@@ -1,45 +1,41 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include <memory>
+#include <string>
 
+#include "catalog/oid.h"
+#include "catalog/source.h"
+#include "iresearch/function/table_function.hpp"
+#include "iresearch/iceberg/catalog/iceberg_manifests.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
+#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
-struct IcebergTransactionData;
-
-//! Used when we are not scanning from a REST Catalog
-struct IcebergScanTemporaryData {
-	explicit IcebergScanTemporaryData(IcebergTableMetadata metadata) : metadata(std::move(metadata)) {
-	}
-	IcebergTableMetadata metadata;
-};
-
 struct IcebergScanInfo : public TableFunctionInfo {
 public:
-	IcebergScanInfo(const string &metadata_path, const IcebergTableMetadata &metadata,
-	                IcebergSnapshotScanInfo snapshot_info, const IcebergTableSchema &schema)
-	    : metadata_path(metadata_path), metadata(metadata), snapshot_info(snapshot_info), schema(schema) {
-	}
-	IcebergScanInfo(const string &metadata_path, unique_ptr<IcebergScanTemporaryData> owned_temp_data_p,
-	                IcebergSnapshotScanInfo snapshot_info, const IcebergTableSchema &schema)
-	    : metadata_path(metadata_path), owned_temp_data(std::move(owned_temp_data_p)),
-	      metadata(owned_temp_data->metadata), snapshot_info(snapshot_info), schema(schema) {
+	IcebergScanInfo(std::string location_p, std::shared_ptr<const IcebergTableMetadata> metadata_p,
+	                const IcebergOptions &options_p)
+	    : location(std::move(location_p)), owned_metadata(std::move(metadata_p)), metadata(*owned_metadata),
+	      options(options_p), snapshot_info(metadata.GetSnapshot(options.snapshot_lookup)),
+	      schema(metadata.GetSchemaFromId(snapshot_info.schema_id)) {
 	}
 
 public:
-	string metadata_path;
-	unique_ptr<IcebergScanTemporaryData> owned_temp_data;
+	const std::string location;
+	const std::shared_ptr<const IcebergTableMetadata> owned_metadata;
 	const IcebergTableMetadata &metadata;
-	optional_ptr<IcebergTransactionData> transaction_data;
-
-	IcebergSnapshotScanInfo snapshot_info;
+	const IcebergOptions options;
+	const IcebergSnapshotScanInfo snapshot_info;
 	const IcebergTableSchema &schema;
+
+	std::shared_ptr<const sdb::catalog::RemoteObject> table;
+	sdb::catalog::Oid server = 0;
+	const sdb::remote::IcebergPending *pending = nullptr;
+	irs::containers::FlatHashSet<std::string> only_files;
 };
 
 } // namespace duckdb

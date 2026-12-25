@@ -1,0 +1,71 @@
+show-column-names false
+
+# description: Test case insensitive alter
+
+statement ok
+CREATE TABLE "MyTable"(i integer, "BigColumn" integer);
+
+# what changes a table matches only its exact name in serened, a query finds it (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+ALTER TABLE MyTable ALTER BIGCOLUMN SET DATA TYPE VARCHAR
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+# as above
+statement error
+ALTER TABLE MyTable DROP COLUMN BIGCOLUMN;
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+# the column is still there
+statement ok
+SELECT BIGCOLUMN FROM MyTable
+
+# as above
+statement error
+ALTER TABLE MyTable ADD COLUMN "BIGCOLUMN" VARCHAR;
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+# as above
+statement error
+ALTER TABLE MyTable ALTER COLUMN BIGCOLUMN SET DEFAULT 3
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+statement ok
+INSERT INTO MyTable(BIGCOLUMN) VALUES (DEFAULT)
+
+query
+SELECT BIGCOLUMN FROM MyTable
+----
+NULL
+
+# as above
+statement error
+ALTER TABLE MyTable ALTER COLUMN BIGCOLUMN DROP DEFAULT
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+query
+SELECT BIGCOLUMN FROM MyTable
+----
+NULL
+
+# as above
+statement error
+ALTER TABLE MyTable RENAME BIGCOLUMN TO "SmallColumn"
+----
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
+
+
+# as above
+statement error
+SELECT SmallColumn FROM MyTable
+----
+db error: ERROR: Referenced column "smallcolumn" not found in FROM clause!<slt:ignore>

@@ -1,4 +1,3 @@
-#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression_map.hpp"
@@ -16,6 +15,13 @@
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <utility>
 
 namespace duckdb {
 
@@ -24,35 +30,48 @@ public:
 	explicit SetOpAliasGatherer(SelectBindState &bind_state_p) : bind_state(bind_state_p) {
 	}
 
-	void GatherAliases(BoundStatement &stmt, const vector<idx_t> &reorder_idx);
-	void GatherSetOpAliases(SetOperationType setop_type, const vector<Identifier> &names,
-	                        vector<BoundStatement> &bound_children, const vector<idx_t> &reorder_idx);
+	void GatherAliases(BoundStatement &stmt, const std::vector<idx_t> &reorder_idx);
+	void GatherSetOpAliases(SetOperationType setop_type, const std::vector<Identifier> &names,
+	                        std::vector<BoundStatement> &bound_children, const std::vector<idx_t> &reorder_idx);
 
 private:
 	SelectBindState &bind_state;
 };
 
-void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const vector<idx_t> &reorder_idx) {
+namespace {
+
+void NumberUnnamedColumns(std::vector<Identifier> &names) {
+	idx_t count = 0;
+	for (auto &name : names) {
+		if (name.GetIdentifierName() == BaseExpression::ANONYMOUS_COLUMN_NAME && count++ != 0) {
+			name = Identifier(absl::StrCat(kRepeatedColumn, name.GetIdentifierName(), ":", count - 1));
+		}
+	}
+}
+
+std::vector<Identifier> NumberedNames(const BoundStatement &stmt) {
+	auto names = stmt.names;
+	for (idx_t i = 0; i < stmt.sources.size(); i++) {
+		if (stmt.sources[i].key.StartsWith(kRepeatedColumn)) {
+			names[i] = stmt.sources[i].key;
+		}
+	}
+	return names;
+}
+
+} // namespace
+
+void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const std::vector<idx_t> &reorder_idx) {
 	if (stmt.extra_info.setop_type != SetOperationType::NONE) {
-		GatherSetOpAliases(stmt.extra_info.setop_type, stmt.names, stmt.extra_info.bound_children, reorder_idx);
+		GatherSetOpAliases(stmt.extra_info.setop_type, NumberedNames(stmt), stmt.extra_info.bound_children,
+		                   reorder_idx);
 		return;
 	}
 
-	// query node
-	auto &select_names = stmt.names;
-	// fill the alias lists with the names
-	D_ASSERT(reorder_idx.size() == select_names.size());
-	for (idx_t i = 0; i < select_names.size(); i++) {
-		auto &name = select_names[i];
-		// first check if the alias is already in there
-		auto entry = bind_state.alias_map.find(name);
-
-		idx_t index = reorder_idx[i];
-
-		if (entry == bind_state.alias_map.end()) {
-			// the alias is not in there yet, just assign it
-			bind_state.alias_map[name] = index;
-		}
+	SDB_ASSERT(reorder_idx.size() == stmt.names.size());
+	for (idx_t i = 0; i < stmt.names.size(); i++) {
+		const bool renamed = i < stmt.sources.size() && !stmt.sources[i].key.empty();
+		bind_state.alias_map.Add(renamed ? stmt.sources[i].key : stmt.names[i], reorder_idx[i]);
 	}
 	// check if the expression matches one of the expressions in the original expression list
 	auto &select_list = stmt.extra_info.original_expressions;
@@ -77,8 +96,8 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const vector<idx_t>
 	}
 }
 
-void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const vector<Identifier> &stmt_names,
-                                            vector<BoundStatement> &bound_children, const vector<idx_t> &reorder_idx) {
+void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const std::vector<Identifier> &stmt_names,
+                                            std::vector<BoundStatement> &bound_children, const std::vector<idx_t> &reorder_idx) {
 	// create new reorder index
 	if (setop_type == SetOperationType::UNION_BY_NAME) {
 		auto &setop_names = stmt_names;
@@ -90,7 +109,7 @@ void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const v
 
 		// use new reorder index
 		for (auto &child : bound_children) {
-			vector<idx_t> new_reorder_idx;
+			std::vector<idx_t> new_reorder_idx;
 			auto &child_names = child.names;
 			for (idx_t col_idx = 0; col_idx < child_names.size(); col_idx++) {
 				auto &col_name = child_names[col_idx];
@@ -109,10 +128,10 @@ void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const v
 	}
 }
 
-static void GatherAliases(BoundSetOperationNode &root, vector<BoundStatement> &child_statements,
+static void GatherAliases(BoundSetOperationNode &root, std::vector<BoundStatement> &child_statements,
                           SelectBindState &bind_state) {
 	SetOpAliasGatherer gatherer(bind_state);
-	vector<idx_t> reorder_idx;
+	std::vector<idx_t> reorder_idx;
 	for (idx_t i = 0; i < root.names.size(); i++) {
 		reorder_idx.push_back(i);
 	}
@@ -121,7 +140,7 @@ static void GatherAliases(BoundSetOperationNode &root, vector<BoundStatement> &c
 
 void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 	D_ASSERT(result.setop_type == SetOperationType::UNION_BY_NAME);
-	vector<identifier_map_t<ProjectionIndex>> node_name_maps;
+	std::vector<identifier_map_t<ProjectionIndex>> node_name_maps;
 	identifier_set_t global_name_set;
 
 	// Build a name_map to use to check if a name exists
@@ -131,9 +150,8 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		auto &child_names = child.names;
 		// `?column?` is the placeholder for a column the user did not name, so several of them are not a
 		// duplicate-name conflict: they only need distinct keys to line up positionally
-		QueryResult::DeduplicateColumns(child_names, [](const Identifier &name) {
-			return name.GetIdentifierName() == BaseExpression::ANONYMOUS_COLUMN_NAME;
-		});
+		NumberUnnamedColumns(child_names);
+		child_names = SpellLike(result.names, std::move(child_names));
 		identifier_map_t<ProjectionIndex> node_name_map;
 		for (idx_t i = 0; i < child_names.size(); ++i) {
 			auto &col_name = child_names[i];
@@ -182,12 +200,6 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 				}
 			}
 		}
-		// compute the final type for each column
-		if (!CanContainNulls()) {
-			if (ExpressionBinder::ContainsNullType(result_type)) {
-				result_type = ExpressionBinder::ExchangeNullType(result_type);
-			}
-		}
 		result.types.push_back(result_type);
 	}
 
@@ -197,7 +209,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		return;
 	}
 	// If reorder is required, generate the expressions for each node
-	vector<vector<unique_ptr<Expression>>> reorder_expressions;
+	std::vector<std::vector<std::unique_ptr<Expression>>> reorder_expressions;
 	reorder_expressions.resize(result.bound_children.size());
 	for (idx_t i = 0; i < new_size; ++i) {
 		auto &col_name = result.names[i];
@@ -206,16 +218,16 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 			auto &child_name_map = node_name_maps[child_idx];
 			// check if the column exists in this child node
 			auto entry = child_name_map.find(col_name);
-			unique_ptr<Expression> expr;
+			std::unique_ptr<Expression> expr;
 			if (entry == child_name_map.end()) {
 				// the column does not exist - push a `NULL`
-				expr = make_uniq<BoundConstantExpression>(Value(result.types[i]));
+				expr = std::make_unique<BoundConstantExpression>(Value(result.types[i]));
 			} else {
 				// the column exists - reference it
 				auto col_idx_in_child = entry->second;
 				auto &child_col_type = child.types[col_idx_in_child];
 				auto root_idx = child.plan->GetRootIndex();
-				expr = make_uniq<BoundColumnRefExpression>(child_col_type, ColumnBinding(root_idx, col_idx_in_child));
+				expr = std::make_unique<BoundColumnRefExpression>(child_col_type, ColumnBinding(root_idx, col_idx_in_child));
 			}
 			reorder_expressions[child_idx].push_back(std::move(expr));
 		}
@@ -225,12 +237,12 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		auto &child = result.bound_children[child_idx];
 		auto &child_reorder_expressions = reorder_expressions[child_idx];
 		// if we have re-order expressions push a projection
-		vector<LogicalType> child_types;
+		std::vector<LogicalType> child_types;
 		for (auto &expr : child_reorder_expressions) {
 			child_types.push_back(expr->GetReturnType());
 		}
 		auto child_projection =
-		    make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(child_reorder_expressions));
+		    std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(child_reorder_expressions));
 		child_projection->children.push_back(std::move(child.plan));
 		child.plan = std::move(child_projection);
 		child.types = std::move(child_types);
@@ -270,8 +282,8 @@ static bool ModifiersReferenceColumns(const SetOperationNode &statement) {
 	return false;
 }
 
-static void GatherSetOpBinders(vector<BoundStatement> &children, vector<shared_ptr<Binder>> &binders,
-                               vector<reference<Binder>> &result) {
+static void GatherSetOpBinders(std::vector<BoundStatement> &children, std::vector<std::shared_ptr<Binder>> &binders,
+                               std::vector<std::reference_wrapper<Binder>> &result) {
 	for (auto &child_binder : binders) {
 		result.push_back(*child_binder);
 	}
@@ -333,11 +345,11 @@ static bool SetOpNeedsOrderWrap(const SetOperationNode &statement) {
 	return false;
 }
 
-static unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &statement) {
+static std::unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &statement) {
 	auto inner = statement.Copy();
 	auto &inner_setop = inner->Cast<SetOperationNode>();
-	auto outer = make_uniq<SelectNode>();
-	vector<unique_ptr<ResultModifier>> inner_modifiers;
+	auto outer = std::make_unique<SelectNode>();
+	std::vector<std::unique_ptr<ResultModifier>> inner_modifiers;
 	for (auto &modifier : inner_setop.modifiers) {
 		if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
 			inner_modifiers.push_back(std::move(modifier));
@@ -346,11 +358,31 @@ static unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &state
 		}
 	}
 	inner_setop.modifiers = std::move(inner_modifiers);
-	auto subquery = make_uniq<SelectStatement>();
+	auto subquery = std::make_unique<SelectStatement>();
 	subquery->node = std::move(inner);
-	outer->select_list.push_back(make_uniq<StarExpression>());
-	outer->from_table = make_uniq<SubqueryRef>(std::move(subquery));
+	outer->select_list.push_back(std::make_unique<StarExpression>());
+	outer->from_table = std::make_unique<SubqueryRef>(std::move(subquery));
 	return outer;
+}
+
+static std::vector<ColumnSource> SourcesByName(const BoundSetOperationNode &node) {
+	std::vector<ColumnSource> sources;
+	if (absl::c_all_of(node.bound_children, [](const BoundStatement &child) { return child.sources.empty(); })) {
+		return sources;
+	}
+	sources.resize(node.names.size());
+	for (idx_t i = 0; i < node.names.size(); i++) {
+		for (auto &child : node.bound_children) {
+			const auto name = absl::c_find(child.names, node.names[i]);
+			if (name != child.names.end()) {
+				if (!child.sources.empty()) {
+					sources[i] = child.sources[static_cast<idx_t>(name - child.names.begin())];
+				}
+				break;
+			}
+		}
+	}
+	return sources;
 }
 
 BoundStatement Binder::BindNode(SetOperationNode &statement) {
@@ -374,19 +406,21 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	}
 	for (auto &child : statement.children) {
 		auto child_binder = Binder::CreateBinder(context, this);
-		child_binder->SetCanContainNulls(true);
 		auto child_node = child_binder->BindNode(*child);
 		MoveCorrelatedExpressions(*child_binder);
 		result.bound_children.push_back(std::move(child_node));
 		result.child_binders.push_back(std::move(child_binder));
 	}
 
+	SelectBindState bind_state;
 	if (result.setop_type == SetOperationType::UNION_BY_NAME) {
 		// UNION BY NAME - merge the columns from all sides
 		BuildUnionByNameInfo(result);
+		bind_state.sources = SourcesByName(result);
 	} else {
 		// UNION ALL BY POSITION - the columns of both sides must match exactly
 		result.names = result.bound_children[0].names;
+		bind_state.sources = result.bound_children[0].sources;
 		auto result_columns = result.bound_children[0].types.size();
 		for (idx_t i = 1; i < result.bound_children.size(); ++i) {
 			if (result.bound_children[i].types.size() != result_columns) {
@@ -402,27 +436,21 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 				auto &child_types = result.bound_children[child_idx].types;
 				result_type = LogicalType::ForceMaxLogicalType(context, result_type, child_types[i]);
 			}
-			if (!CanContainNulls()) {
-				if (ExpressionBinder::ContainsNullType(result_type)) {
-					result_type = ExpressionBinder::ExchangeNullType(result_type);
-				}
-			}
 			result.types.push_back(result_type);
 		}
 	}
 
 	if (!statement.setop_all) {
-		statement.modifiers.insert(statement.modifiers.begin(), make_uniq<DistinctModifier>());
+		statement.modifiers.insert(statement.modifiers.begin(), std::make_unique<DistinctModifier>());
 		if (statement.setop_type == SetOperationType::UNION ||
 		    statement.setop_type == SetOperationType::UNION_BY_NAME) {
 			result.setop_all = true;
 		}
 	}
 
-	SelectBindState bind_state;
 	if (!statement.modifiers.empty()) {
 		// handle the ORDER BY/DISTINCT clauses
-		vector<reference<Binder>> binders;
+		std::vector<std::reference_wrapper<Binder>> binders;
 		if (ModifiersReferenceColumns(statement)) {
 			GatherSetOpBinders(result.bound_children, result.child_binders, binders);
 			GatherAliases(result, result.bound_children, bind_state);
@@ -435,12 +463,22 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		PrepareModifiers(order_binder, statement, result);
 	}
 
+	for (idx_t i = 0; i < result.names.size(); i++) {
+		if (result.names[i].StartsWith(kRepeatedColumn)) {
+			bind_state.sources.resize(result.names.size());
+			auto &source = bind_state.sources[i];
+			source.name = Identifier(BaseExpression::ANONYMOUS_COLUMN_NAME);
+			source.key = std::exchange(result.names[i], source.name);
+		}
+	}
+
 	// finally bind the types of the ORDER/DISTINCT clause expressions
 	BindModifiers(result, result.setop_index, result.names, result.types, bind_state);
 
 	BoundStatement result_statement;
 	result_statement.types = result.types;
 	result_statement.names = result.names;
+	result_statement.sources = std::move(bind_state.sources);
 	result_statement.plan = CreatePlan(result);
 	result_statement.extra_info.setop_type = statement.setop_type;
 	result_statement.extra_info.bound_children = std::move(result.bound_children);

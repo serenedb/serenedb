@@ -1,77 +1,54 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_update.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
-#include "iresearch/common/index_map.hpp"
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/enums/row_id_handling.hpp"
+#include "iresearch/common/index_vector.hpp"
+#include "iresearch/planner/operator/logical_write.hpp"
 
 namespace duckdb {
-struct CreateInfo;
-class TableCatalogEntry;
-class LogicalGet;
-class LogicalProjection;
 
-class LogicalUpdate : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_UPDATE;
+class LogicalUpdate final : public LogicalWrite {
+ public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_UPDATE;
 
-public:
-	explicit LogicalUpdate(TableCatalogEntry &table);
+  LogicalUpdate(sdb::catalog::Relation relation,
+                std::shared_ptr<const sdb::catalog::RunScope> scope)
+    : LogicalWrite{TYPE, std::move(relation), std::move(scope), TableIndex{}} {}
 
-	//! The base table to update
-	TableCatalogEntry &table;
-	//! projection index
-	TableIndex table_index;
-	//! if returning option is used, or transition tables are captured, return the update chunk
-	bool return_chunk;
-	//! if set, the operator also emits the pre-update (OLD) row image after the NEW image
-	bool capture_old_rows = false;
-	//! input-chunk index of each captured OLD physical column, in physical table order (only when capture_old_rows)
-	vector<idx_t> old_row_columns;
-	vector<PhysicalIndex> columns;
-	vector<unique_ptr<Expression>> bound_defaults;
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
-	bool update_is_del_and_insert;
-	//! how to handle a target row-id appearing more than once in the input (e.g. UPDATE ... FROM): keep the
-	//! lock-free path (ASSUME_UNIQUE), deduplicate keeping the first match (KEEP_FIRST), or error (ERROR)
-	RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
-	idx_t update_column_count = 0;
-	//! the positions in columns of the columns a DELETE + INSERT update sets whose previous values it reads
-	vector<idx_t> old_value_positions;
-	//! for each of those, the input-chunk index of the previous value that the scan reads, or DConstants::INVALID_INDEX
-	//! when the scan does not read the column and the update fetches the previous value by row id
-	vector<idx_t> old_value_inputs;
-	//! if set, the DELETE + INSERT updates in place the rows whose indexed values it leaves unchanged
-	bool in_place_unchanged_rows = false;
+  std::vector<ColumnBinding> GetColumnBindings() final;
 
-public:
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+  bool capture_old_rows = false;
+  bool update_is_del_and_insert = false;
+  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
+  std::vector<PhysicalIndex> columns;
+  idx_t update_column_count = 0;
+  std::vector<idx_t> old_row_columns;
 
-	idx_t EstimateCardinality(ClientContext &context) override;
-	string GetName() const override;
-
-	DUCKDB_API static void BindExtraColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
-	                                        LogicalUpdate &update, physical_index_set_t &bound_columns,
-	                                        bool reuse_projected_columns = false);
-	DUCKDB_API static void BindAllColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
-	                                      LogicalUpdate &update, bool reuse_projected_columns = false);
-
-	static void RewriteInPlaceUpdates(LogicalOperator &update_op);
-
-protected:
-	vector<ColumnBinding> GetColumnBindings() override;
-	void ResolveTypes() override;
-
-private:
-	LogicalUpdate(ClientContext &context, const unique_ptr<CreateInfo> &table_info);
+ protected:
+  void ResolveTypes() final;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

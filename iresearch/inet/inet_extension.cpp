@@ -1,12 +1,9 @@
-#include "iresearch/duckdb.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
 #include "iresearch/inet/inet_type.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -17,12 +14,16 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
-#include "iresearch/planner/collation_binding.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/common/enums/collation_type.hpp"
+#include "iresearch/main/builtins.hpp"
+#include "iresearch/pg/types/logical.hpp"
 
+#include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
+
+#include <bit>
+#include <limits>
 #include <memory>
 #include <string.h>
 
@@ -36,22 +37,6 @@ using INET_T = StructTypeTernary<uint8_t, hugeint_t, uint16_t>;
 static constexpr idx_t INET_IP_TYPE_IDX = 0;
 static constexpr idx_t INET_ADDRESS_IDX = 1;
 static constexpr idx_t INET_MASK_IDX = 2;
-
-static LogicalType make_inet_struct_type() {
-	child_list_t<LogicalType> children;
-	children.push_back(make_pair("ip_type", LogicalType::UTINYINT));
-	children.push_back(make_pair("address", LogicalType::HUGEINT));
-	children.push_back(make_pair("mask", LogicalType::USMALLINT));
-	return LogicalType::STRUCT(std::move(children));
-}
-
-LogicalType make_inet_type() {
-	return make_inet_struct_type().WithAlias(INET_TYPE_NAME);
-}
-
-LogicalType make_cidr_type() {
-	return make_inet_struct_type().WithAlias(CIDR_TYPE_NAME);
-}
 
 //----------------------------------------------------------------------------------------------------------------------
 // CAST FUNCTIONS
@@ -101,74 +86,15 @@ struct HTMLEscapeBuffer {
 	}
 };
 
-static string_t escape_html(string_t input, bool input_quote, HTMLEscapeBuffer &buffer) {
-	auto input_data = input.GetData();
-	auto input_size = input.GetSize();
+static const EntityEscaper HTML_ESCAPER("&<>");
+static const EntityEscaper HTML_QUOTE_ESCAPER("&<>\"'");
 
-	const idx_t QUOTE_SZ = 1;
-	const idx_t AMPERSAND_SZ = 5;
-	const idx_t ANGLE_BRACKET_SZ = 4;
-	const idx_t TRANSLATED_QUOTE_SZ = 6; // e.g. \" is translated to &quot;, \' is translated to &#x27;
-
-	size_t result_size = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			result_size += AMPERSAND_SZ;
-			break;
-		case '<':
-		case '>':
-			result_size += ANGLE_BRACKET_SZ;
-			break;
-		case '\"':
-		case '\'':
-			result_size += input_quote ? TRANSLATED_QUOTE_SZ : QUOTE_SZ;
-			break;
-		default:
-			result_size++;
-		}
-	}
-
-	buffer.Allocate(result_size);
-	auto result_data = buffer.GetData();
-
-	size_t pos = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			memcpy(result_data + pos, "&amp;", AMPERSAND_SZ);
-			pos += AMPERSAND_SZ;
-			break;
-		case '<':
-			memcpy(result_data + pos, "&lt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '>':
-			memcpy(result_data + pos, "&gt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '"':
-			if (input_quote) {
-				memcpy(result_data + pos, "&quot;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		case '\'':
-			if (input_quote) {
-				memcpy(result_data + pos, "&#x27;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		default:
-			result_data[pos++] = input_data[j];
-		}
-	}
-
-	return string_t(result_data, result_size);
+static string_t EscapeHTML(Vector &result, const string_t &input, const EntityEscaper &escaper) {
+	const auto text = input.AsView();
+	auto escaped = StringVector::EmptyString(result, escaper.EscapedSize(text));
+	escaper.Write(escaped.GetDataWriteable(), text);
+	escaped.Finalize();
+	return escaped;
 }
 
 template <bool WITH_MASK, bool JSON = false>
@@ -205,17 +131,6 @@ static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 		result_data[i] = StringVector::AddString(result, buffer, written);
 	}
 	return true;
-}
-
-static BoundCastInfo BindInetToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	if (input.context) {
-		auto &context = *input.context;
-		auto db = DatabaseManager::Get(context).GetDatabase(DatabaseManager::TryGetDefaultDatabase(context));
-		if (db && db->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			return BoundCastInfo(InetToVarcharCast<true>);
-		}
-	}
-	return BoundCastInfo(InetToVarcharCast<false>);
 }
 
 struct InetResult {
@@ -266,15 +181,15 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
 			            : ipaddress_from_string(input.GetData(), input.GetSize());
 		} catch (const std::exception &) {
-			HandleCastError::AssignError(StringUtil::Format("invalid input syntax for type %s: \"%s\"",
-			                                                CIDR ? "cidr" : "inet", input.GetString()),
-			                             parameters);
+			HandleCastError::AssignError(
+			    absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet", ": \"", input.AsView(), "\""),
+			    parameters);
 			out.SetNull(row);
 			success = false;
 			continue;
 		}
 		if (CIDR && ipaddress_has_host_bits(&inet)) {
-			const auto message = StringUtil::Format("invalid cidr value: \"%s\"", input.GetString());
+			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
 				throw Exception({{"detail", "Value has bits set to right of mask."}}, ExceptionType::CONVERSION,
 				                message);
@@ -297,7 +212,7 @@ static bool VarcharToInetCast(Vector &source, Vector &result, idx_t count, CastP
 
 struct StructToInetCastData : public BoundCastData {
 	StructToInetCastData(BoundCastInfo to_fields_p, BoundCastInfo to_variant_p, BoundCastInfo to_text_p)
-	    : fields_type(make_inet_struct_type()), to_fields(std::move(to_fields_p)), to_variant(std::move(to_variant_p)),
+	    : fields_type(irs::pg::InetStructure()), to_fields(std::move(to_fields_p)), to_variant(std::move(to_variant_p)),
 	      to_text(std::move(to_text_p)) {
 	}
 
@@ -306,18 +221,18 @@ struct StructToInetCastData : public BoundCastData {
 	BoundCastInfo to_variant;
 	BoundCastInfo to_text;
 
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<StructToInetCastData>(to_fields.Copy(), to_variant.Copy(), to_text.Copy());
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<StructToInetCastData>(to_fields.Copy(), to_variant.Copy(), to_text.Copy());
 	}
 };
 
 struct StructToInetLocalState : public FunctionLocalState {
-	unique_ptr<FunctionLocalState> to_fields;
-	unique_ptr<FunctionLocalState> to_variant;
-	unique_ptr<FunctionLocalState> to_text;
+	std::unique_ptr<FunctionLocalState> to_fields;
+	std::unique_ptr<FunctionLocalState> to_variant;
+	std::unique_ptr<FunctionLocalState> to_text;
 };
 
-static unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStateParameters &parameters,
+static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStateParameters &parameters,
                                                               const BoundCastInfo &cast) {
 	if (!cast.HasFunction() || !cast.HasInitLocalState()) {
 		return nullptr;
@@ -326,16 +241,16 @@ static unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStatePara
 	return cast.InitLocalState(child_parameters);
 }
 
-static unique_ptr<FunctionLocalState> InitStructToInetLocalState(CastLocalStateParameters &parameters) {
+static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<StructToInetCastData>();
-	auto result = make_uniq<StructToInetLocalState>();
+	auto result = std::make_unique<StructToInetLocalState>();
 	result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
 	result->to_variant = InitChildCastLocalState(parameters, cast_data.to_variant);
 	result->to_text = InitChildCastLocalState(parameters, cast_data.to_text);
 	return std::move(result);
 }
 
-static bool RunChildCast(const BoundCastInfo &cast, const unique_ptr<FunctionLocalState> &local_state, Vector &source,
+static bool RunChildCast(const BoundCastInfo &cast, const std::unique_ptr<FunctionLocalState> &local_state, Vector &source,
                          Vector &result, idx_t count, CastParameters &parameters) {
 	CastParameters child_parameters(parameters, cast.GetCastData(), local_state.get());
 	return cast.Cast(source, result, count, child_parameters);
@@ -344,7 +259,7 @@ static bool RunChildCast(const BoundCastInfo &cast, const unique_ptr<FunctionLoc
 static const char *InvalidInetReason(uint8_t ip_type, hugeint_t address, uint16_t mask) {
 	switch (ip_type) {
 	case INET_IP_ADDRESS_V4:
-		if (address.upper != 0 || address.lower > NumericLimits<uint32_t>::Maximum()) {
+		if (address.upper != 0 || address.lower > std::numeric_limits<uint32_t>::max()) {
 			return "the IPv4 address is out of range";
 		}
 		return mask > IPV4_DEFAULT_MASK ? "the IPv4 mask exceeds 32" : nullptr;
@@ -389,7 +304,7 @@ static bool FieldsToInet(const StructToInetCastData &cast_data, StructToInetLoca
 			reason = "bits are set to the right of the mask";
 		}
 		if (reason) {
-			HandleCastError::AssignError(StringUtil::Format("Invalid %s value: %s", CIDR ? "CIDR" : "INET", reason),
+			HandleCastError::AssignError(absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
 			                             parameters);
 			out.SetNull(row);
 			success = false;
@@ -486,8 +401,8 @@ static BoundCastInfo BindStructToInetCast(BindCastInput &input, const LogicalTyp
 	if (source.IsJSONType() || source.id() == LogicalTypeId::VARIANT) {
 		to_text = input.GetCastFunction(LogicalType::VARIANT(), LogicalType::VARCHAR);
 	}
-	auto cast_data = make_uniq<StructToInetCastData>(input.GetCastFunction(source, make_inet_struct_type()),
-	                                                 std::move(to_variant), std::move(to_text));
+	auto cast_data = std::make_unique<StructToInetCastData>(
+	    input.GetCastFunction(source, irs::pg::InetStructure()), std::move(to_variant), std::move(to_text));
 	return BoundCastInfo(StructToInetCast<CIDR>, std::move(cast_data), InitStructToInetLocalState);
 }
 
@@ -615,7 +530,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	}
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
-		if (address_out.lower > 0xffffffff) {
+		if (address_out > uhugeint_t(0xffffffff)) {
 			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
 		}
 	}
@@ -715,7 +630,7 @@ static void BitwiseNotFunction(DataChunk &args, ExpressionState &state, Vector &
 		auto address = from_compatible_address(input.b_val, type);
 		if (type == INET_IP_ADDRESS_V4) {
 			address.upper = 0;
-			address.lower = ~address.lower & NumericLimits<uint32_t>::Maximum();
+			address.lower = ~address.lower & std::numeric_limits<uint32_t>::max();
 		} else {
 			address.upper = ~address.upper;
 			address.lower = ~address.lower;
@@ -737,7 +652,7 @@ static void BitwiseBinaryFunction(DataChunk &args, ExpressionState &state, Vecto
 		    uhugeint_t address;
 		    address.upper = IS_AND ? left.upper & right.upper : left.upper | right.upper;
 		    address.lower = IS_AND ? left.lower & right.lower : left.lower | right.lower;
-		    return WithAddress(lhs, address, MaxValue(lhs.c_val, rhs.c_val));
+		    return WithAddress(lhs, address, std::max(lhs.c_val, rhs.c_val));
 	    });
 }
 
@@ -790,13 +705,13 @@ static void MergeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 		    const auto right = from_compatible_address(rhs.b_val, type);
 		    idx_t common;
 		    if (type == INET_IP_ADDRESS_V4) {
-			    common = CountZeros<uint32_t>::Leading(static_cast<uint32_t>(left.lower ^ right.lower));
+			    common = std::countl_zero(static_cast<uint32_t>(left.lower ^ right.lower));
 		    } else if (left.upper != right.upper) {
-			    common = CountZeros<uint64_t>::Leading(left.upper ^ right.upper);
+			    common = std::countl_zero(left.upper ^ right.upper);
 		    } else {
-			    common = 64 + CountZeros<uint64_t>::Leading(left.lower ^ right.lower);
+			    common = 64 + std::countl_zero(left.lower ^ right.lower);
 		    }
-		    lhs.c_val = static_cast<uint16_t>(MinValue<idx_t>(common, MinValue(lhs.c_val, rhs.c_val)));
+		    lhs.c_val = static_cast<uint16_t>(std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
 		    return NetworkOf(lhs);
 	    });
 }
@@ -813,7 +728,7 @@ static void DifferenceFunction(DataChunk &args, ExpressionState &state, Vector &
 		    const uint64_t borrow = left.lower < right.lower ? 1 : 0;
 		    const auto lower = static_cast<int64_t>(left.lower - right.lower);
 		    const uint64_t upper = left.upper - right.upper - borrow;
-		    if (upper != (lower < 0 ? NumericLimits<uint64_t>::Maximum() : 0)) {
+		    if (upper != (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
 			    throw OutOfRangeException("result is out of range");
 		    }
 		    return lower;
@@ -826,27 +741,21 @@ static void AddReversedFunction(DataChunk &args, ExpressionState &state, Vector 
 	    [](PrimitiveType<hugeint_t> lhs, INET_T rhs) -> INET_T { return AddImplementation(rhs, lhs.val); });
 }
 
-static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, string &out) {
+static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, std::string &out) {
 	if (bits == 0) {
 		out += '0';
 	}
 	idx_t at = 0;
 	for (int b = bits / 8; b > 0; --b) {
-		out += std::to_string(bytes[at++]);
-		if (b > 1) {
-			out += '.';
-		}
+		absl::StrAppend(&out, bytes[at++], b > 1 ? "." : "");
 	}
 	if (const int b = bits % 8; b > 0) {
-		if (!out.empty()) {
-			out += '.';
-		}
-		out += std::to_string(bytes[at] & (((1U << b) - 1) << (8 - b)));
+		absl::StrAppend(&out, out.empty() ? "" : ".", bytes[at] & (((1U << b) - 1) << (8 - b)));
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
-static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
+static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, std::string &out) {
 	if (bits == 0) {
 		out += "::/0";
 		return;
@@ -857,7 +766,7 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 	if (const int b = bits % 8; b != 0) {
 		s[length - 1] &= (uint8_t)(0xFF << (8 - b));
 	}
-	const int words = MaxValue((bits + 15) / 16, 2);
+	const int words = std::max((bits + 15) / 16, 2);
 	int zero_start = 0;
 	int zero_length = 0;
 	int run_start = 0;
@@ -884,31 +793,21 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 	idx_t at = 0;
 	for (int word = 0; word < words; ++word) {
 		if (zero_length != 0 && word >= zero_start && word < zero_start + zero_length) {
-			if (word == zero_start) {
-				out += ':';
-			}
-			if (word == words - 1) {
-				out += ':';
-			}
+			absl::StrAppend(&out, word == zero_start ? ":" : "", word == words - 1 ? ":" : "");
 			at += 2;
 			continue;
 		}
 		if (ipv4 && word > 5) {
-			out += word == 6 ? ':' : '.';
-			out += std::to_string(s[at++]);
+			absl::StrAppend(&out, word == 6 ? ":" : ".", s[at++]);
 			if (word != 7 || bits > 120) {
-				out += '.';
-				out += std::to_string(s[at++]);
+				absl::StrAppend(&out, ".", s[at++]);
 			}
 		} else {
-			if (!out.empty()) {
-				out += ':';
-			}
-			out += StringUtil::Format("%x", s[at] * 256 + s[at + 1]);
+			absl::StrAppend(&out, out.empty() ? "" : ":", absl::Hex(s[at] * 256 + s[at + 1]));
 			at += 2;
 		}
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
 template <bool CIDR>
@@ -932,7 +831,7 @@ static void AbbrevFunction(DataChunk &args, ExpressionState &state, Vector &resu
 				    bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
 			    }
 		    }
-		    string text;
+		    std::string text;
 		    if (inet.type == INET_IP_ADDRESS_V6) {
 			    AppendCidrAbbrevV6(bytes, inet.mask, text);
 		    } else {
@@ -947,7 +846,7 @@ static constexpr data_t INET_SORT_KEY_MALFORMED = 0xFF;
 
 static bool IsInetSortKeyV4(uint8_t ip_type, hugeint_t compat_address) {
 	return ip_type == INET_IP_ADDRESS_V4 && compat_address.upper == 0 &&
-	       compat_address.lower <= NumericLimits<uint32_t>::Maximum();
+	       compat_address.lower <= std::numeric_limits<uint32_t>::max();
 }
 
 static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
@@ -959,7 +858,7 @@ static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
 
 template <class T>
 static data_ptr_t AppendBigEndian(data_ptr_t out, T value) {
-	Store<T>(BSwap(value), out);
+	absl::big_endian::Store(out, value);
 	return out + sizeof(T);
 }
 
@@ -1057,40 +956,32 @@ static void InetSortKeyFunction(DataChunk &args, ExpressionState &state, Vector 
 	}
 }
 
-static bool HasInetAlias(const LogicalType &type, const char *alias) {
-	return type.id() == LogicalTypeId::STRUCT && type.GetAlias() == alias;
-}
-
 static bool MatchesInetAndCidr(const LogicalType &left, const LogicalType &right) {
-	return (HasInetAlias(left, INET_TYPE_NAME) && HasInetAlias(right, CIDR_TYPE_NAME)) ||
-	       (HasInetAlias(left, CIDR_TYPE_NAME) && HasInetAlias(right, INET_TYPE_NAME));
+	return (irs::pg::IsInet(left) && irs::pg::IsCidr(right)) || (irs::pg::IsCidr(left) && irs::pg::IsInet(right));
 }
 
 static bool CombineInetAndCidr(LogicalTypeResolver &, const LogicalType &, const LogicalType &, LogicalType &result) {
-	result = make_inet_type();
+	result = irs::pg::INET();
 	return true;
 }
 
-static vector<string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
-	if (type == CollationType::EQUALITY_COLLATIONS || sql_type.id() != LogicalTypeId::STRUCT ||
-	    (sql_type.GetAlias() != INET_TYPE_NAME && sql_type.GetAlias() != CIDR_TYPE_NAME)) {
+std::vector<std::string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
+	if (type == CollationType::EQUALITY_COLLATIONS || !irs::pg::IsInetOrCidr(sql_type)) {
 		return {};
 	}
 	return {"inet_sort_key"};
 }
 
 static void HtmlEscapeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](string_t input) {
-		return StringVector::AddString(result, escape_html(input, true, buffer));
-	});
+	UnaryExecutor::Execute<string_t, string_t>(
+	    args.data[0], result, args.size(),
+	    [&](const string_t &input) { return EscapeHTML(result, input, HTML_QUOTE_ESCAPER); });
 }
 
 static void HtmlEscapeQuoteFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
 	BinaryExecutor::Execute<string_t, bool, string_t>(
-	    args.data[0], args.data[1], result, args.size(), [&](string_t input, bool input_quote) {
-		    return StringVector::AddString(result, escape_html(input, input_quote, buffer));
+	    args.data[0], args.data[1], result, args.size(), [&](const string_t &input, bool input_quote) {
+		    return EscapeHTML(result, input, input_quote ? HTML_QUOTE_ESCAPER : HTML_ESCAPER);
 	    });
 }
 
@@ -1106,73 +997,73 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 // EXTENSION ENTRY
 //----------------------------------------------------------------------------------------------------------------------
-void RegisterInetExtension(ExtensionLoader &loader) {
-	auto inet_type = make_inet_type();
-	loader.RegisterType("INET", inet_type);
-	auto cidr_type = make_cidr_type();
-	loader.RegisterType("CIDR", cidr_type);
+void RegisterInet(BuiltinFunctions &loader) {
+	const auto inet_type = irs::pg::INET();
+	loader.AddType("inet", inet_type, irs::pg::kInet);
+	const auto cidr_type = irs::pg::CIDR();
+	loader.AddType("cidr", cidr_type, irs::pg::kCidr);
 
 	// Register cast functions
-	loader.RegisterCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
-	loader.RegisterCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
-	loader.RegisterCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
-	loader.RegisterCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));
-	loader.RegisterCastFunction(cidr_type, inet_type, DefaultCasts::ReinterpretCast, 1);
-	loader.RegisterCastFunction(inet_type, cidr_type, BoundCastInfo(InetToCidrCast));
-	loader.RegisterCastFunction(inet_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<false, true>));
-	loader.RegisterCastFunction(cidr_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<true, true>));
-	loader.RegisterCombineTypesRule(CombineTypesRule {MatchesInetAndCidr, CombineInetAndCidr});
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
+	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
+	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
+	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));
+	loader.AddCastFunction(cidr_type, inet_type, DefaultCasts::ReinterpretCast, 1);
+	loader.AddCastFunction(inet_type, cidr_type, BoundCastInfo(InetToCidrCast));
+	loader.AddCastFunction(inet_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<false, true>));
+	loader.AddCastFunction(cidr_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<true, true>));
+	loader.AddCombineTypesRule(CombineTypesRule {MatchesInetAndCidr, CombineInetAndCidr});
 	for (const auto &source : {LogicalType::STRUCT({{"any", LogicalType::ANY}}), LogicalType::TUPLE({LogicalType::ANY}),
 	                           LogicalType::JSON(), LogicalType::VARIANT()}) {
-		loader.RegisterCastFunction(source, inet_type, BindStructToInetCast<false>);
-		loader.RegisterCastFunction(source, cidr_type, BindStructToInetCast<true>);
+		loader.AddCastFunction(source, inet_type, BindStructToInetCast<false>);
+		loader.AddCastFunction(source, cidr_type, BindStructToInetCast<true>);
 	}
 
 	// scalar functions
-	loader.RegisterFunction(ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
-	loader.RegisterFunction(ScalarFunction("family", {inet_type}, LogicalType::UTINYINT, FamilyFunction));
-	loader.RegisterFunction(ScalarFunction("netmask", {inet_type}, inet_type, NetmaskFunction));
-	loader.RegisterFunction(ScalarFunction("network", {inet_type}, cidr_type, NetworkFunction));
-	loader.RegisterFunction(ScalarFunction("broadcast", {inet_type}, inet_type, BroadcastFunction));
+	loader.AddFunction(ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
+	loader.AddFunction(ScalarFunction("family", {inet_type}, LogicalType::UTINYINT, FamilyFunction));
+	loader.AddFunction(ScalarFunction("netmask", {inet_type}, inet_type, NetmaskFunction));
+	loader.AddFunction(ScalarFunction("network", {inet_type}, cidr_type, NetworkFunction));
+	loader.AddFunction(ScalarFunction("broadcast", {inet_type}, inet_type, BroadcastFunction));
 	ScalarFunction add_fun("+", {inet_type, LogicalType::HUGEINT}, inet_type, AddFunction);
 	add_fun.SetFallible();
-	loader.RegisterFunction(add_fun);
+	loader.AddFunction(add_fun);
 	ScalarFunction subtract_fun("-", {inet_type, LogicalType::HUGEINT}, inet_type, SubtractFunction);
 	subtract_fun.SetFallible();
-	loader.RegisterFunction(subtract_fun);
-	loader.RegisterFunction(ScalarFunction("<<=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsLeftFunction));
-	loader.RegisterFunction(ScalarFunction("subnet_contained_by_or_equals", {inet_type, inet_type},
+	loader.AddFunction(subtract_fun);
+	loader.AddFunction(ScalarFunction("<<=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsLeftFunction));
+	loader.AddFunction(ScalarFunction("subnet_contained_by_or_equals", {inet_type, inet_type},
 	                                       LogicalType::BOOLEAN, ContainsLeftFunction));
-	loader.RegisterFunction(ScalarFunction(">>=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsRightFunction));
-	loader.RegisterFunction(ScalarFunction("subnet_contains_or_equals", {inet_type, inet_type}, LogicalType::BOOLEAN,
+	loader.AddFunction(ScalarFunction(">>=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsRightFunction));
+	loader.AddFunction(ScalarFunction("subnet_contains_or_equals", {inet_type, inet_type}, LogicalType::BOOLEAN,
 	                                       ContainsRightFunction));
-	loader.RegisterFunction(
+	loader.AddFunction(
 	    ScalarFunction("<<", {inet_type, inet_type}, LogicalType::BOOLEAN, StrictlyContainedByFunction));
-	loader.RegisterFunction(
+	loader.AddFunction(
 	    ScalarFunction(">>", {inet_type, inet_type}, LogicalType::BOOLEAN, StrictlyContainsFunction));
-	loader.RegisterFunction(ScalarFunction("&&", {inet_type, inet_type}, LogicalType::BOOLEAN, OverlapsFunction));
-	loader.RegisterFunction(ScalarFunction("~", {inet_type}, inet_type, BitwiseNotFunction));
+	loader.AddFunction(ScalarFunction("&&", {inet_type, inet_type}, LogicalType::BOOLEAN, OverlapsFunction));
+	loader.AddFunction(ScalarFunction("~", {inet_type}, inet_type, BitwiseNotFunction));
 	ScalarFunction and_fun("&", {inet_type, inet_type}, inet_type, BitwiseBinaryFunction<true>);
 	and_fun.SetFallible();
-	loader.RegisterFunction(and_fun);
+	loader.AddFunction(and_fun);
 	ScalarFunction or_fun("|", {inet_type, inet_type}, inet_type, BitwiseBinaryFunction<false>);
 	or_fun.SetFallible();
-	loader.RegisterFunction(or_fun);
+	loader.AddFunction(or_fun);
 	ScalarFunction add_reversed_fun("+", {LogicalType::HUGEINT, inet_type}, inet_type, AddReversedFunction);
 	add_reversed_fun.SetFallible();
-	loader.RegisterFunction(add_reversed_fun);
+	loader.AddFunction(add_reversed_fun);
 	ScalarFunction difference_fun("-", {inet_type, inet_type}, LogicalType::BIGINT, DifferenceFunction);
 	difference_fun.SetFallible();
-	loader.RegisterFunction(difference_fun);
-	loader.RegisterFunction(ScalarFunction("masklen", {inet_type}, LogicalType::INTEGER, MasklenFunction));
-	loader.RegisterFunction(ScalarFunction("hostmask", {inet_type}, inet_type, HostmaskFunction));
+	loader.AddFunction(difference_fun);
+	loader.AddFunction(ScalarFunction("masklen", {inet_type}, LogicalType::INTEGER, MasklenFunction));
+	loader.AddFunction(ScalarFunction("hostmask", {inet_type}, inet_type, HostmaskFunction));
 	ScalarFunctionSet set_masklen("set_masklen");
 	ScalarFunction set_inet_masklen({inet_type, LogicalType::INTEGER}, inet_type, SetMasklenFunction<false>);
 	set_inet_masklen.SetFallible();
@@ -1180,25 +1071,24 @@ void RegisterInetExtension(ExtensionLoader &loader) {
 	ScalarFunction set_cidr_masklen({cidr_type, LogicalType::INTEGER}, cidr_type, SetMasklenFunction<true>);
 	set_cidr_masklen.SetFallible();
 	set_masklen.AddFunction(set_cidr_masklen);
-	loader.RegisterFunction(set_masklen);
+	loader.AddFunction(set_masklen);
 	ScalarFunctionSet abbrev("abbrev");
 	abbrev.AddFunction(ScalarFunction({inet_type}, LogicalType::VARCHAR, AbbrevFunction<false>));
 	abbrev.AddFunction(ScalarFunction({cidr_type}, LogicalType::VARCHAR, AbbrevFunction<true>));
-	loader.RegisterFunction(abbrev);
-	loader.RegisterFunction(
+	loader.AddFunction(abbrev);
+	loader.AddFunction(
 	    ScalarFunction("inet_same_family", {inet_type, inet_type}, LogicalType::BOOLEAN, SameFamilyFunction));
 	ScalarFunction merge_fun("inet_merge", {inet_type, inet_type}, cidr_type, MergeFunction);
 	merge_fun.SetFallible();
-	loader.RegisterFunction(merge_fun);
-	loader.RegisterFunction(ScalarFunction("inet_sort_key", {inet_type}, LogicalType::BLOB, InetSortKeyFunction));
-	CollationBinding::Get(loader.GetDatabaseInstance()).RegisterCollation(CollationCallback(GetInetCollationFunctions));
+	loader.AddFunction(merge_fun);
+	loader.AddFunction(ScalarFunction("inet_sort_key", {inet_type}, LogicalType::BLOB, InetSortKeyFunction));
 
 	ScalarFunctionSet html_escape("html_escape");
 	html_escape.AddFunction(ScalarFunction({LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlEscapeFunction));
 	html_escape.AddFunction(
 	    ScalarFunction({LogicalType::VARCHAR, LogicalType::BOOLEAN}, LogicalType::VARCHAR, HtmlEscapeQuoteFunction));
-	loader.RegisterFunction(html_escape);
-	loader.RegisterFunction(
+	loader.AddFunction(html_escape);
+	loader.AddFunction(
 	    ScalarFunction("html_unescape", {LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlUnescapeFunction));
 }
 

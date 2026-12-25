@@ -18,15 +18,15 @@ Expressions appear in many parts of a statement, such as the `SELECT` list, `WHE
 
 | Expression | Described in |
 | --- | --- |
-| Constants, such as `42`, `'lamp'` and `NULL` | [Literal types](../../../sql/data_types/literal_types.md) |
+| Constants, such as `42`, `'lamp'` and `NULL` | [Literal types](../types/index.md) |
 | Comparison operators, `IN` and logical operators | [Operators](operators.md) |
 | `CAST`, `::` and `TRY_CAST` | [Casting](casting.md) |
 | `COLLATE` | [Collations](collations.md) |
-| `CASE` | [CASE expression](../../../sql/expressions/case/index.md) |
-| `*` and `COLUMNS(...)` | [Star expression](../../../sql/expressions/star/index.md) |
-| Subqueries and `EXISTS` | [Subqueries](../../../sql/expressions/subqueries/index.md) |
-| `TRY` | [TRY](../../../sql/expressions/try.md) |
-| Function calls | [SQL functions](../../../sql/functions/index.md) |
-| Aggregate functions, such as `sum` | [Aggregate functions](../../../sql/functions/aggregates/index.md) |
-| Window functions, such as `row_number() OVER (...)` | [Window functions](../../../sql/functions/window_functions/index.md) |
-| Lambda functions | [Lambda functions](../../../sql/functions/lambda.md) |
+| `CASE` | [CASE expression](./conditional.md) |
+| `*` and `COLUMNS(...)` | [Star expression](./star.md) |
+| Subqueries and `EXISTS` | [Subqueries](./subqueries.md) |
+| `TRY` | [TRY](./conditional.md) |
+| Function calls | [SQL functions](../functions/index.md) |
+| Aggregate functions, such as `sum` | [Aggregate functions](../functions/aggregates.md) |
+| Window functions, such as `row_number() OVER (...)` | [Window functions](../functions/window.md) |
+| Lambda functions | [Lambda functions](../functions/lists-and-arrays.md) |

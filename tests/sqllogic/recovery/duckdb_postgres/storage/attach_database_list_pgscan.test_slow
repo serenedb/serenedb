@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test listing databases
@@ -25,9 +20,12 @@ SELECT * FROM sdb_databases();
 query
 SELECT COUNT(*) FROM sdb_databases() WHERE database_name IN ('s1', 's2');
 ----
+count
 1
 
+# Every part of the connection string is an option, including the port and database allocated for this test.
 query
-SELECT name, file FROM pragma_database_list WHERE Name IN ('s1', 's2') ORDER BY name;
+SELECT database_name, type, temporary, options['port'] = '${PGPORT}' AS port_matches, options['dbname'] = '${__DATABASE__}' AS dbname_matches FROM sdb_databases() WHERE NOT internal AND database_name IN ('s1', 's2') ORDER BY database_name;
 ----
-s1	dbname=postgresscanner
+database_name	type	temporary	port_matches	dbname_matches
+s1	postgres	t	t	t

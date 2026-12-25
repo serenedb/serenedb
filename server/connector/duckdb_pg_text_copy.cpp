@@ -22,18 +22,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/copy_encoding.hpp>
 #include <iresearch/formats/copy_from.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table/read_csv.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
-#include <iresearch/parser/parsed_data/create_copy_function_info.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,31 +44,31 @@
 namespace sdb::connector {
 namespace {
 
-sdb::pg::SerializationContext TextCopyContext(
+irs::pg::SerializationContext TextCopyContext(
   duckdb::ClientContext& context, const duckdb::CopyFormatOptions& options,
   size_t columns) {
-  sdb::pg::SerializationContext ctx;
-  sdb::pg::FillContext(ConnectionContext::Get(context), ctx);
+  irs::pg::SerializationContext ctx;
+  irs::pg::FillContext(ConnectionContext::Get(context), ctx);
   SetCopyFormat(ctx, options, columns);
   return ctx;
 }
 
 class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
-  PgTextCopyBindData(duckdb::vector<duckdb::LogicalType> types,
+  PgTextCopyBindData(std::vector<duckdb::LogicalType> types,
                      duckdb::CopyFormatOptions options,
-                     duckdb::vector<duckdb::Identifier> names,
-                     std::vector<sdb::pg::VarFormat> formats)
+                     std::vector<duckdb::Identifier> names,
+                     std::vector<irs::pg::VarFormat> formats)
     : _sql_types{std::move(types)},
       _options{std::move(options)},
       _names{std::move(names)},
       _formats{std::move(formats)} {}
 
-  duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
+  std::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<PgCopyEncoder>(
+    return std::make_unique<PgCopyEncoder>(
       TextCopyContext(context, _options, _sql_types.size()), _sql_types,
-      _formats, sdb::pg::RowShape{.delimited = true}, !_options.suffix.empty());
+      _formats, irs::pg::RowShape{.delimited = true}, !_options.suffix.empty());
   }
 
   void WriteHeader(duckdb::ClientContext& context,
@@ -110,28 +106,28 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _sql_types;
+  std::vector<duckdb::LogicalType> _sql_types;
   duckdb::CopyFormatOptions _options;
-  duckdb::vector<duckdb::Identifier> _names;
-  std::vector<sdb::pg::VarFormat> _formats;
+  std::vector<duckdb::Identifier> _names;
+  std::vector<irs::pg::VarFormat> _formats;
 };
 
 template<duckdb::CopyFormat Format>
-duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
+std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
-  const duckdb::vector<duckdb::Identifier>& names,
-  const duckdb::vector<duckdb::LogicalType>& sql_types) {
+  const std::vector<duckdb::Identifier>& names,
+  const std::vector<duckdb::LogicalType>& sql_types) {
   auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
   auto formats = CopyFieldFormats(options, names);
-  return duckdb::make_uniq<PgTextCopyBindData>(
+  return std::make_unique<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }
 
 template<duckdb::CopyFormat Format>
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> SelectCopyTo(
+std::vector<std::unique_ptr<duckdb::Expression>> SelectCopyTo(
   duckdb::CopyToSelectInput& input) {
   const auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.options);
@@ -140,13 +136,13 @@ duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> SelectCopyTo(
 }
 
 template<duckdb::CopyFormat Format>
-duckdb::unique_ptr<duckdb::FunctionData> BindCopyFrom(
+std::unique_ptr<duckdb::FunctionData> BindCopyFrom(
   duckdb::ClientContext& context, duckdb::CopyFromFunctionBindInput& input,
-  duckdb::vector<duckdb::Identifier>& expected_names,
-  duckdb::vector<duckdb::LogicalType>& expected_types) {
+  std::vector<duckdb::Identifier>& expected_names,
+  std::vector<duckdb::LogicalType>& expected_types) {
   const bool end_marker_stripped =
     input.info.file_path == kDevStdin &&
-    ConnectionContext::Get(context).GetSideChannel<pg::CopyInBatches>();
+    ConnectionContext::Get(context).GetSideChannel<irs::pg::CopyInBatches>();
   return duckdb::PostgresCopyFromBind(context, input, expected_names,
                                       expected_types, Format,
                                       end_marker_stripped);
@@ -157,6 +153,8 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
   duckdb::CopyFunction function{name};
   function.extension = name;
   function.copy_to_bind = BindCopyTo<Format>;
+  function.written_type = duckdb::LostInExport<duckdb::LogicalTypeId::UNION,
+                                               duckdb::LogicalTypeId::VARIANT>;
   function.copy_to_select = SelectCopyTo<Format>;
   duckdb::SetCopyRowsCallbacks(function);
   function.copy_from_bind = BindCopyFrom<Format>;
@@ -166,44 +164,44 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
 
 }  // namespace
 
-void SetCopyFormat(sdb::pg::SerializationContext& context,
+void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns) {
   if (options.format == duckdb::CopyFormat::CSV) {
-    sdb::pg::SetCopyCsv(context, options.delimiter, options.quote,
+    irs::pg::SetCopyCsv(context, options.delimiter, options.quote,
                         options.escape, options.null_str, options.new_line,
                         columns == 1);
   } else {
-    sdb::pg::SetCopyText(context, options.delimiter, options.null_str);
+    irs::pg::SetCopyText(context, options.delimiter, options.null_str);
   }
 }
 
-std::vector<sdb::pg::VarFormat> CopyFieldFormats(
+std::vector<irs::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
-  const duckdb::vector<duckdb::Identifier>& names) {
+  const std::vector<duckdb::Identifier>& names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
-    return std::vector<sdb::pg::VarFormat>(names.size(),
-                                           sdb::pg::VarFormat::CopyText);
+    return std::vector<irs::pg::VarFormat>(names.size(),
+                                           irs::pg::VarFormat::CopyText);
   }
   const auto quoted =
     duckdb::CopyColumnMask(options.force_quote, names, "FORCE_QUOTE",
                            duckdb::CopyDialectKind::PG_COPY);
-  std::vector<sdb::pg::VarFormat> formats(names.size(),
-                                          sdb::pg::VarFormat::CopyCsv);
+  std::vector<irs::pg::VarFormat> formats(names.size(),
+                                          irs::pg::VarFormat::CopyCsv);
   for (size_t column = 0; column < quoted.size(); ++column) {
     if (quoted[column]) {
-      formats[column] = sdb::pg::VarFormat::CopyCsvQuoted;
+      formats[column] = irs::pg::VarFormat::CopyCsvQuoted;
     }
   }
   return formats;
 }
 
-void SerializeCopyHeader(sdb::pg::SerializationContext& context,
+void SerializeCopyHeader(irs::pg::SerializationContext& context,
                          const duckdb::CopyFormatOptions& options,
                          std::span<const duckdb::Identifier> names) {
   if (options.format == duckdb::CopyFormat::CSV) {
-    sdb::pg::SerializeCopyCsvHeader(context, names);
+    irs::pg::SerializeCopyCsvHeader(context, names);
   } else {
-    sdb::pg::SerializeCopyTextHeader(context, names);
+    irs::pg::SerializeCopyTextHeader(context, names);
   }
 }
 
@@ -216,19 +214,9 @@ std::vector<std::string> CopyNames(std::span<const duckdb::Identifier> names) {
   return result;
 }
 
-void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
-  loader.RegisterFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
-
-  auto& catalog = duckdb::Catalog::GetSystemCatalog(db);
-  auto transaction = duckdb::CatalogTransaction::GetSystemTransaction(db);
-  duckdb::CreateCopyFunctionInfo info{
-    MakeCopyFunction<duckdb::CopyFormat::CSV>("csv")};
-  info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-  info.SetQualifiedName(duckdb::QualifiedName(info.GetQualifiedName().Catalog(),
-                                              *catalog.GetDefaultSchema(),
-                                              info.GetQualifiedName().Name()));
-  catalog.CreateCopyFunction(transaction, info);
+void RegisterPgTextCopyFunctions(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
+  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::CSV>("csv"));
 }
 
 }  // namespace sdb::connector

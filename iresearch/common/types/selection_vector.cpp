@@ -1,16 +1,22 @@
 #include "iresearch/common/types/selection_vector.hpp"
 
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <string>
+#include <algorithm>
 #include "iresearch/common/bit_utils.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
 
+#include <absl/algorithm/container.h>
+#include <array>
 #include <bit>
+#include <span>
 
 namespace duckdb {
 
 SelectionData::SelectionData(idx_t count) {
-	owned_data = Allocator::DefaultAllocator().Allocate(MaxValue<idx_t>(count, 1) * sizeof(sel_t));
+	owned_data = Allocator::DefaultAllocator().Allocate(std::max<idx_t>(count, 1) * sizeof(sel_t));
 #ifdef DEBUG
 	auto data_ptr = reinterpret_cast<sel_t *>(owned_data.get());
 	for (idx_t i = 0; i < count; i++) {
@@ -21,14 +27,87 @@ SelectionData::SelectionData(idx_t count) {
 
 SelectionData::~SelectionData() = default;
 
+namespace {
+constexpr idx_t WORD_ROWS = 64;
+
+template <bool MAPPED>
+uint64_t MatchMask(const bool *matches, const sel_t *selection, const idx_t first) {
+	using Flags = irs::simd::U8x32;
+	std::array<bool, WORD_ROWS> mapped;
+	const auto *flags = matches + first;
+	if constexpr (MAPPED) {
+		for (idx_t i = 0; i < WORD_ROWS; i++) {
+			mapped[i] = matches[selection[first + i]];
+		}
+		flags = mapped.data();
+	}
+	const auto low = irs::simd::MoveMask(irs::simd::Load<Flags>(flags) != 0);
+	const auto high = irs::simd::MoveMask(irs::simd::Load<Flags>(flags + sizeof(Flags)) != 0);
+	return uint64_t(low) | (uint64_t(high) << sizeof(Flags));
+}
+
+template <bool MAPPED, bool HAS_TRUE, bool HAS_FALSE>
+idx_t SelectMatches(const bool *matches, const sel_t *selection, const idx_t count, sel_t *true_result,
+                    sel_t *false_result, const idx_t offset) {
+	idx_t true_count = 0;
+	idx_t i = 0;
+	for (; i + WORD_ROWS <= count; i += WORD_ROWS) {
+		const auto mask = MatchMask<MAPPED>(matches, selection, i);
+		const auto base = UnsafeNumericCast<sel_t>(offset + i);
+		if constexpr (HAS_TRUE) {
+			irs::MaterializeBits(base, mask, true_result + true_count);
+		}
+		if constexpr (HAS_FALSE) {
+			irs::MaterializeBits(base, ~mask, false_result + (i - true_count));
+		}
+		true_count += UnsafeNumericCast<idx_t>(std::popcount(mask));
+	}
+	for (; i < count; i++) {
+		const auto row = UnsafeNumericCast<sel_t>(offset + i);
+		if constexpr (HAS_TRUE) {
+			true_result[true_count] = row;
+		}
+		if constexpr (HAS_FALSE) {
+			false_result[i - true_count] = row;
+		}
+		true_count += matches[MAPPED ? selection[i] : i];
+	}
+	return true_count;
+}
+} // namespace
+
+idx_t SelectionVector::SelectFromBoolean(const bool *matches, optional_ptr<const SelectionVector> match_sel,
+                                         idx_t count, std::span<sel_t> true_sel, std::span<sel_t> false_sel,
+                                         idx_t offset) {
+	if (count == 0) {
+		return 0;
+	}
+	const auto true_result = true_sel.data();
+	const auto false_result = false_sel.data();
+	const auto selection = match_sel ? match_sel->data() : nullptr;
+	D_ASSERT(true_result || false_result);
+	D_ASSERT(!true_result || count <= true_sel.size());
+	D_ASSERT(!false_result || count <= false_sel.size());
+	D_ASSERT(!selection || count <= match_sel->Capacity());
+	return irs::Resolve(selection, [&]<bool MAPPED> {
+		return irs::Resolve(true_result, [&]<bool HAS_TRUE> {
+			return irs::Resolve(false_result, [&]<bool HAS_FALSE> {
+				return SelectMatches<MAPPED, HAS_TRUE, HAS_FALSE>(matches, selection, count, true_result, false_result,
+				                                                  offset);
+			});
+		});
+	});
+}
+
 void SelectionVector::Sort(idx_t count) {
-	std::sort(sel_vector, sel_vector + count);
+	const std::span<sel_t> selection(sel_vector, count);
+	absl::c_sort(selection);
 }
 
 // LCOV_EXCL_STOP
 
-buffer_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
-	auto data = make_buffer<SelectionData>(count);
+std::shared_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
+	auto data = std::make_shared<SelectionData>(count);
 	auto result_ptr = reinterpret_cast<sel_t *>(data->owned_data.get());
 	// for every element, we perform result[i] = target[new[i]]
 	for (idx_t i = 0; i < count; i++) {
@@ -50,7 +129,6 @@ idx_t SelectionVector::SliceInPlace(const SelectionVector &source, idx_t count) 
 namespace {
 
 constexpr idx_t SPARSE_WORD_ROWS = 4;
-constexpr idx_t WORD_ROWS = 64;
 
 template <bool MAPPED, idx_t SPARSE_ROWS>
 idx_t SelectMaskRows(const uint64_t *mask, idx_t count, sel_t *result, const sel_t *source, sel_t offset) {
@@ -65,8 +143,7 @@ idx_t SelectMaskRows(const uint64_t *mask, idx_t count, sel_t *result, const sel
 	const auto write_word = [&](uint64_t bits, idx_t word) {
 		if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
 			for (; bits != 0; bits &= bits - 1) {
-				result[result_count++] =
-				    row_of(UnsafeNumericCast<sel_t>(offset + word * 64 + CountZeros<uint64_t>::Trailing(bits)));
+				result[result_count++] = row_of(UnsafeNumericCast<sel_t>(offset + word * 64 + std::countr_zero(bits)));
 			}
 			return;
 		}

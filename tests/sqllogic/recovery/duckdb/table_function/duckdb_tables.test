@@ -1,11 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
 # description: Test duckdb_tables function
 
+# Every database of the server holds internal catalog tables, which the listing leaves out.
 query
-SELECT COUNT(*) FROM sdb_tables();
+SELECT COUNT(*) FROM sdb_tables() WHERE NOT internal;
 ----
 0
 
@@ -27,16 +27,18 @@ CREATE TEMPORARY TABLE mytemp(i INTEGER)
 statement ok
 CREATE VIEW v1 AS SELECT 42
 
+# Without the internal catalog tables, as above.
 query rowsort
-SELECT database_name = current_database() OR database_name = 'temp'
-FROM sdb_tables();
+SELECT database_name = current_database() OR database_name = 'pg_temp'
+FROM sdb_tables() WHERE NOT internal;
 ----
 t
 t
 t
 t
 
+# serened keeps the sdb_ views in pg_catalog.
 statement error
-SELECT * FROM temp.sdb_tables
+SELECT * FROM pg_temp.sdb_tables
 ----
-<slt:ignore>main.duckdb_tables<slt:ignore>
+db error: ERROR: relation "pg_temp.sdb_tables" does not exist<slt:ignore>

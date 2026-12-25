@@ -26,13 +26,13 @@ static void PropagateLambdaProperties(BoundScalarFunction &function, const Expre
 }
 
 struct LambdaInvokeData final : public LambdaFunctionData {
-	shared_ptr<Expression> lambda_expr;
+	std::shared_ptr<Expression> lambda_expr;
 
-	explicit LambdaInvokeData(shared_ptr<Expression> lambda_expr_p) : lambda_expr(std::move(lambda_expr_p)) {
+	explicit LambdaInvokeData(std::shared_ptr<Expression> lambda_expr_p) : lambda_expr(std::move(lambda_expr_p)) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<LambdaInvokeData>(lambda_expr);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<LambdaInvokeData>(lambda_expr);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -45,26 +45,25 @@ struct LambdaInvokeData final : public LambdaFunctionData {
 	}
 
 	//! Deserializes a lambda function's bind data
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-		auto &children = deserializer.Get<const const_expression_list_t &>();
-		if (children.empty() || children[0].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-			throw SerializationException("invoke was serialized without its lambda");
-		}
-		auto &bound_lambda_expr = children[0].get().Cast<BoundLambdaExpression>();
-		PropagateLambdaProperties(function, *bound_lambda_expr.LambdaExpr());
-		return make_uniq<LambdaInvokeData>(bound_lambda_expr.SharedLambdaExpr());
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+		const auto &arguments = deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>();
+		SDB_ENSURE(!arguments.empty() && arguments[0]->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA,
+		           "invoke was written without its lambda");
+		const auto &lambda = arguments[0]->Cast<BoundLambdaExpression>();
+		PropagateLambdaProperties(function, *lambda.LambdaExpr());
+		return std::make_unique<LambdaInvokeData>(lambda.SharedLambdaExpr());
 	}
 
 	optional_ptr<const Expression> GetLambdaExpression() const override {
 		return lambda_expr.get();
 	}
 
-	void SetLambdaExpression(shared_ptr<Expression> lambda_expr_p) override {
+	void SetLambdaExpression(std::shared_ptr<Expression> lambda_expr_p) override {
 		lambda_expr = std::move(lambda_expr_p);
 	}
 };
 
-void MarkUnconditionalReads(const Expression &expr, vector<bool> &read) {
+void MarkUnconditionalReads(const Expression &expr, std::vector<bool> &read) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_REF: {
 		const auto index = expr.Cast<BoundReferenceExpression>().Index();
@@ -100,7 +99,7 @@ void MarkUnconditionalReads(const Expression &expr, vector<bool> &read) {
 		}
 		auto &children = function.GetChildren();
 		const auto eager =
-		    function.Function().HasBindLambdaCallback() ? MinValue<idx_t>(1, children.size()) : children.size();
+		    function.Function().HasBindLambdaCallback() ? std::min<idx_t>(1, children.size()) : children.size();
 		for (idx_t i = 0; i < eager; i++) {
 			MarkUnconditionalReads(*children[i], read);
 		}
@@ -116,10 +115,10 @@ public:
 	InvokeArguments(ExpressionState &state_p, const BoundFunctionExpression &expr, idx_t parameter_count)
 	    : state(state_p) {
 		const auto column_count = expr.GetChildren().size() - 1;
-		vector<bool> read(column_count, false);
+		std::vector<bool> read(column_count, false);
 		MarkUnconditionalReads(*expr.GetChildren()[0]->Cast<BoundLambdaExpression>().LambdaExpr(), read);
 		arguments.reserve(column_count);
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		types.reserve(column_count);
 		for (idx_t column = 0; column < column_count; column++) {
 			auto &argument = arguments.emplace_back();
@@ -235,30 +234,30 @@ private:
 		bool partial = false;
 		bool owned = false;
 		idx_t stored = 0;
-		vector<bool> loaded;
+		std::vector<bool> loaded;
 		SelectionVector positions;
 	};
 
 	ExpressionState &state;
-	vector<Argument> arguments;
+	std::vector<Argument> arguments;
 	DataChunk stores;
 	DataChunk placeholders;
 	idx_t rows = 0;
 };
 
 struct LambdaInvokeState final : public FunctionLocalState {
-	unique_ptr<ExpressionExecutor> executor;
+	std::unique_ptr<ExpressionExecutor> executor;
 	DataChunk input_chunk;
 	InvokeArguments arguments;
 
-	LambdaInvokeState(unique_ptr<ExpressionExecutor> executor_p, const vector<LogicalType> &input_types,
+	LambdaInvokeState(std::unique_ptr<ExpressionExecutor> executor_p, const std::vector<LogicalType> &input_types,
 	                  const idx_t parameter_count, ExpressionState &state, const BoundFunctionExpression &expr)
 	    : executor(std::move(executor_p)), arguments(state, expr, parameter_count) {
 		input_chunk.InitializeEmpty(input_types);
 		executor->lazy_columns = &arguments;
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *) {
 		auto &bound_lambda_expr = expr.GetChildren()[0]->Cast<BoundLambdaExpression>();
 		const auto parameter_count = bound_lambda_expr.ParameterCount();
@@ -266,7 +265,7 @@ struct LambdaInvokeState final : public FunctionLocalState {
 
 		// children[0] is the lambda placeholder itself, the parameters follow it. The lambda body refers
 		// to its parameters in reverse order, so the input chunk lists them reversed
-		vector<LogicalType> input_types;
+		std::vector<LogicalType> input_types;
 		input_types.reserve(expr.GetChildren().size() - 1);
 		for (idx_t i = 0; i < parameter_count; i++) {
 			input_types.push_back(expr.GetChildren()[parameter_count - i]->GetReturnType());
@@ -275,8 +274,8 @@ struct LambdaInvokeState final : public FunctionLocalState {
 			input_types.push_back(expr.GetChildren()[i]->GetReturnType());
 		}
 
-		auto executor = make_uniq<ExpressionExecutor>(state, *bound_lambda_expr.LambdaExpr());
-		return make_uniq<LambdaInvokeState>(std::move(executor), input_types, parameter_count, state, expr);
+		auto executor = std::make_unique<ExpressionExecutor>(state, *bound_lambda_expr.LambdaExpr());
+		return std::make_unique<LambdaInvokeState>(std::move(executor), input_types, parameter_count, state, expr);
 	}
 };
 
@@ -288,7 +287,7 @@ void LambdaInvokeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 	lstate.executor->ExecuteExpression(lstate.input_chunk, result);
 }
 
-unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	// the list column and the bound lambda expression
@@ -306,10 +305,10 @@ unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput &input) {
 	bound_function.SetReturnType(bound_lambda_expr.LambdaExpr()->GetReturnType());
 	PropagateLambdaProperties(bound_function, *bound_lambda_expr.LambdaExpr());
 
-	return make_uniq<LambdaInvokeData>(bound_lambda_expr.SharedLambdaExpr());
+	return std::make_unique<LambdaInvokeData>(bound_lambda_expr.SharedLambdaExpr());
 }
 
-LogicalType LambdaInvokeBindParameters(ClientContext &context, const vector<LogicalType> &function_child_types,
+LogicalType LambdaInvokeBindParameters(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                        const idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context) {
 	// The first parameter is always the lambda
 	auto child_idx = parameter_idx + 1;

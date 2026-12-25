@@ -20,42 +20,61 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/types.hpp>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
+#include "catalog/object.h"
 #include "connector/column_id.h"
 #include "connector/search_sink_writer.hpp"
+#include "search/layout.h"
 #include "search/store.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
 
+struct PatchedColumn {
+  irs::field_id field = 0;
+  duckdb::LogicalType type;
+  duckdb::idx_t input = 0;
+  std::string name;
+};
+
+std::string NamesOf(std::span<const PatchedColumn> columns);
+
 struct SearchSinkWriter {
+  search::LayoutPtr layout;
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
-  uint64_t version = 0;
+  std::span<const irs::WrittenSegment> flushed;
 };
 
 struct SearchSinkTable {
+  SearchSinkTable(duckdb::ClientContext& context, const catalog::Object& table);
+  SearchSinkTable(std::shared_ptr<search::Store> store,
+                  const catalog::TableDefinition& definition,
+                  search::LayoutPtr layout);
+
   std::shared_ptr<search::Store> store;
-  duckdb::Catalog* catalog = nullptr;
-  duckdb::idx_t table_id = 0;
+  search::LayoutPtr layout;
   std::vector<ColumnId> column_ids;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
   absl::Mutex pool_mutex;
   std::unique_ptr<duckdb::ColumnDataCollection> pool
     ABSL_GUARDED_BY(pool_mutex);
   uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
+  std::vector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
 };
 
 class SearchSinkRows {
@@ -63,17 +82,14 @@ class SearchSinkRows {
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
               duckdb::DataChunk& rows);
   void Seal();
-  void Combine(duckdb::ClientContext& context, SearchSinkTable& table,
-               search::Writes& writes);
+  void Combine(duckdb::ClientContext& context, SearchSinkTable& table);
 
  private:
   uint64_t _bytes = 0;
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   SearchSinkWriter _writer;
-  std::span<const irs::WrittenSegment> _flushed;
 };
 
-void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table,
-                      search::Writes& writes);
+void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table);
 
 }  // namespace sdb::connector

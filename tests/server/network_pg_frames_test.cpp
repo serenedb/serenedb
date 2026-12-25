@@ -22,14 +22,13 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/common/types.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/pg/protocol.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <vector>
 
 #include "network/pg/wire_frames.h"
-#include "pg/protocol.h"
 #include "server/utils/message_buffer.h"
 
 using namespace sdb;
@@ -72,16 +71,31 @@ TEST(NetworkPgFrames, RowDescriptionSingleInt) {
   message::Buffer buf{256, 4096};
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::INTEGER};
   const std::vector<duckdb::Identifier> names{"answer"};
-  const std::vector<sdb::pg::VarFormat> formats{};
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
-  WriteRowDescription(buf, *connection->context, types, names, formats);
+  const std::vector<irs::pg::VarFormat> formats{};
+  WriteRowDescription(buf, types, names, {}, formats);
   const std::string bytes = Flatten(buf.Written());
   ASSERT_GE(bytes.size(), 7u);
   EXPECT_EQ(bytes[0], PQ_MSG_ROW_DESCRIPTION);
   EXPECT_EQ(absl::big_endian::Load16(bytes.data() + 5), 1);
   EXPECT_NE(bytes.find("answer"), std::string::npos);
+  EXPECT_EQ(absl::big_endian::Load32(bytes.data() + 14), 0u);
+  EXPECT_EQ(absl::big_endian::Load16(bytes.data() + 18), 0);
   // type oid follows: header(7) + "answer\0"(7) + table_oid(4) + attr(2) = 20
   EXPECT_EQ(absl::big_endian::Load32(bytes.data() + 20), 23u);  // int4
+}
+
+TEST(NetworkPgFrames, RowDescriptionNamesTheOriginOfAColumn) {
+  message::Buffer buf{256, 4096};
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::INTEGER};
+  const std::vector<duckdb::Identifier> names{"answer"};
+  const std::vector<sdb::pg::ColumnOrigin> origins{
+    {.relation = 16400, .column = 3}};
+  WriteRowDescription(buf, types, names, origins, {});
+  const std::string bytes = Flatten(buf.Written());
+  ASSERT_GE(bytes.size(), 24u);
+  EXPECT_EQ(absl::big_endian::Load32(bytes.data() + 14), 16400u);
+  EXPECT_EQ(absl::big_endian::Load16(bytes.data() + 18), 3);
+  EXPECT_EQ(absl::big_endian::Load32(bytes.data() + 20), 23u);
 }
 
 TEST(NetworkPgFrames, CommandCompleteAndError) {

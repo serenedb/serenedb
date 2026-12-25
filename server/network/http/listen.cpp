@@ -29,13 +29,12 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "network/connection.h"
+#include "catalog/transactions.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
@@ -65,12 +64,12 @@ void SetTimeouts() {
     gHttpHeaderTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_idle_session_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_idle_session_timeout));
       timeout > kOff) {
     gHttpKeepAliveTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_http_body_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_http_body_timeout));
       timeout > kOff) {
     gHttpBodyTimeout = timeout;
   }
@@ -107,6 +106,11 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
       if (options->schema.empty()) {
         SDB_FATAL(GENERAL, "empty 'schema' in endpoint '", url, "'");
       }
+    } else if (key == "anonymous_role") {
+      options->anonymous_role = PercentDecode(value);
+      if (options->anonymous_role.empty()) {
+        SDB_FATAL(GENERAL, "empty 'anonymous_role' in endpoint '", url, "'");
+      }
     } else if (key == "create_schema") {
       options->create_schema = ParseBoolParam(value, key, url);
     } else if (key == "sslmode") {
@@ -121,10 +125,6 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
     SDB_FATAL(GENERAL,
               "TLS material is not valid on a plaintext http endpoint '", url,
               "' (use https://)");
-  }
-  if (https && spec.proxy != ProxyMode::Off) {
-    SDB_FATAL(GENERAL, "proxy_protocol is not supported on an https listener '",
-              url, "' (the PROXY header precedes the TLS handshake)");
   }
   if (options->apis.empty()) {
     SDB_FATAL(GENERAL, "http endpoint '", url,
@@ -151,36 +151,33 @@ std::shared_ptr<const ListenOptions> ParseHttps(
 class HttpListener final : public AcceptorBase {
  public:
   HttpListener(const ListenContext& context, const ListenSpec& spec)
-    : _ssl{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
+    : _tls{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
                                    : nullptr},
       _cors_origins{absl::GetFlag(FLAGS_http_cors_origins)},
       _deps{.router = _router} {
     const auto& options = HttpOptions(spec);
     http::AddRoutes(_router, options.apis);
-    _deps.ssl = _ssl.get();
-    _deps.credentials = context.credentials;
+    _deps.tls = _tls.get();
     _deps.active = &context.active;
     _deps.max_connections =
       spec.max_connections.value_or(context.max_connections);
     _deps.max_body_bytes = http::MaxBodyBytes(options.apis);
     _deps.login = absl::c_all_of(
       options.apis, [](const http::Api* api) { return api->login; });
+    _deps.run_as = absl::c_any_of(
+      options.apis, [](const http::Api* api) { return api->run_as; });
     _deps.cancel = &context.cancel;
     _deps.sessions = &context.sessions;
     _deps.cors_origins = _cors_origins;
     _deps.database = options.database;
     _deps.schema = options.schema;
+    _deps.anonymous_role = options.anonymous_role;
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
     _deps.auth_timeout = AuthTimeout();
-    if (_ssl) {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Tcp>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
-    LogListening(spec, static_cast<bool>(_ssl));
+    _acceptor = std::make_shared<Acceptor<HttpSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
+    LogListening(spec, static_cast<bool>(_tls));
   }
 
   void Start() final { _acceptor->Start(); }
@@ -189,7 +186,7 @@ class HttpListener final : public AcceptorBase {
 
  private:
   HttpRouter _router;
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  std::unique_ptr<ListenerTls> _tls;
   std::string _cors_origins;
   HttpServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;
@@ -206,8 +203,8 @@ std::unique_ptr<AcceptorBase> ListenHttp(const ListenContext& context,
       api->start(spec);
     }
   }
-  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
-        database, [](const duckdb::DatabaseEntry&) {})) {
+  if (catalog::FindDatabase(*catalog::Transactions::Get().Published(),
+                            database) == 0) {
     SDB_FATAL(GENERAL, "endpoint '", spec.url, "': database '", database,
               "' does not exist");
   }

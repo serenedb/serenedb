@@ -1,0 +1,173 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <simdjson.h>
+
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/json_raw_reader.hpp>
+#include <iresearch/common/read_within_page.hpp>
+#include <iresearch/json/json_common.hpp>
+#include <string_view>
+#include <utility>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+TEST(JsonDocumentTest, PageBoundariesAndTrailingBytes) {
+  constexpr std::string_view kDocuments[] = {
+    "[12,34]", R"({"a":"x\"y","b":[true,null]})", "1234", R"("quoted")", "true",
+    "null",
+  };
+  constexpr std::string_view kAfter = "5678\"]}, \x01\xff";
+  constexpr size_t kPage = duckdb::READ_WITHIN_PAGE_BYTES;
+  alignas(kPage) std::array<char, 2 * kPage> pages;
+  pages.fill('9');
+  duckdb::JSONTreeParser parser;
+  for (auto document : kDocuments) {
+    SCOPED_TRACE(document);
+    const auto size = document.size();
+    for (auto at : {size_t{100}, kPage - size - 10, kPage - size}) {
+      SCOPED_TRACE(at);
+      auto* data = pages.data() + at;
+      std::memcpy(data, document.data(), size);
+      std::memcpy(data + size, kAfter.data(), kAfter.size());
+      duckdb::JSONParseError error;
+      const auto* root = parser.Parse(data, size, error);
+      ASSERT_TRUE(root);
+      duckdb::JSONStringWriter parsed;
+      parsed.Value(*root);
+      EXPECT_EQ(parsed.ToString(), document);
+
+      duckdb::JSONStringWriter written;
+      ASSERT_TRUE(parser.Write(data, size, written, error));
+      EXPECT_EQ(written.ToString(), document);
+      EXPECT_TRUE(parser.IsValid(data, size, error));
+    }
+  }
+}
+
+TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
+  constexpr std::string_view kText = R"([1,-2,2.5,"x"])";
+  // The parser and document support move construction only. Keep both
+  // transfers and check that the final owners can still read the data.
+  duckdb::JSONTreeParser first;
+  duckdb::JSONTreeParser moved{std::move(first)};
+  duckdb::JSONTreeParser parser{std::move(moved)};
+
+  // The throwing parse API lives on JSONCommon. The parser alone reports
+  // errors through its output parameter.
+  const auto& root =
+    duckdb::JSONCommon::ReadDocument(parser, kText.data(), kText.size());
+  EXPECT_EQ(root.size, 4);
+  try {
+    duckdb::JSONCommon::ReadDocument(parser, "[1,", 3);
+    FAIL() << "An unfinished array must fail to parse";
+  } catch (const duckdb::InvalidInputException& error) {
+    EXPECT_TRUE(std::string_view{error.what()}.contains("Malformed JSON"))
+      << error.what();
+  }
+
+  auto document = duckdb::JSONDocument::Parse(kText.data(), kText.size());
+  duckdb::JSONDocument moved_document{std::move(*document)};
+  duckdb::JSONDocument final_document{std::move(moved_document)};
+  constexpr std::array kNumeric{true, true, true, false};
+  constexpr std::array kNumbers{1.0, -2.0, 2.5, 0.0};
+  size_t index = 0;
+  // The numeric predicates and conversion now belong to JSONNode.
+  final_document.GetRoot().IterateArray([&](duckdb::JSONValue value) {
+    ASSERT_LT(index, kNumbers.size());
+    const auto* node = value.GetNode();
+    ASSERT_TRUE(node);
+    EXPECT_EQ(node->IsNumber(), kNumeric[index]);
+    EXPECT_EQ(node->GetNumber(), kNumbers[index]);
+    ++index;
+  });
+  EXPECT_EQ(index, kNumbers.size());
+  const duckdb::JSONValue missing;
+  ASSERT_FALSE(missing.IsValid());
+  const duckdb::JSONNode invalid{.type = missing.GetType()};
+  EXPECT_FALSE(invalid.IsNumber());
+  EXPECT_EQ(invalid.GetNumber(), 0);
+
+  duckdb::JSONStringWriter writer;
+  writer.StartObject();
+  writer.Key("k");
+  writer.String("v");
+  writer.EndObject();
+  duckdb::JSONStringWriter moved_writer{std::move(writer)};
+  duckdb::JSONStringWriter assigned_writer;
+  assigned_writer = std::move(moved_writer);
+  EXPECT_EQ(assigned_writer.ToString(), R"({"k":"v"})");
+}
+
+TEST(JsonDocumentTest, RawSlicesReferToOriginalTextAfterRetry) {
+  duckdb::JSONTreeParser parser{duckdb::JSON_TYPE_READ_FLAGS};
+  constexpr std::string_view kText = R"({"a": [1,  2,], "b": 3,})";
+  size_t attempts = 0;
+  duckdb::JSONParseError error;
+  const auto read =
+    [&](simdjson::ondemand::document& document,
+        const duckdb::JSONSource& source) -> simdjson::error_code {
+    if (++attempts == 1) {
+      return simdjson::TAPE_ERROR;
+    }
+    EXPECT_TRUE(source.commas);
+    simdjson::ondemand::object object;
+    if (auto failed = document.get_object().get(object)) {
+      return failed;
+    }
+    simdjson::ondemand::value a;
+    if (auto failed = object.find_field("a").get(a)) {
+      return failed;
+    }
+    std::string_view slice;
+    if (auto failed = a.raw_json().get(slice)) {
+      return failed;
+    }
+    EXPECT_EQ(source.Original(slice), "[1,  2,]");
+    simdjson::ondemand::value b;
+    if (auto failed = object.find_field("b").get(b)) {
+      return failed;
+    }
+    EXPECT_EQ(source.Token(b.raw_json_token()), "3");
+    return simdjson::SUCCESS;
+  };
+  ASSERT_TRUE(
+    duckdb::JSONReader::Read(parser, kText.data(), kText.size(), error, read));
+  EXPECT_EQ(attempts, 2);
+
+  attempts = 0;
+  constexpr std::string_view kPlain = "[1, 2]";
+  ASSERT_TRUE(duckdb::JSONReader::Read(
+    parser, kPlain.data(), kPlain.size(), error,
+    [&](simdjson::ondemand::document&, const duckdb::JSONSource& source) {
+      ++attempts;
+      EXPECT_FALSE(source.commas);
+      return simdjson::SUCCESS;
+    }));
+  EXPECT_EQ(attempts, 1);
+}
+
+}  // namespace

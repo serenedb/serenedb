@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+/// Copyright 2025 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -20,75 +20,56 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
-#include <deque>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/optional_idx.hpp>
 #include <iresearch/function/function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
+#include "catalog/lookup.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/rights.h"
+#include "catalog/role_graph.h"
+#include "catalog/view.h"
 
 namespace sdb::pg {
 
-struct SessionSchema {
-  std::string name;
-  duckdb::optional_ptr<duckdb::SchemaCatalogEntry> entry;
-  bool system;
+struct OtherSession {
+  uint64_t number = 0;
+  catalog::VersionPtr objects;
 };
-
-struct SessionTemporary {
-  duckdb::CatalogTransaction transaction;
-  duckdb::SchemaCatalogEntry& schema;
-};
-
-struct RegOutRecent {
-  uint64_t key = 0;
-  std::string_view text;
-};
-
-inline constexpr size_t kRegOutLimit = 4096;
 
 struct Session {
+  Session(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : context{&context},
+      scope{scope},
+      lookup{catalog::RunLookup(context, scope)},
+      observer{lookup.View(), *lookup.ActsAs().lookups} {}
+
+  const catalog::CatalogView& View() const noexcept { return lookup.View(); }
+  const catalog::RoleAccess& Role() const noexcept {
+    return *lookup.ActsAs().lookups;
+  }
+  bool Sees(const catalog::Object& object) const {
+    return observer.Sees(object) && lookup.SeesPlaceOf(object);
+  }
+
   duckdb::ClientContext* context;
-  duckdb::RoleAccess role;
-  catalog::SereneDBCatalog* database;
-  std::optional<duckdb::CatalogTransaction> transaction;
-  std::vector<SessionSchema> search_path;
-  std::optional<SessionTemporary> temporary;
-  mutable irs::containers::FlatHashMap<std::pair<uint8_t, uint64_t>,
-                                       std::string_view>
-    reg_out;
-  mutable std::deque<std::string> reg_out_texts;
-  mutable std::array<RegOutRecent, 64> reg_out_recent;
-  mutable irs::containers::FlatHashMap<
-    std::string, duckdb::optional_ptr<duckdb::SchemaCatalogEntry>>
-    usable_schemas;
-  mutable irs::containers::FlatHashMap<duckdb::idx_t, duckdb::SchemaView>
-    schema_views;
+  const catalog::RunScope* scope;
+  catalog::Lookup lookup;
+  mutable catalog::Observer observer;
+  mutable std::optional<std::vector<OtherSession>> other_sessions;
 };
 
-Session MakeSession(
-  duckdb::ClientContext* context, duckdb::optional_idx caller = {},
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
-    body_search_path = nullptr);
+inline Session MakeSession(duckdb::ClientContext* context,
+                           const catalog::RunScope* scope = nullptr) {
+  return Session{*context, scope};
+}
 
 struct SessionState final : duckdb::FunctionLocalState {
-  explicit SessionState(
-    duckdb::ClientContext* context, duckdb::optional_idx caller,
-    duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
-      body_search_path)
-    : session{MakeSession(context, caller, body_search_path)} {}
+  SessionState(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : session{context, scope} {}
 
   Session session;
 };

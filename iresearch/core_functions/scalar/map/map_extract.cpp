@@ -97,7 +97,7 @@ static void MapExtractListFunc(DataChunk &args, ExpressionState &state, Vector &
 	}
 }
 
-static unique_ptr<BaseStatistics> MapExtractValueStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> MapExtractValueStats(ClientContext &, FunctionStatisticsInput &input) {
 	auto &entry_stats = ListStats::GetChildStats(input.child_stats[0]);
 	auto value_copy = StructStats::GetChildStats(entry_stats, 1).Copy();
 	// missing keys return NULL

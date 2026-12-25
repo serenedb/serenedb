@@ -6,6 +6,12 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+
 #include <cstdint>
 
 namespace duckdb {
@@ -24,7 +30,7 @@ idx_t GetBitPadding(const bitstring_t &bit_string) {
 }
 
 idx_t GetBitSize(const string_t &str) {
-	string error_message;
+	std::string error_message;
 	idx_t str_len;
 	if (!Bit::TryGetBitStringSize(str, str_len, &error_message)) {
 		throw ConversionException(error_message);
@@ -33,30 +39,28 @@ idx_t GetBitSize(const string_t &str) {
 }
 
 void ToBitThrow(string_t str, bitstring_t &output_str) {
-	string error_message;
+	std::string error_message;
 	if (!Bit::ToBit(str, output_str, &error_message)) {
 		throw ConversionException(error_message);
 	}
 }
 
-void AssignInvalidCharacterError(char c, string *error_message) {
-	auto error = StringUtil::Format("Invalid character encountered in string -> bit conversion: '%s'", string(1, c));
+void AssignInvalidCharacterError(char c, std::string *error_message) {
+	auto error =
+	    absl::StrCat("Invalid character encountered in string -> bit conversion: '", std::string_view(&c, 1), "'");
 	HandleCastError::AssignError(error, error_message);
 }
 
-bool GetByteFromHex(char char_1, char char_2, data_t &output, string *error_message) {
-	if (!StringUtil::CharacterIsHex(char_1)) {
+bool GetByteFromHex(char char_1, char char_2, data_t &output, std::string *error_message) {
+	if (!absl::ascii_isxdigit(char_1)) {
 		AssignInvalidCharacterError(char_1, error_message);
 		return false;
 	}
-	if (!StringUtil::CharacterIsHex(char_2)) {
+	if (!absl::ascii_isxdigit(char_2)) {
 		AssignInvalidCharacterError(char_2, error_message);
 		return false;
 	}
-	auto major = StringUtil::GetHexValue(char_1);
-	auto minor = StringUtil::GetHexValue(char_2);
-
-	output = UnsafeNumericCast<uint8_t>((major << 4) | minor);
+	output = UnsafeNumericCast<uint8_t>(absl::HexDigitValue(char_1) << 4 | absl::HexDigitValue(char_2));
 	return true;
 }
 
@@ -125,7 +129,7 @@ void Bit::ToString(bitstring_t bits, char *output) {
 	}
 }
 
-bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, string *error_message) {
+bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, std::string *error_message) {
 	auto len = str.GetSize();
 	auto data = const_data_ptr_cast(str.GetData());
 	idx_t bit_count = len != 0 && data[0] == 'x' ? 4 * (len - 1) : len;
@@ -133,7 +137,7 @@ bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, string *error_messag
 	return true;
 }
 
-bool Bit::ToBit(string_t str, bitstring_t &output_str, string *error_message) {
+bool Bit::ToBit(string_t str, bitstring_t &output_str, std::string *error_message) {
 	auto data = str.GetData();
 	auto len = str.GetSize();
 	if (len == 0) {
@@ -180,7 +184,7 @@ bool Bit::ToBit(string_t str, bitstring_t &output_str, string *error_message) {
 	return true;
 }
 
-bool Bit::HexToBit(string_t str, bitstring_t &output_str, string *error_message) {
+bool Bit::HexToBit(string_t str, bitstring_t &output_str, std::string *error_message) {
 	const auto data = str.GetData();
 	const auto len = str.GetSize() - 1;
 	auto output = data_ptr_cast(output_str.GetDataWriteable());
@@ -206,9 +210,9 @@ bool Bit::HexToBit(string_t str, bitstring_t &output_str, string *error_message)
 	return true;
 }
 
-string Bit::ToBit(string_t str) {
+std::string Bit::ToBit(string_t str) {
 	auto bit_len = GetBitSize(str);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(bit_len);
+	auto buffer = std::make_unique_for_overwrite<char[]>(bit_len);
 	bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit_len));
 	ToBitThrow(str, output_str);
 	return output_str.GetString();
@@ -223,8 +227,8 @@ void Bit::BlobToBit(string_t blob, bitstring_t &output_str) {
 	memcpy(output + 1, data, size);
 }
 
-string Bit::BlobToBit(string_t blob) {
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(blob.GetSize() + 1);
+std::string Bit::BlobToBit(string_t blob) {
+	auto buffer = std::make_unique_for_overwrite<char[]>(blob.GetSize() + 1);
 	bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(blob.GetSize() + 1));
 	Bit::BlobToBit(blob, output_str);
 	return output_str.GetString();
@@ -250,8 +254,8 @@ void Bit::BitToBlob(bitstring_t bit, string_t &output_blob) {
 	}
 }
 
-string Bit::BitToBlob(bitstring_t bit) {
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(bit.GetSize() - 1);
+std::string Bit::BitToBlob(bitstring_t bit) {
+	auto buffer = std::make_unique_for_overwrite<char[]>(bit.GetSize() - 1);
 	string_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit.GetSize() - 1));
 	Bit::BitToBlob(bit, output_str);
 	return output_str.GetString();
@@ -297,7 +301,7 @@ void Bit::ExtendBitString(const bitstring_t &input, idx_t bit_length, bitstring_
 	Bit::Finalize(result);
 }
 
-bool Bit::ValidateInputBitString(const string_t &input, string *error_message) {
+bool Bit::ValidateInputBitString(const string_t &input, std::string *error_message) {
 	const char *data = input.GetData();
 	auto len = input.GetSize();
 
@@ -320,21 +324,28 @@ idx_t Bit::OctetLength(bitstring_t bits) {
 }
 
 idx_t Bit::BitCount(bitstring_t bits) {
-	idx_t count = 0;
-	const char *buf = bits.GetData();
-	for (idx_t byte_idx = 1; byte_idx < OctetLength(bits) + 1; byte_idx++) {
-		for (idx_t bit_idx = 0; bit_idx < 8; bit_idx++) {
-			count += (buf[byte_idx] & (1 << bit_idx)) ? 1 : 0;
-		}
-	}
+	const auto count = irs::CountSetBits(
+	    OctetLength(bits), [](uint64_t word) { return word; }, const_data_ptr_cast(bits.GetData()) + 1);
 	return count - GetBitPadding(bits);
 }
 
+idx_t Bit::CountDifferent(bitstring_t left, bitstring_t right) {
+	D_ASSERT(BitLength(left) == BitLength(right));
+	return irs::CountSetBits(
+	    OctetLength(left), [](uint64_t l, uint64_t r) { return l ^ r; }, const_data_ptr_cast(left.GetData()) + 1,
+	    const_data_ptr_cast(right.GetData()) + 1);
+}
+
+idx_t Bit::CountCommon(bitstring_t left, bitstring_t right) {
+	D_ASSERT(BitLength(left) == BitLength(right));
+	const auto count = irs::CountSetBits(
+	    OctetLength(left), [](uint64_t l, uint64_t r) { return l & r; }, const_data_ptr_cast(left.GetData()) + 1,
+	    const_data_ptr_cast(right.GetData()) + 1);
+	return count - GetBitPadding(left);
+}
+
 idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {
-	const char *buf = bits.GetData();
-	auto len = bits.GetSize();
-	auto substr_len = BitLength(substring);
-	idx_t substr_idx = 0;
+	const auto substr_len = BitLength(substring);
 	const auto bits_len = BitLength(bits);
 	if (bits_len == 0 || substr_len > bits_len) {
 		return 0;
@@ -343,29 +354,27 @@ idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {
 		return 1;
 	}
 
-	for (idx_t bit_idx = GetBitPadding(bits); bit_idx < 8; bit_idx++) {
-		idx_t bit = buf[1] & (1 << (7 - bit_idx)) ? 1 : 0;
-		if (bit == GetBit(substring, substr_idx)) {
-			substr_idx++;
-			if (substr_idx == substr_len) {
-				return (bit_idx - GetBitPadding(bits)) - substr_len + 2;
-			}
-		} else {
-			substr_idx = 0;
-		}
+	const auto head_len = std::min<idx_t>(substr_len, 64);
+	const auto mask = ~uint64_t {0} >> (64 - head_len);
+	uint64_t head = 0;
+	for (idx_t i = 0; i < head_len; i++) {
+		head = head << 1 | GetBit(substring, i);
 	}
 
-	for (idx_t byte_idx = 2; byte_idx < len; byte_idx++) {
-		for (idx_t bit_idx = 0; bit_idx < 8; bit_idx++) {
-			idx_t bit = buf[byte_idx] & (1 << (7 - bit_idx)) ? 1 : 0;
-			if (bit == GetBit(substring, substr_idx)) {
-				substr_idx++;
-				if (substr_idx == substr_len) {
-					return (((byte_idx - 1) * 8) + bit_idx - GetBitPadding(bits)) - substr_len + 2;
-				}
-			} else {
-				substr_idx = 0;
-			}
+	const auto last_end = bits_len - (substr_len - head_len);
+	uint64_t window = 0;
+	for (idx_t end = 1; end <= last_end; end++) {
+		window = window << 1 | GetBit(bits, end - 1);
+		if (end < head_len || (window & mask) != head) {
+			continue;
+		}
+		const auto start = end - head_len;
+		auto matched = head_len;
+		while (matched < substr_len && GetBit(bits, start + matched) == GetBit(substring, matched)) {
+			matched++;
+		}
+		if (matched == substr_len) {
+			return start + 1;
 		}
 	}
 	return 0;

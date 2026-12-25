@@ -33,9 +33,8 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -63,6 +62,14 @@ std::string ToUtf8(std::string text) {
   return utf8;
 }
 
+std::string LocateAuthPath(std::string_view from, std::string_view name) {
+  const auto path = duckdb::Path::FromString(name);
+  if (path.IsAbsolute() || from.empty()) {
+    return std::string{name};
+  }
+  return duckdb::Path::FromString(from).Parent().Join(path).ToString();
+}
+
 namespace {
 
 constexpr uint32_t kMaxDepth = 10;
@@ -77,9 +84,7 @@ constinit const re2::LazyRE2 kQuoted = {
   re2::RE2::Latin1,
 };
 
-duckdb::FileSystem& Fs() {
-  return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
-}
+duckdb::FileSystem& Fs() { return irs::Runtime::Get().InternalFiles(); }
 
 std::string_view StripCr(std::string_view line) {
   return line.substr(0, line.find_last_not_of('\r') + 1);
@@ -186,12 +191,7 @@ class Tokenizer {
   }
 
   std::string Locate(std::string_view name, const AuthFileLine& line) const {
-    const std::string_view from = _result.files[line.file];
-    const auto path = duckdb::Path::FromString(name);
-    if (path.IsAbsolute() || from.empty()) {
-      return std::string{name};
-    }
-    return duckdb::Path::FromString(from).Parent().Join(path).ToString();
+    return LocateAuthPath(_result.files[line.file], name);
   }
 
   bool TokenizeFile(std::string path, const AuthFileLine& line, uint32_t depth,
@@ -202,7 +202,9 @@ class Tokenizer {
     }
     std::string text;
     try {
-      if (!Fs().FileExists(path)) {
+      auto read =
+        irs::TryReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+      if (!read) {
         if (!missing_ok) {
           return Fail(line, absl::StrCat("could not open file \"", path,
                                          "\": No such file or directory"));
@@ -211,8 +213,7 @@ class Tokenizer {
                  ToUtf8(std::move(path)), "\"");
         return true;
       }
-      text =
-        ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
+      text = ToUtf8(std::move(*read));
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
                                      duckdb::ErrorData{e}.RawMessage()));
@@ -338,11 +339,12 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     return {};
   }
   try {
-    if (!Fs().FileExists(path)) {
+    auto read =
+      irs::TryReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+    if (!read) {
       return {};
     }
-    text =
-      ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
+    text = ToUtf8(std::move(*read));
   } catch (const std::exception& e) {
     return absl::StrCat(what, " config file '", path, "' could not be read: ",
                         duckdb::ErrorData{e}.RawMessage());

@@ -1,125 +1,108 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/connection.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include <type_traits>
+#include <absl/strings/str_cat.h>
 
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
-#include "iresearch/common/winapi.hpp"
+#include <concepts>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
+#include "iresearch/main/query_parameters.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/query_result_stream.hpp"
-#include "iresearch/main/table_description.hpp"
+#include "iresearch/main/result_format.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 
+namespace sdb {
+
+struct SessionIdentity;
+
+}  // namespace sdb
 namespace duckdb {
 
-class ColumnDataCollection;
-class ClientContext;
-
-class DatabaseInstance;
-class DuckDB;
-class LogicalOperator;
-class ResultFormat;
-class SelectStatement;
-struct CSVReaderOptions;
-struct TableFunctionInfo;
-
-typedef void (*warning_callback_t)(std::string);
-
-//! A connection to a database. This represents a (client) connection that can
-//! be used to query the database.
 class Connection {
-public:
-	DUCKDB_API explicit Connection(DuckDB &database);
-	DUCKDB_API explicit Connection(DatabaseInstance &database);
-	DUCKDB_API explicit Connection(shared_ptr<ClientContext> context);
-	// disable copy constructors
-	Connection(const Connection &other) = delete;
-	Connection &operator=(const Connection &) = delete;
-	//! enable move constructors
-	DUCKDB_API Connection(Connection &&other) noexcept;
-	DUCKDB_API ~Connection();
+ public:
+  Connection();
+  explicit Connection(const sdb::SessionIdentity& identity);
 
-	shared_ptr<ClientContext> context;
+  void Interrupt() { context->Interrupt(); }
 
-public:
-	//! Interrupts the current query. Async-signal-safe
-	DUCKDB_API void Interrupt();
+  std::unique_ptr<QueryResult> Query(std::string_view query) {
+    return context->Query(query, QueryParameters{});
+  }
+  std::unique_ptr<QueryResult> Query(
+    std::unique_ptr<SQLStatement> statement,
+    std::shared_ptr<ResultFormat> format = nullptr) {
+    return context->Query(std::move(statement), std::move(format));
+  }
+  template<typename... Args>
+  std::unique_ptr<QueryResult> Query(std::string_view query, Args... args) {
+    identifier_map_t<BoundParameterData> values;
+    (values.emplace(Identifier{absl::StrCat(values.size() + 1)},
+                    BoundParameterData{Value::CreateValue<Args>(args)}),
+     ...);
+    QueryParameters parameters;
+    parameters.statement_args = values;
+    return context->Query(query, std::move(parameters));
+  }
+  template<std::derived_from<ResultFormat> Format>
+  std::unique_ptr<QueryResult> Query(std::string_view query,
+                                     std::shared_ptr<Format> format) {
+    return context->Query(query, QueryParameters{.format = std::move(format)});
+  }
 
-	//! Blocking. Runs the query to completion and returns its handle. The result is retained: it can be read
-	//! repeatedly and at random.
-	DUCKDB_API unique_ptr<QueryResult> Query(std::string_view query);
-	DUCKDB_API unique_ptr<QueryResult> Query(unique_ptr<SQLStatement> statement,
-	                                         shared_ptr<ResultFormat> format = nullptr);
-	// prepared statements
-	template <typename... ARGS>
-	unique_ptr<QueryResult> Query(std::string_view query, ARGS... args) {
-		vector<Value> values;
-		return QueryParamsRecursive(query, values, args...);
-	}
-	//! Overload resolution otherwise prefers the prepared-statement template above for a derived format pointer
-	template <class FORMAT, typename std::enable_if<std::is_base_of<ResultFormat, FORMAT>::value, int>::type = 0>
-	unique_ptr<QueryResult> Query(std::string_view query, shared_ptr<FORMAT> format) {
-		return Query(query, shared_ptr<ResultFormat>(std::move(format)));
-	}
+  std::unique_ptr<QueryResult> Submit(std::string_view query,
+                                      const QueryParameters& parameters = {}) {
+    return context->Submit(query, parameters);
+  }
+  std::unique_ptr<QueryResult> Submit(std::unique_ptr<SQLStatement> statement,
+                                      const QueryParameters& parameters = {}) {
+    return context->Submit(std::move(statement), parameters);
+  }
 
-	//! Non-blocking. Submits the query and returns its handle. The engine runs it iff threads - external_threads > 0,
-	//! but produces no data until the caller either calls a materializing method on the handle or opens a
-	//! QueryResultStream on it. The query may only contain a single statement.
-	DUCKDB_API unique_ptr<QueryResult> Submit(std::string_view query, const QueryParameters &query_parameters = {});
-	//! Non-blocking. As above, for a parsed statement and for bound parameter values
-	DUCKDB_API unique_ptr<QueryResult> Submit(unique_ptr<SQLStatement> statement,
-	                                          const QueryParameters &query_parameters = {});
+  std::unique_ptr<PreparedStatement> Prepare(
+    std::string_view query, ClientContext::ParameterTypes types = nullptr) {
+    return context->Prepare(query, types);
+  }
+  std::unique_ptr<PreparedStatement> Prepare(
+    std::unique_ptr<SQLStatement> statement,
+    ClientContext::ParameterTypes types = nullptr,
+    optional_ptr<const Identifier> name = nullptr) {
+    return context->Prepare(std::move(statement), types, name);
+  }
 
-	//! Prepare the specified query, returning a prepared statement object.
-	//! Optional `parameter_type_hints` pins per-parameter bind types
-	//! (e.g. PG protocol Parse OIDs). See ClientContext::Prepare for semantics.
-	DUCKDB_API unique_ptr<PreparedStatement>
-	Prepare(std::string_view query,
-	        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
-	//! Prepare the specified statement, returning a prepared statement object
-	DUCKDB_API unique_ptr<PreparedStatement>
-	Prepare(unique_ptr<SQLStatement> statement,
-	        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr,
-	        optional_ptr<const Identifier> name = nullptr);
+  std::vector<std::unique_ptr<SQLStatement>> ExtractStatements(
+    std::string_view query);
 
-	//! Get the table info of a specific table, or nullptr if it cannot be found.
-	DUCKDB_API unique_ptr<TableDescription> TableInfo(const Identifier &database_name, const Identifier &schema_name,
-	                                                  const Identifier &table_name);
-	//! Get the table info of a specific table, or nullptr if it cannot be found. Uses INVALID_CATALOG and
-	//! DEFAULT_SCHEMA.
-	DUCKDB_API unique_ptr<TableDescription> TableInfo(const Identifier &table_name);
+  void BeginTransaction();
+  void Commit();
+  void Rollback();
 
-	//! Extract a set of SQL statements from a specific query
-	DUCKDB_API vector<unique_ptr<SQLStatement>>
-	ExtractStatements(std::string_view query, vector<idx_t> *raw_statement_ends = nullptr, bool wrap_multi = true);
-	//! Extract the logical plan that corresponds to a query
-	DUCKDB_API unique_ptr<LogicalOperator> ExtractPlan(std::string_view query);
-
-	DUCKDB_API void BeginTransaction();
-	DUCKDB_API void Commit();
-	DUCKDB_API void Rollback();
-
-protected:
-	//! Identified used to uniquely identify connections to the database.
-	connection_t connection_id;
-
-private:
-	unique_ptr<QueryResult> QueryParamsRecursive(std::string_view query, vector<Value> &values);
-
-	template <typename T, typename... ARGS>
-	unique_ptr<QueryResult> QueryParamsRecursive(std::string_view query, vector<Value> &values, T value, ARGS... args) {
-		values.push_back(Value::CreateValue<T>(value));
-		return QueryParamsRecursive(query, values, args...);
-	}
+  std::shared_ptr<ClientContext> context;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

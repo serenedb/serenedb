@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -31,11 +30,10 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -95,14 +93,14 @@ void Fill(duckdb::Vector& ids, duckdb::Vector& payloads, size_t run,
 LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
   constexpr size_t kChunkRows = 100;
   auto chunks =
-    std::make_shared<std::vector<duckdb::unique_ptr<duckdb::DataChunk>>>();
+    std::make_shared<std::vector<std::unique_ptr<duckdb::DataChunk>>>();
   for (size_t at = 0; at < count; at += kChunkRows) {
     const auto size = std::min(kChunkRows, count - at);
-    auto& chunk = *chunks->emplace_back(duckdb::make_uniq<duckdb::DataChunk>());
+    auto& chunk = *chunks->emplace_back(std::make_unique<duckdb::DataChunk>());
     chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
-    chunk.SetCardinality(size);
+    chunk.SetCardinalityUnsafe(size);
   }
   LoggedRows rows{.first = 7, .columns = {1, 2}, .chunks = chunks->size()};
   rows.scan = [chunks](sdb::search::ChunkVisit visit) {
@@ -235,41 +233,62 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   delta.rows.push_back(std::move(rows));
   auto record = Record(delta);
 
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
-  auto& context = *connection.context;
+  duckdb::Connection connection;
   sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   try {
-    sdb::search::ReplayStoreDelta(context, &replay,
-                                  &duckdb::Catalog::GetSystemCatalog(context),
-                                  object, stream, irs::BuildVersions().written);
+    sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                  irs::BuildVersions().written);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
   } catch (const irs::SqlException& e) {
     EXPECT_STREQ(e.what(), "search WAL: rows longer than their chunks");
   }
 }
 
-TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
-  auto delta = Delta(60, 250);
-  sdb::search::PackDelta(delta, kFrame, irs::Serial);
-  ASSERT_FALSE(irs::compression::IsPlain(delta.rows.front().staged));
-  for (const auto& value : delta.segments.front().staged) {
-    ASSERT_FALSE(irs::compression::IsPlain(*value));
+TEST(SearchLogEntry, AnInsertIsCutWhereItsColumnsChange) {
+  constexpr size_t kRows = 250;
+  const std::vector<std::vector<irs::field_id>> layouts{{1, 2}, {1, 2}, {3, 2}};
+  std::mt19937_64 random{1};
+  StoreDelta delta;
+  uint64_t first = 7;
+  for (const auto& columns : layouts) {
+    auto rows = Rows(60, kRows, random);
+    rows.first = first;
+    rows.columns = columns;
+    first += kRows;
+    delta.rows.push_back(std::move(rows));
   }
-  auto record = Record(delta);
+  auto record = PackedRecord(delta);
 
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection;
+  sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, irs::BuildVersions().written);
+  sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                irs::BuildVersions().written);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
+  EXPECT_EQ(replay.MemoryEnd(), first);
+  std::vector<std::pair<size_t, std::vector<irs::field_id>>> pieces;
+  for (const auto& piece : replay.Cut()) {
+    size_t rows = 0;
+    const auto chunks = replay.Chunks(piece);
+    for (const auto& chunk : chunks) {
+      EXPECT_EQ(*chunk.columns, *chunks.front().columns);
+      rows += chunk.rows->size();
+    }
+    pieces.emplace_back(rows, *chunks.front().columns);
+  }
+  ASSERT_EQ(pieces.size(), 2);
+  EXPECT_EQ(pieces[0].first, 2 * kRows);
+  EXPECT_EQ(pieces[0].second, layouts[0]);
+  EXPECT_EQ(pieces[1].first, kRows);
+  EXPECT_EQ(pieces[1].second, layouts[2]);
 }
 
 constexpr uint64_t kSegment = 7;
@@ -278,9 +297,9 @@ StoreDelta Added(duckdb::StorageVersion version) {
   StoreDelta delta;
   auto& added = delta.add.emplace_back();
   added.files.id = kSegment;
-  added.files.Add(irs::kSegFile, kSegment, 50);
-  added.files.Add(irs::kColFile, 3, 100);
-  added.files.Add(irs::kIdxFile, kSegment, 200);
+  added.files.Add(irs::kSegFile, kSegment, 50, {});
+  added.files.Add(irs::kColFile, 3, 100, "\"column-tag\"");
+  added.files.Add(irs::kIdxFile, kSegment, 200, {});
   added.rows = 5;
   added.version = version;
   return delta;
@@ -288,16 +307,14 @@ StoreDelta Added(duckdb::StorageVersion version) {
 
 std::optional<irs::SegmentEntry> Replayed(std::string record,
                                           duckdb::StorageVersion file) {
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
-  auto& context = *connection.context;
+  duckdb::Connection connection;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   sdb::search::StoreReplay replay;
-  sdb::search::ReplayStoreDelta(context, &replay,
-                                &duckdb::Catalog::GetSystemCatalog(context),
-                                object, stream, file);
+  sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                file);
   object.End();
   if (replay.Segments().empty()) {
     return std::nullopt;
@@ -455,35 +472,6 @@ TEST(SearchLogEntry, ASegmentIsReadAcrossBuilds) {
     ASSERT_TRUE(logged);
     EXPECT_EQ(data, logged->version);
   }
-}
-
-TEST(SearchLogEntry, ASegmentOfADuckDBStorageVersionIsRefused) {
-  const tests::FakeBuild build{2, 1, 2};
-  const auto refusal = Refusal(Record(Added(duckdb::StorageVersion::V1_4_0)),
-                               tests::SdbVersion(2));
-  EXPECT_NE(refusal.find("segment 0000000000000007 has storage version 67, "
-                         "and this build reads storage versions sdb_v1 "
-                         "through sdb_v2"),
-            std::string::npos)
-    << refusal;
-}
-
-TEST(SearchLogEntry, AReplayWithoutATableChecksNoSegment) {
-  std::string record;
-  {
-    const tests::FakeBuild old{1, 1, 1};
-    record = Record(Added(tests::SdbVersion(1)));
-  }
-  const tests::FakeBuild newer{2, 2, 2};
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
-  duckdb::MemoryStream stream{
-    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
-  duckdb::BinaryDeserializer object{stream};
-  object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, tests::SdbVersion(1));
-  object.End();
-  EXPECT_EQ(stream.GetPosition(), record.size());
 }
 
 TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {

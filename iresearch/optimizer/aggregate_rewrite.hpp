@@ -26,7 +26,7 @@ struct AggregateRewriteSource {
 	DUCKDB_API static AggregateRewriteSource Input();
 	DUCKDB_API static AggregateRewriteSource Stage(idx_t stage_index);
 
-	bool operator==(const AggregateRewriteSource &other) const;
+	bool operator==(const AggregateRewriteSource &other) const = default;
 
 	AggregateRewriteSourceType type;
 	idx_t stage_index;
@@ -35,21 +35,21 @@ struct AggregateRewriteSource {
 //! One topologically ordered aggregate stage. Original group keys form the prefix of every stage's groups.
 struct AggregateRewriteStage {
 	DUCKDB_API AggregateRewriteStage(TableIndex group_index, TableIndex aggregate_index,
-	                                 vector<AggregateRewriteSource> sources, vector<unique_ptr<Expression>> groups,
-	                                 vector<unique_ptr<Expression>> aggregates);
+	                                 std::vector<AggregateRewriteSource> sources, std::vector<std::unique_ptr<Expression>> groups,
+	                                 std::vector<std::unique_ptr<Expression>> aggregates);
 
 	TableIndex group_index;
 	TableIndex aggregate_index;
-	vector<AggregateRewriteSource> sources;
-	vector<unique_ptr<Expression>> groups;
-	vector<unique_ptr<Expression>> aggregates;
+	std::vector<AggregateRewriteSource> sources;
+	std::vector<std::unique_ptr<Expression>> groups;
+	std::vector<std::unique_ptr<Expression>> aggregates;
 };
 
 //! An aggregate DAG. The result expression may reference the output of result_stage.
 struct AggregateRewritePlan {
-	vector<AggregateRewriteStage> stages;
+	std::vector<AggregateRewriteStage> stages;
 	idx_t result_stage = DConstants::INVALID_INDEX;
-	unique_ptr<Expression> result;
+	std::unique_ptr<Expression> result;
 };
 
 struct AggregateRewriteInput {
@@ -66,39 +66,39 @@ struct AggregateRewriteInput {
 //! Statistics exposed to a cost-based aggregate rewrite callback.
 struct AggregateRewriteCostInput {
 	DUCKDB_API AggregateRewriteCostInput(AggregateRewriteInput &rewrite_input, optional_idx input_cardinality,
-	                                     vector<optional_ptr<const BaseStatistics>> argument_statistics);
+	                                     std::vector<optional_ptr<const BaseStatistics>> argument_statistics);
 
 	AggregateRewriteInput &rewrite_input;
 	optional_idx input_cardinality;
-	vector<optional_ptr<const BaseStatistics>> argument_statistics;
+	std::vector<optional_ptr<const BaseStatistics>> argument_statistics;
 };
 
 //! Applies a direct aggregate callback and returns its replacement expression, if any.
-DUCKDB_API unique_ptr<Expression> TryDirectAggregateRewrite(AggregateRewriteInput &input);
+DUCKDB_API std::unique_ptr<Expression> TryDirectAggregateRewrite(AggregateRewriteInput &input);
 
 struct FrequencyAggregateFinalizeInput {
 	DUCKDB_API FrequencyAggregateFinalizeInput(AggregateRewriteInput &rewrite_input, TableIndex aggregate_index,
-	                                           unique_ptr<Expression> value, unique_ptr<Expression> frequency,
-	                                           unique_ptr<Expression> filter, unique_ptr<Expression> order_key);
+	                                           std::unique_ptr<Expression> value, std::unique_ptr<Expression> frequency,
+	                                           std::unique_ptr<Expression> filter, std::unique_ptr<Expression> order_key);
 
 	AggregateRewriteInput &rewrite_input;
 	TableIndex aggregate_index;
-	unique_ptr<Expression> value;
-	unique_ptr<Expression> frequency;
-	unique_ptr<Expression> filter;
-	unique_ptr<Expression> order_key;
+	std::unique_ptr<Expression> value;
+	std::unique_ptr<Expression> frequency;
+	std::unique_ptr<Expression> filter;
+	std::unique_ptr<Expression> order_key;
 };
 
 struct FrequencyAggregateFinalizeResult {
-	vector<unique_ptr<Expression>> aggregates;
-	unique_ptr<Expression> result;
+	std::vector<std::unique_ptr<Expression>> aggregates;
+	std::unique_ptr<Expression> result;
 };
 
 typedef FrequencyAggregateFinalizeResult (*frequency_aggregate_finalize_t)(FrequencyAggregateFinalizeInput &input);
 
 //! Builds the shared relational frequency stage and delegates the terminal aggregates and projection to the function.
 struct FrequencyAggregateRewrite {
-	DUCKDB_API static unique_ptr<AggregateRewritePlan>
+	DUCKDB_API static std::unique_ptr<AggregateRewritePlan>
 	Create(AggregateRewriteInput &input, bool ignore_nulls, bool retain_order, frequency_aggregate_finalize_t finalize);
 };
 

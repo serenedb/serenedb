@@ -28,7 +28,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -42,7 +41,6 @@
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "memory_output.hpp"
 
@@ -79,9 +77,7 @@ const std::vector<uint32_t>& IndexNorms() {
       return out;
     }
     const char* field = std::getenv("NORM_FIELD");
-    auto& db = irs::DuckDBEngine::Instance().instance();
-    const auto reader =
-      bench::OpenIndex(db, duckdb::FileSystem::GetFileSystem(db), path);
+    const auto reader = bench::OpenIndex(path);
     for (const auto& segment : reader) {
       for (const auto id : segment.FieldIds()) {
         if (field != nullptr && id != std::strtoul(field, nullptr, 10)) {
@@ -97,7 +93,7 @@ const std::vector<uint32_t>& IndexNorms() {
         }
         const auto docs = static_cast<uint32_t>(segment.Docs());
         for (uint32_t d = 0; d != docs; ++d) {
-          out.push_back(norms->Get(irs::doc_limits::min() + d));
+          out.push_back(norms->Get(d));
         }
       }
     }
@@ -168,8 +164,7 @@ struct MainColumn {
       for (size_t r = 0; r != rows; ++r) {
         uint32_t v = values[lo + r];
         if (escapes && v >= kEscape) {
-          exceptions[g].emplace_back(
-            static_cast<uint32_t>(lo + r + irs::doc_limits::min()), v);
+          exceptions[g].emplace_back(static_cast<uint32_t>(lo + r), v);
           v = kEscape;
         }
         const auto at = data.size();
@@ -180,16 +175,15 @@ struct MainColumn {
     }
     data.resize(data.size() + kSlack, 0);
     for (size_t g = 0; g != rgs; ++g) {
-      bases.push_back(data.data() + offsets[g] -
-                      (g * kRgRows + irs::doc_limits::min()) * widths[g]);
+      bases.push_back(data.data() + offsets[g] - (g * kRgRows) * widths[g]);
     }
   }
 
   size_t Bytes() const noexcept { return bytes; }
 
   void Enter(uint32_t doc) noexcept {
-    rg = (doc - irs::doc_limits::min()) / kRgRows;
-    first = static_cast<uint32_t>(rg * kRgRows + irs::doc_limits::min());
+    rg = doc / kRgRows;
+    first = static_cast<uint32_t>(rg * kRgRows);
     end = first + kRgRows;
   }
 
@@ -254,7 +248,7 @@ struct MainColumn {
 struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
-  duckdb::shared_ptr<duckdb::InputFile> in;
+  std::shared_ptr<duckdb::InputFile> in;
   std::unique_ptr<irs::NormColumnReader> column;
   irs::NormReader::ptr reader;
   size_t bytes = 0;
@@ -282,8 +276,10 @@ struct PackedColumn {
   IRS_FORCE_INLINE void Fetch(const uint32_t* IRS_RESTRICT docs,
                               uint32_t* IRS_RESTRICT out) noexcept {
     reader->GetPostingBlock(
-      std::span<const irs::doc_id_t, kBlock>{docs, kBlock},
-      std::span<uint32_t, kBlock>{out, kBlock}, irs::doc_limits::invalid());
+      std::span<const irs::doc_id_t, kBlock>{
+        reinterpret_cast<const irs::doc_id_t*>(docs), kBlock},
+      irs::PostingNorms{out, irs::PostingNorms::extent},
+      irs::doc_limits::kInvalid, {});
   }
 };
 
@@ -326,8 +322,7 @@ struct VarColumn {
         ctrl |= uint64_t{1} << i;
         const auto w = std::min(v, kEscape);
         if (w == kEscape) {
-          exceptions.list.emplace_back(
-            static_cast<uint32_t>(r + irs::doc_limits::min()), v);
+          exceptions.list.emplace_back(static_cast<uint32_t>(r), v);
         }
         data.push_back(static_cast<uint8_t>(w));
         data.push_back(static_cast<uint8_t>(w >> 8));
@@ -347,7 +342,7 @@ struct VarColumn {
     const uint8_t* d = data.data();
     uint32_t escaped = 0;
     for (size_t i = 0; i != kBlock; ++i) {
-      const uint32_t r = docs[i] - irs::doc_limits::min();
+      const uint32_t r = docs[i];
       const uint8_t* rec = h + size_t{r / kGroup} * kHead;
       const uint32_t j = r % kGroup;
       const uint64_t ctrl = absl::little_endian::Load64(rec + 4);
@@ -437,8 +432,7 @@ struct LineColumn {
           if (wide < highs) {
             p[highs_at + wide] = 0xFF;
           }
-          exceptions.list.emplace_back(
-            static_cast<uint32_t>(r + irs::doc_limits::min()), v);
+          exceptions.list.emplace_back(static_cast<uint32_t>(r), v);
         } else {
           p[j] = static_cast<uint8_t>(v);
           p[highs_at + wide] = static_cast<uint8_t>(v >> 8);
@@ -463,7 +457,7 @@ struct LineColumn {
     const uint64_t fmask = kk == 64 ? ~uint64_t{0} : (uint64_t{1} << kk) - 1;
     uint32_t escaped = 0;
     for (size_t i = 0; i != kBlock; ++i) {
-      const uint32_t r = docs[i] - irs::doc_limits::min();
+      const uint32_t r = docs[i];
       const auto line = static_cast<uint32_t>((r * m) >> 36);
       const uint32_t j = r - line * kk;
       const uint8_t* p = d + size_t{line} * kLine;
@@ -478,7 +472,7 @@ struct LineColumn {
     }
     if (escaped != 0) [[unlikely]] {
       for (size_t i = 0; i != kBlock; ++i) {
-        const uint32_t r = docs[i] - irs::doc_limits::min();
+        const uint32_t r = docs[i];
         const uint32_t line = r / kk;
         const uint32_t j = r - line * kk;
         const uint8_t* p = d + size_t{line} * kLine;
@@ -559,7 +553,7 @@ struct Fixture {
       }
       std::sort(out, out + kBlock);
       for (uint32_t i = 0; i != kBlock; ++i) {
-        out[i] += irs::doc_limits::min();
+        out[i] += irs::doc_limits::kMin;
       }
     }
     return docs;
@@ -596,7 +590,7 @@ IRS_FORCE_INLINE float Score(const uint32_t* IRS_RESTRICT norms,
 template<Mode M, typename Column>
 void Run(benchmark::State& state, Column& column,
          const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[kBlock];
+  alignas(64) uint32_t out[irs::PostingNorms::extent];
   alignas(64) float freqs[kBlock];
   for (size_t i = 0; i != kBlock; ++i) {
     freqs[i] = static_cast<float>(1 + i % 4);
@@ -620,12 +614,12 @@ void Run(benchmark::State& state, Column& column,
 template<typename Column>
 bool Check(Column& column, const Fixture& f,
            const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[kBlock];
+  alignas(64) uint32_t out[irs::PostingNorms::extent];
   for (size_t b = 0; b < kBlocks; b += 97) {
     const auto* block = docs.data() + b * kBlock;
     column.Fetch(block, out);
     for (size_t i = 0; i != kBlock; ++i) {
-      if (out[i] != f.values[block[i] - irs::doc_limits::min()]) {
+      if (out[i] != f.values[block[i]]) {
         return false;
       }
     }

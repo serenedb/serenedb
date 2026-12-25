@@ -1,6 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
 
 # We directly compare to the number of bytes written in the last statement,
 # which is the block size.
@@ -17,7 +20,7 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.test AS SELECT 1;
+CREATE TABLE db.public.test AS SELECT 1;
 
 statement ok
 DROP DATABASE db;

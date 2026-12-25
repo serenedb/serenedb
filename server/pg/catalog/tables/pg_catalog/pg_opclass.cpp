@@ -20,11 +20,9 @@
 
 #include <string_view>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/tokenizer.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
@@ -42,9 +40,9 @@ struct Opclass {
 };
 
 constexpr std::array kOpclasses{
-  Opclass{kPgOpclassIvf, catalog::kIVFKind, kFloat4Array},
-  Opclass{kPgOpclassHnsw, catalog::kHNSWKind, kFloat4Array},
-  Opclass{kPgOpclassIncluded, catalog::kIncludedKind, kAny},
+  Opclass{kPgOpclassIvf, catalog::kIvfKeyMethod, irs::pg::kFloat4Array},
+  Opclass{kPgOpclassHnsw, catalog::kHnswKeyMethod, irs::pg::kFloat4Array},
+  Opclass{kPgOpclassIncluded, catalog::kIncludedKeyMethod, irs::pg::kAny},
 };
 
 class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
@@ -53,35 +51,35 @@ class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
 
   static constexpr std::tuple kSources{
     ArraySource<Opclass>{&LoadStatic<kOpclasses>, {}, {}},
-    CatalogSource{kTokenizerTypes, SystemSchemas::Skip, kOpclassIndexes}};
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kDictionaries,
+      .indexes = kOpclassIndexes,
+    }};
 
   static constexpr auto kOpclassMethod =
-    Col<"opcmethod">([](const auto&) { return kPgAmInverted; });
+    Col<"opcmethod">(kAlways<kPgAmInverted>);
 
   static constexpr auto kBuiltin = Shape<kSql, const Opclass>(
     Col<"oid">(&Opclass::oid), kOpclassMethod, Col<"opcname">(&Opclass::name),
-    Col<"opcnamespace">([](const auto&) { return kPgCatalogSchema; }),
-    Col<"opcowner">([](const auto&) { return kRootUser; }),
+    Col<"opcnamespace">(kAlways<irs::pg::kPgCatalogSchema>),
+    Col<"opcowner">(kAlways<catalog::kBootstrapRole>),
     Col<"opcintype">(&Opclass::type));
 
-  static constexpr auto kTokenizer =
-    Shape<kSql, const catalog::TokenizerCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid), kOpclassMethod,
-      Col<"opcname">(&duckdb::CatalogEntry::name),
-      Col<"opcnamespace">(&duckdb::CatalogEntry::ParentSchemaOid),
-      Col<"opcowner">(
-        [](const auto& opclass) { return opclass.permissions.owner; }),
-      Col<"opcintype">([](const auto&) { return int64_t{kText}; }));
+  static constexpr auto kDictionary = Shape<kSql, const Object>(
+    Col<"oid">(kOid), kOpclassMethod, Col<"opcname">(kName),
+    Col<"opcnamespace">(kSchema), Col<"opcowner">(kOwner),
+    Col<"opcintype">(kAlways<irs::pg::kText>));
 
   void Row(const Opclass& opclass) { Emit<kBuiltin>(opclass); }
 
-  void Row(const catalog::TokenizerCatalogEntry& tokenizer) {
-    Emit<kTokenizer>(tokenizer);
+  void Row(const Object& object, const catalog::DictionaryDefinition&) {
+    Emit<kDictionary>(object);
   }
 };
 
 }  // namespace
 
-SystemTable gPgOpclass = SystemTableOf<PgOpclass>();
+constinit const SystemTable gPgOpclass = SystemTableOf<PgOpclass>();
 
 }  // namespace sdb::pg

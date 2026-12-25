@@ -15,11 +15,11 @@ class ColumnDataCollection;
 
 class ColumnDataChunkIterationHelper {
 public:
-	DUCKDB_API ColumnDataChunkIterationHelper(const ColumnDataCollection &collection, vector<column_t> column_ids);
+	DUCKDB_API ColumnDataChunkIterationHelper(const ColumnDataCollection &collection, std::vector<column_t> column_ids);
 
 private:
 	const ColumnDataCollection &collection;
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 
 private:
 	class ColumnDataChunkIterator;
@@ -27,20 +27,20 @@ private:
 	class ColumnDataChunkIterator {
 	public:
 		DUCKDB_API ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
-		                                   vector<column_t> column_ids);
+		                                   std::vector<column_t> column_ids);
 		//! enable move constructor
 		DUCKDB_API ColumnDataChunkIterator(ColumnDataChunkIterator &&other) noexcept;
 
 		optional_ptr<const ColumnDataCollection> collection;
 		ColumnDataScanState scan_state;
-		unique_ptr<DataChunk> scan_chunk;
+		std::unique_ptr<DataChunk> scan_chunk;
 		idx_t row_index;
 
 	public:
 		DUCKDB_API void Next();
 
 		DUCKDB_API ColumnDataChunkIterator &operator++();
-		DUCKDB_API bool operator!=(const ColumnDataChunkIterator &other) const;
+		DUCKDB_API bool operator==(const ColumnDataChunkIterator &other) const;
 		DUCKDB_API DataChunk &operator*() const;
 	};
 
@@ -49,7 +49,7 @@ public:
 		return ColumnDataChunkIterator(&collection, column_ids);
 	}
 	ColumnDataChunkIterator end() { // NOLINT: match stl API
-		return ColumnDataChunkIterator(nullptr, vector<column_t>());
+		return ColumnDataChunkIterator(nullptr, std::vector<column_t>());
 	}
 };
 

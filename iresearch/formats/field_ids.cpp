@@ -1,16 +1,24 @@
 #include "iresearch/formats/field_ids.hpp"
 
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
 constexpr const char *FieldID::DUCKDB_FIELD_ID;
 constexpr const char *FieldID::DUCKDB_NULLABLE;
 
-ChildFieldIDs::ChildFieldIDs() : ids(make_uniq<identifier_map_t<FieldID>>()) {
+ChildFieldIDs::ChildFieldIDs() : ids(std::make_unique<identifier_map_t<FieldID>>()) {
 }
 
 ChildFieldIDs ChildFieldIDs::Copy() const {
@@ -51,21 +59,11 @@ bool HasNamedChildren(const LogicalType &type) {
 	       StructType::IsStruct(type.id());
 }
 
-void CheckReservedName(const string &name) {
-	if (StringUtil::CIEquals(name, FieldID::DUCKDB_FIELD_ID) || StringUtil::CIEquals(name, FieldID::DUCKDB_NULLABLE)) {
-		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name);
+void CheckReservedName(const Identifier &name) {
+	if (name == FieldID::DUCKDB_FIELD_ID || name == FieldID::DUCKDB_NULLABLE) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Cannot have a column named \"", name, "\" when writing FIELD_IDS"));
 	}
-}
-
-case_insensitive_map_t<LogicalType> NameToTypeMap(const vector<Identifier> &names, const vector<LogicalType> &types) {
-	D_ASSERT(names.size() == types.size());
-	case_insensitive_map_t<LogicalType> result;
-	result.reserve(names.size());
-	for (idx_t i = 0; i < names.size(); i++) {
-		CheckReservedName(names[i].GetIdentifierName());
-		result.emplace(names[i].GetIdentifierName(), types[i]);
-	}
-	return result;
 }
 
 child_list_t<LogicalType> NamedChildTypes(const LogicalType &type, const char *element) {
@@ -74,17 +72,6 @@ child_list_t<LogicalType> NamedChildTypes(const LogicalType &type, const char *e
 		children[0].first = Identifier(element);
 	}
 	return children;
-}
-
-case_insensitive_map_t<LogicalType> ChildNameToTypeMap(const LogicalType &type, const char *element) {
-	auto children = NamedChildTypes(type, element);
-	case_insensitive_map_t<LogicalType> result;
-	result.reserve(children.size());
-	for (auto &[name, child_type] : children) {
-		CheckReservedName(name.GetIdentifierName());
-		result.emplace(name.GetIdentifierName(), std::move(child_type));
-	}
-	return result;
 }
 
 void GenerateFieldID(ChildFieldIDs &field_ids, idx_t &field_id, const Identifier &name, const LogicalType &type,
@@ -99,8 +86,14 @@ void GenerateFieldID(ChildFieldIDs &field_ids, idx_t &field_id, const Identifier
 	}
 }
 
-void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unordered_set<uint32_t> &unique_field_ids,
-                   const case_insensitive_map_t<LogicalType> &name_to_type_map, const char *element) {
+void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::containers::NodeHashSet<uint32_t> &unique_field_ids,
+                   const child_list_t<LogicalType> &columns, const char *element) {
+	NameIndex known;
+	known.Reserve(columns.size());
+	for (idx_t i = 0; i < columns.size(); i++) {
+		CheckReservedName(columns[i].first);
+		known.Add(columns[i].first, i);
+	}
 	const auto &struct_type = field_ids_value.type();
 	if (struct_type.id() != LogicalTypeId::STRUCT) {
 		throw BinderException(
@@ -110,26 +103,25 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 	const auto &struct_children = StructValue::GetChildren(field_ids_value);
 	D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 	for (idx_t i = 0; i < struct_children.size(); i++) {
-		const auto &col_name = StructType::GetChildName(struct_type, i);
-		if (col_name == FieldID::DUCKDB_FIELD_ID || col_name == FieldID::DUCKDB_NULLABLE) {
+		const auto &written = StructType::GetChildName(struct_type, i);
+		if (written == FieldID::DUCKDB_FIELD_ID || written == FieldID::DUCKDB_NULLABLE) {
 			continue;
 		}
 
-		auto it = name_to_type_map.find(col_name.GetIdentifierName());
-		if (it == name_to_type_map.end()) {
-			string names;
-			for (const auto &name : name_to_type_map) {
-				if (!names.empty()) {
-					names += ", ";
-				}
-				names += name.first;
-			}
+		const auto found = known.FindListed(written);
+		if (!found) {
+			const auto first_named = absl::c_find_if(columns, [](const auto &entry) { return !entry.first.empty(); });
 			throw BinderException(
 			    "Column name \"%s\" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this "
 			    "column is a partition column. Available column names: [%s]",
-			    col_name.GetIdentifierName(), names);
+			    written.GetIdentifierName(),
+			    absl::StrJoin(first_named, columns.end(), ", ",
+			                  [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); }));
 		}
-		D_ASSERT(field_ids.ids->find(col_name) == field_ids.ids->end());
+		const auto &[col_name, col_type] = columns[found.position];
+		if (field_ids.ids->contains(col_name)) {
+			throw BinderException("Column \"%s\" specified more than once in FIELD_IDS", col_name.GetIdentifierName());
+		}
 
 		const auto &child_value = struct_children[i];
 		const auto &child_type = child_value.type();
@@ -169,23 +161,22 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 		D_ASSERT(inserted.second);
 
 		if (child_field_ids_value) {
-			const auto &col_type = it->second;
 			if (!HasNamedChildren(col_type)) {
 				throw BinderException("Column \"%s\" with type \"%s\" cannot have a nested FIELD_IDS specification",
 				                      col_name.GetIdentifierName(), magic_enum::enum_name(col_type.id()));
 			}
 			ParseFieldIDs(*child_field_ids_value, inserted.first->second.child_field_ids, unique_field_ids,
-			              ChildNameToTypeMap(col_type, element), element);
+			              NamedChildTypes(col_type, element), element);
 		}
 	}
 }
 
 } // namespace
 
-ChildFieldIDs FieldID::Parse(const Value &input, const vector<Identifier> &names, const vector<LogicalType> &types,
+ChildFieldIDs FieldID::Parse(const Value &input, const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
                              const char *element) {
 	ChildFieldIDs result;
-	if (input.type().id() == LogicalTypeId::VARCHAR && StringUtil::CIEquals(StringValue::Get(input), "auto")) {
+	if (input.type().id() == LogicalTypeId::VARCHAR && absl::EqualsIgnoreCase(StringValue::Get(input), "auto")) {
 		D_ASSERT(names.size() == types.size());
 		result.ids->reserve(names.size());
 		idx_t field_id = 0;
@@ -194,8 +185,13 @@ ChildFieldIDs FieldID::Parse(const Value &input, const vector<Identifier> &names
 		}
 		return result;
 	}
-	unordered_set<uint32_t> unique_field_ids;
-	ParseFieldIDs(input, result, unique_field_ids, NameToTypeMap(names, types), element);
+	child_list_t<LogicalType> columns;
+	columns.reserve(names.size());
+	for (idx_t i = 0; i < names.size(); i++) {
+		columns.emplace_back(names[i], types[i]);
+	}
+	irs::containers::NodeHashSet<uint32_t> unique_field_ids;
+	ParseFieldIDs(input, result, unique_field_ids, columns, element);
 	return result;
 }
 

@@ -1,39 +1,37 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, string clause)
+ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, std::string clause)
     : ExpressionBinder(binder, context), clause(std::move(clause)) {
 }
 
-BindResult ConstantBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::COLUMN_REF: {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!colref.IsQualified()) {
-			auto value_function = GetSQLValueFunction(colref.GetColumnName());
-			if (value_function) {
-				expr_ptr = std::move(value_function);
-				return BindExpression(expr_ptr, depth, root_expression);
-			}
+	case ExpressionClass::COLUMN_REF:
+		if (auto keyword = KeywordFunction(expr.Cast<ColumnRefExpression>())) {
+			expr_ptr = std::move(keyword);
+			return BindExpression(expr_ptr, depth, root_expression);
 		}
-		throw BinderException::Unsupported(expr, clause + " cannot contain column names");
-	}
+		throw BinderException::Unsupported(expr, absl::StrCat(clause, " cannot contain column names"));
 	case ExpressionClass::SUBQUERY:
-		throw BinderException(clause + " cannot contain subqueries");
+		throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain DEFAULT clause");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain window functions!");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}
 }
 
-string ConstantBinder::UnsupportedAggregateMessage() {
-	return clause + " cannot contain aggregates!";
+std::string ConstantBinder::UnsupportedAggregateMessage() {
+	return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 } // namespace duckdb

@@ -13,15 +13,14 @@ Expression::Expression(ExpressionType type, ExpressionClass expression_class, Lo
     : BaseExpression(type, expression_class), return_type(std::move(return_type)) {
 }
 
-unique_ptr<Expression> Expression::PreserveReturnType(const LogicalType &type, unique_ptr<Expression> replacement) {
+std::unique_ptr<Expression> Expression::PreserveReturnType(const LogicalType &type, std::unique_ptr<Expression> replacement) {
 	D_ASSERT(replacement);
 	D_ASSERT(replacement->GetReturnType() == type);
 	replacement->SetReturnType(type);
 	return replacement;
 }
 
-Expression::~Expression() {
-}
+Expression::~Expression() = default;
 
 bool Expression::IsAggregate() const {
 	return ExpressionIterator::AnyChild(*this, [](const Expression &child) { return child.IsAggregate(); });
@@ -55,6 +54,10 @@ bool Expression::CanThrow() const {
 bool Expression::RequiresOrderedExecution() const {
 	return ExpressionIterator::AnyChild(*this,
 	                                    [](const Expression &child) { return child.RequiresOrderedExecution(); });
+}
+
+bool Expression::IsParallelUnsafe() const {
+	return ExpressionIterator::AnyChild(*this, [](const Expression &child) { return child.IsParallelUnsafe(); });
 }
 
 bool Expression::PropagatesNullValues() const {
@@ -113,7 +116,7 @@ hash_t Expression::NodeHash() const {
 	return CombineHash(duckdb::Hash<uint32_t>(static_cast<uint32_t>(type)), return_type.Hash());
 }
 
-bool Expression::Equals(const unique_ptr<Expression> &left, const unique_ptr<Expression> &right) {
+bool Expression::Equals(const std::unique_ptr<Expression> &left, const std::unique_ptr<Expression> &right) {
 	if (left.get() == right.get()) {
 		return true;
 	}
@@ -123,11 +126,11 @@ bool Expression::Equals(const unique_ptr<Expression> &left, const unique_ptr<Exp
 	return left->Equals(*right);
 }
 
-bool Expression::ListEquals(const vector<unique_ptr<Expression>> &left, const vector<unique_ptr<Expression>> &right) {
+bool Expression::ListEquals(const std::vector<std::unique_ptr<Expression>> &left, const std::vector<std::unique_ptr<Expression>> &right) {
 	return ExpressionUtil::ListEquals(left, right);
 }
 
-void Expression::SetVerificationStats(unique_ptr<BaseStatistics> stats) {
+void Expression::SetVerificationStats(std::unique_ptr<BaseStatistics> stats) {
 	verification_stats = std::move(stats);
 }
 

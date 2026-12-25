@@ -4,19 +4,17 @@
 // Includes
 //======================================================================================================================
 
-#include <cstdint>
-#include <cstddef>
+#include <absl/container/inlined_vector.h>
+
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 
-#ifdef DUCKDB_SPATIAL_EXTENSION
 #include "iresearch/common/assert.hpp"
-#define SGL_ASSERT(x) D_ASSERT(x)
-#else
-#include <cassert>
-#define SGL_ASSERT(x) assert(x)
-#endif
 
 //======================================================================================================================
 // Allocator
@@ -44,27 +42,6 @@ public:
 
 } // namespace sgl
 
-//======================================================================================================================
-// Math
-//======================================================================================================================
-namespace sgl {
-namespace math {
-// Avoid including <algorithm> in the header to keep dependencies minimal
-template <class T>
-const T &max(const T &a, const T &b) {
-	return (a < b) ? b : a;
-}
-template <class T>
-const T &min(const T &a, const T &b) {
-	return !(b < a) ? a : b;
-}
-
-template <class T>
-T clamp(const T &value, const T &min_value, const T &max_value) {
-	return (value < min_value) ? min_value : (value > max_value ? max_value : value);
-}
-} // namespace math
-} // namespace sgl
 //======================================================================================================================
 // Vertex
 //======================================================================================================================
@@ -134,7 +111,7 @@ struct vertex_xyzm {
 		case 3:
 			return m;
 		default:
-			SGL_ASSERT(false && "Index out of bounds");
+			D_ASSERT(false && "Index out of bounds");
 			static double dummy = 0; // To avoid returning a reference to an invalid location
 			return dummy;
 		}
@@ -175,14 +152,14 @@ struct extent_xy {
 			return 0.0;
 		}
 
-		const auto dx = math::max(min.x - other.x, other.x - max.x);
-		const auto dy = math::max(min.y - other.y, other.y - max.y);
+		const auto dx = std::max(min.x - other.x, other.x - max.x);
+		const auto dy = std::max(min.y - other.y, other.y - max.y);
 		return std::sqrt(dx * dx + dy * dy);
 	}
 
 	double distance_to_sq(const extent_xy &other) const {
-		const auto dx = math::max(0.0, math::max(min.x - other.max.x, other.min.x - max.x));
-		const auto dy = math::max(0.0, math::max(min.y - other.max.y, other.min.y - max.y));
+		const auto dx = std::max(0.0, std::max(min.x - other.max.x, other.min.x - max.x));
+		const auto dy = std::max(0.0, std::max(min.y - other.max.y, other.min.y - max.y));
 		return dx * dx + dy * dy;
 	}
 
@@ -478,15 +455,15 @@ public:
 	}
 
 	void append_part(geometry *part) {
-		SGL_ASSERT(is_multi_part() || type == geometry_type::INVALID);
-		SGL_ASSERT(part != nullptr);
+		D_ASSERT(is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(part);
 
 		const auto tail = get_last_part();
 		if (tail == nullptr) {
-			SGL_ASSERT(size == 0);
+			D_ASSERT(size == 0);
 			part->next = part;
 		} else {
-			SGL_ASSERT(size != 0);
+			D_ASSERT(size != 0);
 			const auto head = tail->next;
 			tail->next = part;
 			part->next = head;
@@ -513,28 +490,28 @@ public:
 	}
 
 	uint32_t get_vertex_count() const {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return size;
 	}
 
 	char *get_vertex_array() {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return static_cast<char *>(data);
 	}
 
 	void set_vertex_array(const void *data, uint32_t size) {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		this->data = const_cast<void *>(data);
 		this->size = size;
 	}
 
 	const char *get_vertex_array() const {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return static_cast<char *>(data);
 	}
 
 	vertex_xy get_vertex_xy(const uint32_t index) const {
-		SGL_ASSERT(index < size);
+		D_ASSERT(index < size);
 		const auto vertex_array = get_vertex_array();
 		const auto vertex_width = get_vertex_width();
 		vertex_xy result;
@@ -543,7 +520,7 @@ public:
 	}
 
 	vertex_xyzm get_vertex_xyzm(const uint32_t index) const {
-		SGL_ASSERT(index < size);
+		D_ASSERT(index < size);
 		const auto vertex_array = get_vertex_array();
 		const auto vertex_width = get_vertex_width();
 		vertex_xyzm result = {0, 0, 0, 0};
@@ -782,7 +759,6 @@ enum class wkb_reader_error {
 	OK = 0,
 	UNSUPPORTED_TYPE = 1,
 	OUT_OF_BOUNDS = 2,
-	RECURSION_LIMIT = 3,
 	MIXED_ZM = 4,
 	INVALID_CHILD_TYPE = 5,
 	TRAILING_DATA = 6,
@@ -793,7 +769,7 @@ public:
 	explicit wkb_reader(allocator &alloc)
 	    : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), copy_vertices(false), allow_mixed_zm(false),
 	      nan_as_empty(false), error(wkb_reader_error::OK), srid(0), type_id(0), le(false), has_mixed_zm(false),
-	      has_any_z(false), has_any_m(false), stack_depth(0) {
+	      has_any_z(false), has_any_m(false) {
 	}
 
 	bool try_parse(geometry &out, const char *buf, const size_t size) {
@@ -843,8 +819,6 @@ public:
 	const char *get_error_message() const;
 
 private:
-	static constexpr auto MAX_STACK_DEPTH = 32;
-
 	bool skip(size_t size);
 	bool read_u8(bool &val);
 	bool read_u8(uint8_t &val);
@@ -871,8 +845,7 @@ private:
 	bool has_any_z;
 	bool has_any_m;
 
-	size_t stack_depth;
-	uint32_t stack_buf[16] = {0};
+	absl::InlinedVector<uint32_t, 32> stack;
 };
 
 } // namespace sgl
@@ -887,13 +860,12 @@ namespace math {
 inline double haversine_distance(const double lat1_p, const double lon1_p, const double lat2_p, const double lon2_p) {
 	// Radius of the earth in km
 	constexpr auto R = 6371000.0;
-	constexpr auto PI = 3.14159265358979323846;
 
 	// Convert to radians
-	const auto lat1 = lat1_p * PI / 180.0;
-	const auto lon1 = lon1_p * PI / 180.0;
-	const auto lat2 = lat2_p * PI / 180.0;
-	const auto lon2 = lon2_p * PI / 180.0;
+	const auto lat1 = lat1_p * std::numbers::pi / 180.0;
+	const auto lon1 = lon1_p * std::numbers::pi / 180.0;
+	const auto lat2 = lat2_p * std::numbers::pi / 180.0;
+	const auto lon2 = lon2_p * std::numbers::pi / 180.0;
 
 	const auto dlat = lat2 - lat1;
 	const auto dlon = lon2 - lon1;

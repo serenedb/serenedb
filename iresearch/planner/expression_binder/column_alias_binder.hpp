@@ -21,15 +21,15 @@ class ColumnAliasBinder {
 public:
 	explicit ColumnAliasBinder(SelectBindState &bind_state);
 
-	unique_ptr<ParsedExpression> ResolveAlias(ColumnRefExpression &colref);
-	bool BindAlias(ExpressionBinder &enclosing_binder, unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+	std::unique_ptr<ParsedExpression> ResolveAlias(Binder &binder, ColumnRefExpression &colref);
+	bool BindAlias(ExpressionBinder &enclosing_binder, std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	               bool root_expression, BindResult &result);
 	// Check if the column reference is an SELECT item alias.
 	bool DoesColumnAliasExist(const ColumnRefExpression &colref);
 
 private:
 	SelectBindState &bind_state;
-	unordered_set<idx_t> visited_select_indexes;
+	irs::containers::NodeHashSet<idx_t> visited_select_indexes;
 };
 
 } // namespace duckdb

@@ -54,8 +54,8 @@ static LogicalPlanVerificationIssue UnsupportedExpression(const LogicalPlanVerif
 	    "The bound expression class does not have a SQL AST representation in this exporter");
 }
 
-static inline bool ChildrenAreConsistentWithArguments(const vector<unique_ptr<Expression>> &children,
-                                                      const vector<LogicalType> &arguments) {
+static inline bool ChildrenAreConsistentWithArguments(const std::vector<std::unique_ptr<Expression>> &children,
+                                                      const std::vector<LogicalType> &arguments) {
 	if (children.size() != arguments.size()) {
 		return false;
 	}
@@ -71,8 +71,8 @@ static inline bool ChildrenAreConsistentWithArguments(const vector<unique_ptr<Ex
 }
 
 LogicalPlanVerificationIssue
-BoundExpressionSQLExportState::InternalInvariant(optional<LogicalPlanVerificationPath> path, string message,
-                                                 optional<LogicalPlanVerificationConstructIdentity> construct) {
+BoundExpressionSQLExportState::InternalInvariant(std::optional<LogicalPlanVerificationPath> path, std::string message,
+                                                 std::optional<LogicalPlanVerificationConstructIdentity> construct) {
 	return SQLExportHelpers::MakeIssue(LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
 	                                   LogicalPlanVerificationPhase::EXPRESSION_EXPORT, std::move(path),
 	                                   std::move(construct), std::move(message));
@@ -80,14 +80,14 @@ BoundExpressionSQLExportState::InternalInvariant(optional<LogicalPlanVerificatio
 
 LogicalPlanVerificationIssue
 BoundExpressionSQLExportState::InternalExpressionInvariant(const LogicalPlanVerificationPath &path,
-                                                           const Expression &expression, string message) {
+                                                           const Expression &expression, std::string message) {
 	return BoundExpressionSQLExportState::InternalInvariant(
 	    path, std::move(message),
 	    LogicalPlanVerificationConstructIdentity::Expression(expression.GetExpressionClass()));
 }
 
 LogicalPlanVerificationIssue BoundExpressionSQLExportState::UnsupportedFeature(const LogicalPlanVerificationPath &path,
-                                                                               string feature, string message) {
+                                                                               std::string feature, std::string message) {
 	return SQLExportHelpers::MakeIssue(
 	    LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE, LogicalPlanVerificationPhase::EXPRESSION_EXPORT,
 	    path, LogicalPlanVerificationConstructIdentity::ExportFeature(std::move(feature)), std::move(message));
@@ -95,7 +95,7 @@ LogicalPlanVerificationIssue BoundExpressionSQLExportState::UnsupportedFeature(c
 
 LogicalPlanVerificationIssue
 BoundExpressionSQLExportState::UnsupportedFunction(const LogicalPlanVerificationPath &path,
-                                                   LogicalPlanVerificationFunctionIdentity identity, string message) {
+                                                   LogicalPlanVerificationFunctionIdentity identity, std::string message) {
 	return SQLExportHelpers::MakeIssue(
 	    LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION, LogicalPlanVerificationPhase::EXPRESSION_EXPORT, path,
 	    LogicalPlanVerificationConstructIdentity::Function(std::move(identity)), std::move(message));
@@ -114,9 +114,9 @@ BoundExpressionSQLExportState::PreserveCollation(const LogicalType &type, BoundE
 		return result;
 	}
 	if (type.id() == LogicalTypeId::VARCHAR) {
-		auto collation = StringType::GetCollation(type);
+		const auto collation = StringType::GetCollation(type);
 		if (!collation.empty()) {
-			result.GetValue() = make_uniq<CollateExpression>(std::move(collation), std::move(result.GetValue()));
+			result.GetValue() = std::make_unique<CollateExpression>(std::string(collation), std::move(result.GetValue()));
 		}
 	} else if (BoundExpressionSQLExportState::HasNestedCollation(type)) {
 		auto issue = BoundExpressionSQLExportState::UnsupportedFeature(
@@ -130,12 +130,12 @@ BoundExpressionSQLExportState::PreserveCollation(const LogicalType &type, BoundE
 
 LogicalType BoundExpressionSQLExportState::SQLCastType(const LogicalType &type) {
 	// Scalar collations are applied by COLLATE, outside the cast's type expression.
-	return type.id() == LogicalTypeId::VARCHAR && !type.HasAlias() ? LogicalType::VARCHAR : type;
+	return type.id() == LogicalTypeId::VARCHAR && !type.IsNamed() ? LogicalType::VARCHAR : type;
 }
 
-unique_ptr<ParsedExpression> BoundExpressionSQLExportState::SQLCast(const LogicalType &type,
-                                                                    unique_ptr<ParsedExpression> child, bool try_cast) {
-	return make_uniq<CastExpression>(BoundExpressionSQLExportState::SQLCastType(type), std::move(child), try_cast);
+std::unique_ptr<ParsedExpression> BoundExpressionSQLExportState::SQLCast(const LogicalType &type,
+                                                                    std::unique_ptr<ParsedExpression> child, bool try_cast) {
+	return std::make_unique<CastExpression>(BoundExpressionSQLExportState::SQLCastType(type), std::move(child), try_cast);
 }
 
 BoundExpressionSQLExportState::BoundExpressionSQLExportState(const BoundExpressionSQLExportContext &context_p)
@@ -221,11 +221,11 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportUnnest(const
 	if (child.HasError()) {
 		return child;
 	}
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(std::move(child.GetValue()));
 	return BoundExpressionSQLExportState::PreserveCollation(
 	    expression.GetReturnType(),
-	    BoundExpressionSQLExportResult::Success(make_uniq<FunctionExpression>("unnest", std::move(arguments))), path);
+	    BoundExpressionSQLExportResult::Success(std::make_unique<FunctionExpression>("unnest", std::move(arguments))), path);
 }
 
 BoundExpressionSQLExportResult
@@ -293,7 +293,7 @@ BoundExpressionSQLExportState::ExportColumnRef(const BoundColumnRefExpression &e
 	}
 	auto replacement = substitutions.find(binding);
 	auto result = BoundExpressionSQLExportResult::Success(
-	    replacement == substitutions.end() ? make_uniq<ColumnRefExpression>(std::move(resolved->names))
+	    replacement == substitutions.end() ? std::make_unique<ColumnRefExpression>(std::move(resolved->names))
 	                                       : replacement->second.get().Copy());
 	result.GetValue()->ClearAlias();
 	if (optimizer_type_match) {
@@ -323,7 +323,7 @@ BoundExpressionSQLExportState::ExportColumnRef(const BoundColumnRefExpression &e
 
 LogicalPlanVerificationIssue BoundExpressionSQLExportState::InvalidBinding(const LogicalPlanVerificationPath &path,
                                                                            const ColumnBinding &binding,
-                                                                           string message) {
+                                                                           std::string message) {
 	LogicalPlanVerificationIssue issue;
 	issue.code = LogicalPlanVerificationIssueCode::INVALID_BINDING;
 	issue.phase = LogicalPlanVerificationPhase::EXPRESSION_EXPORT;
@@ -379,9 +379,8 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(const B
 		return ExportChild(*expression.GetChildren()[0], path, 0);
 	}
 	if (BoundCastExpression::IsDefaultCast(expression)) {
-		if (!context.client_context ||
-		    CastFunctionSet::Get(*context.client_context)
-		        .CanOverrideDefaultCast(expression.GetChildren()[0]->GetReturnType(), expression.GetReturnType())) {
+		if (CastFunctionSet::Get().CanOverrideDefaultCast(expression.GetChildren()[0]->GetReturnType(),
+		                                                  expression.GetReturnType())) {
 			return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFeature(
 			    path, "default_cast_binding",
 			    "A default-only bound cast cannot be reconstructed through this SQL binding")});
@@ -392,12 +391,12 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(const B
 		return child;
 	}
 	if (expression.GetReturnType().IsAggregateState()) {
-		auto storage_type = expression.GetReturnType().WithAlias("").WithExtensionInfo(nullptr);
+		auto storage_type = expression.GetReturnType().WithoutName();
 		auto &source_type = expression.GetChildren()[0]->GetReturnType();
-		if (BoundCastExpression::IsTryCast(expression) || !context.client_context ||
-		    CastFunctionSet::Get(*context.client_context)
-		        .CanOverrideDefaultCast(source_type, expression.GetReturnType()) ||
-		    CastFunctionSet::Get(*context.client_context).CanOverrideDefaultCast(source_type, storage_type)) {
+		auto &casts = CastFunctionSet::Get();
+		if (BoundCastExpression::IsTryCast(expression) ||
+		    casts.CanOverrideDefaultCast(source_type, expression.GetReturnType()) ||
+		    casts.CanOverrideDefaultCast(source_type, storage_type)) {
 			return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFeature(
 			    path, "aggregate_state_try_cast",
 			    "Aggregate state TRY_CAST or custom casts require a SQL representation")});
@@ -436,15 +435,15 @@ BoundExpressionSQLExportState::ExportComparison(const BoundFunctionExpression &e
 	D_ASSERT(ChildrenAreConsistentWithArguments(expression.GetChildren(), expression.Function().GetArguments()));
 	D_ASSERT(expression.GetReturnType() == expression.Function().GetReturnType());
 	D_ASSERT(expression.GetChildren()[0]->GetReturnType() == expression.GetChildren()[1]->GetReturnType());
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(expression.GetChildren(), path, children, issues);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
 	const auto type = ComparisonExpression::ValueComparison(expression.GetExpressionType(), *children[0], *children[1]);
 	return BoundExpressionSQLExportResult::Success(
-	    make_uniq<ComparisonExpression>(type, std::move(children[0]), std::move(children[1])));
+	    std::make_unique<ComparisonExpression>(type, std::move(children[0]), std::move(children[1])));
 }
 
 BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportBetween(const BoundFunctionExpression &expression,
@@ -458,8 +457,8 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportBetween(cons
 	D_ASSERT(expression.GetReturnType() == expression.Function().GetReturnType());
 	D_ASSERT(expression.GetChildren()[0]->GetReturnType() == expression.GetChildren()[1]->GetReturnType());
 	D_ASSERT(expression.GetChildren()[0]->GetReturnType() == expression.GetChildren()[2]->GetReturnType());
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(expression.GetChildren(), path, children, issues);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
@@ -468,19 +467,19 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportBetween(cons
 	auto upper_inclusive = BoundBetweenExpression::UpperInclusive(expression);
 	if (lower_inclusive && upper_inclusive) {
 		return BoundExpressionSQLExportResult::Success(
-		    make_uniq<BetweenExpression>(std::move(children[0]), std::move(children[1]), std::move(children[2])));
+		    std::make_unique<BetweenExpression>(std::move(children[0]), std::move(children[1]), std::move(children[2])));
 	}
 	if (expression.GetChildren()[0]->IsVolatile()) {
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFeature(
 		    path, "exclusive_between_input_evaluation",
 		    "An exclusive BETWEEN cannot duplicate a volatile input while preserving evaluation semantics")});
 	}
-	auto lower = make_uniq<ComparisonExpression>(BoundBetweenExpression::LowerComparisonType(expression),
+	auto lower = std::make_unique<ComparisonExpression>(BoundBetweenExpression::LowerComparisonType(expression),
 	                                             children[0]->Copy(), std::move(children[1]));
-	auto upper = make_uniq<ComparisonExpression>(BoundBetweenExpression::UpperComparisonType(expression),
+	auto upper = std::make_unique<ComparisonExpression>(BoundBetweenExpression::UpperComparisonType(expression),
 	                                             std::move(children[0]), std::move(children[2]));
 	return BoundExpressionSQLExportResult::Success(
-	    make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper)));
+	    std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper)));
 }
 
 BoundExpressionSQLExportResult
@@ -490,13 +489,13 @@ BoundExpressionSQLExportState::ExportConjunction(const BoundConjunctionExpressio
 	         expression.GetExpressionType() == ExpressionType::CONJUNCTION_OR);
 	D_ASSERT(expression.GetReturnType() == LogicalType::BOOLEAN);
 	D_ASSERT(expression.GetChildren().size() >= 2);
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(expression.GetChildren(), path, children, issues, LogicalType::BOOLEAN);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
-	auto result = make_uniq<ConjunctionExpression>(expression.GetExpressionType());
+	auto result = std::make_unique<ConjunctionExpression>(expression.GetExpressionType());
 	result->GetChildrenMutable() = std::move(children);
 	return BoundExpressionSQLExportResult::Success(std::move(result));
 }
@@ -506,20 +505,20 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCase(const B
 	D_ASSERT(expression.GetExpressionType() == ExpressionType::CASE_EXPR);
 	D_ASSERT(expression.GetReturnType().IsComplete());
 	D_ASSERT(!expression.CaseChecks().empty());
-	vector<ChildExpression> source_children;
+	std::vector<ChildExpression> source_children;
 	for (auto &check : expression.CaseChecks()) {
 		source_children.emplace_back(check.when_expr.get(), LogicalType::BOOLEAN);
 		source_children.emplace_back(check.then_expr.get(), expression.GetReturnType());
 	}
 	source_children.emplace_back(expression.ElseExpression().get(), expression.GetReturnType());
 
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(source_children, path, children, issues);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
-	auto result = make_uniq<CaseExpression>();
+	auto result = std::make_unique<CaseExpression>();
 	for (idx_t check_index = 0; check_index < expression.CaseChecks().size(); check_index++) {
 		CaseCheck check;
 		check.when_expr = std::move(children[check_index * 2]);
@@ -532,7 +531,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCase(const B
 
 BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportOperator(const BoundOperatorExpression &expression,
                                                                              const LogicalPlanVerificationPath &path) {
-	optional<LogicalType> expected_type;
+	std::optional<LogicalType> expected_type;
 	switch (expression.GetExpressionType()) {
 	case ExpressionType::OPERATOR_NOT:
 		D_ASSERT(expression.GetChildren().size() == 1 && expression.GetReturnType() == LogicalType::BOOLEAN);
@@ -575,14 +574,14 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportOperator(con
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::InternalExpressionInvariant(
 		    path, expression, "Bound operator has an invalid expression type")});
 	}
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(expression.GetChildren(), path, children, issues, expected_type);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
 	return BoundExpressionSQLExportResult::Success(
-	    make_uniq<OperatorExpression>(expression.GetExpressionType(), std::move(children)));
+	    std::make_unique<OperatorExpression>(expression.GetExpressionType(), std::move(children)));
 }
 
 BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportChild(const Expression &expression,
@@ -591,22 +590,22 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportChild(const 
 	return Export(expression, SQLExportHelpers::ChildPath(path, child_index));
 }
 
-void BoundExpressionSQLExportState::ExportChildren(const vector<unique_ptr<Expression>> &source,
+void BoundExpressionSQLExportState::ExportChildren(const std::vector<std::unique_ptr<Expression>> &source,
                                                    const LogicalPlanVerificationPath &path,
-                                                   vector<unique_ptr<ParsedExpression>> &result,
-                                                   vector<LogicalPlanVerificationIssue> &issues,
-                                                   const optional<LogicalType> &expected_type) {
-	vector<ChildExpression> source_children;
+                                                   std::vector<std::unique_ptr<ParsedExpression>> &result,
+                                                   std::vector<LogicalPlanVerificationIssue> &issues,
+                                                   const std::optional<LogicalType> &expected_type) {
+	std::vector<ChildExpression> source_children;
 	for (auto &child : source) {
 		source_children.emplace_back(child.get(), expected_type);
 	}
 	ExportChildren(source_children, path, result, issues);
 }
 
-void BoundExpressionSQLExportState::ExportChildren(const vector<ChildExpression> &source,
+void BoundExpressionSQLExportState::ExportChildren(const std::vector<ChildExpression> &source,
                                                    const LogicalPlanVerificationPath &path,
-                                                   vector<unique_ptr<ParsedExpression>> &result,
-                                                   vector<LogicalPlanVerificationIssue> &issues) {
+                                                   std::vector<std::unique_ptr<ParsedExpression>> &result,
+                                                   std::vector<LogicalPlanVerificationIssue> &issues) {
 	result.resize(source.size());
 	for (idx_t child_index = 0; child_index < source.size(); child_index++) {
 		auto child_path = SQLExportHelpers::ChildPath(path, child_index);
@@ -624,14 +623,14 @@ void BoundExpressionSQLExportState::ExportChildren(const vector<ChildExpression>
 	}
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 BoundExpressionSQLExporter::Export(const Expression &expression, const BoundExpressionSQLExportContext &context) {
 	LogicalPlanVerificationPath path;
 	path.root = LogicalPlanVerificationPathRoot::STANDALONE_EXPRESSION;
 	return ExportAtPath(expression, context, path);
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 BoundExpressionSQLExporter::ExportAtPath(const Expression &expression, const BoundExpressionSQLExportContext &context,
                                          const LogicalPlanVerificationPath &path) {
 	D_ASSERT(IsExpressionRootPath(path));
@@ -639,7 +638,7 @@ BoundExpressionSQLExporter::ExportAtPath(const Expression &expression, const Bou
 	return state.Export(expression, path);
 }
 
-LogicalPlanVerificationResult<unique_ptr<FunctionExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<FunctionExpression>>
 BoundExpressionSQLExporter::ExportAggregateCallAtPath(const BoundAggregateExpression &expression,
                                                       const BoundExpressionSQLExportContext &context,
                                                       const LogicalPlanVerificationPath &path) {
@@ -648,7 +647,7 @@ BoundExpressionSQLExporter::ExportAggregateCallAtPath(const BoundAggregateExpres
 	return state.ExportAggregateCall(expression, path);
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 BoundExpressionSQLExporter::ExportWindowAtPath(const BoundWindowExpression &expression,
                                                const BoundExpressionSQLExportContext &context,
                                                const LogicalPlanVerificationPath &path) {
@@ -657,7 +656,7 @@ BoundExpressionSQLExporter::ExportWindowAtPath(const BoundWindowExpression &expr
 	return state.ExportWindow(expression, path);
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 BoundExpressionSQLExporter::ExportUnnestAtPath(const BoundUnnestExpression &expression,
                                                const BoundExpressionSQLExportContext &context,
                                                const LogicalPlanVerificationPath &path) {

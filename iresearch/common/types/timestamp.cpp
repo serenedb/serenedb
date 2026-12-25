@@ -2,36 +2,41 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/common/types/civil_date.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include <ctime>
 
 namespace duckdb {
 
 static_assert(sizeof(timestamp_t) == sizeof(int64_t), "timestamp_t was padded");
 
-atomic<TimeZoneNames::known_t> TimeZoneNames::known {nullptr};
-atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations {nullptr};
+std::atomic<TimeZoneNames::known_t> TimeZoneNames::known {nullptr};
+std::atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations {nullptr};
 
 static bool CanStartTimestampSuffix(char c, bool zone_names) {
-	return c == 'Z' || c == '+' || c == '-' || StringUtil::CharacterIsSpace(c) ||
-	       (zone_names && StringUtil::CharacterIsAlpha(c));
+	return c == 'Z' || c == '+' || c == '-' || absl::ascii_isspace(c) ||
+	       (zone_names && absl::ascii_isalpha(c));
 }
 
 static bool DateTookEra(const char *str, idx_t pos) {
 	bool bc = false;
 	return pos >= 3 && (str[pos - 1] == ')' ||
-	                    (StringUtil::CharacterIsSpace(str[pos - 3]) && Date::TryParseEra(str + pos - 2, 2, bc)));
+	                    (absl::ascii_isspace(str[pos - 3]) && Date::TryParseEra(str + pos - 2, 2, bc)));
 }
 
 // timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for time
@@ -88,7 +93,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 	const auto zone_check = TimeZoneNames::Check();
 	auto time_len = Time::FieldsEnd(str + pos, len - pos);
 	if (time_len == 0 && pos < len &&
-	    (str[pos] == '+' || str[pos] == '-' || (zone_check && StringUtil::CharacterIsAlpha(str[pos])))) {
+	    (str[pos] == '+' || str[pos] == '-' || (zone_check && absl::ascii_isalpha(str[pos])))) {
 		time = dtime_t(0);
 	} else {
 		idx_t time_pos = 0;
@@ -123,9 +128,9 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		}
 		const bool spaced = zone_pos > pos;
 		const bool sign = zone_pos < len && (str[zone_pos] == '+' || str[zone_pos] == '-');
-		const bool name_after_z = zone_check && zone_pos + 1 < len && StringUtil::CharacterIsAlpha(str[zone_pos + 1]);
+		const bool name_after_z = zone_check && zone_pos + 1 < len && absl::ascii_isalpha(str[zone_pos + 1]);
 		if (zone_pos < len && str[zone_pos] == 'Z' &&
-		    ((!spaced && !name_after_z) || zone_pos + 1 == len || StringUtil::CharacterIsSpace(str[zone_pos + 1]))) {
+		    ((!spaced && !name_after_z) || zone_pos + 1 == len || absl::ascii_isspace(str[zone_pos + 1]))) {
 			// skip a "Z" at the end (as per the ISO8601 specs)
 			pos = zone_pos + 1;
 			has_offset = true;
@@ -158,7 +163,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		}
 
 		// skip any spaces at the end
-		while (pos < len && StringUtil::CharacterIsSpace(str[pos])) {
+		while (pos < len && absl::ascii_isspace(str[pos])) {
 			pos++;
 		}
 		if (pos < len) {
@@ -229,32 +234,31 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 	return success;
 }
 
-string Timestamp::FormatError(const string &str) {
-	return StringUtil::Format("invalid timestamp field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])",
-	                          str);
+std::string Timestamp::FormatError(std::string_view str) {
+	return absl::StrCat("invalid timestamp field format: \"", str,
+	                    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
 }
 
-string Timestamp::UnsupportedTimezoneError(const string &str) {
-	return StringUtil::Format("timestamp field value \"%s\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type "
-	                          "with the ICU extension loaded to handle non-UTC timestamps.",
-	                          str);
+std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
+	return absl::StrCat("timestamp field value \"", str,
+	                    "\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type with the ICU extension loaded "
+	                    "to handle non-UTC timestamps.");
 }
 
-string Timestamp::RangeError(const string &str) {
-	return StringUtil::Format("timestamp field value out of range: \"%s\"", str);
+std::string Timestamp::RangeError(std::string_view str) {
+	return absl::StrCat("timestamp field value out of range: \"", str, "\"");
 }
 
-string Timestamp::FormatError(string_t str) {
-	return Timestamp::FormatError(str.GetString());
+std::string Timestamp::FormatError(string_t str) {
+	return Timestamp::FormatError(str.AsView());
 }
 
-string Timestamp::UnsupportedTimezoneError(string_t str) {
-	return Timestamp::UnsupportedTimezoneError(str.GetString());
+std::string Timestamp::UnsupportedTimezoneError(string_t str) {
+	return Timestamp::UnsupportedTimezoneError(str.AsView());
 }
 
-string Timestamp::RangeError(string_t str) {
-	return Timestamp::RangeError(str.GetString());
+std::string Timestamp::RangeError(string_t str) {
+	return Timestamp::RangeError(str.AsView());
 }
 
 timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, optional_ptr<int32_t> nanos) {
@@ -264,11 +268,11 @@ timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, 
 	case TimestampCastResult::STRICT_UTC:
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-		throw ConversionException(UnsupportedTimezoneError(string(str, len)));
+		throw ConversionException(UnsupportedTimezoneError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(string(str, len)));
+		throw ConversionException(FormatError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(string(str, len)));
+		throw ConversionException(RangeError(std::string_view(str, len)));
 	}
 	return result;
 }
@@ -282,7 +286,7 @@ static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, in
 	const auto read_digits = [&](idx_t limit, int &value) {
 		const auto start = curpos;
 		value = 0;
-		while (curpos < len && curpos - start < limit && StringUtil::CharacterIsDigit(str[curpos])) {
+		while (curpos < len && curpos - start < limit && absl::ascii_isdigit(str[curpos])) {
 			value = value * 10 + (str[curpos++] - '0');
 		}
 		return curpos - start;
@@ -339,12 +343,12 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 		return false;
 	}
 	curpos++;
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected H
 		return false;
 	}
 	hh = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected HH
 		return false;
 	}
@@ -363,14 +367,14 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	if (colons_used) {
 		curpos++;
 	}
-	if (curpos + 2 > len || !StringUtil::CharacterIsDigit(str[curpos])) {
+	if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
 		// no MM specifier
 		pos = curpos;
 		return colons_used ? false : true;
 	}
 	// we have an MM specifier: parse it
 	mm = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected MM
 		return false;
 	}
@@ -387,14 +391,14 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	}
 	// Skip colon and read seconds
 	curpos++;
-	if (curpos + 2 > len || !StringUtil::CharacterIsDigit(str[curpos])) {
+	if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
 		// no SS specifier
 		pos = curpos;
 		return colons_used ? false : true;
 	}
 	// we have an SS specifier: parse it
 	ss = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected SS
 		return false;
 	}
@@ -407,20 +411,20 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	return true;
 }
 
-timestamp_t Timestamp::FromString(const string &str, bool use_offset) {
+timestamp_t Timestamp::FromString(const std::string &str, bool use_offset) {
 	return Timestamp::FromCString(str.c_str(), str.size(), use_offset);
 }
 
-string Timestamp::ToString(timestamp_t timestamp) {
+std::string Timestamp::ToString(timestamp_t timestamp) {
 	char buffer[TimestampToStringCast::MAX_LENGTH];
-	return string(buffer, TimestampToStringCast::Write(timestamp, buffer));
+	return std::string(buffer, TimestampToStringCast::Write(timestamp, buffer));
 }
 
 date_t Timestamp::GetDate(timestamp_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::infinity())) {
+	if (timestamp == timestamp_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::ninfinity())) {
+	if (timestamp == timestamp_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -
@@ -428,46 +432,18 @@ date_t Timestamp::GetDate(timestamp_t timestamp) {
 }
 
 date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::infinity())) {
+	if (timestamp == timestamp_ns_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::ninfinity())) {
+	if (timestamp == timestamp_ns_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::NANOS_PER_DAY -
 	                                         (timestamp.value < 0)));
 }
 
-dtime_t Timestamp::GetTime(timestamp_t timestamp) {
-	if (!timestamp.IsFinite()) {
-		throw ConversionException("Can't get TIME of infinite TIMESTAMP");
-	}
-	int64_t micros = timestamp.value % Interval::MICROS_PER_DAY;
-	if (micros < 0) {
-		micros += Interval::MICROS_PER_DAY;
-	}
-	return dtime_t(micros);
-}
-
-dtime_ns_t Timestamp::GetTimeNs(timestamp_ns_t input) {
-	if (!input.IsFinite()) {
-		throw ConversionException("Can't get TIME_NS of infinite TIMESTAMP");
-	}
-	auto nanos = input.value % Interval::NANOS_PER_DAY;
-	if (nanos < 0) {
-		nanos += Interval::NANOS_PER_DAY;
-	}
-	return dtime_ns_t(nanos);
-}
-
-bool Timestamp::TryFromDatetime(date_t date, dtime_t time, timestamp_t &result) {
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(date.days, Interval::MICROS_PER_DAY, result.value)) {
-		return false;
-	}
-	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(result.value, time.value, result.value)) {
-		return false;
-	}
-	return result.IsFinite();
+[[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(const char *type) {
+	throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result) {
@@ -482,23 +458,17 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 	return result.IsFinite();
 }
 
-timestamp_t Timestamp::FromDatetime(date_t date, dtime_t time) {
-	timestamp_t result;
-	if (!TryFromDatetime(date, time, result)) {
-		throw ConversionException("Date and time not in timestamp range");
-	}
-	return result;
+[[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
+	throw ConversionException("Date and time not in timestamp range");
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {
-	out_date = GetDate(timestamp);
-	int64_t days_micros;
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(out_date.days, Interval::MICROS_PER_DAY,
-	                                                               days_micros)) {
+	if (!timestamp.IsFinite()) [[unlikely]] {
 		throw ConversionException("Date out of range in timestamp conversion");
 	}
-	out_time = dtime_t(timestamp.value - days_micros);
-	D_ASSERT(timestamp == Timestamp::FromDatetime(out_date, out_time));
+	int64_t days = 0;
+	SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
+	out_date = date_t(static_cast<int32_t>(days));
 }
 
 void Timestamp::Convert(timestamp_ns_t input, date_t &out_date, dtime_t &out_time, int32_t &out_nanos) {
@@ -509,35 +479,13 @@ void Timestamp::Convert(timestamp_ns_t input, date_t &out_date, dtime_t &out_tim
 }
 
 timestamp_t Timestamp::GetCurrentTimestamp() {
-	auto now = system_clock::now();
-	auto epoch_micros = duration_cast<microseconds>(now.time_since_epoch()).count();
+	auto now = std::chrono::system_clock::now();
+	auto epoch_micros = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
 	return FromEpochMicroSeconds(epoch_micros);
 }
 
-timestamp_t Timestamp::FromEpochSecondsPossiblyInfinite(int64_t sec) {
-	int64_t result;
-	if (!TryFromEpochUnits(sec, Interval::MICROS_PER_SEC, result)) {
-		throw ConversionException("Could not convert Timestamp(S) to Timestamp(US)");
-	}
-	return timestamp_t(result);
-}
-
-timestamp_t Timestamp::FromEpochSeconds(int64_t sec) {
-	D_ASSERT(timestamp_t(sec).IsFinite());
-	return FromEpochSecondsPossiblyInfinite(sec);
-}
-
-timestamp_t Timestamp::FromEpochMsPossiblyInfinite(int64_t ms) {
-	int64_t result;
-	if (!TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC, result)) {
-		throw ConversionException("Could not convert Timestamp(MS) to Timestamp(US)");
-	}
-	return timestamp_t(result);
-}
-
-timestamp_t Timestamp::FromEpochMs(int64_t ms) {
-	D_ASSERT(timestamp_ms_t(ms).IsFinite());
-	return FromEpochMsPossiblyInfinite(ms);
+[[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char *unit) {
+	throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)", unit);
 }
 
 timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
@@ -545,10 +493,10 @@ timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
 }
 
 timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
-	if (ns == NumericLimits<int64_t>::Maximum()) {
+	if (ns == std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::infinity();
 	}
-	if (ns == -NumericLimits<int64_t>::Maximum()) {
+	if (ns == -std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::ninfinity();
 	}
 	return timestamp_t(ns / Interval::NANOS_PER_MICRO);

@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test issue 16968 - A not descriptive error message when value of BLOB is passed to JSON function
+
+query
+select from_hex('aa')::json;
+----
+"\\\\xAA"
+
+query
+select json(from_hex('aa'));
+----
+"\\\\xAA"
+
+query
+select '1101'::BIT::JSON
+----
+"1101"
+
+query
+select json('1101'::BIT)
+----
+"1101"
+
+query
+select json('{"a":  1}'), json('{"a":  1}'::JSON), json(NULL)
+----
+{"a":1}	{"a":1}	NULL
+
+query
+select json(j) from (values (1, '{"a":  1}'::JSON), (2, NULL), (3, '[1,  2]')) v(i, j) order by i
+----
+{"a":1}
+NULL
+[1,2]

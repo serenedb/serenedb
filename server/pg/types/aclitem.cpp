@@ -20,59 +20,66 @@
 
 #include "pg/types/aclitem.h"
 
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/utils/assert.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 
-#include "catalog/cluster.h"
-#include "connector/common.h"
+#include "catalog/object.h"
+#include "catalog/view.h"
 #include "pg/catalog/utils/acl.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {
 
-struct AclitemInputState final : InputState {
-  explicit AclitemInputState(duckdb::ClientContext* context)
-    : roles{catalog::RolesOf(context)} {}
+struct AclitemInputState final : irs::pg::InputState {
+  explicit AclitemInputState(const catalog::CatalogView& view) : view{view} {}
 
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> roles;
+  const catalog::CatalogView& view;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<AclitemInputState>(parameters.context.get());
+  return std::make_unique<AclitemInputState>(parameters.context->View());
 }
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& roles = parameters.local_state->Cast<AclitemInputState>().roles;
-  SDB_ASSERT(roles);
+  const auto& view = parameters.local_state->Cast<AclitemInputState>().view;
   bool converted = true;
   std::string text;
-  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
-    [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
-      duckdb::AclItem item{};
-      if (auto error = ParseAcl(input.AsView(), *roles, false, item)) {
+    [&](const duckdb::string_t& input) -> std::optional<duckdb::string_t> {
+      catalog::Grant grant;
+      if (auto error = ParseAcl(input.AsView(), view, false, grant)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;
       }
       text.clear();
-      AppendAcl(text, item, *roles);
-      return heap.AddString(text);
+      AppendAcl(text, grant, view);
+      return duckdb::StringVector::AddString(result, text);
     });
   return converted;
+}
+
+duckdb::BoundCastInfo BindAclitemInput(duckdb::BindCastInput& input,
+                                       const duckdb::LogicalType&,
+                                       const duckdb::LogicalType&) {
+  return input.context
+           ? duckdb::BoundCastInfo{TextToAclitem, nullptr, InitAclitemInput}
+           : duckdb::BoundCastInfo{nullptr};
 }
 
 }  // namespace
 
 void RegisterAclitem(duckdb::CastFunctionSet& casts) {
-  RegisterTextInput(casts, ACLITEM(), TextToAclitem, InitAclitemInput);
+  irs::pg::RegisterTextInput(casts, irs::pg::ACLITEM(), BindAclitemInput);
 }
 
 }  // namespace sdb::pg

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3094
 show-column-names false
 control comparemode duckdb
 
@@ -160,12 +159,12 @@ CALL dbgen(sf=1, catalog='db1');
 foreach tpch_tbl orders customer lineitem nation part partsupp region supplier
 
 query
-select count(*) from (SELECT * FROM ${tpch_tbl} EXCEPT SELECT * FROM db1.${tpch_tbl});
+select count(*) from (SELECT * FROM ${tpch_tbl} EXCEPT SELECT * FROM db1.public.${tpch_tbl});
 ----
 0
 
 query
-select count (*) from (SELECT * FROM db1.${tpch_tbl} EXCEPT SELECT * FROM ${tpch_tbl});
+select count (*) from (SELECT * FROM db1.public.${tpch_tbl} EXCEPT SELECT * FROM ${tpch_tbl});
 ----
 0
 

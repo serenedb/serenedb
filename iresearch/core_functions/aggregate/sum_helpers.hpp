@@ -178,7 +178,7 @@ struct AddToHugeint {
 		}
 		// add a constant X number of times
 		// fast path: check if value * count fits into a uint64_t
-		if (input >= 0 && (count == 0 || uint64_t(input) <= (NumericLimits<uint64_t>::Maximum() / count))) {
+		if (input >= 0 && (count == 0 || uint64_t(input) <= (std::numeric_limits<uint64_t>::max() / count))) {
 			// if it does just multiply it and add the value
 			uint64_t value = uint64_t(input) * count;
 			AddValue(state.value, value, 1);
@@ -272,6 +272,8 @@ struct RepeatedAverageState {
 
 template <class STATEOP, class ADDOP>
 struct BaseSumOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &aggr_input_data) {
 		STATEOP::template Combine<STATE>(source, target, aggr_input_data);

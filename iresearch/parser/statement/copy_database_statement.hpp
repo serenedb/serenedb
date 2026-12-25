@@ -1,37 +1,51 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/statement/copy_database_statement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/sql_statement.hpp"
+#include <absl/strings/str_cat.h>
+
+#include <string>
+
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/statement/statement_of.hpp"
 
 namespace duckdb {
 
-enum class CopyDatabaseType { COPY_SCHEMA, COPY_DATA };
+class CopyDatabaseStatement final
+  : public StatementOf<CopyDatabaseStatement,
+                       StatementType::COPY_DATABASE_STATEMENT> {
+ public:
+  std::string ToString() const final {
+    return absl::StrCat("COPY FROM DATABASE ", from.ToString(), " TO ",
+                        to.ToString(),
+                        objects && rows ? ""
+                        : objects       ? " (SCHEMA)"
+                                        : " (DATA)",
+                        ";");
+  }
 
-class CopyDatabaseStatement : public SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::COPY_DATABASE_STATEMENT;
-
-public:
-	CopyDatabaseStatement(Identifier from_database, Identifier to_database, CopyDatabaseType copy_type);
-
-	Identifier from_database;
-	Identifier to_database;
-	CopyDatabaseType copy_type;
-
-protected:
-	CopyDatabaseStatement(const CopyDatabaseStatement &other);
-
-public:
-	DUCKDB_API unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
-
-private:
+  QualifiedName from;
+  QualifiedName to;
+  bool objects = true;
+  bool rows = true;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

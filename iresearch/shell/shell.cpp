@@ -46,13 +46,27 @@
 #include <stdlib.h>
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/statement_iterator.hpp"
 #include <string.h>
 #include <stdio.h>
 #include <assert.h>
 
 #include "iresearch/common/string_format.hpp"
-#include "utf8proc_wrapper.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/strip.h>
+#include <absl/strings/substitute.h>
+
+#include <span>
+
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -60,24 +74,24 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/attach_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
-#include "iresearch/shell/linenoise/highlighting.hpp"
-#include "iresearch/shell/shell_extension.hpp"
+#include "linenoise/highlighting.hpp"
 #include <ctype.h>
+#include <fast_float/fast_float.h>
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
 
 #if !defined(_WIN32) && !defined(WIN32)
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/wait.h>
 #if !defined(__RTP__) && !defined(_WRS_KERNEL)
 #include <pwd.h>
 #endif
@@ -96,10 +110,15 @@
 #include <sys/stat.h>
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
+#include "linenoise/linenoise.h"
 #endif
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 
+#include "app/embedded.h"
+#include "catalog/kind.h"
+#include "catalog/lookup.h"
+#include "catalog/session.h"
+#include "connector/relation_plan.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -107,7 +126,16 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_docs.hpp"
 #include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/parse_iterator.hpp"
+#include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
+#include "iresearch/utils/posix.hpp"
+
+#include <tuple>
+#include <utility>
 
 using namespace duckdb_shell;
 
@@ -193,9 +221,8 @@ static bool PrintPsqlTiming(double elapsed_msec) {
 	if (ShellState::Get().subcommand != ShellSubcommand::PSQL) {
 		return false;
 	}
-	string text;
 	if (elapsed_msec < 1000.0) {
-		text = StringUtil::Format("Time: %.3f ms\n", elapsed_msec);
+		absl::PrintF("Time: %.3f ms\n", elapsed_msec);
 	} else {
 		auto seconds = elapsed_msec / 1000.0;
 		auto minutes = std::floor(seconds / 60.0);
@@ -203,20 +230,18 @@ static bool PrintPsqlTiming(double elapsed_msec) {
 		auto hours = std::floor(minutes / 60.0);
 		auto days = std::floor(hours / 24.0);
 		if (minutes < 60.0) {
-			text =
-			    StringUtil::Format("Time: %.3f ms (%02d:%06.3f)\n", elapsed_msec, static_cast<int>(minutes), seconds);
+			absl::PrintF("Time: %.3f ms (%02d:%06.3f)\n", elapsed_msec, static_cast<int>(minutes), seconds);
 		} else if (hours < 24.0) {
 			minutes -= 60.0 * hours;
-			text = StringUtil::Format("Time: %.3f ms (%02d:%02d:%06.3f)\n", elapsed_msec, static_cast<int>(hours),
-			                          static_cast<int>(minutes), seconds);
+			absl::PrintF("Time: %.3f ms (%02d:%02d:%06.3f)\n", elapsed_msec, static_cast<int>(hours),
+			             static_cast<int>(minutes), seconds);
 		} else {
 			minutes -= 60.0 * hours;
 			hours -= 24.0 * days;
-			text = StringUtil::Format("Time: %.3f ms (%.0f d %02d:%02d:%06.3f)\n", elapsed_msec, days,
-			                          static_cast<int>(hours), static_cast<int>(minutes), seconds);
+			absl::PrintF("Time: %.3f ms (%.0f d %02d:%02d:%06.3f)\n", elapsed_msec, days, static_cast<int>(hours),
+			             static_cast<int>(minutes), seconds);
 		}
 	}
-	fputs(text.c_str(), stdout);
 	return true;
 }
 
@@ -262,8 +287,8 @@ static void endTimer(void) {
 		}
 		struct rusage sEnd;
 		getrusage(RUSAGE_SELF, &sEnd);
-		printf("Run Time (s): real %.*f user %f sys %f\n", timerDigits, tBegin.ElapsedSeconds(),
-		       timeDiff(&sBegin.ru_utime, &sEnd.ru_utime), timeDiff(&sBegin.ru_stime, &sEnd.ru_stime));
+		absl::PrintF("Run Time (s): real %.*f user %f sys %f\n", timerDigits, tBegin.ElapsedSeconds(),
+		             timeDiff(&sBegin.ru_utime, &sEnd.ru_utime), timeDiff(&sBegin.ru_stime, &sEnd.ru_stime));
 	}
 }
 
@@ -338,8 +363,8 @@ static void endTimer(void) {
 		}
 		FILETIME ftCreation, ftExit, ftKernelEnd, ftUserEnd;
 		getProcessTimesAddr(hProcess, &ftCreation, &ftExit, &ftKernelEnd, &ftUserEnd);
-		printf("Run Time (s): real %.*f user %f sys %f\n", timerDigits, tBegin.ElapsedSeconds(),
-		       timeDiff(&ftUserBegin, &ftUserEnd), timeDiff(&ftKernelBegin, &ftKernelEnd));
+		absl::PrintF("Run Time (s): real %.*f user %f sys %f\n", timerDigits, tBegin.ElapsedSeconds(),
+		             timeDiff(&ftUserBegin, &ftUserEnd), timeDiff(&ftKernelBegin, &ftKernelEnd));
 	}
 }
 
@@ -378,13 +403,13 @@ bool ShellState::HighlightResults() const {
 }
 
 /* Used with ShellState::EvaluateSQL to indicate special result states */
-const string EVAL_SQL_ERROR = "#ERROR#:";
-const string EVAL_SQL_NOT_A_QUERY = "#NOT A QUERY#";
-const string EVAL_SQL_NO_RESULT = "#NO RESULT#";
-const string EVAL_SQL_TOO_MANY_ROWS = "#TOO MANY ROWS#";
-const string EVAL_SQL_TOO_MANY_COLUMNS = "#TOO MANY COLUMNS#";
-const string EVAL_SQL_NULL = "#NULL#";
-const string EVAL_SQL_EMPTY = "#EMPTY#";
+const std::string EVAL_SQL_ERROR = "#ERROR#:";
+const std::string EVAL_SQL_NOT_A_QUERY = "#NOT A QUERY#";
+const std::string EVAL_SQL_NO_RESULT = "#NO RESULT#";
+const std::string EVAL_SQL_TOO_MANY_ROWS = "#TOO MANY ROWS#";
+const std::string EVAL_SQL_TOO_MANY_COLUMNS = "#TOO MANY COLUMNS#";
+const std::string EVAL_SQL_NULL = "#NULL#";
+const std::string EVAL_SQL_EMPTY = "#EMPTY#";
 
 void ShellState::Print(PrintOutput output, const char *str, idx_t len) {
 	if (seenInterrupt) {
@@ -395,7 +420,7 @@ void ShellState::Print(PrintOutput output, const char *str, idx_t len) {
 #if defined(_WIN32) || defined(WIN32)
 	if ((stdout_is_console && (out == stdout || out == stderr)) && !pager_is_active) {
 		// convert from utf8 to utf16
-		string data_str = str ? string(str, len) : "";
+		std::string data_str = str ? std::string(str, len) : "";
 		auto unicode_text = ShellState::Win32Utf8ToUnicode(data_str);
 		auto out_handle = GetStdHandle(output == PrintOutput::STDOUT ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
 		// use WriteConsoleW to write the unicode codepoints to the console
@@ -418,11 +443,11 @@ void ShellState::Print(PrintOutput output, const char *str) {
 #endif
 }
 
-void ShellState::Print(PrintOutput output, const string &str) {
+void ShellState::Print(PrintOutput output, const std::string &str) {
 	Print(output, str.c_str(), str.size());
 }
 
-void ShellState::Print(const string &str) {
+void ShellState::Print(const std::string &str) {
 	Print(PrintOutput::STDOUT, str.c_str(), str.size());
 }
 
@@ -436,11 +461,11 @@ void ShellState::Print(const char *str) {
 
 /* Indicate out-of-memory and exit. */
 static void shell_out_of_memory(void) {
-	fprintf(stderr, "Error: out of memory\n");
+	fputs("Error: out of memory\n", stderr);
 	ShellState::Exit(1);
 }
 
-ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
+ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
 	nullValue = "NULL";
 	strcpy(continuePrompt, "  ");
 	strcpy(continuePromptSelected, "  ");
@@ -449,10 +474,18 @@ ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
 }
 
 ShellState::~ShellState() {
+	interrupt_context.store(nullptr, std::memory_order_release);
+	StopInterruptWatcher();
+	last_result.reset();
+	conn.reset();
+	sdb::app::StopEmbedded();
+	doXdgOpen = 0;
+	ResetOutput();
+	ClearTempFile();
 }
 
 bool ShellState::IsSpace(char c) {
-	return duckdb::StringUtil::CharacterIsSpace(c);
+	return absl::ascii_isspace(c);
 }
 
 bool ShellState::IsDigit(char c) {
@@ -489,7 +522,7 @@ idx_t ShellState::RenderLength(const char *str, idx_t str_len) {
 #else
 	idx_t n = 0;
 	for (idx_t i = 0; i < str_len; i++) {
-		if (!duckdb::Utf8Proc::IsContinuation(str[i])) {
+		if (!irs::utf8_utils::IsContinuation(str[i])) {
 			n++;
 		}
 	}
@@ -501,31 +534,54 @@ idx_t ShellState::RenderLength(duckdb::string_t str) {
 	return RenderLength(str.GetData(), str.GetSize());
 }
 
-idx_t ShellState::RenderLength(const string &str) {
+idx_t ShellState::RenderLength(const std::string &str) {
 	return RenderLength(str.c_str(), str.size());
 }
 
-int ShellState::RunInitialCommand(const char *sql, bool bail) {
-	int rc = 0;
-	if (sql[0] == '.') {
-		rc = DoMetaCommand(sql);
-		if (rc && bail) {
-			return rc == 2 ? false : rc;
-		}
-	} else if (sql[0] == '\\') {
+std::optional<int> ShellState::RunCommandLine(const char *text) {
+	if (text[0] == '.') {
+		return DoMetaCommand(text);
+	}
+	if (text[0] == '\\') {
 		bool query_consumed = false;
-		rc = DoBackslashCommand(sql, std::string_view(), query_consumed);
-		if (rc && bail) {
-			return rc == 2 ? false : rc;
-		}
-	} else {
-		string zErrMsg;
-		BEGIN_TIMER;
-		auto res = ExecuteSQL(sql);
-		END_TIMER;
-		if (res == SuccessState::FAILURE && bail) {
-			return 1;
-		}
+		return DoBackslashCommand(text, std::string_view(), query_consumed);
+	}
+	if (text[0] == '!') {
+		return RunSystemCommand(text + 1);
+	}
+	return std::nullopt;
+}
+
+int ShellState::RunInitialCommand(const char *sql, bool bail) {
+	if (const auto rc = RunCommandLine(sql)) {
+		return bail && *rc != 2 ? *rc : 0;
+	}
+	BEGIN_TIMER;
+	auto res = ExecuteSQL(sql);
+	END_TIMER;
+	return res == SuccessState::FAILURE && bail ? 1 : 0;
+}
+
+int ShellState::RunSystemCommand(std::string_view command) {
+	if (safe_mode) {
+		Print(PrintOutput::STDERR, "!/.shell/.system cannot be used in -safe mode\n");
+		return 1;
+	}
+	const std::string text {absl::StripAsciiWhitespace(command)};
+	if (text.empty()) {
+		PrintDatabaseError("Invalid Command Error: Invalid usage of command '!'\n\nUsage: '!CMD ARGS...'");
+		return 1;
+	}
+	fflush(out);
+	fflush(stdout);
+	int status = system(text.c_str());
+#if !defined(_WIN32) && !defined(WIN32)
+	if (WIFEXITED(status)) {
+		status = WEXITSTATUS(status);
+	}
+#endif
+	if (status) {
+		Print(PrintOutput::STDERR, absl::StrCat("System command returns ", status, "\n"));
 	}
 	return 0;
 }
@@ -554,21 +610,23 @@ static int notNormalFile(const char *zFile) {
 ** If zLine is not NULL then it is a malloced buffer returned from
 ** a previous call to this routine that may be reused.
 */
-static char *local_getline(char *zLine, FILE *in) {
+static char *local_getline(char *&zLine, FILE *in) {
 	idx_t nLine = zLine == 0 ? 0 : 100;
 	idx_t n = 0;
 
 	while (1) {
 		if (n + 100 > nLine) {
 			nLine = nLine * 2 + 100;
-			zLine = (char *)realloc(zLine, nLine);
-			if (!zLine) {
+			auto *resized = (char *)realloc(zLine, nLine);
+			if (!resized) {
 				shell_out_of_memory();
 			}
+			zLine = resized;
 		}
 		if (fgets(&zLine[n], nLine - n, in) == 0) {
 			if (n == 0) {
 				free(zLine);
+				zLine = nullptr;
 				return 0;
 			}
 			zLine[n] = 0;
@@ -587,6 +645,19 @@ static char *local_getline(char *zLine, FILE *in) {
 	return zLine;
 }
 
+void ShellState::ReadCurrentPlace() {
+	auto &context = *conn->context;
+	if (context.Session().Aborted()) {
+		return;
+	}
+	context.RunFunctionInTransaction([&] {
+		const auto &place = context.View().Find(context.Session().Place());
+		current_database = place ? place->header.name : std::string();
+		const auto schemas = sdb::catalog::SessionLookup(context).SchemasOnPath(false);
+		current_schema = schemas.empty() ? std::string() : schemas.front().name;
+	});
+}
+
 /*
 ** Retrieve a single line of input text.
 **
@@ -601,17 +672,20 @@ static char *local_getline(char *zLine, FILE *in) {
 ** be freed by the caller or else passed back into this routine via the
 ** zPrior argument for reuse.
 */
-char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
+char *ShellState::OneInputLine(FILE *in, char *&zPrior, int isContinuation) {
 	if (in) {
 		// use local_getline when reading from a file
 		// don't print prompt in this scenario
 		return local_getline(zPrior, in);
 	}
+	if (!isContinuation) {
+		ReadCurrentPlace();
+	}
 
 #ifdef HAVE_LINENOISE
 	if (rl_version == ReadLineVersion::LINENOISE) {
 		// use linenoise
-		string prompt_str;
+		std::string prompt_str;
 		const char *prompt_text;
 		if (!isContinuation) {
 			prompt_str = main_prompt->GeneratePrompt(*this);
@@ -620,6 +694,9 @@ char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
 			prompt_text = continuePrompt;
 		}
 		free(zPrior);
+		zPrior = nullptr;
+		// probing the terminal inside the line editor is not possible - detect before editing
+		DetectDarkLightMode();
 		return linenoise(prompt_text);
 	}
 #endif
@@ -634,64 +711,42 @@ char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
 }
 
 /*
-** Return the value of a hexadecimal digit.  Return -1 if the input
-** is not a hex digit.
-*/
-static int hexDigitValue(char c) {
-	if (c >= '0' && c <= '9') {
-		return c - '0';
-	}
-	if (c >= 'a' && c <= 'f') {
-		return c - 'a' + 10;
-	}
-	if (c >= 'A' && c <= 'F') {
-		return c - 'A' + 10;
-	}
-	return -1;
-}
-
-/*
 ** Interpret zArg as an integer value, possibly with suffixes.
 */
-int64_t ShellState::StringToInt(const string &arg) {
-	int64_t v = 0;
-	static const struct {
-		const char *zSuffix;
-		int iMult;
-	} aMult[] = {
-	    {"KiB", 1024}, {"MiB", 1024 * 1024}, {"GiB", 1024 * 1024 * 1024},
-	    {"KB", 1000},  {"MB", 1000000},      {"GB", 1000000000},
-	    {"K", 1000},   {"M", 1000000},       {"G", 1000000000},
+int64_t ShellState::StringToInt(const std::string &arg) {
+	struct Unit {
+		std::string_view name;
+		int64_t factor;
 	};
-	int i;
-	int isNeg = 0;
-	auto zArg = arg.c_str();
-	if (zArg[0] == '-') {
-		isNeg = 1;
-		zArg++;
-	} else if (zArg[0] == '+') {
-		zArg++;
+	static constexpr Unit kUnits[] = {
+	    {"KiB", 1 << 10}, {"MiB", 1 << 20},   {"GiB", 1 << 30},
+	    {"KB", 1'000},    {"MB", 1'000'000}, {"GB", 1'000'000'000},
+	    {"K", 1'000},     {"M", 1'000'000},  {"G", 1'000'000'000},
+	};
+	std::string_view text = arg;
+	const bool negative = absl::ConsumePrefix(&text, "-");
+	if (!negative) {
+		absl::ConsumePrefix(&text, "+");
 	}
-	if (zArg[0] == '0' && zArg[1] == 'x') {
-		int x;
-		zArg += 2;
-		while ((x = hexDigitValue(zArg[0])) >= 0) {
-			v = (v << 4) + x;
-			zArg++;
-		}
-	} else {
-		while (IsDigit(zArg[0])) {
-			v = v * 10 + zArg[0] - '0';
-			zArg++;
-		}
-	}
-	for (i = 0; i < ArraySize(aMult); i++) {
-		if (StringUtil::CIEquals(aMult[i].zSuffix, zArg)) {
-			v *= aMult[i].iMult;
+	const int base = absl::ConsumePrefix(&text, "0x") ? 16 : 10;
+	uint64_t digits = 0;
+	const auto parsed = fast_float::from_chars(text.data(), text.data() + text.size(), digits, base);
+	text.remove_prefix(parsed.ptr - text.data());
+	__int128 value = digits;
+	for (const auto &unit : kUnits) {
+		if (absl::EqualsIgnoreCase(unit.name, text)) {
+			value *= unit.factor;
 			break;
 		}
 	}
-	return isNeg ? -v : v;
+	if (negative) {
+		value = -value;
+	}
+	const auto result = static_cast<int64_t>(value);
+	if (parsed.ec == std::errc::result_out_of_range || result != value) {
+		throw InvalidInputException("The number \"%s\" is out of range", arg);
+	}
+	return result;
 }
 
 /*
@@ -707,8 +762,8 @@ int64_t ShellState::StringToInt(const string &arg) {
 #define SEP_Unit   "\x1F"
 #define SEP_Record "\x1E"
 
-const vector<OutputModeSpec> &ShellState::OutputModes() {
-	static const vector<OutputModeSpec> MODES = {
+const std::vector<OutputModeSpec> &ShellState::OutputModes() {
+	static const std::vector<OutputModeSpec> MODES = {
 	    {"ascii", "ascii", RenderMode::ASCII, 1, SEP_Unit, SEP_Record},
 	    {"box", "box", RenderMode::BOX, 1, nullptr, nullptr},
 	    {"column", "columns", RenderMode::COLUMN, 1, nullptr, SEP_Row},
@@ -741,15 +796,13 @@ const OutputModeSpec *ShellState::FindOutputMode(std::string_view name) {
 	return nullptr;
 }
 
-string ShellState::ModeToString(RenderMode mode) {
+std::string ShellState::ModeToString(RenderMode mode) {
 	for (auto &entry : OutputModes()) {
 		if (entry.mode == mode) {
 			return entry.name;
 		}
 	}
 	switch (mode) {
-	case RenderMode::SEMI:
-		return "semi";
 	case RenderMode::EXPLAIN:
 		return "explain";
 	case RenderMode::DESCRIBE:
@@ -781,8 +834,8 @@ void ShellState::PopOutputMode() {
 /*
 ** Output the given string as a quoted according to C or TCL quoting rules.
 */
-string ShellState::EscapeCString(const string &str) {
-	string result = "\"";
+std::string ShellState::EscapeCString(std::string_view str) {
+	std::string result = "\"";
 	for (auto c : str) {
 		if (c == '\\') {
 			result += "\\\\";
@@ -795,10 +848,10 @@ string ShellState::EscapeCString(const string &str) {
 		} else if (c == '\r') {
 			result += "\\r";
 		} else if (!isprint(c & 0xff)) {
-			result += "\\";
-			char buf[4];
-			snprintf(buf, 4, "%03o", c & 0xFF);
-			result += buf;
+			const auto value = static_cast<unsigned>(c & 0xFF);
+			const char octal[] = {'\\', static_cast<char>('0' + (value >> 6)), static_cast<char>('0' + ((value >> 3) & 7)),
+			                      static_cast<char>('0' + (value & 7))};
+			result.append(octal, sizeof(octal));
 		} else {
 			result += c;
 		}
@@ -808,23 +861,7 @@ string ShellState::EscapeCString(const string &str) {
 }
 
 void ShellState::Exit(int exit_code) {
-	const auto close = GetReference() ? GetReference()->engine.close : nullptr;
-	if (GetReference()) {
-		GetReference()->PrintExitHint(exit_code);
-	}
-	if (exit_code == 0) {
-		// clean-up shell state if this is a successful exit
-		auto shell_state = GetReference();
-		if (shell_state) {
-			delete shell_state;
-		}
-		shell_state = nullptr;
-	}
-	if (close) {
-		close();
-	}
-	// then exit
-	exit(exit_code);
+	throw ShellExitException {exit_code};
 }
 
 extern "C" {
@@ -839,10 +876,56 @@ static void InterruptHandler(int NotUsed) {
 	if (state.seenInterrupt > 2) {
 		std::_Exit(1);
 	}
-	if (state.conn) {
-		state.conn->context->InterruptFromSignal();
+#if !defined(_WIN32) && !defined(WIN32)
+	if (state.interrupt_pipe[1] >= 0) {
+		const int saved = errno;
+		const char byte = 0;
+		std::ignore = write(state.interrupt_pipe[1], &byte, 1);
+		errno = saved;
+		return;
+	}
+#endif
+	if (auto *context = state.interrupt_context.load(std::memory_order_acquire)) {
+		context->InterruptFromSignal();
 	}
 }
+}
+
+void ShellState::StartInterruptWatcher() {
+#if !defined(_WIN32) && !defined(WIN32)
+	int ends[2];
+	if (!irs::OpenPipe(ends)) {
+		return;
+	}
+	fcntl(ends[1], F_SETFL, O_NONBLOCK);
+	interrupt_pipe[0] = ends[0];
+	interrupt_watcher = std::thread([this, read_end = ends[0]] {
+		for (;;) {
+			char byte;
+			const auto got = read(read_end, &byte, 1);
+			if (got == 1) {
+				if (auto *context = interrupt_context.load(std::memory_order_acquire)) {
+					context->Interrupt();
+				}
+			} else if (got == 0 || errno != EINTR) {
+				return;
+			}
+		}
+	});
+	interrupt_pipe[1] = ends[1];
+#endif
+}
+
+void ShellState::StopInterruptWatcher() {
+#if !defined(_WIN32) && !defined(WIN32)
+	if (!interrupt_watcher.joinable()) {
+		return;
+	}
+	signal(SIGINT, SIG_IGN);
+	close(std::exchange(interrupt_pipe[1], -1));
+	interrupt_watcher.join();
+	close(std::exchange(interrupt_pipe[0], -1));
+#endif
 }
 
 #if (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
@@ -866,10 +949,6 @@ void ShellState::ClearInterrupt() {
 	}
 }
 
-string ShellState::GetSchemaLine(const string &str, const string &tail) {
-	return str + tail;
-}
-
 void ShellState::SetBinaryMode() {
 	setBinaryMode(out, 1);
 }
@@ -878,11 +957,11 @@ void ShellState::SetTextMode() {
 	setTextMode(out, 1);
 }
 
-SuccessState ShellState::RenderQuery(ShellRenderer &renderer, const string &query, PagerMode pager_overwrite) {
+SuccessState ShellState::RenderQuery(ShellRenderer &renderer, const std::string &query, PagerMode pager_overwrite) {
 	auto &con = *conn;
 	auto result = con.Query(query);
 	if (result->HasError()) {
-		PrintDatabaseError(result->GetError());
+		PrintDatabaseError(result->GetErrorObject(), query);
 		return SuccessState::FAILURE;
 	}
 	return RenderQueryResult(renderer, *result, pager_overwrite);
@@ -894,43 +973,7 @@ SuccessState ShellState::RenderQuery(ShellRenderer &renderer, const string &quer
 ** table name.
 */
 void ShellState::SetTableName(const char *zName) {
-	zDestTable = zName ? StringUtil::Format("%s", SQLIdentifier(zName)) : string();
-}
-
-/*
-** Execute a query statement that will generate SQL output.  Print
-** the result columns, comma-separated, on a line and then add a
-** semicolon terminator to the end of that line.
-**
-** If the number of columns is 1 and that column contains text "--"
-** then write the semicolon on a separate line.  That way, if a
-** "--" comment occurs at the end of the statement, the comment
-** won't consume the semicolon terminator.
-*/
-void ShellState::RunTableDumpQuery(const string &zSelect) {
-	auto &con = *conn;
-	auto result = con.Query(zSelect);
-	if (result->HasError()) {
-		PrintF("/**** ERROR: %s *****/\n", result->GetError().c_str());
-		AddError();
-		return;
-	}
-	for (auto &row : *result) {
-		auto zStr = row.GetValue<string>(0);
-		PrintSQL(zStr);
-		auto z = zStr.c_str();
-		if (!z) {
-			z = "";
-		}
-		while (z[0] && (z[0] != '-' || z[1] != '-')) {
-			z++;
-		}
-		if (z[0]) {
-			PrintF("\n;\n");
-		} else {
-			PrintF(";\n");
-		}
-	}
+	zDestTable = zName ? SQLIdentifier::ToString(std::string_view(zName)) : std::string();
 }
 
 bool ShellState::ColumnTypeIsInteger(const char *type) {
@@ -981,7 +1024,7 @@ static bool ResultIsDescribeShaped(const duckdb::QueryResult &result) {
 	return names.size() == 6 && names[0] == "column_name" && names[1] == "column_type";
 }
 
-SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> statement) {
+SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement, std::string_view text) {
 	if (statement->has_anonymous_parameters) {
 		PrintDatabaseError("Prepared statement parameters cannot be used directly\nTo use prepared "
 		                   "statement parameters, use PREPARE to prepare a statement, followed by EXECUTE");
@@ -989,8 +1032,8 @@ SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> state
 	}
 	auto &con = *conn;
 	auto renderer = GetRenderer();
-	unique_ptr<duckdb::QueryResult> result;
-	unique_ptr<duckdb::QueryResultStream<>> stream;
+	std::unique_ptr<duckdb::QueryResult> result;
+	std::unique_ptr<duckdb::QueryResultStream<>> stream;
 	const bool render_materialized = renderer->RequireMaterializedResult();
 	if (render_materialized) {
 		// we need to materialize the result prior to rendering
@@ -1000,7 +1043,7 @@ SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> state
 	}
 	auto &res = *result;
 	if (res.HasError()) {
-		PrintDatabaseError(res.GetError());
+		PrintDatabaseError(res.GetErrorObject(), text);
 		return SuccessState::FAILURE;
 	}
 	auto &properties = res.GetStatementProperties();
@@ -1012,7 +1055,7 @@ SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> state
 		// the statement is not rendered row by row, but its side effects must still happen
 		res.Complete();
 		if (res.HasError()) {
-			PrintDatabaseError(res.GetError());
+			PrintDatabaseError(res.GetErrorObject(), text);
 			return SuccessState::FAILURE;
 		}
 	}
@@ -1035,7 +1078,7 @@ SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> state
 		return SuccessState::SUCCESS;
 	}
 	if (render_streaming) {
-		stream = duckdb::make_uniq<duckdb::QueryResultStream<>>(std::move(result));
+		stream = std::make_unique<duckdb::QueryResultStream<>>(std::move(result));
 	} else {
 		last_result = std::move(result);
 	}
@@ -1050,48 +1093,73 @@ SuccessState ShellState::ExecuteStatement(unique_ptr<duckdb::SQLStatement> state
 	auto render_state = stream ? RenderQueryResult(*renderer, *stream) : RenderQueryResult(*renderer, res);
 	if (stream && stream->HasError()) {
 		// the query failed after it started streaming rows (e.g. a division by zero, or max_execution_time)
-		PrintDatabaseError(stream->GetError());
+		PrintDatabaseError(stream->GetErrorObject(), text);
 		return SuccessState::FAILURE;
 	}
 	return render_state;
 }
 
-bool ShellState::TryForwardClusterDdl(const duckdb::SQLStatement &statement, const string &original_sql,
-                                      SuccessState &result) {
-	if (subcommand != ShellSubcommand::PSQL || psql_dbname.empty()) {
-		return false;
-	}
-	auto cluster_wide = [](duckdb::CatalogType type) {
-		return type == duckdb::CatalogType::DATABASE_ENTRY || type == duckdb::CatalogType::ROLE_ENTRY;
-	};
-	bool forward = false;
-	switch (statement.type) {
-	case duckdb::StatementType::ATTACH_STATEMENT: {
-		auto &info = *statement.Cast<duckdb::AttachStatement>().info;
-		auto entry = info.options.find("type");
-		forward = entry != info.options.end() && !entry->second.IsNull() &&
-		          duckdb::StringUtil::CIEquals(entry->second.ToString(), "serenedb");
-		break;
-	}
-	case duckdb::StatementType::CREATE_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::CreateStatement>().info->type);
-		break;
-	case duckdb::StatementType::ALTER_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::AlterStatement>().info->GetCatalogType());
-		break;
-	case duckdb::StatementType::DROP_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::DropStatement>().info->type);
-		break;
+namespace {
+
+bool IsOfInstance(sdb::catalog::Kind kind) {
+	switch (kind) {
+		using enum sdb::catalog::Kind;
+	case Role:
+	case Database:
+	case Tablespace:
+	case Server:
+	case Subscription:
+		return true;
 	default:
-		break;
-	}
-	if (!forward) {
 		return false;
 	}
-	auto query = StringUtil::Format("CALL postgres_execute(%s, %s, use_transaction := false)", SQLString(psql_dbname),
-	                                SQLString(original_sql));
-	result = ExecuteSQL(query);
-	return true;
+}
+
+bool AltersInstance(const duckdb::AlterInfo &info) {
+	switch (info.type) {
+		using enum duckdb::AlterType;
+	case SetOwner:
+	case Grant:
+	case DefaultPrivileges:
+	case Membership:
+	case Role:
+	case Settings:
+	case Owned:
+	case Database:
+	case Server:
+	case Subscription:
+		return true;
+	case Rename:
+		return IsOfInstance(duckdb::KindOf(info.Cast<duckdb::RenameInfo>().target.type));
+	case Comment:
+		return IsOfInstance(duckdb::KindOf(info.Cast<duckdb::CommentInfo>().target.type));
+	default:
+		return false;
+	}
+}
+
+bool IsOfInstance(const duckdb::SQLStatement &statement) {
+	switch (statement.type) {
+	case duckdb::StatementType::CREATE_STATEMENT:
+		return IsOfInstance(statement.Cast<duckdb::CreateStatement>().info->kind);
+	case duckdb::StatementType::ALTER_STATEMENT:
+		return AltersInstance(*statement.Cast<duckdb::AlterStatement>().info);
+	case duckdb::StatementType::DROP_STATEMENT:
+		return IsOfInstance(duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info.type));
+	default:
+		return false;
+	}
+}
+
+} // namespace
+
+std::optional<SuccessState> ShellState::ForwardInstanceDdl(const duckdb::SQLStatement &statement,
+                                                           std::string_view sql) {
+	if (subcommand != ShellSubcommand::PSQL || psql_dbname.empty() || !IsOfInstance(statement)) {
+		return std::nullopt;
+	}
+	return ExecuteSQL(absl::StrCat("CALL postgres_execute(", SQLString::ToString(psql_dbname), ", ",
+	                               SQLString::ToString(sql), ", use_transaction := false)"));
 }
 
 /*
@@ -1107,7 +1175,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 		return;
 	}
 	if (explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE) {
-		auto &profiler_format = duckdb::ClientConfig::GetConfig(*conn->context).profiler_print_format;
+		auto &profiler_format = conn->context->config.profiler_print_format;
 		if (profiler_format != "query_tree" && profiler_format != "no_output") {
 			// a custom profiler output format is configured - respect it
 			return;
@@ -1121,14 +1189,13 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 	// default to the full plan; only fold low-impact operators in an interactive console session, where the user
 	// can type ".last" to expand the tree again (batch/redirected output has no such affordance)
 	if (stdin_is_interactive && stdout_is_console) {
-		duckdb::ClientConfig::GetConfig(*conn->context).profiling_renderer_settings["expand_all"] =
-		    duckdb::Value::BOOLEAN(false);
+		conn->context->config.profiling_renderer_settings["expand_all"] = duckdb::Value::BOOLEAN(false);
 	}
 	if (!stdout_is_console) {
 		// only pretty-print to an interactive console - redirected output keeps the plain plan as a result value
 		return;
 	}
-	// render the plan as a highlighted string (see RegisterProfilerHighlighting)
+	// render the plan as a highlighted string
 	explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
 }
 
@@ -1158,20 +1225,17 @@ public:
 private:
 	ShellState &state;
 	bool input = false;
-	unique_ptr<PagerState> pager;
+	std::unique_ptr<PagerState> pager;
 };
 
 } // namespace
 
-SuccessState ShellState::ExecuteSQL(const string &zSql) {
+SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 	auto &con = *conn;
 	try {
-		auto iterator = con.context->IterateStatements(zSql);
+		duckdb::ParseIterator iterator(*con.context, zSql);
 		while (iterator.Peek()) {
-			auto statement = iterator.GetStatementForExecution();
-			if (!statement) {
-				continue; // a peel that preprocessing swallowed
-			}
+			auto statement = iterator.GetStatement();
 			auto &statement_query = statement->query.empty() ? zSql : statement->query;
 			idx_t start_pos = statement->stmt_location.offset;
 			idx_t len = statement->stmt_location.length;
@@ -1183,7 +1247,7 @@ SuccessState ShellState::ExecuteSQL(const string &zSql) {
 
 			/* echo the sql statement if echo on */
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-				PrintF("%s\n", !zStmtSql.empty() ? zStmtSql.c_str() : zSql.c_str());
+				Print(absl::StrCat(!zStmtSql.empty() ? zStmtSql.c_str() : zSql.c_str(), "\n"));
 			}
 
 			cMode = mode;
@@ -1199,17 +1263,15 @@ SuccessState ShellState::ExecuteSQL(const string &zSql) {
 				PrintQueryEstimate(zStmtSql, *statement);
 			}
 
-			// Reset before bind; the `_` replacement scan sets it to true if it fires.
 			last_result_referenced = false;
-			SuccessState forwarded_rc;
-			if (TryForwardClusterDdl(*statement, zStmtSql, forwarded_rc)) {
-				if (forwarded_rc != SuccessState::SUCCESS) {
-					return forwarded_rc;
+			if (const auto forwarded = ForwardInstanceDdl(*statement, zStmtSql)) {
+				if (*forwarded != SuccessState::SUCCESS) {
+					return *forwarded;
 				}
 				continue;
 			}
 			CopyStreamScope copy_streams(*this, *statement);
-			auto rc = ExecuteStatement(std::move(statement));
+			auto rc = ExecuteStatement(std::move(statement), zSql);
 			if (agent_mode_active) {
 				// keep stdout in step with the stderr progress/estimate lines when both go to the same pipe
 				fflush(out);
@@ -1225,187 +1287,61 @@ SuccessState ShellState::ExecuteSQL(const string &zSql) {
 	return SuccessState::SUCCESS;
 }
 
-/*
-** Return a list of pointers to strings which are the names of all
-** columns in table zTab.   The memory to hold the names is dynamically
-** allocated and must be released by the caller using a subsequent call
-** to freeColumnList().
-**
-** The azCol[0] entry is usually NULL.  However, if zTab contains a rowid
-** value that needs to be preserved, then azCol[0] is filled in with the
-** name of the rowid column.
-**
-** The first regular column in the table is azCol[1].  The list is terminated
-** by an entry with azCol[i]==0.
-*/
-vector<string> ShellState::TableColumnList(const char *zTab) {
-	vector<string> result;
-
-	auto zSql = StringUtil::Format("PRAGMA table_info=%s", SQLString(zTab));
-	auto &con = *conn;
-	auto query_result = con.Query(zSql);
-	if (query_result->HasError()) {
-		return result;
-	}
-	for (auto &row : *query_result) {
-		result.push_back(row.GetValue<string>(1));
-	}
-	return result;
-}
-
-/*
-** Lookup the schema for a table using the information schema.
-*/
-static string getTableSchema(duckdb::Connection &con, const char *zTable) {
-	string zSchema;
-	auto zSql = StringUtil::Format("SELECT table_schema FROM information_schema.tables "
-	                               "WHERE table_name = %s AND table_type='BASE TABLE' "
-	                               "ORDER BY (table_schema='main') DESC LIMIT 1",
-	                               SQLString(zTable));
-
-	auto query_result = con.Query(zSql);
-	if (query_result->HasError()) {
-		return zSchema;
-	}
-	for (auto &row : *query_result) {
-		zSchema = row.GetValue<string>(0);
-	}
-	return zSchema;
-}
-
-/*
-** Build a qualified name: schema.table
-*/
-static string buildQualifiedName(const char *zSchema, const char *zTable) {
-	return StringUtil::Format("%s.%s", SQLIdentifier(zSchema), SQLIdentifier(zTable));
-}
-
-void ShellState::AddError() {
-	nErr++;
-}
-/*
-** Run zQuery.  Use dump_callback() as the callback routine so that
-** the contents of the query are output as SQL statements.
-**
-** If we get a SQLITE_CORRUPT error, rerun the query after appending
-** "ORDER BY rowid DESC" to the end.
-*/
-void ShellState::RunSchemaDumpQuery(const string &zQuery) {
-	auto &con = *conn;
-	auto result = con.Query(zQuery);
-	for (auto &row : *result) {
-		auto zTable = row.GetValue<string>(0);
-		auto zType = row.GetValue<string>(1);
-		auto zSql = row.GetValue<string>(2);
-
-		// print sql
-		PrintSQL(GetSchemaLine(zSql, ";\n"));
-		if (zType == "table") {
-			// dump table contents
-			string sSelect;
-			string sTable;
-
-			auto zSchema = getTableSchema(con, zTable.c_str());
-			auto zQualifiedName = buildQualifiedName(zSchema.c_str(), zTable.c_str());
-
-			auto table_columns = TableColumnList(zQualifiedName.c_str());
-			if (table_columns.empty()) {
-				AddError();
-				break;
-			}
-
-			if (!zSchema.empty()) {
-				sTable += zQualifiedName;
-			} else {
-				sTable += StringUtil::Format("%s", SQLIdentifier(zTable));
-			}
-
-			/* Build an appropriate SELECT statement */
-			sSelect += "SELECT ";
-			for (idx_t i = 0; i < table_columns.size(); i++) {
-				if (i > 0) {
-					sSelect += ", ";
-				}
-				sSelect += StringUtil::Format("%s", SQLIdentifier(table_columns[i]));
-			}
-			sSelect += " FROM ";
-			sSelect += zQualifiedName;
-
-			auto savedDestTable = zDestTable;
-			auto savedMode = mode;
-			zDestTable = sTable;
-			mode = cMode = RenderMode::INSERT;
-			auto res = ExecuteSQL(sSelect);
-			zDestTable = savedDestTable;
-			mode = savedMode;
-			if (res != SuccessState::SUCCESS) {
-				AddError();
-			}
-		}
-	}
-}
-
-SuccessState ShellState::ExecuteQuery(const string &query) {
+SuccessState ShellState::ExecuteQuery(const std::string &query) {
 	auto &con = *conn;
 	auto res = con.Query(query);
 	if (res->HasError()) {
-		PrintF(PrintOutput::STDERR, "Failed to execute query \"%s\": %s\n", query.c_str(), res->GetError().c_str());
+		Print(PrintOutput::STDERR, absl::StrCat("Failed to execute query \"", query, "\": ", res->GetError(), "\n"));
 		return SuccessState::FAILURE;
 	}
 	return SuccessState::SUCCESS;
 }
 
-unique_ptr<duckdb::ProgressBarDisplay> CreateProgressBar() {
-	return make_uniq<ShellProgressBarDisplay>();
+std::unique_ptr<duckdb::ProgressBarDisplay> CreateProgressBar() {
+	return std::make_unique<ShellProgressBarDisplay>();
 }
 
-unique_ptr<duckdb::ProgressBarDisplay> CreateAgentProgressBar() {
-	return make_uniq<AgentProgressBarDisplay>();
-}
-
-static void RegisterShellLogger(duckdb::DuckDB &db, duckdb::shared_ptr<duckdb::LogStorage> storage_ptr) {
-	auto *db_instance = db.instance.get();
-	auto &log_manager = db_instance->GetLogManager();
-	log_manager.RegisterLogStorage("shell_log_storage", storage_ptr);
-	log_manager.SetLogStorage(*db_instance, "shell_log_storage");
-	log_manager.SetEnableLogging(db_instance);
-	log_manager.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
+std::unique_ptr<duckdb::ProgressBarDisplay> CreateAgentProgressBar() {
+	return std::make_unique<AgentProgressBarDisplay>();
 }
 
 void ShellState::OpenDB() {
-	// log storage to stdout
-	auto std_out_log_storage = duckdb::make_shared_ptr<ShellLogStorage>(*this);
-	duckdb::shared_ptr<duckdb::LogStorage> storage_ptr = std_out_log_storage;
-
-	if (!db) {
-		try {
-			db = make_uniq<duckdb::DuckDB>(*engine.open());
-			RegisterShellLogger(*db, storage_ptr);
-			conn = make_uniq<duckdb::Connection>(*db);
-		} catch (std::exception &ex) {
-			PrintDatabaseError(duckdb::ErrorData(ex));
-			ShellState::Exit(1);
+	if (conn) {
+		return;
+	}
+	try {
+		sdb::app::StartEmbedded(false);
+		auto &runtime = irs::Runtime::Get();
+		runtime.Files().RegisterSubSystem(MakeCopyFileSystem());
+		auto &logs = runtime.Logs();
+		logs.SetLogStorage("shell_log_storage", std::make_shared<ShellLogStorage>(*this));
+		logs.SetEnableLogging(true);
+		logs.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
+		if (unredacted_secrets) {
+			runtime.Config().SetOptionByName(duckdb::AllowUnredactedSecretsSetting::Name, duckdb::Value::BOOLEAN(true));
 		}
-		auto &client_config = duckdb::ClientConfig::GetConfig(*conn->context);
-		if (stdout_is_console) {
-			client_config.display_create_func = CreateProgressBar;
-		} else if (agent_mode_active) {
-			// no terminal to draw a progress bar on - print periodic progress lines to stderr instead
-			client_config.display_create_func = CreateAgentProgressBar;
-		}
-		duckdb::RegisterShellExtension(*db->instance);
-		if (safe_mode) {
-			ExecuteQuery("SET enable_external_access=false");
-			ExecuteQuery("SET lock_configuration=true");
-		}
-		if (stdout_is_console || agent_mode_active) {
-			ExecuteQuery("PRAGMA enable_progress_bar");
-			ExecuteQuery("PRAGMA enable_print_progress_bar");
-		}
-		if (agent_mode_active) {
-			// structured errors: the engine renders them as JSON instead of a LINE/caret block
-			ExecuteQuery("SET errors_as_json = true");
-		}
+		conn = std::make_unique<duckdb::Connection>();
+		interrupt_context.store(conn->context.get(), std::memory_order_release);
+	} catch (std::exception &ex) {
+		PrintDatabaseError(duckdb::ErrorData(ex));
+		ShellState::Exit(1);
+	}
+	auto &client_config = conn->context->config;
+	if (stdout_is_console) {
+		client_config.display_create_func = CreateProgressBar;
+	} else if (agent_mode_active) {
+		client_config.display_create_func = CreateAgentProgressBar;
+	}
+	if (agent_mode_active) {
+		ExecuteQuery("SET errors_as_json = true");
+	}
+	if (stdout_is_console || agent_mode_active) {
+		ExecuteQuery("PRAGMA enable_progress_bar");
+		ExecuteQuery("PRAGMA enable_print_progress_bar");
+	}
+	if (safe_mode) {
+		ExecuteQuery("SET enable_external_access=false");
+		ExecuteQuery("SET lock_configuration=true");
 	}
 }
 
@@ -1425,8 +1361,8 @@ void ShellState::OpenDB() {
 **    \\    -> backslash
 **    \NNN  -> ascii character NNN in octal
 */
-static string resolve_backslashes(const string &z) {
-	string result;
+static std::string resolve_backslashes(const std::string &z) {
+	std::string result;
 	for (idx_t pos = 0; pos < z.size(); pos++) {
 		auto c = z[pos];
 		if (c == '\\' && pos + 1 < z.size()) {
@@ -1472,10 +1408,10 @@ static string resolve_backslashes(const string &z) {
 ** Interpret zArg as either an integer or a boolean value.  Return 1 or 0
 ** for TRUE and FALSE.  Return the integer value if appropriate.
 */
-bool ShellState::StringToBool(const string &zArg) {
+bool ShellState::StringToBool(const std::string &zArg) {
 	idx_t i;
 	if (zArg[0] == '0' && zArg[1] == 'x') {
-		for (i = 2; hexDigitValue(zArg[i]) >= 0; i++) {
+		for (i = 2; absl::IsHexDigit(zArg[i]); i++) {
 		}
 	} else {
 		for (i = 0; zArg[i] >= '0' && zArg[i] <= '9'; i++) {
@@ -1484,20 +1420,20 @@ bool ShellState::StringToBool(const string &zArg) {
 	if (i > 0 && zArg[i] == 0) {
 		return bool(ShellState::StringToInt(zArg) & 0xffffffff);
 	}
-	if (StringUtil::CIEquals(zArg, "on") || StringUtil::CIEquals(zArg, "yes")) {
+	if (absl::EqualsIgnoreCase(zArg, "on") || absl::EqualsIgnoreCase(zArg, "yes")) {
 		return true;
 	}
-	if (StringUtil::CIEquals(zArg, "off") || StringUtil::CIEquals(zArg, "no")) {
+	if (absl::EqualsIgnoreCase(zArg, "off") || absl::EqualsIgnoreCase(zArg, "no")) {
 		return false;
 	}
-	PrintF(PrintOutput::STDERR, "ERROR: Not a boolean value: \"%s\". Assuming \"no\".\n", zArg.c_str());
+	Print(PrintOutput::STDERR, absl::StrCat("ERROR: Not a boolean value: \"", zArg, "\". Assuming \"no\".\n"));
 	return false;
 }
 
 /*
 ** Set or clear a shell flag according to a boolean value.
 */
-void ShellState::SetOrClearFlag(ShellFlags mFlag, const string &zArg) {
+void ShellState::SetOrClearFlag(ShellFlags mFlag, const std::string &zArg) {
 	if (StringToBool(zArg)) {
 		ShellSetFlag(mFlag);
 	} else {
@@ -1528,33 +1464,33 @@ FILE *ShellState::OpenOutputFile(const char *zFile, int bTextMode) {
 	} else if (strcmp(zFile, "off") == 0) {
 		f = 0;
 	} else {
-		const string expanded_path = duckdb::FileSystem::ExpandPath(zFile, /*opener=*/nullptr);
+		const std::string expanded_path = duckdb::FileSystem::ExpandPath(zFile, /*opener=*/nullptr);
 		f = fopen(expanded_path.c_str(), bTextMode ? "w" : "wb");
 		if (f == 0) {
-			PrintF(PrintOutput::STDERR, "Error: cannot open \"%s\"\n", zFile);
+			Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open \"", zFile, "\"\n"));
 		}
 	}
 	return f;
 }
 
-string ShellState::EnvironmentVariable(const char *name) const {
-	return StringUtil::Upper(engine.name) + "_" + name;
+std::string ShellState::EnvironmentVariable(const char *name) const {
+	return absl::StrCat("SDB_", name);
 }
 
-string ShellState::InitFileName() const {
-	return "." + engine.name + "rc";
+std::string ShellState::InitFileName() const {
+	return ".sdbrc";
 }
 
-string ShellState::HistoryFileName() const {
-	return "." + engine.name + "_history";
+std::string ShellState::HistoryFileName() const {
+	return ".sdb_history";
 }
 
-string ShellState::FormatHelpText(const string &text) const {
-	auto result = StringUtil::Replace(text, "{ENV}", EnvironmentVariable(""));
-	return StringUtil::Replace(result, "{RC}", "~/" + InitFileName());
+std::string ShellState::FormatHelpText(const std::string &text) const {
+	return absl::StrReplaceAll(text,
+	                           {{"{ENV}", EnvironmentVariable("")}, {"{RC}", absl::StrCat("~/", InitFileName())}});
 }
 
-string ShellState::GetSystemPager() {
+std::string ShellState::GetSystemPager() {
 	const char *shell_pager = getenv(EnvironmentVariable("PAGER").c_str());
 
 	// Try the shell's own PAGER variable first (highest priority for env vars)
@@ -1579,6 +1515,9 @@ string ShellState::GetSystemPager() {
 }
 
 bool ShellState::ShouldUsePager() {
+	if (safe_mode) {
+		return false;
+	}
 	if (out != stdout || !stdout_is_console || !outfile.empty() || !stdin_is_interactive) {
 		// if we have an outfile specified, or we are in non-interactive/batch mode, don't use the pager
 		return false;
@@ -1590,10 +1529,10 @@ bool ShellState::ShouldUsePager() {
 	if (pager_command.empty()) {
 		pager_command = GetSystemPager();
 		if (pager_command.empty()) {
-			PrintF(PrintOutput::STDERR,
-			       "Warning: No pager configured. Set %s or PAGER environment variable\n"
-			       "or supply a command like `.pager 'less -SR'` or `.pager 'pspg --csv'`.\n",
-			       EnvironmentVariable("PAGER"));
+			Print(PrintOutput::STDERR,
+			      absl::StrCat("Warning: No pager configured. Set ", EnvironmentVariable("PAGER"),
+			                   " or PAGER environment variable\n"
+			                   "or supply a command like `.pager 'less -SR'` or `.pager 'pspg --csv'`.\n"));
 			return false;
 		}
 	}
@@ -1660,7 +1599,7 @@ void ShellState::FinishPagerDisplay() {
 #endif
 }
 
-unique_ptr<PagerState> ShellState::SetupPager() {
+std::unique_ptr<PagerState> ShellState::SetupPager() {
 	uint32_t win_console_cp_before_pager = 0;
 #if defined(_WIN32) || defined(WIN32)
 	if (pager_command == "more") { // UTF-8 mode must be used with "more" pager
@@ -1674,14 +1613,14 @@ unique_ptr<PagerState> ShellState::SetupPager() {
 	auto pager_out = popen(pager_command.c_str(), "w");
 	if (!pager_out) {
 		FinishPagerDisplay();
-		PrintF(PrintOutput::STDERR, "Error: Failed to start pager process: %s. Output will be sent to stdout.\n",
-		       strerror(errno));
+		Print(PrintOutput::STDERR, absl::StrCat("Error: Failed to start pager process: ", strerror(errno),
+		                                        ". Output will be sent to stdout.\n"));
 		return nullptr;
 	}
 	pager_is_active = true;
 	out = pager_out;
-	outfile = "|" + pager_command;
-	return make_uniq<PagerState>(*this, win_console_cp_before_pager);
+	outfile = absl::StrCat("|", pager_command);
+	return std::make_unique<PagerState>(*this, win_console_cp_before_pager);
 }
 /*
 ** Change the output file back to stdout.
@@ -1699,81 +1638,113 @@ void ShellState::ResetOutput() {
 		CloseOutputFile(out);
 #ifndef SQLITE_NOHAVE_SYSTEM
 		if (doXdgOpen) {
-			const char *zXdgOpenCmd =
+			if (!safe_mode) {
+				const char *zXdgOpenCmd =
 #if defined(_WIN32)
-			    "start";
+				    "start";
 #elif defined(__APPLE__)
-			    "open";
+				    "open";
 #else
-			    "xdg-open";
+				    "xdg-open";
 #endif
-			auto zCmd = StringUtil::Format("%s %s", zXdgOpenCmd, zTempFile);
-			if (system(zCmd.c_str())) {
-				PrintF(PrintOutput::STDERR, "Failed: [%s]\n", zCmd.c_str());
-			} else {
-				/* Give the start/open/xdg-open command some time to get
-				** going before we continue, and potentially delete the
-				** zTempFile data file out from under it */
-				Sleep(2000);
+				auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
+				if (system(zCmd.c_str())) {
+					Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
+				} else {
+					/* Give the start/open/xdg-open command some time to get
+					** going before we continue, and potentially delete the
+					** zTempFile data file out from under it */
+					Sleep(2000);
+				}
 			}
 			PopOutputMode();
 			doXdgOpen = 0;
 		}
 #endif /* !defined(SQLITE_NOHAVE_SYSTEM) */
 	}
-	outfile = string();
+	outfile.clear();
 	out = stdout;
 	stdout_is_console = stdout_is_terminal;
 }
 
 //! Render an error message as the JSON object the engine produces under errors_as_json
-static string ErrorToJSON(const string &message) {
-	if (!message.empty() && message[0] == '{') {
-		// already JSON - drop the candidates field, the message already lists them
-		auto fields = StringUtil::ParseJSONMap(message, true);
-		if (fields.find("candidates") == fields.end()) {
-			return message;
-		}
-		fields.erase("candidates");
-		auto type = duckdb::Exception::StringToExceptionType(fields["exception_type"]);
-		auto text = fields["exception_message"];
-		fields.erase("exception_type");
-		fields.erase("exception_message");
-		return StringUtil::ExceptionToJSONMap(type, text, fields);
-	}
+static std::string ErrorToJSON(const std::string &message) {
 	// preserve the exception type when the message starts with e.g. "Binder Error: "
 	auto type = duckdb::ExceptionType::INVALID_INPUT;
 	auto text = message;
 	auto prefix_pos = message.find(" Error: ");
-	if (prefix_pos != string::npos) {
+	if (prefix_pos != std::string::npos) {
 		auto prefix_type = duckdb::Exception::StringToExceptionType(message.substr(0, prefix_pos));
 		if (prefix_type != duckdb::ExceptionType::INVALID) {
 			type = prefix_type;
 			text = message.substr(prefix_pos + 8);
 		}
 	}
-	StringUtil::RTrim(text);
+	absl::StripTrailingAsciiWhitespace(&text);
 	ErrorData error(type, text);
 	error.ConvertErrorToJSON();
 	return error.Message();
 }
 
-void ShellState::PrintDatabaseError(ErrorData error, const string &query) {
-	if (agent_mode_active) {
+static std::string ErrorToJSON(ErrorData &error, const irs::pg::SqlErrorData &parts) {
+	auto type = error.Type();
+	auto message = parts.errmsg;
+	irs::containers::NodeHashMap<std::string, std::string> fields;
+	if (type != duckdb::ExceptionType::INVALID) {
 		error.ConvertErrorToJSON();
+		fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
+		message = std::move(fields["exception_message"]);
+		for (const std::string_view known : {"exception_type", "exception_message", "candidates"}) {
+			fields.erase(known);
+		}
 	} else {
-		error.AddErrorLocation(query);
+		type = duckdb::ExceptionType::INVALID_INPUT;
+		if (parts.cursorpos > 0) {
+			fields.emplace("position", absl::StrCat(parts.cursorpos - 1));
+		}
+		if (!parts.errdetail.empty()) {
+			fields.emplace("detail", parts.errdetail);
+		}
+		if (!parts.errhint.empty()) {
+			fields.emplace("hint", parts.errhint);
+		}
 	}
-	PrintDatabaseError(error.Message());
+	std::string sql_state(irs::pg::kSqlStateSize, '\0');
+	irs::pg::UnpackSqlState(sql_state.data(), parts.errcode);
+	fields.emplace("sqlstate", std::move(sql_state));
+	return StringUtil::ExceptionToJSONMap(type, message, fields);
 }
 
-void ShellState::PrintDatabaseError(const string &zErr) {
+void ShellState::PrintDatabaseError(ErrorData error, std::string_view query) {
+	const auto parts = irs::pg::ToSqlError(error);
+	if (agent_mode_active || (conn && duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*conn->context))) {
+		Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(error, parts), "\n"));
+		return;
+	}
+	std::string text;
+	if (error.Type() == duckdb::ExceptionType::INVALID) {
+		const auto place = parts.cursorpos > 0 ? optional_idx(parts.cursorpos - 1) : optional_idx();
+		text = absl::StrCat("Error: ", duckdb::QueryErrorContext::Format(query, parts.errmsg, place));
+	} else {
+		error.AddErrorLocation(query);
+		text = error.Message();
+	}
+	if (!parts.errdetail.empty()) {
+		absl::StrAppend(&text, "\nDETAIL: ", parts.errdetail);
+	}
+	if (!parts.errhint.empty()) {
+		absl::StrAppend(&text, "\nHINT: ", parts.errhint);
+	}
+	PrintDatabaseError(text);
+}
+
+void ShellState::PrintDatabaseError(const std::string &zErr) {
 	if (agent_mode_active) {
-		PrintF(PrintOutput::STDERR, "%s\n", ErrorToJSON(zErr).c_str());
+		Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(zErr), "\n"));
 		return;
 	}
 	if (!HighlightErrors()) {
-		PrintF(PrintOutput::STDERR, "%s\n", zErr.c_str());
+		Print(PrintOutput::STDERR, absl::StrCat(zErr, "\n"));
 		return;
 	}
 	// detect dark-light mode if we haven't yet
@@ -1787,7 +1758,7 @@ void ShellState::PrintDatabaseError(const string &zErr) {
 ** Compare the string as a command-line option with either one or two
 ** initial "-" characters.
 */
-static bool optionMatch(const string &str, const string &zOpt) {
+static bool optionMatch(const std::string &str, const std::string &zOpt) {
 	auto zStr = str.c_str();
 	if (zStr[0] != '-') {
 		return false;
@@ -1796,7 +1767,7 @@ static bool optionMatch(const string &str, const string &zOpt) {
 	if (zStr[0] == '-') {
 		zStr++;
 	}
-	return StringUtil::Equals(zStr, zOpt);
+	return zOpt == zStr;
 }
 
 /*
@@ -1805,7 +1776,7 @@ static bool optionMatch(const string &str, const string &zOpt) {
 int shellDeleteFile(const char *zFilename) {
 	int rc;
 #ifdef _WIN32
-	string str(zFilename);
+	std::string str(zFilename);
 	auto z = ShellState::Win32Utf8ToUnicode(str);
 	rc = _wunlink(z.c_str());
 #else
@@ -1828,7 +1799,7 @@ void ShellState::ClearTempFile() {
 	if (shellDeleteFile(zTempFile.c_str())) {
 		return;
 	}
-	zTempFile = string();
+	zTempFile.clear();
 }
 
 /*
@@ -1836,7 +1807,7 @@ void ShellState::ClearTempFile() {
 */
 void ShellState::NewTempFile(const char *zSuffix) {
 	ClearTempFile();
-	zTempFile = string();
+	zTempFile.clear();
 	/* If db is an in-memory database then the TEMPFILENAME file-control
 	** will not work and we will need to fallback to guessing */
 	const char *zTemp;
@@ -1852,24 +1823,26 @@ void ShellState::NewTempFile(const char *zSuffix) {
 		zTemp = "/tmp";
 #endif
 	}
-	zTempFile = StringUtil::Format("%s/temp%llx.%s", zTemp, r, zSuffix);
+	zTempFile = absl::StrCat(zTemp, "/temp", absl::Hex(r), ".", zSuffix);
 	if (zTempFile.empty()) {
-		PrintF(PrintOutput::STDERR, "out of memory\n");
+		Print(PrintOutput::STDERR, "out of memory\n");
 		ShellState::Exit(1);
 	}
 }
 
-MetadataResult ShellState::EnableSafeMode(ShellState &state, const vector<string> &args) {
+MetadataResult ShellState::EnableSafeMode(ShellState &state, const std::vector<std::string> &args) {
 	state.safe_mode = true;
-	if (state.db) {
-		// db has been opened - disable external access
+	if (state.doXdgOpen) {
+		state.ResetOutput();
+	}
+	if (state.conn) {
 		state.ExecuteQuery("SET enable_external_access=false");
 		state.ExecuteQuery("SET lock_configuration=true");
 	}
 	return MetadataResult::SUCCESS;
 }
 
-bool ShellState::SetOutputMode(const string &mode_name, const char *tbl_name) {
+bool ShellState::SetOutputMode(const std::string &mode_name, const char *tbl_name) {
 	const OutputModeSpec *spec = nullptr;
 	for (auto &entry : OutputModes()) {
 		if (mode_name.size() >= entry.min_prefix && std::string_view(entry.spelling).starts_with(mode_name)) {
@@ -1878,16 +1851,14 @@ bool ShellState::SetOutputMode(const string &mode_name, const char *tbl_name) {
 		}
 	}
 	if (tbl_name && (!spec || spec->mode != RenderMode::INSERT)) {
-		PrintF(PrintOutput::STDERR, "TABLE argument can only be used with .mode insert");
+		Print(PrintOutput::STDERR, "TABLE argument can only be used with .mode insert");
 		return false;
 	}
 	if (!spec) {
-		string names;
-		for (auto &entry : OutputModes()) {
-			names += entry.name;
-			names += ' ';
-		}
-		PrintF(PrintOutput::STDERR, "Error: mode should be one of: %s\n", names);
+		const auto names = absl::StrJoin(OutputModes(), "", [](std::string *out, const auto &entry) {
+			absl::StrAppend(out, entry.name, " ");
+		});
+		Print(PrintOutput::STDERR, absl::StrCat("Error: mode should be one of: ", names, "\n"));
 		return false;
 	}
 	mode = spec->mode;
@@ -1906,21 +1877,21 @@ bool ShellState::SetOutputMode(const string &mode_name, const char *tbl_name) {
 	return true;
 }
 
-MetadataResult ShellState::SetNullValue(ShellState &state, const vector<string> &args) {
+MetadataResult ShellState::SetNullValue(ShellState &state, const std::vector<std::string> &args) {
 	state.nullValue = args[1];
 	state.null_value_set = true;
 	return MetadataResult::SUCCESS;
 }
 
-bool ShellState::ImportData(const vector<string> &args) {
+bool ShellState::ImportData(const std::vector<std::string> &args) {
 	if (safe_mode) {
-		PrintF(PrintOutput::STDERR, ".import cannot be used in -safe mode\n");
+		Print(PrintOutput::STDERR, ".import cannot be used in -safe mode\n");
 		return false;
 	}
-	string table_name;
-	string file_name;
-	unordered_map<string, string> generic_parameters;
-	string function;
+	std::string table_name;
+	std::string file_name;
+	irs::containers::NodeHashMap<std::string, std::string> generic_parameters;
+	std::string function;
 
 	for (idx_t i = 1; i < args.size(); i++) {
 		auto z = args[i].c_str();
@@ -1933,15 +1904,15 @@ bool ShellState::ImportData(const vector<string> &args) {
 			} else if (table_name.empty()) {
 				table_name = z;
 			} else {
-				PrintF("ERROR: extra argument: \"%s\".  Usage:\n", z);
+				Print(absl::StrCat("ERROR: extra argument: \"", z, "\".  Usage:\n"));
 				PrintHelp("import");
 				return false;
 			}
 		} else if (strcmp(z, "-v") == 0) {
 			// verbose - ignore
 		} else if (strcmp(z, "-ascii") == 0) {
-			PrintF(PrintOutput::STDERR, "-ascii mode is no longer supported for .import");
-			ShellState::Exit(1);
+			Print(PrintOutput::STDERR, "-ascii mode is no longer supported for .import\n");
+			return false;
 		} else if (strcmp(z, "-csv") == 0) {
 			function = "read_csv";
 		} else if (strcmp(z, "-parquet") == 0) {
@@ -1951,7 +1922,7 @@ bool ShellState::ImportData(const vector<string> &args) {
 		} else {
 			z++;
 			if (i + 1 >= args.size()) {
-				PrintF("ERROR: expected an argument for generic parameter: \"%s\".  Usage:\n", z);
+				Print(absl::StrCat("ERROR: expected an argument for generic parameter: \"", z, "\".  Usage:\n"));
 				PrintHelp("import");
 				return false;
 			}
@@ -1959,14 +1930,14 @@ bool ShellState::ImportData(const vector<string> &args) {
 		}
 	}
 	if (table_name.empty()) {
-		PrintF("ERROR: missing %s argument. Usage:\n", file_name.empty() ? "FILE" : "TABLE");
+		Print(absl::StrCat("ERROR: missing ", file_name.empty() ? "FILE" : "TABLE", " argument. Usage:\n"));
 		PrintHelp("import");
 		return false;
 	}
 	if (function.empty()) {
 		// derive function to use from file extension
 		// FIXME: get this list from the system somehow
-		unordered_map<string, string> function_map;
+		irs::containers::NodeHashMap<std::string, std::string> function_map;
 		function_map[".parquet"] = "read_parquet";
 		function_map[".csv"] = "read_csv";
 		function_map[".tsv"] = "read_csv";
@@ -1977,12 +1948,12 @@ bool ShellState::ImportData(const vector<string> &args) {
 		function_map[".avro"] = "read_avro";
 		function_map[".xlsx"] = "read_xlsx";
 
-		vector<string> compression_suffixes {"", ".gz", ".zst"};
+		std::vector<std::string> compression_suffixes {"", ".gz", ".zst"};
 
 		for (auto &entry : function_map) {
 			for (auto &compression_suffix : compression_suffixes) {
 				auto suffix = entry.first + compression_suffix;
-				if (StringUtil::EndsWith(file_name, suffix)) {
+				if (absl::EndsWith(file_name, suffix)) {
 					function = entry.second;
 					break;
 				}
@@ -2000,47 +1971,46 @@ bool ShellState::ImportData(const vector<string> &args) {
 		generic_parameters["ignore_errors"] = "true";
 	}
 	ClearInterrupt();
-	// check if the table exists
 	auto &con = *conn;
-	auto needCommit = con.context->transaction.IsAutoCommit();
-	if (needCommit) {
+	const bool own_block = con.context->Session().AutoCommit();
+	if (own_block) {
 		con.BeginTransaction();
 	}
-	auto table_info = con.TableInfo(duckdb::Identifier(table_name));
+	const absl::Cleanup roll_back = [&] {
+		if (own_block && !con.context->Session().AutoCommit()) {
+			con.Rollback();
+		}
+	};
+	const auto target = SQLIdentifier::ToString(table_name);
+	bool exists = false;
+	con.context->RunFunctionInTransaction([&] {
+		const duckdb::QualifiedName name{duckdb::Identifier{table_name}};
+		exists = static_cast<bool>(sdb::catalog::SessionLookup(*con.context).FindRelation({.name = name}));
+	});
 
-	string import_query;
-
-	if (!table_info) {
-		// table does not exist - create it
-		import_query = StringUtil::Format("CREATE TABLE %s AS ", SQLIdentifier(table_name));
-	} else {
-		// table exists - insert into it
-		import_query = StringUtil::Format("INSERT INTO %s ", SQLIdentifier(table_name));
-	}
-	import_query += StringUtil::Format("SELECT * FROM %s(%s", function, SQLString(file_name));
+	auto import_query =
+	    absl::StrCat(exists ? "INSERT INTO " : "CREATE TABLE ", target, exists ? " " : " AS ", "SELECT * FROM ",
+	                 function, "(", SQLString::ToString(file_name));
 	// add the generic parameters
 	for (auto &entry : generic_parameters) {
-		import_query += StringUtil::Format(", %s=%s", SQLIdentifier(entry.first), SQLString(entry.second));
+		absl::StrAppend(&import_query, ", ", SQLIdentifier::ToString(entry.first), "=",
+		                SQLString::ToString(entry.second));
 	}
 	import_query += ")";
 	auto result = con.Query(import_query);
 	if (result->HasError()) {
-		if (needCommit) {
-			con.Rollback();
-		}
-		string error = StringUtil::Format("Failed To Import Error: Failed to import from file '%s'\n", file_name);
-		PrintDatabaseError(error);
-		PrintDatabaseError(result->GetError());
+		PrintDatabaseError(absl::StrCat("Failed To Import Error: Failed to import from file '", file_name, "'\n"));
+		PrintDatabaseError(result->GetErrorObject());
 		return false;
 	}
-	if (needCommit) {
+	if (own_block) {
 		con.Commit();
 	}
 	return true;
 }
 
-ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(duckdb::Connection &con, const string &sql,
-                                                              string &result_value) {
+ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(duckdb::Connection &con, const std::string &sql,
+                                                              std::string &result_value) {
 	auto result = con.Query(sql);
 	if (result->HasError()) {
 		// store error in the result
@@ -2070,7 +2040,7 @@ ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(duckdb::Connection
 	return ExecuteSQLSingleValueResult::SUCCESS;
 }
 
-MetadataResult ShellState::SetSeparator(ShellState &state, const vector<string> &args) {
+MetadataResult ShellState::SetSeparator(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2 || args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
@@ -2081,12 +2051,12 @@ MetadataResult ShellState::SetSeparator(ShellState &state, const vector<string> 
 	return MetadataResult::SUCCESS;
 }
 
-bool ShellState::SetOutputFile(const vector<string> &args, OutputCommand output_command) {
+bool ShellState::SetOutputFile(const std::vector<std::string> &args, OutputCommand output_command) {
 	if (safe_mode) {
-		PrintF(PrintOutput::STDERR, ".output/.once/.excel cannot be used in -safe mode\n");
+		Print(PrintOutput::STDERR, ".output/.once/.excel cannot be used in -safe mode\n");
 		return false;
 	}
-	string zFile;
+	std::string zFile;
 	int bTxtMode = 0;
 	enum class OutputFileMode { DEFAULT, TEXT_EDITOR, SPREADSHEET };
 	auto file_mode = OutputFileMode::DEFAULT;
@@ -2108,14 +2078,14 @@ bool ShellState::SetOutputFile(const vector<string> &args, OutputCommand output_
 			} else if (output_command != OutputCommand::EXCEL && strcmp(z, "-e") == 0) {
 				file_mode = OutputFileMode::TEXT_EDITOR;
 			} else {
-				PrintF("ERROR: unknown option: \"%s\".  Usage:\n", args[i].c_str());
+				Print(absl::StrCat("ERROR: unknown option: \"", args[i], "\".  Usage:\n"));
 				PrintHelp(args[0].c_str());
 				return false;
 			}
 		} else if (zFile.empty()) {
 			zFile = z;
 		} else {
-			PrintF("ERROR: extra parameter: \"%s\".  Usage:\n", args[i].c_str());
+			Print(absl::StrCat("ERROR: extra parameter: \"", args[i], "\".  Usage:\n"));
 			PrintHelp(args[0].c_str());
 			return false;
 		}
@@ -2150,18 +2120,18 @@ bool ShellState::SetOutputFile(const vector<string> &args, OutputCommand output_
 #endif /* SQLITE_NOHAVE_SYSTEM */
 	if (zFile[0] == '|') {
 #ifdef SQLITE_OMIT_POPEN
-		PrintF(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
+		Print(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
 		out = stdout;
 		return false;
 #else
 		out = popen(zFile.c_str() + 1, "w");
 		if (out == nullptr) {
-			PrintF(PrintOutput::STDERR, "Error: cannot open pipe \"%s\"\n", zFile.c_str() + 1);
+			Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open pipe \"", zFile.c_str() + 1, "\"\n"));
 			out = stdout;
 			return false;
 		} else {
 			if (bBOM) {
-				fprintf(out, "\357\273\277");
+				fputs("\357\273\277", out);
 			}
 			outfile = zFile;
 		}
@@ -2170,13 +2140,13 @@ bool ShellState::SetOutputFile(const vector<string> &args, OutputCommand output_
 		out = OpenOutputFile(zFile.c_str(), bTxtMode);
 		if (!out) {
 			if (zFile != "off") {
-				PrintF(PrintOutput::STDERR, "Error: cannot write to \"%s\"\n", zFile.c_str());
+				Print(PrintOutput::STDERR, absl::StrCat("Error: cannot write to \"", zFile, "\"\n"));
 			}
 			out = stdout;
 			return false;
 		} else {
 			if (bBOM) {
-				fprintf(out, "\357\273\277");
+				fputs("\357\273\277", out);
 			}
 			outfile = zFile;
 		}
@@ -2185,191 +2155,128 @@ bool ShellState::SetOutputFile(const vector<string> &args, OutputCommand output_
 	return true;
 }
 
-bool ShellState::ReadFromFile(const string &file) {
+bool ShellState::ReadFromFile(const std::string &file) {
 	if (safe_mode) {
-		PrintF(PrintOutput::STDERR, ".read cannot be used in -safe mode\n");
+		Print(PrintOutput::STDERR, ".read cannot be used in -safe mode\n");
 		return false;
 	}
 	duckdb::LocalFileSystem lfs;
 	auto canonical_file = lfs.CanonicalizePath(file, nullptr);
 	if (!active_read_files.insert(canonical_file).second) {
-		PrintF(PrintOutput::STDERR, "Error: recursive .read of \"%s\"\n", file);
+		Print(PrintOutput::STDERR, absl::StrCat("Error: recursive .read of \"", file, "\"\n"));
 		return false;
 	}
-	FILE *inSaved = in;
-	int savedLineno = lineno;
-	int rc;
-	if (notNormalFile(file.c_str()) || (in = fopen(file.c_str(), "rb")) == 0) {
-		PrintF(PrintOutput::STDERR, "Error: cannot open \"%s\"\n", file.c_str());
-		rc = 1;
-	} else {
-		rc = ProcessInput(InputMode::FILE);
-		fclose(in);
-	}
-	active_read_files.erase(canonical_file);
-	in = inSaved;
-	lineno = savedLineno;
-	return rc == 0;
-}
-
-bool ShellState::DisplaySchemas(const vector<string> &args) {
-	const char *zName = nullptr;
-	bool bDebug = 0;
-	// statements are pretty-printed using the SQL formatter by default
-	bool bFormat = true;
-	SuccessState rc = SuccessState::SUCCESS;
-
-	for (idx_t ii = 1; ii < args.size(); ii++) {
-		// --indent (and its alias --format) pretty-prints the statements using the SQL formatter (the default)
-		if (optionMatch(args[ii], "indent") || optionMatch(args[ii], "format")) {
-			bFormat = true;
-			// --no-indent (and its alias --no-format) prints the statements as they are stored
-		} else if (optionMatch(args[ii], "no-indent") || optionMatch(args[ii], "no-format")) {
-			bFormat = false;
-		} else if (optionMatch(args[ii], "debug")) {
-			bDebug = true;
-		} else if (!args[ii].empty() && args[ii][0] == '-') {
-			PrintF(PrintOutput::STDERR,
-			       "Error: unknown option \"%s\"\nUsage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n",
-			       args[ii].c_str());
-			return false;
-		} else if (zName == 0) {
-			zName = args[ii].c_str();
-		} else {
-			PrintF(PrintOutput::STDERR, "Usage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n");
-			return false;
-		}
-	}
-	auto renderer = GetRenderer(RenderMode::SEMI);
-	renderer->show_header = false;
-
-	string sSelect;
-	// by default the stored SQL is pretty-printed through the SQL formatter function
-	// (unless --no-indent/--no-format was passed)
-	if (bFormat) {
-		sSelect += StringUtil::Format("SELECT %s(sql) FROM sqlite_master WHERE ",
-		                              duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql"));
-	} else {
-		sSelect += "SELECT sql FROM sqlite_master WHERE ";
-	}
-	if (zName) {
-		auto zQarg = StringUtil::Format("%s", SQLString(zName));
-		int bGlob = strchr(zName, '*') != 0 || strchr(zName, '?') != 0 || strchr(zName, '[') != 0;
-		if (strchr(zName, '.')) {
-			sSelect += "lower(printf('%s.%s',sname,tbl_name))";
-		} else {
-			sSelect += "lower(tbl_name)";
-		}
-		sSelect += bGlob ? " GLOB " : " LIKE ";
-		sSelect += zQarg.c_str();
-		if (!bGlob) {
-			sSelect += " ESCAPE '\\' ";
-		}
-		sSelect += " AND ";
-	}
-	sSelect += "type!='meta' AND sql IS NOT NULL"
-	           " ORDER BY name";
-	if (bDebug) {
-		PrintF("SQL: %s;\n", sSelect.c_str());
-	} else {
-		rc = RenderQuery(*renderer, sSelect, PagerMode::PAGER_OFF);
-	}
-	if (rc == SuccessState::FAILURE) {
-		PrintF(PrintOutput::STDERR, "Error: querying schema information\n");
+	absl::Cleanup deactivate = [&] {
+		active_read_files.erase(canonical_file);
+	};
+	auto *input = notNormalFile(file.c_str()) ? nullptr : fopen(file.c_str(), "rb");
+	if (!input) {
+		Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open \"", file, "\"\n"));
 		return false;
-	} else {
-		return true;
 	}
+	return ProcessInputFile(input, InputMode::FILE) == 0;
 }
+
+MetadataResult ShellState::DisplaySchemas(const std::vector<std::string> &args) {
+	std::optional<std::string_view> pattern;
+	bool format = true;
+	for (const auto &arg : std::span(args).subspan(1)) {
+		if (optionMatch(arg, "indent") || optionMatch(arg, "format")) {
+			format = true;
+		} else if (optionMatch(arg, "no-indent") || optionMatch(arg, "no-format")) {
+			format = false;
+		} else if (arg.starts_with('-')) {
+			Print(PrintOutput::STDERR, absl::StrCat("Error: unknown option \"", arg,
+			                                        "\"\nUsage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n"));
+			return MetadataResult::FAIL;
+		} else if (!pattern) {
+			pattern = arg;
+		} else {
+			Print(PrintOutput::STDERR, "Usage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n");
+			return MetadataResult::FAIL;
+		}
+	}
+	try {
+		PrintDefinitions(pattern, format);
+	} catch (const std::exception &ex) {
+		PrintDatabaseError(ErrorData(ex));
+		return MetadataResult::FAIL;
+	}
+	return MetadataResult::SUCCESS;
+}
+
+namespace {
+
+constexpr std::string_view CONFIGURATION_PAD = "            ";
+
+std::string_view ConfigurationPad(std::string_view name) {
+	return CONFIGURATION_PAD.substr(std::min(CONFIGURATION_PAD.size(), name.size()));
+}
+
+} // namespace
 
 void ShellState::ShowConfiguration() {
-	PrintF("%12.12s: %s\n", "echo", ShellHasFlag(ShellFlags::SHFLG_Echo) ? "on" : "off");
-	PrintF("%12.12s: %s\n", "headers", showHeader ? "on" : "off");
-	PrintF("%12.12s: %s\n", "mode", ModeToString(mode));
-	PrintF("%12.12s: ", "nullvalue");
-	Print(EscapeCString(nullValue));
-	PrintF("\n");
-	PrintF("%12.12s: %s\n", "output", !outfile.empty() ? outfile.c_str() : "stdout");
-	PrintF("%12.12s: ", "colseparator");
-	Print(EscapeCString(colSeparator));
-	PrintF("\n");
-	PrintF("%12.12s: ", "rowseparator");
-	Print(EscapeCString(rowSeparator));
-	PrintF("\n");
-	PrintF("%12.12s: ", "width");
-	for (auto w : colWidth) {
-		PrintF("%d ", w);
-	}
-	PrintF("\n");
-	PrintF("%12.12s: %s\n", "agent", agent_mode_active ? (agent_name.empty() ? "on" : agent_name.c_str()) : "off");
+	const auto widths =
+	    absl::StrJoin(colWidth, "", [](std::string *out, int w) { absl::StrAppend(out, w, " "); });
+	Print(absl::StrCat(
+	    ConfigurationPad("echo"), "echo: ", ShellHasFlag(ShellFlags::SHFLG_Echo) ? "on" : "off", "\n",
+	    ConfigurationPad("headers"), "headers: ", showHeader ? "on" : "off", "\n", ConfigurationPad("mode"),
+	    "mode: ", ModeToString(mode), "\n", ConfigurationPad("nullvalue"), "nullvalue: ", EscapeCString(nullValue),
+	    "\n", ConfigurationPad("output"), "output: ", !outfile.empty() ? outfile.c_str() : "stdout", "\n",
+	    ConfigurationPad("colseparator"), "colseparator: ", EscapeCString(colSeparator), "\n",
+	    ConfigurationPad("rowseparator"), "rowseparator: ", EscapeCString(rowSeparator), "\n",
+	    ConfigurationPad("width"), "width: ", widths, "\n", ConfigurationPad("agent"), "agent: ",
+	    agent_mode_active ? (agent_name.empty() ? "on" : agent_name.c_str()) : "off", "\n"));
 }
 
-MetadataResult ShellState::DisplayTables(const vector<string> &args) {
+MetadataResult ShellState::DisplayTables(const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	// FIXME: copy pasted from below
-	// Parse the filter pattern to check for schema qualification
-	string filter_pattern = args.size() > 1 ? args[1] : string();
-	string schema_filter = "";
-	string table_filter = "%" + filter_pattern + "%";
-
-	// Parse the filter pattern to check for schema qualification
-	try {
-		auto components = duckdb::QualifiedName::ParseComponents(filter_pattern);
-		if (components.size() >= 2) {
-			// e.g : "schema.table" or "schema.%"
-			schema_filter = "%" + components[0].GetIdentifierName() + "%";
-			table_filter = "%" + components[1].GetIdentifierName() + "%";
-		}
-	} catch (const duckdb::ParserException &) {
-		// If parsing fails, treat as a simple table pattern
-	}
-	string schema_filter_str;
-	string name_filter;
-	if (!table_filter.empty()) {
-		name_filter = StringUtil::Format(" AND columns.table_name ILIKE %s", SQLString(table_filter));
-	}
-	if (!schema_filter.empty()) {
-		schema_filter_str = StringUtil::Format(" AND columns.schema_name ILIKE %s", SQLString(schema_filter));
-	}
-	auto &con = *conn;
-	auto &config = duckdb::DBConfig::GetConfig(*con.context);
-	auto query = StringUtil::Format(R"(
-SELECT columns.database_name, columns.schema_name, columns.table_name, list(
+	const std::string_view pattern = args.size() > 1 ? args[1] : std::string_view {};
+	const auto matches = [](std::string_view column, std::string_view part) {
+		return absl::StrCat(" AND columns.", column, " ILIKE ", SQLString::ToString(absl::StrCat("%", part, "%")));
+	};
+	const auto parts = duckdb::QualifiedName::SplitParts(pattern);
+	const bool with_schema = parts && parts->size() >= 2;
+	const auto filter = with_schema ? absl::StrCat(matches("schema_name", parts->end()[-2]),
+	                                               matches("table_name", parts->back()))
+	                                : matches("table_name", pattern);
+	auto query = absl::StrCat(R"(
+SELECT coalesce(nullif(columns.database_name, 'pg_temp'), ''), columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
-	t.estimated_size AS estimated_size, t.table_oid AS table_oid
-FROM %s() columns
-LEFT JOIN %s() t USING (table_oid)
+	t.estimated_size AS estimated_size, t.table_name AS is_table
+FROM sdb_columns() columns
+LEFT JOIN sdb_tables() t USING (database_name, schema_name, table_name)
 LEFT JOIN (
-	SELECT table_oid, UNNEST(constraint_column_indexes)+1 column_index
-	FROM %s()
+	SELECT database_name, schema_name, table_name, UNNEST(constraint_column_indexes)+1 column_index
+	FROM sdb_constraints()
 	WHERE constraint_type='PRIMARY KEY') c
-USING (table_oid, column_index)
-WHERE NOT columns.internal%s%s
-GROUP BY ALL;
-)",
-	                                config.SystemObjectName("columns"), config.SystemObjectName("tables"),
-	                                config.SystemObjectName("constraints"), schema_filter_str, name_filter);
+USING (database_name, schema_name, table_name, column_index)
+WHERE NOT columns.internal)",
+	                          filter, " GROUP BY ALL");
 
-	auto query_result = con.Query(query);
+	auto query_result = conn->Query(query);
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
-	vector<ShellTableInfo> result;
+	std::vector<ShellTableInfo> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ShellTableInfo table;
-		table.database_name = row.GetValue<string>(0);
-		table.schema_name = row.GetValue<string>(1);
-		table.table_name = row.GetValue<string>(2);
+		table.database_name = row.GetValue<std::string>(0);
+		table.schema_name = row.GetValue<std::string>(1);
+		table.table_name = row.GetValue<std::string>(2);
 
 		auto column_val = row.GetBaseValue(3);
-		for (auto &column_entry : duckdb::ListValue::GetChildren(column_val)) {
+		auto &column_entries = duckdb::ListValue::GetChildren(column_val);
+		table.columns.reserve(column_entries.size());
+		for (auto &column_entry : column_entries) {
 			ShellColumnInfo column;
 			auto &struct_children = duckdb::StructValue::GetChildren(column_entry);
-			column.column_name = struct_children[0].GetValue<string>();
-			column.column_type = struct_children[1].GetValue<string>();
+			column.column_name = struct_children[0].GetValue<std::string>();
+			column.column_type = struct_children[1].GetValue<std::string>();
 			column.is_primary_key = struct_children[2].GetValue<bool>();
 			table.columns.push_back(std::move(column));
 		}
@@ -2389,117 +2296,96 @@ GROUP BY ALL;
 }
 
 //! Convert a LIST(VARCHAR) Value into a vector of strings (NULL children become "").
-static vector<string> ManualStringList(const duckdb::Value &value) {
-	vector<string> result;
+static std::vector<std::string> ManualStringList(const duckdb::Value &value) {
+	std::vector<std::string> result;
 	if (value.IsNull()) {
 		return result;
 	}
-	for (auto &child : duckdb::ListValue::GetChildren(value)) {
+	auto &children = duckdb::ListValue::GetChildren(value);
+	result.reserve(children.size());
+	for (auto &child : children) {
 		result.push_back(child.IsNull() ? "" : child.ToString());
 	}
 	return result;
 }
 
-MetadataResult ShellState::DisplayManual(const vector<string> &args) {
+MetadataResult ShellState::DisplayManual(const std::vector<std::string> &args) {
 	if (args.size() != 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	auto &con = *conn;
-	// the argument is a function name, optionally qualified: NAME, SCHEMA.NAME or DATABASE.SCHEMA.NAME;
-	// quoted components ("my.func") are handled by the standard qualified-name parsing
-	duckdb::QualifiedName qname;
-	try {
-		qname = duckdb::QualifiedName::Parse(args[1]);
-	} catch (const std::exception &ex) {
-		PrintF(PrintOutput::STDERR, "'%s' is not a valid function name - %s\n", args[1],
-		       ErrorData(ex).RawMessage().c_str());
+	const auto parts = duckdb::QualifiedName::SplitParts(args[1]);
+	if (!parts || parts->empty() || parts->size() > 3) {
+		Print(PrintOutput::STDERR,
+		      absl::StrCat("'", args[1],
+		                   "' is not a valid function name - expected NAME, SCHEMA.NAME or DATABASE.SCHEMA.NAME\n"));
 		return MetadataResult::FAIL;
 	}
-	if (qname.Path().size() > 3) {
-		// duckdb_functions() only reports the innermost schema, so a nested schema path cannot be matched here
-		PrintF(PrintOutput::STDERR,
-		       "'%s' is not a valid function name - expected NAME, SCHEMA.NAME or DATABASE.SCHEMA.NAME\n", args[1]);
-		return MetadataResult::FAIL;
-	}
-	// missing qualifiers match everything
-	string name_pattern = qname.Name().GetIdentifierName();
-	string schema_pattern = qname.Schema().empty() ? "%" : qname.Schema().GetIdentifierName();
-	string database_pattern = qname.Catalog().empty() ? "%" : qname.Catalog().GetIdentifierName();
+	const auto pattern = [&](size_t from_end) {
+		return duckdb::Value(from_end < parts->size() ? (*parts)[parts->size() - 1 - from_end].GetIdentifierName()
+		                                              : std::string("%"));
+	};
+	const auto name_pattern = pattern(0);
+	const auto schema_pattern = pattern(1);
+	const auto database_pattern = pattern(2);
 
-	// each part is used directly as a case-insensitive LIKE pattern: a plain word matches exactly,
-	// while wildcards ("%abs") are honored. A pattern may resolve to several distinct functions - each
-	// is rendered as its own manual entry
-	auto functions = duckdb::DBConfig::GetConfig(*con.context).SystemObjectName("functions");
-	auto prepared = con.Prepare(StringUtil::Format(R"(
+	auto query_result = con.Query(R"(
 SELECT function_name, function_type, return_type, parameters, parameter_types, varargs, description, examples,
        database_name, schema_name
-FROM %s()
-WHERE database_name ILIKE ? AND schema_name ILIKE ? AND function_name ILIKE ?
+FROM sdb_functions()
+WHERE coalesce(database_name, '') ILIKE $1 AND schema_name ILIKE $2 AND function_name ILIKE $3
 ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
-	                                               functions));
-	if (prepared->HasError()) {
-		PrintDatabaseError(prepared->GetError());
-		return MetadataResult::FAIL;
-	}
-	// note: pass C strings - the variadic Execute maps std::string to BLOB
-	auto query_result = prepared->Execute(database_pattern.c_str(), schema_pattern.c_str(), name_pattern.c_str());
+	                              database_pattern, schema_pattern, name_pattern);
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
 
-	vector<ManualItem> items;
+	std::vector<ManualItem> items;
+	items.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ManualItem item;
-		item.function_name = row.GetValue<string>(0);
-		item.function_type = row.GetValue<string>(1);
-		item.schema_path = row.GetValue<string>(8) + "." + row.GetValue<string>(9);
-		item.return_type = row.IsNull(2) ? string() : row.GetValue<string>(2);
+		item.function_name = row.GetValue<std::string>(0);
+		item.function_type = row.GetValue<std::string>(1);
+		item.schema_path = absl::StrCat(row.IsNull(8) ? "" : absl::StrCat(row.GetValue<std::string>(8), "."),
+		                                row.GetValue<std::string>(9));
+		item.return_type = row.IsNull(2) ? std::string() : row.GetValue<std::string>(2);
 		item.parameters = ManualStringList(row.GetBaseValue(3));
 		item.parameter_types = ManualStringList(row.GetBaseValue(4));
-		item.varargs = row.IsNull(5) ? string() : row.GetValue<string>(5);
-		item.description = row.IsNull(6) ? string() : row.GetValue<string>(6);
+		item.varargs = row.IsNull(5) ? std::string() : row.GetValue<std::string>(5);
+		item.description = row.IsNull(6) ? std::string() : row.GetValue<std::string>(6);
 		item.examples = ManualStringList(row.GetBaseValue(7));
 		items.push_back(std::move(item));
 	}
 
 	if (items.empty()) {
-		PrintF(PrintOutput::STDERR, "No function matches '%s'\n", args[1]);
+		Print(PrintOutput::STDERR, absl::StrCat("No function matches '", args[1], "'\n"));
 		// suggest similarly-named functions within the same qualifiers (typo tolerance) via
 		// Jaro-Winkler similarity
-		auto suggest_prepared = con.Prepare(StringUtil::Format(R"(
+		auto suggested = con.Query(R"(
 SELECT name FROM (
-  SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower(?))) AS score
-  FROM %s()
-  WHERE database_name ILIKE ? AND schema_name ILIKE ?
+  SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower($1))) AS score
+  FROM sdb_functions()
+  WHERE coalesce(database_name, '') ILIKE $2 AND schema_name ILIKE $3
   GROUP BY lower(function_name)
 )
 WHERE score >= 0.7
 ORDER BY score DESC, name
 LIMIT 5)",
-		                                                       functions));
-		if (!suggest_prepared->HasError()) {
-			auto suggest_result =
-			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
-			if (!suggest_result->HasError()) {
-				vector<string> suggestions;
-				for (auto &row : *suggest_result) {
-					suggestions.push_back(row.GetValue<string>(0));
-				}
-				if (!suggestions.empty()) {
-					Print(PrintOutput::STDERR, "\nDid you mean:\n");
-					for (auto &suggestion : suggestions) {
-						PrintF(PrintOutput::STDERR, "\t%s\n", suggestion.c_str());
-					}
-				}
+		                           name_pattern, database_pattern, schema_pattern);
+		if (!suggested->HasError() && suggested->RowCount() != 0) {
+			std::string suggestions = "\nDid you mean:\n";
+			for (auto &row : *suggested) {
+				absl::StrAppend(&suggestions, "\t", row.GetValue<std::string>(0), "\n");
 			}
+			Print(PrintOutput::STDERR, suggestions);
 		}
 		return MetadataResult::SUCCESS;
 	}
 
 	// page width: terminal width, clamped to a readable range
 	idx_t content_width = GetMaxRenderWidth();
-	content_width = duckdb::MaxValue<idx_t>(40, duckdb::MinValue<idx_t>(content_width, 98));
+	content_width = std::max<idx_t>(40, std::min<idx_t>(content_width, 98));
 
 	// coloring is only applied on an interactive console (matching the shell's SQL highlighter);
 	// structural elements: reference markers/rules like the EXPLAIN layout (gray), section headings
@@ -2512,7 +2398,7 @@ LIMIT 5)",
 		if (!style.layout_on.empty()) {
 			style.layout_off = ShellHighlight::ResetTerminalCode();
 		}
-		if (linenoiseGetTerminalColorMode() == LINENOISE_LIGHT_MODE) {
+		if (highlight_mode == HighlightMode::LIGHT_MODE) {
 			style.heading_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::BOLD);
 			style.path_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::STANDARD);
 		} else {
@@ -2529,124 +2415,33 @@ LIMIT 5)",
 	}
 
 	// syntax-highlight the examples using the shell's SQL highlighter (no-op off-console)
-	ManualHighlighter highlighter = [this](const string &text) {
-		string highlighted = text;
-		HighlightSQL(highlighted);
-		return highlighted;
+	ManualHighlighter highlighter = [this](std::string text) {
+		HighlightSQL(text);
+		return text;
 	};
-	string page = RenderManualPage(items, content_width, style, highlighter);
+	std::string page = RenderManualPage(items, content_width, style, highlighter);
 
 	// page the output when it is long (respecting the user's .pager mode); no-op off an interactive console
-	idx_t line_count = duckdb::NumericCast<idx_t>(std::count(page.begin(), page.end(), '\n'));
+	idx_t line_count = duckdb::NumericCast<idx_t>(absl::c_count(page, '\n'));
 	auto pager_setup = ShouldUsePager(line_count) ? SetupPager() : nullptr;
 	Print(page);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShellState::DisplayEntries(const vector<string> &args, char type) {
-	string s;
-
+MetadataResult ShellState::DisplayIndexes(const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-
-	// Parse the filter pattern to check for schema qualification
-	string filter_pattern = args.size() > 1 ? args[1] : "%";
-	string schema_filter = "";
-	string table_filter = filter_pattern;
-
-	// Parse the filter pattern to check for schema qualification
-	try {
-		auto components = duckdb::QualifiedName::ParseComponents(filter_pattern);
-		if (components.size() >= 2) {
-			// e.g : "schema.table" or "schema.%"
-			schema_filter = components[0].GetIdentifierName();
-			table_filter = components[1].GetIdentifierName();
-			// e.g : "schema."
-			if (table_filter.empty()) {
-				table_filter = "%";
-			}
-		}
-	} catch (const duckdb::ParserException &) {
-		// If parsing fails, treat as a simple table pattern
-		schema_filter = "";
-		table_filter = filter_pattern;
-	}
-
-	// Use DuckDB's system tables instead of SQLite's sqlite_schema
-	if (type == 't') {
-		string schema_filter_str;
-		string name_filter = "WHERE ao.name LIKE ?1";
-		if (!schema_filter.empty()) {
-			schema_filter_str = "\n  WHERE schema_name LIKE ?1";
-			name_filter = "WHERE ao.name LIKE ?2";
-		}
-		auto &config = duckdb::DBConfig::GetConfig(*conn->context);
-		s = StringUtil::Format(R"(
-WITH all_objects AS (
-  SELECT schema_name, table_name as name FROM %s%s
-  UNION ALL
-  SELECT schema_name, view_name as name FROM %s%s
-),
-name_counts AS (
-  SELECT name, COUNT(*) as count FROM all_objects
-  GROUP BY name
-),
-disambiguated AS (
-  SELECT
-    CASE
-      WHEN nc.count > 1 THEN ao.schema_name || '.' || ao.name
-      ELSE ao.name
-    END as display_name
-  FROM all_objects ao
-  JOIN name_counts nc ON ao.name = nc.name
-  %s
-)
-SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
-)",
-		                       config.SystemObjectName("tables"), schema_filter_str, config.SystemObjectName("views"),
-		                       schema_filter_str, name_filter);
-	} else {
-		// For indexes, use the original SQLite approach
-		s = R"(
-SELECT name FROM
-sqlite_schema
-WHERE type='index' AND tbl_name LIKE ?1)";
-	}
-
-	auto &con = *conn;
-	auto prepared = con.Prepare(s);
-	if (prepared->HasError()) {
-		PrintDatabaseError(prepared->GetError());
+	auto query_result = conn->Query("SELECT index_name FROM sdb_indexes WHERE table_name LIKE $1 ORDER BY index_name",
+	                                duckdb::Value(args.size() > 1 ? args[1] : "%"));
+	if (query_result->HasError()) {
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
-
-	duckdb::vector<duckdb::Value> bind_values;
-
-	if (type == 't') {
-		// Bind parameters for the new DuckDB query
-		if (!schema_filter.empty()) {
-			bind_values.emplace_back(schema_filter);
-			bind_values.emplace_back(table_filter);
-		} else {
-			bind_values.emplace_back(filter_pattern);
-		}
-	} else {
-		// Original binding for indexes
-		if (args.size() > 1) {
-			bind_values.emplace_back(args[1]);
-		} else {
-			bind_values.emplace_back("%");
-		}
-	}
-
-	auto query_result = prepared->Execute(bind_values);
-	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
-	}
-	vector<string> result;
+	std::vector<std::string> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
-		result.push_back(row.GetValue<string>(0));
+		result.push_back(row.GetValue<std::string>(0));
 	}
 
 	/* Pretty-print the contents of array azResult[] to the output */
@@ -2665,9 +2460,7 @@ WHERE type='index' AND tbl_name LIKE ?1)";
 		idx_t nPrintRow = (result.size() + nPrintCol - 1) / nPrintCol;
 		for (idx_t i = 0; i < nPrintRow; i++) {
 			for (idx_t j = i; j < result.size(); j += nPrintRow) {
-				string prefix = (j < nPrintRow) ? "" : "  ";
-				string padded = result[j] + string(maxlen - result[j].length(), ' ');
-				Print(prefix + padded);
+				Print(absl::StrCat(j < nPrintRow ? "" : "  ", result[j], std::string(maxlen - result[j].length(), ' ')));
 			}
 			Print("\n");
 		}
@@ -2675,7 +2468,7 @@ WHERE type='index' AND tbl_name LIKE ?1)";
 	return MetadataResult::SUCCESS;
 }
 
-SuccessState ShellState::ChangeDirectory(const string &path) {
+SuccessState ShellState::ChangeDirectory(const std::string &path) {
 	int rc;
 #if defined(_WIN32) || defined(WIN32)
 	auto z = ShellState::Win32Utf8ToUnicode(path);
@@ -2684,50 +2477,47 @@ SuccessState ShellState::ChangeDirectory(const string &path) {
 	rc = chdir(path.c_str());
 #endif
 	if (rc) {
-		PrintF(PrintOutput::STDERR, "Cannot change to directory \"%s\"\n", path);
+		Print(PrintOutput::STDERR, absl::StrCat("Cannot change to directory \"", path, "\"\n"));
 		return SuccessState::FAILURE;
 	}
 	return SuccessState::SUCCESS;
 }
 
 SuccessState ShellState::ShowDatabases() {
-	OpenDB();
-
-	auto &con = *conn;
-	auto query_result = con.Query("SELECT name, file FROM pragma_database_list");
+	auto query_result = conn->Query("SELECT database_name, type FROM sdb_databases() ORDER BY database_name");
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return SuccessState::FAILURE;
 	}
 	ShellTableInfo result;
 	result.table_name = "databases";
+	result.columns.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
-		ShellColumnInfo column;
-		// database name
-		column.column_name = row.GetValue<string>(0);
-		// database file
-		column.column_type = row.IsNull(1) ? "(memory)" : row.GetValue<string>(1);
-		result.columns.push_back(std::move(column));
+		result.columns.push_back({
+		    .column_name = row.GetValue<std::string>(0),
+		    .column_type = row.GetValue<std::string>(1),
+		});
 	}
-	vector<ShellTableInfo> result_list;
+	std::vector<ShellTableInfo> result_list;
 	result_list.push_back(std::move(result));
 	RenderTableMetadata(result_list);
 	return SuccessState::SUCCESS;
 }
 
-MetadataResult ShellState::ToggleTimer(ShellState &state, const vector<string> &args) {
+MetadataResult ShellState::ToggleTimer(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2 || args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
+	const auto enable = state.StringToBool(args[1]);
 	if (args.size() == 3) {
 		auto digits = ShellState::StringToInt(args[2]);
 		if (digits < 0 || digits > 9) {
-			state.PrintF(PrintOutput::STDERR, ".timer DIGITS must be between 0 and 9\n");
+			state.Print(PrintOutput::STDERR, ".timer DIGITS must be between 0 and 9\n");
 			return MetadataResult::FAIL;
 		}
 		timerDigits = static_cast<int>(digits);
 	}
-	state.SetTimer(state.StringToBool(args[1]));
+	state.SetTimer(enable);
 	return MetadataResult::SUCCESS;
 }
 
@@ -2738,11 +2528,54 @@ bool ShellState::TimerEnabled() {
 bool ShellState::SetTimer(bool enable) {
 	enableTimer = enable && HAS_TIMER;
 	if (enable && !enableTimer) {
-		PrintF(PrintOutput::STDERR, "Error: timer not available on this system.\n");
+		Print(PrintOutput::STDERR, "Error: timer not available on this system.\n");
 		return false;
 	}
 	return true;
 }
+
+namespace {
+
+void SkipSpaces(const std::string &zLine, idx_t &pos) {
+	while (pos < zLine.size() && ShellState::IsSpace(zLine[pos])) {
+		pos++;
+	}
+}
+
+std::string ParseMetaCommandArgument(const std::string &zLine, idx_t &pos) {
+	std::string arg;
+	if (zLine[pos] == '\'' || zLine[pos] == '"') {
+		// quoted argument - scan until next quote
+		auto quote = zLine[pos];
+		// skip over the initial quote
+		pos++;
+
+		while (pos < zLine.size() && zLine[pos] != quote) {
+			if (zLine[pos] == '\\' && quote == '"' && pos + 1 < zLine.size()) {
+				// skip over any escaped characters
+				arg += zLine[pos++];
+			}
+			arg += zLine[pos++];
+		}
+		if (pos < zLine.size()) {
+			// skip over the final quote
+			pos++;
+		}
+		if (quote == '"') {
+			arg = resolve_backslashes(arg);
+		}
+	} else {
+		// unquoted argument - scan until the next space
+		while (pos < zLine.size() && !ShellState::IsSpace(zLine[pos])) {
+			arg += zLine[pos];
+			pos++;
+		}
+		arg = resolve_backslashes(arg);
+	}
+	return arg;
+}
+
+} // namespace
 
 /*
 ** If an input line begins with "." then invoke this routine to
@@ -2750,59 +2583,20 @@ bool ShellState::SetTimer(bool enable) {
 **
 ** Return 1 on error, 2 to exit, and 0 otherwise.
 */
-int ShellState::DoMetaCommand(const string &zLine) {
+int ShellState::DoMetaCommand(const std::string &zLine) {
 	int rc = 0;
-	vector<string> args;
+	std::vector<std::string> args;
 	// skip initial dot
 	idx_t pos = 1;
-	while (pos < zLine.size()) {
-		// skip initial spaces
-		while (pos < zLine.size() && IsSpace(zLine[pos])) {
-			pos++;
-		}
-		if (pos >= zLine.size()) {
-			break;
-		}
-		string arg;
-		if (zLine[pos] == '\'' || zLine[pos] == '"') {
-			// quoted argument - scan until next quote
-			auto quote = zLine[pos];
-			// skip over the initial quote
-			pos++;
-
-			while (pos < zLine.size() && zLine[pos] != quote) {
-				if (zLine[pos] == '\\' && quote == '"' && pos + 1 < zLine.size()) {
-					// skip over any escaped characters
-					arg += zLine[pos++];
-				}
-				arg += zLine[pos++];
-			}
-			if (pos < zLine.size()) {
-				// skip over the final quote
-				pos++;
-			}
-			if (quote == '"') {
-				arg = resolve_backslashes(arg);
-			}
-		} else {
-			// unquoted argument - scan until the next space
-			while (pos < zLine.size() && !IsSpace(zLine[pos])) {
-				arg += zLine[pos];
-				pos++;
-			}
-			arg = resolve_backslashes(arg);
-		}
-		args.push_back(std::move(arg));
-	}
-
-	/* Process the input line.
-	 */
-	if (args.empty()) {
+	SkipSpaces(zLine, pos);
+	if (pos >= zLine.size()) {
 		return 0; /* no tokens, no error */
 	}
+	args.push_back(ParseMetaCommandArgument(zLine, pos));
+	SkipSpaces(zLine, pos);
 	ClearTempFile();
 
-	string error_msg;
+	std::string error_msg;
 	auto metadata_command = FindMetadataCommand(args[0], error_msg);
 	if (!metadata_command) {
 		// command not found
@@ -2810,19 +2604,22 @@ int ShellState::DoMetaCommand(const string &zLine) {
 		rc = 1;
 	} else {
 		auto &command = *metadata_command;
+		if (command.raw_arguments && pos < zLine.size()) {
+			args.push_back(zLine.substr(pos));
+			pos = zLine.size();
+		}
+		while (pos < zLine.size()) {
+			args.push_back(ParseMetaCommandArgument(zLine, pos));
+			SkipSpaces(zLine, pos);
+		}
 		MetadataResult result = MetadataResult::PRINT_USAGE;
 		try {
-			if (!command.callback) {
-				PrintF(PrintOutput::STDERR, "Command \"%s\" is unsupported in the current version of the CLI\n",
-				       command.command);
-				result = MetadataResult::FAIL;
-			} else if (command.argument_count == 0 || command.argument_count == args.size()) {
+			if (command.argument_count == 0 || command.argument_count == args.size()) {
 				result = command.callback(*this, args);
 			}
 			if (result == MetadataResult::PRINT_USAGE) {
-				string error = StringUtil::Format("Invalid Command Error: Invalid usage of command '.%s'\n\n", args[0]);
-				error += StringUtil::Format("Usage: '.%s %s'", command.command, command.usage);
-				PrintDatabaseError(error);
+				PrintDatabaseError(absl::StrCat("Invalid Command Error: Invalid usage of command '.", args[0],
+				                                "'\n\nUsage: '.", command.command, " ", command.usage, "'"));
 				rc = 1;
 				result = MetadataResult::FAIL;
 			}
@@ -2865,13 +2662,19 @@ static bool _all_whitespace(const char *z) {
 		}
 		if (*z == '/' && z[1] == '*') {
 			z += 2;
-			while (*z && (*z != '*' || z[1] != '/')) {
-				z++;
+			for (idx_t depth = 1; depth != 0; z++) {
+				if (*z == 0) {
+					return false;
+				}
+				if (*z == '*' && z[1] == '/') {
+					depth--;
+					z++;
+				} else if (*z == '/' && z[1] == '*') {
+					depth++;
+					z++;
+				}
 			}
-			if (*z == 0) {
-				return false;
-			}
-			z++;
+			z--;
 			continue;
 		}
 		if (*z == '-' && z[1] == '-') {
@@ -2888,168 +2691,22 @@ static bool _all_whitespace(const char *z) {
 	return true;
 }
 
-enum class SQLParseState { SEMICOLON, WHITESPACE, NORMAL };
+namespace {
 
-static const char *skipDollarQuotedString(const char *zSql, const char *delimiterStart, idx_t delimiterLength) {
-	for (; *zSql; zSql++) {
-		if (*zSql == '$') {
-			// found a dollar
-			// move forward and find the next dollar
-			zSql++;
-			auto start = zSql;
-			while (*zSql && *zSql != '$') {
-				zSql++;
-			}
-			if (!zSql[0]) {
-				// reached end of string while looking for the dollar
-				return nullptr;
-			}
-			// check if the dollar quoted string name matches
-			if (delimiterLength == idx_t(zSql - start)) {
-				if (memcmp(start, delimiterStart, delimiterLength) == 0) {
-					return zSql;
-				}
-			}
-			// dollar does not match - reset position to start and keep looking
-			zSql = start - 1;
-		}
-	}
-	// unterminated
-	return nullptr;
+duckdb::QueryCompleteness CheckCompleteness(const char *zSql) {
+	auto &conn = ShellState::Get().conn;
+	auto parser = conn ? duckdb::Parser(*conn->context) : duckdb::Parser::GetBuiltinParser();
+	return parser.CheckCompleteness(zSql);
 }
 
-enum class SQLScanResult { COMPLETE, INCOMPLETE, UNTERMINATED };
-
-static SQLScanResult ScanSQL(const char *zSql) {
-	auto state = SQLParseState::NORMAL;
-
-	for (; *zSql; zSql++) {
-		SQLParseState next_state;
-		switch (*zSql) {
-		case ';':
-			next_state = SQLParseState::SEMICOLON;
-			break;
-		case ' ':
-		case '\r':
-		case '\t':
-		case '\n':
-		case '\f': { /* White space is ignored */
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '/': { /* C-style comments */
-			if (zSql[1] != '*') {
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			zSql += 2;
-			while (zSql[0] && (zSql[0] != '*' || zSql[1] != '/')) {
-				zSql++;
-			}
-			if (zSql[0] == 0) {
-				// unterminated c-style string
-				return SQLScanResult::UNTERMINATED;
-			}
-			zSql++;
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '-': { /* SQL-style comments from "--" to end of line */
-			if (zSql[1] != '-') {
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			while (*zSql && *zSql != '\n') {
-				zSql++;
-			}
-			if (*zSql == 0) {
-				// unterminated SQL-style comment - return whether or not we had a semicolon right before it
-				return state == SQLParseState::SEMICOLON ? SQLScanResult::COMPLETE : SQLScanResult::INCOMPLETE;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '$': { /* Dollar-quoted strings */
-			// check if this is a dollar-quoted string
-			idx_t next_dollar = 0;
-			for (idx_t idx = 1; zSql[idx]; idx++) {
-				if (zSql[idx] == '$') {
-					// found the next dollar
-					next_dollar = idx;
-					break;
-				}
-				// all characters can be between A-Z, a-z, underscore, or \200 - \377
-				if (zSql[idx] >= 'A' && zSql[idx] <= 'Z') {
-					continue;
-				}
-				if (zSql[idx] >= 'a' && zSql[idx] <= 'z') {
-					continue;
-				}
-				if (zSql[idx] == '_') {
-					continue;
-				}
-				if (zSql[idx] >= '\200' && zSql[idx] <= '\377') {
-					continue;
-				}
-				// the first character CANNOT be a numeric, only subsequent characters
-				if (idx > 1 && zSql[idx] >= '0' && zSql[idx] <= '9') {
-					continue;
-				}
-				// not a dollar quoted string
-				break;
-			}
-			if (next_dollar == 0) {
-				// not a dollar quoted string
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			auto start = zSql + 1;
-			zSql += next_dollar;
-			const char *delimiterStart = start;
-			idx_t delimiterLength = zSql - start;
-			zSql++;
-			// skip the dollar quoted string
-			zSql = skipDollarQuotedString(zSql, delimiterStart, delimiterLength);
-			if (!zSql) {
-				// unterminated dollar string
-				return SQLScanResult::UNTERMINATED;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-			//		case '`': /* Grave-accent quoted symbols used by MySQL */
-		case '"': /* single- and double-quoted strings */
-		case '\'': {
-			int c = *zSql;
-			zSql++;
-			while (*zSql && *zSql != c) {
-				zSql++;
-			}
-			if (*zSql == 0) {
-				// unterminated single or double quoted string
-				return SQLScanResult::UNTERMINATED;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		default:
-			next_state = SQLParseState::NORMAL;
-		}
-		// white space is ignored (no change in state)
-		if (next_state != SQLParseState::WHITESPACE) {
-			state = next_state;
-		}
-	}
-	// the statement is complete only if we end in a semicolon
-	return state == SQLParseState::SEMICOLON ? SQLScanResult::COMPLETE : SQLScanResult::INCOMPLETE;
-}
+} // namespace
 
 bool ShellState::SQLIsComplete(const char *zSql) {
-	return ScanSQL(zSql) == SQLScanResult::COMPLETE;
+	return CheckCompleteness(zSql) == duckdb::QueryCompleteness::Complete;
 }
 
 bool ShellState::SQLEndsInsideLiteral(const char *zSql) {
-	return ScanSQL(zSql) == SQLScanResult::UNTERMINATED;
+	return CheckCompleteness(zSql) == duckdb::QueryCompleteness::Unterminated;
 }
 
 static const char *BackslashCommandStart(const char *line) {
@@ -3064,7 +2721,7 @@ bool ShellState::EndsWithBackslashCommand(const char *zSql) {
 	if (!BackslashCommandStart(last_newline ? last_newline + 1 : zSql)) {
 		return false;
 	}
-	return !last_newline || !SQLEndsInsideLiteral(string(zSql, last_newline).c_str());
+	return !last_newline || !SQLEndsInsideLiteral(std::string(zSql, last_newline).c_str());
 }
 
 void ShellState::ShellAddHistory(const char *history) {
@@ -3104,7 +2761,7 @@ int ShellState::ShellSetHistoryMaxLength(idx_t max_length) {
 /*
 ** Run a single line of SQL.  Return the number of errors.
 */
-int ShellState::RunOneSqlLine(InputMode mode, const string &zSql) {
+int ShellState::RunOneSqlLine(InputMode mode, const std::string &zSql) {
 	if (mode == InputMode::STANDARD && !zSql.empty() && zSql[0] != '\3') {
 		ShellAddHistory(zSql.c_str());
 	}
@@ -3115,8 +2772,8 @@ int ShellState::RunOneSqlLine(InputMode mode, const string &zSql) {
 	if (success != SuccessState::SUCCESS) {
 		return 1;
 	} else if (ShellHasFlag(ShellFlags::SHFLG_CountChanges)) {
-		PrintF("changes: %3llu   total_changes: %llu\n", (unsigned long long)last_changes,
-		       (unsigned long long)total_changes);
+		Print(absl::StrCat("changes: ", absl::Dec(last_changes, absl::kSpacePad3), "   total_changes: ",
+		                   total_changes, "\n"));
 	}
 	return 0;
 }
@@ -3150,7 +2807,11 @@ int ShellState::ProcessInput(InputMode mode) {
 	int rc;                /* Error code */
 	idx_t errCnt = 0;      /* Number of errors seen */
 	idx_t numCtrlC = 0;
-	auto outer_executing_from_input = executing_from_input;
+	absl::Cleanup release = [&, outer_executing_from_input = executing_from_input] {
+		free(zSql);
+		free(zInput);
+		executing_from_input = outer_executing_from_input;
+	};
 	executing_from_input = true;
 	lineno = 0;
 	while (!quit_requested && (errCnt == 0 || !GetBailOnError(mode) || (!in && stdin_is_interactive))) {
@@ -3163,18 +2824,8 @@ int ShellState::ProcessInput(InputMode mode) {
 		}
 		if (!zLine) {
 			/* End of input */
-			if (!in && stdin_is_interactive && !started_as_client && conn && conn->context &&
-			    conn->context->IsConnected()) {
-				// First Ctrl-D while CONNECT-ed: implicit DISCONNECT instead of exiting. A second
-				// Ctrl-D (now unbound) will exit normally. Shells launched with `-connect` skip this
-				// and exit right away - disconnecting would leave a local shell that was never asked for.
-				printf("\n");
-				conn->Query("DISCONNECT");
-				nSql = 0;
-				continue;
-			}
 			if (!in && stdin_is_interactive) {
-				printf("\n");
+				fputs("\n", stdout);
 			}
 			break;
 		}
@@ -3206,10 +2857,10 @@ int ShellState::ProcessInput(InputMode mode) {
 		} else {
 			numCtrlC = 0;
 		}
-		if (mode == InputMode::DUCKDB_RC && !StringUtil::StartsWith(zLine, ".startup_text")) {
+		if (mode == InputMode::DUCKDB_RC && !absl::StartsWith(zLine, ".startup_text")) {
 			if (startup_text == StartupText::ALL) {
 				ShellHighlight highlight(*this);
-				highlight.PrintText(StringUtil::Format("-- Loading resources from %s\n", duckdb_rc_path),
+				highlight.PrintText(absl::StrCat("-- Loading resources from ", duckdb_rc_path, "\n"),
 				                    PrintOutput::STDERR, HighlightElementType::STARTUP_TEXT);
 				displayed_loading_resources_message = true;
 			}
@@ -3218,13 +2869,13 @@ int ShellState::ProcessInput(InputMode mode) {
 		lineno++;
 		if (nSql == 0 && _all_whitespace(zLine)) {
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-				printf("%s\n", zLine);
+				puts(zLine);
 			}
 			continue;
 		}
 		if ((zLine[0] == '.' || zLine[0] == '#') && nSql == 0) {
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-				printf("%s\n", zLine);
+				puts(zLine);
 			}
 			if (zLine[0] == '.') {
 				if (mode == InputMode::STANDARD && *zLine && *zLine != '\3') {
@@ -3239,10 +2890,22 @@ int ShellState::ProcessInput(InputMode mode) {
 			}
 			continue;
 		}
+		if (zLine[0] == '!' && nSql == 0) {
+			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
+				puts(zLine);
+			}
+			if (mode == InputMode::STANDARD) {
+				ShellAddHistory(zLine);
+			}
+			if (RunSystemCommand(zLine + 1)) {
+				errCnt++;
+			}
+			continue;
+		}
 		auto backslash_command = BackslashCommandStart(zLine);
 		if (backslash_command && (nSql == 0 || !SQLEndsInsideLiteral(zSql))) {
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-				printf("%s\n", zLine);
+				puts(zLine);
 			}
 			if (mode == InputMode::STANDARD) {
 				ShellAddHistory(zLine);
@@ -3267,10 +2930,11 @@ int ShellState::ProcessInput(InputMode mode) {
 		nLine = StringLength(zLine);
 		if (nSql + nLine + 2 >= nAlloc) {
 			nAlloc = nSql + nLine + 100;
-			zSql = (char *)realloc(zSql, nAlloc);
-			if (!zSql) {
+			auto *resized = (char *)realloc(zSql, nAlloc);
+			if (!resized) {
 				shell_out_of_memory();
 			}
+			zSql = resized;
 		}
 		nSqlPrior = nSql;
 		if (nSql == 0) {
@@ -3296,7 +2960,7 @@ int ShellState::ProcessInput(InputMode mode) {
 			}
 		} else if (nSql && _all_whitespace(zSql)) {
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-				printf("%s\n", zSql);
+				puts(zSql);
 			}
 			nSql = 0;
 		}
@@ -3304,13 +2968,20 @@ int ShellState::ProcessInput(InputMode mode) {
 	if (nSql && !quit_requested && !_all_whitespace(zSql)) {
 		errCnt += RunOneSqlLine(mode, zSql);
 	}
-	free(zSql);
-	free(zInput);
-	executing_from_input = outer_executing_from_input;
 	return errCnt > 0;
 }
 
-static bool IsCopyEndMarker(const string &line) {
+int ShellState::ProcessInputFile(FILE *file, InputMode mode) {
+	absl::Cleanup restore = [&, saved_in = in, saved_lineno = lineno] {
+		fclose(file);
+		in = saved_in;
+		lineno = saved_lineno;
+	};
+	in = file;
+	return ProcessInput(mode);
+}
+
+static bool IsCopyEndMarker(const std::string &line) {
 	return line == "\\." || line == "\\.\n" || line == "\\.\r\n";
 }
 
@@ -3336,7 +3007,7 @@ bool ShellState::ReadCopyLine() {
 }
 
 void ShellState::OpenCopyInput(bool binary) {
-	duckdb::lock_guard<duckdb::mutex> guard(copy_lock);
+	absl::MutexLock guard(copy_lock);
 	copy_in_line.clear();
 	copy_in_offset = 0;
 	copy_in_done = false;
@@ -3365,8 +3036,7 @@ void ShellState::OpenCopyInput(bool binary) {
 		if (!line || strcmp(line, "\\.") == 0) {
 			break;
 		}
-		copy_in_line += line;
-		copy_in_line += '\n';
+		absl::StrAppend(&copy_in_line, line, "\n");
 	}
 	free(line);
 	clearerr(stdin);
@@ -3374,7 +3044,7 @@ void ShellState::OpenCopyInput(bool binary) {
 }
 
 void ShellState::CloseCopyInput() {
-	duckdb::lock_guard<duckdb::mutex> guard(copy_lock);
+	absl::MutexLock guard(copy_lock);
 	if (copy_in_source == CopyInSource::INLINE) {
 		while (!copy_in_done && ReadCopyLine()) {
 		}
@@ -3386,7 +3056,7 @@ void ShellState::CloseCopyInput() {
 }
 
 bool ShellState::CopyInputIsFile() {
-	duckdb::lock_guard<duckdb::mutex> guard(copy_lock);
+	absl::MutexLock guard(copy_lock);
 	struct stat info;
 	const bool reads_stdin = executing_from_input && (!in || in == stdin);
 	return copy_in_source == CopyInSource::PROCESS_STDIN && !reads_stdin && fstat(fileno(stdin), &info) == 0 &&
@@ -3394,7 +3064,7 @@ bool ShellState::CopyInputIsFile() {
 }
 
 idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
-	duckdb::lock_guard<duckdb::mutex> guard(copy_lock);
+	absl::MutexLock guard(copy_lock);
 	if (copy_in_source != CopyInSource::INLINE) {
 		auto stream = copy_in_source == CopyInSource::FILE ? copy_in_file : stdin;
 		auto read = fread(buffer, 1, size, stream);
@@ -3408,7 +3078,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		if (copy_in_offset == copy_in_line.size() && (copy_in_done || !ReadCopyLine())) {
 			break;
 		}
-		auto count = duckdb::MinValue<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
+		auto count = std::min<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
 		memcpy(buffer + read, copy_in_line.data() + copy_in_offset, count);
 		copy_in_offset += count;
 		read += count;
@@ -3417,7 +3087,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 }
 
 void ShellState::WriteCopyData(const char *data, idx_t size) {
-	duckdb::lock_guard<duckdb::mutex> guard(copy_lock);
+	absl::MutexLock guard(copy_lock);
 	if (!copy_out_file) {
 		Print(PrintOutput::STDOUT, data, size);
 		return;
@@ -3427,24 +3097,24 @@ void ShellState::WriteCopyData(const char *data, idx_t size) {
 	}
 }
 
-unique_ptr<PagerState> ShellState::OpenCopyOutput() {
+std::unique_ptr<PagerState> ShellState::OpenCopyOutput() {
 	if (copy_out_file || pager_mode != PagerMode::PAGER_ON || !ShouldUsePager()) {
 		return nullptr;
 	}
 	return SetupPager();
 }
 
-SuccessState ShellState::RunQueryBuffer(const string &query, const string &target, bool expanded) {
+SuccessState ShellState::RunQueryBuffer(const std::string &query, const std::string &target, bool expanded) {
 	FILE *target_file = nullptr;
 	bool target_pipe = !target.empty() && target[0] == '|';
 	if (!target.empty()) {
 		if (safe_mode) {
-			PrintF(PrintOutput::STDERR, "\\g cannot write to a file in -safe mode\n");
+			Print(PrintOutput::STDERR, "\\g cannot write to a file in -safe mode\n");
 			return SuccessState::FAILURE;
 		}
 #ifdef SQLITE_OMIT_POPEN
 		if (target_pipe) {
-			PrintF(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
+			Print(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
 			return SuccessState::FAILURE;
 		}
 #else
@@ -3456,7 +3126,7 @@ SuccessState ShellState::RunQueryBuffer(const string &query, const string &targe
 			target_file = fopen(duckdb::FileSystem::ExpandPath(target, nullptr).c_str(), "w");
 		}
 		if (!target_file) {
-			PrintF(PrintOutput::STDERR, "%s: %s\n", target, strerror(errno));
+			Print(PrintOutput::STDERR, absl::StrCat(target, ": ", strerror(errno), "\n"));
 			return SuccessState::FAILURE;
 		}
 	}
@@ -3494,37 +3164,35 @@ SuccessState ShellState::RunQueryBuffer(const string &query, const string &targe
 	return errors ? SuccessState::FAILURE : SuccessState::SUCCESS;
 }
 
-static string GetHomeDirectory() {
+static std::string GetHomeDirectory() {
 	duckdb::LocalFileSystem lfs;
 	return lfs.GetHomeDirectory();
 }
 
-string ShellState::GetDefaultDuckDBRC() {
+std::string ShellState::GetDefaultDuckDBRC() {
 	duckdb::LocalFileSystem lfs;
 	return lfs.JoinPath(GetHomeDirectory(), InitFileName());
 }
 
-MetadataResult ShellState::FormatSQL(string &sql) {
+MetadataResult ShellState::FormatSQL(std::string &sql) {
 	if (sql.empty()) {
 		// no input
 		return MetadataResult::SUCCESS;
 	}
 	// Format through the SQL formatter function using a prepared statement.
-	auto result = conn->Query(
-	    StringUtil::Format("SELECT %s($1)", duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql")),
-	    duckdb::Value(sql));
+	auto result = conn->Query("SELECT sdb_format_sql($1)", duckdb::Value(sql));
 	if (result->HasError()) {
-		PrintF(PrintOutput::STDERR, "%s: %s\n", program_name, result->GetError().c_str());
+		Print(PrintOutput::STDERR, absl::StrCat(program_name, ": ", result->GetError(), "\n"));
 		return MetadataResult::FAIL;
 	}
-	sql = string();
+	sql.clear();
 	for (auto &row : *result) {
-		sql = row.GetValue<string>(0) + "\n";
+		sql = absl::StrCat(row.GetValue<std::string>(0), "\n");
 	}
 	return MetadataResult::SUCCESS;
 }
 
-void ShellState::HighlightSQL(string &sql) {
+void ShellState::HighlightSQL(std::string &sql) {
 	if (!stdout_is_console || !duckdb::Highlighting::IsEnabled()) {
 		// highlighting is not enabled
 		return;
@@ -3535,69 +3203,63 @@ void ShellState::HighlightSQL(string &sql) {
 	sql = std::move(highlighted);
 }
 
-void ShellState::PrintSQL(const string &sql) {
-	string highlighted = sql;
+void ShellState::PrintSQL(const std::string &sql) {
+	std::string highlighted = sql;
 	// HighlightSQL is a no-op when highlighting is disabled or output is not a console
 	HighlightSQL(highlighted);
 	Print(highlighted);
 }
 
-string ShellState::ReadFileContents(FILE *f) {
+std::string ShellState::ReadFileContents(FILE *f) {
 	char buf[4096];
 	size_t n;
-	string result;
+	std::string result;
 	while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
 		result.append(buf, n);
 	}
 	return result;
 }
 
-string ShellState::ReadFileContents(const string &filename) {
+std::string ShellState::ReadFileContents(const std::string &filename) {
 	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f) {
 		throw duckdb::IOException("cannot open '%s' for reading: %s\n", filename.c_str(), strerror(errno));
 	}
-	string result = ReadFileContents(f);
+	std::string result = ReadFileContents(f);
 	fclose(f);
 	return result;
 }
 
 /*
 ** Read input from the file given by sqliterc_override.  Or if that
-** parameter is NULL, take input from ~/.duckdbrc
+** parameter is NULL, take input from the shell's rc file (~/.sdbrc)
 **
 ** Returns true if successful, false otherwise.
 */
 
-bool ShellState::ProcessFile(const string &file, InputMode input_mode, bool default_duckdb_rc) {
-	FILE *inSaved = in;
-	int savedLineno = lineno;
-	int rc = 0;
-
-	in = fopen(file.c_str(), "rb");
-	if (in) {
-		rc = ProcessInput(input_mode);
-		fclose(in);
-	} else if (input_mode != InputMode::DUCKDB_RC || !default_duckdb_rc) {
+bool ShellState::ProcessFile(const std::string &file, InputMode input_mode, bool default_duckdb_rc) {
+	if (auto *input = fopen(file.c_str(), "rb")) {
+		return ProcessInputFile(input, input_mode) == 0;
+	}
+	if (input_mode != InputMode::DUCKDB_RC || !default_duckdb_rc) {
 		// we always error in regular file reading mode
 		// when reading the init file we only error if the file is explicitly specified by the user
-		PrintDatabaseError("IO Error: Failed to open file \"" + file + "\"");
-		rc = 1;
+		PrintDatabaseError(absl::StrCat("IO Error: Failed to open file \"", file, "\""));
+		return false;
 	}
-	in = inSaved;
-	lineno = savedLineno;
-	return rc == 0;
+	return true;
 }
 
 bool ShellState::ProcessDuckDBRC(const char *file) {
-	string path;
+	std::string path;
 	bool is_default = false;
 	if (!file) {
-		// use default .duckdbrc path
+		// use default rc path
 		path = ShellState::GetDefaultDuckDBRC();
 		if (path.empty()) {
 			// could not find home directory - return
-			PrintF(PrintOutput::STDERR, "-- warning: cannot find home directory; cannot read ~/%s\n", InitFileName());
+			Print(PrintOutput::STDERR,
+			      absl::StrCat("-- warning: cannot find home directory; cannot read ~/", InitFileName(), "\n"));
 			return true;
 		}
 		file = path.c_str();
@@ -3619,16 +3281,15 @@ static char *linenoise_format(const char *zLine) {
 	if (!state.conn) {
 		return nullptr;
 	}
-	if (zLine[0] == '.' || zLine[0] == '#' || zLine[0] == '\3' || BackslashCommandStart(zLine)) {
+	if (zLine[0] == '.' || zLine[0] == '#' || zLine[0] == '!' || zLine[0] == '\3' || BackslashCommandStart(zLine)) {
 		return nullptr;
 	}
 	try {
-		auto prepared = state.conn->Prepare(StringUtil::Format(
-		    "SELECT %s($1)", duckdb::DBConfig::GetConfig(*state.conn->context).SystemObjectName("format_sql")));
+		auto prepared = state.conn->Prepare("SELECT sdb_format_sql($1)");
 		if (prepared->HasError()) {
 			return nullptr;
 		}
-		vector<duckdb::Value> params = {duckdb::Value(string(zLine))};
+		std::vector<duckdb::Value> params = {duckdb::Value(zLine)};
 		auto result = prepared->Execute(params);
 		if (result->HasError()) {
 			return nullptr;
@@ -3637,7 +3298,7 @@ static char *linenoise_format(const char *zLine) {
 		if (row == result->end() || (*row).IsNull(0)) {
 			return nullptr;
 		}
-		return strdup((*row).GetValue<string>(0).c_str());
+		return strdup((*row).GetValue<std::string>(0).c_str());
 	} catch (std::exception &) {
 		return nullptr;
 	}
@@ -3650,7 +3311,7 @@ static void linenoise_completion(const char *zLine, linenoiseCompletions *lc) {
 		if (zLine[0] == '.') {
 			// auto-complete dot command
 			duckdb::idx_t argument_start = 0;
-			duckdb::vector<DocsCompletion> docs_completions;
+			std::vector<DocsCompletion> docs_completions;
 			if (DocsCompletions(zLine, nLine, argument_start, docs_completions)) {
 				linenoiseCompletionMenu(lc);
 				for (duckdb::idx_t i = 0; i < docs_completions.size(); i++) {
@@ -3670,26 +3331,23 @@ static void linenoise_completion(const char *zLine, linenoiseCompletions *lc) {
 			}
 			return;
 		}
-		if (zLine[0] == '#' || BackslashCommandStart(zLine)) {
+		if (zLine[0] == '#' || zLine[0] == '!' || BackslashCommandStart(zLine)) {
 			return;
 		}
-		auto zSql = StringUtil::Format("CALL sql_auto_complete(%s)", SQLString(zLine));
-		unique_ptr<duckdb::DuckDB> localDB;
-		unique_ptr<duckdb::Connection> localCon;
-
+		auto zSql = absl::StrCat("CALL sql_auto_complete(", SQLString::ToString(zLine), ")");
 		auto &con = *state.conn;
 		auto result = con.Query(zSql);
 		if (result->HasError()) {
 			return;
 		}
 		for (auto &row : *result) {
-			auto zCompletion = row.GetValue<string>(0);
+			auto zCompletion = row.GetValue<std::string>(0);
 			idx_t iStart = row.GetValue<idx_t>(1);
-			auto completion_type = row.GetValue<string>(2);
+			auto completion_type = row.GetValue<std::string>(2);
 			auto score = row.GetValue<uint64_t>(3);
 			char extra_char = '\0';
 			if (!row.IsNull(4)) {
-				auto extra_char_str = row.GetValue<string>(4);
+				auto extra_char_str = row.GetValue<std::string>(4);
 				if (extra_char_str.size() == 1) {
 					extra_char = extra_char_str[0];
 				}
@@ -3704,12 +3362,12 @@ static void linenoise_completion(const char *zLine, linenoiseCompletions *lc) {
 #endif
 
 struct CommandLineCall {
-	CommandLineCall(const CommandLineOption &option, vector<string> arguments_p)
+	CommandLineCall(const CommandLineOption &option, std::vector<std::string> arguments_p)
 	    : option(option), arguments(std::move(arguments_p)) {
 	}
 
 	const CommandLineOption &option;
-	vector<string> arguments;
+	std::vector<std::string> arguments;
 };
 
 /*
@@ -3721,20 +3379,17 @@ void ShellState::Initialize() {
 	colSeparator = SEP_Column;
 	rowSeparator = SEP_Row;
 	showHeader = true;
-	main_prompt = make_uniq<Prompt>();
-	string default_prompt;
-	default_prompt = "{max_length:50}{highlight_element:prompt_connect}{setting:connect_name_prefix}{highlight_element:"
-	                 "prompt}{setting:current_database_and_schema}"
-	                 "{color:reset} S ";
-	main_prompt->ParsePrompt(default_prompt);
-	vector<string> default_components;
+	main_prompt = std::make_unique<Prompt>();
+	main_prompt->ParsePrompt("{max_length:50}{highlight_element:prompt}{setting:current_database_and_schema}"
+	                         "{color:reset} S ");
+	std::vector<std::string> default_components;
 	default_components.push_back("{setting:progress_bar_percentage} {setting:progress_bar}{setting:eta}");
 	default_components.push_back(
 	    "{align:right}{min_size:18}{hide_if_contains:0 bytes}Written: {setting:bytes_written}");
 	default_components.push_back("{align:right}{min_size:15}{hide_if_contains:0 bytes}Read: {setting:bytes_read}");
 	default_components.push_back("{align:right}{min_size:17}Memory: {setting:memory_usage}");
 	default_components.push_back("{align:right}{min_size:15}{hide_if_contains:0 bytes}Swap: {setting:swap_usage}");
-	progress_bar = make_uniq<ShellProgressBar>();
+	progress_bar = std::make_unique<ShellProgressBar>();
 	for (auto &component : default_components) {
 		progress_bar->AddComponent(component);
 	}
@@ -3790,7 +3445,7 @@ static const AgentEnvironmentMarker AGENT_ENVIRONMENT_MARKERS[] = {{"AI_AGENT", 
                                                                    {"COPILOT_AGENT_SESSION_ID", "github-copilot"},
                                                                    {nullptr, nullptr}};
 
-bool ShellState::DetectAgentEnvironment(string &agent_name, string &marker) {
+bool ShellState::DetectAgentEnvironment(std::string &agent_name, std::string &marker) {
 	for (idx_t i = 0; AGENT_ENVIRONMENT_MARKERS[i].variable; i++) {
 		auto &entry = AGENT_ENVIRONMENT_MARKERS[i];
 		auto value = getenv(entry.variable);
@@ -3809,20 +3464,21 @@ bool ShellState::DetectAgentEnvironment(string &agent_name, string &marker) {
 static OptionType AgentModeFromEnvironment(ShellState &state) {
 	auto variable = state.EnvironmentVariable("AGENT_MODE");
 	auto value = getenv(variable.c_str());
-	if (!value || !value[0] || StringUtil::CIEquals(value, "auto")) {
+	if (!value || !value[0] || absl::EqualsIgnoreCase(value, "auto")) {
 		return OptionType::DEFAULT;
 	}
 	for (auto on : {"1", "on", "true", "yes"}) {
-		if (StringUtil::CIEquals(value, on)) {
+		if (absl::EqualsIgnoreCase(value, on)) {
 			return OptionType::ON;
 		}
 	}
 	for (auto off : {"0", "off", "false", "no"}) {
-		if (StringUtil::CIEquals(value, off)) {
+		if (absl::EqualsIgnoreCase(value, off)) {
 			return OptionType::OFF;
 		}
 	}
-	state.PrintF(PrintOutput::STDERR, "warning: ignoring %s=%s (expected 1, 0 or auto)\n", variable, value);
+	state.Print(PrintOutput::STDERR,
+	            absl::StrCat("warning: ignoring ", variable, "=", value, " (expected 1, 0 or auto)\n"));
 	return OptionType::DEFAULT;
 }
 
@@ -3851,7 +3507,7 @@ void ShellState::DetectAgentMode() {
 		return;
 	}
 	if (agent_name.empty()) {
-		string marker;
+		std::string marker;
 		DetectAgentEnvironment(agent_name, marker);
 	}
 	// a compact markdown table (see ModeMarkdownRenderer). The result is capped, but loudly: the first rows are
@@ -3868,70 +3524,69 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 		// one line, on every run: that the shell switched modes on its own, why, how to undo it, where the rest is.
 		// A model keeps its context between runs, so the explanation is paid for once through .help agent
 		if (agent_marker.empty()) {
-			PrintF(output, "agent mode on (%s); .help agent explains the output\n",
-			       agent_mode_from_environment ? EnvironmentVariable("AGENT_MODE") + " is set" : string("-agent"));
+			Print(output, absl::StrCat("agent mode on (",
+			                           agent_mode_from_environment ? EnvironmentVariable("AGENT_MODE") : "-agent",
+			                           agent_mode_from_environment ? " is set" : "",
+			                           "); .help agent explains the output\n"));
 		} else {
-			PrintF(output,
-			       "agent mode on: %s is set and stdout is not a terminal; -no-agent turns it off, .help agent "
-			       "explains the output\n",
-			       agent_marker);
+			Print(output, absl::StrCat("agent mode on: ", agent_marker,
+			                           " is set and stdout is not a terminal; -no-agent turns it off, .help agent "
+			                           "explains the output\n"));
 		}
 		return;
 	}
 	auto rows = agent_mode_active ? max_rows : AGENT_MAX_ROWS;
 	auto bytes = agent_mode_active ? max_bytes : AGENT_MAX_BYTES;
 	auto cell = agent_mode_active ? max_cell_width : AGENT_MAX_CELL_WIDTH;
-	PrintF(output, "agent mode: %s\n", agent_mode_active ? (agent_name.empty() ? "on" : agent_name.c_str()) : "off");
-	PrintF(output,
-	       "output: markdown tables; a result of up to %zu rows and %zu bytes is rendered whole, a larger one as its "
-	       "first and last rows with the count (.maxrows N, .maxbytes N; -1 / 0 = all); cells are cut at %zu chars "
-	       "(.maxcellwidth N); the footer has the row count and, when the whole result was read, an "
-	       "order-independent hash of it; errors are JSON on stderr; a query that reads over %zu rows gets an "
-	       "estimate line and progress lines on stderr\n",
-	       rows, bytes, cell, (size_t)ESTIMATE_MIN_ROWS);
-	PrintF(output,
-	       "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns "
-	       "without running it; SUMMARIZE <table>; .tables; %s() has descriptions and examples\n",
-	       duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("functions"));
-	PrintF(output,
-	       "switches: -agent / -no-agent force the mode, and so does %s=1 / 0 in the environment "
-	       "(the flags win); an output mode flag (-csv, -json, ...) leaves it off; .startup_text none in "
-	       "~/%s hides the startup line\n",
-	       EnvironmentVariable("AGENT_MODE"), InitFileName());
+	Print(output,
+	      absl::StrCat(
+	          "agent mode: ", agent_mode_active ? (agent_name.empty() ? "on" : agent_name.c_str()) : "off", "\n",
+	          "output: markdown tables; a result of up to ", rows, " rows and ", bytes,
+	          " bytes is rendered whole, a larger one as its first and last rows with the count (.maxrows N, "
+	          ".maxbytes N; -1 / 0 = all); cells are cut at ",
+	          cell,
+	          " chars (.maxcellwidth N); the footer has the row count and, when the whole result was read, an "
+	          "order-independent hash of it; errors are JSON on stderr; a query that reads over ",
+	          ESTIMATE_MIN_ROWS, " rows gets an estimate line and progress lines on stderr\n",
+	          "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
+	          "running it; SUMMARIZE <table>; .tables; sdb_functions() has descriptions and examples\n",
+	          "switches: -agent / -no-agent force the mode, and so does ", EnvironmentVariable("AGENT_MODE"),
+	          "=1 / 0 in the environment (the flags win); an output mode flag (-csv, -json, ...) leaves it off; "
+	          ".startup_text none in ~/",
+	          InitFileName(), " hides the startup line\n"));
 }
 
 void ShellState::PrintExitHint(int rc) {
 	// a failed run through a pipe may well be a coding agent that does not know the mode exists - but only when
 	// nothing identified one (the environment, -agent) and nothing declined (-no-agent)
-	if (rc == 0 || stdout_is_console || agent_mode_active || agent_mode != OptionType::DEFAULT || exit_hint_printed) {
+	if (rc == 0 || stdout_is_console || agent_mode_active || agent_mode != OptionType::DEFAULT) {
 		return;
 	}
-	exit_hint_printed = true;
-	string name, marker;
+	std::string name, marker;
 	if (DetectAgentEnvironment(name, marker)) {
 		// an agent that chose its output format itself (-csv, ...) needs no hint
 		return;
 	}
-	PrintF(PrintOutput::STDERR,
-	       "hint: -agent renders errors as JSON and results compactly for AI coding agents (duckdb -help lists all "
-	       "options)\n");
+	Print(PrintOutput::STDERR,
+	      "hint: -agent renders errors as JSON and results compactly for AI coding agents (serenedb shell -help lists "
+	      "all "
+	      "options)\n");
 }
 
 struct ScanEstimate {
-	string name;
+	std::string name;
 	idx_t rows;
 };
 
 static void CollectScanEstimates(duckdb::ClientContext &context, duckdb::LogicalOperator &op,
-                                 vector<ScanEstimate> &scans) {
+                                 std::vector<ScanEstimate> &scans) {
 	if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
 		auto &get = op.Cast<duckdb::LogicalGet>();
-		ScanEstimate scan;
-		auto table = get.GetTable();
-		scan.name =
-		    table ? table->name.GetIdentifierName() : StringUtil::Lower(get.function.GetName().GetIdentifierName());
-		scan.rows = get.EstimateCardinality(context);
-		scans.push_back(std::move(scan));
+		scans.push_back({
+		    .name = std::string(get.relation ? sdb::connector::NameOf(*get.relation)
+		                                     : get.function.GetName().GetIdentifierName()),
+		    .rows = get.EstimateCardinality(context),
+		});
 	}
 	for (auto &child : op.children) {
 		CollectScanEstimates(context, *child, scans);
@@ -3947,7 +3602,7 @@ static bool StdinIsPipe() {
 #endif
 }
 
-void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatement &statement) {
+void ShellState::PrintQueryEstimate(const std::string &sql, const duckdb::SQLStatement &statement) {
 	switch (statement.type) {
 	case duckdb::StatementType::SELECT_STATEMENT:
 	case duckdb::StatementType::INSERT_STATEMENT:
@@ -3966,7 +3621,7 @@ void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatemen
 	try {
 		auto &context = *conn->context;
 		auto plan = context.ExtractPlan(sql);
-		vector<ScanEstimate> scans;
+		std::vector<ScanEstimate> scans;
 		CollectScanEstimates(context, *plan, scans);
 		if (scans.empty()) {
 			// e.g. a plain CREATE TABLE - not worth a line
@@ -3980,25 +3635,19 @@ void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatemen
 			// the line exists so that a reader can decide whether to wait; a small read is not worth it
 			return;
 		}
-		std::sort(scans.begin(), scans.end(),
-		          [](const ScanEstimate &a, const ScanEstimate &b) { return a.rows > b.rows; });
-		idx_t total_rows = 0;
-		vector<string> scan_texts;
-		for (idx_t i = 0; i < scans.size(); i++) {
-			total_rows += scans[i].rows;
-			if (i < 5) {
-				scan_texts.push_back(StringUtil::Format("%s ~%llu", scans[i].name, scans[i].rows));
-			}
-		}
-		if (scans.size() > 5) {
-			scan_texts.push_back(StringUtil::Format("%llu more", scans.size() - 5));
-		}
-		string line =
-		    StringUtil::Format("estimate: ~%llu rows read (%s)", total_rows, StringUtil::Join(scan_texts, ", "));
-		if (statement.type == duckdb::StatementType::SELECT_STATEMENT) {
-			line += StringUtil::Format(", ~%llu rows returned", plan->EstimateCardinality(context));
-		}
-		PrintF(PrintOutput::STDERR, "%s\n", line);
+		absl::c_sort(scans, [](const ScanEstimate &a, const ScanEstimate &b) { return a.rows > b.rows; });
+		constexpr size_t shown_scans = 5;
+		const bool more_scans = scans.size() > shown_scans;
+		const bool returns_rows = statement.type == duckdb::StatementType::SELECT_STATEMENT;
+		const auto line = absl::StrCat(
+		    "estimate: ~", rows_read, " rows read (",
+		    absl::StrJoin(std::span(scans).first(std::min(scans.size(), shown_scans)), ", ",
+		                  [](std::string *out, const ScanEstimate &scan) { absl::StrAppend(out, scan.name, " ~", scan.rows); }),
+		    more_scans ? ", " : "", more_scans ? absl::StrCat(scans.size() - shown_scans) : std::string_view(),
+		    more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
+		    returns_rows ? absl::StrCat(plan->EstimateCardinality(context)) : std::string_view(),
+		    returns_rows ? " rows returned" : "");
+		Print(PrintOutput::STDERR, absl::StrCat(line, "\n"));
 	} catch (std::exception &) {
 		// planning failed - the real execution reports the error
 	}
@@ -4007,6 +3656,10 @@ void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatemen
 void ShellState::DetectDarkLightMode() {
 #ifdef HAVE_LINENOISE
 	ShellHighlight highlight(*this);
+	if (!ShellHighlight::IsEnabled()) {
+		// no colors are printed - no need to detect
+		return;
+	}
 	if (highlight_mode != HighlightMode::AUTOMATIC) {
 		// highlight mode is specified by the user - avoid setting manually
 		return;
@@ -4016,7 +3669,8 @@ void ShellState::DetectDarkLightMode() {
 		return;
 	}
 	// detect terminal colors
-	auto terminal_color = linenoiseGetTerminalColorMode();
+	// the terminal is not queried while stdin is read by the shell itself (-batch) - only COLORFGBG is used then
+	auto terminal_color = linenoiseGetTerminalColorMode(rl_version == ReadLineVersion::LINENOISE && (stdin_is_interactive || !readStdin));
 	if (terminal_color == LINENOISE_DARK_MODE) {
 		highlight_mode = HighlightMode::DARK_MODE;
 		highlight.ToggleMode(HighlightMode::DARK_MODE);
@@ -4062,9 +3716,9 @@ static bool IsStdStreamAConsole(int std_fd) {
 
 namespace duckdb_shell {
 
-int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engine) {
+int RunShell(int argc, char **argv, ShellSubcommand subcommand) {
 	int rc = 0;
-	vector<string> extra_commands;
+	std::vector<std::string> extra_commands;
 
 	auto &data = ShellState::Get();
 	data.out = stdout;
@@ -4077,17 +3731,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.stderr_is_console = IsStdStreamAConsole(2);
 
 	data.Initialize();
-	// Honour the NO_COLOR convention (https://no-color.org/): when the
-	// variable is present and non-empty, suppress ANSI colour output
-	// across all three paths -- the master highlighter (help text,
-	// section headers), result rendering, and error rendering.
-	if (const char *v = std::getenv("NO_COLOR"); v && *v) {
-		data.highlighting_enabled = false;
-		data.highlight_results = OptionType::OFF;
-		data.highlight_errors = OptionType::OFF;
-	}
 	data.subcommand = subcommand;
-	data.engine = engine;
 	if (subcommand == duckdb_shell::ShellSubcommand::PSQL) {
 		data.normalMode = data.cMode = data.mode = RenderMode::PSQL;
 		// Seed psql connection params from PG* env vars. Explicit flags
@@ -4106,6 +3750,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		}
 	}
 
+	auto no_color = getenv("NO_COLOR");
+	if (no_color && no_color[0]) {
+		// https://no-color.org - can still be turned on explicitly with .highlight on
+		ShellHighlight::SetHighlighting(false);
+	}
+
 	/* On Windows, we must translate command-line arguments into UTF-8.
 	 */
 
@@ -4120,13 +3770,14 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 #elif (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
 	SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 #endif
+	data.StartInterruptWatcher();
 
 	/* Do an initial pass through the command-line argument to locate
 	** the name of the initialization file and the first command to execute.
 	*/
 	int psql_positional_count = 0;
 	bool memory_database = false;
-	vector<CommandLineCall> command_line_calls;
+	std::vector<CommandLineCall> command_line_calls;
 	for (int i = 1; i < argc; i++) {
 		auto z = argv[i];
 		if (z[0] != '-') {
@@ -4152,10 +3803,10 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 				}
 			}
 			if (!memory_database) {
-				if (!StringUtil::Equals(z, IN_MEMORY_PATH)) {
-					data.PrintDatabaseError(StringUtil::Format(
-					    "Invalid Input Error: cannot open \"%s\": the shell works in memory and opens no database files",
-					    z));
+				if (std::string_view {z} != IN_MEMORY_PATH) {
+					data.PrintDatabaseError(absl::StrCat(
+					    "Invalid Input Error: cannot open \"", z,
+					    "\": the shell works in memory and opens no database files"));
 					return 1;
 				}
 				memory_database = true;
@@ -4168,7 +3819,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			}
 			continue;
 		}
-		const string raw_arg = argv[i]; // preserved for error display
+		const std::string raw_arg = argv[i]; // preserved for error display
 		z++;
 		if (z[0] == '-') {
 			// allow for double dashes, i.e. --init and -init are both valid
@@ -4178,24 +3829,23 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		// out explicitly so the user sees what they typed, not a stale
 		// suggestion for "-".
 		if (z[0] == '\0') {
-			string err = StringUtil::Format("Invalid Option Error: '%s' has empty option name\n", raw_arg);
-			data.PrintDatabaseError(err);
+			data.PrintDatabaseError(absl::StrCat("Invalid Option Error: '", raw_arg, "' has empty option name\n"));
 			return 1;
 		}
 
 		// Try the raw token first so that option names with a literal '='
 		// (e.g. psql's `--help=interactive`) match before we fall back to
 		// the long-form `--foo=value` split.
-		string option_name(z);
-		string inline_value;
+		std::string option_name(z);
+		std::string inline_value;
 		bool has_inline_value = false;
 
-		string error_msg;
+		std::string error_msg;
 		auto command_line_option = data.FindCommandLineOption(option_name, raw_arg, error_msg);
 		if (!command_line_option) {
-			if (auto eq = option_name.find('='); eq != string::npos) {
-				string short_name = option_name.substr(0, eq);
-				string err2;
+			if (auto eq = option_name.find('='); eq != std::string::npos) {
+				std::string short_name = option_name.substr(0, eq);
+				std::string err2;
 				if (auto opt = data.FindCommandLineOption(short_name, raw_arg, err2)) {
 					command_line_option = opt;
 					inline_value = option_name.substr(eq + 1);
@@ -4211,35 +3861,28 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		}
 		auto &option = *command_line_option;
 		// parse arguments
-		vector<string> arguments;
+		std::vector<std::string> arguments;
 		arguments.push_back(option.option);
 		if (has_inline_value) {
 			if (option.argument_count != 1) {
-				string error = StringUtil::Format(
-				    "Invalid Argument Error: option '--%s' uses inline value syntax but takes %llu arguments\n",
-				    option.option, option.argument_count);
-				data.PrintDatabaseError(error);
+				data.PrintDatabaseError(absl::StrCat("Invalid Argument Error: option '--", option.option,
+				                                     "' uses inline value syntax but takes ", option.argument_count,
+				                                     " arguments\n"));
 				return 1;
 			}
 			arguments.emplace_back(std::move(inline_value));
 		} else {
 			for (idx_t arg_idx = 0; arg_idx < option.argument_count; arg_idx++) {
 				if (i + 1 >= argc) {
-					string error = StringUtil::Format(
-					    "Missing Argument Error: Argument '-%s' needs %llu arguments, but got %llu\n", option.option,
-					    option.argument_count, arg_idx);
-					error += StringUtil::Format("OPTION:\n  -%s %s    %s\n\n", option.option, option.arguments,
-					                            data.FormatHelpText(option.description));
-					error += StringUtil::Format("Run '%s -help' for a list of options.\n", data.program_name);
-					data.PrintDatabaseError(error);
+					data.PrintDatabaseError(absl::StrCat(
+					    "Missing Argument Error: Argument '-", option.option, "' needs ", option.argument_count,
+					    " arguments, but got ", arg_idx, "\nOPTION:\n  -", option.option, " ", option.arguments, "    ",
+					    data.FormatHelpText(option.description), "\n\nRun '", data.program_name,
+					    " -help' for a list of options.\n"));
 					return 1;
 				}
 				arguments.emplace_back(argv[++i]);
 			}
-		}
-		if (option.optional_argument && i + 1 < argc && argv[i + 1][0] != '-') {
-			// an optional argument is only consumed when it is not an option itself
-			arguments.emplace_back(argv[++i]);
 		}
 		if (option.pre_init_callback) {
 			// invoke the pre-init callback (if any)
@@ -4252,19 +3895,14 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		command_line_calls.emplace_back(option, std::move(arguments));
 	}
 
-	if (data.started_as_client && memory_database) {
-		data.PrintDatabaseError(StringUtil::Format("Invalid Input Error: cannot open a database (%s) together with "
-		                                           "-connect\n-connect uses the database of the server it connects to",
-		                                           IN_MEMORY_PATH));
-		return 1;
-	}
 	data.out = stdout;
 	data.DetectAgentMode();
 
 	data.OpenDB();
+	duckdb::TaskScheduler::InterruptScope interrupts(data.conn->context->GetSchedulerAccount());
 
 	/* Process the initialization file if there is one.  If no -init option
-	** is given on the command line, look for a file named ~/.duckdbrc and
+	** is given on the command line, look for the shell's rc file (~/.sdbrc) and
 	** try to process it.
 	*/
 	if (data.run_init && !data.ProcessDuckDBRC(data.initFile.empty() ? nullptr : data.initFile.c_str())) {
@@ -4272,19 +3910,16 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		bool bail_on_init_fail = data.bail != BailOnError::DONT_BAIL_ON_ERROR;
 		if (bail_on_init_fail) {
 			if (!data.duckdb_rc_path.empty()) {
-				data.PrintDatabaseError("Encountered errors while executing init file \"" + data.duckdb_rc_path +
-				                        "\". Exiting.");
+				data.PrintDatabaseError(
+				    absl::StrCat("Encountered errors while executing init file \"", data.duckdb_rc_path, "\". Exiting."));
 			}
 			return 1;
 		}
 	}
 
 	if (data.agent_mode_active && data.startup_text != StartupText::NONE) {
-		// before anything runs (after the init file, so that .startup_text none in ~/.duckdbrc applies)
 		data.PrintAgentHelp(PrintOutput::STDERR, true);
 	}
-
-	data.DetectDarkLightMode();
 
 	// PSQL auto-attach: with all connection params now resolved (env vars,
 	// then flags, then positionals all populated psql_*), synthesise an
@@ -4299,7 +3934,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	bool psql_skip_attach = false;
 	if (data.subcommand == ShellSubcommand::PSQL) {
 		for (auto &call : command_line_calls) {
-			const string opt(call.option.option);
+			const std::string opt(call.option.option);
 			if (opt == "?" || opt == "V" || opt == "help" || opt == "version" || opt == "help=interactive" ||
 			    opt == "help=interactive-all" || opt == "help=commands") {
 				psql_skip_attach = true;
@@ -4318,21 +3953,13 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (data.psql_dbname.empty()) {
 			data.psql_dbname = data.psql_user;
 		}
-		// Escape connection params into the conninfo literal ('->'') and the
-		// attached-database identifier ("->"").
-		auto conn_lit = [](const string &s) {
-			return StringUtil::Replace(s, "'", "''");
-		};
-		const string db_id = StringUtil::Replace(data.psql_dbname, "\"", "\"\"");
-		string attach = "SET pg_use_text_protocol = true;";
-		attach += "SET pg_use_binary_copy = false;";
-		attach += "ATTACH 'host=" + conn_lit(data.psql_host) + " port=" + conn_lit(data.psql_port) +
-		          " dbname=" + conn_lit(data.psql_dbname) + " user=" + conn_lit(data.psql_user) + "' AS \"" + db_id +
-		          "\" (TYPE postgres);";
-		attach += "USE \"" + db_id + "\";";
+		const auto server = duckdb::SQLQuotedIdentifier::ToString(data.psql_dbname);
+		const auto attach = absl::StrCat(
+		    "ATTACH '' AS ", server, " (TYPE postgres, host ", SQLString::ToString(data.psql_host), ", port ",
+		    SQLString::ToString(data.psql_port), ", dbname ", SQLString::ToString(data.psql_dbname), ", \"user\" ",
+		    SQLString::ToString(data.psql_user), ", use_text_protocol true, use_binary_copy false); USE ", server, ";");
 		auto rc = data.RunInitialCommand(attach.c_str(), /*bail=*/true);
 		if (rc != 0) {
-			ShellState::Exit(rc);
 			return rc;
 		}
 	}
@@ -4347,7 +3974,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	if (data.psql_single_transaction) {
 		bool has_runner = false;
 		for (auto &call : command_line_calls) {
-			const string opt(call.option.option);
+			const std::string opt(call.option.option);
 			if (opt == "c" || opt == "f" || opt == "command" || opt == "file") {
 				has_runner = true;
 				break;
@@ -4356,13 +3983,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (has_runner) {
 			rc = data.RunInitialCommand("BEGIN;", /*bail=*/true);
 			if (rc != 0) {
-				ShellState::Exit(rc);
 				return rc;
 			}
-			string err;
+			std::string err;
 			auto cmd_opt = data.FindCommandLineOption("cmd", /*raw_arg=*/"--cmd", err);
 			if (cmd_opt) {
-				command_line_calls.emplace_back(*cmd_opt, vector<string> {"cmd", "COMMIT;"});
+				command_line_calls.emplace_back(*cmd_opt, std::vector<std::string> {"cmd", "COMMIT;"});
 			}
 		}
 	}
@@ -4378,6 +4004,9 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			continue;
 		}
 		auto result = option.post_init_callback(data, call.arguments);
+		if (result == MetadataResult::FAIL) {
+			return 1;
+		}
 		if (result == MetadataResult::EXIT) {
 			return 0;
 		}
@@ -4395,33 +4024,23 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			if (data.quit_requested) {
 				break;
 			}
-			if (cmd[0] == '.') {
-				rc = data.DoMetaCommand(cmd);
-				if (rc) {
-					return rc == 2 ? 0 : rc;
+			if (const auto command_rc = data.RunCommandLine(cmd.c_str())) {
+				if (*command_rc) {
+					return *command_rc == 2 ? 0 : *command_rc;
 				}
-			} else if (cmd[0] == '\\') {
-				bool query_consumed = false;
-				rc = data.DoBackslashCommand(cmd, std::string_view(), query_consumed);
-				if (rc) {
-					return rc == 2 ? 0 : rc;
-				}
-			} else {
-				auto success = data.ExecuteSQL(cmd.c_str());
-				if (success != SuccessState::SUCCESS) {
-					return rc != 0 ? rc : 1;
-				}
+			} else if (data.ExecuteSQL(cmd) != SuccessState::SUCCESS) {
+				return 1;
 			}
 		}
 	} else {
 		/* Run commands received from standard input
 		 */
 		if (data.stdin_is_interactive) {
-			string zHome;
+			std::string zHome;
 			const char *zHistory;
 			ShellHighlight highlight(data);
 
-			auto startup_version = StringUtil::Format("SereneDB %s\n", SERENEDB_SHELL_VERSION);
+			auto startup_version = absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n");
 			if (data.startup_text != StartupText::NONE) {
 				highlight.PrintText(startup_version, PrintOutput::STDOUT, HighlightElementType::STARTUP_VERSION);
 			}
@@ -4431,12 +4050,18 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			}
 			zHistory = getenv(data.EnvironmentVariable("HISTORY").c_str());
 			if (!zHistory) {
-				zHome = GetHomeDirectory() + "/" + data.HistoryFileName();
+				zHome = absl::StrCat(GetHomeDirectory(), "/", data.HistoryFileName());
 				zHistory = zHome.c_str();
 			}
 			if (zHistory) {
 				data.ShellLoadHistory(zHistory);
 			}
+			absl::Cleanup save_history = [&] {
+				if (zHistory) {
+					data.ShellSetHistoryMaxLength(2000);
+					data.ShellSaveHistory(zHistory);
+				}
+			};
 #ifdef HAVE_LINENOISE
 			if (data.rl_version == ReadLineVersion::LINENOISE) {
 				linenoiseSetCompletionCallback(linenoise_completion);
@@ -4444,56 +4069,38 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			}
 #endif
 			data.in = 0;
+			// the line editor needs the colors up front
+			data.DetectDarkLightMode();
 			rc = data.ProcessInput(InputMode::STANDARD);
-			if (zHistory) {
-				data.ShellSetHistoryMaxLength(2000);
-				data.ShellSaveHistory(zHistory);
-			}
 		} else {
 			data.in = stdin;
 			rc = data.ProcessInput(InputMode::STANDARD);
 		}
 	}
-#if !defined(_WIN32) && !defined(WIN32)
-	signal(SIGINT, SIG_IGN);
-#else
-	SetConsoleCtrlHandler(ConsoleCtrlHandler, FALSE);
-#endif
-	data.PrintExitHint(rc);
-	data.SetTableName(0);
-	data.last_result.reset();
-	data.db.reset();
-	data.conn.reset();
-	data.ResetOutput();
-	data.doXdgOpen = 0;
-	data.ClearTempFile();
 	return rc;
 }
 
-int Run(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engine) {
-	auto &shell_state = ShellState::GetReference();
+int Run(int argc, char **argv, ShellSubcommand subcommand) {
 	int rc = 0;
 	try {
-		rc = RunShell(argc, argv, subcommand, engine);
+		rc = RunShell(argc, argv, subcommand);
+	} catch (const ShellExitException &exit) {
+		rc = exit.exit_code;
 	} catch (std::exception &ex) {
 		rc = 1;
 		ErrorData error(ex);
-		fprintf(stderr, "Exited due to error: %s", error.Message().c_str());
+		fputs(absl::StrCat("Exited due to error: ", error.Message(), "\n").c_str(), stderr);
 	}
-	try {
-		// destroy shell state prior to program clean-up
-		if (shell_state) {
-			delete shell_state;
-		}
-		shell_state = nullptr;
-	} catch (std::exception &ex) {
-		rc = 1;
-		ErrorData error(ex);
-		fprintf(stderr, "Error during clean-up due to error: %s", error.Message().c_str());
-	}
-	if (engine.close) {
-		engine.close();
-	}
+#if !defined(_WIN32) && !defined(WIN32)
+	signal(SIGINT, SIG_IGN);
+	signal(SIGPIPE, SIG_IGN);
+#else
+	SetConsoleCtrlHandler(ConsoleCtrlHandler, FALSE);
+#endif
+	auto &shell_state = ShellState::GetReference();
+	shell_state->PrintExitHint(rc);
+	delete shell_state;
+	shell_state = nullptr;
 	return rc;
 }
 

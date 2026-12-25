@@ -12,6 +12,9 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //! Prefix that keeps a pattern symbol's plan column apart from an input column of the same name
@@ -28,14 +31,14 @@ constexpr const char *MATCH_RECOGNIZE_FINAL_MARKER = "__mr_final";
 constexpr const char *MATCH_RECOGNIZE_CLASSIFIER_FIELD = "__mr_classifier";
 
 //! The plan column a pattern variable is qualified with
-inline string MatchRecognizeDefineColumn(const string &symbol) {
-	return MATCH_RECOGNIZE_DEFINE_PREFIX + symbol;
+inline std::string MatchRecognizeDefineColumn(std::string_view symbol) {
+	return absl::StrCat(MATCH_RECOGNIZE_DEFINE_PREFIX, symbol);
 }
 
 //! The user facing pattern variable for a prefixed plan column
-inline string MatchRecognizeSymbolName(const string &column_name) {
+inline std::string MatchRecognizeSymbolName(const std::string &column_name) {
 	const auto prefix_size = strlen(MATCH_RECOGNIZE_DEFINE_PREFIX);
-	if (StringUtil::StartsWith(column_name, MATCH_RECOGNIZE_DEFINE_PREFIX)) {
+	if (absl::StartsWith(column_name, MATCH_RECOGNIZE_DEFINE_PREFIX)) {
 		return column_name.substr(prefix_size);
 	}
 	return column_name;
@@ -64,10 +67,10 @@ struct MatchRecognizePattern {
 	//! QUANTIFIER: a trailing ?, preferring the fewest repetitions rather than the most
 	bool reluctant = false;
 	//! ALTERNATION has two, CONCATENATION as many as it concatenates, QUANTIFIER one, the rest none
-	vector<unique_ptr<MatchRecognizePattern>> children;
+	std::vector<std::unique_ptr<MatchRecognizePattern>> children;
 
-	unique_ptr<MatchRecognizePattern> Copy() const {
-		auto result = make_uniq<MatchRecognizePattern>(type);
+	std::unique_ptr<MatchRecognizePattern> Copy() const {
+		auto result = std::make_unique<MatchRecognizePattern>(type);
 		result->symbol = symbol;
 		result->at_end = at_end;
 		result->min_count = min_count;
@@ -95,15 +98,14 @@ struct MatchRecognizePattern {
 	}
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<MatchRecognizePattern> Deserialize(Deserializer &deserializer);
 };
 
 struct MatchRecognizeFunctionData : FunctionData {
-	unique_ptr<MatchRecognizePattern> pattern;
+	std::unique_ptr<MatchRecognizePattern> pattern;
 	//! One condition per pattern symbol, reading the window's arguments by position
-	vector<unique_ptr<Expression>> conditions;
+	std::vector<std::unique_ptr<Expression>> conditions;
 	//! The symbol each condition defines, in the same order
-	vector<string> symbols;
+	std::vector<std::string> symbols;
 	//! Whether any condition reads MATCH_NUMBER(), which is what forces re-evaluation per match
 	bool depends_on_match_number = false;
 	//! Where the match number sits among the values a condition reads, after the plan's own columns
@@ -111,7 +113,7 @@ struct MatchRecognizeFunctionData : FunctionData {
 	//! FIRST()/LAST() calls, resolved against the match being assembled
 	struct Navigation {
 		bool last;
-		string symbol;
+		std::string symbol;
 		idx_t field;
 		idx_t offset;
 		//! Whether what is read off the row reached is its classifier rather than a column, which
@@ -126,19 +128,19 @@ struct MatchRecognizeFunctionData : FunctionData {
 			       classifier == other.classifier && step == other.step;
 		}
 	};
-	vector<Navigation> navigations;
+	std::vector<Navigation> navigations;
 	//! An aggregate in a DEFINE condition, over the rows a variable has matched so far. Running
 	//! semantics are the only ones a condition has (ISO/IEC 19075-5 5.5), so the set it reads is the
 	//! rows mapped up to and including the one being tested.
 	struct Aggregate {
 		//! The variable whose rows it reads, empty for the match as a whole
-		string symbol;
+		std::string symbol;
 		//! The collected column holding the operand, unset for COUNT(*)
 		optional_idx operand;
 		//! The field the matcher writes the result into, past the collected columns
 		idx_t field;
 		//! The aggregate itself; its function and bind data are what the matcher folds rows with
-		unique_ptr<Expression> expression;
+		std::unique_ptr<Expression> expression;
 
 		bool Equals(const Aggregate &other) const {
 			return symbol == other.symbol && operand == other.operand && field == other.field &&
@@ -148,27 +150,27 @@ struct MatchRecognizeFunctionData : FunctionData {
 			return Aggregate {symbol, operand, field, expression->Copy()};
 		}
 	};
-	vector<Aggregate> aggregates;
+	std::vector<Aggregate> aggregates;
 	//! Conditions that read a navigation or an aggregate field, and so are evaluated row by row
-	vector<bool> row_scoped;
+	std::vector<bool> row_scoped;
 	//! How to resume scanning after a match has been found
 	MatchRecognizeAfterMatch after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
 	//! The target pattern variable for the SKIP TO FIRST/LAST forms
-	string after_match_variable;
+	std::string after_match_variable;
 	//! A union row pattern variable, which stands for the rows of any of its members (ISO/IEC
 	//! 19075-5 4.15). A navigation, an aggregate or a SKIP TO naming one reads all of them.
 	struct Subset {
-		string name;
-		vector<string> members;
+		std::string name;
+		std::vector<std::string> members;
 
 		bool Equals(const Subset &other) const {
 			return name == other.name && members == other.members;
 		}
 	};
-	vector<Subset> subsets;
+	std::vector<Subset> subsets;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto res = make_uniq<MatchRecognizeFunctionData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto res = std::make_unique<MatchRecognizeFunctionData>();
 
 		res->pattern = pattern->Copy();
 		for (auto &condition : conditions) {

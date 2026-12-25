@@ -11,7 +11,7 @@ namespace duckdb {
 LogicalAnyJoin::LogicalAnyJoin(JoinType type) : LogicalJoin(type, LogicalOperatorType::LOGICAL_ANY_JOIN) {
 }
 
-void LogicalAnyJoin::TrySpecialize(unique_ptr<LogicalOperator> &op) {
+void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
 		return;
 	}
@@ -21,15 +21,15 @@ void LogicalAnyJoin::TrySpecialize(unique_ptr<LogicalOperator> &op) {
 		return;
 	}
 
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*any_join.children[0], left_bindings);
 	LogicalJoin::GetTableReferences(*any_join.children[1], right_bindings);
 
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.push_back(std::move(any_join.condition));
 	LogicalFilter::SplitPredicates(expressions);
-	vector<JoinCondition> conditions;
+	std::vector<JoinCondition> conditions;
 	idx_t comparison_count = 0;
 	for (auto &expression : expressions) {
 		if (BoundComparisonExpression::IsComparison(*expression)) {
@@ -68,8 +68,8 @@ void LogicalAnyJoin::TrySpecialize(unique_ptr<LogicalOperator> &op) {
 	op = std::move(specialized);
 }
 
-InsertionOrderPreservingMap<string> LogicalAnyJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalAnyJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Condition"] = condition->ToString();
 	SetParamsEstimatedCardinality(result);
 	return result;

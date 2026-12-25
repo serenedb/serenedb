@@ -4,8 +4,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
@@ -13,10 +11,15 @@
 
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -26,11 +29,9 @@ void CastParameters::InterruptCheck() const {
 	}
 }
 
-BindCastInfo::~BindCastInfo() {
-}
+BindCastInfo::~BindCastInfo() = default;
 
-BoundCastData::~BoundCastData() {
-}
+BoundCastData::~BoundCastData() = default;
 
 CastStatisticsInput::CastStatisticsInput(BoundCastInfo &bound_cast_p, const LogicalType &source_type_p,
                                          const LogicalType &target_type_p, const BaseStatistics &child_stats_p,
@@ -47,7 +48,7 @@ optional_ptr<BoundCastData> CastStatisticsInput::CastData() const {
 	return bound_cast.GetCastData();
 }
 
-BoundCastInfo::BoundCastInfo(cast_function_t function_p, unique_ptr<BoundCastData> cast_data_p,
+BoundCastInfo::BoundCastInfo(cast_function_t function_p, std::unique_ptr<BoundCastData> cast_data_p,
                              init_cast_local_state_t init_local_state_p)
     : function(function_p), init_local_state(init_local_state_p), cast_data(std::move(cast_data_p)) {
 }
@@ -59,7 +60,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
 	return result;
 }
 
-unique_ptr<BaseStatistics> BoundCastInfo::PropagateStatistics(const LogicalType &source_type,
+std::unique_ptr<BaseStatistics> BoundCastInfo::PropagateStatistics(const LogicalType &source_type,
                                                               const LogicalType &target_type,
                                                               const BaseStatistics &child_stats,
                                                               optional_ptr<ClientContext> context) {
@@ -75,28 +76,30 @@ bool DefaultCasts::NopCast(Vector &source, Vector &result, idx_t count, CastPara
 	return true;
 }
 
-void HandleCastError::AssignError(const string &error_message, CastParameters &parameters,
+void HandleCastError::AssignError(std::string_view error_message, CastParameters &parameters,
                                   std::string_view error_subtype) {
 	AssignError(error_message, parameters.error_message, parameters.cast_source, parameters.query_location,
 	            error_subtype);
 }
 
-void HandleCastError::AssignError(const string &error_message, string *error_message_ptr,
+void HandleCastError::AssignError(std::string_view error_message, std::string *error_message_ptr,
                                   optional_ptr<const Expression> cast_source, QueryLocation error_location,
                                   std::string_view error_subtype) {
-	string column;
+	std::string_view column_prefix;
+	std::string_view column;
 	if (cast_source && cast_source->HasAlias()) {
-		column = " when casting from source column " + cast_source->GetAlias();
+		column_prefix = " when casting from source column ";
+		column = cast_source->GetAlias().GetIdentifierName();
 	}
 	if (!error_message_ptr) {
 		if (error_subtype.empty()) {
-			throw ConversionException(error_location, error_message + column);
+			throw ConversionException(error_location, absl::StrCat(error_message, column_prefix, column));
 		}
 		throw ConversionException(Exception::InitializeExtraInfo(error_subtype, error_location),
-		                          error_message + column);
+		                          absl::StrCat(error_message, column_prefix, column));
 	}
 	if (error_message_ptr->empty()) {
-		*error_message_ptr = error_message + column;
+		*error_message_ptr = absl::StrCat(error_message, column_prefix, column);
 	}
 }
 
@@ -104,19 +107,19 @@ namespace {
 
 std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separator) {
 	std::string_view text(input.GetData(), input.GetSize());
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.front())) {
+	while (!text.empty() && absl::ascii_isspace(text.front())) {
 		text.remove_prefix(1);
 	}
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.back())) {
+	while (!text.empty() && absl::ascii_isspace(text.back())) {
 		text.remove_suffix(1);
 	}
-	if (StringUtil::CIEquals(text, "nan")) {
+	if (absl::EqualsIgnoreCase(text, "nan")) {
 		return HandleCastError::FEATURE_NOT_SUPPORTED;
 	}
 	if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
 		text.remove_prefix(1);
 	}
-	if (StringUtil::CIEquals(text, "infinity") || StringUtil::CIEquals(text, "inf")) {
+	if (absl::EqualsIgnoreCase(text, "infinity") || absl::EqualsIgnoreCase(text, "inf")) {
 		return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
 	}
 	if (TextParse::DecimalSyntax(input.GetData(), input.GetSize(), decimal_separator)) {
@@ -129,8 +132,8 @@ std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separa
 
 void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,
                                                  CastParameters &parameters) {
-	string error = StringUtil::Format("Could not convert string \"%s\" to DECIMAL(%d,%d)", input.GetString(),
-	                                  (int)width, (int)scale);
+	const auto error = absl::StrCat("Could not convert string \"", input.AsView(), "\" to DECIMAL(", width, ",",
+	                                scale, ")");
 	AssignError(error, parameters,
 	            parameters.error_message ? std::string_view() : StringToDecimalErrorSubtype(input, decimal_separator));
 }
@@ -163,6 +166,14 @@ static bool NullTypeCast(Vector &source, Vector &result, idx_t count, CastParame
 	// cast a NULL to another type, just copy the properties and change the type
 	ConstantVector::SetNull(result, count_t(count));
 	return true;
+}
+
+BoundCastInfo DefaultCasts::Reinterpreting(BoundCastInfo cast) {
+	if (cast.IsNopCast()) {
+		cast.SetFunction(ReinterpretCast);
+		cast.SetStatisticsCallback(CastStatistics::Propagate);
+	}
+	return cast;
 }
 
 BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,

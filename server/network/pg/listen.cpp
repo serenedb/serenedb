@@ -27,10 +27,10 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
-#include "network/connection.h"
 #include "network/listen_protocol.h"
 #include "network/pg/pg_wire_session.h"
 
@@ -41,27 +41,7 @@ ABSL_FLAG(uint64_t, pg_max_message_bytes, sdb::network::kDefaultMaxMessageBytes,
 namespace sdb::network {
 namespace {
 
-SslMode ParseSslMode(std::string_view value, std::string_view url) {
-  if (value == "disable") {
-    return SslMode::Disable;
-  }
-  if (value == "allow") {
-    return SslMode::Allow;
-  }
-  if (value == "prefer") {
-    return SslMode::Prefer;
-  }
-  if (value == "require") {
-    return SslMode::Require;
-  }
-  if (value == "verify-ca") {
-    return SslMode::VerifyCa;
-  }
-  if (value == "verify-full") {
-    return SslMode::VerifyFull;
-  }
-  SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", url, "': '", value, "'");
-}
+using irs::pg::SslMode;
 
 std::shared_ptr<const ListenOptions> ParsePg(
   const ListenSpec& spec, std::span<const ListenParam> params) {
@@ -73,7 +53,12 @@ std::shared_ptr<const ListenOptions> ParsePg(
         SDB_FATAL(GENERAL, "'sslmode' is not valid on a unix endpoint '",
                   spec.url, "' (unix sockets never use TLS)");
       }
-      options->sslmode = ParseSslMode(value, spec.url);
+      const auto mode = magic_enum::enum_cast<SslMode>(value);
+      if (!mode) {
+        SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", spec.url, "': '",
+                  value, "'");
+      }
+      options->sslmode = *mode;
     } else if (key == "port") {
       if (!is_unix) {
         SDB_FATAL(GENERAL,
@@ -98,7 +83,6 @@ std::shared_ptr<const ListenOptions> ParsePg(
 class PgListener final : public AcceptorBase {
  public:
   PgListener(const ListenContext& context, const ListenSpec& spec) {
-    _deps.credentials = context.credentials;
     _deps.cancel = &context.cancel;
     _deps.max_message_bytes = static_cast<uint32_t>(std::min<uint64_t>(
       absl::GetFlag(FLAGS_pg_max_message_bytes), 0xFFFFFFFFull));
@@ -132,7 +116,7 @@ class PgListener final : public AcceptorBase {
       path = spec.unix_path;
     }
     _deps.allow_cleartext_without_tls = true;
-    _acceptor = std::make_shared<Acceptor<pg::PgWireSession<SocketKind::Unix>>>(
+    _acceptor = std::make_shared<Acceptor<pg::PgWireSession, true>>(
       context.pool, asio_ns::local::stream_protocol::endpoint{path}, _deps,
       MakeAcceptorOptions(spec));
     SDB_INFO(STARTUP, "listening on ", spec.url,
@@ -142,27 +126,21 @@ class PgListener final : public AcceptorBase {
   void ListenOnTcp(const ListenContext& context, const ListenSpec& spec) {
     const auto sslmode = PgOptions(spec).sslmode;
     if (sslmode != SslMode::Disable) {
-      _ssl = MakeTls(context, spec,
+      _tls = MakeTls(context, spec,
                      {
+                       .alpn = AlpnProtocol::Postgresql,
                        .required = RequireTls(sslmode),
                        .client_cert = RequireClientCert(sslmode),
                      });
     }
-    _deps.ssl = _ssl.get();
-    _deps.require_tls = RequireTls(sslmode) && _ssl;
-    if (_ssl) {
-      _acceptor =
-        std::make_shared<Acceptor<pg::PgWireSession<SocketKind::MaybeTls>>>(
-          context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor =
-        std::make_shared<Acceptor<pg::PgWireSession<SocketKind::Tcp>>>(
-          context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
-    LogListening(spec, static_cast<bool>(_ssl));
+    _deps.tls = _tls.get();
+    _deps.require_tls = RequireTls(sslmode) && _tls;
+    _acceptor = std::make_shared<Acceptor<pg::PgWireSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
+    LogListening(spec, static_cast<bool>(_tls));
   }
 
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  std::unique_ptr<ListenerTls> _tls;
   pg::PgServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;
 };

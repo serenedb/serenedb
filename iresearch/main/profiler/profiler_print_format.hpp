@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -16,7 +16,7 @@ namespace duckdb {
 struct ProfilerPrintFormat {
 	ProfilerPrintFormat() : format("default") {
 	}
-	explicit ProfilerPrintFormat(string format) : format(std::move(format)) {
+	explicit ProfilerPrintFormat(std::string format) : format(std::move(format)) {
 	}
 
 	//! Named formats.
@@ -42,19 +42,14 @@ struct ProfilerPrintFormat {
 		return ProfilerPrintFormat("mermaid");
 	}
 
-	bool operator==(const ProfilerPrintFormat &other) const {
-		return format == other.format;
-	}
-	bool operator!=(const ProfilerPrintFormat &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const ProfilerPrintFormat &other) const = default;
 
 	//! The canonical (lowercase) format name.
-	const string &ToString() const {
+	const std::string &ToString() const {
 		return format;
 	}
 
-	string format;
+	std::string format;
 };
 
 } // namespace duckdb

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -67,6 +66,7 @@ ORDER BY sym;
 ----
 physical_plan	<!REGEX>:.*AS VARCHAR.*
 
+# serened's IN casts each text to the enum type, which fails when the query runs on a text that isn't a label, where = makes it NULL as its docs say, so the plan keeps the comparisons: https://github.com/serenedb/serenedb/issues/3746
 query
 explain
 SELECT sym, 
@@ -85,7 +85,7 @@ WHERE sym IN (
 GROUP BY sym 
 ORDER BY sym;
 ----
-physical_plan	<REGEX>:.*EMPTY_RESULT.*
+physical_plan	<REGEX>:.*sym = CAST\('10' AS sym_enum\).*
 
 query
 explain
@@ -245,7 +245,15 @@ INSERT INTO dml_quote VALUES ('0'), ('1');
 statement ok
 INSERT INTO quote VALUES (NULL, NULL, NULL, NULL, NULL);
 
+# serened writes a table's rows out a few seconds after its last write and merges its segments in the background, and a count's plan depends on both, so the file writes the rows out and merges them first
+statement ok
+VACUUM (FLUSH_TABLE) quote;
+
+statement ok
+VACUUM (COMPACT_TABLE) quote;
+
 # IN
+# serened's IN casts each text to the enum type and fails on one that isn't a label, where = makes it NULL as its docs say: https://github.com/serenedb/serenedb/issues/3746
 query
 explain
 SELECT count(*), max(n) 
@@ -255,9 +263,10 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*constant_or_null.*IS.*NOT.*NULL.*
+physical_plan	<REGEX>:.*sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
-query
+# as above, the query fails
+statement error
 SELECT count(*), max(n) 
 FROM (
 	select sym IN ('10', '11', '12') AS n
@@ -265,9 +274,11 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-100	f
+db error: ERROR: Could not convert string '10' to sym_enum
+
 
 # NOT IN
+# as above for NOT IN
 query
 explain
 SELECT count(*), max(n) 
@@ -277,9 +288,10 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*constant_or_null.*IS.*NOT.*NULL.*
+physical_plan	<REGEX>:.*NOT \(sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
-query
+# as above, the query fails
+statement error
 SELECT count(*), max(n) 
 FROM (
 	select sym NOT IN ('10', '11', '12') AS n
@@ -287,7 +299,8 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-100	t
+db error: ERROR: Could not convert string '10' to sym_enum
+
 
 query
 SELECT count(*)
@@ -503,12 +516,13 @@ WHERE sym <> '0';
 ----
 physical_plan	<!REGEX>:.*AS VARCHAR.*
 
+# serened converts the text to the enum type, and a text that isn't a label becomes NULL, so <> matches no row (docs/reference/sql/types/enum.md)
 query
 EXPLAIN
 FROM quote
 WHERE sym <> '100';
 ----
-physical_plan	<REGEX>:.*IS NOT NULL.*
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN

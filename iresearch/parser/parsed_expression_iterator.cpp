@@ -29,14 +29,14 @@ void ParsedExpressionIterator::EnumerateChildren(const ParsedExpression &express
 
 void ParsedExpressionIterator::EnumerateChildren(ParsedExpression &expr,
                                                  const std::function<void(ParsedExpression &child)> &callback) {
-	EnumerateChildren(expr, [&](unique_ptr<ParsedExpression> &child) {
+	EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		D_ASSERT(child);
 		callback(*child);
 	});
 }
 
 void ParsedExpressionIterator::EnumerateChildren(
-    ParsedExpression &expr, const std::function<void(unique_ptr<ParsedExpression> &child)> &callback) {
+    ParsedExpression &expr, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &callback) {
 	StackDepth::Check();
 	for (auto &child : expr.ChildrenMutable()) {
 		callback(child);
@@ -44,7 +44,7 @@ void ParsedExpressionIterator::EnumerateChildren(
 }
 
 void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
-    QueryNode &node, const std::function<void(unique_ptr<ParsedExpression> &child)> &callback) {
+    QueryNode &node, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &callback) {
 	for (auto &modifier : node.modifiers) {
 		switch (modifier->type) {
 		case ResultModifierType::LIMIT_MODIFIER: {
@@ -78,7 +78,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
 }
 
 void ParsedExpressionIterator::EnumerateTableRefChildren(
-    TableRef &ref, const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+    TableRef &ref, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
     const std::function<void(TableRef &ref)> &ref_callback) {
 	StackDepth::Check();
 	switch (ref.type) {
@@ -98,6 +98,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		if (j_ref.condition) {
 			expr_callback(j_ref.condition);
 		}
+		if (j_ref.ranking_expression) {
+			expr_callback(j_ref.ranking_expression);
+		}
 		break;
 	}
 	case TableReferenceType::PIVOT: {
@@ -105,6 +108,19 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		EnumerateTableRefChildren(*p_ref.source, expr_callback, ref_callback);
 		for (auto &aggr : p_ref.aggregates) {
 			expr_callback(aggr);
+		}
+		for (auto &pivot : p_ref.pivots) {
+			for (auto &expr : pivot.pivot_expressions) {
+				expr_callback(expr);
+			}
+			for (auto &entry : pivot.entries) {
+				if (entry.expr) {
+					expr_callback(entry.expr);
+				}
+			}
+			if (pivot.subquery) {
+				EnumerateQueryNodeChildren(*pivot.subquery, expr_callback, ref_callback);
+			}
 		}
 		break;
 	}
@@ -141,8 +157,17 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		break;
 	}
 	case TableReferenceType::BASE_TABLE:
-	case TableReferenceType::EMPTY_FROM:
+		if (auto &at_clause = ref.Cast<BaseTableRef>().at_clause) {
+			expr_callback(at_clause->GetExpression());
+		}
+		break;
 	case TableReferenceType::SHOW_REF:
+		if (auto &query = ref.Cast<ShowRef>().query) {
+			EnumerateQueryNodeChildren(*query, expr_callback, ref_callback);
+		}
+		break;
+	case TableReferenceType::EMPTY_FROM:
+	case TableReferenceType::FILE:
 	case TableReferenceType::COLUMN_DATA:
 		// these TableRefs do not need to be unfolded
 		break;
@@ -155,7 +180,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 }
 
 void ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    QueryNode &node, const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+    QueryNode &node, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
     const std::function<void(TableRef &ref)> &ref_callback) {
 	StackDepth::Check();
 	switch (node.type) {
@@ -163,6 +188,9 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		auto &rcte_node = node.Cast<RecursiveCTENode>();
 		EnumerateQueryNodeChildren(*rcte_node.left, expr_callback, ref_callback);
 		EnumerateQueryNodeChildren(*rcte_node.right, expr_callback, ref_callback);
+		for (auto &target : rcte_node.key_targets) {
+			expr_callback(target);
+		}
 		break;
 	}
 	case QueryNodeType::SELECT_NODE: {
@@ -237,22 +265,24 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		if (ins_node.select_statement) {
 			EnumerateQueryNodeChildren(*ins_node.select_statement->node, expr_callback, ref_callback);
 		}
-		if (ins_node.table_ref) {
-			EnumerateTableRefChildren(*ins_node.table_ref, expr_callback, ref_callback);
-		}
 		for (auto &expr : ins_node.returning_list) {
 			expr_callback(expr);
 		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->set_info) {
-			for (auto &expr : ins_node.on_conflict_info->set_info->expressions) {
+		if (auto &conflict = ins_node.on_conflict_info) {
+			for (auto &expr : conflict->target) {
 				expr_callback(expr);
 			}
-			if (ins_node.on_conflict_info->set_info->condition) {
-				expr_callback(ins_node.on_conflict_info->set_info->condition);
+			if (conflict->condition) {
+				expr_callback(conflict->condition);
 			}
-		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->condition) {
-			expr_callback(ins_node.on_conflict_info->condition);
+			if (auto &set_info = conflict->set_info) {
+				for (auto &expr : set_info->expressions) {
+					expr_callback(expr);
+				}
+				if (set_info->condition) {
+					expr_callback(set_info->condition);
+				}
+			}
 		}
 		break;
 	}

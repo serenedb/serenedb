@@ -61,6 +61,10 @@ struct QueryLocation {
 		return offset + length;
 	}
 
+	int CursorPosition() const {
+		return IsValid() ? static_cast<int>(offset) + 1 : -1;
+	}
+
 	//! Bridge back to optional_idx (start offset only) for legacy single-position consumers
 	optional_idx GetOffset() const {
 		return IsValid() ? optional_idx(offset) : optional_idx();
@@ -85,12 +89,7 @@ struct QueryLocation {
 		return QueryLocation(new_start, new_end - new_start);
 	}
 
-	bool operator==(const QueryLocation &rhs) const {
-		return offset == rhs.offset && length == rhs.length;
-	}
-	bool operator!=(const QueryLocation &rhs) const {
-		return !(*this == rhs);
-	}
+	bool operator==(const QueryLocation &rhs) const = default;
 };
 
 } // namespace duckdb

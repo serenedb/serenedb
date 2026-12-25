@@ -30,11 +30,32 @@ db error: ERROR: schema with OID 999999 does not exist
 statement error
 CREATE SUBSCRIPTION pgdc_sub CONNECTION 'host=127.0.0.1 port=1' PUBLICATION pgdc_pub WITH (connect = false, slot_name = NONE);
 ----
-db error: ERROR: CREATE SUBSCRIPTION is not supported by a postgres catalog
+db error: ERROR: CREATE SUBSCRIPTION needs a database, "pgdc_<slt:ignore>" is a server
+HINT: Choose a database with USE.
+
+
+statement error
+REINDEX INDEX pgdc_missing_idx;
+----
+db error: ERROR: relation "pgdc_missing_idx" does not exist<slt:ignore>
 
 
 statement ok
-PRAGMA sdb_reindex_by_id(999999);
+CREATE TABLE public.pgdc_t_${__DATABASE__} (i INTEGER);
+
+statement ok
+CREATE INDEX pgdc_t_idx_${__DATABASE__} ON public.pgdc_t_${__DATABASE__} (i);
+
+statement error
+REINDEX INDEX public.pgdc_t_idx_${__DATABASE__};
+----
+db error: ERROR: cannot rebuild an index on server "pgdc_<slt:ignore>"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement ok
+DROP TABLE public.pgdc_t_${__DATABASE__};
+
 
 statement ok
 USE ${__DATABASE__};

@@ -21,14 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/identifier.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/types.hpp>
-#include <memory>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/oid.h"
+#include "search/index_form.h"
 
 namespace sdb::search {
 
@@ -37,39 +36,17 @@ enum class KeyKind : uint8_t {
   Reference,
 };
 
-// A key a table enforces: the rows' sort key over `key.columns`, written as a
-// term under `key.field`. A unique key refuses a second live row holding a
-// value; a reference key needs the referenced table to hold every value.
 struct KeySpec {
   KeyKind kind = KeyKind::Unique;
-  catalog::ConstraintKey key;
+  bool deferred = false;
+  bool validated = true;
+  catalog::Oid oid = 0;
+  catalog::Oid referenced_table = 0;
+  irs::field_id referenced_field = 0;
+  ConstraintKey key;
+  std::vector<duckdb::LogicalType> types;
   std::string constraint;
   std::vector<std::string> names;
-  // The types the key's values are encoded as.
-  duckdb::vector<duckdb::LogicalType> types;
-  bool deferred = false;
-  // Reference only: the referenced table and the field of its unique key the
-  // values must be held in. The key's columns follow that unique key's order.
-  duckdb::idx_t referenced_table = 0;
-  bool self_reference = false;
-  duckdb::Identifier referenced;
-  irs::field_id referenced_field = 0;
-};
-
-// A foreign key of table `table` whose key `field` must be held in the
-// referenced table's unique key `referenced`. Every catalog version of the
-// referencing table holds its own, and the referenced table's store tracks
-// them while any is alive, so a version that no longer declares the key may
-// still be counted.
-struct Referencing {
-  duckdb::idx_t table = 0;
-  irs::field_id field = 0;
-  irs::field_id referenced = 0;
-};
-
-struct TableKeys {
-  std::vector<KeySpec> specs;
-  std::vector<std::shared_ptr<const Referencing>> referencing;
 };
 
 }  // namespace sdb::search

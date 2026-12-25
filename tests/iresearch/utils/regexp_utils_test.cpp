@@ -2492,9 +2492,18 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   EXPECT_EQ("abx|cdx", suffix(FromPerl(".*(ab|cd)x")));
   EXPECT_EQ("c", suffix(FromPerl(".*(a|b.*)c")));
   EXPECT_EQ("tion", suffix(FromPerl(".*tion|.*ation")));
-  EXPECT_EQ("", suffix(FromPerl(".*tion|ment")));
   EXPECT_EQ("", suffix(FromPerl(".*tion|.*")));
   EXPECT_EQ("", suffix(FromPerl("bur.*")));
+  const auto alternation = FromPerl("bur.*|.*tion|ment");
+  EXPECT_EQ("tion", suffix(alternation));
+  ASSERT_EQ(2, alternation.ExemptKeys().size());
+  EXPECT_EQ("bur", irs::ViewCast<char>(
+                     irs::bytes_view{alternation.ExemptKeys()[0].key}));
+  EXPECT_TRUE(alternation.ExemptKeys()[0].prefix);
+  EXPECT_EQ("ment", irs::ViewCast<char>(
+                      irs::bytes_view{alternation.ExemptKeys()[1].key}));
+  EXPECT_FALSE(alternation.ExemptKeys()[1].prefix);
+  EXPECT_TRUE(FromPerl("bur.*|ment").ExemptKeys().empty());
   const auto wildcard = [&](std::string_view pattern) {
     return suffix(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
                                       ToBytesView(pattern)});
@@ -2550,6 +2559,91 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   EXPECT_TRUE(unconstrained.ExemptKeys().empty());
 }
 
+TEST_F(RegexpUtilsTest, part_without_suffix_is_exempt_by_its_literal_head) {
+  using Part = irs::RegexpAcceptor::Part;
+  using Kind = irs::RegexpAcceptor::PartKind;
+  struct Case {
+    std::string_view pattern;
+    Kind kind;
+    std::string_view key;
+    bool prefix;
+  };
+  constexpr Case kCases[]{
+    {"bur.*", Kind::Perl, "bur", true},
+    {"bur.*", Kind::PosixEre, "bur", true},
+    {"bur.*", Kind::PerlBytes, "bur", true},
+    {"bur.*", Kind::PosixEreBytes, "bur", true},
+    {"bur(?s).*", Kind::Perl, "bur", true},
+    {"bur(?s).*", Kind::PerlBytes, "bur", true},
+    {"bur.*?", Kind::Perl, "bur", true},
+    {"bur.+", Kind::Perl, "bur", true},
+    {"bur[0-9]*", Kind::Perl, "bur", true},
+    {"bur[^x]*", Kind::Perl, "bur", true},
+    {"b[u]r[0-9]?", Kind::Perl, "bur", true},
+    {"a\\.b.*", Kind::Perl, "a.b", true},
+    {"^bur.*", Kind::Perl, "bur", true},
+    {"(?:^bur)(?s:.*)", Kind::Perl, "bur", true},
+    {"[b]ur.*", Kind::Perl, "bur", true},
+    {"\xC3\xA9t.*", Kind::Perl, "\xC3\xA9t", true},
+    {"\xE9t.*", Kind::PerlBytes, "\xE9t", true},
+    {"bur_%", Kind::Wildcard, "bur", true},
+    {"bur_%", Kind::WildcardBytes, "bur", true},
+    {"(bur).*", Kind::Perl, "bur", true},
+    {"(bur|bus).*", Kind::Perl, "bu", true},
+    {"bur", Kind::Perl, "bur", false},
+    {"^bur$", Kind::Perl, "bur", false},
+    {"b[u]r", Kind::PosixEre, "bur", false},
+    {"", Kind::Perl, "", false},
+    {".*", Kind::Perl, "", false},
+    {"^.*", Kind::Perl, "", false},
+    {"(?i)bur.*", Kind::Perl, "", false},
+    {"[ab]ur.*", Kind::Perl, "", false},
+  };
+  for (const auto& c : kCases) {
+    SCOPED_TRACE(testing::Message("Pattern: '")
+                 << c.pattern << "', kind " << static_cast<int>(c.kind));
+    const Part parts[]{
+      {c.kind, ToBytesView(c.pattern)},
+      {Kind::Wildcard, ToBytesView("%tion")},
+    };
+    const irs::RegexpAcceptor acceptor{parts};
+    ASSERT_TRUE(acceptor.ok());
+    if (c.key.empty()) {
+      EXPECT_TRUE(acceptor.ExemptKeys().empty());
+      EXPECT_TRUE(acceptor.RequiredSuffixes().empty());
+      continue;
+    }
+    ASSERT_EQ(1, acceptor.RequiredSuffixes().size());
+    EXPECT_EQ("tion", irs::ViewCast<char>(
+                        irs::bytes_view{acceptor.RequiredSuffixes()[0]}));
+    ASSERT_EQ(1, acceptor.ExemptKeys().size());
+    EXPECT_EQ(c.key, irs::ViewCast<char>(
+                       irs::bytes_view{acceptor.ExemptKeys()[0].key}));
+    EXPECT_EQ(c.prefix, acceptor.ExemptKeys()[0].prefix);
+  }
+
+  const Part suffixed[]{
+    {Kind::Perl, ToBytesView("bur.*ing")},
+    {Kind::Wildcard, ToBytesView("%tion")},
+  };
+  const irs::RegexpAcceptor by_suffix{suffixed};
+  EXPECT_EQ(2, by_suffix.RequiredSuffixes().size());
+  EXPECT_TRUE(by_suffix.ExemptKeys().empty());
+
+  const Part alternation[]{
+    {Kind::Perl, ToBytesView("bur.*|x")},
+    {Kind::Wildcard, ToBytesView("%tion")},
+  };
+  const irs::RegexpAcceptor by_branch{alternation};
+  ASSERT_EQ(2, by_branch.ExemptKeys().size());
+  EXPECT_EQ(
+    "bur", irs::ViewCast<char>(irs::bytes_view{by_branch.ExemptKeys()[0].key}));
+  EXPECT_TRUE(by_branch.ExemptKeys()[0].prefix);
+  EXPECT_EQ(
+    "x", irs::ViewCast<char>(irs::bytes_view{by_branch.ExemptKeys()[1].key}));
+  EXPECT_FALSE(by_branch.ExemptKeys()[1].prefix);
+}
+
 TEST_F(RegexpUtilsTest, required_bytes) {
   const auto bytes = [](const irs::ByteSet& set) {
     std::string out;
@@ -2602,27 +2696,34 @@ TEST_F(RegexpUtilsTest, required_bytes) {
   EXPECT_EQ("ab", bytes(irs::RegexpConjunction{patterns}.Bytes().required));
 
   const auto description = irs::MakeParametricDescription(1, false);
-  const irs::BasicLevenshteinAcceptor<false> fuzzy{
+  const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character> fuzzy{
     description, ToBytesView("x"), ToBytesView("aabc")};
   EXPECT_EQ("ax", bytes(fuzzy.Bytes().required));
   EXPECT_EQ("abx",
-            bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>{
+            bytes(irs::FuzzyConjunctionOf<
+                    irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>{
               std::span{patterns}.last(1),
-              std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+              std::make_shared<
+                const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
                 description, ToBytesView("x"), ToBytesView("aabc"))}
                     .Bytes()
                     .required));
-  const auto inner =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, ToBytesView("x"), ToBytesView("aabc"));
+  const auto inner = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    description, ToBytesView("x"), ToBytesView("aabc"));
   EXPECT_EQ(
     "ax",
-    bytes(irs::BasicLevenshteinPrefixAcceptor<false>{inner}.Bytes().required));
+    bytes(irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>{inner}
+            .Bytes()
+            .required));
   EXPECT_EQ(
     "abx",
-    bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinPrefixAcceptor<false>>{
+    bytes(irs::FuzzyConjunctionOf<
+            irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>{
       std::span{patterns}.last(1),
-      std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(inner)}
+      std::make_shared<
+        const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>(
+        inner)}
             .Bytes()
             .required));
 }
@@ -2662,8 +2763,9 @@ TEST_F(RegexpUtilsTest, required_bytes_hold_in_every_match) {
   }
 
   const auto description = irs::MakeParametricDescription(1, false);
-  const irs::BasicLevenshteinPrefixAcceptor<false> prefix{
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+  const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character> prefix{
+    std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, ToBytesView("x"), ToBytesView("aab1"))};
   const auto& required = prefix.Bytes().required;
   ASSERT_TRUE(required.Contains('a'));

@@ -12,7 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <cstring>
 #include <type_traits>
@@ -33,8 +33,7 @@ public:
 	ReadStream &operator=(const ReadStream &) {
 		return *this;
 	}
-	virtual ~ReadStream() {
-	}
+	virtual ~ReadStream() = default;
 
 	// Reads a set amount of data from the stream into the specified buffer and moves the stream forward accordingly
 	[[gnu::always_inline]] void ReadData(data_ptr_t buffer, idx_t read_size) {

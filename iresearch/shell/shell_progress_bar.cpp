@@ -1,10 +1,14 @@
 #include "iresearch/shell/shell_progress_bar.hpp"
-#include "iresearch/main/query_profiler.hpp"
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include "iresearch/common/printer.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 namespace duckdb_shell {
+
 using duckdb::OutputStream;
 using duckdb::Printer;
 
@@ -25,12 +29,12 @@ public:
 	//! In case there is padding (i.e. padding_type is not NO_PADDING) - where to position the content
 	ProgressBarAlignment content_alignment = ProgressBarAlignment::LEFT;
 	//! Display condition, if any
-	string does_not_contain;
+	std::string does_not_contain;
 	//! Minimum render size
 	optional_idx min_size;
 
 public:
-	void AddPaddingIfRequired(string &text, idx_t &render_length) {
+	void AddPaddingIfRequired(std::string &text, idx_t &render_length) {
 		if (!min_size.IsValid() || render_length >= min_size.GetIndex()) {
 			return;
 		}
@@ -54,16 +58,12 @@ public:
 		default:
 			throw InternalException("Unsupported alignment type");
 		}
-		string result;
-		result += string(left_padding, ' ');
-		result += text;
-		result += string(right_padding, ' ');
-		text = result;
+		text = absl::StrCat(std::string(left_padding, ' '), text, std::string(right_padding, ' '));
 		render_length += padding_required;
 	}
 
 protected:
-	vector<string> GetSupportedSettings() override {
+	std::vector<std::string> GetSupportedSettings() override {
 		auto supported = Prompt::GetSupportedSettings();
 		supported.push_back("progress_bar_percentage");
 		supported.push_back("progress_bar");
@@ -71,7 +71,7 @@ protected:
 		return supported;
 	}
 
-	bool ParseSetting(const string &bracket_type, const string &value) override {
+	bool ParseSetting(const std::string &bracket_type, const std::string &value) override {
 		if (bracket_type == "align") {
 			if (value == "right") {
 				alignment = ProgressBarAlignment::RIGHT;
@@ -106,17 +106,10 @@ protected:
 		return false;
 	}
 
-	string HandleSetting(ShellState &state, const PromptComponent &component) override {
+	std::string HandleSetting(ShellState &state, const PromptComponent &component) override {
 		if (component.literal == "progress_bar_percentage") {
-			string result;
-			if (status_bar.percentage < 100) {
-				result += " ";
-			}
-			if (status_bar.percentage < 10) {
-				result += " ";
-			}
-			result += to_string(status_bar.percentage) + "%";
-			return result;
+			return absl::StrCat(status_bar.percentage < 100 ? " " : "", status_bar.percentage < 10 ? " " : "",
+			                    status_bar.percentage, "%");
 		}
 		if (component.literal == "progress_bar") {
 			return duckdb::TerminalProgressBarDisplay::FormatProgressBar(status_bar.display_info,
@@ -125,25 +118,12 @@ protected:
 		if (component.literal == "eta") {
 			return duckdb::TerminalProgressBarDisplay::FormatETA(status_bar.estimated_remaining_seconds);
 		}
-		// bytes_read/bytes_written must be read from the main connection's profiler,
-		// not the progress bar's separate connection
-		if (component.literal == "bytes_read") {
-			auto &context = *state.conn->context;
-			auto &client_data = duckdb::ClientData::Get(context);
-			auto profiler = client_data.profiler;
-			return duckdb::StringUtil::BytesToHumanReadableString(profiler->GetBytesRead(), 1000);
-		} else if (component.literal == "bytes_written") {
-			auto &context = *state.conn->context;
-			auto &client_data = duckdb::ClientData::Get(context);
-			auto profiler = client_data.profiler;
-			return duckdb::StringUtil::BytesToHumanReadableString(profiler->GetBytesWritten(), 1000);
-		}
 		return Prompt::HandleSetting(state, component);
 	}
 
-	duckdb::Connection &GetConnection(ShellState &state) override {
+	duckdb::Connection &GetConnection(ShellState &) final {
 		if (!status_bar.connection) {
-			status_bar.connection = make_uniq<duckdb::Connection>(*state.db);
+			status_bar.connection = std::make_unique<duckdb::Connection>();
 		}
 		return *status_bar.connection;
 	}
@@ -151,11 +131,10 @@ protected:
 
 ShellProgressBar::ShellProgressBar() {
 }
-ShellProgressBar::~ShellProgressBar() {
-}
+ShellProgressBar::~ShellProgressBar() = default;
 
-void ShellProgressBar::AddComponent(const string &component_text) {
-	auto component = make_uniq<ProgressBarPrompt>(*this);
+void ShellProgressBar::AddComponent(const std::string &component_text) {
+	auto component = std::make_unique<ProgressBarPrompt>(*this);
 	component->ParsePrompt(component_text);
 	components.push_back(std::move(component));
 }
@@ -164,14 +143,14 @@ void ShellProgressBar::ClearComponents() {
 	components.clear();
 }
 
-string ShellProgressBar::GenerateProgressBar(ShellState &state, idx_t terminal_width) {
-	string lhs;
-	string rhs;
+std::string ShellProgressBar::GenerateProgressBar(ShellState &state, idx_t terminal_width) {
+	std::string lhs;
+	std::string rhs;
 	idx_t total_render_length = 0;
 	for (auto &component : components) {
 		auto text = component->GeneratePrompt(state);
 		if (!component->does_not_contain.empty()) {
-			if (StringUtil::Contains(text, component->does_not_contain)) {
+			if (absl::StrContains(text, component->does_not_contain)) {
 				continue;
 			}
 		}
@@ -189,13 +168,10 @@ string ShellProgressBar::GenerateProgressBar(ShellState &state, idx_t terminal_w
 			rhs += text;
 		}
 	}
-	string result;
-	result = lhs;
 	if (total_render_length < terminal_width) {
-		result += string(terminal_width - total_render_length, ' ');
-		result += rhs;
+		return absl::StrCat(lhs, std::string(terminal_width - total_render_length, ' '), rhs);
 	}
-	return result;
+	return lhs;
 }
 
 ShellProgressBarDisplay::ShellProgressBarDisplay() {
@@ -209,7 +185,7 @@ void ShellProgressBarDisplay::Finish() {
 void ShellProgressBarDisplay::PrintProgressInternal(int32_t percentage, double estimated_remaining_seconds,
                                                     bool is_finished) {
 	auto terminal_width = Printer::TerminalWidth();
-	string result;
+	std::string result;
 	if (previous_terminal_width.IsValid() && terminal_width < previous_terminal_width.GetIndex()) {
 		// terminal size got smaller - need to erase more lines
 		idx_t line_count = (previous_terminal_width.GetIndex() + terminal_width - 1) / terminal_width;
@@ -252,7 +228,7 @@ void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage, double s
 			// the query finished before we printed anything - stay silent
 			return;
 		}
-		Printer::RawPrint(OutputStream::STREAM_STDERR, StringUtil::Format("progress: done (elapsed %.1fs)\n", seconds));
+		Printer::RawPrint(OutputStream::STREAM_STDERR, absl::StrFormat("progress: done (elapsed %.1fs)\n", seconds));
 		Printer::Flush(OutputStream::STREAM_STDERR);
 		return;
 	}
@@ -260,11 +236,10 @@ void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage, double s
 		return;
 	}
 	last_print_time = elapsed;
-	string line = StringUtil::Format("progress: %d%% (elapsed %.1fs", percentage, elapsed);
-	if (seconds >= 0 && seconds < 2147483647.0) {
-		line += StringUtil::Format(", remaining ~%.1fs", seconds);
-	}
-	line += ")\n";
+	const std::string line =
+	    seconds >= 0 && seconds < 2147483647.0
+	        ? absl::StrFormat("progress: %d%% (elapsed %.1fs, remaining ~%.1fs)\n", percentage, elapsed, seconds)
+	        : absl::StrFormat("progress: %d%% (elapsed %.1fs)\n", percentage, elapsed);
 	Printer::RawPrint(OutputStream::STREAM_STDERR, line);
 	Printer::Flush(OutputStream::STREAM_STDERR);
 }

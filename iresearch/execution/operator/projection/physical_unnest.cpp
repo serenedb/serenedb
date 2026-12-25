@@ -5,7 +5,7 @@
 
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
@@ -14,11 +14,11 @@ namespace duckdb {
 
 class UnnestOperatorState : public OperatorState {
 public:
-	UnnestOperatorState(ClientContext &context, const vector<unique_ptr<Expression>> &select_list)
+	UnnestOperatorState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &select_list)
 	    : current_row(0), list_position(0), first_fetch(true), input_sel(STANDARD_VECTOR_SIZE), executor(context) {
 		// for each UNNEST in the select_list, we add the child expression to the expression executor
 		// and set the return type in the list_data chunk, which will contain the evaluated expression results
-		vector<LogicalType> list_data_types;
+		std::vector<LogicalType> list_data_types;
 		for (auto &exp : select_list) {
 			D_ASSERT(exp->GetExpressionType() == ExpressionType::BOUND_UNNEST);
 			auto &bue = exp->Cast<BoundUnnestExpression>();
@@ -39,23 +39,23 @@ public:
 
 	idx_t current_row;
 	idx_t list_position;
-	unsafe_vector<idx_t> unnest_lengths;
+	std::vector<idx_t> unnest_lengths;
 	bool first_fetch;
 	SelectionVector input_sel;
-	vector<SelectionVector> unnest_sels;
-	vector<SelectionVector> null_sels;
-	vector<idx_t> null_counts;
+	std::vector<SelectionVector> unnest_sels;
+	std::vector<SelectionVector> null_sels;
+	std::vector<idx_t> null_counts;
 
 	ExpressionExecutor executor;
 	DataChunk list_data;
-	vector<UnifiedVectorFormat> list_vector_data;
-	vector<UnifiedVectorFormat> list_child_data;
+	std::vector<UnifiedVectorFormat> list_vector_data;
+	std::vector<UnifiedVectorFormat> list_child_data;
 
 public:
 	//! Reset the fields of the unnest operator state
 	void ResetState();
 	//! Prepare the input for the next unnest
-	void PrepareInput(DataChunk &input, const vector<unique_ptr<Expression>> &select_list);
+	void PrepareInput(DataChunk &input, const std::vector<std::unique_ptr<Expression>> &select_list);
 
 	bool SupportsReuse() const override {
 		return true;
@@ -72,22 +72,22 @@ void UnnestOperatorState::ResetState() {
 	first_fetch = true;
 }
 
-PhysicalUnnest::PhysicalUnnest(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                               vector<unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
+PhysicalUnnest::PhysicalUnnest(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                               std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
                                PhysicalOperatorType type)
     : PhysicalOperator(physical_plan, type, std::move(types), estimated_cardinality),
       select_list(std::move(select_list)) {
 	D_ASSERT(!this->select_list.empty());
 }
 
-void UnnestOperatorState::PrepareInput(DataChunk &input, const vector<unique_ptr<Expression>> &select_list) {
+void UnnestOperatorState::PrepareInput(DataChunk &input, const std::vector<std::unique_ptr<Expression>> &select_list) {
 	list_data.Reset();
 	// execute the expressions inside each UNNEST in the select_list to get the list data
 	// execution results (lists) are kept in list_data chunk
 	executor.Execute(input, list_data);
 
 	// verify incoming lists
-	list_data.Verify(executor.GetContextPtr());
+	list_data.Verify();
 	D_ASSERT(input.size() == list_data.size());
 	D_ASSERT(list_data.ColumnCount() == select_list.size());
 	D_ASSERT(list_vector_data.size() == list_data.ColumnCount());
@@ -135,18 +135,18 @@ void UnnestOperatorState::PrepareInput(DataChunk &input, const vector<unique_ptr
 	first_fetch = false;
 }
 
-unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(ExecutionContext &context) const {
 	return PhysicalUnnest::GetState(context, select_list);
 }
 
-unique_ptr<OperatorState> PhysicalUnnest::GetState(ExecutionContext &context,
-                                                   const vector<unique_ptr<Expression>> &select_list) {
-	return make_uniq<UnnestOperatorState>(context.client, select_list);
+std::unique_ptr<OperatorState> PhysicalUnnest::GetState(ExecutionContext &context,
+                                                   const std::vector<std::unique_ptr<Expression>> &select_list) {
+	return std::make_unique<UnnestOperatorState>(context.client, select_list);
 }
 
 OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
                                                    OperatorState &state_p,
-                                                   const vector<unique_ptr<Expression>> &select_list,
+                                                   const std::vector<std::unique_ptr<Expression>> &select_list,
                                                    bool include_input) {
 	auto &state = state_p.Cast<UnnestOperatorState>();
 
@@ -174,7 +174,7 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, Da
 			state.null_counts[col_idx] = 0;
 		}
 		while (result_length < STANDARD_VECTOR_SIZE && state.current_row < input.size()) {
-			auto current_row_length = MinValue<idx_t>(STANDARD_VECTOR_SIZE - result_length,
+			auto current_row_length = std::min<idx_t>(STANDARD_VECTOR_SIZE - result_length,
 			                                          state.unnest_lengths[state.current_row] - state.list_position);
 
 			if (current_row_length > 0) {
@@ -196,8 +196,8 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, Da
 						list_offset = list_entry.offset;
 					}
 					// unnest any entries we can
-					idx_t unnest_length = MinValue<idx_t>(
-					    list_length - MinValue<idx_t>(list_length, state.list_position), current_row_length);
+					idx_t unnest_length = std::min<idx_t>(
+					    list_length - std::min<idx_t>(list_length, state.list_position), current_row_length);
 					auto &unnest_sel = state.unnest_sels[col_idx];
 					for (idx_t r = 0; r < unnest_length; r++) {
 						unnest_sel.set_index(result_length + r, list_offset + state.list_position + r);

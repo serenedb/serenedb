@@ -33,8 +33,9 @@
 #include <iresearch/utils/assert.hpp>
 #include <iterator>
 #include <ranges>
-#include <utf8proc_wrapper.hpp>
 
+#include "iresearch/utils/utf8_utils.hpp"
+#include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/engine/system_table.h"
 
 namespace sdb::pg {
@@ -107,7 +108,7 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
     return std::nullopt;
   }
   SystemRange range{.lower = *text, .upper = std::move(*text)};
-  if (!duckdb::Utf8Proc::FindNextLegalUTF8(range.upper)) {
+  if (!irs::utf8_utils::FindNextLegalUtf8(range.upper)) {
     return std::nullopt;
   }
   return range;
@@ -250,7 +251,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
-        children, [&](const duckdb::unique_ptr<duckdb::Expression>& child) {
+        children, [&](const std::unique_ptr<duckdb::Expression>& child) {
           return Capture(*child, condition);
         });
     }
@@ -333,38 +334,41 @@ void Seal(SystemCondition<T>& condition) {
 }
 
 struct SystemClaim {
-  bool claimed;
-  bool visibility;
+  bool claimed = false;
+  const duckdb::BoundFunctionExpression* visibility = nullptr;
 };
 
-SystemClaim Claim(const SystemTable& table, duckdb::column_t column,
+SystemClaim Claim(const SystemTableInfo& info, duckdb::column_t column,
                   const duckdb::Expression& expr, SystemFilter& compiled) {
-  SDB_ASSERT(column < table.Columns().LogicalColumnCount());
-  if (const auto& visibility = table.Visibility();
+  SDB_ASSERT(column < info.types.size());
+  if (const auto& visibility = info.table.Visibility();
       visibility && visibility->column == column &&
       IsVisibility(expr, *visibility)) {
-    return {.claimed = true, .visibility = true};
+    return {
+      .claimed = true,
+      .visibility = &expr.Cast<duckdb::BoundFunctionExpression>(),
+    };
   }
   if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-    SystemClaim claim{.claimed = true, .visibility = false};
+    SystemClaim claim{.claimed = true};
     for (const auto& child :
          expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
-      const auto part = Claim(table, column, *child, compiled);
+      const auto part = Claim(info, column, *child, compiled);
       claim.claimed =
         claim.claimed &&
         (part.claimed ||
          duckdb::ExpressionFilter::IsRootOptionalExpression(*child));
-      claim.visibility = claim.visibility || part.visibility;
+      if (part.visibility) {
+        claim.visibility = part.visibility;
+      }
     }
     return claim;
   }
-  const auto& type =
-    table.Columns().GetColumn(duckdb::LogicalIndex{column}).Type();
+  const auto& type = info.types[column];
   if (type.id() == duckdb::LogicalTypeId::VARCHAR) {
-    return {.claimed = Capture(expr, compiled.texts), .visibility = false};
+    return {.claimed = Capture(expr, compiled.texts)};
   }
-  return {.claimed = IsNumber(type) && Capture(expr, compiled.numbers),
-          .visibility = false};
+  return {.claimed = IsNumber(type) && Capture(expr, compiled.numbers)};
 }
 
 void Finish(const SystemSqlColumn& meta, SystemFilter& compiled) {
@@ -372,7 +376,7 @@ void Finish(const SystemSqlColumn& meta, SystemFilter& compiled) {
   compiled.numbers.not_null = compiled.numbers.not_null && !meta.not_null;
   Seal(compiled.texts);
   Seal(compiled.numbers);
-  if (meta.type == kChar) {
+  if (meta.type == irs::pg::kChar) {
     for (uint32_t c = 0; c < 256; ++c) {
       const auto ch = static_cast<char>(c);
       compiled.chars[c] = compiled.texts.Passes(std::string_view{&ch, c != 0});
@@ -414,36 +418,34 @@ bool SystemScan::Possible(std::span<const SystemFact> facts) const {
   return possible == constrained;
 }
 
-duckdb::TableFilterPushdown SystemPushdown(const SystemTable& table,
+duckdb::TableFilterPushdown SystemPushdown(const SystemTableInfo& info,
                                            duckdb::column_t column,
                                            const duckdb::Expression& expr) {
   if (duckdb::ExpressionFilter::IsRootOptionalExpression(expr)) {
     return duckdb::TableFilterPushdown::BeforeLimit;
   }
   SystemFilter compiled;
-  return Claim(table, column, expr, compiled).claimed
+  return Claim(info, column, expr, compiled).claimed
            ? duckdb::TableFilterPushdown::BeforeLimit
            : duckdb::TableFilterPushdown::Reject;
 }
 
 void SystemScan::Compile(duckdb::column_t column,
                          const duckdb::TableFilter& filter,
-                         duckdb::optional_idx caller) {
+                         const SystemTableInfo& info) {
   const auto& expr =
     *duckdb::ExpressionFilter::GetExpressionFilter(filter, "SystemScan").expr;
   SystemFilter compiled;
-  const auto claim = Claim(_table, column, expr, compiled);
+  const auto claim = Claim(info, column, expr, compiled);
   if (claim.visibility) {
     SDB_ASSERT(!_session);
-    _session.emplace(MakeSession(&_context, caller));
+    _session.emplace(_context, claim.visibility->Scope().get());
   }
   const bool optional =
     duckdb::ExpressionFilter::IsRootOptionalExpression(expr);
-  SDB_ASSERT(column < _table.Columns().LogicalColumnCount());
   const auto& meta = _table.Sql().columns[column];
   Finish(meta, compiled);
-  if (const auto& type =
-        _table.Columns().GetColumn(duckdb::LogicalIndex{column}).Type();
+  if (const auto& type = info.types[column];
       optional && !compiled.numbers.keys && type.IsIntegral()) {
     _pruned |= uint64_t{1} << column;
     _prunes.emplace_back(static_cast<uint32_t>(column), &filter,
@@ -457,7 +459,7 @@ void SystemScan::Compile(duckdb::column_t column,
   }
   const bool passes =
     !compiled.texts.Empty()
-      ? (meta.zero_default ? compiled.texts.Passes(std::string_view{})
+      ? (meta.zero_default ? compiled.texts.Passes("")
                            : compiled.texts.PassesNull())
       : (meta.zero_default ? compiled.numbers.Passes(int64_t{0})
                            : compiled.numbers.PassesNull());

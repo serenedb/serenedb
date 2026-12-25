@@ -3,13 +3,11 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
-
-bool LogicalPlanVerificationPathComponent::operator==(const LogicalPlanVerificationPathComponent &other) const {
-	return type == other.type && ordinal == other.ordinal;
-}
 
 bool LogicalPlanVerificationPath::IsValid() const {
 	bool expression_path;
@@ -48,10 +46,6 @@ bool LogicalPlanVerificationPath::IsValid() const {
 	return true;
 }
 
-bool LogicalPlanVerificationPath::operator==(const LogicalPlanVerificationPath &other) const {
-	return root == other.root && components == other.components;
-}
-
 static uint8_t PathComponentOrder(LogicalPlanVerificationPathComponentType type) {
 	switch (type) {
 	case LogicalPlanVerificationPathComponentType::OPERATOR_EXPRESSION:
@@ -68,7 +62,7 @@ bool LogicalPlanVerificationPath::operator<(const LogicalPlanVerificationPath &o
 	if (root != other.root) {
 		return root < other.root;
 	}
-	for (idx_t index = 0; index < MinValue(components.size(), other.components.size()); index++) {
+	for (idx_t index = 0; index < std::min(components.size(), other.components.size()); index++) {
 		auto &left = components[index];
 		auto &right = other.components[index];
 		if (left.type != right.type) {
@@ -93,17 +87,8 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
 	return true;
 }
 
-bool LogicalPlanVerificationFunctionIdentity::operator==(const LogicalPlanVerificationFunctionIdentity &other) const {
-	return catalog == other.catalog && schema == other.schema && name == other.name && arguments == other.arguments &&
-	       return_type == other.return_type;
-}
-
 bool LogicalPlanVerificationTypeMismatch::IsValid() const {
 	return expected_type.IsComplete() && actual_type.IsComplete();
-}
-
-bool LogicalPlanVerificationTypeMismatch::operator==(const LogicalPlanVerificationTypeMismatch &other) const {
-	return expected_type == other.expected_type && actual_type == other.actual_type;
 }
 
 LogicalPlanVerificationConstructIdentity
@@ -146,14 +131,14 @@ LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(LogicalType expect
 	return result;
 }
 
-LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::Extension(string identifier) {
+LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::Extension(std::string identifier) {
 	LogicalPlanVerificationConstructIdentity result;
 	result.type = LogicalPlanVerificationConstructType::EXTENSION;
 	result.identifier = std::move(identifier);
 	return result;
 }
 
-LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::ExportFeature(string identifier) {
+LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::ExportFeature(std::string identifier) {
 	LogicalPlanVerificationConstructIdentity result;
 	result.type = LogicalPlanVerificationConstructType::EXPORT_FEATURE;
 	result.identifier = std::move(identifier);
@@ -186,19 +171,13 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
 	}
 }
 
-bool LogicalPlanVerificationConstructIdentity::operator==(const LogicalPlanVerificationConstructIdentity &other) const {
-	return type == other.type && logical_operator == other.logical_operator && expression == other.expression &&
-	       function == other.function && logical_type == other.logical_type && type_mismatch == other.type_mismatch &&
-	       identifier == other.identifier;
-}
-
 template <class T>
 static bool SerializedLess(const T &left, const T &right) {
 	MemoryStream left_stream;
 	MemoryStream right_stream;
 	BinarySerializer::Serialize(left, left_stream);
 	BinarySerializer::Serialize(right, right_stream);
-	auto compare_count = MinValue(left_stream.GetPosition(), right_stream.GetPosition());
+	auto compare_count = std::min(left_stream.GetPosition(), right_stream.GetPosition());
 	for (idx_t index = 0; index < compare_count; index++) {
 		if (left_stream.GetData()[index] != right_stream.GetData()[index]) {
 			return left_stream.GetData()[index] < right_stream.GetData()[index];
@@ -226,16 +205,10 @@ static bool SerializedEquals(const T &left, const T &right) {
 
 static bool FunctionIdentityLess(const LogicalPlanVerificationFunctionIdentity &left,
                                  const LogicalPlanVerificationFunctionIdentity &right) {
-	if (left.catalog != right.catalog) {
-		return left.catalog < right.catalog;
-	}
-	if (left.schema != right.schema) {
-		return left.schema < right.schema;
-	}
 	if (left.name != right.name) {
 		return left.name < right.name;
 	}
-	for (idx_t index = 0; index < MinValue(left.arguments.size(), right.arguments.size()); index++) {
+	for (idx_t index = 0; index < std::min(left.arguments.size(), right.arguments.size()); index++) {
 		if (left.arguments[index] != right.arguments[index]) {
 			return SerializedLess(left.arguments[index], right.arguments[index]);
 		}
@@ -372,7 +345,6 @@ static bool IsStableFactType(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TYPE:
 	case LogicalTypeId::POINTER:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 	case LogicalTypeId::LAMBDA:
 		return false;
 	default:
@@ -388,8 +360,8 @@ static bool IsStableFactType(const LogicalType &type) {
 	}
 }
 
-static bool FactsAreValid(const vector<pair<string, Value>> &facts) {
-	unordered_set<string> names;
+static bool FactsAreValid(const std::vector<std::pair<std::string, Value>> &facts) {
+	irs::containers::NodeHashSet<std::string> names;
 	for (auto &fact : facts) {
 		if (fact.first.empty() || !IsStableFactType(fact.second.type()) || !names.insert(fact.first).second) {
 			return false;
@@ -398,19 +370,19 @@ static bool FactsAreValid(const vector<pair<string, Value>> &facts) {
 	return true;
 }
 
-static bool FactLess(const pair<string, Value> &left, const pair<string, Value> &right) {
+static bool FactLess(const std::pair<std::string, Value> &left, const std::pair<std::string, Value> &right) {
 	if (left.first != right.first) {
 		return left.first < right.first;
 	}
 	return SerializedLess(left.second, right.second);
 }
 
-static bool FactEquals(const pair<string, Value> &left, const pair<string, Value> &right) {
+static bool FactEquals(const std::pair<std::string, Value> &left, const std::pair<std::string, Value> &right) {
 	return left.first == right.first && SerializedEquals(left.second, right.second);
 }
 
 void LogicalPlanVerificationIssue::Normalize() {
-	std::sort(facts.begin(), facts.end(), FactLess);
+	absl::c_sort(facts, FactLess);
 }
 
 bool LogicalPlanVerificationIssue::IsValid() const {

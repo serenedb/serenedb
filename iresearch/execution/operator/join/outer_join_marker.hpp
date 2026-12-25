@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/physical_operator.hpp"
@@ -17,10 +17,10 @@
 namespace duckdb {
 
 struct OuterJoinGlobalScanState {
-	mutex lock;
+	absl::Mutex lock;
 	ColumnDataCollection *data = nullptr;
 	ColumnDataParallelScanState global_scan;
-	atomic<idx_t> rows_scanned {0};
+	std::atomic<idx_t> rows_scanned {0};
 
 	ProgressData GetProgress() const;
 };
@@ -73,7 +73,7 @@ public:
 
 private:
 	bool enabled;
-	unsafe_unique_array<bool> found_match;
+	std::unique_ptr<bool[]> found_match;
 	idx_t count;
 };
 

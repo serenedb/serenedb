@@ -20,20 +20,23 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <string_view>
 
-#include "catalog/entry/tokenizer.h"
+#include "catalog/lookup.h"
+#include "catalog/object.h"
 
 namespace sdb::connector {
 
-inline constexpr std::string_view kTSQueryTypeName = "TSQUERY";
+inline constexpr std::string_view kTSQueryTypeName = "tsquery";
 inline constexpr std::string_view kTokenizerTypeName = "tokenize";
 inline constexpr std::string_view kBoostTypeName = "boost";
-inline constexpr std::string_view kModifierTSQueryTypeName = "TSQUERY_MODIFIER";
+inline constexpr std::string_view kModifierTSQueryTypeName = "tsquery_modifier";
 
 // `EXPR::slop(N)` - composable phrase-slop modifier, parallel to
 // tokenize / boost. Only meaningful on a phrase; rejected elsewhere.
@@ -127,12 +130,12 @@ inline bool IsTsDictFunctionName(std::string_view name) {
 
 // Geo -- ST_Distance_Centroid is only usable inside an index scan
 // (the filter builder turns `expr OP const` into a GeoDistanceFilter).
-inline constexpr std::string_view kGeoInRange = "ST_Distance_Between";
-inline constexpr std::string_view kGeoDistance = "ST_Distance_Centroid";
-inline constexpr std::string_view kGeoIntersects = "ST_Intersects";
-inline constexpr std::string_view kGeoContains = "ST_Contains";
+inline constexpr std::string_view kGeoInRange = "st_distance_between";
+inline constexpr std::string_view kGeoDistance = "st_distance_centroid";
+inline constexpr std::string_view kGeoIntersects = "st_intersects";
+inline constexpr std::string_view kGeoContains = "st_contains";
 
-duckdb::LogicalType MakeTSQueryType();
+const duckdb::LogicalType& MakeTSQueryType();
 
 // Stub body shared by optimizer-claimed search functions across TUs:
 // throws if a claimed function is ever executed as a plain scalar.
@@ -142,21 +145,17 @@ duckdb::LogicalType MakeTSQueryType();
 
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
-    search_path,
-  std::string_view name);
+const catalog::Object* FindDictionary(duckdb::ClientContext& context,
+                                      const catalog::RunScope* scope,
+                                      std::string_view name);
 
-catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
-    search_path,
+irs::analysis::TokenizerPool::Lease AcquireTokenizer(
+  duckdb::ClientContext& context, const catalog::RunScope* scope,
   std::string_view name, const duckdb::LogicalType& input);
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
-  duckdb::BindScalarFunctionInput& input, std::string_view name);
+const catalog::Object* BindDictionary(duckdb::BindScalarFunctionInput& input,
+                                      std::string_view name);
 
-void RegisterSearchFunctions(duckdb::DatabaseInstance& db);
+void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

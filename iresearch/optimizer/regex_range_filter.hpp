@@ -19,7 +19,7 @@ public:
 	RegexRangeFilter() {
 	}
 	//! Perform filter pushdown
-	unique_ptr<LogicalOperator> Rewrite(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
 };
 
 } // namespace duckdb

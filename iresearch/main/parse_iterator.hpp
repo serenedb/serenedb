@@ -1,83 +1,61 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/parse_iterator.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/matcher_token.hpp"
+#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/parser/token_iterator.hpp"
 
 namespace duckdb {
+
 class ClientContext;
-class Parser;
-class SQLStatement;
-class TokenIterator;
 
-//! Iterator over the parse-facing statements of a multi-statement query.
-//!
-//! Usage:
-//!   ParseIterator it(context, sql);
-//!   while (it.Peek()) {
-//!       auto stmt = it.GetStatement();
-//!       // raw, just-parsed statement
-//!   }
-//!
-//! Separator-only stretches (e.g. ";;;") are transparently skipped inside Peek — the caller
-//! always sees either a real statement or a clean exhaustion.
-class ParseIterator {
-public:
-	DUCKDB_API ParseIterator(ClientContext &context, std::string_view sql);
-	DUCKDB_API ~ParseIterator();
+class ParseIterator final {
+ public:
+  ParseIterator(ClientContext& context, std::string_view sql);
 
-	ParseIterator(const ParseIterator &) = delete;
-	ParseIterator &operator=(const ParseIterator &) = delete;
-	DUCKDB_API ParseIterator(ParseIterator &&) noexcept;
-	// Not move-assignable: holds a ClientContext reference, which cannot be rebound.
-	ParseIterator &operator=(ParseIterator &&) = delete;
+  ParseIterator(const ParseIterator&) = delete;
+  ParseIterator& operator=(const ParseIterator&) = delete;
 
-	//! Returns true if a statement is currently available (after parsing as needed). Returns
-	//! false when the iterator is exhausted. Non-const: parses on demand and buffers the result.
-	DUCKDB_API bool Peek();
+  bool Peek();
+  bool HasMore() const { return _statement || !_next.AtEnd(); }
+  std::unique_ptr<SQLStatement> GetStatement() {
+    return std::exchange(_statement, nullptr);
+  }
 
-	//! Returns the next buffered statement and clears the buffer. Returns nullptr if no
-	//! statement is buffered — the caller should call Peek() first.
-	DUCKDB_API unique_ptr<SQLStatement> GetStatement();
-
-	//! Grammar-free predicate: does another statement remain in the input? Unlike Peek() this never
-	//! invokes the parser (only tokenizes / walks the token cursor, skipping separators), so it never
-	//! throws a parser error and is safe as a look-ahead before the current statement has executed.
-	//! Assumes the input has already been resolved by a prior Peek() (true for all current callers).
-	DUCKDB_API bool HasMore();
-
-	//! The context this iterator is bound to (used by StatementIterator to inherit it).
-	DUCKDB_API ClientContext &GetClientContext();
-
-private:
-	//! Tokenize the full input once (grammar-free); no-op if already tokenized.
-	void EnsureTokenized();
-
-private:
-	ClientContext &context;
-	std::string_view sql;
-	vector<char> stripped;
-	//! Parser instance kept alive across Peek calls so its PEG matcher / transformer caches
-	//! stay warm. Constructed lazily on the first Peek.
-	unique_ptr<Parser> parser;
-	vector<MatcherToken> tokens;
-	//! Tokenized view of `sql` and its current position. Populated once on the first Peek.
-	unique_ptr<TokenIterator> token_iterator;
-	//! Single-statement buffer holding the result of the most recent Peek. Cleared by
-	//! GetStatement.
-	unique_ptr<SQLStatement> current_statement;
-	//! Once Peek determines there are no more statements (cursor past end of tokens), we stay
-	//! exhausted; subsequent Peek calls return false without re-invoking the parser.
-	bool exhausted = false;
+ private:
+  ClientContext& _context;
+  std::string_view _sql;
+  std::optional<Parser> _parser;
+  std::vector<MatcherToken> _tokens;
+  TokenIterator _next;
+  idx_t _next_offset = 0;
+  std::unique_ptr<SQLStatement> _statement;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,6 +1,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "pcg_random.hpp"
+
+#include <absl/random/internal/pcg_engine.h>
 
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -14,24 +15,23 @@ struct RandomState {
 	RandomState() {
 	}
 
-	pcg32 pcg;
+	absl::random_internal::pcg32_oneseq_engine pcg;
 };
 
 RandomEngine::RandomEngine(int64_t seed) {
 	if (seed >= 0) {
-		random_state = make_uniq<RandomState>();
+		random_state = std::make_unique<RandomState>();
 		random_state->pcg.seed(NumericCast<uint64_t>(seed));
 	}
 }
 
-RandomEngine::~RandomEngine() {
-}
+RandomEngine::~RandomEngine() = default;
 
 RandomState &RandomEngine::GetState() {
 	if (random_state) {
 		return *random_state;
 	}
-	random_state = make_uniq<RandomState>();
+	random_state = std::make_unique<RandomState>();
 #ifdef __linux__
 	idx_t random_seed = 0;
 	int result = -1;
@@ -45,7 +45,9 @@ RandomState &RandomEngine::GetState() {
 	}
 	random_state->pcg.seed(random_seed);
 #else
-	random_state->pcg.seed(pcg_extras::seed_seq_from<std::random_device>());
+	std::random_device device;
+	std::seed_seq sequence {device(), device()};
+	random_state->pcg.seed(sequence);
 #endif
 	return *random_state;
 }
@@ -88,7 +90,7 @@ uint32_t RandomEngine::NextRandomInteger32(uint32_t min, uint32_t max) {
 
 void RandomEngine::SetSeed(uint64_t seed) {
 	if (!random_state) {
-		random_state = make_uniq<RandomState>();
+		random_state = std::make_unique<RandomState>();
 	}
 	random_state->pcg.seed(seed);
 }
@@ -96,7 +98,7 @@ void RandomEngine::SetSeed(uint64_t seed) {
 void RandomEngine::RandomData(duckdb::data_ptr_t data, duckdb::idx_t len) {
 	while (len) {
 		const auto random_integer = NextRandomInteger();
-		const auto next = duckdb::MinValue<duckdb::idx_t>(len, sizeof(random_integer));
+		const auto next = std::min<duckdb::idx_t>(len, sizeof(random_integer));
 		memcpy(data, duckdb::const_data_ptr_cast(&random_integer), next);
 		data += next;
 		len -= next;

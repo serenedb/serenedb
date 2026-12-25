@@ -8,24 +8,17 @@
 
 namespace duckdb {
 
-PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, vector<LogicalType> types_p, PhysicalOperator &child,
+PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalType> types_p, PhysicalOperator &child,
                              BoundPivotInfo bound_pivot_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PIVOT, std::move(types_p), child.estimated_cardinality),
       bound_pivot(std::move(bound_pivot_p)) {
 	children.push_back(child);
-	for (idx_t p = 0; p < bound_pivot.pivot_values.size(); p++) {
-		auto entry = pivot_map.find(bound_pivot.pivot_values[p]);
-		if (entry != pivot_map.end()) {
-			continue;
-		}
-		pivot_map[bound_pivot.pivot_values[p]] = bound_pivot.group_count + p;
-	}
 	// extract the empty aggregate expressions
 	for (auto &aggr_expr : bound_pivot.aggregates) {
 		auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 		// for each aggregate, initialize an empty aggregate state and finalize it immediately
 		AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-		auto state = make_unsafe_uniq_array<data_t>(aggr.Function().GetStateSizeCallback()(state_input));
+		auto state = std::make_unique_for_overwrite<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
 		data_ptr_t state_ptr = state.get();
 		aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
 		Vector state_vector(Value::POINTER(CastPointerToValue(state.get())), count_t(1));
@@ -43,9 +36,11 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 	for (idx_t i = 0; i < bound_pivot.group_count; i++) {
 		chunk.data[i].Reference(input.data[i]);
 	}
-	auto pivot_column_lists = FlatVector::GetData<list_entry_t>(input.data.back());
-	auto &pivot_column_values = ListVector::GetChild(input.data.back());
-	auto pivot_columns = FlatVector::GetData<string_t>(pivot_column_values);
+	const auto position_lists = FlatVector::GetData<list_entry_t>(input.data.back());
+	const auto &position_lists_validity = FlatVector::Validity(input.data.back());
+	UnifiedVectorFormat position_format;
+	ListVector::GetChild(input.data.back()).ToUnifiedFormat(position_format);
+	const auto positions = UnifiedVectorFormat::GetData<int32_t>(position_format);
 
 	// initialize all aggregate columns with the empty aggregate value
 	// if there are multiple aggregates the columns are in order of [AGGR1][AGGR2][AGGR1][AGGR2]
@@ -68,10 +63,13 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 		idx_t element;
 		idx_t column;
 	};
-	vector<PivotMatch> matches;
-	vector<idx_t> column_start(value_columns + 1, 0);
+	std::vector<PivotMatch> matches;
+	std::vector<idx_t> column_start(value_columns + 1, 0);
 	for (idx_t r = 0; r < input.size(); r++) {
-		auto list = pivot_column_lists[r];
+		if (!position_lists_validity.RowIsValid(r)) {
+			continue;
+		}
+		const auto list = position_lists[r];
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);
 			if (list.length != pivot_value_lists[r].length) {
@@ -79,14 +77,12 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 			}
 		}
 		for (idx_t l = 0; l < list.length; l++) {
-			// figure out the column value number of this list
-			auto &column_name = pivot_columns[list.offset + l];
-			auto entry = pivot_map.find(column_name);
-			if (entry == pivot_map.end()) {
-				// column entry not found in map - that means this element is explicitly excluded from the pivot list
+			const auto element = position_format.sel->get_index(list.offset + l);
+			if (!position_format.validity.RowIsValid(element)) {
+				// no position - that means this element is explicitly excluded from the pivot list
 				continue;
 			}
-			auto column = entry->second - bound_pivot.group_count;
+			const auto column = static_cast<idx_t>(positions[element]) * aggregate_count;
 			matches.push_back({r, l, column});
 			for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 				column_start[column + aggr + 1]++;
@@ -96,9 +92,9 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 	for (idx_t c = 0; c < value_columns; c++) {
 		column_start[c + 1] += column_start[c];
 	}
-	vector<idx_t> next(column_start.begin(), column_start.end() - 1);
-	vector<idx_t> target_rows(column_start.back());
-	SelectionVector sources(MaxValue<idx_t>(column_start.back(), 1));
+	std::vector<idx_t> next(column_start.begin(), column_start.end() - 1);
+	std::vector<idx_t> target_rows(column_start.back());
+	SelectionVector sources(std::max<idx_t>(column_start.back(), 1));
 	for (auto &match : matches) {
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);

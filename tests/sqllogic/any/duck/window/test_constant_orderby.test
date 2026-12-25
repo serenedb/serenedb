@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 
 # description: Constant window aggregation functionality.

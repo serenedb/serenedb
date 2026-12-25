@@ -2,7 +2,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
@@ -10,6 +9,9 @@
 #include "iresearch/json/json_deserializer.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -30,15 +32,15 @@ struct JsonSerializePlanBindData : public FunctionData {
 	}
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
 	}
 };
 
-static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
 		throw BinderException("json_serialize_plan takes at least one argument");
@@ -84,13 +86,14 @@ static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &i
 			}
 			optimize = BooleanValue::Get(input.GetConstant(i));
 		} else {
-			throw BinderException(StringUtil::Format("json_serialize_plan: Unknown argument %s", alias));
+			throw BinderException(
+			    absl::StrCat("json_serialize_plan: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
-	return make_uniq<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
+	return std::make_unique<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
 }
 
-static bool OperatorSupportsSerialization(LogicalOperator &op, string &operator_name) {
+static bool OperatorSupportsSerialization(LogicalOperator &op, std::string &operator_name) {
 	for (auto &child : op.children) {
 		if (!OperatorSupportsSerialization(*child, operator_name)) {
 			return false;
@@ -121,7 +124,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 		return JSONCommon::WriteTo(result, input.GetSize(), writer, [&]() {
 			try {
 				Parser parser(state.GetContext());
-				parser.ParseQuery(input.GetString());
+				parser.ParseQuery(input.AsView());
 
 				writer.StartObject();
 				writer.Key("error");
@@ -143,10 +146,10 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 					plan->ResolveOperatorTypes();
 
 					ColumnBindingResolver resolver;
-					LogicalPlanVerifier::Verify(context, *plan);
+					LogicalPlanVerifier::Verify(*plan);
 					resolver.VisitOperator(*plan);
 
-					string operator_name;
+					std::string operator_name;
 					if (!OperatorSupportsSerialization(*plan, operator_name)) {
 						throw InvalidInputException("Operator '%s' does not support serialization", operator_name);
 					}
@@ -157,23 +160,10 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 				}
 				writer.EndArray();
 				writer.EndObject();
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				writer.Clear();
-				writer.StartObject();
-				writer.Key("error");
-				writer.Boolean(true);
-				// error type and message
-				writer.Key("error_type");
-				writer.String(StringUtil::Lower(Exception::ExceptionTypeToString(error.Type())));
-				writer.Key("error_message");
-				writer.String(error.RawMessage().c_str());
-				// add extra info
-				for (auto &entry : error.ExtraInfo()) {
-					writer.Key(entry.first.c_str());
-					writer.String(entry.second.c_str());
-				}
-				writer.EndObject();
+			} catch (const OutOfMemoryException &) {
+				throw;
+			} catch (const std::exception &ex) {
+				WriteJSONError(writer, ex);
 			}
 		});
 	});

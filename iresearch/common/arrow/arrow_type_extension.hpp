@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include <mutex>
 
@@ -17,27 +17,25 @@ namespace duckdb {
 class ArrowSchemaMetadata;
 struct DuckDBArrowSchemaHolder;
 
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowExtensionMetadata {
 public:
 	ArrowExtensionMetadata() {
 	}
 
-	ArrowExtensionMetadata(string extension_name, string vendor_name, string type_name, string arrow_format);
+	ArrowExtensionMetadata(std::string extension_name, std::string vendor_name, std::string type_name, std::string arrow_format);
 
 	hash_t GetHash() const;
 
-	string ToString() const;
+	std::string GetExtensionName() const;
 
-	string GetExtensionName() const;
+	std::string GetVendorName() const;
 
-	string GetVendorName() const;
+	std::string GetTypeName() const;
 
-	string GetTypeName() const;
+	std::string GetArrowFormat() const;
 
-	string GetArrowFormat() const;
-
-	void SetArrowFormat(string arrow_format);
+	void SetArrowFormat(std::string arrow_format);
 
 	bool IsCanonical() const;
 
@@ -48,14 +46,14 @@ public:
 
 private:
 	//! The extension name (e.g., 'arrow.uuid', 'arrow.opaque',...)
-	string extension_name {};
+	std::string extension_name {};
 	//! If the extension name is 'arrow.opaque' a vendor and type must be defined.
 	//! The vendor_name is the system that produced the type (e.g., DuckDB)
-	string vendor_name {};
+	std::string vendor_name {};
 	//! The type_name is the name of the type produced by the vendor (e.g., hugeint)
-	string type_name {};
+	std::string type_name {};
 	//! The arrow format (e.g., z)
-	string arrow_format {};
+	std::string arrow_format {};
 };
 
 class ArrowTypeExtension;
@@ -64,36 +62,34 @@ typedef void (*populate_arrow_schema_t)(DuckDBArrowSchemaHolder &root_holder, Ar
                                         const LogicalType &type, ClientContext &context,
                                         const ArrowTypeExtension &extension);
 
-typedef unique_ptr<ArrowType> (*get_type_t)(ClientContext &context, const ArrowSchema &schema,
+typedef std::unique_ptr<ArrowType> (*get_type_t)(ClientContext &context, const ArrowSchema &schema,
                                             const ArrowSchemaMetadata &schema_metadata);
 
 class ArrowTypeExtension {
 public:
 	ArrowTypeExtension() {};
 	//! This type is not registered, so we just use whatever is the format and hope for the best
-	explicit ArrowTypeExtension(ArrowExtensionMetadata &extension_metadata, unique_ptr<ArrowType> type);
+	explicit ArrowTypeExtension(ArrowExtensionMetadata &extension_metadata, std::unique_ptr<ArrowType> type);
 	//! We either have simple extensions where we only return one type
-	ArrowTypeExtension(string extension_name, string arrow_format, shared_ptr<ArrowTypeExtensionData> type);
-	ArrowTypeExtension(string vendor_name, string type_name, string arrow_format,
-	                   shared_ptr<ArrowTypeExtensionData> type);
+	ArrowTypeExtension(std::string extension_name, std::string arrow_format, std::shared_ptr<ArrowTypeExtensionData> type);
+	ArrowTypeExtension(std::string vendor_name, std::string type_name, std::string arrow_format,
+	                   std::shared_ptr<ArrowTypeExtensionData> type);
 
 	//! We have complex extensions, where we can return multiple types, hence we must have callback functions to do so
-	ArrowTypeExtension(string extension_name, populate_arrow_schema_t populate_arrow_schema, get_type_t get_type,
-	                   shared_ptr<ArrowTypeExtensionData> type);
-	ArrowTypeExtension(string vendor_name, string type_name, populate_arrow_schema_t populate_arrow_schema,
-	                   get_type_t get_type, shared_ptr<ArrowTypeExtensionData> type, cast_arrow_duck_t arrow_to_duckdb,
+	ArrowTypeExtension(std::string extension_name, populate_arrow_schema_t populate_arrow_schema, get_type_t get_type,
+	                   std::shared_ptr<ArrowTypeExtensionData> type);
+	ArrowTypeExtension(std::string vendor_name, std::string type_name, populate_arrow_schema_t populate_arrow_schema,
+	                   get_type_t get_type, std::shared_ptr<ArrowTypeExtensionData> type, cast_arrow_duck_t arrow_to_duckdb,
 	                   cast_duck_arrow_t duckdb_to_arrow);
 
 	ArrowExtensionMetadata GetInfo() const;
 
-	unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                              const ArrowSchemaMetadata &schema_metadata) const;
 
-	shared_ptr<ArrowTypeExtensionData> GetTypeExtension() const;
+	std::shared_ptr<ArrowTypeExtensionData> GetTypeExtension() const;
 
 	LogicalType GetLogicalType() const;
-
-	bool HasType() const;
 
 	static void PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 	                                const LogicalType &duckdb_type, ClientContext &context,
@@ -108,7 +104,7 @@ private:
 	//! Extension Info from Arrow
 	ArrowExtensionMetadata extension_metadata;
 	//! Arrow Extension Type
-	shared_ptr<ArrowTypeExtensionData> type_extension;
+	std::shared_ptr<ArrowTypeExtensionData> type_extension;
 };
 
 struct HashArrowTypeExtension {
@@ -117,28 +113,9 @@ struct HashArrowTypeExtension {
 	}
 };
 
-struct TypeInfo {
-	explicit TypeInfo(const LogicalType &type);
-	explicit TypeInfo(string alias);
-	string alias;
-	LogicalTypeId type;
-	hash_t GetHash() const;
-	bool operator==(const TypeInfo &other) const;
-};
-
-struct HashTypeInfo {
-	size_t operator()(TypeInfo const &type_info) const noexcept {
-		return type_info.GetHash();
-	}
-};
-
-//! The set of encoding functions
-struct ArrowTypeExtensionSet {
-	ArrowTypeExtensionSet() {};
-	static void Initialize(const DBConfig &config);
-	mutex lock;
-	unordered_map<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
-	unordered_map<TypeInfo, vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
-};
+DUCKDB_API ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info);
+DUCKDB_API ArrowTypeExtension GetArrowExtension(const LogicalType &type);
+DUCKDB_API bool HasArrowExtension(const LogicalType &type);
+DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info);
 
 } // namespace duckdb

@@ -19,18 +19,15 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_PRAGMA;
 
 public:
-	explicit LogicalPragma(unique_ptr<BoundPragmaInfo> info_p)
+	explicit LogicalPragma(std::unique_ptr<BoundPragmaInfo> info_p)
 	    : LogicalOperator(LogicalOperatorType::LOGICAL_PRAGMA), info(std::move(info_p)) {
 	}
 
-	unique_ptr<BoundPragmaInfo> info;
+	std::unique_ptr<BoundPragmaInfo> info;
 
 public:
 	idx_t EstimateCardinality(ClientContext &context) override;
-	//! Skips the serialization check in VerifyPlan
-	bool SupportSerialization() const override {
-		return false;
-	}
+	bool SupportSerialization() const final { return false; }
 
 protected:
 	void ResolveTypes() override {

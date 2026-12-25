@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/render_tree.hpp"
 
@@ -23,8 +23,7 @@ class JSONTreeRenderer : public TreeRenderer {
 public:
 	explicit JSONTreeRenderer() {
 	}
-	~JSONTreeRenderer() override {
-	}
+	~JSONTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;
@@ -33,7 +32,7 @@ public:
 
 	//! Profiler JSON output: the full query profile result tree (with query-level metrics)
 	void RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) override;
-	string RenderProfilerDisabled() override;
+	std::string RenderProfilerDisabled() override;
 };
 
 } // namespace duckdb

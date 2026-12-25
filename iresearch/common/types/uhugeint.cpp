@@ -1,8 +1,7 @@
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/limits.hpp"
+#include <algorithm>
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/windows_undefs.hpp"
@@ -58,9 +57,9 @@ const uhugeint_t Uhugeint::POWERS_OF_TEN[] {
     uhugeint_t(1000000000000000000) * uhugeint_t(1000000000000000000) * uhugeint_t(10),
     uhugeint_t(1000000000000000000) * uhugeint_t(1000000000000000000) * uhugeint_t(100)};
 
-string Uhugeint::ToString(uhugeint_t input) {
+std::string Uhugeint::ToString(uhugeint_t input) {
 	char buffer[NumberText::SLACK];
-	return string(buffer, NumberText::WriteUnsigned(input, buffer));
+	return std::string(buffer, NumberText::WriteUnsigned(input, buffer));
 }
 
 //===--------------------------------------------------------------------===//
@@ -76,7 +75,7 @@ bool Uhugeint::TryCast(uhugeint_t input, float &result) {
 
 template <class REAL_T>
 bool CastUhugeintToFloating(uhugeint_t input, REAL_T &result) {
-	result = REAL_T(input.lower) + REAL_T(input.upper) * REAL_T(NumericLimits<uint64_t>::Maximum());
+	result = REAL_T(input.lower) + REAL_T(input.upper) * REAL_T(std::numeric_limits<uint64_t>::max());
 	return true;
 }
 
@@ -105,8 +104,8 @@ bool ConvertFloatingToUhugeint(REAL_T value, uhugeint_t &result) {
 	if (value < 0 || value >= 340282366920938463463374607431768211456.0) {
 		return false;
 	}
-	result.lower = (uint64_t)fmod(value, REAL_T(NumericLimits<uint64_t>::Maximum()));
-	result.upper = (uint64_t)(value / REAL_T(NumericLimits<uint64_t>::Maximum()));
+	result.lower = (uint64_t)fmod(value, REAL_T(std::numeric_limits<uint64_t>::max()));
+	result.upper = (uint64_t)(value / REAL_T(std::numeric_limits<uint64_t>::max()));
 	return true;
 }
 
@@ -127,7 +126,11 @@ uhugeint_t::operator hugeint_t() const {
 	return {static_cast<int64_t>(this->upper), this->lower};
 }
 
-string uhugeint_t::ToString() const {
+[[noreturn, gnu::noinline]] void Uhugeint::ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs) {
+	throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
+}
+
+std::string uhugeint_t::ToString() const {
 	return Uhugeint::ToString(*this);
 }
 

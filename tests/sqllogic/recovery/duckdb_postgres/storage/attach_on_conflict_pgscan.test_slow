@@ -77,7 +77,7 @@ select * from tbl;
 3	30	3
 
 # The ON CONFLICT does not refer to a column that's indexed on, so it's never true
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error there is no unique or exclusion constraint matching the ON CONFLICT specification
 insert into tbl VALUES
 	(3,5,1)
 ON CONFLICT (k) DO UPDATE SET k = excluded.k;
@@ -191,3 +191,45 @@ select * from tbl;
 3	30	10
 4	2	3
 5	1	0
+
+# A key without a collation is compared as the remote constraint compares it, whatever default_collation is
+statement ok
+CREATE OR REPLACE TABLE tbl_text (k VARCHAR PRIMARY KEY, n INT);
+
+statement ok
+INSERT INTO tbl_text VALUES ('a', 1);
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+statement ok
+INSERT INTO tbl_text SELECT 'A', 2 ON CONFLICT (k) DO UPDATE SET n = excluded.n;
+
+statement ok
+INSERT INTO tbl_text SELECT 'b', 3 UNION ALL SELECT 'B', 4 ON CONFLICT (k) DO NOTHING;
+
+statement ok
+RESET SESSION default_collation;
+
+query
+SELECT k, n FROM tbl_text ORDER BY n;
+----
+a	1
+A	2
+b	3
+B	4
+
+# Of the rows with one key the last one is used, rows without a key don't conflict
+statement ok
+CREATE OR REPLACE TABLE tbl_repeated (u INT UNIQUE, n INT);
+
+statement ok
+INSERT INTO tbl_repeated VALUES (1, 1), (1, 2), (NULL, 3), (NULL, 4), (1, 5)
+ON CONFLICT (u) DO UPDATE SET n = excluded.n;
+
+query
+SELECT u, n FROM tbl_repeated ORDER BY n;
+----
+NULL	3
+NULL	4
+1	5

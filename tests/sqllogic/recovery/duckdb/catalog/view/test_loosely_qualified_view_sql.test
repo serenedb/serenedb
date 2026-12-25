@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -31,18 +30,23 @@ statement ok
 create or replace view v1 as
 from s1.t1;
 
+# the new query keeps the column name col: serened, as PostgreSQL, can't rename a column of a view it replaces
 onlyif view_version=subquery_ref
 statement ok
 create or replace view v1 as
-from (select col+5 from s1.t1);
+from (select col+5 AS col from s1.t1);
 
+# serened names the scalar subquery's column ?column?, so the view would rename col: https://github.com/serenedb/serenedb/issues/3641
 onlyif view_version=subquery_expr
-statement ok
+statement error
 create or replace view v1 as
 select (from s1.t1)
+----
+db error: ERROR: cannot change name of view column "col" to "?column?"
+
 
 query rowsort expected_res
-from db1.v1;
+from db1.public.v1;
 ----
 
 statement ok
@@ -50,7 +54,7 @@ use db2.s1;
 
 # Try selecting from the v1 view (querying db1.s1.t1)
 query rowsort expected_res
-from db1.v1;
+from db1.public.v1;
 ----
 
 reset label expected_res

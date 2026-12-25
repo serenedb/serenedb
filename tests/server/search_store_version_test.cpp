@@ -69,7 +69,7 @@ void CommitNames(const ::tests::IndexDir& dir,
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(value)[0] =
       duckdb::StringVector::AddString(value, name.data(), name.size());
     duckdb::FlatVector::ValidityMutable(value).SetAllValid(1);
-    column.Append(doc.DocId() - irs::doc_limits::min(), value, 1);
+    column.Append(doc.DocId(), value, 1);
   }
   dir.Commit(session);
 }
@@ -79,7 +79,7 @@ TEST(StoreVersionStatsTest, TermRangesSpanSegments) {
   constexpr irs::field_id kFirst = 8;
   constexpr irs::field_id kAbsent = 9;
   constexpr auto kFeatures = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("term_ranges")};
+  ::tests::IndexDir dir{MemoryRoot("term_ranges")};
   const auto add = [&](irs::SegmentSession& session, std::string_view both,
                        std::string_view first) {
     auto doc = session.Insert();
@@ -122,7 +122,7 @@ TEST(StoreVersionStatsTest, TermRangesSpanSegments) {
 }
 
 TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("stats_on_first_use")};
+  ::tests::IndexDir dir{MemoryRoot("stats_on_first_use")};
   CommitNames(dir, {"B", "D"});
   CommitNames(dir, {"A", "A"});
   ASSERT_EQ(2, dir.Read().size());
@@ -150,7 +150,7 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
 }
 
 TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("stats_unopened")};
+  ::tests::IndexDir dir{MemoryRoot("stats_unopened")};
   CommitNames(dir, {"B", "D"});
   CommitNames(dir, {"A", "A"});
 

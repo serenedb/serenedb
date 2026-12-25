@@ -12,10 +12,10 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 #include <absl/base/attributes.h>
+#include <span>
 
 namespace duckdb {
 class BaseStatistics;
@@ -34,7 +34,6 @@ enum class StringStatsType {
 
 struct StringStatsData {
 	constexpr static uint32_t CURRENT_MAX_STRING_MINMAX_SIZE = 12;
-	constexpr static uint32_t LEGACY_MAX_STRING_MINMAX_SIZE = 8;
 	constexpr static uint32_t MAXIMUM_MIN_STRING_LENGTH = (1 << 21U) - 1;
 
 	//! The minimum value of the segment, potentially truncated depending on min_type
@@ -109,7 +108,7 @@ struct StringStats {
 	DUCKDB_API static child_list_t<Value> ToStruct(const BaseStatistics &stats);
 
 	DUCKDB_API static FilterPropagateResult CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-	                                                     array_ptr<const Value> constants);
+	                                                     std::span<const Value> constants);
 	DUCKDB_API static FilterPropagateResult CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
 	                                                     string_t constant);
 	DUCKDB_API static int8_t CompareStringStats(string_t input, string_t stats, StringStatsType type);

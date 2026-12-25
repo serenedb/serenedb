@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/join/physical_asof_join.hpp"
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/sorting/sort_strategy.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
@@ -13,11 +13,13 @@
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-                                   PhysicalOperator &right, vector<column_t> lhs_partition_cols,
-                                   vector<column_t> rhs_partition_cols)
+                                   PhysicalOperator &right, std::vector<column_t> lhs_partition_cols,
+                                   std::vector<column_t> rhs_partition_cols)
     : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN, std::move(op.conditions), op.join_type,
                              op.estimated_cardinality),
       comparison_type(ExpressionType::INVALID) {
@@ -48,7 +50,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			break;
 		case ExpressionType::COMPARE_EQUAL:
 			null_sensitive.emplace_back(join_key_idx);
-			DUCKDB_EXPLICIT_FALLTHROUGH;
+			[[fallthrough]];
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			lhs_partitions.emplace_back(std::move(left_cond));
 			rhs_partitions.emplace_back(std::move(right_cond));
@@ -79,9 +81,9 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 //===--------------------------------------------------------------------===//
 class AsOfGlobalSinkState : public GlobalSinkState {
 public:
-	using SortStrategyPtr = unique_ptr<SortStrategy>;
-	using SortStrategySinkPtr = unique_ptr<GlobalSinkState>;
-	using PartitionMarkers = vector<OuterJoinMarker>;
+	using SortStrategyPtr = std::unique_ptr<SortStrategy>;
+	using SortStrategySinkPtr = std::unique_ptr<GlobalSinkState>;
+	using PartitionMarkers = std::vector<OuterJoinMarker>;
 
 	AsOfGlobalSinkState(ClientContext &client, const PhysicalAsOfJoin &op);
 
@@ -93,7 +95,7 @@ public:
 	}
 
 	optional_ptr<GlobalSinkState> GetOrCreatePartition(ClientContext &client, idx_t child) {
-		lock_guard<mutex> l(lock);
+		absl::MutexLock l(lock);
 		// find the state that corresponds to this partition and combine
 		auto &strategy_sink = strategy_sinks[child];
 		if (strategy_sink) {
@@ -113,14 +115,14 @@ public:
 	//! The child that is being materialised (right/1 then left/0)
 	size_t &child;
 	//! The child's partitioning description
-	array<SortStrategyPtr, 2> sort_strategies;
+	std::array<SortStrategyPtr, 2> sort_strategies;
 	//! The child's partitioning buffer
-	array<SortStrategySinkPtr, 2> strategy_sinks;
+	std::array<SortStrategySinkPtr, 2> strategy_sinks;
 };
 
 AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext &client, const PhysicalAsOfJoin &op) : op(op), child(op.child) {
 	// Set up partitions for both sides
-	const vector<unique_ptr<BaseStatistics>> partitions_stats;
+	const std::vector<std::unique_ptr<BaseStatistics>> partitions_stats;
 	auto &lhs = op.children[0].get();
 	OperatorPartitionInfo empty_info;
 	const OperatorPartitionInfo &lhs_partition_info =
@@ -143,7 +145,7 @@ AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext &client, const PhysicalAs
 //===--------------------------------------------------------------------===//
 class AsOfLocalSinkState : public LocalSinkState {
 public:
-	using LocalStatePtr = unique_ptr<LocalSinkState>;
+	using LocalStatePtr = std::unique_ptr<LocalSinkState>;
 
 	AsOfLocalSinkState(ExecutionContext &context, AsOfGlobalSinkState &gsink) {
 		auto &sort_strategy = *gsink.sort_strategies[gsink.child];
@@ -170,16 +172,16 @@ public:
 //===--------------------------------------------------------------------===//
 // GetGlobalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSinkState> PhysicalAsOfJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<AsOfGlobalSinkState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalAsOfJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<AsOfGlobalSinkState>(context, *this);
 }
 
 //===--------------------------------------------------------------------===//
 // GetLocalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<LocalSinkState> PhysicalAsOfJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalAsOfJoin::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gsink = sink_state->Cast<AsOfGlobalSinkState>();
-	return make_uniq<AsOfLocalSinkState>(context, gsink);
+	return std::make_unique<AsOfLocalSinkState>(context, gsink);
 }
 
 //===--------------------------------------------------------------------===//
@@ -258,7 +260,7 @@ SinkFinalizeType PhysicalAsOfJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 
 	//	Finalize all the partitions
 	SinkFinalizeType result = SinkFinalizeType::READY;
-	lock_guard<mutex> sinks_guard(gstate.lock);
+	absl::MutexLock sinks_guard(gstate.lock);
 	auto &partition_sink = gstate.strategy_sinks[gstate.child];
 	OperatorSinkFinalizeInput hfinalize {*partition_sink, finalize.interrupt_state};
 	result = sort_strategy.Finalize(client, hfinalize);
@@ -301,8 +303,8 @@ struct AsOfSourceTask {
 
 class AsOfPayloadScanner {
 public:
-	using Types = vector<LogicalType>;
-	using Columns = vector<column_t>;
+	using Types = std::vector<LogicalType>;
+	using Columns = std::vector<column_t>;
 
 	AsOfPayloadScanner(const SortedRun &sorted_run, const SortStrategy &sort_strategy);
 	idx_t Base() const {
@@ -315,11 +317,11 @@ public:
 		return count - scanned;
 	}
 	idx_t NextSize() const {
-		return MinValue<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
+		return std::min<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
 	}
 	void SeekBlock(idx_t block_idx) {
 		chunk_idx = block_idx;
-		base = MinValue<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
+		base = std::min<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
 		scanned = base;
 	}
 	inline void SeekRow(idx_t row_idx) {
@@ -349,8 +351,7 @@ private:
 		{
 			auto writer = FlatVector::Writer<SORT_KEY *>(sort_key_pointers, result_count);
 			for (idx_t i = 0; i < result_count; ++i) {
-				const auto idx = block_state.GetIndex(chunk_idx, i);
-				writer.WriteValue(&itr[idx]);
+				writer.WriteValue(&itr[i]);
 			}
 		}
 
@@ -395,7 +396,7 @@ AsOfPayloadScanner::AsOfPayloadScanner(const SortedRun &sorted_run, const SortSt
 
 class AsOfHashGroup {
 public:
-	using HashGroupPtr = unique_ptr<SortedRun>;
+	using HashGroupPtr = std::unique_ptr<SortedRun>;
 	using ChunkRow = SortStrategy::ChunkRow;
 
 	template <typename T>
@@ -436,15 +437,17 @@ public:
 
 	//! The maximum number of chunks that we will scan for each state
 	idx_t MaximumChunks() const {
-		return MaxValue(LeftChunks(), RightChunks());
+		return std::max(LeftChunks(), RightChunks());
 	}
 
 	//! Try to move to the next stage
 	bool TryPrepareNextStage();
 	//! Try to get another task for this group
 	bool TryNextTask(AsOfSourceTask &task);
-	//! Finish the given task. Returns true if there are no more tasks.
-	bool FinishTask(AsOfSourceTask &task);
+	//! The left and right runs that no task needs any more
+	using FinishedRuns = std::array<HashGroupPtr, 2>;
+	//! Finish the given task, handing over the runs it was the last to need. Returns true if there are no more tasks.
+	bool FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -467,9 +470,9 @@ public:
 	//! The the number of blocks per thread.
 	idx_t per_thread = 0;
 	//! The the number of tasks per stage.
-	vector<idx_t> stage_tasks;
+	std::vector<idx_t> stage_tasks;
 	//! The the first task in the stage.
-	vector<idx_t> stage_begin;
+	std::vector<idx_t> stage_begin;
 	//! The next task to process
 	idx_t next_task = 0;
 	//! Count of sorting tasks completed
@@ -552,7 +555,13 @@ bool AsOfHashGroup::TryPrepareNextStage() {
 		break;
 	case AsOfJoinSourceStage::GET:
 		if (gotten >= stage_tasks[size_t(stage)]) {
-			stage = AsOfJoinSourceStage::LEFT;
+			if (stage_tasks[size_t(AsOfJoinSourceStage::LEFT)]) {
+				stage = AsOfJoinSourceStage::LEFT;
+			} else if (stage_tasks[size_t(AsOfJoinSourceStage::RIGHT)]) {
+				stage = AsOfJoinSourceStage::RIGHT;
+			} else {
+				stage = AsOfJoinSourceStage::DONE;
+			}
 			return true;
 		}
 		break;
@@ -602,13 +611,13 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	case AsOfJoinSourceStage::SORT:
 		task.begin_idx = task.thread_idx * per_thread;
 		task.max_idx = LeftChunks() + RightChunks();
-		task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+		task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		break;
 	case AsOfJoinSourceStage::MATERIALIZE:
 		if (!left_group || !right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks() + RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::GET:
@@ -620,14 +629,14 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 		if (left_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -640,7 +649,7 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	return true;
 }
 
-bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
+bool AsOfHashGroup::FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs) {
 	//	Inside the lock
 	switch (task.stage) {
 	case AsOfJoinSourceStage::SORT:
@@ -649,15 +658,15 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	case AsOfJoinSourceStage::LEFT:
 		if (left_completed >= stage_tasks[size_t(task.stage)]) {
-			left_group.reset();
+			finished_runs[0] = std::move(left_group);
 			if (!IsRightOuter()) {
-				right_group.reset();
+				finished_runs[1] = std::move(right_group);
 			}
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_completed >= stage_tasks[size_t(task.stage)]) {
-			right_group.reset();
+			finished_runs[1] = std::move(right_group);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -665,16 +674,16 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	}
 
-	return (materialized + gotten + left_completed + right_completed) >= GetTaskCount();
+	return (sorted + materialized + gotten + left_completed + right_completed) >= GetTaskCount();
 }
 
 class AsOfLocalSourceState;
 
 class AsOfGlobalSourceState : public GlobalSourceState {
 public:
-	using AsOfHashGroupPtr = unique_ptr<AsOfHashGroup>;
-	using AsOfHashGroups = vector<AsOfHashGroupPtr>;
-	using HashedSourceStatePtr = unique_ptr<GlobalSourceState>;
+	using AsOfHashGroupPtr = std::unique_ptr<AsOfHashGroup>;
+	using AsOfHashGroups = std::vector<AsOfHashGroupPtr>;
+	using HashedSourceStatePtr = std::unique_ptr<GlobalSourceState>;
 	using Task = AsOfSourceTask;
 	using TaskPtr = optional_ptr<Task>;
 	using PartitionBlock = std::pair<idx_t, idx_t>;
@@ -689,29 +698,32 @@ public:
 		return !stopped && finished < total_tasks;
 	}
 
-	//! Assign a new task to the local state
-	bool TryNextTask(TaskPtr &task, Task &task_local);
+	//! Finish the current task (if any), advance the stages of the active groups and try to get the next task.
+	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
+	//! The caller frees the finished runs once it has released the lock.
+	bool TryNextTaskLocked(TaskPtr &task, Task &task_local, AsOfHashGroup::FinishedRuns &finished_runs)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
 	//! The source states for the hashed sort
-	array<HashedSourceStatePtr, 2> hashed_sources;
+	std::array<HashedSourceStatePtr, 2> hashed_sources;
 	//! The hash groups
 	AsOfHashGroups asof_groups;
 	//! The sorted list of (blocks, group_idx) pairs
-	vector<PartitionBlock> partition_blocks;
+	std::vector<PartitionBlock> partition_blocks;
 	//! The ordered set of active groups
-	vector<idx_t> active_groups;
+	std::vector<idx_t> active_groups;
 	//! The next group to start
-	atomic<idx_t> next_group;
+	std::atomic<idx_t> next_group;
 	//! The total number of tasks
 	idx_t total_tasks = 0;
 	//! The number of started tasks
-	atomic<idx_t> started;
+	std::atomic<idx_t> started;
 	//! The number of tasks finished.
-	atomic<idx_t> finished;
+	std::atomic<idx_t> finished;
 	//! Stop producing tasks
-	atomic<bool> stopped;
+	std::atomic<bool> stopped;
 	//! The progress of the tasks
 	TaskProgress task_progress;
 
@@ -723,8 +735,8 @@ public:
 protected:
 	//! Build task list
 	void CreateTaskList(ClientContext &client);
-	//! Finish a task
-	void FinishTask(TaskPtr task);
+	//! Finish a task, handing over the runs it was the last to need
+	void FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs);
 };
 
 AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const PhysicalAsOfJoin &op)
@@ -734,7 +746,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 
 	using ChunkRow = SortStrategy::ChunkRow;
 	using ChunkRows = SortStrategy::ChunkRows;
-	array<ChunkRows, 2> child_groups;
+	std::array<ChunkRows, 2> child_groups;
 
 	//	We know that the two sides have the same number of bins because we synchronised in both directions.
 	for (idx_t child = 0; child < child_groups.size(); ++child) {
@@ -748,7 +760,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 	//	Pivot into AsOfHashGroups using the unified partition key set.
 	auto &lhs_groups = child_groups[0];
 	auto &rhs_groups = child_groups[1];
-	const auto group_count = MaxValue<idx_t>(lhs_groups.size(), rhs_groups.size());
+	const auto group_count = std::max<idx_t>(lhs_groups.size(), rhs_groups.size());
 	for (idx_t bin_idx = 0; bin_idx < group_count; ++bin_idx) {
 		ChunkRow lhs_stats;
 		if (bin_idx < lhs_groups.size()) {
@@ -759,7 +771,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 			rhs_stats = rhs_groups[bin_idx];
 		}
 		const idx_t group_idx = asof_groups.size();
-		auto asof_group = make_uniq<AsOfHashGroup>(op, lhs_stats, rhs_stats, group_idx, bin_idx);
+		auto asof_group = std::make_unique<AsOfHashGroup>(op, lhs_stats, rhs_stats, group_idx, bin_idx);
 		asof_groups.emplace_back(std::move(asof_group));
 	}
 
@@ -780,7 +792,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext &client) {
 		}
 		partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 	const auto &max_block = partition_blocks.front();
 
 	//	Schedule the largest group on as many threads as possible
@@ -813,7 +825,7 @@ struct SortKeyPrefixComparisonResult {
 };
 
 struct SortKeyPrefixComparison {
-	unsafe_vector<SortKeyPrefixComparisonColumn> columns;
+	std::vector<SortKeyPrefixComparisonColumn> columns;
 	//! Two row buffer for measuring lhs and rhs widths for nested types.
 	//! Gross, but there is currently no way to measure the width of a single key
 	//! except as a side-effect of decoding it...
@@ -861,13 +873,17 @@ struct SortKeyPrefixComparison {
 					lhs_width = 1 + strlen(lhs_ptr);
 					rhs_width = 1 + strlen(rhs_ptr);
 				}
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				break;
 			case SortKeyPrefixComparisonType::NESTED:
 				decoded.Reset();
-				lhs_width = CreateSortKeyHelpers::DecodeSortKey(lhs_key, vec, 0, modifiers);
-				rhs_width = CreateSortKeyHelpers::DecodeSortKey(rhs_key, vec, 1, modifiers);
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				lhs_width = CreateSortKeyHelpers::DecodeSortKey(
+				    string_t(lhs_ptr, UnsafeNumericCast<uint32_t>(lhs_key.GetData() + lhs_key.GetSize() - lhs_ptr)),
+				    vec, 0, modifiers);
+				rhs_width = CreateSortKeyHelpers::DecodeSortKey(
+				    string_t(rhs_ptr, UnsafeNumericCast<uint32_t>(rhs_key.GetData() + rhs_key.GetSize() - rhs_ptr)),
+				    vec, 1, modifiers);
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				if (!cmp) {
 					cmp = (rhs_width < lhs_width) - (lhs_width < rhs_width);
 				}
@@ -890,7 +906,7 @@ struct SortKeyPrefixComparison {
 
 class AsOfProbeBuffer {
 public:
-	using Orders = vector<BoundOrderByNode>;
+	using Orders = std::vector<BoundOrderByNode>;
 	using Task = AsOfSourceTask;
 	using TaskPtr = optional_ptr<Task>;
 
@@ -933,8 +949,8 @@ public:
 	void EndLeftScan();
 
 	//! Create a new iterator for the sorted run
-	static unique_ptr<ExternalBlockIteratorState> CreateIteratorState(SortedRun &sorted) {
-		auto state = make_uniq<ExternalBlockIteratorState>(*sorted.key_data, sorted.payload_data.get());
+	static std::unique_ptr<ExternalBlockIteratorState> CreateIteratorState(SortedRun &sorted) {
+		auto state = std::make_unique<ExternalBlockIteratorState>(*sorted.key_data, sorted.payload_data.get());
 
 		// Unless we do this, we will only get values from the first chunk
 		Repin(*state);
@@ -962,6 +978,7 @@ public:
 	AsOfGlobalSourceState &gsource;
 	//! Is the inequality strict?
 	const bool strict;
+	bool fetch_next_left;
 	//! The current hash group
 	optional_ptr<AsOfHashGroup> asof_hash_group;
 	//! The task we are processing
@@ -970,8 +987,8 @@ public:
 	//	LHS scanning
 	optional_ptr<SortedRun> left_group;
 	OuterJoinMarker left_outer;
-	unique_ptr<ExternalBlockIteratorState> left_itr;
-	unique_ptr<AsOfPayloadScanner> lhs_scanner;
+	std::unique_ptr<ExternalBlockIteratorState> left_itr;
+	std::unique_ptr<AsOfPayloadScanner> lhs_scanner;
 	DataChunk lhs_payload;
 	ExpressionExecutor lhs_executor;
 	DataChunk lhs_keys;
@@ -982,9 +999,9 @@ public:
 	//	RHS scanning
 	optional_ptr<SortedRun> right_group;
 	optional_ptr<OuterJoinMarker> right_outer;
-	unique_ptr<ExternalBlockIteratorState> right_itr;
+	std::unique_ptr<ExternalBlockIteratorState> right_itr;
 	idx_t right_pos; // ExternalBlockIteratorState doesn't know this...
-	unique_ptr<AsOfPayloadScanner> rhs_scanner;
+	std::unique_ptr<AsOfPayloadScanner> rhs_scanner;
 	DataChunk rhs_payload;
 	DataChunk rhs_input;
 	SelectionVector rhs_match_sel;
@@ -992,14 +1009,13 @@ public:
 
 	//	Predicate evaluation
 	idx_t lhs_match_count;
-	bool fetch_next_left;
 
 	SortKeyPrefixComparison prefix;
 };
 
 AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &op, AsOfGlobalSourceState &gsource)
-    : client(client), op(op), gsource(gsource), strict(IsStrictComparison(op.comparison_type)),
-      left_outer(IsLeftOuterJoin(op.join_type)), lhs_executor(client), fetch_next_left(true) {
+    : client(client), op(op), gsource(gsource), strict(IsStrictComparison(op.comparison_type)), fetch_next_left(true),
+      left_outer(IsLeftOuterJoin(op.join_type)), lhs_executor(client) {
 	lhs_keys.Initialize(client, op.join_key_types);
 	for (const auto &cond : op.conditions) {
 		lhs_executor.AddExpression(cond.GetLHS());
@@ -1014,21 +1030,21 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &
 	left_outer.Initialize(STANDARD_VECTOR_SIZE);
 
 	//	If we have equality predicates, set up the prefix data.
-	vector<LogicalType> prefix_types;
+	std::vector<LogicalType> prefix_types;
 	for (idx_t i = 0; i < op.conditions.size() - 1; ++i) {
 		const auto &cond = op.conditions[i];
 		const auto &type = cond.GetLHS().GetReturnType();
 		prefix_types.emplace_back(type);
 		SortKeyPrefixComparisonColumn col;
 		col.size = DConstants::INVALID_INDEX;
-		switch (type.id()) {
-		case LogicalTypeId::VARCHAR:
-		case LogicalTypeId::BLOB:
-			col.type = SortKeyPrefixComparisonType::VARCHAR;
+		switch (type.InternalType()) {
+		case PhysicalType::VARCHAR:
+			col.type = type.id() == LogicalTypeId::VARCHAR ? SortKeyPrefixComparisonType::VARCHAR
+			                                               : SortKeyPrefixComparisonType::NESTED;
 			break;
-		case LogicalTypeId::STRUCT:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::ARRAY:
+		case PhysicalType::STRUCT:
+		case PhysicalType::LIST:
+		case PhysicalType::ARRAY:
 			col.type = SortKeyPrefixComparisonType::NESTED;
 			break;
 		default:
@@ -1074,7 +1090,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 		throw NotImplementedException("Unsupported comparison type for ASOF join");
 	}
 
-	lhs_scanner = make_uniq<AsOfPayloadScanner>(*left_group, *gsink.sort_strategies[0]);
+	lhs_scanner = std::make_unique<AsOfPayloadScanner>(*left_group, *gsink.sort_strategies[0]);
 	lhs_scanner->SeekBlock(task->begin_idx);
 	left_itr = CreateIteratorState(*left_group);
 
@@ -1085,7 +1101,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 		right_outer = &asof_hash_group->right_outer;
 		if (right_group && right_group->Count()) {
 			right_itr = CreateIteratorState(*right_group);
-			rhs_scanner = make_uniq<AsOfPayloadScanner>(*right_group, *gsink.sort_strategies[1]);
+			rhs_scanner = std::make_unique<AsOfPayloadScanner>(*right_group, *gsink.sort_strategies[1]);
 		}
 	}
 }
@@ -1126,11 +1142,7 @@ void AsOfProbeBuffer::ScanLeft() {
 }
 
 void AsOfProbeBuffer::EndLeftScan() {
-	if (task->stage != AsOfJoinSourceStage::LEFT) {
-		return;
-	}
-	task->stage = AsOfJoinSourceStage::DONE;
-
+	D_ASSERT(task->stage == AsOfJoinSourceStage::LEFT);
 	D_ASSERT(asof_hash_group);
 	asof_hash_group->left_completed++;
 
@@ -1187,7 +1199,7 @@ void AsOfProbeBuffer::ResolveJoin(idx_t *matches) {
 		//	Binary search for the first non-matching value using radix iterators
 		//	The previous value (which we know exists) is the match
 		auto first = begin + bound / 2;
-		auto last = MinValue<idx_t>(begin + bound, right_group->Count());
+		auto last = std::min<idx_t>(begin + bound, right_group->Count());
 		while (first < last) {
 			const auto mid = first + (last - first) / 2;
 			if (Compare(right_key[mid], left_key[left_pos], strict)) {
@@ -1333,8 +1345,8 @@ void AsOfProbeBuffer::GetData(ExecutionContext &context, DataChunk &chunk) {
 	}
 }
 
-unique_ptr<GlobalSourceState> PhysicalAsOfJoin::GetGlobalSourceState(ClientContext &client) const {
-	return make_uniq<AsOfGlobalSourceState>(client, *this);
+std::unique_ptr<GlobalSourceState> PhysicalAsOfJoin::GetGlobalSourceState(ClientContext &client) const {
+	return std::make_unique<AsOfGlobalSourceState>(client, *this);
 }
 
 class AsOfLocalSourceState : public LocalSourceState {
@@ -1347,8 +1359,10 @@ public:
 
 	//! Task management
 	bool TaskFinished() const;
-	//! Assign the next task
-	bool TryAssignTask();
+	//! Release the local state of the current task (if any) and record its completion in its hash group
+	void FinishTask();
+	//! Set up the local state for executing a task acquired through AsOfGlobalSourceState::TryNextTaskLocked
+	void InitializeTask();
 
 	void ExecuteSortTask(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &source);
 	void ExecuteMaterializeTask(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &source);
@@ -1398,13 +1412,17 @@ public:
 	//! The rhs group
 	HashGroupPtr hash_group;
 	//! The read cursor
-	unique_ptr<AsOfPayloadScanner> scanner;
+	std::unique_ptr<AsOfPayloadScanner> scanner;
 	//! The right outer buffer
 	DataChunk rhs_chunk;
 	//! The right outer slicer
 	SelectionVector rsel;
 	//! Pointer to the right marker
 	const bool *rhs_matches = {};
+
+	//! Whether this task has produced any rows yet.
+	//! A task that has produced rows must not block waiting for other tasks: the sink may be waiting for it.
+	bool produced = false;
 };
 
 AsOfLocalSourceState::AsOfLocalSourceState(ExecutionContext &context, AsOfGlobalSourceState &gsource,
@@ -1438,7 +1456,7 @@ void AsOfLocalSourceState::BeginRightScan() {
 		return;
 	}
 	auto &gsink = gsource.op.sink_state->Cast<AsOfGlobalSinkState>();
-	scanner = make_uniq<AsOfPayloadScanner>(*hash_group, *gsink.sort_strategies[1]);
+	scanner = std::make_unique<AsOfPayloadScanner>(*hash_group, *gsink.sort_strategies[1]);
 	scanner->SeekBlock(task->begin_idx);
 
 	rhs_matches = asof_groups[hash_bin]->right_outer.GetMatches();
@@ -1453,13 +1471,13 @@ void AsOfLocalSourceState::EndRightScan() {
 	asof_hash_group->right_completed++;
 }
 
-unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(ExecutionContext &context,
                                                                    GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<AsOfGlobalSourceState>();
-	return make_uniq<AsOfLocalSourceState>(context, gsource, *this);
+	return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
-void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
+void AsOfGlobalSourceState::FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs) {
 	//	Inside the lock
 	if (!task) {
 		return;
@@ -1471,44 +1489,43 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 	auto &finished_hash_group = asof_groups[group_idx];
 	D_ASSERT(finished_hash_group);
 
-	if (finished_hash_group->FinishTask(*task)) {
+	if (finished_hash_group->FinishTask(*task, finished_runs)) {
 		//	Remove it from the active groups
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 	}
 }
 
-bool AsOfLocalSourceState::TryAssignTask() {
+void AsOfLocalSourceState::FinishTask() {
 	D_ASSERT(TaskFinished());
 	// Because downstream operators may be using our internal buffers,
 	// we can't "finish" a task until we are about to get the next one.
-	if (task) {
-		task_progress.Finish(gsource.task_progress);
-		switch (task->stage) {
-		case AsOfJoinSourceStage::SORT:
-			gsource.asof_groups[task_local.group_idx]->sorted++;
-			break;
-		case AsOfJoinSourceStage::MATERIALIZE:
-			gsource.asof_groups[task_local.group_idx]->materialized++;
-			break;
-		case AsOfJoinSourceStage::GET:
-			gsource.asof_groups[task_local.group_idx]->gotten++;
-			break;
-		case AsOfJoinSourceStage::LEFT:
-			probe_buffer.EndLeftScan();
-			break;
-		case AsOfJoinSourceStage::RIGHT:
-			EndRightScan();
-			break;
-		case AsOfJoinSourceStage::INIT:
-		case AsOfJoinSourceStage::DONE:
-			break;
-		}
+	if (!task) {
+		return;
 	}
+	task_progress.Finish(gsource.task_progress);
+	switch (task->stage) {
+	case AsOfJoinSourceStage::SORT:
+		gsource.asof_groups[task_local.group_idx]->sorted++;
+		break;
+	case AsOfJoinSourceStage::MATERIALIZE:
+		gsource.asof_groups[task_local.group_idx]->materialized++;
+		break;
+	case AsOfJoinSourceStage::GET:
+		gsource.asof_groups[task_local.group_idx]->gotten++;
+		break;
+	case AsOfJoinSourceStage::LEFT:
+		probe_buffer.EndLeftScan();
+		break;
+	case AsOfJoinSourceStage::RIGHT:
+		EndRightScan();
+		break;
+	case AsOfJoinSourceStage::INIT:
+	case AsOfJoinSourceStage::DONE:
+		break;
+	}
+}
 
-	if (!gsource.TryNextTask(task, task_local)) {
-		return false;
-	}
+void AsOfLocalSourceState::InitializeTask() {
 	task_begin = task->begin_idx;
 	task_progress.Start();
 
@@ -1527,16 +1544,14 @@ bool AsOfLocalSourceState::TryAssignTask() {
 	case AsOfJoinSourceStage::DONE:
 		break;
 	}
-
-	return true;
 }
 
-bool AsOfGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
-	FinishTask(task);
+bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local,
+                                              AsOfHashGroup::FinishedRuns &finished_runs) {
+	FinishTask(task, finished_runs);
+	task = nullptr;
 
 	if (!HasMoreTasks()) {
-		task = nullptr;
 		return false;
 	}
 
@@ -1556,23 +1571,17 @@ bool AsOfGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
 	//	All active groups are busy or blocked, so start the next one (if any)
 	while (next_group < partition_blocks.size()) {
 		const auto group_idx = partition_blocks[next_group++].second;
-		active_groups.emplace_back(group_idx);
-
 		auto &asof_group = asof_groups[group_idx];
-		if (asof_group->TryPrepareNextStage()) {
-			UnblockTasks();
-		}
 		if (!asof_group->TryNextTask(task_local)) {
 			//	Group has no tasks (empty?)
 			continue;
 		}
 
+		active_groups.emplace_back(group_idx);
 		task = task_local;
 		++started;
 		return true;
 	}
-
-	task = nullptr;
 
 	return false;
 }
@@ -1603,7 +1612,7 @@ void AsOfLocalSourceState::ExecuteMaterializeTask(ExecutionContext &context, Dat
 	auto &sort_strategy = *gsink.sort_strategies[child];
 	auto &hashed_source = *gsource.hashed_sources[child];
 
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 	OperatorSourceInput hsource {hashed_source, *unused, source.interrupt_state};
 	sort_strategy.MaterializeSortedRun(context, asof_group.bin_idx, hsource);
 
@@ -1615,7 +1624,7 @@ void AsOfLocalSourceState::ExecuteGetTask(ExecutionContext &context, DataChunk &
 	auto &asof_group = *gsource.asof_groups[task_local.group_idx];
 
 	const auto &gsink = gsource.op.sink_state->Cast<AsOfGlobalSinkState>();
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 
 	for (idx_t child = 0; child < gsink.sort_strategies.size(); ++child) {
 		//	Don't get children that don't exist
@@ -1675,29 +1684,51 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(ExecutionContext &context, Da
 	// Any call to GetData must produce tuples, otherwise the pipeline executor thinks that we're done
 	// Therefore, we loop until we've produced tuples, or until the operator is actually done
 	while (gsource.HasUnfinishedTasks() && chunk.size() == 0) {
-		if (!lsource.TaskFinished() || lsource.TryAssignTask()) {
-			try {
-				lsource.ExecuteTask(context, chunk, input);
-			} catch (...) {
-				gsource.stopped = true;
-				throw;
+		if (lsource.TaskFinished()) {
+			{
+				// Finish the current task, advance the stages, look for the next task and decide what to do without
+				// one, all under a single acquisition of the lock: the decision to block has to be made under the
+				// same lock as the failed search, or the unblock could slip in between and no one would ever wake
+				// this task up again.
+				AsOfHashGroup::FinishedRuns finished_runs;
+				absl::MutexLock guard(gsource.lock);
+				lsource.FinishTask();
+				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local, finished_runs)) {
+					if (!gsource.HasMoreTasks()) {
+						// no more tasks - exit
+						gsource.UnblockTasks();
+						break;
+					}
+					if (lsource.produced) {
+						// The remaining tasks can only start once the other tasks of this stage have finished
+						// (e.g., the RIGHT stage of an outer join waits for every LEFT task). This task has already
+						// handed rows to the sink, which may in turn be waiting for this task (e.g., a partitioned
+						// COPY cannot flush until every producer has combined), so blocking here could deadlock:
+						// let the tasks that are still running finish the join instead.
+						return SourceResultType::FINISHED;
+					}
+					// there are more tasks available, but we can't execute them yet
+					// block the source
+					return gsource.BlockSource(input.interrupt_state);
+				}
 			}
-			if (lsource.task) {
-				auto &task = *lsource.task;
-				auto done = task.begin_idx > lsource.task_begin ? task.begin_idx - lsource.task_begin : 0;
-				auto total = task.end_idx > lsource.task_begin ? task.end_idx - lsource.task_begin : 0;
-				lsource.task_progress.Update(gsource.task_progress, done, total);
-			}
-		} else {
-			annotated_lock_guard<annotated_mutex> guard(gsource.lock);
-			if (!gsource.HasMoreTasks()) {
-				gsource.UnblockTasks();
-				break;
-			} else {
-				// there are more tasks available, but we can't execute them yet
-				// block the source
-				return gsource.BlockSource(input.interrupt_state);
-			}
+			// Set up the task outside the lock
+			lsource.InitializeTask();
+		}
+		try {
+			lsource.ExecuteTask(context, chunk, input);
+		} catch (...) {
+			gsource.stopped = true;
+			throw;
+		}
+		if (lsource.task) {
+			auto &task = *lsource.task;
+			auto done = task.begin_idx > lsource.task_begin ? task.begin_idx - lsource.task_begin : 0;
+			auto total = task.end_idx > lsource.task_begin ? task.end_idx - lsource.task_begin : 0;
+			lsource.task_progress.Update(gsource.task_progress, done, total);
+		}
+		if (chunk.size() != 0) {
+			lsource.produced = true;
 		}
 	}
 

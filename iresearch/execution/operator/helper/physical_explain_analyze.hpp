@@ -19,15 +19,15 @@ class ColumnDataCollection;
 //! Splits `text` on newlines (skipping empty lines) and appends each line as a Value
 //! in column 0 of `chunk`; whenever the chunk fills up it is flushed to `collection`
 //! and reset. The caller flushes the final partial chunk.
-void AppendExplainLines(const string &text, DataChunk &chunk, ColumnDataCollection &collection);
-void AppendExplainOutput(const string &text, bool split_lines, DataChunk &chunk, ColumnDataCollection &collection);
+void AppendExplainLines(const std::string &text, DataChunk &chunk, ColumnDataCollection &collection);
+void AppendExplainOutput(const std::string &text, bool split_lines, DataChunk &chunk, ColumnDataCollection &collection);
 
 class PhysicalExplainAnalyze : public PhysicalOperator {
 public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::EXPLAIN_ANALYZE;
 
 public:
-	PhysicalExplainAnalyze(PhysicalPlan &physical_plan, vector<LogicalType> types, ProfilerPrintFormat format)
+	PhysicalExplainAnalyze(PhysicalPlan &physical_plan, std::vector<LogicalType> types, ProfilerPrintFormat format)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::EXPLAIN_ANALYZE, std::move(types), 1),
 	      format(std::move(format)) {
 	}
@@ -37,7 +37,7 @@ public:
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
@@ -51,7 +51,7 @@ public:
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
 
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	bool IsSink() const override {
 		return true;

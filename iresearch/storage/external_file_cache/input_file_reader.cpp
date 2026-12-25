@@ -1,21 +1,22 @@
 #include "iresearch/storage/external_file_cache/input_file_reader.hpp"
 
-#include "iresearch/common/limits.hpp"
+#include <limits>
+
 
 namespace duckdb {
 
 InputFileReader::Block &InputFileReader::GetBlock() {
 	if (!block) {
-		block = make_uniq<Block>();
+		block = std::make_unique<Block>();
 		// a reader that names no end may read up to the end of the file
-		ahead.Arm(Position(), NumericLimits<idx_t>::Maximum(), 0);
+		ahead.Arm(Position(), std::numeric_limits<idx_t>::max(), 0);
 	}
 	return *block;
 }
 
 void InputFileReader::NameEnd(idx_t until, ReadAheadSteps steps) {
 	auto &pinned = GetBlock();
-	pinned.next = NumericLimits<idx_t>::Maximum();
+	pinned.next = std::numeric_limits<idx_t>::max();
 	pinned.scans = steps == ReadAheadSteps::SCANNING;
 	// the steps of a user start with what they ask of a mapped file, a reader with the blocks it asks for
 	ahead.Arm(Position(), until, steps == ReadAheadSteps::NONE ? 0 : InputFile::HINT_CHUNK);
@@ -25,10 +26,10 @@ void InputFileReader::ReadAhead(Block &pinned, idx_t number, bool exact) {
 	const auto &blocks = file->Blocks();
 	const auto block_size = blocks.BlockSize();
 	const auto behind = blocks.BlockStart(number + 1);
-	const bool named = ahead.Stop() != NumericLimits<idx_t>::Maximum();
+	const bool named = ahead.Stop() != std::numeric_limits<idx_t>::max();
 	// what is asked for with the block
 	FileRange range;
-	if (pinned.next == NumericLimits<idx_t>::Maximum()) {
+	if (pinned.next == std::numeric_limits<idx_t>::max()) {
 		// a reader that named its end reads past its first block: a second request for the next one costs more
 		// than its bytes in the first
 		if (named && behind < ahead.Stop()) {
@@ -49,7 +50,7 @@ void InputFileReader::ReadAhead(Block &pinned, idx_t number, bool exact) {
 		// flight; what those leave out is asked for again
 		const auto from = blocks.BlockStart(number);
 		const auto end = range.offset + range.size;
-		const auto needed = MinValue(end, range.offset + 2 * block_size) - from;
+		const auto needed = std::min(end, range.offset + 2 * block_size) - from;
 		if (const auto asked = file->ReadAhead(from, end - from, needed); asked < end) {
 			ahead.Rewind(asked);
 		}
@@ -84,7 +85,7 @@ void InputFileReader::Underflow(QueryContext context, data_ptr_t buffer, idx_t r
 	// the bytes of the read that are asked for end here
 	auto needed = Position() + ReadWindowRoom();
 	while (true) {
-		const auto chunk = MinValue(read_size, ReadWindowRoom());
+		const auto chunk = std::min(read_size, ReadWindowRoom());
 		if (chunk != 0) {
 			memcpy(buffer, read_pos, chunk);
 			read_pos += chunk;
@@ -97,7 +98,7 @@ void InputFileReader::Underflow(QueryContext context, data_ptr_t buffer, idx_t r
 		if (InBlocks() && needed < end && Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT / 2 >= needed) {
 			// a long read fetches its blocks together, a window of them at a time
 			const auto &blocks = file->Blocks();
-			const auto until = MinValue(end, Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT);
+			const auto until = std::min(end, Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT);
 			if (blocks.BlockOf(needed) != blocks.BlockOf(until - 1)) {
 				file->ReadAhead(needed, until - needed, until - needed);
 			}

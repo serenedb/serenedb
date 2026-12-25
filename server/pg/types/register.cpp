@@ -20,44 +20,46 @@
 
 #include "pg/types/register.h"
 
-#include <iresearch/main/config.hpp>
+#include <iresearch/pg/types/bytea.hpp>
+#include <iresearch/pg/types/char.hpp>
+#include <iresearch/pg/types/float.hpp>
+#include <iresearch/pg/types/function.hpp>
+#include <iresearch/pg/types/geometric.hpp>
+#include <iresearch/pg/types/mac.hpp>
+#include <iresearch/pg/types/money.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/pg/types/range.hpp>
+#include <iresearch/pg/types/tid.hpp>
+#include <iresearch/pg/types/time_zone.hpp>
+#include <iresearch/pg/types/vector.hpp>
+#include <iresearch/pg/types/xml.hpp>
+#include <utility>
 
 #include "pg/types/aclitem.h"
-#include "pg/types/bytea.h"
-#include "pg/types/char.h"
-#include "pg/types/float.h"
-#include "pg/types/function.h"
-#include "pg/types/geometric.h"
-#include "pg/types/mac.h"
-#include "pg/types/money.h"
-#include "pg/types/pg_lsn.h"
-#include "pg/types/range.h"
+#include "pg/types/domain.h"
 #include "pg/types/reg.h"
-#include "pg/types/tid.h"
-#include "pg/types/time_zone.h"
-#include "pg/types/vector.h"
-#include "pg/types/xml.h"
 
 namespace sdb::pg {
 
-void RegisterTypes(duckdb::DatabaseInstance& db) {
-  auto& casts = duckdb::DBConfig::GetConfig(db).GetCastFunctions();
-  Functions functions;
+void RegisterTypes(duckdb::BuiltinFunctions& loader) {
+  auto& casts = loader.Casts();
+  irs::pg::Functions functions;
   RegisterRegTypes(casts);
-  RegisterPgLsn(casts, functions);
-  RegisterBytea(casts);
+  irs::pg::RegisterPgLsn(casts, functions);
+  irs::pg::RegisterBytea(casts);
   RegisterAclitem(casts);
-  RegisterChar(casts);
-  RegisterFloat(casts);
-  RegisterVectors(casts);
-  RegisterTid(casts);
-  RegisterMacaddr(casts, functions);
-  RegisterMoney(casts, functions);
-  RegisterXml(casts, functions);
-  RegisterRange(casts, functions);
-  RegisterGeometric(casts, functions);
-  RegisterTimeZoneAbbreviations();
-  RegisterFunctions(db, std::move(functions));
+  irs::pg::RegisterChar(casts);
+  irs::pg::RegisterFloat(casts);
+  irs::pg::RegisterVectors(casts);
+  irs::pg::RegisterTid(casts);
+  irs::pg::RegisterMacaddr(casts, functions);
+  irs::pg::RegisterMoney(casts, functions);
+  irs::pg::RegisterXml(casts, functions);
+  irs::pg::RegisterRange(casts, functions);
+  irs::pg::RegisterGeometric(casts, functions);
+  irs::pg::RegisterTimeZoneAbbreviations();
+  RegisterDomain(casts);
+  irs::pg::RegisterFunctions(loader, std::move(functions));
 }
 
 }  // namespace sdb::pg

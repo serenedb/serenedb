@@ -62,7 +62,7 @@
       {
         "id": 201,
         "name": "case_checks",
-        "type": "vector<BoundCaseCheck>"
+        "type": "std::vector<BoundCaseCheck>"
       },
       {
         "id": 202,
@@ -103,7 +103,7 @@
       {
         "id": 200,
         "name": "children",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": ["type"]
@@ -125,14 +125,14 @@
     "class": "BoundDefaultExpression",
     "base": "Expression",
     "enum": "BOUND_DEFAULT",
+    "write_only": true,
     "members": [
       {
         "id": 200,
         "name": "return_type",
         "type": "LogicalType"
       }
-    ],
-    "constructor": ["return_type"]
+    ]
   },
   {
     "class": "BoundLambdaExpression",
@@ -147,12 +147,12 @@
       {
         "id": 201,
         "name": "lambda_expr",
-        "type": "shared_ptr<Expression>"
+        "type": "std::shared_ptr<Expression>"
       },
       {
         "id": 202,
         "name": "captures",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 203,
@@ -162,7 +162,7 @@
       {
         "id": 204,
         "name": "parameter_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ],
     "constructor": ["type", "return_type", "lambda_expr", "parameter_count"]
@@ -171,6 +171,7 @@
     "class": "BoundLambdaRefExpression",
     "base": "Expression",
     "enum": "BOUND_LAMBDA_REF",
+    "write_only": true,
     "members": [
       {
         "id": 200,
@@ -193,8 +194,7 @@
         "name": "depth",
         "type": "idx_t"
       }
-    ],
-    "constructor": ["return_type", "binding", "lambda_index", "depth"]
+    ]
   },
   {
     "class": "BoundOperatorExpression",
@@ -209,7 +209,7 @@
       {
         "id": 201,
         "name": "children",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": ["type", "return_type"]
@@ -218,6 +218,7 @@
     "class": "BoundParameterExpression",
     "base": "Expression",
     "enum": "BOUND_PARAMETER",
+    "write_only": true,
     "members": [
       {
         "id": 200,
@@ -232,10 +233,9 @@
       {
         "id": 202,
         "name": "parameter_data",
-        "type": "shared_ptr<BoundParameterData>"
+        "type": "std::shared_ptr<BoundParameterData>"
       }
-    ],
-    "constructor": ["$bound_parameter_map_t", "identifier", "return_type", "parameter_data"]
+    ]
   },
   {
     "class": "BoundReferenceExpression",
@@ -259,6 +259,7 @@
     "class": "BoundUnnestExpression",
     "base": "Expression",
     "enum": "BOUND_UNNEST",
+    "write_only": true,
     "members": [
       {
         "id": 200,
@@ -270,8 +271,7 @@
         "name": "child",
         "type": "Expression*"
       }
-    ],
-    "constructor": ["return_type"]
+    ]
   },
   {
     "class": "BoundFunctionExpression",
@@ -283,12 +283,6 @@
     "class": "BoundAggregateExpression",
     "base": "Expression",
     "enum": "BOUND_AGGREGATE",
-    "custom_implementation": true
-  },
-  {
-    "class": "BoundWindowExpression",
-    "base": "Expression",
-    "enum": "BOUND_WINDOW",
     "custom_implementation": true
   }
 ]

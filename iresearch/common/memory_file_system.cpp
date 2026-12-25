@@ -4,11 +4,14 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <cerrno>
 #include <cstring>
@@ -18,40 +21,36 @@ namespace duckdb {
 //! A memory file. Its writer is the only one to change it, until it closes it; after, the file never changes, and
 //! Compact replaces it by another one at its path.
 struct MemoryFile {
-	MemoryFile(string path_p, timestamp_t created_p, shared_ptr<InputFile> blocks_p, shared_ptr<BlockHandle> span_p)
+	MemoryFile(std::string path_p, timestamp_t created_p, std::shared_ptr<InputFile> blocks_p, std::shared_ptr<BlockHandle> span_p)
 	    : path(std::move(path_p)), created(created_p), blocks(std::move(blocks_p)), span(std::move(span_p)) {
 	}
 
-	const string path;
+	const std::string path;
 	const timestamp_t created;
 	//! A file of a registered instance, in unbacked blocks of the external file cache; readable while it is written
-	const shared_ptr<InputFile> blocks;
+	const std::shared_ptr<InputFile> blocks;
 	//! A compacted file of a registered instance, in one buffer-managed allocation
-	const shared_ptr<BlockHandle> span;
+	const std::shared_ptr<BlockHandle> span;
 	//! A heap file, grown by its writer without zeroing; nothing reads it before it is closed
-	unsafe_unique_array<data_t> heap;
+	std::unique_ptr<data_t[]> heap;
 	idx_t heap_capacity = 0;
 	//! The bytes of a closed heap file, or the bytes AddFile borrows
 	data_ptr_t data = nullptr;
-	atomic<idx_t> size {0};
-	atomic<bool> closed {false};
+	std::atomic<idx_t> size {0};
+	std::atomic<bool> closed {false};
 };
 
 namespace {
 
-string DirectoryPrefix(std::string_view directory) {
-	string prefix(directory);
-	if (!prefix.ends_with('/')) {
-		prefix += '/';
-	}
-	return prefix;
+std::string DirectoryPrefix(std::string_view directory) {
+	return directory.ends_with('/') ? std::string(directory) : absl::StrCat(directory, "/");
 }
 
-unordered_map<string, string> ErrnoInfo(int error) {
-	return {{"errno", std::to_string(error)}};
+irs::containers::NodeHashMap<std::string, std::string> ErrnoInfo(int error) {
+	return {{"errno", absl::StrCat(error)}};
 }
 
-[[noreturn]] void ThrowMissing(const char *verb, const string &path) {
+[[noreturn]] void ThrowMissing(const char *verb, const std::string &path) {
 	throw IOException(ErrnoInfo(ENOENT), "Cannot %s file \"%s\": No such file or directory", verb, path);
 }
 
@@ -69,7 +68,7 @@ void CopyRange(InputFile &file, idx_t offset, idx_t count, data_ptr_t target) {
 		const auto at = offset + done;
 		auto pin = file.GetCache().Pin(file, blocks.BlockOf(at));
 		const auto in_block = blocks.OffsetInBlock(at);
-		const auto chunk = MinValue(count - done, blocks.BlockSize() - in_block);
+		const auto chunk = std::min(count - done, blocks.BlockSize() - in_block);
 		memcpy(target + done, pin.Ptr() + in_block, chunk);
 		done += chunk;
 	}
@@ -80,7 +79,7 @@ void CopyRange(InputFile &file, idx_t offset, idx_t count, data_ptr_t target) {
 //! Fills a memory file: in its cache blocks for the instance a database registers, on the heap otherwise
 class MemoryFileWriter final : public FileWriter {
 public:
-	MemoryFileWriter(MemoryFileSystem &fs_p, shared_ptr<MemoryFile> file_p) : fs(fs_p), file(std::move(file_p)) {
+	MemoryFileWriter(MemoryFileSystem &fs_p, std::shared_ptr<MemoryFile> file_p) : fs(fs_p), file(std::move(file_p)) {
 		if (file->blocks) {
 			appender.emplace(file->blocks);
 		}
@@ -113,9 +112,9 @@ public:
 		return false;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!open) {
-			return;
+			return {};
 		}
 		open = false;
 		if (appender) {
@@ -125,6 +124,7 @@ public:
 			file->data = file->heap.get();
 		}
 		file->closed.store(true, std::memory_order_release);
+		return {};
 	}
 
 	void Abort() noexcept override {
@@ -141,8 +141,8 @@ private:
 		if (needed <= file->heap_capacity) {
 			return;
 		}
-		const auto capacity = MaxValue(needed, MaxValue(2 * file->heap_capacity, MIN_HEAP_CAPACITY));
-		auto grown = make_unsafe_uniq_array_uninitialized<data_t>(capacity);
+		const auto capacity = std::max(needed, std::max(2 * file->heap_capacity, MIN_HEAP_CAPACITY));
+		auto grown = std::make_unique_for_overwrite<data_t[]>(capacity);
 		const auto size = file->size.load(std::memory_order_relaxed);
 		if (size != 0) {
 			memcpy(grown.get(), file->heap.get(), size);
@@ -152,9 +152,9 @@ private:
 	}
 
 	MemoryFileSystem &fs;
-	shared_ptr<MemoryFile> file;
+	std::shared_ptr<MemoryFile> file;
 	//! Writes a file in cache blocks
-	optional<ExternalFileCacheAppender> appender;
+	std::optional<ExternalFileCacheAppender> appender;
 	bool open = true;
 };
 
@@ -162,20 +162,20 @@ namespace {
 
 class MemoryFileHandle : public FileHandle {
 public:
-	MemoryFileHandle(MemoryFileSystem &fs, shared_ptr<MemoryFile> file_p, FileOpenFlags flags)
+	MemoryFileHandle(MemoryFileSystem &fs, std::shared_ptr<MemoryFile> file_p, FileOpenFlags flags)
 	    : FileHandle(fs, file_p->path, flags), file(std::move(file_p)) {
 	}
 
 	void Close() override {
 	}
 
-	shared_ptr<MemoryFile> file;
+	std::shared_ptr<MemoryFile> file;
 	idx_t position = 0;
 };
 
 class MemoryFileMapping : public MemoryMappedFile {
 public:
-	MemoryFileMapping(string path, FileOpenFlags flags, data_ptr_t data, idx_t size)
+	MemoryFileMapping(std::string path, FileOpenFlags flags, data_ptr_t data, idx_t size)
 	    : MemoryMappedFile(std::move(path), std::move(flags), data, size) {
 	}
 
@@ -194,21 +194,17 @@ public:
 		size = 0;
 	}
 
-	shared_ptr<MemoryFile> file;
+	std::shared_ptr<MemoryFile> file;
 	//! Keeps a compacted file in memory while it is mapped
 	BufferHandle pin;
 };
 
 } // namespace
 
-MemoryFileSystem::MemoryFileSystem(DatabaseInstance &db_p) : db(&db_p) {
+MemoryFileSystem::MemoryFileSystem(MemoryFileBacking backing_p) : backing(backing_p) {
 }
 
-MemoryFileSystem::MemoryFileSystem() {
-}
-
-MemoryFileSystem::~MemoryFileSystem() {
-}
+MemoryFileSystem::~MemoryFileSystem() = default;
 
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
 	const auto prefix = strlen(PREFIX);
@@ -218,25 +214,25 @@ std::string_view MemoryFileSystem::Normalize(std::string_view path) {
 	return path;
 }
 
-bool MemoryFileSystem::CanHandleFile(const string &fpath) {
-	return StringUtil::StartsWith(fpath, PREFIX);
+bool MemoryFileSystem::CanHandleFile(const std::string &fpath) {
+	return absl::StartsWith(fpath, PREFIX);
 }
 
-string MemoryFileSystem::GetName() const {
+std::string MemoryFileSystem::GetName() const {
 	return "MemoryFileSystem";
 }
 
-string MemoryFileSystem::PathSeparator(const string &path) {
+std::string MemoryFileSystem::PathSeparator(const std::string &path) {
 	return "/";
 }
 
-shared_ptr<MemoryFile> MemoryFileSystem::Find(std::string_view path) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+std::shared_ptr<MemoryFile> MemoryFileSystem::Find(std::string_view path) {
+	absl::MutexLock guard(lock);
 	auto entry = files.find(Normalize(path));
 	return entry == files.end() ? nullptr : entry->second;
 }
 
-shared_ptr<MemoryFile> MemoryFileSystem::FindExisting(const string &path, const char *verb, bool null_if_missing) {
+std::shared_ptr<MemoryFile> MemoryFileSystem::FindExisting(const std::string &path, const char *verb, bool null_if_missing) {
 	auto file = Find(path);
 	if (!file && !null_if_missing) {
 		ThrowMissing(verb, path);
@@ -244,16 +240,16 @@ shared_ptr<MemoryFile> MemoryFileSystem::FindExisting(const string &path, const 
 	return file;
 }
 
-void MemoryFileSystem::Install(shared_ptr<MemoryFile> file) {
-	shared_ptr<MemoryFile> replaced;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+void MemoryFileSystem::Install(std::shared_ptr<MemoryFile> file) {
+	std::shared_ptr<MemoryFile> replaced;
+	absl::MutexLock guard(lock);
 	auto &slot = files[file->path];
 	replaced = std::exchange(slot, std::move(file));
 }
 
 void MemoryFileSystem::Unlink(const MemoryFile &file) {
-	shared_ptr<MemoryFile> removed;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	std::shared_ptr<MemoryFile> removed;
+	absl::MutexLock guard(lock);
 	auto entry = files.find(file.path);
 	if (entry != files.end() && entry->second.get() == &file) {
 		removed = std::move(entry->second);
@@ -261,16 +257,16 @@ void MemoryFileSystem::Unlink(const MemoryFile &file) {
 	}
 }
 
-void MemoryFileSystem::AddFile(const string &path, data_ptr_t data, idx_t size) {
+void MemoryFileSystem::AddFile(const std::string &path, data_ptr_t data, idx_t size) {
 	auto file =
-	    make_shared_ptr<MemoryFile>(string(Normalize(path)), Timestamp::GetCurrentTimestamp(), nullptr, nullptr);
+	    std::make_shared<MemoryFile>(std::string(Normalize(path)), Timestamp::GetCurrentTimestamp(), nullptr, nullptr);
 	file->data = data;
 	file->size.store(size, std::memory_order_relaxed);
 	file->closed.store(true, std::memory_order_release);
 	Install(std::move(file));
 }
 
-unique_ptr<FileHandle> MemoryFileSystem::OpenFile(const string &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> MemoryFileSystem::OpenFile(const std::string &path, FileOpenFlags flags,
                                                   optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
 		throw NotImplementedException("Files under %s are written through OpenFileWriter: \"%s\"", PREFIX, path);
@@ -279,10 +275,10 @@ unique_ptr<FileHandle> MemoryFileSystem::OpenFile(const string &path, FileOpenFl
 	if (!file) {
 		return nullptr;
 	}
-	return make_uniq<MemoryFileHandle>(*this, std::move(file), flags);
+	return std::make_unique<MemoryFileHandle>(*this, std::move(file), flags);
 }
 
-unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
+std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                              const MMapOptions &options,
                                                              optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
@@ -299,33 +295,36 @@ unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFileInfo 
 	RequireClosed(*file, "map");
 	const auto size = file->size.load(std::memory_order_relaxed);
 	if (!file->span) {
-		auto result = make_uniq<MemoryFileMapping>(file->path, flags, file->data, size);
+		auto result = std::make_unique<MemoryFileMapping>(file->path, flags, file->data, size);
 		result->file = std::move(file);
 		return std::move(result);
 	}
 	auto span = file->span;
-	auto pin = BufferManager::GetBufferManager(*db).Pin(span);
-	auto result = make_uniq<MemoryFileMapping>(file->path, flags, pin.GetDataMutable(), size);
+	auto pin = irs::Runtime::Get().Buffers().Pin(span);
+	auto result = std::make_unique<MemoryFileMapping>(file->path, flags, pin.GetDataMutable(), size);
 	result->file = std::move(file);
 	result->pin = std::move(pin);
 	return std::move(result);
 }
 
-shared_ptr<InputFile> MemoryFileSystem::OpenBlockFile(const string &path) {
+std::shared_ptr<InputFile> MemoryFileSystem::OpenBlockFile(const std::string &path, optional_ptr<const WrittenFile>) {
 	return FindExisting(path, "open", false)->blocks;
 }
 
-unique_ptr<FileWriter> MemoryFileSystem::OpenFileWriter(const string &path, optional_ptr<FileOpener> opener) {
-	const auto name = string(Normalize(path));
+std::unique_ptr<FileWriter> MemoryFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {
+	const auto name = std::string(Normalize(path));
 	auto file =
-	    make_shared_ptr<MemoryFile>(name, Timestamp::GetCurrentTimestamp(),
-	                                db ? ExternalFileCache::Get(*db).CreateUnbackedFile(name) : nullptr, nullptr);
+	    std::make_shared<MemoryFile>(name, Timestamp::GetCurrentTimestamp(),
+	                                backing == MemoryFileBacking::BLOCKS
+	                                    ? irs::Runtime::Get().FileCache().CreateUnbackedFile(name)
+	                                    : nullptr,
+	                                nullptr);
 	Install(file);
-	return make_uniq<MemoryFileWriter>(*this, std::move(file));
+	return std::make_unique<MemoryFileWriter>(*this, std::move(file));
 }
 
-void MemoryFileSystem::Compact(const vector<string> &paths) {
-	vector<shared_ptr<MemoryFile>> sources;
+void MemoryFileSystem::Compact(const std::vector<std::string> &paths) {
+	std::vector<std::shared_ptr<MemoryFile>> sources;
 	for (auto &path : paths) {
 		auto file = FindExisting(path, "compact", false);
 		RequireClosed(*file, "compact");
@@ -336,20 +335,21 @@ void MemoryFileSystem::Compact(const vector<string> &paths) {
 	if (sources.empty()) {
 		return;
 	}
-	auto &buffer_manager = BufferManager::GetBufferManager(*db);
-	vector<shared_ptr<MemoryFile>> compacted;
+	auto &buffer_manager = irs::Runtime::Get().Buffers();
+	std::vector<std::shared_ptr<MemoryFile>> compacted;
 	compacted.reserve(sources.size());
 	for (auto &file : sources) {
 		const auto size = file->size.load(std::memory_order_relaxed);
-		auto span = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, MaxValue<idx_t>(size, 1), false);
+		auto span = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, std::max<idx_t>(size, 1), false);
 		CopyRange(*file->blocks, 0, size, span.GetDataMutable());
+		span.GetMemory().SetUsedSize(size);
 		auto &packed = compacted.emplace_back(
-		    make_shared_ptr<MemoryFile>(file->path, file->created, nullptr, span.GetBlockHandle()));
+		    std::make_shared<MemoryFile>(file->path, file->created, nullptr, span.GetBlockHandle()));
 		packed->size.store(size, std::memory_order_relaxed);
 		packed->closed.store(true, std::memory_order_release);
 	}
-	vector<shared_ptr<MemoryFile>> replaced;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	std::vector<std::shared_ptr<MemoryFile>> replaced;
+	absl::MutexLock guard(lock);
 	for (idx_t i = 0; i < compacted.size(); i++) {
 		auto entry = files.find(compacted[i]->path);
 		if (entry != files.end() && entry->second == sources[i]) {
@@ -360,7 +360,7 @@ void MemoryFileSystem::Compact(const vector<string> &paths) {
 
 void MemoryFileSystem::Clear() {
 	decltype(files) removed;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	removed.swap(files);
 }
 
@@ -384,7 +384,7 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 	RequireClosed(file, "read");
 	if (file.span) {
 		auto span = file.span;
-		auto pin = BufferManager::GetBufferManager(*db).Pin(span);
+		auto pin = irs::Runtime::Get().Buffers().Pin(span);
 		memcpy(target, pin.Ptr() + location, bytes);
 		return;
 	}
@@ -394,7 +394,7 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 int64_t MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes) {
 	auto &handle = handle_p.Cast<MemoryFileHandle>();
 	const auto size = handle.file->size.load(std::memory_order_acquire);
-	const auto bytes = handle.position >= size ? 0 : MinValue(NumericCast<idx_t>(nr_bytes), size - handle.position);
+	const auto bytes = handle.position >= size ? 0 : std::min(NumericCast<idx_t>(nr_bytes), size - handle.position);
 	if (bytes > 0) {
 		Read(handle_p, buffer, NumericCast<int64_t>(bytes), handle.position);
 	}
@@ -414,10 +414,10 @@ FileType MemoryFileSystem::GetFileType(FileHandle &handle) {
 	return FileType::FILE_TYPE_REGULAR;
 }
 
-FileExistence MemoryFileSystem::TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
+FileExistence MemoryFileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                    optional_ptr<ErrorData> error) {
 	const auto prefix = DirectoryPrefix(Normalize(directory));
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	for (const auto &entry : files) {
 		if (entry.first.starts_with(prefix)) {
 			return FileExistence::EXISTS;
@@ -426,13 +426,13 @@ FileExistence MemoryFileSystem::TryDirectoryExists(const string &directory, opti
 	return FileExistence::MISSING;
 }
 
-void MemoryFileSystem::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void MemoryFileSystem::CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 }
 
-void MemoryFileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void MemoryFileSystem::RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	const auto prefix = DirectoryPrefix(Normalize(directory));
-	vector<shared_ptr<MemoryFile>> removed;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	std::vector<std::shared_ptr<MemoryFile>> removed;
+	absl::MutexLock guard(lock);
 	absl::erase_if(files, [&](auto &entry) {
 		if (!entry.first.starts_with(prefix)) {
 			return false;
@@ -442,23 +442,24 @@ void MemoryFileSystem::RemoveDirectory(const string &directory, optional_ptr<Fil
 	});
 }
 
-bool MemoryFileSystem::ListFiles(const string &directory, const std::function<void(const string &, bool)> &callback,
+bool MemoryFileSystem::ListFiles(const std::string &directory, const std::function<void(const std::string &, bool)> &callback,
                                  FileOpener *opener) {
 	const auto prefix = DirectoryPrefix(Normalize(directory));
-	vector<pair<string, bool>> entries;
+	std::vector<std::pair<std::string, bool>> entries;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
-		unordered_set<string> subdirectories;
+		absl::MutexLock guard(lock);
+		irs::containers::NodeHashSet<std::string> subdirectories;
 		for (const auto &file : files) {
 			if (!file.first.starts_with(prefix)) {
 				continue;
 			}
-			auto rest = file.first.substr(prefix.size());
+			const auto rest = std::string_view(file.first).substr(prefix.size());
 			const auto separator = rest.find('/');
-			if (separator == string::npos) {
-				entries.emplace_back(std::move(rest), false);
-			} else if (subdirectories.insert(rest.substr(0, separator)).second) {
-				entries.emplace_back(rest.substr(0, separator), true);
+			if (separator == std::string_view::npos) {
+				entries.emplace_back(rest, false);
+			} else if (const auto subdirectory = rest.substr(0, separator);
+			           subdirectories.emplace(subdirectory).second) {
+				entries.emplace_back(subdirectory, true);
 			}
 		}
 	}
@@ -468,20 +469,20 @@ bool MemoryFileSystem::ListFiles(const string &directory, const std::function<vo
 	return !entries.empty();
 }
 
-FileExistence MemoryFileSystem::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+FileExistence MemoryFileSystem::TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener,
                                               optional_ptr<ErrorData> error) {
 	return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
 }
 
-void MemoryFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+void MemoryFileSystem::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	if (!TryRemoveFile(filename, opener)) {
 		throw IOException(ErrnoInfo(ENOENT), "Could not remove file \"%s\": No such file or directory", filename);
 	}
 }
 
-bool MemoryFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
-	shared_ptr<MemoryFile> removed;
-	annotated_lock_guard<annotated_mutex> guard(lock);
+bool MemoryFileSystem::TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
+	std::shared_ptr<MemoryFile> removed;
+	absl::MutexLock guard(lock);
 	auto entry = files.find(Normalize(filename));
 	if (entry == files.end()) {
 		return false;

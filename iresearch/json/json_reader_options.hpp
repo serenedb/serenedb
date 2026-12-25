@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/json/json_common.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/json/json_enums.hpp"
 #include "iresearch/common/types/type_map.hpp"
@@ -23,7 +23,7 @@ struct DateFormatMap {
 	friend class MutableDateFormatMap;
 
 public:
-	explicit DateFormatMap(type_id_map_t<vector<StrpTimeFormat>> candidate_formats_p)
+	explicit DateFormatMap(type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats_p)
 	    : candidate_formats(std::move(candidate_formats_p)) {
 	}
 
@@ -36,14 +36,14 @@ public:
 		return candidate_formats.find(type)->second.back();
 	}
 
-	const vector<StrpTimeFormat> &GetFormats(LogicalTypeId type) const {
+	const std::vector<StrpTimeFormat> &GetFormats(LogicalTypeId type) const {
 		D_ASSERT(candidate_formats.find(type) != candidate_formats.end());
 		return candidate_formats.find(type)->second;
 	}
 
 public:
-	static void AddFormat(type_id_map_t<vector<StrpTimeFormat>> &candidate_formats, LogicalTypeId type,
-	                      const string &format_string) {
+	static void AddFormat(type_id_map_t<std::vector<StrpTimeFormat>> &candidate_formats, LogicalTypeId type,
+	                      const std::string &format_string) {
 		auto &formats = candidate_formats[type];
 		formats.emplace_back();
 		formats.back().format_specifier = format_string;
@@ -54,12 +54,12 @@ public:
 		}
 	}
 
-	static bool HasFormats(const type_id_map_t<vector<StrpTimeFormat>> &candidate_formats, LogicalTypeId type) {
+	static bool HasFormats(const type_id_map_t<std::vector<StrpTimeFormat>> &candidate_formats, LogicalTypeId type) {
 		return candidate_formats.find(type) != candidate_formats.end();
 	}
 
 private:
-	type_id_map_t<vector<StrpTimeFormat>> candidate_formats;
+	type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
 };
 
 class MutableDateFormatMap {
@@ -68,17 +68,17 @@ public:
 	}
 
 	bool HasFormats(LogicalTypeId type) {
-		lock_guard<mutex> lock(format_lock);
+		absl::MutexLock lock(format_lock);
 		return date_format_map.HasFormats(type);
 	}
 
 	idx_t NumberOfFormats(LogicalTypeId type) {
-		lock_guard<mutex> lock(format_lock);
+		absl::MutexLock lock(format_lock);
 		return date_format_map.candidate_formats.at(type).size();
 	}
 
 	bool GetFormatAtIndex(LogicalTypeId type, idx_t index, StrpTimeFormat &format) {
-		lock_guard<mutex> lock(format_lock);
+		absl::MutexLock lock(format_lock);
 		auto &formats = date_format_map.candidate_formats.at(type);
 		if (index >= formats.size()) {
 			return false;
@@ -88,7 +88,7 @@ public:
 	}
 
 private:
-	mutex format_lock;
+	absl::Mutex format_lock;
 	DateFormatMap &date_format_map;
 };
 
@@ -117,7 +117,7 @@ struct JSONReaderOptions {
 	//! Sample size for detecting schema
 	idx_t sample_size = idx_t(STANDARD_VECTOR_SIZE) * 10;
 	//! Max depth we go to detect nested JSON schema (defaults to unlimited)
-	idx_t max_depth = NumericLimits<idx_t>::Maximum();
+	idx_t max_depth = std::numeric_limits<idx_t>::max();
 	//! We divide the number of appearances of each JSON field by the auto-detection sample size
 	//! If the average over the fields of an object is less than this threshold,
 	//! we default to the MAP type with value type of merged field types
@@ -128,17 +128,17 @@ struct JSONReaderOptions {
 	bool convert_strings_to_integers = false;
 	//! Whether GeoJSON geometry fragments are inferred as the GEOMETRY type, and Features are unnested into
 	//! geometry + property columns. Unset means "decide from the file name" (.geojson / .geojsonl)
-	optional<bool> geojson;
+	std::optional<bool> geojson;
 	//! If a struct contains more fields than this threshold with at least 80% similar types,
 	//! we infer it as MAP type
 	idx_t map_inference_threshold = 200;
 	//! User-provided list of names (in order)
-	vector<Identifier> name_list;
+	std::vector<Identifier> name_list;
 	//! User-provided list of types (in order)
-	vector<LogicalType> sql_type_list;
+	std::vector<LogicalType> sql_type_list;
 	//! Forced date/timestamp formats
-	string date_format;
-	string timestamp_format;
+	std::string date_format;
+	std::string timestamp_format;
 };
 
 } // namespace duckdb

@@ -8,23 +8,23 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/vector.hpp"
+#include <absl/synchronization/mutex.h>
+#include <vector>
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/common/enums/task_scheduler_type.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 
+#include <optional>
 #include <span>
 
 namespace duckdb {
 
 class ClientContext;
-struct DBConfig;
-class DatabaseInstance;
+struct RuntimeConfig;
 class TaskScheduler;
 class TaskSchedulerPool;
 struct SchedulerWorker;
@@ -34,7 +34,7 @@ class TaskScheduler {
 public:
 	static constexpr idx_t MAX_WORKERS = 1024;
 
-	explicit TaskScheduler(DatabaseInstance &db);
+	TaskScheduler();
 	~TaskScheduler();
 
 	//! Marks code that waits instead of computing: while it is open, the worker hands its CPU slot to a spare thread.
@@ -53,6 +53,22 @@ public:
 		SchedulerWorker *worker;
 	};
 
+	//! Sets whose interrupt ends the waits that start on this thread while it is open
+	class InterruptScope {
+	public:
+		InterruptScope();
+		//! [account]'s: a query's work that runs on a thread of another account or of no task, as a shell's main thread
+		explicit InterruptScope(std::shared_ptr<SchedulerAccount> account);
+		~InterruptScope();
+		InterruptScope(const InterruptScope &) = delete;
+		InterruptScope &operator=(const InterruptScope &) = delete;
+
+	private:
+		friend class TaskScheduler;
+		std::shared_ptr<SchedulerAccount> account;
+		const InterruptScope *previous;
+	};
+
 	class DriverSlice {
 	public:
 		DriverSlice();
@@ -66,11 +82,10 @@ public:
 
 public:
 	DUCKDB_API static TaskScheduler &GetScheduler(ClientContext &context);
-	DUCKDB_API static TaskScheduler &GetScheduler(DatabaseInstance &db);
 
-	shared_ptr<SchedulerAccount> CreateAccount(SchedulerClass scheduler_class);
-	unique_ptr<ProducerToken> CreateProducer();
-	unique_ptr<ProducerToken> CreateProducer(shared_ptr<SchedulerAccount> account);
+	std::shared_ptr<SchedulerAccount> CreateAccount(SchedulerClass scheduler_class);
+	std::unique_ptr<ProducerToken> CreateProducer();
+	std::unique_ptr<ProducerToken> CreateProducer(std::shared_ptr<SchedulerAccount> account);
 	//! Returns the number of threads
 	DUCKDB_API idx_t NumberOfThreads();
 	//! Whether background workers run scheduled tasks, of either pool; without them a scheduled task runs only when
@@ -85,37 +100,37 @@ public:
 	idx_t GetTaskCountForProducer(ProducerToken &token) const;
 
 	//! Schedule a task to be executed by the task scheduler in the given pool
-	void ScheduleTask(ProducerToken &producer, shared_ptr<Task> task, TaskSchedulerType pool_type);
-	void ScheduleTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks, TaskSchedulerType pool_type);
+	void ScheduleTask(ProducerToken &producer, std::shared_ptr<Task> task, TaskSchedulerType pool_type);
+	void ScheduleTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks, TaskSchedulerType pool_type);
 	//! Helpers for regular tasks
-	void ScheduleTask(ProducerToken &producer, shared_ptr<Task> task);
-	void ScheduleTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks);
-	void ScheduleConcurrentTask(ProducerToken &producer, shared_ptr<Task> task);
-	void ScheduleConcurrentTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks);
+	void ScheduleTask(ProducerToken &producer, std::shared_ptr<Task> task);
+	void ScheduleTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks);
+	void ScheduleConcurrentTask(ProducerToken &producer, std::shared_ptr<Task> task);
+	void ScheduleConcurrentTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks);
 	//! Runs [task], which waits rather than computes, at once on a parked thread or a new spare, outside the CPU
 	//! slots: a caller waiting for it then waits for no worker. False when no thread is parked and no spare may start
-	bool StartBlockingTask(shared_ptr<Task> task);
+	bool StartBlockingTask(std::shared_ptr<Task> task);
 	//! Fetches a task from a specific producer, returns true if successful or false if no tasks were available
-	bool GetTaskFromProducer(ProducerToken &token, shared_ptr<Task> &task);
+	bool GetTaskFromProducer(ProducerToken &token, std::shared_ptr<Task> &task);
 	//! Fetches a task from a specific producer, returns whether a task was found and assigned to `task`.
-	bool GetTaskFromProducerLocked(ProducerToken &token, shared_ptr<Task> &task) DUCKDB_REQUIRES(token.producer_lock);
+	bool GetTaskFromProducerLocked(ProducerToken &token, std::shared_ptr<Task> &task) ABSL_EXCLUSIVE_LOCKS_REQUIRED(token.producer_lock);
 	//! Run tasks forever until "marker" is set to false, "marker" must remain valid until the thread is joined
-	void ExecuteForever(atomic<bool> *marker);
-	void ExecuteSpare(atomic<bool> *marker);
+	void ExecuteForever(std::atomic<bool> *marker);
+	void ExecuteSpare(std::atomic<bool> *marker);
+	void FlushThread();
+	static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 	DUCKDB_API static bool ShouldYield();
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();
 	}
+	//! The account whose interrupt ends the waits of the running task: its own unless an InterruptScope sets another,
+	//! none outside a task
+	DUCKDB_API static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
-	//! Sets the amount of background threads to be used for execution, based on the number of total threads
-	//! and the number of external threads. External threads, e.g. the main thread, will also be used for execution.
-	//! Launches `total_threads - external_threads` background worker threads.
-	void SetThreads(idx_t total_threads, idx_t external_threads);
+	void SetThreads(idx_t total, idx_t external);
 	void SetAsyncThreads(idx_t n);
 	void RelaunchThreads();
-	//! Stop and join every worker thread in every pool without destroying the scheduler. Unlike SetThreads, this
-	//! reaches zero regular workers (RelaunchThreads with destroy=true bypasses the clamp-to-one), so after it returns
-	//! from a non-worker thread no worker is left running. Idempotent; the destructor runs the same loop.
+	void InterruptBackground();
 	void Join();
 
 	//! Yield to other threads
@@ -130,28 +145,28 @@ private:
 	friend class TaskSchedulerPool;
 	friend class TaskExecutor;
 
-	void Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, idx_t count, TaskSchedulerType pool_type,
+	void Enqueue(ProducerToken &producer, std::shared_ptr<Task> *tasks, idx_t count, TaskSchedulerType pool_type,
 	             bool keep_in_task);
-	void WorkerLoop(atomic<bool> *marker, bool spare);
-	bool TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task);
-	bool TakeStarted(shared_ptr<Task> &task);
-	void RunStarted(SchedulerWorker &worker, shared_ptr<Task> &task);
+	void WorkerLoop(std::atomic<bool> *marker, bool spare);
+	bool TakeTask(SchedulerWorker &worker, std::shared_ptr<Task> &task);
+	bool TakeStarted(std::shared_ptr<Task> &task);
+	void RunStarted(SchedulerWorker &worker, std::shared_ptr<Task> &task);
 	void Arrive(SchedulerWorker &worker);
 	void Leave(SchedulerWorker &worker);
 	bool Rebind(SchedulerWorker &worker);
 	void Unbind(SchedulerWorker &worker);
 	void ReleaseClaims(SchedulerWorker &worker, bool wake = true);
 	bool Park(SchedulerWorker &worker);
-	void RunTask(SchedulerWorker &worker, shared_ptr<Task> &task);
+	void RunTask(SchedulerWorker &worker, std::shared_ptr<Task> &task);
 	bool CheckLeave(SchedulerWorker &worker, int64_t slice);
 	void ReleaseSlot(SchedulerWorker &worker, bool wake = true);
 	void ReacquireSlot(SchedulerWorker &worker);
 	void Unblock();
 	void Wake(idx_t count, optional_ptr<SchedulerAccount> account);
 	void ReleaseHandoff(SchedulerWorker &worker);
-	bool LockToDispatch() DUCKDB_TRY_ACQUIRE(true, queue.lock);
-	shared_ptr<SchedulerAccount> Dispatch();
-	SchedulerWorker *HandOffListed(idx_t reserved) DUCKDB_REQUIRES(queue.lock);
+	bool LockToDispatch() ABSL_EXCLUSIVE_TRYLOCK_FUNCTION(true, queue.lock);
+	std::shared_ptr<SchedulerAccount> Dispatch();
+	SchedulerWorker *HandOffListed(idx_t reserved) ABSL_EXCLUSIVE_LOCKS_REQUIRED(queue.lock);
 	void RestoreIdle(idx_t index);
 	bool Register(SchedulerWorker &worker);
 	void Unregister(SchedulerWorker &worker);
@@ -166,28 +181,25 @@ private:
 	void IdleTimeout(SchedulerWorker &worker);
 
 private:
-	DatabaseInstance &db;
-	//! Lock for modifying the thread count
-	mutex thread_lock;
-	unique_ptr<TaskSchedulerPool> pool;
+	std::unique_ptr<TaskSchedulerPool> pool;
 	TaskSchedulerQueue queue;
 	static constexpr idx_t WORKER_WORDS = MAX_WORKERS / 64;
-	array<atomic<SchedulerWorker *>, MAX_WORKERS> workers {};
-	array<atomic<uint64_t>, WORKER_WORDS> registered {};
-	array<atomic<uint64_t>, WORKER_WORDS> idle_bits {};
-	array<atomic<uint64_t>, WORKER_WORDS> spare_bits {};
-	atomic<idx_t> idle_count {0};
-	atomic<bool> lock_waiter {false};
-	atomic<idx_t> waking {0};
-	atomic<idx_t> blocked {0};
-	atomic<idx_t> spares {0};
-	atomic<idx_t> running {0};
-	atomic<idx_t> target {0};
-	atomic<idx_t> async_threads {0};
-	annotated_mutex started_lock;
-	vector<shared_ptr<Task>> started_tasks DUCKDB_GUARDED_BY(started_lock);
-	atomic<idx_t> started_count {0};
-	shared_ptr<SchedulerAccount> background_account;
+	std::array<std::atomic<SchedulerWorker *>, MAX_WORKERS> workers {};
+	std::array<std::atomic<uint64_t>, WORKER_WORDS> registered {};
+	std::array<std::atomic<uint64_t>, WORKER_WORDS> idle_bits {};
+	std::array<std::atomic<uint64_t>, WORKER_WORDS> spare_bits {};
+	std::atomic<idx_t> idle_count {0};
+	std::atomic<bool> lock_waiter {false};
+	std::atomic<idx_t> waking {0};
+	std::atomic<idx_t> blocked {0};
+	std::atomic<idx_t> spares {0};
+	std::atomic<idx_t> running {0};
+	std::atomic<idx_t> target {0};
+	std::atomic<idx_t> async_threads {0};
+	absl::Mutex started_lock;
+	std::vector<std::shared_ptr<Task>> started_tasks ABSL_GUARDED_BY(started_lock);
+	std::atomic<idx_t> started_count {0};
+	std::shared_ptr<SchedulerAccount> background_account;
 };
 
 } // namespace duckdb

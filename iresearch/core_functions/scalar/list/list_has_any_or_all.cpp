@@ -46,7 +46,7 @@ static void ListHasAnyFunction(DataChunk &args, ExpressionState &state, Vector &
 	const auto l_sortkey_ptr = FlatVector::GetData<string_t>(l_sortkey_vec);
 	const auto r_sortkey_ptr = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t, StringHash> set;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {
@@ -91,14 +91,14 @@ static void ListHasAnyFunction(DataChunk &args, ExpressionState &state, Vector &
 			    check();
 			    const auto entry_idx = build_format->sel->get_index(idx);
 			    if (build_format->validity.RowIsValid(entry_idx)) {
-				    set.insert(build_data[entry_idx]);
+				    set.insert(build_data[idx]);
 			    }
 		    }
 		    // Probe the set
 		    for (auto idx = probe_list.offset; idx < probe_list.offset + probe_list.length; idx++) {
 			    check();
 			    const auto entry_idx = probe_format->sel->get_index(idx);
-			    if (probe_format->validity.RowIsValid(entry_idx) && set.find(probe_data[entry_idx]) != set.end()) {
+			    if (probe_format->validity.RowIsValid(entry_idx) && set.find(probe_data[idx]) != set.end()) {
 				    return true;
 			    }
 		    }
@@ -145,7 +145,7 @@ static void ListHasAllFunction(DataChunk &args, ExpressionState &state, Vector &
 	const auto build_data = FlatVector::GetData<string_t>(l_sortkey_vec);
 	const auto probe_data = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t, StringHash> set;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {
@@ -169,7 +169,7 @@ static void ListHasAllFunction(DataChunk &args, ExpressionState &state, Vector &
 			    check();
 			    const auto entry_idx = build_format.sel->get_index(idx);
 			    if (build_format.validity.RowIsValid(entry_idx)) {
-				    set.insert(build_data[entry_idx]);
+				    set.insert(build_data[idx]);
 			    }
 		    }
 
@@ -177,7 +177,7 @@ static void ListHasAllFunction(DataChunk &args, ExpressionState &state, Vector &
 		    for (auto idx = probe_list.offset; idx < probe_list.offset + probe_list.length; idx++) {
 			    check();
 			    const auto entry_idx = probe_format.sel->get_index(idx);
-			    if (probe_format.validity.RowIsValid(entry_idx) && set.find(probe_data[entry_idx]) == set.end()) {
+			    if (probe_format.validity.RowIsValid(entry_idx) && set.find(probe_data[idx]) == set.end()) {
 				    return false;
 			    }
 		    }

@@ -16,14 +16,12 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 
 namespace duckdb {
 
 template <class T>
 static bool EqualsFloat(T left, T right) {
-	if (DUCKDB_UNLIKELY(Value::IsNan(left) && Value::IsNan(right))) {
+	if (Value::IsNan(left) && Value::IsNan(right)) [[unlikely]] {
 		return true;
 	}
 	return left == right;
@@ -46,11 +44,11 @@ static bool GreaterThanFloat(T left, T right) {
 	bool left_is_nan = Value::IsNan(left);
 	bool right_is_nan = Value::IsNan(right);
 	// if right is nan, there is no number that is bigger than right
-	if (DUCKDB_UNLIKELY(right_is_nan)) {
+	if (right_is_nan) [[unlikely]] {
 		return false;
 	}
 	// if left is nan, but right is not, left is always bigger
-	if (DUCKDB_UNLIKELY(left_is_nan)) {
+	if (left_is_nan) [[unlikely]] {
 		return true;
 	}
 	return left > right;
@@ -74,11 +72,11 @@ static bool GreaterThanEqualsFloat(T left, T right) {
 	bool right_is_nan = Value::IsNan(right);
 	// if right is nan, there is no bigger number
 	// we only return true if left is also nan (in which case the numbers are equal)
-	if (DUCKDB_UNLIKELY(right_is_nan)) {
+	if (right_is_nan) [[unlikely]] {
 		return left_is_nan;
 	}
 	// if left is nan, but right is not, left is always bigger
-	if (DUCKDB_UNLIKELY(left_is_nan)) {
+	if (left_is_nan) [[unlikely]] {
 		return true;
 	}
 	return left >= right;
@@ -98,7 +96,7 @@ template <class T>
 static int8_t ComparatorFloat(T left, T right) {
 	bool left_is_nan = Value::IsNan(left);
 	bool right_is_nan = Value::IsNan(right);
-	if (DUCKDB_UNLIKELY(left_is_nan || right_is_nan)) {
+	if (left_is_nan || right_is_nan) [[unlikely]] {
 		if (left_is_nan && right_is_nan) {
 			return Comparator::VALUES_ARE_EQUAL;
 		}
@@ -129,9 +127,6 @@ int8_t Comparator::Operation(const double &left, const double &right) {
 //===--------------------------------------------------------------------===//
 template <class OP>
 static bool TryPrimitiveComparisonExecute(const Vector &left, const Vector &right, Vector &result) {
-#if DUCKDB_SMALLER_BINARY(primitive_comparison_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -180,7 +175,6 @@ static bool TryPrimitiveComparisonExecute(const Vector &left, const Vector &righ
 	default:
 		return false;
 	}
-#endif
 }
 
 template <class PREDICATE>
@@ -418,7 +412,7 @@ static void StructComparator(const Vector &left, const Vector &right, int8_t *re
 
 	// step 2: compare child vectors one by one
 	// child results are written densely, then scattered back to the correct output positions
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 	ValidityMask child_validity(remaining_count);
 	for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0; child_idx++) {
 		switch (comp) {
@@ -508,7 +502,7 @@ static void UnionComparator(const Vector &left, const Vector &right, int8_t *res
 
 	// step 2: compare child vectors one by one
 	// child results are written densely, then scattered back to the correct output positions
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 	ValidityMask child_validity(remaining_count);
 	for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0; child_idx++) {
 		switch (comp) {
@@ -654,7 +648,7 @@ static void ListOrArrayComparator(const Vector &left, const Vector &right, int8_
 	SelectionVector left_child_sel(remaining_count);
 	SelectionVector right_child_sel(remaining_count);
 	ValidityMask child_validity(remaining_count);
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 
 	for (idx_t index_in_list = 0; remaining_count > 0; index_in_list++) {
 		// resolve the rows whose list ran out of elements, and compact the selections to the rest
@@ -845,9 +839,6 @@ static void ComparatorExecute(const Vector &left, const Vector &right, Vector &r
 
 template <class OP>
 static bool TryPrimitiveComparatorExecute(const Vector &left, const Vector &right, Vector &result, idx_t count) {
-#if DUCKDB_SMALLER_BINARY(primitive_comparator_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -896,7 +887,6 @@ static bool TryPrimitiveComparatorExecute(const Vector &left, const Vector &righ
 	default:
 		return false;
 	}
-#endif
 }
 
 void VectorOperations::ComparatorFill(const Vector &left, const Vector &right, Vector &result, idx_t count,
@@ -990,9 +980,6 @@ static void DistinctExecute(const Vector &left, const Vector &right, Vector &res
 template <class OP>
 static bool TryPrimitiveDistinctComparatorExecute(const Vector &left, const Vector &right, Vector &result,
                                                   idx_t count) {
-#if DUCKDB_SMALLER_BINARY(primitive_distinct_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -1041,7 +1028,6 @@ static bool TryPrimitiveDistinctComparatorExecute(const Vector &left, const Vect
 	default:
 		return false;
 	}
-#endif
 }
 
 void VectorOperations::DistinctComparatorFill(const Vector &left, const Vector &right, Vector &result, idx_t count) {

@@ -44,7 +44,7 @@ namespace sdb::connector {
 struct MultiColumnCheck {
   const duckdb::ExpressionFilter* filter;
   std::vector<const irs::ColumnReader*> readers;
-  duckdb::vector<duckdb::BaseStatistics> stats;
+  std::vector<duckdb::BaseStatistics> stats;
 };
 
 class FullScanner {
@@ -98,7 +98,7 @@ class FullScanner {
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::BlockWindow> windows;
     std::vector<size_t> loaded;
-    duckdb::vector<duckdb::BaseStatistics> stats;
+    std::vector<duckdb::BaseStatistics> stats;
     uint64_t live_begin = 0;
     uint64_t live_end = 0;
   };
@@ -117,7 +117,7 @@ class FullScanner {
   irs::ColFilterChain _filters;
   std::vector<MultiFilter> _multi;
   duckdb::ClientContext* _context;
-  duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
+  std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;

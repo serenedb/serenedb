@@ -14,10 +14,12 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 static void AssertVariant(const BaseStatistics &stats) {
-	if (DUCKDB_UNLIKELY(stats.GetStatsType() != StatisticsType::VARIANT_STATS)) {
+	if (stats.GetStatsType() != StatisticsType::VARIANT_STATS) [[unlikely]] {
 		throw InternalException(
 		    "Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type %s",
 		    magic_enum::enum_name(stats.GetStatsType()));
@@ -25,7 +27,7 @@ static void AssertVariant(const BaseStatistics &stats) {
 }
 
 void VariantStats::Construct(BaseStatistics &stats) {
-	stats.child_stats = unsafe_unique_array<BaseStatistics>(new BaseStatistics[2]);
+	stats.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[2]);
 	GetDataUnsafe(stats).shredding_state = VariantStatsShreddingState::UNINITIALIZED;
 	CreateUnshreddedStats(stats);
 }
@@ -131,8 +133,8 @@ static void AssertShreddedStats(const BaseStatistics &stats) {
 
 optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(const BaseStatistics &stats,
                                                                         const VariantPathComponent &component) {
-	const_reference<BaseStatistics> typed_value_stats_ref(stats);
-	const_reference<LogicalType> typed_value_type_ref(stats.GetType());
+	std::reference_wrapper<const BaseStatistics> typed_value_stats_ref(stats);
+	std::reference_wrapper<const LogicalType> typed_value_type_ref(stats.GetType());
 	if (typed_value_type_ref.get().IsNested()) {
 		// "typed_value" / "untyped_value"
 		AssertShreddedStats(stats);
@@ -219,11 +221,10 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 	if (typed_value.id() == LogicalTypeId::STRUCT) {
 		auto &struct_children = StructType::GetChildTypes(typed_value);
 		child_list_t<LogicalType> structured_children;
-		vector<idx_t> indices(struct_children.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+		structured_children.reserve(struct_children.size());
+		std::vector<idx_t> indices(struct_children.size());
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
 			auto &a = struct_children[lhs].first;
 			auto &b = struct_children[rhs].first;
 			return a < b;
@@ -232,7 +233,7 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 			auto &child = struct_children[index];
 			structured_children.emplace_back(child.first, ToStructuredType(child.second));
 		}
-		return LogicalType::STRUCT(structured_children);
+		return LogicalType::STRUCT(std::move(structured_children));
 	} else if (typed_value.id() == LogicalTypeId::LIST) {
 		auto &child_type = ListType::GetChildType(typed_value);
 		return LogicalType::LIST(ToStructuredType(child_type));
@@ -268,8 +269,8 @@ bool VariantStats::IsShredded(const BaseStatistics &stats, const ColumnIndex &in
 		return false;
 	}
 
-	reference<const BaseStatistics> shredded_stats(VariantStats::GetShreddedStats(stats));
-	reference<const ColumnIndex> path_iter(index);
+	std::reference_wrapper<const BaseStatistics> shredded_stats(VariantStats::GetShreddedStats(stats));
+	std::reference_wrapper<const ColumnIndex> path_iter(index);
 	while (path_iter.get().HasChildren()) {
 		auto &current_stats = shredded_stats.get();
 		if (!VariantShreddedStats::IsFullyShredded(current_stats)) {
@@ -400,15 +401,11 @@ static Value GetShreddedStatsStruct(const BaseStatistics &stats, bool fully_shre
 		// struct
 		child_list_t<Value> result;
 		auto &fields = StructType::GetChildTypes(typed_value.GetType());
-		vector<idx_t> indices(fields.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
-			auto &a = fields[lhs].first;
-			auto &b = fields[rhs].first;
-			return std::lexicographical_compare(a.GetIdentifierName().begin(), a.GetIdentifierName().end(),
-			                                    b.GetIdentifierName().begin(), b.GetIdentifierName().end());
+		std::vector<idx_t> indices(fields.size());
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
+			return absl::c_lexicographical_compare(fields[lhs].first.GetIdentifierName(),
+			                                       fields[rhs].first.GetIdentifierName());
 		});
 		for (idx_t i = 0; i < indices.size(); i++) {
 			auto &child_stats = StructStats::GetChildStats(typed_value, indices[i]);
@@ -455,9 +452,9 @@ static BaseStatistics WrapTypedValue(const BaseStatistics &typed_value,
 		return typed_value.Copy();
 	}
 	child_list_t<LogicalType> stats_type;
-	stats_type.emplace_back(make_pair("typed_value", typed_value.GetType()));
+	stats_type.emplace_back(std::make_pair("typed_value", typed_value.GetType()));
 	if (untyped_value_index) {
-		stats_type.emplace_back(make_pair("untyped_value_index", untyped_value_index->GetType()));
+		stats_type.emplace_back(std::make_pair("untyped_value_index", untyped_value_index->GetType()));
 	}
 	BaseStatistics shredded = BaseStatistics::CreateEmpty(LogicalType::STRUCT(std::move(stats_type)));
 
@@ -470,7 +467,7 @@ static BaseStatistics WrapTypedValue(const BaseStatistics &typed_value,
 
 //! Recursively build the shredding representation stats for a value of `type` with statistics `input`.
 //! Returns nullptr when the type can not be represented as a single consistent shredding.
-static unique_ptr<BaseStatistics> TryBuildShreddingStats(const LogicalType &type, const BaseStatistics &input) {
+static std::unique_ptr<BaseStatistics> TryBuildShreddingStats(const LogicalType &type, const BaseStatistics &input) {
 	switch (type.id()) {
 	case LogicalTypeId::STRUCT: {
 		auto &fields = StructType::GetChildTypes(type);
@@ -479,7 +476,7 @@ static unique_ptr<BaseStatistics> TryBuildShreddingStats(const LogicalType &type
 			return nullptr;
 		}
 		child_list_t<LogicalType> typed_children;
-		vector<unique_ptr<BaseStatistics>> child_stats;
+		std::vector<std::unique_ptr<BaseStatistics>> child_stats;
 		child_stats.reserve(fields.size());
 		for (idx_t i = 0; i < fields.size(); i++) {
 			auto child_result = TryBuildShreddingStats(fields[i].second, StructStats::GetChildStats(input, i));
@@ -520,7 +517,7 @@ static unique_ptr<BaseStatistics> TryBuildShreddingStats(const LogicalType &type
 	}
 }
 
-unique_ptr<BaseStatistics> VariantStats::StatisticsPropagateToVariant(const LogicalType &source_type,
+std::unique_ptr<BaseStatistics> VariantStats::StatisticsPropagateToVariant(const LogicalType &source_type,
                                                                       const BaseStatistics &child_stats) {
 	if (source_type.id() == LogicalTypeId::VARIANT) {
 		return nullptr;
@@ -536,7 +533,7 @@ unique_ptr<BaseStatistics> VariantStats::StatisticsPropagateToVariant(const Logi
 	return result.ToUnique();
 }
 
-unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(const BaseStatistics &base_variant,
+std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(const BaseStatistics &base_variant,
                                                                      const BaseStatistics &extracted_field) {
 	D_ASSERT(base_variant.type.id() == LogicalTypeId::VARIANT);
 	AssertShreddedStats(extracted_field);
@@ -610,7 +607,7 @@ bool VariantStats::MergeShredding(const BaseStatistics &stats, const BaseStatist
 		auto &other_object_children = StructType::GetChildTypes(other_typed_value_type);
 
 		//! Map field name to index, for 'other'
-		unordered_map<string, idx_t> key_to_index;
+		irs::containers::NodeHashMap<std::string, idx_t> key_to_index;
 		for (idx_t i = 0; i < other_object_children.size(); i++) {
 			auto &other_object_child = other_object_children[i];
 			key_to_index.emplace(other_object_child.first.GetIdentifierName(), i);
@@ -618,7 +615,7 @@ bool VariantStats::MergeShredding(const BaseStatistics &stats, const BaseStatist
 
 		//! Attempt to merge all overlapping fields, only keep the fields that were able to be merged
 		child_list_t<LogicalType> new_children;
-		vector<BaseStatistics> new_child_stats;
+		std::vector<BaseStatistics> new_child_stats;
 
 		for (idx_t i = 0; i < stats_object_children.size(); i++) {
 			auto &stats_object_child = stats_object_children[i];
@@ -676,8 +673,7 @@ bool VariantStats::MergeShredding(const BaseStatistics &stats, const BaseStatist
 		return true;
 	} else {
 		D_ASSERT(!stats_typed_value_type.IsNested());
-		if (stats_typed_value_type.id() != other_typed_value_type.id()) {
-			//! other is not the same type, can't merge
+		if (stats_typed_value_type != other_typed_value_type) {
 			return false;
 		}
 		auto new_typed_stats = stats_typed_value.Copy();
@@ -792,7 +788,7 @@ static bool CanUseShreddedStats(optional_ptr<const BaseStatistics> shredded_stat
 	return shredded_stats && VariantShreddedStats::IsFullyShredded(*shredded_stats);
 }
 
-unique_ptr<BaseStatistics> VariantStats::PushdownExtract(const BaseStatistics &stats, const StorageIndex &index) {
+std::unique_ptr<BaseStatistics> VariantStats::PushdownExtract(const BaseStatistics &stats, const StorageIndex &index) {
 	if (!VariantStats::IsShredded(stats)) {
 		//! Not shredded at all, no stats available
 		return nullptr;
@@ -804,7 +800,7 @@ unique_ptr<BaseStatistics> VariantStats::PushdownExtract(const BaseStatistics &s
 		return nullptr;
 	}
 
-	reference<const StorageIndex> index_iter(index);
+	std::reference_wrapper<const StorageIndex> index_iter(index);
 	while (true) {
 		auto &current = index_iter.get();
 		D_ASSERT(!current.HasPrimaryIndex());

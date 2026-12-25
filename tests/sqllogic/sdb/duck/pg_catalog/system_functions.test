@@ -1,39 +1,44 @@
-mode skip https://github.com/serenedb/serenedb/issues/3034
 show-column-names false
 control comparemode duckdb
 
 # description: Test various postgres' system functions (https://www.postgresql.org/docs/9.1/functions-info.html)
 
 # avoid loading a storage database because it changes the initial database name
+# serened's session user is postgres
 query
 SELECT CURRENT_USER
 ----
-duckdb
+postgres
 
+# serened's catalog is the file's own database, whose name changes from run to run
 query
 SELECT CURRENT_CATALOG
 ----
-memory
+<slt:ignore>
 
+# as above
 query
 SELECT CURRENT_DATABASE()
 ----
-memory
+<slt:ignore>
 
+# as above
 query
 SELECT pg_catalog.CURRENT_DATABASE()
 ----
-memory
+<slt:ignore>
 
+# serened's session user is postgres
 query
 SELECT USER
 ----
-duckdb
+postgres
 
+# serened's session user is postgres
 query
 SELECT SESSION_USER
 ----
-duckdb
+postgres
 
 statement ok
 SELECT version();
@@ -53,25 +58,29 @@ SELECT 1, 2, 3, current_query();
 ----
 1	2	3	SELECT 1, 2, 3, current_query();
 
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT current_schema();
 ----
-main
+public
 
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT current_schemas(true);
 ----
-{pg_catalog,main}
+{pg_catalog,public}
 
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT current_schemas(false);
 ----
-{main}
+{public}
 
+# serened gives the address and port of both ends of the connection, as PostgreSQL does; the ports change from run to run
 query
 SELECT inet_client_addr(), inet_client_port(), inet_server_addr(), inet_server_port();
 ----
-NULL	NULL	NULL	NULL
+127.0.0.1	<slt:ignore>	127.0.0.1	<slt:ignore>
 
 statement ok
 select pg_postmaster_start_time();
@@ -94,7 +103,8 @@ select pg_typeof(1);
 ----
 integer
 
+# serened's current_user is in pg_catalog, as in PostgreSQL
 statement error
-SELECT temp.current_user()
+SELECT pg_temp.current_user()
 ----
-<slt:ignore>main.current_user<slt:ignore>
+db error: ERROR: function "pg_temp.current_user" does not exist<slt:ignore>

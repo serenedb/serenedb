@@ -4,19 +4,17 @@
 #include <atomic>
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/set.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/queue.hpp"
+#include <vector>
+#include <map>
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <set>
+#include <memory>
+#include <queue>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/table_index.hpp"
@@ -28,10 +26,6 @@ class Deserializer; // Forward declare
 
 typedef uint16_t field_id_t;
 const field_id_t MESSAGE_TERMINATOR_FIELD_ID = 0xFFFF;
-
-// Backport to c++11
-template <class...>
-using void_t = void;
 
 // NOLINTBEGIN: match STL case
 // Check for anything implementing a `void Serialize(Serializer &Serializer)` method
@@ -50,13 +44,7 @@ struct has_deserialize : std::false_type {};
 // Accept `static unique_ptr<T> Deserialize(Deserializer& deserializer)`
 template <typename T>
 struct has_deserialize<
-    T, typename std::enable_if<std::is_same<decltype(T::Deserialize), unique_ptr<T>(Deserializer &)>::value, T>::type>
-    : std::true_type {};
-
-// Accept `static shared_ptr<T> Deserialize(Deserializer& deserializer)`
-template <typename T>
-struct has_deserialize<
-    T, typename std::enable_if<std::is_same<decltype(T::Deserialize), shared_ptr<T>(Deserializer &)>::value, T>::type>
+    T, typename std::enable_if<std::is_same<decltype(T::Deserialize), std::unique_ptr<T>(Deserializer &)>::value, T>::type>
     : std::true_type {};
 
 // Accept `static shared_ptr<T> Deserialize(Deserializer& deserializer)`
@@ -76,14 +64,7 @@ struct has_deserialize<
 template <typename T>
 struct is_vector : std::false_type {};
 template <typename T>
-struct is_vector<typename duckdb::vector<T>> : std::true_type {
-	typedef T ELEMENT_TYPE;
-};
-
-template <typename T>
-struct is_unsafe_vector : std::false_type {};
-template <typename T>
-struct is_unsafe_vector<typename duckdb::unsafe_vector<T>> : std::true_type {
+struct is_vector<typename std::vector<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
 };
 
@@ -101,7 +82,7 @@ struct is_unordered_map<typename absl::node_hash_map<Args...>> : std::true_type 
 template <typename T>
 struct is_map : std::false_type {};
 template <typename... Args>
-struct is_map<typename duckdb::map<Args...>> : std::true_type {
+struct is_map<typename std::map<Args...>> : std::true_type {
 	typedef typename std::tuple_element<0, std::tuple<Args...>>::type KEY_TYPE;
 	typedef typename std::tuple_element<1, std::tuple<Args...>>::type VALUE_TYPE;
 	typedef typename std::tuple_element<2, std::tuple<Args...>>::type HASH_TYPE;
@@ -126,16 +107,12 @@ struct is_queue<typename std::priority_queue<T>> : std::true_type {
 template <typename T>
 struct is_unique_ptr : std::false_type {};
 template <typename T>
-struct is_unique_ptr<unique_ptr<T>> : std::true_type {
+struct is_unique_ptr<std::unique_ptr<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
 };
 
 template <typename T>
 struct is_shared_ptr : std::false_type {};
-template <typename T>
-struct is_shared_ptr<shared_ptr<T>> : std::true_type {
-	typedef T ELEMENT_TYPE;
-};
 template <typename T>
 struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
@@ -175,7 +152,7 @@ struct is_unordered_set<absl::node_hash_set<Args...>> : std::true_type {
 template <typename T>
 struct is_set : std::false_type {};
 template <typename... Args>
-struct is_set<duckdb::set<Args...>> : std::true_type {
+struct is_set<std::set<Args...>> : std::true_type {
 	typedef typename std::tuple_element<0, std::tuple<Args...>>::type ELEMENT_TYPE;
 	typedef typename std::tuple_element<1, std::tuple<Args...>>::type HASH_TYPE;
 	typedef typename std::tuple_element<2, std::tuple<Args...>>::type EQUAL_TYPE;
@@ -193,7 +170,7 @@ template <typename T>
 struct is_duckdb_optional : std::false_type {};
 
 template <typename T>
-struct is_duckdb_optional<optional<T>> : std::true_type {
+struct is_duckdb_optional<std::optional<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
 };
 
@@ -283,16 +260,6 @@ struct SerializationDefaultValue {
 	}
 
 	template <typename T = void>
-	static inline typename std::enable_if<is_unsafe_vector<T>::value, T>::type GetDefault() {
-		return T();
-	}
-
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<is_unsafe_vector<T>::value, T>::type &value) {
-		return value.empty();
-	}
-
-	template <typename T = void>
 	static inline typename std::enable_if<is_unordered_set<T>::value, T>::type GetDefault() {
 		return T();
 	}
@@ -333,12 +300,12 @@ struct SerializationDefaultValue {
 	}
 
 	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, string>::value, T>::type GetDefault() {
+	static inline typename std::enable_if<std::is_same<T, std::string>::value, T>::type GetDefault() {
 		return T();
 	}
 
 	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, string>::value, T>::type &value) {
+	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, std::string>::value, T>::type &value) {
 		return value.empty();
 	}
 
@@ -349,16 +316,6 @@ struct SerializationDefaultValue {
 
 	template <typename T = void>
 	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, Identifier>::value, T>::type &value) {
-		return value.empty();
-	}
-
-	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type GetDefault() {
-		return T();
-	}
-
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type &value) {
 		return value.empty();
 	}
 

@@ -1,468 +1,311 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/window_function.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <bit>
+#include <cstdint>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 
 namespace duckdb {
+
 class BoundWindowExpression;
-struct WindowSharedExpressions;
-class WindowExecutor;
+class BoundWindowFunction;
 class GlobalSinkState;
 class LocalSinkState;
+class Serializer;
 class WindowCollection;
-class BoundWindowFunction;
+class WindowExecutor;
+struct WindowSharedExpressions;
 
 class WindowExecutorStreamingState : public LocalSourceState {
-public:
-	//! The constant offset
-	int64_t offset = 0;
+ public:
+  int64_t offset = 0;
 };
 
-//	Column indexes of the bounds chunk
 enum WindowBounds : uint8_t {
-	PARTITION_BEGIN,
-	PARTITION_END,
-	PEER_BEGIN,
-	PEER_END,
-	VALID_BEGIN,
-	VALID_END,
-	FRAME_BEGIN,
-	FRAME_END
+  PARTITION_BEGIN,
+  PARTITION_END,
+  PEER_BEGIN,
+  PEER_END,
+  VALID_BEGIN,
+  VALID_END,
+  FRAME_BEGIN,
+  FRAME_END,
 };
 
-// C++ 11 won't do this automatically...
-struct WindowBoundsHash {
-	inline uint64_t operator()(const WindowBounds &value) const {
-		return value;
-	}
-};
+class WindowBoundsSet {
+ public:
+  void insert(WindowBounds bound) noexcept { _members |= 1U << bound; }
+  idx_t count(WindowBounds bound) const noexcept {
+    return (_members >> bound) & 1;
+  }
+  idx_t size() const noexcept {
+    return static_cast<idx_t>(std::popcount(_members));
+  }
 
-using WindowBoundsSet = unordered_set<WindowBounds, WindowBoundsHash>;
-
-struct WindowFunctionInfo {
-	DUCKDB_API virtual ~WindowFunctionInfo();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+ private:
+  uint32_t _members = 0;
 };
 
 class BindWindowFunctionInput : public BindFunctionInput {
-public:
-	using OptionalOrderTypes = optional_ptr<vector<LogicalType>>;
+ public:
+  BindWindowFunctionInput(ClientContext& context,
+                          BoundWindowFunction& bound_function,
+                          std::vector<std::unique_ptr<Expression>>& arguments,
+                          const std::vector<LogicalType>& order_types,
+                          const std::vector<LogicalType>& argument_order_types);
 
-	// Defined out-of-line: converting to the BindFunctionInput base requires the complete BoundWindowFunction.
-	BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, const vector<Identifier> &argument_names_p,
-	                        OptionalOrderTypes order_types_p = nullptr, OptionalOrderTypes arg_order_types_p = nullptr);
+  BoundWindowFunction& GetBoundFunction() const noexcept {
+    return _bound_function;
+  }
+  const std::vector<LogicalType>& GetOrderTypes() const noexcept {
+    return _order_types;
+  }
+  const std::vector<LogicalType>& GetArgumentOrderTypes() const noexcept {
+    return _argument_order_types;
+  }
 
-	//! Construct without argument names - looking arguments up by name is not available in this case.
-	BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, OptionalOrderTypes order_types_p = nullptr,
-	                        OptionalOrderTypes arg_order_types_p = nullptr);
-
-	BoundWindowFunction &GetBoundFunction() const {
-		return bound_function;
-	}
-	bool HasOrders() const {
-		return order_types.get();
-	}
-	const vector<LogicalType> &GetOrderTypes() const {
-		return *order_types;
-	}
-	bool HasArgumentOrders() const {
-		return arg_order_types.get();
-	}
-	const vector<LogicalType> &GetArgumentOrderTypes() const {
-		return *arg_order_types;
-	}
-
-private:
-	BoundWindowFunction &bound_function;
-	//! The types of the window's ORDER BY expressions (if provided by the binder)
-	OptionalOrderTypes order_types;
-	//! The types of the function's argument ORDER BY expressions (if provided by the binder)
-	OptionalOrderTypes arg_order_types;
+ private:
+  BoundWindowFunction& _bound_function;
+  const std::vector<LogicalType>& _order_types;
+  const std::vector<LogicalType>& _argument_order_types;
 };
 
-//! Binds the window function and creates the function data
-typedef unique_ptr<FunctionData> (*window_bind_function_t)(BindWindowFunctionInput &input);
-
-//! Requests framing bounds that the function uses
-typedef void (*window_bounds_function_t)(WindowBoundsSet &bounds, const BoundWindowExpression &wexpr);
-
-//! Requests expression sharing. If not provided, all children will be registered for evaluate time.
-typedef void (*window_sharing_function_t)(WindowExecutor &executor, WindowSharedExpressions &sharing);
-
-//! Constructs a global state for the hash group.
-//! If not provided, a default WindowExecutorGlobalState will be generated, with references to the parameters
-typedef unique_ptr<GlobalSinkState> (*window_global_function_t)(ClientContext &client, const WindowExecutor &executor,
-                                                                const idx_t payload_count,
-                                                                const ValidityMask &partition_mask,
-                                                                const ValidityMask &order_mask);
-
-//! Constructs a thread local state for the hash group.
-//! If not provided, a default WindowExecutorLocalState will be generated, with references to the parameters
-typedef unique_ptr<LocalSinkState> (*window_local_function_t)(ExecutionContext &context, const GlobalSinkState &gstate);
-
-//! Sinks data into the thread-local state
-typedef void (*window_sink_function_t)(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
-                                       idx_t input_idx, OperatorSinkInput &sink);
-
-//! Finalizes the thread-local state (builds all data structures needed for
-typedef void (*window_finalize_function_t)(ExecutionContext &context, optional_ptr<WindowCollection> collection,
-                                           OperatorSinkInput &sink);
-
-//! Computes the function for a single chunk
-typedef void (*window_evaluate_function_t)(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds,
-                                           Vector &result, idx_t row_idx, OperatorSinkInput &sink);
-
-//! Does the function support streaming?
-typedef bool (*window_canstream_function_t)(ClientContext &client, const BoundWindowExpression &wexpr, idx_t max_delta);
-
-//! Constructs a thread local state for the streaming function
-typedef unique_ptr<WindowExecutorStreamingState> (*window_streaming_state_function_t)(
-    ClientContext &client, DataChunk &input, const BoundWindowExpression &wexpr);
-
-//! Evaluates the next chunk of the streaming function
-typedef void (*window_stream_function_t)(ExecutionContext &context, DataChunk &input, DataChunk &delayed,
-                                         idx_t delayed_capacity, Vector &result, WindowExecutorStreamingState &lstate);
-
-//! Serialization of the binding data (if any)
-typedef void (*window_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
-                                   const BoundWindowFunction &function);
-typedef unique_ptr<FunctionData> (*window_deserialize_t)(Deserializer &deserializer, BoundWindowFunction &function);
+using window_bind_function_t =
+  std::unique_ptr<FunctionData> (*)(BindWindowFunctionInput& input);
+using window_bounds_function_t = void (*)(WindowBoundsSet& bounds,
+                                          const BoundWindowExpression& wexpr);
+using window_sharing_function_t = void (*)(WindowExecutor& executor,
+                                           WindowSharedExpressions& sharing);
+using window_global_function_t = std::unique_ptr<GlobalSinkState> (*)(
+  ClientContext& client, const WindowExecutor& executor,
+  const idx_t payload_count, const ValidityMask& partition_mask,
+  const ValidityMask& order_mask);
+using window_local_function_t = std::unique_ptr<LocalSinkState> (*)(
+  ExecutionContext& context, const GlobalSinkState& gstate);
+using window_sink_function_t = void (*)(ExecutionContext& context,
+                                        DataChunk& sink_chunk,
+                                        DataChunk& coll_chunk, idx_t input_idx,
+                                        OperatorSinkInput& sink);
+using window_finalize_function_t =
+  void (*)(ExecutionContext& context, optional_ptr<WindowCollection> collection,
+           OperatorSinkInput& sink);
+using window_evaluate_function_t =
+  void (*)(ExecutionContext& context, DataChunk& eval_chunk, DataChunk& bounds,
+           Vector& result, idx_t row_idx, OperatorSinkInput& sink);
+using window_canstream_function_t = bool (*)(ClientContext& client,
+                                             const BoundWindowExpression& wexpr,
+                                             idx_t max_delta);
+using window_streaming_state_function_t =
+  std::unique_ptr<WindowExecutorStreamingState> (*)(
+    ClientContext& client, DataChunk& input,
+    const BoundWindowExpression& wexpr);
+using window_stream_function_t = void (*)(ExecutionContext& context,
+                                          DataChunk& input, DataChunk& delayed,
+                                          idx_t delayed_capacity,
+                                          Vector& result,
+                                          WindowExecutorStreamingState& lstate);
+using window_serialize_t = void (*)(Serializer& serializer,
+                                    const optional_ptr<FunctionData> bind_data,
+                                    const BoundWindowFunction& function);
 
 class WindowFunctionCallbacks {
-public:
-	//! The bind function (may be null)
-	window_bind_function_t bind = nullptr;
+ public:
+  bool HasBindCallback() const noexcept { return bind; }
+  window_bind_function_t GetBindCallback() const noexcept { return bind; }
+  void SetBindCallback(window_bind_function_t callback) noexcept {
+    bind = callback;
+  }
 
-	//! The framing bounds lists
-	window_bounds_function_t bounds = nullptr;
-	//! The children sharing requirements
-	window_sharing_function_t sharing = nullptr;
-	//! The global state constructor
-	window_global_function_t global = nullptr;
-	//! The local state constructor
-	window_local_function_t local = nullptr;
-	//! The local state data sink
-	window_sink_function_t sink = nullptr;
-	//! The local state finalize operation
-	window_finalize_function_t finalize = nullptr;
-	//! The thread-local evaluation function
-	window_evaluate_function_t evaluate = nullptr;
+  bool HasBoundsCallback() const noexcept { return bounds; }
+  window_bounds_function_t GetBoundsCallback() const noexcept { return bounds; }
+  bool HasSharingCallback() const noexcept { return sharing; }
+  bool HasGlobalCallback() const noexcept { return global; }
+  bool HasLocalCallback() const noexcept { return local; }
+  bool HasSinkCallback() const noexcept { return sink; }
+  bool HasFinalizeCallback() const noexcept { return finalize; }
+  bool HasEvaluateCallback() const noexcept { return evaluate; }
 
-	//! Can the function stream?
-	window_canstream_function_t can_stream = nullptr;
-	//! Get the streaming state object
-	window_streaming_state_function_t streaming_state = nullptr;
-	//! The streaming evaluation function
-	window_stream_function_t stream = nullptr;
+  bool HasCanStreamCallback() const noexcept { return can_stream; }
+  void SetCanStreamCallback(window_canstream_function_t callback) noexcept {
+    can_stream = callback;
+  }
+  bool HasStreamingStateCallback() const noexcept { return streaming_state; }
+  void SetStreamingStateCallback(
+    window_streaming_state_function_t callback) noexcept {
+    streaming_state = callback;
+  }
+  bool HasStreamingDataCallback() const noexcept { return stream; }
+  void SetStreamingDataCallback(window_stream_function_t callback) noexcept {
+    stream = callback;
+  }
 
-	//! Serialization of the bind data. Both have to be set for a bound plan to round-trip.
-	window_serialize_t serialize = nullptr;
-	window_deserialize_t deserialize = nullptr;
+  window_serialize_t GetSerializeCallback() const noexcept { return serialize; }
+  void SetSerializeCallback(window_serialize_t callback) noexcept {
+    serialize = callback;
+  }
+
+ protected:
+  window_bind_function_t bind = nullptr;
+  window_bounds_function_t bounds = nullptr;
+  window_sharing_function_t sharing = nullptr;
+  window_global_function_t global = nullptr;
+  window_local_function_t local = nullptr;
+  window_sink_function_t sink = nullptr;
+  window_finalize_function_t finalize = nullptr;
+  window_evaluate_function_t evaluate = nullptr;
+  window_canstream_function_t can_stream = nullptr;
+  window_streaming_state_function_t streaming_state = nullptr;
+  window_stream_function_t stream = nullptr;
+  window_serialize_t serialize = nullptr;
 };
 
-class WindowFunctionProperties : public FunctionProperties {
-public:
-	//! Does the window function support DISTINCT?
-	bool can_distinct = false;
-	//! Does the window function support FILTER?
-	bool can_filter = false;
-	//! Does the window function support ORDER BY arguments?
-	bool can_order_by = true;
-	//! Does the window function support EXCLUDE?
-	bool can_exclude = false;
-	//! Does the window function support RESPECT/IGNORE NULLS?
-	bool can_ignore_nulls = true;
+struct WindowFunctionProperties : FunctionProperties {
+  bool can_distinct = false;
+  bool can_filter = false;
+  bool can_order_by = true;
+  bool can_exclude = false;
+  bool can_ignore_nulls = true;
 };
 
-class BaseWindowFunction {
-public:
-	// clang-format off
-	auto GetProperties() const -> const WindowFunctionProperties & { return properties; }
-	auto GetProperties() -> WindowFunctionProperties & { return properties; }
-	auto SetProperties(const WindowFunctionProperties &value) -> void { properties = value; }
+class BaseWindowFunction : public WithProperties<WindowFunctionProperties>,
+                           public WindowFunctionCallbacks {
+ public:
+  bool CanDistinct() const noexcept { return properties.can_distinct; }
+  bool CanFilter() const noexcept { return properties.can_filter; }
+  bool CanOrderBy() const noexcept { return properties.can_order_by; }
+  bool CanExclude() const noexcept { return properties.can_exclude; }
+  bool CanIgnoreNulls() const noexcept { return properties.can_ignore_nulls; }
 
-	auto GetCallbacks() const -> const WindowFunctionCallbacks & { return callbacks; }
-	auto GetCallbacks() -> WindowFunctionCallbacks & { return callbacks; }
-	auto SetCallbacks(const WindowFunctionCallbacks &value) -> void { callbacks = value; }
-
-public: // Properties
-
-	auto GetStability() const -> FunctionStability { return properties.stability; }
-	auto SetStability(FunctionStability value) -> void { properties.stability = value; }
-
-	auto GetNullHandling() const -> FunctionNullHandling { return properties.null_handling; }
-	auto SetNullHandling(FunctionNullHandling value) -> void { properties.null_handling = value; }
-
-	auto GetErrorMode() const -> FunctionErrors { return properties.errors; }
-	auto SetErrorMode(FunctionErrors value) -> void { properties.errors = value; }
-
-	auto GetCollationHandling() const -> FunctionCollationHandling { return properties.collation_handling; }
-	auto SetCollationHandling(FunctionCollationHandling value) -> void { properties.collation_handling = value; }
-
-	//! Set this functions error-mode as fallible (can throw runtime errors)
-	void SetFallible() { properties.errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR; }
-	//! Set this functions stability as volatile (can not be cached per row)
-	void SetVolatile() { properties.stability = FunctionStability::VOLATILE; }
-
-	bool CanDistinct() const { return properties.can_distinct; }
-	bool CanFilter() const { return properties.can_filter; }
-	bool CanOrderBy() const { return properties.can_order_by; }
-	bool CanExclude() const { return properties.can_exclude; }
-	bool CanIgnoreNulls() const { return properties.can_ignore_nulls; }
-
-	void SetCanDistinct(bool value) { properties.can_distinct = value; }
-	void SetCanFilter(bool value) { properties.can_filter = value; }
-	void SetCanOrderBy(bool value) { properties.can_order_by = value; }
-	void SetCanExclude(bool value) { properties.can_exclude = value; }
-	void SetCanIgnoreNulls(bool value) { properties.can_ignore_nulls = value; }
-
-public: // Callbacks
-
-	auto HasBindCallback() const -> bool { return callbacks.bind != nullptr; }
-	auto GetBindCallback() const -> window_bind_function_t { return callbacks.bind; }
-	auto SetBindCallback(window_bind_function_t callback) -> void { callbacks.bind = callback; }
-
-	auto HasBoundsCallback() const -> bool { return callbacks.bounds != nullptr; }
-	auto GetBoundsCallback() const -> window_bounds_function_t { return callbacks.bounds; }
-	auto SetBoundsCallback(window_bounds_function_t callback) -> void { callbacks.bounds = callback; }
-
-	auto HasSharingCallback() const -> bool { return callbacks.sharing != nullptr; }
-	auto GetSharingCallback() const -> window_sharing_function_t { return callbacks.sharing; }
-	auto SetSharingCallback(window_sharing_function_t callback) -> void { callbacks.sharing = callback; }
-
-	auto HasGlobalCallback() const -> bool { return callbacks.global != nullptr; }
-	auto GetGlobalCallback() const -> window_global_function_t { return callbacks.global; }
-	auto SetGlobalCallback(window_global_function_t callback) -> void { callbacks.global = callback; }
-
-	auto HasLocalCallback() const -> bool { return callbacks.local != nullptr; }
-	auto GetLocalCallback() const -> window_local_function_t { return callbacks.local; }
-	auto SetLocalCallback(window_local_function_t callback) -> void { callbacks.local = callback; }
-
-	auto HasSinkCallback() const -> bool { return callbacks.sink != nullptr; }
-	auto GetSinkCallback() const -> window_sink_function_t { return callbacks.sink; }
-	auto SetSinkCallback(window_sink_function_t callback) -> void { callbacks.sink = callback; }
-
-	auto HasFinalizeCallback() const -> bool { return callbacks.finalize != nullptr; }
-	auto GetFinalizeCallback() const -> window_finalize_function_t { return callbacks.finalize; }
-	auto SetFinalizeCallback(window_finalize_function_t callback) -> void { callbacks.finalize = callback; }
-
-	auto HasEvaluateCallback() const -> bool { return callbacks.evaluate != nullptr; }
-	auto GetEvaluateCallback() const -> window_evaluate_function_t { return callbacks.evaluate; }
-	auto SetEvaluateCallback(window_evaluate_function_t callback) -> void { callbacks.evaluate = callback; }
-
-	auto HasCanStreamCallback() const -> bool { return callbacks.can_stream != nullptr; }
-	auto GetCanStreamCallback() const -> window_canstream_function_t { return callbacks.can_stream; }
-	auto SetCanStreamCallback(window_canstream_function_t callback) -> void { callbacks.can_stream = callback; }
-
-	auto HasStreamingStateCallback() const -> bool { return callbacks.streaming_state != nullptr; }
-	auto GetStreamingStateCallback() const -> window_streaming_state_function_t { return callbacks.streaming_state; }
-	auto SetStreamingStateCallback(window_streaming_state_function_t callback) -> void { callbacks.streaming_state = callback; }
-
-	auto HasStreamingDataCallback() const -> bool { return callbacks.stream != nullptr; }
-	auto GetStreamingDataCallback() const -> window_stream_function_t { return callbacks.stream; }
-	auto SetStreamingDataCallback(window_stream_function_t callback) -> void { callbacks.stream = callback; }
-
-	auto HasSerializationCallbacks() const -> bool { return callbacks.serialize != nullptr && callbacks.deserialize != nullptr; }
-	auto SetSerializeCallback(window_serialize_t callback) -> void { callbacks.serialize = callback; }
-	auto SetDeserializeCallback(window_deserialize_t callback) -> void { callbacks.deserialize = callback; }
-	auto GetSerializeCallback() const -> window_serialize_t { return callbacks.serialize; }
-	auto GetDeserializeCallback() const -> window_deserialize_t { return callbacks.deserialize; }
-	// clang-format on
-
-public:
-	auto HasExtraFunctionInfo() const -> bool {
-		return function_info != nullptr;
-	}
-	auto GetExtraFunctionInfo() const -> WindowFunctionInfo & {
-		D_ASSERT(function_info.get());
-		return *function_info;
-	}
-	auto SetExtraFunctionInfo(shared_ptr<WindowFunctionInfo> info) -> void {
-		function_info = std::move(info);
-	}
-	template <class T, class... ARGS>
-	auto SetExtraFunctionInfo(ARGS &&... args) -> void {
-		function_info = make_shared_ptr<T>(std::forward<ARGS>(args)...);
-	}
-	auto GetFunctionInfo() const -> shared_ptr<WindowFunctionInfo> {
-		return function_info;
-	}
-
-protected:
-	WindowFunctionProperties properties;
-	WindowFunctionCallbacks callbacks;
-	shared_ptr<WindowFunctionInfo> function_info;
+  void SetCanOrderBy(bool value) noexcept { properties.can_order_by = value; }
+  void SetCanExclude(bool value) noexcept { properties.can_exclude = value; }
+  void SetCanIgnoreNulls(bool value) noexcept {
+    properties.can_ignore_nulls = value;
+  }
 };
 
-class WindowFunction : public BaseWindowFunction, public SimpleFunction { // NOLINT: work-around bug in clang-tidy
-public:
-	WindowFunction(const Identifier &name, const vector<LogicalType> &arguments, const LogicalType &return_type,
-	               ExpressionType window_enum, window_bind_function_t bind = nullptr,
-	               window_bounds_function_t bounds = nullptr, window_sharing_function_t sharing = nullptr,
-	               window_global_function_t global = nullptr, window_local_function_t local = nullptr,
-	               window_sink_function_t sink = nullptr, window_finalize_function_t finalize = nullptr,
-	               window_evaluate_function_t evaluate = nullptr)
-	    : SimpleFunction(name, arguments, return_type), window_enum(window_enum) {
-		callbacks.bind = bind;
-		callbacks.bounds = bounds;
-		callbacks.sharing = sharing;
-		callbacks.global = global;
-		callbacks.local = local;
-		callbacks.sink = sink;
-		callbacks.finalize = finalize;
-		callbacks.evaluate = evaluate;
-	}
+class WindowFunction : public BaseWindowFunction, public SimpleFunction {
+ public:
+  WindowFunction(Identifier name, std::vector<LogicalType> arguments,
+                 LogicalType return_type, ExpressionType window_enum,
+                 window_bind_function_t bind = nullptr,
+                 window_bounds_function_t bounds = nullptr,
+                 window_sharing_function_t sharing = nullptr,
+                 window_global_function_t global = nullptr,
+                 window_local_function_t local = nullptr,
+                 window_sink_function_t sink = nullptr,
+                 window_finalize_function_t finalize = nullptr,
+                 window_evaluate_function_t evaluate = nullptr);
+  WindowFunction(std::vector<LogicalType> arguments, LogicalType return_type,
+                 ExpressionType window_enum,
+                 window_bind_function_t bind = nullptr,
+                 window_bounds_function_t bounds = nullptr,
+                 window_sharing_function_t sharing = nullptr,
+                 window_global_function_t global = nullptr,
+                 window_local_function_t local = nullptr,
+                 window_sink_function_t sink = nullptr,
+                 window_finalize_function_t finalize = nullptr,
+                 window_evaluate_function_t evaluate = nullptr);
 
-	WindowFunction(const vector<LogicalType> &arguments, const LogicalType &return_type, ExpressionType window_enum,
-	               window_bind_function_t bind = nullptr, window_bounds_function_t bounds = nullptr,
-	               window_sharing_function_t sharing = nullptr, window_global_function_t global = nullptr,
-	               window_local_function_t local = nullptr, window_sink_function_t sink = nullptr,
-	               window_finalize_function_t finalize = nullptr, window_evaluate_function_t evaluate = nullptr)
-	    : WindowFunction(Identifier(), arguments, return_type, window_enum, bind, bounds, sharing, global, local, sink,
-	                     finalize, evaluate) {
-	}
+  std::unique_ptr<BoundWindowExpression> Bind(
+    ClientContext& context,
+    std::vector<std::unique_ptr<Expression>> arguments = {}) const;
 
-public:
-	unique_ptr<BoundWindowExpression> Bind(ClientContext &context) const;
-	unique_ptr<BoundWindowExpression> Bind(ClientContext &context, vector<unique_ptr<Expression>> arguments) const;
-
-public:
-	//! The expression enum for the window function
-	const ExpressionType window_enum;
-
-	bool operator==(const WindowFunction &rhs) const {
-		return name == rhs.name;
-	}
-	bool operator!=(const WindowFunction &rhs) const {
-		return !(*this == rhs);
-	}
+  const ExpressionType window_enum;
 };
 
-class BoundWindowFunction : public BaseWindowFunction, public BoundSimpleFunction {
-public:
-	explicit BoundWindowFunction(const WindowFunction &base);
-	explicit BoundWindowFunction(shared_ptr<const WindowFunction> base);
+class BoundWindowFunction : public BaseWindowFunction,
+                            public BoundSimpleFunction {
+ public:
+  explicit BoundWindowFunction(const WindowFunction& function);
+  explicit BoundWindowFunction(std::shared_ptr<const WindowFunction> function);
 
-public:
-	const ExpressionType window_enum;
+  bool operator==(const BoundWindowFunction& other) const;
 
-	DUCKDB_API bool operator==(const BoundWindowFunction &rhs) const;
-	DUCKDB_API bool operator!=(const BoundWindowFunction &rhs) const;
+  const std::shared_ptr<const WindowFunction>& GetDefinition() const noexcept {
+    return _definition;
+  }
 
-public:
-	//! The function this was bound from. Unaffected by later mutation of the bound function. For a function bound
-	//! from a WindowFunctionSet this is the set's own overload, so it compares equal by pointer across binds.
-	//! Functions bound outside of a set are copied into a definition of their own.
-	//! Only null in a moved-from bound function.
-	const shared_ptr<const WindowFunction> &GetDefinition() const {
-		return definition;
-	}
-	const vector<LogicalType> &GetLogicalArguments() const {
-		return logical_arguments;
-	}
-	const LogicalType &GetLogicalReturnType() const {
-		return logical_return_type;
-	}
-	//! Restore the definition after the bound function has been replaced wholesale, together with the
-	//! qualification it carries - the replacement is a specialized implementation, not a different function
-	void SetDefinition(shared_ptr<const WindowFunction> definition_p) {
-		definition = std::move(definition_p);
-		if (definition) {
-			qualified_name = definition->GetQualifiedName().WithName(GetName());
-		}
-	}
+  void GetBounds(WindowBoundsSet& set,
+                 const BoundWindowExpression& wexpr) const {
+    SDB_ASSERT(bounds);
+    bounds(set, wexpr);
+  }
+  void GetSharing(WindowExecutor& executor,
+                  WindowSharedExpressions& shared) const {
+    SDB_ASSERT(sharing);
+    sharing(executor, shared);
+  }
+  std::unique_ptr<GlobalSinkState> GetGlobalState(
+    ClientContext& client, const WindowExecutor& executor, idx_t payload_count,
+    const ValidityMask& partition_mask, const ValidityMask& order_mask) const;
+  std::unique_ptr<LocalSinkState> GetLocalState(
+    ExecutionContext& context, const GlobalSinkState& gstate) const;
+  void Sink(ExecutionContext& context, DataChunk& sink_chunk,
+            DataChunk& coll_chunk, idx_t input_idx,
+            OperatorSinkInput& input) const {
+    SDB_ASSERT(sink);
+    sink(context, sink_chunk, coll_chunk, input_idx, input);
+  }
+  void Finalize(ExecutionContext& context,
+                optional_ptr<WindowCollection> collection,
+                OperatorSinkInput& input) const {
+    SDB_ASSERT(finalize);
+    finalize(context, collection, input);
+  }
+  void Evaluate(ExecutionContext& context, DataChunk& eval_chunk,
+                DataChunk& frame, Vector& result, idx_t row_idx,
+                OperatorSinkInput& input) const {
+    SDB_ASSERT(evaluate);
+    evaluate(context, eval_chunk, frame, result, row_idx, input);
+  }
+  bool CanStream(ClientContext& client, const BoundWindowExpression& wexpr,
+                 idx_t max_delta) const {
+    SDB_ASSERT(can_stream);
+    return can_stream(client, wexpr, max_delta);
+  }
+  std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(
+    ClientContext& client, DataChunk& input,
+    const BoundWindowExpression& wexpr) const {
+    SDB_ASSERT(streaming_state);
+    return streaming_state(client, input, wexpr);
+  }
+  void GetStreamingData(ExecutionContext& context, DataChunk& input,
+                        DataChunk& delayed, idx_t delayed_capacity,
+                        Vector& result,
+                        WindowExecutorStreamingState& state) const {
+    SDB_ASSERT(stream);
+    stream(context, input, delayed, delayed_capacity, result, state);
+  }
 
-public:
-	void GetBounds(WindowBoundsSet &bounds, const BoundWindowExpression &wexpr) const {
-		D_ASSERT(HasBoundsCallback());
-		GetBoundsCallback()(bounds, wexpr);
-	}
+  const ExpressionType window_enum;
 
-	void GetSharing(WindowExecutor &executor, WindowSharedExpressions &sharing) const {
-		D_ASSERT(HasSharingCallback());
-		GetSharingCallback()(executor, sharing);
-	}
-
-	unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const WindowExecutor &executor,
-	                                           const idx_t payload_count, const ValidityMask &partition_mask,
-	                                           const ValidityMask &order_mask) const {
-		D_ASSERT(HasGlobalCallback());
-		return GetGlobalCallback()(client, executor, payload_count, partition_mask, order_mask);
-	}
-
-	unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const {
-		D_ASSERT(HasLocalCallback());
-		return GetLocalCallback()(context, gstate);
-	}
-
-	void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, idx_t input_idx,
-	          OperatorSinkInput &sink) const {
-		D_ASSERT(HasSinkCallback());
-		return GetSinkCallback()(context, sink_chunk, coll_chunk, input_idx, sink);
-	}
-
-	void Finalize(ExecutionContext &context, optional_ptr<WindowCollection> collection, OperatorSinkInput &sink) const {
-		D_ASSERT(HasFinalizeCallback());
-		return GetFinalizeCallback()(context, collection, sink);
-	}
-
-	void Evaluate(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result, idx_t row_idx,
-	              OperatorSinkInput &sink) const {
-		D_ASSERT(HasEvaluateCallback());
-		return GetEvaluateCallback()(context, eval_chunk, bounds, result, row_idx, sink);
-	}
-
-	bool CanStream(ClientContext &client, const BoundWindowExpression &wexpr, idx_t max_delta) const {
-		D_ASSERT(HasCanStreamCallback());
-		return GetCanStreamCallback()(client, wexpr, max_delta);
-	}
-
-	unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
-	                                                           const BoundWindowExpression &wexpr) const {
-		D_ASSERT(HasStreamingStateCallback());
-		return GetStreamingStateCallback()(client, input, wexpr);
-	}
-
-	void GetStreamingData(ExecutionContext &context, DataChunk &input, DataChunk &delayed, idx_t delayed_capacity,
-	                      Vector &result, WindowExecutorStreamingState &lstate) const {
-		D_ASSERT(HasStreamingDataCallback());
-		GetStreamingDataCallback()(context, input, delayed, delayed_capacity, result, lstate);
-	}
-
-private:
-	void SetLogicalArguments(vector<LogicalType> arguments_p) {
-		logical_arguments = std::move(arguments_p);
-	}
-	void SetLogicalReturnType(LogicalType return_type_p) {
-		logical_return_type = std::move(return_type_p);
-	}
-	shared_ptr<const WindowFunction> definition;
-	vector<LogicalType> logical_arguments;
-	LogicalType logical_return_type;
-
-	friend class FunctionBinder;
-	friend class FunctionSerializer;
+ private:
+  std::shared_ptr<const WindowFunction> _definition;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

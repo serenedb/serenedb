@@ -1,5 +1,5 @@
 #include "iresearch/iceberg/core/metadata/sort/iceberg_sort_order.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -14,6 +14,7 @@ IcebergSortOrderField IcebergSortOrderField::ParseFromJson(const rest_api_object
 
 IcebergSortOrder IcebergSortOrder::ParseFromJson(const rest_api_objects::SortOrder &sort_order_spec) {
 	IcebergSortOrder result(sort_order_spec.order_id);
+	irs::containers::ReserveMore(result.fields, sort_order_spec.fields.size());
 	for (auto &field : sort_order_spec.fields) {
 		result.fields.push_back(IcebergSortOrderField::ParseFromJson(field));
 	}
@@ -49,25 +50,18 @@ bool IcebergSortOrder::IsSorted() const {
 	return !fields.empty();
 }
 
-JSONMutableValue IcebergSortOrderField::ToJSON(JSONWriter &writer) const {
-	auto res = writer.CreateObject();
-	res.AddString("transform", transform.RawType());
-	//! FIXME: 'source-ids' (array) if >= V3
-	res.Add("source-id", writer.CreateSignedInteger(source_id));
-	res.AddString("direction", direction);
-	res.AddString("null-order", null_order);
-	return res;
-}
-
-JSONMutableValue IcebergSortOrder::ToJSON(JSONWriter &writer) const {
-	auto res = writer.CreateObject();
-	res.Add("order-id", writer.CreateSignedInteger(sort_order_id));
-	auto fields_arr = writer.CreateArray();
-	for (auto &field : fields) {
-		fields_arr.Append(field.ToJSON(writer));
+rest_api_objects::SortOrder IcebergSortOrder::ToRESTObject() const {
+	rest_api_objects::SortOrder result;
+	result.order_id = sort_order_id;
+	result.fields.reserve(fields.size());
+	for (const auto &field : fields) {
+		auto &added = result.fields.emplace_back();
+		added.source_id = field.source_id;
+		added.transform.value = field.transform.RawType();
+		added.direction.value = field.direction;
+		added.null_order.value = field.null_order;
 	}
-	res.Add("fields", fields_arr);
-	return res;
+	return result;
 }
 
 } // namespace duckdb

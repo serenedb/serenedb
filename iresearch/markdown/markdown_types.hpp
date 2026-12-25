@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -19,7 +19,7 @@ public:
 	static LogicalType MdBlockType();
 
 	//! Register the MARKDOWN type and conversion functions
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

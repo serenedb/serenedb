@@ -78,11 +78,13 @@ public:
 	static bool HasPrecedingRange(const BoundWindowExpression &wexpr);
 	static bool HasFollowingRange(const BoundWindowExpression &wexpr);
 	static void AddImpliedBounds(WindowBoundsSet &bounds, const BoundWindowExpression &wexpr);
+	static WindowBoundsSet RequiredBounds(const BoundWindowExpression &wexpr);
+	static bool RequiresPeers(const BoundWindowExpression &wexpr);
 	static idx_t FindNextStart(const ValidityMask &mask, idx_t l, const idx_t r, idx_t &n);
 	static idx_t FindPrevStart(const ValidityMask &mask, const idx_t l, idx_t r, idx_t &n);
 	static void ClampFrame(const idx_t count, idx_t *values, const idx_t *begin, const idx_t *end) {
 		for (idx_t i = 0; i < count; ++i) {
-			values[i] = MinValue(MaxValue(values[i], begin[i]), end[i]);
+			values[i] = std::min(std::max(values[i], begin[i]), end[i]);
 		}
 	}
 
@@ -94,9 +96,21 @@ public:
 	//! The requested bounds.
 	DataChunk bounds;
 	//! The state used for reading the range collection
-	unique_ptr<WindowCursor> range;
+	std::unique_ptr<WindowCursor> range;
 
 private:
+	struct GroupBound {
+		idx_t partition = DConstants::INVALID_INDEX;
+		idx_t peer = DConstants::INVALID_INDEX;
+		int64_t distance = 0;
+		idx_t bound = 0;
+		idx_t missing = 0;
+	};
+
+	int64_t GroupOffset(WindowInputExpression &boundary, idx_t chunk_idx, bool preceding) const;
+	idx_t FindGroup(idx_t partition_begin, idx_t partition_end, idx_t peer_begin, int64_t distance,
+	                GroupBound &prev) const;
+
 	// Generate the partition start indices
 	void PartitionBegin(idx_t row_idx, const idx_t count, bool is_jump);
 	void PartitionEnd(idx_t row_idx, const idx_t count, bool is_jump);
@@ -138,7 +152,7 @@ private:
 
 	// Extra range cursor
 	optional_ptr<WindowCursor> range_lo;
-	unique_ptr<WindowCursor> range_hi;
+	std::unique_ptr<WindowCursor> range_hi;
 };
 
 } // namespace duckdb

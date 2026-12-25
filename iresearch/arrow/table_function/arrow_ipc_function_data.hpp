@@ -16,7 +16,7 @@ namespace ext_arrow {
 //! Our FunctionData is the same as the ArrowScanFunctionData, which keeps the
 //! ArrowIPCStreamFactory alive, with typed access to it
 struct ArrowIPCFunctionData : public ArrowScanFunctionData {
-	explicit ArrowIPCFunctionData(shared_ptr<ArrowIPCStreamFactory> factory)
+	explicit ArrowIPCFunctionData(std::shared_ptr<ArrowIPCStreamFactory> factory)
 	    : ArrowScanFunctionData(std::move(factory)) {
 	}
 

@@ -26,7 +26,7 @@
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/coro.hpp>
@@ -88,9 +88,8 @@ yaclib::Future<> StoppableBody(network::CpuResumer& task,
 }  // namespace
 
 TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
-  auto task = duckdb::make_shared_ptr<network::CpuResumer>(scheduler);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
+  auto task = std::make_shared<network::CpuResumer>(scheduler);
 
   std::atomic<bool> stopping{true};
   std::atomic<int> runs{0};
@@ -104,19 +103,18 @@ TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
 }
 
 TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
-  auto prepared = connection->Prepare("SELECT 42");
+  duckdb::Connection connection;
+  auto prepared = connection.Prepare("SELECT 42");
   ASSERT_FALSE(prepared->HasError());
-  duckdb::vector<duckdb::Value> params;
+  std::vector<duckdb::Value> params;
   duckdb::QueryParameters parameters;
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   auto pending = prepared->Submit(params, parameters);
   ASSERT_FALSE(pending->HasError());
 
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   // shared_ptr-managed: CpuResumer enqueues itself via shared_from_this().
-  auto task = duckdb::make_shared_ptr<network::CpuResumer>(scheduler);
+  auto task = std::make_shared<network::CpuResumer>(scheduler);
 
   std::atomic<int> phase{0};
   auto future = HostedBody(*task, *pending, phase, std::this_thread::get_id());

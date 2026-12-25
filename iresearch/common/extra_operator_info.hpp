@@ -13,9 +13,10 @@
 #include <cstring>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
@@ -35,15 +36,27 @@ public:
 	}
 
 	//! Filters that have been pushed down into the main file list
-	string file_filters;
+	std::string file_filters;
 	//! Consumed file predicates with bindings in the unprojected source column space.
-	optional<vector<unique_ptr<Expression>>> file_filter_expressions;
+	std::optional<std::vector<std::unique_ptr<Expression>>> file_filter_expressions;
 	//! Total size of file list
 	optional_idx total_files;
 	//! Size of file list after applying filters
 	optional_idx filtered_files;
 	//! Sample options that have been pushed down into the table scan
-	unique_ptr<SampleOptions> sample_options;
+	std::unique_ptr<SampleOptions> sample_options;
+
+	ExtraOperatorInfo Copy() const {
+		ExtraOperatorInfo copy;
+		copy.file_filters = file_filters;
+		if (file_filter_expressions) {
+			copy.file_filter_expressions = irs::utils::CopyOf(*file_filter_expressions);
+		}
+		copy.total_files = total_files;
+		copy.filtered_files = filtered_files;
+		copy.sample_options = irs::utils::CopyOf(sample_options);
+		return copy;
+	}
 
 	void Serialize(Serializer &serializer) const;
 	static ExtraOperatorInfo Deserialize(Deserializer &deserializer);

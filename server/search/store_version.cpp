@@ -31,7 +31,6 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 
 namespace sdb::search {
@@ -150,8 +149,8 @@ void Release(Held& held, const duckdb::BaseStatistics& other,
 }
 
 void MergeColumn(const irs::ColumnReader& column,
-                 duckdb::unique_ptr<duckdb::BaseStatistics>& merged,
-                 duckdb::unique_ptr<duckdb::DistinctStatistics>& distinct) {
+                 std::unique_ptr<duckdb::BaseStatistics>& merged,
+                 std::unique_ptr<duckdb::DistinctStatistics>& distinct) {
   if (!merged) {
     merged = column.MergedStatistics().ToUnique();
   } else {
@@ -202,10 +201,11 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
 StoreVersion::StoreVersion(const StoreVersion& other)
   : entries{other.entries},
     moved{other.moved},
-    config{other.config},
+    layout{other.layout},
     manifest{other.manifest},
     tick{other.tick},
-    layout{other.layout},
+    written{other.written},
+    arranged{other.arranged},
     memory_end{other.memory_end} {}
 
 void StoreVersion::SealView() {
@@ -334,8 +334,8 @@ void StoreVersion::RecomputeLost(
     irs::field_id field;
     ColumnStatsEntry* stats;
     Held held;
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
     uint64_t count = 0;
   };
   std::vector<Lost> lost;
@@ -417,8 +417,8 @@ void StoreVersion::Open() const {
   if (absl::c_all_of(_views, Opened)) {
     return;
   }
-  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                   _views.size(), [&](size_t i) { _views[i].Base().Reader(); });
+  irs::ParallelFor(irs::IoWorkers(), _views.size(),
+                   [&](size_t i) { _views[i].Base().Reader(); });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {

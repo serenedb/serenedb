@@ -20,35 +20,20 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/utils/registry.hpp>
 #include <string_view>
 
-namespace duckdb {
-
-struct DBConfig;
-
-}  // namespace duckdb
 namespace sdb::server::query {
 
-// Pre-construct mutator handed to irs::DuckDBEngine::Initialize.
-// Installs the `serenedb` storage extension and the SET-config variables
-// it reads at attach time. Runs AFTER the lite defaults and BEFORE the
-// duckdb::DuckDB ctor.
-void ConfigureServerDBConfig(duckdb::DBConfig& config);
-
-void ConfigureShellDBConfig(duckdb::DBConfig& config);
-
-// Post-construct fill on a live DatabaseInstance: every connector
-// function/cast/optimiser registration, the SereneDBCreateIndexPlan
-// index-type loop, and the pg::InitSystemFunctions / pg::InitSystemViews
-// caches. Called from serened main() right after DuckDBEngine::Initialize().
-void RegisterServerExtensions(duckdb::DatabaseInstance& db);
+void ConfigureServer(duckdb::RuntimeConfig& config);
+void ConfigureShell(duckdb::RuntimeConfig& config);
 
 struct SqlFunctions {
   static constexpr std::string_view kKind = "sql functions";
 
-  void (*register_functions)(duckdb::DatabaseInstance& db);
+  void (*register_functions)(duckdb::BuiltinFunctions& loader);
 };
 
 }  // namespace sdb::server::query

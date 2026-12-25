@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/projection_index.hpp"
@@ -39,13 +39,7 @@ public:
 		return internal_vector.empty();
 	}
 
-	bool operator==(const IndexVector<T, INDEX_TYPE> &other) const {
-		return internal_vector == other.internal_vector;
-	}
-
-	bool operator!=(const IndexVector<T, INDEX_TYPE> &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const IndexVector &other) const = default;
 
 	void reserve(idx_t size) { // NOLINT: match stl API
 		internal_vector.reserve(size);
@@ -55,22 +49,22 @@ public:
 		internal_vector.clear();
 	}
 
-	typename vector<T>::iterator begin() { // NOLINT: match stl API
+	typename std::vector<T>::iterator begin() { // NOLINT: match stl API
 		return internal_vector.begin();
 	}
-	typename vector<T>::iterator end() { // NOLINT: match stl API
+	typename std::vector<T>::iterator end() { // NOLINT: match stl API
 		return internal_vector.end();
 	}
-	typename vector<T>::const_iterator cbegin() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator cbegin() { // NOLINT: match stl API
 		return internal_vector.cbegin();
 	}
-	typename vector<T>::const_iterator cend() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator cend() { // NOLINT: match stl API
 		return internal_vector.cend();
 	}
-	typename vector<T>::const_iterator begin() const { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator begin() const { // NOLINT: match stl API
 		return internal_vector.begin();
 	}
-	typename vector<T>::const_iterator end() const { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator end() const { // NOLINT: match stl API
 		return internal_vector.end();
 	}
 
@@ -85,7 +79,7 @@ public:
 	}
 
 private:
-	vector<T> internal_vector;
+	std::vector<T> internal_vector;
 };
 
 template <typename T>

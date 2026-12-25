@@ -1,5 +1,10 @@
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
+#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -57,6 +62,7 @@ IcebergPartitionSpec IcebergPartitionSpec::ParseFromJson(const rest_api_objects:
 		    "Cannot parse partition spec %d with missing field IDs: %d missing of %d fields", result.spec_id,
 		    missing_field_ids, fields.size());
 	}
+	irs::containers::ReserveMore(result.fields, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		optional_idx assigned_field_id;
 		if (assign_field_ids) {
@@ -82,27 +88,20 @@ bool IcebergPartitionSpec::IsUnpartitioned() const {
 	return !IsPartitioned();
 }
 
-const vector<IcebergPartitionSpecField> &IcebergPartitionSpec::GetFields() const {
+const std::vector<IcebergPartitionSpecField> &IcebergPartitionSpec::GetFields() const {
 	return fields;
 }
 
-void IcebergPartitionSpecField::SetPartitionSpecFieldName(const string &column_name) {
-	string transform_raw_type = transform.RawType();
-	for (idx_t i = 0; i < transform_raw_type.size(); i++) {
-		char c = transform_raw_type[i];
-		bool valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-		if (!valid) {
-			transform_raw_type[i] = '_';
-		}
-	}
+void IcebergPartitionSpecField::SetPartitionSpecFieldName(const std::string &column_name) {
+	std::string transform_raw_type = transform.RawType();
+	absl::c_replace_if(
+	    transform_raw_type, [](char c) { return !absl::ascii_isalnum(c) && c != '_'; }, '_');
 	// Avro names must not start with a digit
-	if (!transform_raw_type.empty() && transform_raw_type[0] >= '0' && transform_raw_type[0] <= '9') {
-		transform_raw_type = "_" + transform_raw_type;
-	}
-	name = transform_raw_type + "_" + column_name + "_" + to_string(source_id);
+	const bool starts_with_digit = !transform_raw_type.empty() && absl::ascii_isdigit(transform_raw_type[0]);
+	name = absl::StrCat(starts_with_digit ? "_" : "", transform_raw_type, "_", column_name, "_", source_id);
 }
 
-const string &IcebergPartitionSpecField::GetPartitionSpecFieldName() const {
+const std::string &IcebergPartitionSpecField::GetPartitionSpecFieldName() const {
 	return name;
 }
 
@@ -115,30 +114,28 @@ optional_ptr<const IcebergPartitionSpecField> IcebergPartitionSpec::TryGetFieldB
 	return nullptr;
 }
 
-JSONMutableValue IcebergPartitionSpec::FieldsToJSON(JSONWriter &writer) const {
-	auto fields_array = writer.CreateArray();
-	for (auto &field : fields) {
-		auto field_obj = writer.CreateObject();
-		fields_array.Append(field_obj);
-		field_obj.AddString("name", field.GetPartitionSpecFieldName());
-		field_obj.AddString("transform", field.transform.RawType());
-		field_obj.Add("source-id", writer.CreateUnsignedInteger(field.source_id));
-		field_obj.Add("field-id", writer.CreateUnsignedInteger(field.partition_field_id));
+rest_api_objects::PartitionSpec IcebergPartitionSpec::ToRESTObject() const {
+	rest_api_objects::PartitionSpec result;
+	result.spec_id = spec_id;
+	result.fields.reserve(fields.size());
+	for (const auto &field : fields) {
+		auto &added = result.fields.emplace_back();
+		added.source_id = static_cast<int32_t>(field.source_id);
+		added.transform.value = field.transform.RawType();
+		added.name = field.GetPartitionSpecFieldName();
+		added.field_id = static_cast<int32_t>(field.partition_field_id);
 	}
-	return fields_array;
+	return result;
 }
 
-string IcebergPartitionSpec::FieldsToJSONString() const {
+std::string IcebergPartitionSpec::FieldsToJSONString() const {
 	JSONWriter writer;
-	writer.SetRoot(FieldsToJSON(writer));
+	auto fields_array = writer.CreateArray();
+	for (const auto &field : ToRESTObject().fields) {
+		fields_array.Append(field.ToJSON(writer));
+	}
+	writer.SetRoot(fields_array);
 	return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
-}
-
-JSONMutableValue IcebergPartitionSpec::ToJSON(JSONWriter &writer) const {
-	auto partition_obj = writer.CreateObject();
-	partition_obj.Add("spec-id", writer.CreateSignedInteger(spec_id));
-	partition_obj.Add("fields", FieldsToJSON(writer));
-	return partition_obj;
 }
 
 } // namespace duckdb

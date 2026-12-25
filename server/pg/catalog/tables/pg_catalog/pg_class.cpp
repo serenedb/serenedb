@@ -22,33 +22,33 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/shared.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/system_table.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "catalog/names.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/views/system_views.h"
 #include "search/store.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
-constexpr SystemKindTypes kRelkinds[] = {
-  {'r', kTableTypes},    {'v', kTableViewTypes}, {'i', kIndexTypes},
-  {'S', kSequenceTypes}, {'c', kTypeTypes},
+constexpr Kind kIndexed[] = {Kind::Table, Kind::Index};
+constexpr Kind kWithRules[] = {Kind::View, Kind::SystemTable};
+constexpr Kind kWithRows[] = {Kind::Table, Kind::SystemTable};
+
+constexpr SystemKinds kRelkinds[] = {
+  {'r', kWithRows},  {'v', kWithRules}, {'i', kIndexed},
+  {'S', kSequences}, {'c', kTypes},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -58,79 +58,90 @@ constexpr SystemIndex kIndexes[] = {
   {kPgClassSql["relkind"], SystemLookup::Kind, kRelkinds},
 };
 
-std::optional<std::vector<std::string>> Reloptions(
-  const catalog::SearchTableEntry& table) {
-  std::vector<std::string> result;
-  for (const auto& option : table.ExplicitOptions()) {
-    result.emplace_back(
-      absl::StrCat(option.name, "=", option.value.ToString()));
+using Texts = std::vector<std::string>;
+
+std::optional<Texts> Reloptions(const catalog::Options& options) {
+  Texts texts;
+  texts.reserve(options.size());
+  for (const auto& [name, value] : options) {
+    texts.emplace_back(absl::StrCat(name, "=", value.ToString()));
   }
-  return NonEmpty(std::move(result));
+  return NonEmpty(std::move(texts));
 }
 
-std::optional<std::vector<std::string>> Reloptions(
-  const duckdb::IndexCatalogEntry& index) {
-  std::vector<std::string> result;
-  for (const auto name : catalog::kInvertedIndexSettings) {
-    if (const auto it = index.options.find(name); it != index.options.end()) {
-      result.emplace_back(absl::StrCat(name, "=", it->second.ToString()));
-    }
+std::optional<Texts> ViewOptions(const Object& object) {
+  const auto oid = object.header.oid;
+  if (catalog::IsBuiltin(oid)) {
+    const auto it =
+      absl::c_find_if(kExternalViews, [&](const SystemView& view) {
+        return view.oid == oid && !view.options.empty();
+      });
+    return it == std::end(kExternalViews)
+             ? std::nullopt
+             : std::optional<Texts>{absl::StrSplit(it->options, ',')};
   }
-  return NonEmpty(std::move(result));
+  const auto& view = object.As<catalog::ViewDefinition>();
+  Texts texts;
+  if (view.security_invoker) {
+    texts.emplace_back("security_invoker=true");
+  }
+  if (view.secure) {
+    texts.emplace_back("security_barrier=true");
+  }
+  return NonEmpty(std::move(texts));
 }
+
+bool HasIndex(const catalog::CatalogVersion& version, Oid relation) {
+  bool found = false;
+  version.ForEachIndex(relation, [&](const Object&) { found = true; });
+  return found;
+}
+
+bool HasTrigger(const catalog::CatalogVersion& version, const Object& object) {
+  using catalog::Constraint;
+  const auto oid = object.header.oid;
+  const auto refers = [&](const catalog::TableDefinition& table) {
+    return absl::c_any_of(table.constraints, [&](const Constraint& constraint) {
+      return constraint.type == Constraint::Type::Foreign &&
+             (&table == object.definition.get() ||
+              constraint.referenced_table == oid);
+    });
+  };
+  bool found = refers(object.As<catalog::TableDefinition>());
+  version.ForEachIn(
+    oid, NameSet::Triggers,
+    [&](std::string_view, const catalog::ObjectPtr&) { found = true; });
+  version.ForEachReference(
+    oid, Kind::Table, [&](const catalog::ReferenceKey& reference) {
+      found =
+        found ||
+        refers(version.Find(reference.object)->As<catalog::TableDefinition>());
+    });
+  return found;
+}
+
+constexpr auto kPersistence = [](const Object& object, SystemScan& scan) {
+  return scan.IsTemporary(object) ? 't' : 'p';
+};
 
 constexpr std::tuple kRelationBase{
-  Col<"oid">(&duckdb::CatalogEntry::oid),
-  Col<"relname">(&duckdb::CatalogEntry::name),
-  Col<"relnamespace">(&duckdb::CatalogEntry::ParentSchemaOid),
-  Col<"relowner">(
-    [](const auto& relation) { return relation.permissions.owner; })};
-
-constexpr std::tuple kRelationState{
-  Col<"relpersistence">([](const auto&) { return 'p'; }),
-  Col<"relispopulated">([](const auto&) { return true; })};
-
-constexpr auto kRelationTraits = std::tuple_cat(
-  kRelationState,
-  std::tuple{Col<"relreplident">([](const auto&) { return 'n'; })});
+  Col<"oid">(kOid),
+  Col<"relname">(kName),
+  Col<"relnamespace">(kSchema),
+  Col<"relowner">(kOwner),
+  Col<"relpersistence">(kPersistence),
+  Col<"relispopulated">(kAlways<true>),
+};
 
 template<char Kind>
-constexpr auto kRelation = std::tuple_cat(
-  kRelationBase, std::tuple{Col<"relkind">([](const auto&) { return Kind; })},
-  kRelationTraits);
-
-struct Ordinary {
-  duckdb::TableCatalogEntry& table;
-  const catalog::SearchTableEntry* search;
-};
+constexpr auto kRelation =
+  std::tuple_cat(kRelationBase, std::tuple{Col<"relkind">(kAlways<Kind>),
+                                           Col<"relreplident">(kAlways<'n'>)});
 
 struct KeyIndex {
-  const duckdb::TableCatalogEntry& table;
-  const duckdb::UniqueConstraint& key;
-  const catalog::SearchTableEntry* search;
+  const Object& table;
+  const catalog::Constraint& key;
 };
-
-struct Index {
-  const duckdb::IndexCatalogEntry& index;
-  const irs::containers::FlatHashMap<duckdb::idx_t,
-                                     const duckdb::TableCatalogEntry*>& tables;
-};
-
-const duckdb::CatalogEntry* TableOf(const Index& row, const SystemScan& scan) {
-  if (const auto it = row.tables.find(row.index.table_oid);
-      it != row.tables.end()) {
-    return it->second;
-  }
-  return scan.FindById(row.index.table_oid).get();
-}
-
-auto Shown(const SystemScan& scan, const duckdb::CatalogEntry& owner,
-           std::string_view name) {
-  return [&scan, &owner, name](const Session& session) {
-    return RelationVisible(session, NameOf(scan.Transaction(), owner).schema,
-                           name);
-  };
-}
 
 class PgClass final : public SystemTableScan<kPgClassSql> {
  public:
@@ -138,218 +149,200 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
 
   static constexpr duckdb::idx_t kRows = 10000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kRelationTypes, SystemSchemas::Visit, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kRelations,
+    .indexes = kIndexes,
+    .builtin = true,
+    .of_all_sessions = true,
+  }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],
                                                 "pg_table_is_visible"};
 
-  static constexpr auto kSystem = Shape<kSql, const catalog::SystemTableEntry>(
-    kRelationBase, kRelationState, Col<"relkind">([](const auto& entry) {
-      return entry.Table().Sql().relkind;
-    }),
-    Col<"relreplident">(
-      [](const auto& entry) { return entry.Table().Sql().replident; }),
-    Col<"reltuples">([](const auto&) { return -1.0F; }),
-    Col<"relam">([](const auto& entry) {
-      return entry.Table().Sql().relkind == 'v' ? duckdb::idx_t{0} : kPgAmHeap;
-    }),
-    Col<"relhasrules">(
-      [](const auto& entry) { return entry.Table().Sql().relkind == 'v'; }),
-    Col<"relnatts">(
-      [](const auto& entry) { return entry.Table().Sql().columns.size(); }),
-    Col<"relisshared">(
-      [](const auto& entry) { return entry.Table().Sql().shared; }),
-    Col<"reltablespace">([](const auto& entry) {
-      return entry.Table().Sql().shared ? kPgGlobalTablespace
-                                        : duckdb::idx_t{0};
-    }),
-    Col<"reltype">(&RowTypeOid), Col<"relacl">([](const auto& relation) {
-      return AclOf(relation.permissions);
-    }));
+  auto Shown(const Object& object, std::string_view name) const {
+    return [this, &object, name](const Session& session) {
+      return session.lookup.LeadsTo(SchemaOf(object), NameSet::Relations, name);
+    };
+  }
 
-  static constexpr auto kOrdinary = Shape<kSql, const Ordinary>(
-    Col<"oid">([](const auto& row) { return row.table.oid; }),
-    Col<"relname">(
-      [](const auto& row) -> const auto& { return row.table.name; }),
-    Col<"relnamespace">(
-      [](const auto& row) { return row.table.ParentSchemaOid(); }),
-    Col<"relowner">(
-      [](const auto& row) { return row.table.permissions.owner; }),
-    Col<"relkind">([](const auto&) { return 'r'; }), kRelationState,
-    Col<"relam">([](const auto&) { return kPgAmIResearch; }),
-    Col<"relnatts">([](const auto& row) {
-      return row.table.GetColumns().LogicalColumnCount();
-    }),
-    Col<"relreplident">([](const auto&) { return 'd'; }),
-    Col<"reltype">([](const auto& row) { return RowTypeOid(row.table); }),
-    Col<"reloptions">([](const auto& row) {
-      return row.search ? Reloptions(*row.search) : std::nullopt;
-    }),
-    Col<"reltablespace">([](const auto& row) {
-      return row.search ? row.search->Tablespace() : duckdb::idx_t{0};
-    }),
-    Col<"relchecks">([](const auto& row) {
-      return absl::c_count_if(
-        row.table.GetConstraints(), [](const auto& constraint) {
-          return constraint->type == duckdb::ConstraintType::CHECK;
-        });
-    }),
-    Col<"relhasindex">([](const auto& row, SystemScan& scan) {
-      return !KeyIndexes(row.table).empty() || scan.Indexed(row.table);
-    }),
-    Col<"relhastriggers">([](const auto& row, SystemScan& scan) {
-      return absl::c_any_of(row.table.GetConstraints(),
-                            [](const auto& constraint) {
-                              return constraint->type ==
-                                     duckdb::ConstraintType::FOREIGN_KEY;
-                            }) ||
-             scan.Triggered(row.table);
-    }),
-    Col<"reltuples">([](const auto& row) {
-      if (row.search && row.search->Storage()->HasVersions()) {
-        return static_cast<float>(row.search->Storage()->LiveDocs());
-      }
-      return -1.0F;
-    }),
-    Col<"relacl">(
-      [](const auto& row) { return AclOf(row.table.permissions); }));
+  auto Shown(const Object& object) const {
+    return Shown(object, object.header.name);
+  }
+
+  static constexpr auto kSystem = [] {
+    constexpr auto sql = [](const Object& object) -> const SystemSql& {
+      return SystemTableOf(object)->Sql();
+    };
+    return Shape<kSql, const Object>(
+      kRelationBase,
+      Col<"relkind">([=](const auto& object) { return sql(object).relkind; }),
+      Col<"relreplident">(
+        [=](const auto& object) { return sql(object).replident; }),
+      Col<"reltuples">(kAlways<-1.0F>), Col<"relam">([=](const auto& object) {
+        return sql(object).relkind == 'v' ? duckdb::idx_t{0} : kPgAmHeap;
+      }),
+      Col<"relhasrules">(
+        [=](const auto& object) { return sql(object).relkind == 'v'; }),
+      Col<"relnatts">(
+        [=](const auto& object) { return sql(object).columns.size(); }),
+      Col<"relisshared">(
+        [=](const auto& object) { return sql(object).shared; }),
+      Col<"reltablespace">([=](const auto& object) {
+        return sql(object).shared ? kPgGlobalTablespace : duckdb::idx_t{0};
+      }),
+      Col<"reltype">(&TypeOidOf), Col<"relacl">(kAcl));
+  }();
+
+  static constexpr auto kOrdinary = [] {
+    constexpr auto table =
+      [](const Object& object) -> const catalog::TableDefinition& {
+      return object.As<catalog::TableDefinition>();
+    };
+    return Shape<kSql, const Object>(
+      kRelationBase, Col<"relkind">(kAlways<'r'>),
+      Col<"relam">(kAlways<kPgAmIResearch>),
+      Col<"relnatts">(
+        [=](const auto& object) { return table(object).columns.size(); }),
+      Col<"relreplident">(kAlways<'d'>), Col<"reltype">(&TypeOidOf),
+      Col<"reloptions">(
+        [=](const auto& object) { return Reloptions(table(object).options); }),
+      Col<"reltablespace">(
+        [=](const auto& object) { return table(object).tablespace; }),
+      Col<"relchecks">([=](const auto& object) {
+        return absl::c_count_if(
+          table(object).constraints, [](const catalog::Constraint& constraint) {
+            return constraint.type == catalog::Constraint::Type::Check;
+          });
+      }),
+      Col<"relhasindex">([=](const auto& object, SystemScan& scan) {
+        return absl::c_any_of(table(object).constraints,
+                              [](const catalog::Constraint& constraint) {
+                                return constraint.index != 0;
+                              }) ||
+               HasIndex(scan.Version(), object.header.oid);
+      }),
+      Col<"relhastriggers">([](const auto& object, SystemScan& scan) {
+        return HasTrigger(scan.Version(), object);
+      }),
+      Col<"reltuples">([](const auto& object) {
+        return object.running
+                 ? static_cast<float>(
+                     static_cast<const search::Store&>(*object.running)
+                       .LiveDocs())
+                 : -1.0F;
+      }),
+      Col<"relacl">(kAcl));
+  }();
 
   static constexpr auto kKeyIndex = Shape<kSql, const KeyIndex>(
-    kRelationTraits,
-    Col<"oid">([](const auto& row) { return row.key.index_oid; }),
+    Col<"oid">([](const auto& row) { return row.key.index; }),
     Col<"relname">(
-      [](const auto& row) -> const auto& { return row.key.constraint_name; }),
-    Col<"relnamespace">(
-      [](const auto& row) { return row.table.ParentSchemaOid(); }),
-    Col<"relowner">(
-      [](const auto& row) { return row.table.permissions.owner; }),
-    Col<"relkind">([](const auto&) { return 'i'; }),
-    Col<"relam">([](const auto&) { return kPgAmInverted; }),
-    Col<"relnatts">([](const auto& row) {
-      return KeyAttnums(row.table.GetColumns(), row.key).size();
+      [](const auto& row) { return SystemStableText{row.key.name}; }),
+    Col<"relnamespace">([](const auto& row, SystemScan& scan) {
+      return scan.SchemaOf(row.table);
     }),
+    Col<"relowner">([](const auto& row, SystemScan& scan) {
+      return scan.OwnerOf(row.table);
+    }),
+    Col<"relpersistence">([](const auto& row, SystemScan& scan) {
+      return kPersistence(row.table, scan);
+    }),
+    Col<"relispopulated">(kAlways<true>), Col<"relkind">(kAlways<'i'>),
+    Col<"relreplident">(kAlways<'n'>), Col<"relam">(kAlways<kPgAmInverted>),
+    Col<"relnatts">([](const auto& row) { return row.key.columns.size(); }),
     Col<"reltablespace">([](const auto& row) {
-      return row.search ? row.search->Tablespace() : duckdb::idx_t{0};
+      return row.table.template As<catalog::TableDefinition>().tablespace;
     }));
 
-  static constexpr auto kIndex = Shape<kSql, const Index>(
-    kRelationTraits, Col<"oid">([](const auto& row) { return row.index.oid; }),
-    Col<"relname">(
-      [](const auto& row) -> const auto& { return row.index.name; }),
-    Col<"relnamespace">(
-      [](const auto& row) { return row.index.ParentSchemaOid(); }),
-    Col<"relkind">([](const auto&) { return 'i'; }),
-    Col<"relam">([](const auto&) { return kPgAmInverted; }),
-    Col<"relnatts">(
-      [](const auto& row) { return row.index.parsed_expressions.size(); }),
-    Col<"reloptions">([](const auto& row) {
-      return row.index.index_type == catalog::kInvertedIndexTypeName
-               ? Reloptions(row.index)
-               : std::nullopt;
-    }),
-    Col<"reltablespace">([](const auto& row, SystemScan& scan) {
-      const auto* search =
-        dynamic_cast<const catalog::SearchTableEntry*>(TableOf(row, scan));
-      return search ? search->Tablespace()
-                    : row.index.template Cast<catalog::InvertedIndexEntry>()
-                        .Tablespace();
-    }),
-    Col<"relowner">(
-      [](const auto& row) { return row.index.permissions.owner; }));
-
-  static constexpr auto kView = Shape<kSql, duckdb::ViewCatalogEntry>(
-    kRelation<'v'>, Col<"relhasrules">([](const auto&) { return true; }),
-    Col<"reltuples">([](const auto&) { return -1.0F; }),
-    Col<"reltype">(&RowTypeOid),
-    Col<"relnatts">([](auto& view, SystemScan& scan) {
-      const auto columns = ViewColumns(scan.Context(), view);
-      return columns ? columns->types.size() : 0;
-    }),
-    Col<"relhasindex">([](auto& view, SystemScan& scan) {
-      return !view.internal && scan.Indexed(view);
-    }),
-    Col<"reloptions">(
-      [](const auto& view) -> std::optional<std::vector<std::string_view>> {
-        const auto* system = view.internal ? FindSystemView(view.oid) : nullptr;
-        if (!system || system->options.empty()) {
-          return std::nullopt;
-        }
-        return absl::StrSplit(system->options, ',');
+  static constexpr auto kIndex = [] {
+    constexpr auto index =
+      [](const Object& object) -> const catalog::IndexDefinition& {
+      return object.As<catalog::IndexDefinition>();
+    };
+    return Shape<kSql, const Object>(
+      kRelation<'i'>, Col<"relam">(kAlways<kPgAmInverted>),
+      Col<"relnatts">([=](const auto& object) {
+        return index(object).keys.size() + index(object).included.size();
       }),
-    Col<"relacl">([](const auto& view) { return AclOf(view.permissions); }));
-
-  static constexpr auto kSequence =
-    Shape<kSql, const duckdb::SequenceCatalogEntry>(
-      kRelation<'S'>, Col<"relnatts">([](const auto&) { return 3; }),
-      Col<"reltuples">([](const auto&) { return 1.0F; }),
-      Col<"relacl">(
-        [](const auto& sequence) { return AclOf(sequence.permissions); }));
-
-  static constexpr auto kComposite =
-    Shape<kSql, const duckdb::TypeCatalogEntry>(
-      kRelation<'c'>, Col<"reltype">(&duckdb::CatalogEntry::oid),
-      Col<"reltuples">([](const auto&) { return -1.0F; }),
-      Col<"relnatts">([](const auto& type) {
-        return duckdb::StructType::GetChildCount(type.user_type);
+      Col<"reloptions">(
+        [=](const auto& object) { return Reloptions(index(object).options); }),
+      Col<"reltablespace">([=](const auto& object, SystemScan& scan) {
+        const auto& relation = *scan.Version().Find(object.header.parent);
+        const auto* table = relation.template If<catalog::TableDefinition>();
+        return table ? table->tablespace : index(object).tablespace;
       }));
+  }();
 
-  static constexpr SystemTypeShape kTypeShapes[] = {
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kSystem>::kProvided},
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kOrdinary>::kProvided},
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kKeyIndex>::kProvided},
-    {duckdb::CatalogType::VIEW_ENTRY, SystemShapeOf<kView>::kProvided},
-    {duckdb::CatalogType::INDEX_ENTRY, SystemShapeOf<kIndex>::kProvided},
-    {duckdb::CatalogType::SEQUENCE_ENTRY, SystemShapeOf<kSequence>::kProvided},
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kComposite>::kProvided},
+  static constexpr auto kView = Shape<kSql, const Object>(
+    kRelation<'v'>, Col<"relhasrules">(kAlways<true>),
+    Col<"reltuples">(kAlways<-1.0F>), Col<"reltype">(&TypeOidOf),
+    Col<"relnatts">([](const auto& view, SystemScan& scan) {
+      return duckdb::Binder::ColumnsOfView(scan.Context(), view).size();
+    }),
+    Col<"relhasindex">([](const auto& view, SystemScan& scan) {
+      return HasIndex(scan.Version(), view.header.oid);
+    }),
+    Col<"reloptions">(&ViewOptions), Col<"relacl">(kAcl));
+
+  static constexpr auto kSequence = Shape<kSql, const Object>(
+    kRelation<'S'>, Col<"relnatts">(kAlways<3>),
+    Col<"reltuples">(kAlways<1.0F>), Col<"relacl">(kAcl));
+
+  static constexpr auto kComposite = Shape<kSql, const Object>(
+    kRelation<'c'>, Col<"reltype">(kOid), Col<"reltuples">(kAlways<-1.0F>),
+    Col<"relnatts">([](const auto& type) {
+      return duckdb::StructType::GetChildCount(
+        type.template As<catalog::TypeDefinition>().type);
+    }));
+
+  static constexpr SystemKindShape kShapes[] = {
+    {Kind::SystemTable, SystemShapeOf<kSystem>::kProvided},
+    {Kind::Table, SystemShapeOf<kOrdinary>::kProvided},
+    {Kind::Table, SystemShapeOf<kKeyIndex>::kProvided},
+    {Kind::View, SystemShapeOf<kView>::kProvided},
+    {Kind::Index, SystemShapeOf<kIndex>::kProvided},
+    {Kind::Sequence, SystemShapeOf<kSequence>::kProvided},
+    {Kind::Type, SystemShapeOf<kComposite>::kProvided},
   };
 
-  void Row(duckdb::TableCatalogEntry& table) {
-    const auto shown = Shown(*this, table, table.name.GetIdentifierName());
-    if (table.internal && FindSystemTable(table.oid)) {
-      Emit<kSystem>(table.Cast<catalog::SystemTableEntry>(), shown);
+  void Row(const Object& object, const catalog::SystemTableDefinition&) {
+    Emit<kSystem>(object, Shown(object));
+  }
+
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    Emit<kOrdinary>(object, Shown(object));
+    if (!Allows<"relkind">('i')) {
       return;
     }
-    const auto* search = dynamic_cast<const catalog::SearchTableEntry*>(&table);
-    Emit<kOrdinary>({table, search}, shown);
-    if (Allows<"relkind">('i')) {
-      if (Reads<"reltablespace">()) {
-        _tables.emplace(table.oid, &table);
-      }
-      for (const auto& key : KeyIndexes(table)) {
-        Emit<kKeyIndex>({table, key, search},
-                        Shown(*this, table, key.constraint_name));
+    for (const auto& constraint : table.constraints) {
+      if (constraint.index != 0) {
+        Emit<kKeyIndex>({object, constraint}, Shown(object, constraint.name));
       }
     }
   }
 
-  void Row(duckdb::ViewCatalogEntry& view) {
-    Emit<kView>(view, Shown(*this, view, view.name.GetIdentifierName()));
+  void Row(const Object& object, const catalog::ViewDefinition&) {
+    Emit<kView>(object, Shown(object));
   }
 
-  void Row(const duckdb::IndexCatalogEntry& index) {
-    Emit<kIndex>({index, _tables},
-                 Shown(*this, index, index.name.GetIdentifierName()));
+  void Row(const Object& object, const catalog::IndexDefinition&) {
+    Emit<kIndex>(object, Shown(object));
   }
 
-  void Row(duckdb::SequenceCatalogEntry& sequence) {
-    Emit<kSequence>(sequence,
-                    Shown(*this, sequence, sequence.name.GetIdentifierName()));
+  void Row(const Object& object, const catalog::SequenceDefinition&) {
+    Emit<kSequence>(object, Shown(object));
   }
 
-  void Row(const duckdb::TypeCatalogEntry& type) {
-    if (duckdb::StructType::IsStruct(type.user_type)) {
-      Emit<kComposite>(type, Shown(*this, type, type.name.GetIdentifierName()));
+  void Row(const Object& object, const catalog::TypeDefinition&) {
+    if (IsComposite(object)) {
+      Emit<kComposite>(object, Shown(object));
     }
   }
-
- private:
-  irs::containers::FlatHashMap<duckdb::idx_t, const duckdb::TableCatalogEntry*>
-    _tables;
 };
 
 }  // namespace
 
-SystemTable gPgClass = SystemTableOf<PgClass>();
+constinit const SystemTable gPgClass = SystemTableOf<PgClass>();
 
 }  // namespace sdb::pg

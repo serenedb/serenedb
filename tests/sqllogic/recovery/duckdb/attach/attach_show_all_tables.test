@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -14,21 +13,23 @@ statement ok
 CREATE TABLE tbl(a INTEGER);
 
 statement ok
-CREATE TABLE new_database.tbl(b INTEGER);
+CREATE TABLE new_database.public.tbl(b INTEGER);
 
 statement ok
 CREATE TABLE new_database.s1.tbl(c INTEGER);
 
+# serened's default schema is public, and the file's own database has a name that changes from run to run
 query rowsort
 SHOW ALL TABLES
 ----
-memory	main	tbl	{a}	{INTEGER}	f
-new_database	main	tbl	{b}	{INTEGER}	f
+<slt:ignore>	public	tbl	{a}	{INTEGER}	f
+new_database	public	tbl	{b}	{INTEGER}	f
 new_database	s1	tbl	{c}	{INTEGER}	f
 
+# as above
 query rowsort
 DESCRIBE ALL TABLES
 ----
-memory	main	tbl	{a}	{INTEGER}	f
-new_database	main	tbl	{b}	{INTEGER}	f
+<slt:ignore>	public	tbl	{a}	{INTEGER}	f
+new_database	public	tbl	{b}	{INTEGER}	f
 new_database	s1	tbl	{c}	{INTEGER}	f

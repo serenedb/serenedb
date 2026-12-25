@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -14,22 +14,22 @@
 namespace duckdb {
 
 MoveConstantsRule::MoveConstantsRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = make_uniq<ComparisonExpressionMatcher>();
-	op->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	auto op = std::make_unique<ComparisonExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto arithmetic = make_uniq<FunctionExpressionMatcher>();
+	auto arithmetic = std::make_unique<FunctionExpressionMatcher>();
 	// we handle multiplication, addition and subtraction because those are "easy"
 	// integer division makes the division case difficult
 	// e.g. [x / 2 = 3] means [x = 6 OR x = 7] because of truncation -> no clean rewrite rules
-	static const case_insensitive_set_view_t arithmetic_functions {"+", "-", "*"};
-	arithmetic->function = make_uniq<ManyFunctionMatcher>(&arithmetic_functions);
+	static constexpr std::string_view kArithmeticFunctions[] {"+", "-", "*"};
+	arithmetic->function = std::make_unique<ManyFunctionMatcher>(kArithmeticFunctions);
 	// we match only on integral numeric types
-	arithmetic->type = make_uniq<IntegerTypeMatcher>();
-	auto child_constant_matcher = make_uniq<ConstantExpressionMatcher>();
-	auto child_expression_matcher = make_uniq<ExpressionMatcher>();
-	child_constant_matcher->type = make_uniq<IntegerTypeMatcher>();
-	child_expression_matcher->type = make_uniq<IntegerTypeMatcher>();
+	arithmetic->type = std::make_unique<IntegerTypeMatcher>();
+	auto child_constant_matcher = std::make_unique<ConstantExpressionMatcher>();
+	auto child_expression_matcher = std::make_unique<ExpressionMatcher>();
+	child_constant_matcher->type = std::make_unique<IntegerTypeMatcher>();
+	child_expression_matcher->type = std::make_unique<IntegerTypeMatcher>();
 	arithmetic->matchers.push_back(std::move(child_constant_matcher));
 	arithmetic->matchers.push_back(std::move(child_expression_matcher));
 	arithmetic->policy = SetMatcher::Policy::SOME;
@@ -51,7 +51,7 @@ static bool TryOutOfRangeComparisonResult(ExpressionType comparison_type, bool &
 	}
 }
 
-unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                 bool &changes_made, bool is_root) {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
@@ -64,7 +64,7 @@ unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, vector<refe
 		    comparison.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 			return nullptr;
 		}
-		return make_uniq<BoundConstantExpression>(Value(comparison.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
 	}
 	auto &constant_type = outer_constant.GetReturnType();
 	hugeint_t outer_value = IntegralValue::Get(outer_constant.GetValue());
@@ -212,16 +212,15 @@ static bool CanDuplicateForNaNGuard(const Expression &expr) {
 	       expr.GetExpressionClass() == ExpressionClass::BOUND_REF;
 }
 
-static unique_ptr<Expression> CreateIsNanCall(ClientContext &context, const Expression &expr) {
-	vector<unique_ptr<Expression>> children;
+static std::unique_ptr<Expression> CreateIsNanCall(ClientContext &context, const Expression &expr) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(expr.Copy());
 
-	FunctionBinder binder(context);
-	return binder.BindScalarFunction(Identifier::DefaultSchema(), "isnan", std::move(children));
+	return BindBuiltinScalarExpression(context, "isnan", std::move(children));
 }
 
-static unique_ptr<Expression> CreateNotIsNanGuard(ClientContext &context, const Expression &expr) {
-	auto not_isnan = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
+static std::unique_ptr<Expression> CreateNotIsNanGuard(ClientContext &context, const Expression &expr) {
+	auto not_isnan = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
 	not_isnan->GetChildrenMutable().push_back(CreateIsNanCall(context, expr));
 	return std::move(not_isnan);
 }
@@ -236,21 +235,21 @@ static bool NaNGuardIsDisjunctive(ExpressionType comparison_type) {
 }
 
 MoveUnaryMinusRule::MoveUnaryMinusRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = make_uniq<ComparisonExpressionMatcher>();
-	op->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	auto op = std::make_unique<ComparisonExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	// match a unary minus over a numeric expression, e.g. [-x = -5] or [-x < -3.14]
-	auto negation = make_uniq<FunctionExpressionMatcher>();
-	negation->function = make_uniq<SpecificFunctionMatcher>("-");
-	negation->type = make_uniq<NumericTypeMatcher>();
-	negation->matchers.push_back(make_uniq<ExpressionMatcher>());
+	auto negation = std::make_unique<FunctionExpressionMatcher>();
+	negation->function = std::make_unique<SpecificFunctionMatcher>("-");
+	negation->type = std::make_unique<NumericTypeMatcher>();
+	negation->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	negation->policy = SetMatcher::Policy::ORDERED;
 	op->matchers.push_back(std::move(negation));
 	root = std::move(op);
 }
 
-unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                  bool &changes_made, bool is_root) {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
@@ -267,11 +266,11 @@ unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, vector<ref
 		    comparison.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 			return nullptr;
 		}
-		return make_uniq<BoundConstantExpression>(Value(comparison.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
 	}
 
 	auto &constant_type = outer_constant.GetReturnType();
-	unique_ptr<Expression> nan_guard;
+	std::unique_ptr<Expression> nan_guard;
 	bool nan_guard_disjunctive = false;
 	if (constant_type.IsFloating()) {
 		double val = 0.0;
@@ -355,7 +354,7 @@ unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, vector<ref
 	if (nan_guard) {
 		auto conjunction_type =
 		    nan_guard_disjunctive ? ExpressionType::CONJUNCTION_OR : ExpressionType::CONJUNCTION_AND;
-		auto result = make_uniq<BoundConjunctionExpression>(conjunction_type, comparison.Copy(), std::move(nan_guard));
+		auto result = std::make_unique<BoundConjunctionExpression>(conjunction_type, comparison.Copy(), std::move(nan_guard));
 		return std::move(result);
 	}
 	changes_made = true;

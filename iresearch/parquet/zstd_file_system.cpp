@@ -11,8 +11,11 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
+
+#include <absl/base/internal/endian.h>
+
+#include <memory>
+#include <string>
 
 namespace duckdb {
 
@@ -23,7 +26,7 @@ public:
 	explicit ZstdPiecedFile(int level) : level(level) {
 	}
 
-	unique_ptr<PieceCompressor> CreateCompressor() const override {
+	std::unique_ptr<PieceCompressor> CreateCompressor() const override {
 		return CreateCodecPieceCompressor(BlockCodec::ZSTD, level, true, false);
 	}
 
@@ -33,18 +36,18 @@ private:
 
 class ZstdPieceDecompressor : public PieceDecompressor {
 public:
-	ZstdPieceDecompressor() : scratch(make_unsafe_uniq_array_uninitialized<data_t>(ZstdStreamOutSize())) {
+	ZstdPieceDecompressor() : scratch(std::make_unique_for_overwrite<data_t[]>(ZstdStreamOutSize())) {
 	}
 
 	void DecompressAll(const_data_ptr_t piece, const PieceSpan &span, data_ptr_t out) override {
-		string error;
+		std::string error;
 		if (!decompressor.TryDecompress(BlockCodec::ZSTD, piece, span.size, out, span.output_size, error)) {
 			throw IOException(error);
 		}
 	}
 	void Begin(const_data_ptr_t piece, const PieceSpan &span) override {
 		if (!decoder) {
-			decoder = make_uniq<BlockStreamDecoder>(BlockCodec::ZSTD);
+			decoder = std::make_unique<BlockStreamDecoder>(BlockCodec::ZSTD);
 		} else {
 			decoder->Reset();
 		}
@@ -53,13 +56,13 @@ public:
 	}
 	void Continue(data_ptr_t out, idx_t count) override {
 		while (count > 0) {
-			const auto step = out ? count : MinValue<idx_t>(count, ZstdStreamOutSize());
+			const auto step = out ? count : std::min<idx_t>(count, ZstdStreamOutSize());
 			data_ptr_t target = out ? out : scratch.get();
 			idx_t room = step;
 			while (room > 0) {
 				const auto before = room;
 				const auto consumed = input_size;
-				string error;
+				std::string error;
 				if (!decoder->Decode(input, input_size, target, room, error)) {
 					throw IOException(error);
 				}
@@ -75,8 +78,8 @@ public:
 	}
 
 private:
-	unique_ptr<BlockStreamDecoder> decoder;
-	unsafe_unique_array<data_t> scratch;
+	std::unique_ptr<BlockStreamDecoder> decoder;
+	std::unique_ptr<data_t[]> scratch;
 	const_data_ptr_t input = nullptr;
 	idx_t input_size = 0;
 	BlockDecompressor decompressor;
@@ -93,7 +96,7 @@ struct ZStdFileSystemHolder {
 
 class ZStdFile : private ZStdFileSystemHolder, public CompressedFile {
 public:
-	ZStdFile(QueryContext context, unique_ptr<FileHandle> child_handle_p, const string &path, bool write)
+	ZStdFile(QueryContext context, std::unique_ptr<FileHandle> child_handle_p, const std::string &path, bool write)
 	    : CompressedFile(zstd_fs, std::move(child_handle_p), path) {
 		Initialize(context, write);
 	}
@@ -105,11 +108,11 @@ public:
 
 } // namespace
 
-unique_ptr<FileHandle> ZStdFileSystem::OpenCompressedFile(QueryContext context, unique_ptr<FileHandle> handle,
+std::unique_ptr<FileHandle> ZStdFileSystem::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
                                                           bool write) {
 	try {
 		auto path = handle->path;
-		return make_uniq<ZStdFile>(context, std::move(handle), path, write);
+		return std::make_unique<ZStdFile>(context, std::move(handle), path, write);
 	} catch (...) {
 		auto error = std::current_exception();
 		if (handle) {
@@ -122,23 +125,23 @@ unique_ptr<FileHandle> ZStdFileSystem::OpenCompressedFile(QueryContext context, 
 	}
 }
 
-unique_ptr<StreamWrapper> ZStdFileSystem::CreateStream() {
+std::unique_ptr<StreamWrapper> ZStdFileSystem::CreateStream() {
 	return CreateCodecStream(BlockCodec::ZSTD, "ZSTD", false);
 }
 
-unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(optional<int64_t> level) {
-	return make_uniq<ZstdPiecedFile>(BlockCompressor::CheckLevel(BlockCodec::ZSTD, level));
+std::unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(std::optional<int64_t> level) {
+	return std::make_unique<ZstdPiecedFile>(BlockCompressor::CheckLevel(BlockCodec::ZSTD, level));
 }
 
-bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size, vector<PieceSpan> &pieces) {
+bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size, std::vector<PieceSpan> &pieces) {
 	pieces.clear();
 	idx_t offset = 0;
 	idx_t output = 0;
 	while (offset < size) {
 		const auto remaining = size - offset;
 		if (remaining >= ZSTD_SKIPPABLE_HEADER &&
-		    (Load<uint32_t>(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
-			const auto skipped = ZSTD_SKIPPABLE_HEADER + Load<uint32_t>(data + offset + 4);
+		    (absl::little_endian::Load32(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
+			const auto skipped = ZSTD_SKIPPABLE_HEADER + absl::little_endian::Load32(data + offset + 4);
 			if (skipped > remaining) {
 				return false;
 			}
@@ -156,8 +159,8 @@ bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size, vector<PieceS
 	return true;
 }
 
-unique_ptr<PieceDecompressor> ZStdFileSystem::CreateDecompressor() {
-	return make_uniq<ZstdPieceDecompressor>();
+std::unique_ptr<PieceDecompressor> ZStdFileSystem::CreateDecompressor() {
+	return std::make_unique<ZstdPieceDecompressor>();
 }
 
 idx_t ZStdFileSystem::InBufferSize() {

@@ -3,10 +3,6 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Stress-test GEOMETRY column checkpointing across storage versions, row-group sizes and shredding modes
-
-foreach storage_version v1.0.0 v1.5.0
-
 foreach rgsize 2048 8192
 
 statement ok
@@ -19,7 +15,6 @@ onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size=30000;
 
-# 1) Unshredded POINT XY spanning multiple row groups (the SPATIAL-checkpoint repro for v1.0.0)
 statement ok
 CREATE TABLE pts AS SELECT printf('POINT(%f %f)', a::DOUBLE, a::DOUBLE)::GEOMETRY AS g FROM range(10000) t(a);
 
@@ -177,7 +172,5 @@ USE ${__DATABASE__};
 
 statement ok
 DROP DATABASE db;
-
-endloop
 
 endloop

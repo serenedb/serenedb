@@ -18,20 +18,26 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		values_insert_order.ToUnifiedFormat(vdata);
 
 		auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
+		auto positions = std::make_shared<string_map_t<T>>();
+		positions->reserve(size_p);
 		for (idx_t i = 0; i < size_p; i++) {
 			auto idx = vdata.sel->get_index(i);
 			if (!vdata.validity.RowIsValid(idx)) {
 				throw InternalException("Attempted to create ENUM type with NULL value");
 			}
-			if (values.count(data[idx]) > 0) {
+			if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
 				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].GetString());
+				                            data[idx].AsView());
 			}
-			values[data[idx]] = UnsafeNumericCast<T>(i);
 		}
+		values = std::move(positions);
 	}
 
-	static unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
+	std::unique_ptr<LogicalTypeInfo> Share() const {
+		return std::unique_ptr<LogicalTypeInfo>(new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
+	}
+
+	static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
 		Vector values_insert_order(LogicalType::VARCHAR, size);
 		auto strings = FlatVector::ScatterWriter<string_t>(values_insert_order);
 
@@ -40,24 +46,29 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 			if (i >= size) {
 				throw SerializationException("Corrupted enum: string value index %llu exceeds enum size %u", i, size);
 			}
-			strings[i] = list.ReadElement<string>();
+			strings[i] = list.ReadElement<std::string>();
 			read_count++;
 		});
 		if (read_count != size) {
 			throw SerializationException("Corrupted enum: expected %u values, but found %llu", size, read_count);
 		}
-		return make_uniq<EnumTypeInfoTemplated>(values_insert_order, size);
+		return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
 	}
 
 	const string_map_t<T> &GetValues() const {
-		return values;
+		return *values;
 	}
 
 	EnumTypeInfoTemplated(const EnumTypeInfoTemplated &) = delete;
 	EnumTypeInfoTemplated &operator=(const EnumTypeInfoTemplated &) = delete;
 
 private:
-	string_map_t<T> values;
+	EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p,
+	                      std::shared_ptr<const string_map_t<T>> values_p)
+	    : EnumTypeInfo(values_insert_order_p, size_p), values(std::move(values_p)) {
+	}
+
+	std::shared_ptr<const string_map_t<T>> values;
 };
 
 } // namespace duckdb

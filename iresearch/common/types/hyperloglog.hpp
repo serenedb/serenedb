@@ -8,15 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+
+#include <bit>
+#include <numbers>
 
 namespace duckdb {
 
 enum class HLLStorageType : uint8_t {
-	HLL_V1 = 1, //! Redis HLL
-	HLL_V2 = 2, //! Our own implementation
+	HLL_V1 = 1, //! Our own implementation
 };
 
 class Serializer;
@@ -40,7 +41,7 @@ public:
 	static constexpr double ALPHA = 0.721347520444481703680; // 1 / (2 log(2))
 
 	static double GetErrorRate() {
-		return std::sqrt(PI / 2.0) / sqrt(M);
+		return std::sqrt(std::numbers::pi / 2.0) / sqrt(M);
 	}
 
 public:
@@ -53,12 +54,12 @@ public:
 		const auto i = h & ((1 << P) - 1);
 		h >>= P;
 		h |= hash_t(1) << Q;
-		const uint8_t z = UnsafeNumericCast<uint8_t>(CountZeros<hash_t>::Trailing(h) + 1);
+		const uint8_t z = UnsafeNumericCast<uint8_t>(std::countr_zero(h) + 1);
 		Update(i, z);
 	}
 
 	inline void Update(const idx_t &i, const uint8_t &z) {
-		k[i] = MaxValue<uint8_t>(k[i], z);
+		k[i] = std::max<uint8_t>(k[i], z);
 	}
 
 	inline uint8_t GetRegister(const idx_t &i) const {
@@ -169,10 +170,10 @@ protected:
 class HyperLogLog : public HyperLogLogP<6> {
 public:
 	//! Get copy of the HLL
-	unique_ptr<HyperLogLog> Copy() const;
+	std::unique_ptr<HyperLogLog> Copy() const;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<HyperLogLog> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<HyperLogLog> Deserialize(Deserializer &deserializer);
 };
 
 //! Utility for computing HLL in parallel
@@ -183,27 +184,27 @@ public:
 
 public:
 	void Update(const Vector &hashes) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		hll.Update(hashes);
 		count += hashes.size();
 	}
 
-	void Merge(const ParallelHyperLogLogLocalState &other) DUCKDB_REQUIRES(lock) DUCKDB_REQUIRES(other.lock) {
+	void Merge(const ParallelHyperLogLogLocalState &other) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) ABSL_EXCLUSIVE_LOCKS_REQUIRED(other.lock) {
 		hll.Merge(other.hll);
 		count += other.count;
 	}
 
-	pair<idx_t, idx_t> GetCounts() const {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	std::pair<idx_t, idx_t> GetCounts() const {
+		absl::MutexLock guard(lock);
 		return {hll.Count(), count};
 	}
 
 public:
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 
 private:
-	HyperLogLog hll DUCKDB_GUARDED_BY(lock);
-	idx_t count DUCKDB_GUARDED_BY(lock);
+	HyperLogLog hll ABSL_GUARDED_BY(lock);
+	idx_t count ABSL_GUARDED_BY(lock);
 };
 
 class ParallelHyperLogLogGlobalState {
@@ -213,28 +214,28 @@ public:
 
 public:
 	ParallelHyperLogLogLocalState &GetLocalState() {
-		auto state = make_uniq<ParallelHyperLogLogLocalState>();
+		auto state = std::make_unique<ParallelHyperLogLogLocalState>();
 		auto &result = *state;
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		states.emplace_back(std::move(state));
 		return result;
 	}
 
-	unique_ptr<ParallelHyperLogLogLocalState> GetMergedState() const {
-		auto merged_state = make_uniq<ParallelHyperLogLogLocalState>();
-		annotated_lock_guard<annotated_mutex> merged_guard(merged_state->lock);
+	std::unique_ptr<ParallelHyperLogLogLocalState> GetMergedState() const {
+		auto merged_state = std::make_unique<ParallelHyperLogLogLocalState>();
+		absl::MutexLock merged_guard(merged_state->lock);
 
-		annotated_lock_guard<annotated_mutex> global_guard(lock);
+		absl::MutexLock global_guard(lock);
 		for (const auto &state : states) {
-			annotated_lock_guard<annotated_mutex> state_guard(state->lock);
+			absl::MutexLock state_guard(state->lock);
 			merged_state->Merge(*state);
 		}
 		return merged_state;
 	}
 
 private:
-	mutable annotated_mutex lock;
-	vector<unique_ptr<ParallelHyperLogLogLocalState>> states DUCKDB_GUARDED_BY(lock);
+	mutable absl::Mutex lock;
+	std::vector<std::unique_ptr<ParallelHyperLogLogLocalState>> states ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

@@ -1,5 +1,4 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/multiply.hpp"
@@ -15,12 +14,13 @@
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <type_traits>
 
 namespace duckdb {
 
 template <class ERROR_OP, class IEEE_OP>
-static unique_ptr<FunctionData> BindIEEEFloatingUnary(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
 		bound_function.SetFunctionCallback(ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
@@ -31,7 +31,7 @@ static unique_ptr<FunctionData> BindIEEEFloatingUnary(BindScalarFunctionInput &i
 }
 
 template <class ERROR_OP, class IEEE_OP>
-static unique_ptr<FunctionData> BindIEEEFloatingBinary(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindIEEEFloatingBinary(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
 		bound_function.SetFunctionCallback(ScalarFunction::BinaryFunction<double, double, double, IEEE_OP>);
@@ -55,27 +55,20 @@ static ScalarFunction NameXPrecisionArguments(ScalarFunction fun, const LogicalT
 
 template <class TR, class OP>
 static scalar_function_t GetScalarIntegerUnaryFunctionFixedReturn(const LogicalType &type) {
-	scalar_function_t function;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		function = &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
 	case LogicalTypeId::SMALLINT:
-		function = &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
 	case LogicalTypeId::INTEGER:
-		function = &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
 	case LogicalTypeId::BIGINT:
-		function = &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
 	case LogicalTypeId::HUGEINT:
-		function = &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn");
 	}
-	return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -119,7 +112,7 @@ ScalarFunctionSet NextAfterFun::GetFunctions() {
 // abs
 //===--------------------------------------------------------------------===//
 template <class T>
-static unique_ptr<BaseStatistics> PropagateAbsStats(FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateAbsStats(FunctionStatisticsInput &input) {
 	auto &lstats = input.child_stats[0];
 	auto &expr = input.expr;
 	auto stats = NumericStats::CreateUnknown(expr.GetReturnType());
@@ -151,14 +144,14 @@ static unique_ptr<BaseStatistics> PropagateAbsStats(FunctionStatisticsInput &inp
 		NumericStats::SetMax(stats, AbsOperator::Operation<T, T>(min));
 	} else {
 		NumericStats::SetMin(stats, T(0));
-		NumericStats::SetMax(stats, MaxValue(AbsOperator::Operation<T, T>(min), max));
+		NumericStats::SetMax(stats, std::max(max, AbsOperator::Operation<T, T>(min)));
 	}
 	expr.FunctionMutable().SetFunctionCallback(
 	    ScalarFunction::GetScalarUnaryFunction<AbsOperator>(expr.GetReturnType()));
 	return stats.ToUnique();
 }
 
-static unique_ptr<BaseStatistics> PropagateAbsStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateAbsStats(ClientContext &context, FunctionStatisticsInput &input) {
 	D_ASSERT(input.child_stats.size() == 1);
 	switch (input.expr.GetReturnType().InternalType()) {
 	case PhysicalType::INT8:
@@ -181,7 +174,7 @@ static unique_ptr<BaseStatistics> PropagateAbsStats(ClientContext &context, Func
 }
 
 template <class OP>
-static unique_ptr<FunctionData> DecimalUnaryOpBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> DecimalUnaryOpBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();
@@ -369,7 +362,7 @@ bool SignStatsBounds(const BaseStatistics &input_stats, int8_t &min_sign, int8_t
 	return true;
 }
 
-unique_ptr<BaseStatistics> PropagateSignStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateSignStats(ClientContext &context, FunctionStatisticsInput &input) {
 	(void)context;
 	auto &child_stats = input.child_stats;
 	D_ASSERT(child_stats.size() == 1);
@@ -472,7 +465,7 @@ static void GenericRoundFunctionDecimal(DataChunk &input, ExpressionState &state
 }
 
 template <class OP>
-static unique_ptr<FunctionData> BindGenericRoundFunctionDecimal(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindGenericRoundFunctionDecimal(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	// ceil essentially removes the scale
@@ -618,8 +611,8 @@ struct RoundPrecisionFunctionData : public FunctionData {
 	uint8_t source_width;
 	bool check_overflow;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<RoundPrecisionFunctionData>(target_scale, source_width, check_overflow);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<RoundPrecisionFunctionData>(target_scale, source_width, check_overflow);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -635,7 +628,7 @@ void GenericRoundPrecisionDecimal(DataChunk &input, ExpressionState &state, Vect
 }
 
 template <typename NEGOP, typename POSOP, bool CAN_CARRY = false>
-unique_ptr<FunctionData> BindDecimalRoundPrecision(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalRoundPrecision(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto &decimal_type = arguments[0]->GetReturnType();
@@ -704,29 +697,58 @@ unique_ptr<FunctionData> BindDecimalRoundPrecision(BindScalarFunctionInput &inpu
 	}
 	bound_function.GetArguments()[0] = argument_type;
 	bound_function.SetReturnType(LogicalType::DECIMAL(result_width, target_scale));
-	return make_uniq<RoundPrecisionFunctionData>(round_value, width, check_overflow);
+	return std::make_unique<RoundPrecisionFunctionData>(round_value, width, check_overflow);
 }
 
-struct TruncOperatorPrecision {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		double trunc_value;
-		if (precision < 0) {
-			double modifier = std::pow(10, -TA(precision));
-			trunc_value = (std::trunc(input / modifier)) * modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		} else {
-			double modifier = std::pow(10, TA(precision));
-			trunc_value = (std::trunc(input * modifier)) / modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TR>(trunc_value);
+struct RoundTowardZero {
+	static double Nearest(double value) {
+		return std::trunc(value);
 	}
 };
+
+template <class ROUND_POLICY>
+struct RoundOperatorPrecision {
+	template <class TA>
+	static inline double Modifier(int32_t precision) {
+		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
+	}
+
+	template <class TA>
+	static inline TA Round(TA input, int32_t precision, double modifier) {
+		if (precision < 0 && std::isinf(modifier) && std::isfinite(input)) {
+			return std::copysign(TA(0), input);
+		}
+		const double scaled = precision < 0 ? input / modifier : input * modifier;
+		if (!(std::abs(scaled) < 0x1p53)) {
+			return input;
+		}
+		const double nearest = ROUND_POLICY::Nearest(scaled);
+		const double rounded_value = precision < 0 ? nearest * modifier : nearest / modifier;
+		if (std::isinf(rounded_value)) {
+			return input;
+		}
+		return LossyNumericCast<TA>(rounded_value);
+	}
+
+	template <class TA, class TB, class TR>
+	static inline TR Operation(TA input, TB precision) {
+		return Round<TA>(input, precision, Modifier<TA>(precision));
+	}
+};
+
+template <class T, class ROUND_POLICY>
+void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+	using OP = RoundOperatorPrecision<ROUND_POLICY>;
+	auto &precision_vector = input.data[1];
+	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
+		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
+		return;
+	}
+	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
+	const auto modifier = OP::template Modifier<T>(precision);
+	UnaryExecutor::Execute<T, T>(input.data[0], result,
+	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
+}
 
 struct TruncOperator {
 	// Integer truncation is a NOP
@@ -819,11 +841,11 @@ ScalarFunctionSet TruncFun::GetFunctions() {
 		switch (type.id()) {
 		case LogicalTypeId::FLOAT:
 			trunc_func = ScalarFunction::UnaryFunction<float, float, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<float, int32_t, float, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<float, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DOUBLE:
 			trunc_func = ScalarFunction::UnaryFunction<double, double, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<double, int32_t, double, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<double, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DECIMAL:
 			bind_func = BindGenericRoundFunctionDecimal<TruncDecimalOperator>;
@@ -932,50 +954,6 @@ struct RoundHalfToEven {
 		return quotient % 2 != 0;
 	}
 };
-
-template <class ROUND_POLICY>
-struct RoundOperatorPrecision {
-	template <class TA>
-	static inline double Modifier(int32_t precision) {
-		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
-	}
-
-	template <class TA>
-	static inline TA Round(TA input, int32_t precision, double modifier) {
-		double rounded_value;
-		if (precision < 0) {
-			rounded_value = ROUND_POLICY::Nearest(input / modifier) * modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return 0;
-			}
-		} else {
-			rounded_value = ROUND_POLICY::Nearest(input * modifier) / modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TA>(rounded_value);
-	}
-
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		return Round<TA>(input, precision, Modifier<TA>(precision));
-	}
-};
-
-template <class T, class ROUND_POLICY>
-void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	using OP = RoundOperatorPrecision<ROUND_POLICY>;
-	auto &precision_vector = input.data[1];
-	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
-		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
-		return;
-	}
-	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
-	const auto modifier = OP::template Modifier<T>(precision);
-	UnaryExecutor::Execute<T, T>(input.data[0], result,
-	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
-}
 
 struct RoundOperator {
 	template <class TA, class TR>
@@ -1309,7 +1287,7 @@ struct IEEEPowOperator {
 	}
 };
 
-unique_ptr<BaseStatistics> PropagatePowStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagatePowStats(ClientContext &context, FunctionStatisticsInput &input) {
 	D_ASSERT(input.child_stats.size() == 2);
 	auto &base_stats = input.child_stats[0];
 	auto &exponent_stats = input.child_stats[1];
@@ -1349,7 +1327,7 @@ unique_ptr<BaseStatistics> PropagatePowStats(ClientContext &context, FunctionSta
 			result_max = power_max;
 		} else if (base_min <= 0 && base_max >= 0) {
 			result_min = 0;
-			result_max = MaxValue(power_min, power_max);
+			result_max = std::max(power_max, power_min);
 		} else if (base_max < 0) {
 			result_min = power_max;
 			result_max = power_min;
@@ -1580,7 +1558,7 @@ ScalarFunction Log2Fun::GetFunction() {
 //===--------------------------------------------------------------------===//
 static void PiFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 0);
-	Value pi_value = Value::DOUBLE(PI);
+	Value pi_value = Value::DOUBLE(std::numbers::pi);
 	result.Reference(pi_value, count_t(args.size()));
 }
 
@@ -1595,7 +1573,7 @@ namespace {
 struct DegreesOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (180 / PI);
+		return left * (180 / std::numbers::pi);
 	}
 };
 } // namespace
@@ -1615,7 +1593,7 @@ namespace {
 struct RadiansOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (PI / 180);
+		return left * (std::numbers::pi / 180);
 	}
 };
 } // namespace
@@ -1639,7 +1617,7 @@ struct IsNanOperator {
 	}
 };
 
-static unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, FunctionStatisticsInput &input) {
 	D_ASSERT(input.child_stats.size() == 1);
 	auto &child_stats = input.child_stats[0];
 	if (!NumericStats::HasMinMax(child_stats)) {
@@ -1647,17 +1625,16 @@ static unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, FunctionS
 	}
 
 	// NaN sorts above every other floating-point value, so a non-NaN maximum proves there is no NaN.
-	bool max_is_nan;
-	switch (input.expr.GetChildren()[0]->GetReturnType().id()) {
-	case LogicalTypeId::FLOAT:
-		max_is_nan = Value::IsNan(NumericStats::GetMax<float>(child_stats));
-		break;
-	case LogicalTypeId::DOUBLE:
-		max_is_nan = Value::IsNan(NumericStats::GetMax<double>(child_stats));
-		break;
-	default:
-		throw InternalException("Unsupported type for isnan statistics propagation");
-	}
+	const auto max_is_nan = [&]() -> bool {
+		switch (input.expr.GetChildren()[0]->GetReturnType().id()) {
+		case LogicalTypeId::FLOAT:
+			return Value::IsNan(NumericStats::GetMax<float>(child_stats));
+		case LogicalTypeId::DOUBLE:
+			return Value::IsNan(NumericStats::GetMax<double>(child_stats));
+		default:
+			throw InternalException("Unsupported type for isnan statistics propagation");
+		}
+	}();
 	if (max_is_nan) {
 		return nullptr;
 	}
@@ -1667,7 +1644,7 @@ static unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, FunctionS
 	NumericStats::SetMax(result, false);
 	result.CopyValidity(child_stats);
 	if (!child_stats.CanHaveNull()) {
-		*input.expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+		*input.expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 	}
 	return result.ToUnique();
 }
@@ -1796,7 +1773,7 @@ template <class OP>
 struct NoInfiniteDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
@@ -2105,13 +2082,13 @@ template <class OP>
 struct NoInfiniteNoZeroDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
 			throw OutOfRangeException("input value %lf is out of range for numeric function", input);
 		}
-		if (DUCKDB_UNLIKELY((double)input == 0.0 || (double)input == -0.0)) {
+		if ((double)input == 0.0 || (double)input == -0.0) [[unlikely]] {
 			throw OutOfRangeException("input value %lf is out of range for numeric function cotangent", input);
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);

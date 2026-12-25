@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/main/result_set_manager.hpp"
 
 namespace duckdb {
 
@@ -24,25 +23,17 @@ public:
 	//! How much space is available in the block
 	uint32_t capacity;
 
-private:
 	//! The underlying block handle
-	shared_ptr<BlockHandle> handle;
-	//! Weak pointer to underlying block handle (if ColumnDataCollectionLifetime::DATABASE_INSTANCE)
-	weak_ptr<BlockHandle> weak_handle;
+	std::shared_ptr<BlockHandle> handle;
 
-public:
-	shared_ptr<BlockHandle> GetHandle() const;
-	void SetHandle(ManagedResultSet &managed_result_set, shared_ptr<BlockHandle> handle);
 	uint32_t Capacity();
 };
 
 class ColumnDataAllocator {
 public:
 	explicit ColumnDataAllocator(Allocator &allocator);
-	explicit ColumnDataAllocator(BufferManager &buffer_manager,
-	                             ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
-	ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type,
-	                    ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
+	explicit ColumnDataAllocator(BufferManager &buffer_manager);
+	ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type);
 	ColumnDataAllocator(ColumnDataAllocator &allocator);
 	~ColumnDataAllocator();
 
@@ -87,15 +78,13 @@ public:
 	void ResetPreserveLastBlock();
 
 	void InitializeChunkState(ChunkManagementState &state, ChunkMetaData &meta_data);
-	void InitializeChunkState(ChunkManagementState &state, const vector<uint32_t> &sorted_block_ids);
+	void InitializeChunkState(ChunkManagementState &state, const std::vector<uint32_t> &sorted_block_ids);
 	data_ptr_t GetDataPointer(ChunkManagementState &state, uint32_t block_id, uint32_t offset);
 	void UnswizzlePointers(ChunkManagementState &state, Vector &result, SwizzleMetaData &swizzle_segment,
 	                       const VectorMetaData &string_heap_segment, const idx_t &v_offset, const bool &copied);
 
 	//! Prevents the block with the given id from being added to the eviction queue
 	void SetDestroyBufferUponUnpin(uint32_t block_id);
-	//! Gets a shared pointer to the database instance if ColumnDataCollectionLifetime::DATABASE_INSTANCE
-	shared_ptr<DatabaseInstance> GetDatabase() const;
 
 private:
 	void AllocateEmptyBlock(idx_t size);
@@ -122,19 +111,17 @@ private:
 		BufferManager *buffer_manager;
 	} alloc;
 	//! The set of blocks used by the column data collection
-	vector<BlockMetaData> blocks;
+	std::vector<BlockMetaData> blocks;
 	//! The set of allocated data
-	vector<AllocatedData> allocated_data;
+	std::vector<AllocatedData> allocated_data;
 	//! Whether this ColumnDataAllocator is shared across ColumnDataCollections that allocate in parallel
 	bool shared = false;
 	//! Lock used in case this ColumnDataAllocator is shared across threads
-	mutex lock;
+	absl::Mutex lock;
 	//! Total allocated size
 	idx_t allocated_size = 0;
 	//! Partition index (optional, if partitioned)
 	optional_idx partition_index;
-	//! Lifetime management for this allocator
-	ManagedResultSet managed_result_set;
 };
 
 } // namespace duckdb

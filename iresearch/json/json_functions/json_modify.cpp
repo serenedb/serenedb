@@ -2,14 +2,15 @@
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
 enum class JSONModifyType : uint8_t { SET, INSERT, REPLACE, REMOVE };
 
 //! Parse a JSONPath or bare key into path elements (throws on malformed paths and wildcards)
-static vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, bool binder) {
-	vector<JSONPathElement> elements;
+static std::vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, bool binder) {
+	std::vector<JSONPathElement> elements;
 	if (len == 0) {
 		return elements; // The empty path addresses the whole document
 	}
@@ -24,7 +25,7 @@ static vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, bool 
 		// Bare key name
 		JSONPathElement element;
 		element.type = JSONPathElementType::KEY;
-		element.key = string(ptr, len);
+		element.key.assign(ptr, len);
 		elements.push_back(std::move(element));
 	}
 	return elements;
@@ -33,7 +34,7 @@ static vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, bool 
 //! Bind data for the JSON modification functions, holds the path elements of a constant path
 struct JSONModifyFunctionData : public FunctionData {
 public:
-	JSONModifyFunctionData(bool constant_p, string path_p) : constant(constant_p), path(std::move(path_p)) {
+	JSONModifyFunctionData(bool constant_p, std::string path_p) : constant(constant_p), path(std::move(path_p)) {
 		if (constant && (path.empty() || path[0] != '/')) {
 			// JSONPath, bare key, or empty path: parse it once so execution can skip tokenizing it per row
 			try {
@@ -45,28 +46,28 @@ public:
 			}
 		}
 	}
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<JSONModifyFunctionData>(constant, path);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<JSONModifyFunctionData>(constant, path);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<JSONModifyFunctionData>();
 		return constant == other.constant && path == other.path;
 	}
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		bool constant = false;
-		string path;
+		std::string path;
 		auto path_val = input.TryGetConstant(1);
 		if (path_val && !path_val->IsNull()) {
 			constant = true;
-			path = path_val->DefaultCastAs(LogicalType::VARCHAR).GetValue<string>();
+			path = path_val->DefaultCastAs(LogicalType::VARCHAR).GetValue<std::string>();
 		}
-		return make_uniq<JSONModifyFunctionData>(constant, std::move(path));
+		return std::make_unique<JSONModifyFunctionData>(constant, std::move(path));
 	}
 
 public:
 	const bool constant;
-	const string path;
-	vector<JSONPathElement> elements;
+	const std::string path;
+	std::vector<JSONPathElement> elements;
 	bool use_elements = false;
 };
 
@@ -91,9 +92,9 @@ static bool ResolveArrayPosition(idx_t arr_len, const JSONPathElement &element, 
 	return pos <= arr_len;
 }
 
-static bool ParsePointerIndex(const string &token, idx_t &index) {
+static bool ParsePointerIndex(const std::string &token, idx_t &index) {
 	if (token == "-") {
-		index = NumericLimits<idx_t>::Maximum();
+		index = std::numeric_limits<idx_t>::max();
 		return true;
 	}
 	return JSONCommon::PointerIndex(token, index);
@@ -129,7 +130,7 @@ public:
 	}
 
 private:
-	bool WriteAtElements(JSONStringWriter &writer, const JSONNode &root, const vector<JSONPathElement> &elements,
+	bool WriteAtElements(JSONStringWriter &writer, const JSONNode &root, const std::vector<JSONPathElement> &elements,
 	                     const JSONNode *new_val) {
 		if (elements.empty()) {
 			if (type == JSONModifyType::REMOVE) {
@@ -164,7 +165,7 @@ private:
 		remove = false;
 	}
 
-	bool ResolveElements(const vector<JSONPathElement> &elements) {
+	bool ResolveElements(const std::vector<JSONPathElement> &elements) {
 		const auto create = type == JSONModifyType::SET || type == JSONModifyType::INSERT;
 		for (idx_t i = 0; i + 1 < elements.size(); i++) {
 			auto &val = *path.back();
@@ -251,7 +252,7 @@ private:
 			} else if (val.type == JSONValueType::ARRAY) {
 				idx_t index;
 				if (ParsePointerIndex(tokens[i], index)) {
-					append = index == val.size || index == NumericLimits<idx_t>::Maximum();
+					append = index == val.size || index == std::numeric_limits<idx_t>::max();
 					position = append ? val.size : index;
 					child = val.Get(index);
 				}
@@ -273,6 +274,7 @@ private:
 			    (val.type == JSONValueType::ARRAY && !append)) {
 				return false;
 			}
+			irs::containers::ReserveMore(created, tokens.size() - i - 1);
 			for (idx_t j = i + 1; j < tokens.size(); j++) {
 				created.push_back({true, tokens[j]});
 			}
@@ -354,12 +356,12 @@ private:
 private:
 	const JSONModifyType type;
 	const JSONModifyFunctionData &info;
-	vector<const JSONNode *> path;
+	std::vector<const JSONNode *> path;
 	std::string_view key;
 	idx_t position = 0;
 	bool remove = false;
-	vector<JSONModifyContainer> created;
-	vector<string> tokens;
+	std::vector<JSONModifyContainer> created;
+	std::vector<std::string> tokens;
 };
 
 //! Shared implementation of json_set, json_insert, and json_replace
@@ -402,13 +404,13 @@ static void JsonRemoveFunction(DataChunk &args, ExpressionState &state, Vector &
 	JSONModifier modifier(JSONModifyType::REMOVE, info);
 
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t doc_str, string_t path_str) -> optional<string_t> {
+	    args.data[0], args.data[1], result, [&](string_t doc_str, string_t path_str) -> std::optional<string_t> {
 		    auto &root = JSONCommon::ReadBorrowedDocument(lstate.parser, doc_str);
 
 		    string_t text;
 		    if (!JSONWriteToVector(result, doc_str.GetSize(), lstate.writer, text,
 		                           [&]() { return modifier.Write(lstate.writer, root, path_str, nullptr); })) {
-			    return nullopt; // Removing the root leaves no document behind
+			    return std::nullopt; // Removing the root leaves no document behind
 		    }
 		    return text;
 	    });

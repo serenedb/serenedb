@@ -33,6 +33,8 @@
 
 namespace sdb::network::pg {
 
+inline constinit std::atomic<uint64_t> gPublishedRules{0};
+
 struct AuthToken {
   std::string value;
   bool quoted = false;
@@ -70,6 +72,8 @@ inline bool IsMemberCheck(const AuthToken& token) {
 
 std::string ToUtf8(std::string text);
 
+std::string LocateAuthPath(std::string_view from, std::string_view name);
+
 std::string WriteAuthConfig(std::string_view what, const std::string& path,
                             std::string_view text);
 
@@ -90,7 +94,10 @@ class AuthConfig {
     _path = std::move(path);
   }
 
-  std::shared_ptr<const T> Get() const { return std::atomic_load(&_live); }
+  std::shared_ptr<const T> Get() const {
+    absl::ReaderMutexLock lock{&_live_mutex};
+    return _live;
+  }
 
   std::string Set(std::string_view text) {
     absl::MutexLock lock{&_mutex};
@@ -126,12 +133,18 @@ class AuthConfig {
   }
 
   void Publish(T value) {
-    std::atomic_store(&_live, std::make_shared<const T>(std::move(value)));
+    auto live = std::make_shared<const T>(std::move(value));
+    {
+      absl::MutexLock lock{&_live_mutex};
+      _live.swap(live);
+    }
+    gPublishedRules.fetch_add(1, std::memory_order_release);
   }
 
   std::string_view _what;
   Parser _parse;
-  std::shared_ptr<const T> _live;
+  mutable absl::Mutex _live_mutex;
+  std::shared_ptr<const T> _live ABSL_GUARDED_BY(_live_mutex);
   absl::Mutex _mutex;
   std::string _path ABSL_GUARDED_BY(_mutex);
 };

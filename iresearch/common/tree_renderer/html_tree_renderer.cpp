@@ -5,9 +5,15 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/parser.hpp"
 
-#include <cstdlib>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -18,35 +24,35 @@ void HTMLTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
 
 //! Map an operator name (and, for leaves, its details) to a coarse "kind" used for colour-coding in the UI. Mirrors
 //! the classification used by the text renderer.
-static const char *ClassifyKind(const string &name, bool is_leaf,
+static const char *ClassifyKind(const std::string &name, bool is_leaf,
                                 const InsertionOrderPreservingMap<ExplainValue> &extra) {
 	// CTE first: CTE_SCAN contains "SCAN" but should be classified as a CTE operator
-	if (StringUtil::Contains(name, "CTE")) {
+	if (absl::StrContains(name, "CTE")) {
 		return "cte";
 	}
-	if (StringUtil::Contains(name, "SCAN") || StringUtil::Contains(name, "GET")) {
+	if (absl::StrContains(name, "SCAN") || absl::StrContains(name, "GET")) {
 		return "scan";
 	}
-	if (StringUtil::Contains(name, "JOIN") || name == "CROSS_PRODUCT") {
+	if (absl::StrContains(name, "JOIN") || name == "CROSS_PRODUCT") {
 		return "join";
 	}
-	if (StringUtil::Contains(name, "WINDOW")) {
+	if (absl::StrContains(name, "WINDOW")) {
 		return "window";
 	}
-	if (StringUtil::Contains(name, "AGGREGATE") || StringUtil::Contains(name, "GROUP_BY") ||
-	    StringUtil::Contains(name, "DISTINCT")) {
+	if (absl::StrContains(name, "AGGREGATE") || absl::StrContains(name, "GROUP_BY") ||
+	    absl::StrContains(name, "DISTINCT")) {
 		return "aggregate";
 	}
-	if (StringUtil::Contains(name, "ORDER_BY") || StringUtil::Contains(name, "TOP_N")) {
+	if (absl::StrContains(name, "ORDER_BY") || absl::StrContains(name, "TOP_N")) {
 		return "order";
 	}
-	if (StringUtil::Contains(name, "PROJECTION")) {
+	if (absl::StrContains(name, "PROJECTION")) {
 		return "projection";
 	}
-	if (StringUtil::Contains(name, "UNION")) {
+	if (absl::StrContains(name, "UNION")) {
 		return "union";
 	}
-	if (StringUtil::Contains(name, "FILTER")) {
+	if (absl::StrContains(name, "FILTER")) {
 		return "filter";
 	}
 	if (is_leaf) {
@@ -59,14 +65,20 @@ static const char *ClassifyKind(const string &name, bool is_leaf,
 	return "generic";
 }
 
+static int64_t ParseCardinality(std::string_view text) {
+	int64_t result = 0;
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), result).ec == std::errc::result_out_of_range) {
+		return text.starts_with('-') ? std::numeric_limits<int64_t>::min() : std::numeric_limits<int64_t>::max();
+	}
+	return result;
+}
+
 //! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric"). Regular keys are returned unchanged.
-static string PrettifyKey(const string &key) {
-	if (!StringUtil::StartsWith(key, "__")) {
+static std::string PrettifyKey(const std::string &key) {
+	if (!absl::StartsWith(key, "__")) {
 		return key;
 	}
-	auto result = StringUtil::Replace(key, "__", "");
-	result = StringUtil::Replace(result, "_", " ");
-	return StringUtil::Title(result);
+	return StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}));
 }
 
 static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx_t x, idx_t y, double &total_time,
@@ -87,19 +99,19 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 		auto value = entry.second.ToString();
 		if (key == RenderTreeNode::CARDINALITY) {
 			if (!value.empty()) {
-				JSONBuilder::Add(*obj, "cardinality", builder.SignedInteger(std::strtoll(value.c_str(), nullptr, 10)));
+				JSONBuilder::Add(*obj, "cardinality", builder.SignedInteger(ParseCardinality(value)));
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
 			if (!value.empty()) {
-				JSONBuilder::Add(*obj, "estimated_cardinality",
-				                 builder.SignedInteger(std::strtoll(value.c_str(), nullptr, 10)));
+				JSONBuilder::Add(*obj, "estimated_cardinality", builder.SignedInteger(ParseCardinality(value)));
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::TIMING) {
-			double seconds = std::strtod(value.c_str(), nullptr);
+			double seconds = 0;
+			fast_float::from_chars(value.data(), value.data() + value.size(), seconds);
 			JSONBuilder::Add(*obj, "timing", builder.Double(seconds));
 			total_time += seconds;
 			has_timing = true;
@@ -111,8 +123,12 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 		auto detail = builder.Object();
 		JSONBuilder::Add(*detail, "key", builder.String(PrettifyKey(key)));
 		auto values = builder.Array();
-		for (auto &split : StringUtil::Split(value, "\n")) {
-			JSONBuilder::Append(*values, builder.String(split));
+		std::vector<std::string_view> lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
+		if (lines.empty()) {
+			lines.push_back(value);
+		}
+		for (auto line : lines) {
+			JSONBuilder::Append(*values, builder.String(line));
 		}
 		JSONBuilder::Add(*detail, "values", values);
 		JSONBuilder::Append(*details, detail);
@@ -160,50 +176,29 @@ void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	writer.Value(*doc);
 	auto json = writer.ToString();
 	// escape angle brackets so the JSON cannot break out of the <script> tag it is embedded in
-	json = StringUtil::Replace(json, "<", "\\u003c");
-	json = StringUtil::Replace(json, ">", "\\u003e");
+	absl::StrReplaceAll({{"<", "\\u003c"}}, &json);
+	absl::StrReplaceAll({{">", "\\u003e"}}, &json);
 
-	string html(reinterpret_cast<const char *>(HTML_TEMPLATE));
-	html = StringUtil::Replace(html, "__PLAN_JSON__", json);
-	ss << html;
+	ss << absl::StrReplaceAll(reinterpret_cast<const char *>(HTML_TEMPLATE), {{"__PLAN_JSON__", json}});
 }
 
-// HTML-escape text for safe embedding in the generated page (matches the viewer's escHtml: & < >).
-static void AppendEscapedHTML(string &out, const char *data, idx_t len) {
-	for (idx_t i = 0; i < len; i++) {
-		char c = data[i];
-		switch (c) {
-		case '&':
-			out += "&amp;";
-			break;
-		case '<':
-			out += "&lt;";
-			break;
-		case '>':
-			out += "&gt;";
-			break;
-		default:
-			out += c;
-		}
-	}
-}
+static const EntityEscaper HTML_ESCAPER("&<>");
 
 // Render the query SQL as highlighted HTML using the DuckDB tokenizer (keyword/constant/comment spans). Highlighting is
 // done here, at generation time, so the viewer does not need its own SQL highlighter.
-static string HighlightSQL(const string &sql) {
+static std::string HighlightSQL(const std::string &sql) {
 	if (sql.empty()) {
-		return string();
+		return std::string();
 	}
-	vector<SimplifiedToken> tokens;
+	std::vector<SimplifiedToken> tokens;
 	try {
 		tokens = Parser::Tokenize(sql);
 	} catch (...) {
 		// tokenization can throw on invalid SQL - fall back to escaped plain text
-		string fallback;
-		AppendEscapedHTML(fallback, sql.c_str(), sql.size());
-		return fallback;
+		return HTML_ESCAPER.Escaped(sql);
 	}
-	string out;
+	const std::string_view text = sql;
+	std::string out;
 	idx_t pos = 0;
 	for (idx_t i = 0; i < tokens.size(); i++) {
 		idx_t start = tokens[i].start;
@@ -216,7 +211,7 @@ static string HighlightSQL(const string &sql) {
 		}
 		// emit any text before this token (e.g. leading whitespace) unhighlighted
 		if (start > pos) {
-			AppendEscapedHTML(out, sql.c_str() + pos, start - pos);
+			out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));
 		}
 		if (end <= start) {
 			pos = start;
@@ -240,18 +235,15 @@ static string HighlightSQL(const string &sql) {
 			break;
 		}
 		if (cls) {
-			out += "<span class=\"";
-			out += cls;
-			out += "\">";
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
-			out += "</span>";
+			absl::StrAppend(&out, "<span class=\"", cls, "\">", HTML_ESCAPER.Escaped(text.substr(start, end - start)),
+			                "</span>");
 		} else {
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
+			out += HTML_ESCAPER.Escaped(text.substr(start, end - start));
 		}
 		pos = end;
 	}
 	if (pos < sql.size()) {
-		AppendEscapedHTML(out, sql.c_str() + pos, sql.size() - pos);
+		out += HTML_ESCAPER.Escaped(text.substr(pos));
 	}
 	return out;
 }
@@ -271,7 +263,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRen
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-string HTMLTreeRenderer::RenderProfilerDisabled() {
+std::string HTMLTreeRenderer::RenderProfilerDisabled() {
 	return R"(<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><title>DuckDB Query Profile</title></head>
 <body style="font-family: sans-serif; padding: 2rem; color: #1c2127;">

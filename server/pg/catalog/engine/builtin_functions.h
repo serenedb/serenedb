@@ -20,44 +20,46 @@
 
 #pragma once
 
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "catalog/object.h"
 #include "pg/catalog/builtin/builtin.h"
 
 namespace sdb::pg {
 
 struct BuiltinFunction {
-  duckdb::idx_t oid;
-  std::string name;
-  duckdb::idx_t nsp;
-  char kind;
-  duckdb::idx_t lang;
-  duckdb::idx_t rettype;
+  duckdb::idx_t oid = 0;
+  std::string_view name;
+  duckdb::idx_t nsp = 0;
+  char kind = 'f';
+  duckdb::idx_t lang = 0;
+  duckdb::idx_t rettype = 0;
   std::vector<duckdb::idx_t> argtypes;
-  bool retset;
-  bool strict;
-  char volatility;
+  duckdb::idx_t variadic = 0;
+  bool retset = false;
+  bool strict = false;
+  char volatility = 'i';
   std::string_view src;
   duckdb::RoleCapability capability = duckdb::RoleCapability::None;
+  const catalog::Object* object = nullptr;
 };
 
-class BuiltinFunctions {
+class BuiltinFunctions final {
  public:
-  explicit BuiltinFunctions(duckdb::idx_t version,
-                            std::vector<BuiltinFunction> functions);
+  static const BuiltinFunctions& Get();
 
-  duckdb::idx_t Version() const noexcept { return _version; }
+  BuiltinFunctions();
+
   std::span<const BuiltinFunction> All() const noexcept { return _functions; }
   const BuiltinFunction* Find(duckdb::idx_t oid) const {
-    return FindByOid(_functions, oid);
+    return irs::pg::FindByOid(_functions, oid);
   }
   std::span<const uint32_t> Named(std::string_view name) const {
     const auto it = _by_name.find(name);
@@ -65,16 +67,12 @@ class BuiltinFunctions {
   }
 
  private:
-  duckdb::idx_t _version;
   std::vector<BuiltinFunction> _functions;
   irs::containers::FlatHashMap<std::string_view, std::vector<uint32_t>>
     _by_name;
 };
 
-std::shared_ptr<const BuiltinFunctions> GetBuiltinFunctions(
-  duckdb::ClientContext& context);
-
-const duckdb::Permissions& BuiltinFunctionPermissions(
+std::optional<std::span<const catalog::Grant>> GrantsOf(
   const BuiltinFunction& function);
 
 }  // namespace sdb::pg

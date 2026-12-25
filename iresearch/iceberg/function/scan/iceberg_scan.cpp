@@ -1,157 +1,127 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/tableref/joinref.hpp"
-#include "iresearch/common/enums/joinref_type.hpp"
-#include "iresearch/common/enums/tableref_type.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/tableref/emptytableref.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "catalog/builtin.h"
+#include "iresearch/common/constants.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/function/partition_stats.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
+#include "iresearch/iceberg/catalog/iceberg_names.hpp"
+#include "iresearch/iceberg/catalog/iceberg_table.hpp"
+#include "iresearch/iceberg/function/iceberg_functions.hpp"
+#include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
+#include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static void AddNamedParameters(TableFunction &fun) {
-	fun.GetSignature().ExtendTypedKwargs([&](TypedKwargs &options) {
-		options.Add("allow_moved_paths", LogicalType::BOOLEAN)
-		    .Add("mode", LogicalType::VARCHAR)
-		    .Add("metadata_compression_codec", LogicalType::VARCHAR)
-		    .Add("version", LogicalType::ANY)
-		    .Add("version_name_format", LogicalType::VARCHAR)
-		    .Add("snapshot_from_timestamp", LogicalType::ANY)
-		    .Add("snapshot_from_id", LogicalType::UBIGINT);
-	});
+constexpr std::string_view kParquet = "parquet_scan";
+
+IcebergScanPlanner& PlannerOf(FunctionData& bind_data) {
+  return bind_data.Cast<MultiFileBindData>()
+    .file_list->Cast<IcebergMultiFileList>()
+    .GetScanPlanner();
 }
 
-virtual_column_map_t IcebergVirtualColumns(ClientContext &context, optional_ptr<FunctionData> bind_data_p) {
-	auto &bind_data = bind_data_p->Cast<MultiFileBindData>();
-	auto &file_list = bind_data.file_list->Cast<IcebergMultiFileList>();
-	auto result = IcebergTableSchemaVersion::VirtualColumns(file_list.GetScanPlanner().GetMetadata().iceberg_version);
-	bind_data.virtual_columns = result;
-	return result;
+std::unique_ptr<FunctionData> Bind(ClientContext& context,
+                                   TableFunctionBindInput& input,
+                                   std::vector<LogicalType>& types,
+                                   std::vector<Identifier>& names) {
+  auto& info = input.table_function.function_info;
+  if (!info) {
+    const auto files =
+      IcebergMultiFileReader{nullptr}.ParseFileList(input.inputs.front());
+    if (files.size() != 1 || files.front().extended_info) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("'", sdb::remote::kIcebergScan,
+                "' only supports single path as input"));
+    }
+    info = sdb::remote::NamedScan(context, input, files.front().path,
+                                  IcebergOptions{input.named_parameters});
+  }
+  const auto& parquet = sdb::catalog::Builtins::Get()
+                          .Get<sdb::catalog::TableFunctionDefinition>(kParquet)
+                          .functions;
+  return parquet.GetFunctionByOffset(0)->bind(context, input, types, names);
 }
 
-static void IcebergScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
-                                 const BoundTableFunction &function) {
-	throw NotImplementedException("IcebergScan serialization not implemented");
-}
-static unique_ptr<FunctionData> IcebergScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
-	throw NotImplementedException("IcebergScan deserialization not implemented");
-}
-
-BindInfo IcebergBindInfo(const optional_ptr<FunctionData> bind_data) {
-	auto &multi_file_data = bind_data->Cast<MultiFileBindData>();
-	auto &file_list = multi_file_data.file_list->Cast<IcebergMultiFileList>();
-	auto table = file_list.GetTable();
-	BindInfo result = table ? BindInfo(*table) : BindInfo(ScanType::EXTERNAL);
-
-	auto &planner = file_list.GetScanPlanner();
-	if (!planner.HasScanInfo()) {
-		return result;
-	}
-	auto &snapshot_info = planner.GetSnapshot();
-	auto &table_uuid = planner.GetMetadata().table_uuid;
-	if (!table_uuid.empty()) {
-		result.InsertOption("table_uuid", Value(table_uuid));
-	}
-	result.InsertOption("schema_id", Value::INTEGER(snapshot_info.schema_id));
-	// Omitted for empty tables, and when uncommitted transaction-local changes are also scanned
-	if (snapshot_info.snapshot && snapshot_info.snapshot->snapshot_id && !planner.HasTransactionData()) {
-		result.InsertOption("snapshot_id", Value::BIGINT(*snapshot_info.snapshot->snapshot_id));
-	}
-	return result;
+virtual_column_map_t VirtualColumns(ClientContext&,
+                                    optional_ptr<FunctionData> bind_data) {
+  auto& columns = bind_data->Cast<MultiFileBindData>().virtual_columns;
+  columns = sdb::remote::IcebergVirtualColumns(
+    PlannerOf(*bind_data).GetMetadata().iceberg_version);
+  return columns;
 }
 
-static void IcebergSetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOptions> order_options,
-                                optional_ptr<FunctionData> bind_data) {
-	auto &multi_file_data = bind_data->Cast<MultiFileBindData>();
-	auto &file_list = multi_file_data.file_list->Cast<IcebergMultiFileList>();
-	file_list.GetScanPlanner().SetScanOrder(std::move(order_options));
+void SetScanOrder(ClientContext&, std::unique_ptr<RowGroupOrderOptions> order,
+                  optional_ptr<FunctionData> bind_data) {
+  PlannerOf(*bind_data).SetScanOrder(std::move(order));
 }
 
-static bool IcebergScanSupportsPushdownType(const FunctionData &bind_data_p, idx_t column_id) {
-	// Don't push down filters on the _row_id virtual column
-	if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
-		return false;
-	}
-
-	// Default behavior for other columns
-	return true;
+bool PushesInto(const FunctionData&, idx_t column) {
+  return column != COLUMN_IDENTIFIER_ROW_ID;
 }
 
-TableFunctionSet IcebergFunctions::GetIcebergScanFunction(ExtensionLoader &loader) {
-	// The iceberg_scan function is constructed by grabbing the parquet scan from the Catalog, then injecting the
-	// IcebergMultiFileReader into it to create a Iceberg-based multi file read
-
-	auto &parquet_scan = loader.GetTableFunction("parquet_scan");
-	auto parquet_scan_copy = parquet_scan.functions;
-
-	parquet_scan_copy.ApplyToFunctions([](TableFunction &function) {
-		// Register the MultiFileReader as the driver for reads
-		function.get_multi_file_reader = IcebergMultiFileReader::CreateInstance;
-		function.late_materialization = false;
-
-		// Unset all of these: they are either broken, very inefficient.
-		// TODO: implement/fix these
-		function.serialize = IcebergScanSerialize;
-		function.deserialize = IcebergScanDeserialize;
-
-		function.statistics = nullptr;
-		function.table_scan_progress = nullptr;
-		function.get_bind_info = IcebergBindInfo;
-		function.get_virtual_columns = IcebergVirtualColumns;
-		function.get_partition_stats = IcebergMultiFileReader::IcebergGetPartitionStats;
-		function.set_scan_order = IcebergSetScanOrder;
-		function.supports_pushdown_type = IcebergScanSupportsPushdownType;
-
-		// Schema param is just confusing here, so the options are rebuilt without it
-		auto &signature = function.GetSignature();
-		signature.ExtendTypedKwargs([](TypedKwargs &options) {
-			TypedKwargs without_schema;
-			for (auto &option : options.GetOptions()) {
-				if (option.name == "schema") {
-					continue;
-				}
-				without_schema.Add(option.name, option.type);
-				for (auto &alias : option.aliases) {
-					without_schema.Alias(alias);
-				}
-			}
-			options = std::move(without_schema);
-		});
-		AddNamedParameters(function);
-
-		function.SetName("iceberg_scan");
-	});
-
-	parquet_scan_copy.SetName("iceberg_scan");
-	return parquet_scan_copy;
+void SetOptions(TypedKwargs& options) {
+  TypedKwargs taken;
+  for (const auto& option : options.GetOptions()) {
+    if (option.name == "schema") {
+      continue;
+    }
+    taken.Add(option.name, option.type);
+    for (const auto& alias : option.aliases) {
+      taken.Alias(alias);
+    }
+  }
+  IcebergOptions::AddTo(taken, true);
+  options = std::move(taken);
 }
 
-} // namespace duckdb
+}  // namespace
+
+void AddIcebergScan(BuiltinFunctions& loader) {
+  auto functions = loader.GetTableFunction(kParquet).functions;
+  functions.SetName(sdb::remote::kIcebergScan);
+  functions.ApplyToFunctions([](TableFunction& function) {
+    function.SetName(sdb::remote::kIcebergScan);
+    function.GetSignature().ExtendTypedKwargs(SetOptions);
+    function.bind = Bind;
+    function.get_multi_file_reader = IcebergMultiFileReader::CreateInstance;
+    function.get_virtual_columns = VirtualColumns;
+    function.get_partition_stats =
+      IcebergMultiFileReader::IcebergGetPartitionStats;
+    function.set_scan_order = SetScanOrder;
+    function.supports_pushdown_type = PushesInto;
+    function.statistics = nullptr;
+    function.table_scan_progress = nullptr;
+    function.late_materialization = false;
+  });
+  loader.AddFunction(std::move(functions));
+}
+
+}  // namespace duckdb

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 
 #include "connector/functions/search.h"
@@ -101,12 +102,12 @@ duckdb::LogicalType TruncatedTSQueryType(size_t n) {
   for (size_t i = 0; i < n; ++i) {
     ch.emplace_back(all[i].first, all[i].second);
   }
-  return duckdb::LogicalType::STRUCT(ch).WithAlias(
-    std::string{kTSQueryTypeName});
+  return duckdb::LogicalType::STRUCT(ch).WithOid(irs::pg::kTsquery,
+                                                 std::string{kTSQueryTypeName});
 }
 
 duckdb::Value FullStruct(const duckdb::Value& scorer) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back("fox");
   children.emplace_back("en");
   children.emplace_back(duckdb::Value::FLOAT(2.5f));
@@ -141,7 +142,7 @@ TEST(ts_query_codec_test, null_and_empty_scorer_both_decode_to_empty) {
 }
 
 TEST(ts_query_codec_test, a_struct_missing_trailing_children_keeps_defaults) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back("fox");
   children.emplace_back("en");
   children.emplace_back(duckdb::Value::FLOAT(2.0f));
@@ -157,7 +158,7 @@ TEST(ts_query_codec_test, a_struct_missing_trailing_children_keeps_defaults) {
 }
 
 TEST(ts_query_codec_test, null_text_is_not_a_tsquery) {
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.emplace_back(duckdb::Value{duckdb::LogicalType::VARCHAR});
   children.emplace_back(duckdb::Value{duckdb::LogicalType::VARCHAR});
   children.emplace_back(duckdb::Value::FLOAT(1.0f));

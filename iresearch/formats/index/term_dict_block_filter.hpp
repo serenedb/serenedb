@@ -33,6 +33,7 @@
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -46,7 +47,9 @@ class SuffixFilter {
  public:
   SuffixFilter(std::span<const bstring> required,
                std::span<const RegexpAcceptor::ExemptKey> exempt)
-    : _required{required}, _exempt{exempt} {
+    : _required{required},
+      _exempt{exempt},
+      _kept_depth{exempt.empty() ? 0 : kNoStatus} {
     SDB_ASSERT(!required.empty());
     SDB_ASSERT(required.size() <= std::numeric_limits<uint8_t>::max());
     _words.reserve(required.size());
@@ -64,9 +67,42 @@ class SuffixFilter {
     }
   }
 
-  IRS_NO_INLINE bool Rejects(BlockCursor& cursor, size_t prefix) {
+  void Restart() noexcept {
+    if (!_exempt.empty()) {
+      _exempt_depth = kNoStatus;
+      _kept_depth = kNoStatus;
+    }
+  }
+
+  IRS_FORCE_INLINE bool Rejects(BlockCursor& cursor, size_t prefix, size_t lcp,
+                                bool& defers) {
+    if (lcp >= _exempt_depth) {
+      return false;
+    }
+    return Check(cursor, prefix, lcp, defers);
+  }
+
+  IRS_FORCE_INLINE uint32_t SkipRejected(BlockCursor& cursor, size_t prefix) {
+    if (cursor.View().fixed) {
+      return kNoSkip;
+    }
+    return irs::Resolve(!_exempt.empty(), [&]<bool HasExempt> IRS_FORCE_INLINE {
+      if constexpr (HasExempt) {
+        return SkipKept(cursor, prefix);
+      } else {
+        return SkipRun<false>(cursor, prefix);
+      }
+    });
+  }
+
+ private:
+  IRS_NO_INLINE bool Check(BlockCursor& cursor, size_t prefix, size_t lcp,
+                           bool& defers) {
+    SDB_ASSERT(defers == (_exempt_depth == kNoStatus));
     if (const auto* pending = cursor.Pending()) {
       SDB_ASSERT(pending->lcp >= prefix);
+      SDB_ASSERT(pending->lcp == lcp);
+      SDB_ASSERT(_exempt_depth == kNoStatus);
       const auto* fsst = SuffixCodes(cursor);
       const auto* codes = pending->restart ? nullptr : fsst;
       auto match =
@@ -77,25 +113,43 @@ class SuffixFilter {
                   Header{.lcp = pending->lcp, .len = pending->size}, prefix);
       }
       if (match == Match::Some) {
+        if (lcp < _kept_depth) {
+          _kept_depth = kNoStatus;
+        }
         return false;
       }
-      if (match == Match::None && _exempt.empty()) {
+      if (lcp >= _kept_depth) {
         return true;
       }
     }
     cursor.Materialize();
     const auto key = cursor.Key().substr(prefix);
-    return !EndsWithRequired(key) && !Exempt(key);
+    if (lcp >= _kept_depth) {
+      return !EndsWithRequired(key);
+    }
+    const bool exempt = Track(key, prefix);
+    defers = _exempt_depth == kNoStatus;
+    return !exempt && !EndsWithRequired(key);
   }
 
-  IRS_FORCE_INLINE uint32_t SkipRejected(BlockCursor& cursor, size_t prefix) {
-    if (!_exempt.empty() || cursor.View().fixed) {
+  IRS_NO_INLINE uint32_t SkipKept(BlockCursor& cursor, size_t prefix) {
+    if (_kept_depth == kNoStatus) {
       return kNoSkip;
     }
+    return SkipRun<true>(cursor, prefix);
+  }
+
+  template<bool HasExempt>
+  IRS_FORCE_INLINE uint32_t SkipRun(BlockCursor& cursor, size_t prefix) {
     const auto* fsst = SuffixCodes(cursor);
     return cursor.SkipWhile([&](const byte_type* data, Header header,
                                 bool restart, uint32_t entry) IRS_FORCE_INLINE {
       SDB_ASSERT(header.lcp >= prefix);
+      if constexpr (HasExempt) {
+        if (header.lcp < _kept_depth) {
+          return false;
+        }
+      }
       const auto* codes = restart ? nullptr : fsst;
       auto match = Classify(data, header.len, codes, header.lcp <= prefix);
       if (match == Match::Unknown) [[unlikely]] {
@@ -106,7 +160,6 @@ class SuffixFilter {
     });
   }
 
- private:
   struct Tail {
     uint64_t bytes;
     size_t size;
@@ -119,7 +172,7 @@ class SuffixFilter {
   };
 
   static Tail TailOf(const byte_type* data, uint32_t size,
-                     const duckdb_fsst_decoder_t* fsst) noexcept {
+                     const fsst::Decoder* fsst) noexcept {
     if (!fsst) {
       const size_t n = std::min<size_t>(size, sizeof(uint64_t));
       uint64_t bytes = 0;
@@ -169,7 +222,7 @@ class SuffixFilter {
   }
 
   IRS_FORCE_INLINE Match Classify(const byte_type* data, uint32_t size,
-                                  const duckdb_fsst_decoder_t* fsst,
+                                  const fsst::Decoder* fsst,
                                   bool whole) const noexcept {
     SDB_ASSERT(size != 0);
     const auto last = data[size - 1];
@@ -177,7 +230,7 @@ class SuffixFilter {
       if (_starts[last] == _starts[last + 1]) {
         return Match::None;
       }
-    } else if (size == 1 || data[size - 2] != FSST_ESC) {
+    } else if (size == 1 || data[size - 2] != fsst::kEscape) {
       if (const auto match = _last[last]; match != Match::Unknown) {
         return match;
       }
@@ -186,16 +239,15 @@ class SuffixFilter {
   }
 
   IRS_NO_INLINE Match ClassifyTail(const byte_type* data, uint32_t size,
-                                   const duckdb_fsst_decoder_t* fsst,
+                                   const fsst::Decoder* fsst,
                                    bool whole) const noexcept {
     return TailMatch(TailOf(data, size, fsst), whole);
   }
 
-  IRS_NO_INLINE Match Resolve(const BlockView& view,
-                              const duckdb_fsst_decoder_t* block,
-                              const duckdb_fsst_decoder_t* codes,
-                              uint32_t entry, const byte_type* data,
-                              Header header, size_t prefix) {
+  IRS_NO_INLINE Match Resolve(const BlockView& view, const fsst::Decoder* block,
+                              const fsst::Decoder* codes, uint32_t entry,
+                              const byte_type* data, Header header,
+                              size_t prefix) {
     SDB_ASSERT(header.lcp >= prefix);
     bytes_view suffix{data, header.len};
     if (codes) {
@@ -212,7 +264,7 @@ class SuffixFilter {
     return EndsWithRequired({out, need}) ? Match::Some : Match::None;
   }
 
-  const duckdb_fsst_decoder_t* SuffixCodes(const BlockCursor& cursor) {
+  const fsst::Decoder* SuffixCodes(const BlockCursor& cursor) {
     if (!cursor.View().coded) {
       return nullptr;
     }
@@ -223,9 +275,9 @@ class SuffixFilter {
     return fsst;
   }
 
-  void BuildLast(const duckdb_fsst_decoder_t& decoder) {
+  void BuildLast(const fsst::Decoder& decoder) {
     _last.fill(Match::Unknown);
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       const auto symbol = SymbolAt(decoder, code);
       auto match = Match::None;
       for (const auto& suffix : _required) {
@@ -257,19 +309,39 @@ class SuffixFilter {
     return false;
   }
 
-  bool Exempt(bytes_view key) const noexcept {
-    const auto it = absl::c_upper_bound(
+  bool Track(bytes_view key, size_t prefix) noexcept {
+    _exempt_depth = kNoStatus;
+    _kept_depth = kNoStatus;
+    const auto next = absl::c_upper_bound(
       _exempt, key,
       [](bytes_view lhs, const RegexpAcceptor::ExemptKey& rhs) noexcept {
         return lhs < bytes_view{rhs.key};
       });
-    if (it == _exempt.begin()) {
-      return false;
+    size_t depth = 0;
+    if (next != _exempt.begin()) {
+      const auto& before = *std::prev(next);
+      const bytes_view exempt{before.key};
+      const size_t common = CommonPrefixLength(key, exempt);
+      if (common == exempt.size() && (before.prefix || common == key.size())) {
+        if (before.prefix) {
+          _exempt_depth = static_cast<uint32_t>(prefix + common);
+        }
+        return true;
+      }
+      depth = common + 1;
     }
-    const auto& exempt = *std::prev(it);
-    return exempt.prefix ? key.starts_with(bytes_view{exempt.key})
-                         : key == bytes_view{exempt.key};
+    if (next != _exempt.end()) {
+      const size_t common = CommonPrefixLength(key, bytes_view{next->key});
+      if (common == key.size()) {
+        return false;
+      }
+      depth = std::max(depth, common + 1);
+    }
+    _kept_depth = static_cast<uint32_t>(prefix + depth);
+    return false;
   }
+
+  static constexpr uint32_t kNoStatus = std::numeric_limits<uint32_t>::max();
 
   std::span<const bstring> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
@@ -279,6 +351,8 @@ class SuffixFilter {
   KeyBuffer _decoded;
   KeyBuffer _tail;
   size_t _longest = 0;
+  uint32_t _exempt_depth = kNoStatus;
+  uint32_t _kept_depth = kNoStatus;
   bool _coded = false;
 };
 
@@ -390,9 +464,9 @@ class InfixFilter {
     }
   }
 
-  void BuildCodes(const duckdb_fsst_decoder_t& decoder) {
+  void BuildCodes(const fsst::Decoder& decoder) {
     std::array<uint32_t, kLabels> holders{};
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       const auto symbol = SymbolAt(decoder, code);
       _codes[code] = Pieces(symbol);
       for (size_t i = 0; i != symbol.size(); ++i) {
@@ -404,12 +478,12 @@ class InfixFilter {
       *absl::c_min_element(_infix, [&](byte_type lhs, byte_type rhs) {
         return holders[lhs] < holders[rhs];
       });
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       if (SymbolAt(decoder, code).find(anchor) != bytes_view::npos) {
         _anchors.Add(static_cast<byte_type>(code));
       }
     }
-    _anchors.Add(FSST_ESC);
+    _anchors.Add(fsst::kEscape);
     _coded = true;
   }
 
@@ -444,7 +518,7 @@ class InfixFilter {
 
   uint64_t NextCode(const byte_type*& p) const noexcept {
     const size_t code = *p++;
-    if (code != FSST_ESC) [[likely]] {
+    if (code != fsst::kEscape) [[likely]] {
       return _codes[code];
     }
     return _literals[*p++];
@@ -507,7 +581,7 @@ class InfixFilter {
     }
   }
 
-  void CodedHits(const duckdb_fsst_decoder_t& decoder, const BlockView& view,
+  void CodedHits(const fsst::Decoder& decoder, const BlockView& view,
                  std::string_view needle) {
     const auto* base = view.suffixes;
     const size_t capacity =
@@ -538,8 +612,8 @@ class InfixFilter {
                           .source = static_cast<uint32_t>(p - base),
                           .coded = true};
         const size_t decoded =
-          duckdb_fsst_decompress(const_cast<duckdb_fsst_decoder_t*>(&decoder),
-                                 end - p, p, capacity - size, text + size);
+          fsst::Decompress(decoder, p, static_cast<size_t>(end - p),
+                           text + size, capacity - size);
         if (decoded > capacity - size) [[unlikely]] {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                           ERR_MSG("term dictionary: bad FSST-coded suffixes"));
@@ -575,8 +649,8 @@ class InfixFilter {
         at = 0;
       }
       for (;;) {
-        const bool escaped = *code == FSST_ESC;
-        const size_t length = escaped ? 1 : decoder.len[*code];
+        const bool escaped = *code == fsst::kEscape;
+        const size_t length = escaped ? 1 : decoder.lengths[*code];
         if (at + length > last) {
           break;
         }
@@ -611,7 +685,7 @@ class InfixFilter {
     return group;
   }
 
-  bool Straddles(const BlockView& view, const duckdb_fsst_decoder_t* decoder,
+  bool Straddles(const BlockView& view, const fsst::Decoder* decoder,
                  uint32_t first, uint32_t end,
                  const byte_type* sp) const noexcept {
     sp += HeaderAt(view, first).len;
@@ -626,8 +700,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool Crosses(const BlockView& view,
-                                const duckdb_fsst_decoder_t* decoder,
-                                uint32_t entry, const byte_type* sp,
+                                const fsst::Decoder* decoder, uint32_t entry,
+                                const byte_type* sp,
                                 Header header) const noexcept {
     if (view.coded) {
       const auto* p = sp;
@@ -638,8 +712,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool Spans(const BlockView& view,
-                              const duckdb_fsst_decoder_t* decoder,
-                              uint32_t entry, const byte_type* suffix,
+                              const fsst::Decoder* decoder, uint32_t entry,
+                              const byte_type* suffix,
                               Header header) const noexcept {
     const auto pieces = _literals[suffix[0]] & Boundary(header.lcp);
     if (pieces == 0) [[likely]] {
@@ -650,9 +724,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool SpansCoded(const BlockView& view,
-                                   const duckdb_fsst_decoder_t& decoder,
-                                   uint32_t entry, const byte_type* codes,
-                                   Header header,
+                                   const fsst::Decoder& decoder, uint32_t entry,
+                                   const byte_type* codes, Header header,
                                    uint64_t pieces) const noexcept {
     pieces &= ~uint64_t{1};
     if (pieces == 0) [[likely]] {
@@ -662,9 +735,9 @@ class InfixFilter {
   }
 
   IRS_NO_INLINE bool JoinsCoded(const BlockView& view,
-                                const duckdb_fsst_decoder_t& decoder,
-                                uint32_t entry, const byte_type* codes,
-                                Header header, uint64_t pieces) const noexcept {
+                                const fsst::Decoder& decoder, uint32_t entry,
+                                const byte_type* codes, Header header,
+                                uint64_t pieces) const noexcept {
     std::array<byte_type, kMaxInfix + sizeof(uint64_t)> head;
     const size_t size =
       DecodeInto(decoder, {codes, header.len}, head.data(), _infix.size());
@@ -672,10 +745,9 @@ class InfixFilter {
                  pieces);
   }
 
-  IRS_NO_INLINE bool Joins(const BlockView& view,
-                           const duckdb_fsst_decoder_t* decoder, uint32_t entry,
-                           const byte_type* data, uint32_t lcp, bytes_view head,
-                           uint64_t pieces) const noexcept {
+  IRS_NO_INLINE bool Joins(const BlockView& view, const fsst::Decoder* decoder,
+                           uint32_t entry, const byte_type* data, uint32_t lcp,
+                           bytes_view head, uint64_t pieces) const noexcept {
     SDB_ASSERT((pieces & 1) == 0);
     const auto widest = static_cast<uint32_t>(std::bit_width(pieces) - 1);
     std::array<byte_type, kMaxInfix> before;
@@ -824,19 +896,26 @@ class KeyFilter {
     } else if (infix.size() >= kMinInfix && infix.size() <= kMaxInfix) {
       _filter.emplace<InfixFilter>(infix);
     }
+    _defers = Active();
   }
 
   bool Active() const noexcept {
     return !std::holds_alternative<std::monostate>(_filter);
   }
 
+  bool Defers() const noexcept { return _defers; }
+
   void Restart() noexcept {
     if (auto* infix = std::get_if<InfixFilter>(&_filter)) {
       infix->Restart();
+    } else if (auto* suffix = std::get_if<SuffixFilter>(&_filter)) {
+      suffix->Restart();
+      _defers = true;
     }
   }
 
   void Share(size_t lcp) noexcept {
+    _lcp = lcp;
     if (auto* infix = std::get_if<InfixFilter>(&_filter)) {
       infix->Share(lcp);
     }
@@ -858,12 +937,13 @@ class KeyFilter {
 
   IRS_FORCE_INLINE bool Rejects(BlockCursor& cursor, size_t prefix) {
     if (auto* suffix = std::get_if<SuffixFilter>(&_filter)) {
-      return suffix->Rejects(cursor, prefix);
+      return suffix->Rejects(cursor, prefix, _lcp, _defers);
     }
     auto& infix = *std::get_if<InfixFilter>(&_filter);
     const bool rejects = infix.Rejects(cursor);
     if (infix.Off()) {
       _filter.emplace<std::monostate>();
+      _defers = false;
     }
     return rejects;
   }
@@ -880,6 +960,8 @@ class KeyFilter {
 
  private:
   std::variant<std::monostate, SuffixFilter, InfixFilter> _filter;
+  size_t _lcp = 0;
+  bool _defers = false;
 };
 
 }  // namespace irs::term_dict

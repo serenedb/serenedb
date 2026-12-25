@@ -13,12 +13,12 @@ struct IcebergDeleteFileReference {
 struct IcebergScanPlanContext {
 	ClientContext &context;
 	FileSystem &fs;
-	const string &path;
+	const std::string &path;
 	const IcebergOptions &options;
 	const IcebergSnapshotScanInfo &snapshot;
 	const IcebergTableMetadata &metadata;
 	const IcebergTableSchema &schema;
-	optional_ptr<const IcebergTransactionData> transaction_data;
+	const sdb::remote::IcebergPending *pending;
 };
 
 } // namespace duckdb

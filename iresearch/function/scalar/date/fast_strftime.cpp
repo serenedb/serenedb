@@ -30,7 +30,7 @@
 
 namespace duckdb {
 
-bool FastStrftime::Compile(const string &format_string) {
+bool FastStrftime::Compile(const std::string &format_string) {
 	ops.clear();
 	literals.clear();
 	granularity = Interval::MICROS_PER_DAY;
@@ -84,7 +84,7 @@ bool FastStrftime::Compile(const string &format_string) {
 		}
 		flush_literal();
 		ops.push_back({field, 0, 0});
-		granularity = MinValue(granularity, unit);
+		granularity = std::min(granularity, unit);
 		has_field = true;
 	}
 	flush_literal();
@@ -97,9 +97,9 @@ static char *WriteTwo(char *target, int32_t value) {
 }
 
 void FastStrftime::Execute(const Vector &input, Vector &result) const {
-	int64_t last_key = NumericLimits<int64_t>::Minimum();
+	int64_t last_key = std::numeric_limits<int64_t>::min();
 	string_t last_value;
-	int32_t cached_days = NumericLimits<int32_t>::Minimum();
+	int32_t cached_days = std::numeric_limits<int32_t>::min();
 	int32_t year = 0;
 	int32_t month = 0;
 	int32_t day = 0;
@@ -107,8 +107,8 @@ void FastStrftime::Execute(const Vector &input, Vector &result) const {
 		if (!ts.IsFinite()) {
 			return StringVector::AddString(result, Timestamp::ToString(ts));
 		}
-		auto key = ts.value >= 0 ? ts.value / granularity : NumericLimits<int64_t>::Minimum();
-		if (key == last_key && key != NumericLimits<int64_t>::Minimum()) {
+		auto key = ts.value >= 0 ? ts.value / granularity : std::numeric_limits<int64_t>::min();
+		if (key == last_key && key != std::numeric_limits<int64_t>::min()) {
 			return last_value;
 		}
 		date_t date;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Test RENAME VIEW: view does not exist and rename to an already existing view
 
 statement ok
@@ -11,10 +10,11 @@ statement ok
 CREATE VIEW vw2 AS SELECT 1729 AS i
 
 # Renaming a non existing view
+# serened words this error as DuckDB does
 statement error
 ALTER VIEW non_view RENAME TO vw
 ----
-db error: ERROR: relation "non_view" does not exist
+<REGEX>:.*relation "non_view" does not exist.*
 
 
 # rename to an already existing view

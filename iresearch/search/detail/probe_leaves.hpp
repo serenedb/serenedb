@@ -37,7 +37,6 @@
 #include "iresearch/search/probe/posting_scored.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::detail {

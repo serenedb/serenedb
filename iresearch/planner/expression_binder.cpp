@@ -1,6 +1,9 @@
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
+
+#include <utility>
 
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/function/match_recognize.hpp"
@@ -17,42 +20,19 @@
 
 namespace duckdb {
 
-void ExpressionBinder::SetCatalogLookupCallback(catalog_entry_callback_t callback) {
-	binder.SetCatalogLookupCallback(std::move(callback));
-}
-
 ExpressionBinder::ExpressionBinder(Binder &binder, ClientContext &context) : binder(binder), context(context) {
 }
 
-ExpressionBinder::~ExpressionBinder() {
-}
+ExpressionBinder::~ExpressionBinder() = default;
 
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 	if (col_ref.IsMacroArgument()) {
 		return true;
 	}
-	if (col_ref.IsQualified()) {
-		return false;
-	}
-	if (lambda_bindings) {
-		for (auto &binding : *lambda_bindings) {
-			if (binding.HasMatchingBinding(col_ref.GetColumnName())) {
-				return true;
-			}
-		}
-	}
-	return false;
+	return !col_ref.IsQualified() && IsLambdaParameter(col_ref.GetColumnName());
 }
 
-BindResult ExpressionBinder::BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position) {
-	if (!chunk_columns.IsValid()) {
-		chunk_columns = binder.GenerateTableIndex();
-	}
-	return BindResult(
-	    make_uniq<BoundColumnRefExpression>(name, type, ColumnBinding(chunk_columns, ProjectionIndex(position))));
-}
-
-BindResult ExpressionBinder::BindExpression(unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
+BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
 	static constexpr idx_t INTERRUPT_INTERVAL = 256;
 	StackDepth::Check();
 	SDB_IF_FAILURE("slow_expression_bind") {
@@ -102,7 +82,7 @@ BindResult ExpressionBinder::BindExpression(unique_ptr<ParsedExpression> &expr, 
 		return BindExpression(function, depth, expr);
 	}
 	case ExpressionClass::LAMBDA: {
-		const vector<LogicalType> function_child_types;
+		const std::vector<LogicalType> function_child_types;
 		return BindExpression(expr_ref.Cast<LambdaExpression>(), depth, function_child_types, nullptr, nullptr);
 	}
 	case ExpressionClass::PATTERN:
@@ -130,7 +110,7 @@ BindResult ExpressionBinder::BindExpression(unique_ptr<ParsedExpression> &expr, 
 	}
 }
 
-BindResult ExpressionBinder::DispatchToScope(idx_t scope, unique_ptr<ParsedExpression> &expr_ptr, idx_t base_depth) {
+BindResult ExpressionBinder::DispatchToScope(idx_t scope, std::unique_ptr<ParsedExpression> &expr_ptr, idx_t base_depth) {
 	auto result = ScopeAt(scope).BindExpression(expr_ptr, base_depth + scope, false);
 	if (!result.HasError()) {
 		// the reference reaches out of this scope: record it as a correlated column of this binder
@@ -140,15 +120,16 @@ BindResult ExpressionBinder::DispatchToScope(idx_t scope, unique_ptr<ParsedExpre
 }
 
 BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, idx_t depth,
-                                                  unique_ptr<ParsedExpression> &expr_ptr, ErrorData local_error) {
+                                                  std::unique_ptr<ParsedExpression> &expr_ptr, ErrorData local_error) {
 	auto bind_error = std::move(local_error);
 	// the index of a scope is a depth, so a scope pushed or popped while the search is running would
 	// shift every index underneath it
 	const auto initial_scope_count = ScopeCount();
-	idx_t scope = 1;
-	while (scope < initial_scope_count) {
+	const auto order = SearchOrder(1);
+	std::span<const idx_t> scopes {order};
+	while (!scopes.empty()) {
 		D_ASSERT(ScopeCount() == initial_scope_count);
-		auto resolution = ResolveColumn(col_ref, scope);
+		auto resolution = ResolveColumn(col_ref, scopes);
 		if (!resolution.found) {
 			// no scope reaches the name: report it against every scope that was searched
 			CombineErrors(bind_error, std::move(resolution.error));
@@ -170,13 +151,13 @@ BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, 
 		// it still get their turn
 		expr_ptr = std::move(original);
 		CombineErrors(bind_error, std::move(result.error));
-		scope = resolution.depth + 1;
+		scopes = scopes.subspan(resolution.place + 1);
 	}
 	bind_error.AddQueryLocation(col_ref);
 	return BindResult(std::move(bind_error));
 }
 
-unique_ptr<Expression> ExpressionBinder::BindChild(unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error) {
+std::unique_ptr<Expression> ExpressionBinder::BindChild(std::unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error) {
 	if (!expr) {
 		return nullptr;
 	}
@@ -201,110 +182,18 @@ void ExpressionBinder::ExtractCorrelatedExpressions(Binder &binder, Expression &
 	                                      [&](Expression &child) { ExtractCorrelatedExpressions(binder, child); });
 }
 
-bool ExpressionBinder::ContainsType(const LogicalType &type, LogicalTypeId target) {
-	if (type.id() == target) {
-		return true;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		auto child_count = StructType::GetChildCount(type);
-		for (idx_t i = 0; i < child_count; i++) {
-			if (ContainsType(StructType::GetChildType(type, i), target)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	case LogicalTypeId::UNION: {
-		auto member_count = UnionType::GetMemberCount(type);
-		for (idx_t i = 0; i < member_count; i++) {
-			if (ContainsType(UnionType::GetMemberType(type, i), target)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	case LogicalTypeId::LIST:
-	case LogicalTypeId::MAP:
-		return ContainsType(ListType::GetChildType(type), target);
-	case LogicalTypeId::ARRAY:
-		return ContainsType(ArrayType::GetChildType(type), target);
-	default:
-		return false;
-	}
-}
-
-LogicalType ExpressionBinder::ExchangeType(const LogicalType &type, LogicalTypeId target, LogicalType new_type) {
-	if (type.id() == target) {
-		return new_type;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		// we make a copy of the child types of the struct here
-		auto child_types = StructType::GetChildTypes(type);
-		for (auto &child_type : child_types) {
-			child_type.second = ExchangeType(child_type.second, target, new_type);
-		}
-		return type.id() == LogicalTypeId::TUPLE ? LogicalType::TUPLE(std::move(child_types))
-		                                         : LogicalType::STRUCT(std::move(child_types));
-	}
-	case LogicalTypeId::UNION: {
-		auto member_types = UnionType::CopyMemberTypes(type);
-		for (auto &member_type : member_types) {
-			member_type.second = ExchangeType(member_type.second, target, new_type);
-		}
-		return LogicalType::UNION(std::move(member_types));
-	}
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ExchangeType(ListType::GetChildType(type), target, new_type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ExchangeType(ListType::GetChildType(type), target, new_type));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ExchangeType(ArrayType::GetChildType(type), target, new_type),
-		                          ArrayType::GetSize(type));
-	default:
-		return type;
-	}
-}
-
-bool ExpressionBinder::ContainsNullType(const LogicalType &type) {
-	return ContainsType(type, LogicalTypeId::SQLNULL);
-}
-
-LogicalType ExpressionBinder::ExchangeNullType(const LogicalType &type) {
-	return ExchangeType(type, LogicalTypeId::SQLNULL, LogicalType::INTEGER);
-}
-
-unique_ptr<Expression> ExpressionBinder::Bind(unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type,
+std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type,
                                               bool root_expression) {
 	// bind the main expression - a name that reaches out of this scope is resolved where it occurs
 	auto bind_result = Bind(expr, 0, root_expression);
 	if (bind_result.HasError()) {
 		bind_result.error.Throw();
 	}
-	unique_ptr<Expression> result = std::move(bind_result.expression);
-	if (chunk_columns.IsValid()) {
-		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    result, [&](BoundColumnRefExpression &column, unique_ptr<Expression> &reference) {
-			    D_ASSERT(column.Binding().table_index == chunk_columns);
-			    reference = make_uniq<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(),
-			                                                    column.Binding().column_index.GetIndex());
-		    });
-	}
+	std::unique_ptr<Expression> result = std::move(bind_result.expression);
 	if (target_type.id() != LogicalTypeId::INVALID) {
 		// the binder has a specific target type: add a cast to that type
 		result = BoundCastExpression::AddCastToType(binder, std::move(result), target_type);
 	} else {
-		if (!binder.CanContainNulls()) {
-			// SQL NULL type is only used internally in the binder
-			// cast to INTEGER if we encounter it outside of the binder
-			if (ContainsNullType(result->GetReturnType())) {
-				auto exchanged_type = ExchangeNullType(result->GetReturnType());
-				result = BoundCastExpression::AddCastToType(binder, std::move(result), exchanged_type);
-			}
-		}
 		if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 			throw ParameterNotResolvedException();
 		}
@@ -315,64 +204,74 @@ unique_ptr<Expression> ExpressionBinder::Bind(unique_ptr<ParsedExpression> &expr
 	return result;
 }
 
-BindResult ExpressionBinder::Bind(unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
-	auto query_location = expr->GetQueryLocation();
-	auto alias = expr->GetAlias();
-	BindResult result;
-	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-	    expr->Cast<ColumnRefExpression>().MacroParameter().IsValid() && !MatchesGroup(*expr)) {
+static void CarryOver(BindResult &result, QueryLocation location, const Identifier &alias) {
+	if (result.HasError()) {
+		return;
+	}
+	result.expression->SetQueryLocation(location);
+	if (!alias.empty()) {
+		result.expression->SetAlias(alias);
+	}
+}
+
+BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
+	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &column = expr->Cast<ColumnRefExpression>();
+		if (column.MacroParameter().IsValid() || column.IsMacroArgument()) {
+			return BindParameter(expr, depth, root_expression);
+		}
+	}
+	const auto location = expr->GetQueryLocation();
+	const auto alias = expr->GetAlias();
+	auto result = BindExpression(expr, depth, root_expression);
+	CarryOver(result, location, alias);
+	return result;
+}
+
+IRS_NO_INLINE BindResult ExpressionBinder::BindParameter(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
+                                                         bool root_expression) {
+	const auto location = expr->GetQueryLocation();
+	const auto alias = expr->GetAlias();
+	auto &column = expr->Cast<ColumnRefExpression>();
+	BindResult result;
+	if (column.MacroParameter().IsValid() && !MatchesGroup(*expr)) {
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
+			const auto site = binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()].site;
+			const auto lambdas_of_body = lambda_bindings;
+			if (!column.IsMacroArgument()) {
+				lambda_bindings = nullptr;
+			}
+			absl::Cleanup restore = [&] { lambda_bindings = lambdas_of_body; };
 			expr = MacroParameterArgument(column);
+			const auto written = binder.Inside(site);
 			return Bind(expr, depth, root_expression);
 		}
 		expr = std::move(resolution.qualified);
 		result = resolution.depth == 0 ? BindExpression(expr, depth, root_expression)
 		                               : DispatchToScope(resolution.depth, expr, depth);
-	}
-	auto &bound_macro_arguments = binder.global_binder_state->bound_macro_arguments;
-	if (!result.expression && !result.HasError() && expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-	    expr->Cast<ColumnRefExpression>().IsMacroArgument() && !expr->Cast<ColumnRefExpression>().IsQualified()) {
-		auto bound = bound_macro_arguments.find(expr->Cast<ColumnRefExpression>().GetColumnName());
-		if (bound != bound_macro_arguments.end()) {
-			result = BindResult(BindMacroArgument(bound->second));
-		}
-	}
-	if (!result.expression && !result.HasError()) {
-		result = binder.global_binder_state->ignore_expression_errors
-		             ? BindExpressionOrNull(expr, depth, root_expression)
-		             : BindExpression(expr, depth, root_expression);
-	}
-	if (result.HasError()) {
+		CarryOver(result, location, alias);
 		return result;
 	}
-	// carry the location and alias of the parsed node over to the bound expression
-	result.expression->SetQueryLocation(query_location);
-	if (!alias.empty()) {
-		result.expression->SetAlias(alias);
+	if (column.IsMacroArgument() && !column.IsQualified()) {
+		const auto &arguments = binder.global_binder_state->bound_macro_arguments;
+		if (const auto bound = arguments.find(column.GetColumnName()); bound != arguments.end()) {
+			result = BindResult(BindMacroArgument(bound->second));
+			CarryOver(result, location, alias);
+			return result;
+		}
 	}
+	result = BindExpression(expr, depth, root_expression);
+	CarryOver(result, location, alias);
 	return result;
 }
 
-BindResult ExpressionBinder::BindExpressionOrNull(unique_ptr<ParsedExpression> &expr, idx_t depth,
-                                                  bool root_expression) {
-	try {
-		auto result = BindExpression(expr, depth, root_expression);
-		if (!result.HasError()) {
-			return result;
-		}
-	} catch (const std::exception &) { // NOLINT(bugprone-empty-catch)
-	}
-	return BindResult(make_uniq<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
-}
-
-BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const string &message) {
+BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message) {
 	// we always prefer to throw an error if it occurs in a child expression
 	// since that error might be more descriptive
 	// bind all children
 	ErrorData result;
-	ParsedExpressionIterator::EnumerateChildren(expr, [&](unique_ptr<ParsedExpression> &child) {
+	ParsedExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		// the children are bound only to surface their errors - the expression itself is unsupported
 		(void)BindChild(child, depth, result);
 	});
@@ -391,6 +290,12 @@ bool ExpressionBinder::IsSelectListSetReturningFunction(const Identifier &functi
 	// encounter it must check IsUnnestFunction before consulting this predicate
 	D_ASSERT(!IsUnnestFunction(function_name));
 	return function_name == "generate_series";
+}
+
+bool ExpressionBinder::IsLambdaParameter(const Identifier &name) const {
+	return lambda_bindings && absl::c_any_of(*lambda_bindings, [&](const DummyBinding &lambda) {
+		       return lambda.FindParameter(name) != nullptr;
+	       });
 }
 
 bool ExpressionBinder::IsPotentialAlias(const ColumnRefExpression &colref) {

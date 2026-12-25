@@ -1,14 +1,17 @@
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 namespace duckdb {
 
-PhysicalLimitPercent::PhysicalLimitPercent(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalLimitPercent::PhysicalLimitPercent(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                            BoundLimitNode limit_val_p, BoundLimitNode offset_val_p,
                                            idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMIT_PERCENT, std::move(types), estimated_cardinality),
@@ -48,16 +51,15 @@ public:
 		}
 	}
 
+	bool is_limit_set = false;
 	idx_t current_offset;
 	double limit_percent;
 	optional_idx offset;
 	ColumnDataCollection data;
-
-	bool is_limit_set = false;
 };
 
-unique_ptr<GlobalSinkState> PhysicalLimitPercent::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<LimitPercentGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalLimitPercent::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<LimitPercentGlobalState>(context, *this);
 }
 
 SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -74,8 +76,8 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		} else {
 			limit_percent = 100.0;
 		}
-		if (limit_percent < 0.0) {
-			throw BinderException("Percentage value(%f) can't be negative", limit_percent);
+		if (Value::IsNan(limit_percent) || limit_percent < 0 || limit_percent > 100) {
+			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
 		}
 		state.is_limit_set = true;
 	}
@@ -84,7 +86,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		offset = PhysicalLimit::GetLimitValue(val, 0);
 	}
 
-	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), NumericLimits<idx_t>::Maximum())) {
+	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), std::numeric_limits<idx_t>::max())) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 
@@ -106,15 +108,15 @@ public:
 	ColumnDataScanState scan_state;
 	optional_idx limit;
 	idx_t current_offset;
-	atomic<bool> limit_validated;
 	//! The number of rows that will be emitted, the rows scanned so far and whether the source finished
-	atomic<idx_t> total_rows {0};
-	atomic<idx_t> scanned_rows {0};
-	atomic<bool> finished {false};
+	std::atomic<idx_t> total_rows {0};
+	std::atomic<idx_t> scanned_rows {0};
+	std::atomic<bool> finished {false};
+	std::atomic<bool> limit_validated;
 };
 
-unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<LimitPercentOperatorState>(*this);
+std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<LimitPercentOperatorState>(*this);
 }
 
 ProgressData PhysicalLimitPercent::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -126,7 +128,7 @@ ProgressData PhysicalLimitPercent::GetProgress(ClientContext &context, GlobalSou
 	if (total_rows == 0) {
 		return ProgressData {0.0, 1.0, false};
 	}
-	auto scanned_rows = MinValue<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
+	auto scanned_rows = std::min<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
 	return ProgressData {double(scanned_rows), double(total_rows), false};
 }
 
@@ -158,16 +160,13 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 		if (count > 0) {
 			count += offset.GetIndex();
 		}
-		if (Value::IsNan(percent_limit) || percent_limit < 0 || percent_limit > 100) {
-			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
-		}
 		auto limit_percentage = idx_t(percent_limit / 100.0 * double(count));
 		if (limit_percentage > count) {
 			limit = count;
 		} else {
 			limit = idx_t(limit_percentage);
 		}
-		state.total_rows.store(MinValue<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
+		state.total_rows.store(std::min<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
 		state.limit_validated.store(true, std::memory_order_relaxed);
 		if (limit == 0) {
 			return SourceResultType::FINISHED;
@@ -187,15 +186,15 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalLimitPercent::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalLimitPercent::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-		result["Limit"] = to_string(limit_val.GetConstantPercentage()) + "%";
+		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

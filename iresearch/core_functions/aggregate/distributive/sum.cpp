@@ -6,8 +6,7 @@
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 
 namespace duckdb {
@@ -73,7 +72,7 @@ struct ClusteredAddOp {
 		              sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
 			constexpr idx_t BLOCK = 32768;
 			for (idx_t start = 0; start < count; start += BLOCK) {
-				const auto end = MinValue<idx_t>(count, start + BLOCK);
+				const auto end = std::min<idx_t>(count, start + BLOCK);
 				int32_t partial = 0;
 				for (idx_t i = start; i < end; i++) {
 					partial += input[i];
@@ -257,7 +256,7 @@ struct HugeintSumOperation
 	}
 };
 
-unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
 	throw BinderException("sum_no_overflow is for internal use only!");
 }
 
@@ -266,24 +265,22 @@ void SumNoOverflowSerialize(Serializer &serializer, const optional_ptr<FunctionD
 	return;
 }
 
-unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 	auto &context = deserializer.Get<ClientContext &>();
 	auto &return_type = deserializer.Get<const LogicalType &>();
-	auto &children = deserializer.Get<const const_expression_list_t &>();
-	vector<unique_ptr<Expression>> arguments;
-	vector<LogicalType> argument_types;
-	for (auto &child : children) {
-		arguments.push_back(child.get().Copy());
-		argument_types.push_back(child.get().GetReturnType());
+	std::vector<std::unique_ptr<Expression>> arguments;
+	std::vector<LogicalType> argument_types;
+	for (const auto &argument : deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>()) {
+		arguments.push_back(argument->Copy());
+		argument_types.push_back(argument->GetReturnType());
 	}
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier("sum"));
 	FunctionBinder binder(context);
-	auto logical = binder.ResolveFunction(entry.functions.GetFunctionByArguments(context, argument_types), arguments);
-	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
-		throw SerializationException("Cannot reconstruct the logical sum signature");
-	}
-	logical.first.ReplaceImplementation(function);
-	function = std::move(logical.first);
+	auto logical = binder.ResolveFunction(GetBuiltinAggregateFunction(context, "sum", argument_types), arguments);
+	SDB_ENSURE(!logical.bind_data &&
+	               (return_type.IsAggregateState() || logical.function.GetReturnType() == return_type),
+	           "the logical signature of sum can't be read back");
+	logical.function.ReplaceImplementation(function);
+	function = std::move(logical.function);
 	function.SetReturnType(return_type);
 	return nullptr;
 }
@@ -319,15 +316,14 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
 
 AggregateFunction GetSumAggregateNoOverflowDecimal() {
 	AggregateFunction aggr({}, LogicalTypeId::DECIMAL, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                       SumNoOverflowBind);
+	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, SumNoOverflowBind);
 	aggr.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
 	aggr.SetSerializeCallback(SumNoOverflowSerialize);
 	aggr.SetDeserializeCallback(SumNoOverflowDeserialize);
 	return aggr;
 }
 
-unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
+std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
                                              AggregateStatisticsInput &input) {
 	if (!input.node_stats || !input.node_stats->has_max_cardinality) {
 		return nullptr;
@@ -376,7 +372,7 @@ unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundAggreg
 	// swap in.
 	const bool has_no_overflow_variant = internal_type == PhysicalType::INT32 || internal_type == PhysicalType::INT64;
 	const bool sum_fits_in_int64 =
-	    wide_negative > NumericLimits<int64_t>::Minimum() && wide_positive < NumericLimits<int64_t>::Maximum();
+	    wide_negative > std::numeric_limits<int64_t>::min() && wide_positive < std::numeric_limits<int64_t>::max();
 	if (has_no_overflow_variant && sum_fits_in_int64) {
 		expr.FunctionMutable().ReplaceImplementation(GetSumAggregateNoOverflow(internal_type));
 	}
@@ -442,7 +438,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
 	}
 }
 
-unique_ptr<FunctionData> BindDecimalSum(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalSum(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();

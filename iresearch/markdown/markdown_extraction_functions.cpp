@@ -1,4 +1,5 @@
 #include "iresearch/markdown/markdown_extraction_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
@@ -9,7 +10,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -101,19 +102,21 @@ struct TableCell {
 };
 
 static void TableRowExtractionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<markdown_utils::MarkdownTable> tables;
+	std::vector<markdown_utils::MarkdownTable> tables;
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
 	    [&](std::string_view markdown, idx_t) {
 		    tables = markdown_utils::ExtractTables(markdown);
-		    vector<TableCell> cells;
+		    std::vector<TableCell> cells;
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    const auto &table = tables[table_idx];
+			    irs::containers::ReserveMore(cells, table.headers.size());
 			    for (idx_t col_idx = 0; col_idx < table.headers.size(); col_idx++) {
 				    cells.push_back({table_idx, true, 0, col_idx, &table.headers[col_idx], &table});
 			    }
 			    for (idx_t row_idx = 0; row_idx < table.rows.size(); row_idx++) {
 				    const auto &row = table.rows[row_idx];
+				    irs::containers::ReserveMore(cells, row.size());
 				    for (idx_t col_idx = 0; col_idx < row.size(); col_idx++) {
 					    cells.push_back({table_idx, false, row_idx + 1, col_idx, &row[col_idx], &table});
 				    }
@@ -172,7 +175,7 @@ static void SectionExtractionFunctionWithLevels(DataChunk &args, ExpressionState
 	args.data[2].ToUnifiedFormat(max_levels);
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
-	    [&](std::string_view markdown, idx_t row) -> std::optional<vector<markdown_utils::MarkdownSection>> {
+	    [&](std::string_view markdown, idx_t row) -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
 		    const auto min_idx = min_levels.sel->get_index(row);
 		    const auto max_idx = max_levels.sel->get_index(row);
 		    if (!min_levels.validity.RowIsValid(min_idx) || !max_levels.validity.RowIsValid(max_idx)) {
@@ -193,16 +196,16 @@ static void SectionExtractionFunctionWithContentMode(DataChunk &args, Expression
 	args.data[3].ToUnifiedFormat(content_modes);
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
-	    [&](std::string_view markdown, idx_t row) -> std::optional<vector<markdown_utils::MarkdownSection>> {
+	    [&](std::string_view markdown, idx_t row) -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
 		    const auto min_idx = min_levels.sel->get_index(row);
 		    const auto max_idx = max_levels.sel->get_index(row);
 		    if (!min_levels.validity.RowIsValid(min_idx) || !max_levels.validity.RowIsValid(max_idx)) {
 			    return std::nullopt;
 		    }
-		    std::string content_mode = "minimal";
+		    std::string_view content_mode = "minimal";
 		    const auto mode_idx = content_modes.sel->get_index(row);
 		    if (content_modes.validity.RowIsValid(mode_idx)) {
-			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].GetString();
+			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].AsView();
 		    }
 		    return markdown_utils::ExtractSections(markdown, UnifiedVectorFormat::GetData<int32_t>(min_levels)[min_idx],
 		                                           UnifiedVectorFormat::GetData<int32_t>(max_levels)[max_idx], true,
@@ -216,12 +219,12 @@ static void SectionExtractionFunctionWithContentMode(DataChunk &args, Expression
 //===--------------------------------------------------------------------===//
 
 static void TableJSONExtractionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<markdown_utils::MarkdownTable> tables;
+	std::vector<markdown_utils::MarkdownTable> tables;
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
 	    [&](std::string_view markdown, idx_t) {
 		    tables = markdown_utils::ExtractTables(markdown);
-		    vector<idx_t> indexes(tables.size());
+		    std::vector<idx_t> indexes(tables.size());
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    indexes[table_idx] = table_idx;
 		    }
@@ -250,7 +253,7 @@ static void TableJSONExtractionFunction(DataChunk &args, ExpressionState &state,
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
+void MarkdownExtractionFunctions::Register(BuiltinFunctions &loader) {
 	// Define return types for scalar functions
 	auto code_block_struct_type = LogicalType::STRUCT({{"language", LogicalType(LogicalTypeId::VARCHAR)},
 	                                                   {"code", LogicalType(LogicalTypeId::VARCHAR)},
@@ -288,80 +291,31 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 	     {"headers", LogicalType::LIST(LogicalType(LogicalTypeId::VARCHAR))},
 	     {"table_data", LogicalType::LIST(LogicalType::LIST(LogicalType(LogicalTypeId::VARCHAR)))}});
 
-	// Register md_extract_code_blocks scalar function
-	ScalarFunction code_blocks_func("md_extract_code_blocks", {MarkdownTypes::MarkdownType()},
-	                                LogicalType::LIST(code_block_struct_type), CodeBlockExtractionFunction);
-	{
-		CreateScalarFunctionInfo info(std::move(code_blocks_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract fenced and indented code blocks from Markdown content.";
-		desc.examples = {"md_extract_code_blocks('```sql\nSELECT 1;\n```')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
+	const auto add = [&](ScalarFunction function, std::string description, std::string example) {
+		loader.AddFunction(std::move(function))
+		    .descriptions.push_back({
+		        .description = std::move(description),
+		        .examples = {std::move(example)},
+		        .categories = {"markdown"},
+		    });
+	};
 
-	// Register md_extract_links scalar function
-	ScalarFunction links_func("md_extract_links", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(link_struct_type),
-	                          LinkExtractionFunction);
-	{
-		CreateScalarFunctionInfo info(std::move(links_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract hyperlinks from Markdown content.";
-		desc.examples = {"md_extract_links('[Example](https://example.com)')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
-
-	// Register md_extract_images scalar function
-	ScalarFunction images_func("md_extract_images", {MarkdownTypes::MarkdownType()},
-	                           LogicalType::LIST(image_struct_type), ImageExtractionFunction);
-	{
-		CreateScalarFunctionInfo info(std::move(images_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract images from Markdown content.";
-		desc.examples = {"md_extract_images('![Logo](logo.png)')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
-
-	// Register md_extract_wikilinks scalar function (Obsidian / wiki-style links + embeds)
-	ScalarFunction wikilinks_func("md_extract_wikilinks", {MarkdownTypes::MarkdownType()},
-	                              LogicalType::LIST(wikilink_struct_type), WikilinkExtractionFunction);
-	{
-		CreateScalarFunctionInfo info(std::move(wikilinks_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract wiki-style links and embeds from Markdown content.";
-		desc.examples = {"md_extract_wikilinks('[[Page Name]]')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
-
-	// Register md_extract_tags scalar function (inline #tags)
-	ScalarFunction tags_func("md_extract_tags", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(tag_struct_type),
-	                         TagExtractionFunction);
-	{
-		CreateScalarFunctionInfo info(std::move(tags_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract hashtag tags from Markdown content.";
-		desc.examples = {"md_extract_tags('Tag #important text')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
+	add(ScalarFunction("md_extract_code_blocks", {MarkdownTypes::MarkdownType()},
+	                   LogicalType::LIST(code_block_struct_type), CodeBlockExtractionFunction),
+	    "Extract fenced and indented code blocks from Markdown content.",
+	    "md_extract_code_blocks('```sql\nSELECT 1;\n```')");
+	add(ScalarFunction("md_extract_links", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(link_struct_type),
+	                   LinkExtractionFunction),
+	    "Extract hyperlinks from Markdown content.", "md_extract_links('[Example](https://example.com)')");
+	add(ScalarFunction("md_extract_images", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(image_struct_type),
+	                   ImageExtractionFunction),
+	    "Extract images from Markdown content.", "md_extract_images('![Logo](logo.png)')");
+	add(ScalarFunction("md_extract_wikilinks", {MarkdownTypes::MarkdownType()},
+	                   LogicalType::LIST(wikilink_struct_type), WikilinkExtractionFunction),
+	    "Extract wiki-style links and embeds from Markdown content.", "md_extract_wikilinks('[[Page Name]]')");
+	add(ScalarFunction("md_extract_tags", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(tag_struct_type),
+	                   TagExtractionFunction),
+	    "Extract hashtag tags from Markdown content.", "md_extract_tags('Tag #important text')");
 
 	// Register md_extract_table_rows scalar function (renamed from md_extract_tables)
 	ScalarFunction table_rows_func("md_extract_table_rows", {MarkdownTypes::MarkdownType()},
@@ -384,28 +338,10 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 	table_rows_func.SetFallible();
 	tables_json_func.SetFallible();
 
-	{
-		CreateScalarFunctionInfo info(std::move(table_rows_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract table cell rows from Markdown content.";
-		desc.examples = {"md_extract_table_rows('| a | b |\n|---|---|\n| 1 | 2 |')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
-	{
-		CreateScalarFunctionInfo info(std::move(tables_json_func));
-		info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-		FunctionDescription desc;
-		desc.parameter_names = {"markdown"};
-		desc.description = "Extract tables from Markdown content as structured objects.";
-		desc.examples = {"md_extract_tables_json('| a | b |\n|---|---|\n| 1 | 2 |')"};
-		desc.categories = {"markdown"};
-		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
-	}
+	add(std::move(table_rows_func), "Extract table cell rows from Markdown content.",
+	    "md_extract_table_rows('| a | b |\n|---|---|\n| 1 | 2 |')");
+	add(std::move(tables_json_func), "Extract tables from Markdown content as structured objects.",
+	    "md_extract_tables_json('| a | b |\n|---|---|\n| 1 | 2 |')");
 
 	// Register md_extract_sections scalar function
 	LogicalType section_struct_type = LogicalType::STRUCT({{"section_id", LogicalType::VARCHAR},
@@ -438,30 +374,23 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 	sections_set.AddFunction(sections_levels_func);
 	sections_set.AddFunction(sections_content_mode_func);
 
-	CreateScalarFunctionInfo sec_info(std::move(sections_set));
-	sec_info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	FunctionDescription sec_desc1;
-	sec_desc1.parameter_names = {"markdown"};
-	sec_desc1.description = "Extract all sections from Markdown content.";
-	sec_desc1.examples = {"md_extract_sections('# Header\nContent')"};
-	sec_desc1.categories = {"markdown"};
-	sec_info.descriptions.push_back(sec_desc1);
-
-	FunctionDescription sec_desc2;
-	sec_desc2.parameter_names = {"markdown", "min_level", "max_level"};
-	sec_desc2.description = "Extract sections within a heading level range from Markdown content.";
-	sec_desc2.examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2)"};
-	sec_desc2.categories = {"markdown"};
-	sec_info.descriptions.push_back(sec_desc2);
-
-	FunctionDescription sec_desc3;
-	sec_desc3.parameter_names = {"markdown", "min_level", "max_level", "content_mode"};
-	sec_desc3.description = "Extract sections with specified level range and content mode.";
-	sec_desc3.examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2, 'minimal')"};
-	sec_desc3.categories = {"markdown"};
-	sec_info.descriptions.push_back(sec_desc3);
-
-	loader.RegisterFunction(std::move(sec_info));
+	loader.AddFunction(std::move(sections_set)).descriptions = {
+	    {
+	        .description = "Extract all sections from Markdown content.",
+	        .examples = {"md_extract_sections('# Header\nContent')"},
+	        .categories = {"markdown"},
+	    },
+	    {
+	        .description = "Extract sections within a heading level range from Markdown content.",
+	        .examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2)"},
+	        .categories = {"markdown"},
+	    },
+	    {
+	        .description = "Extract sections with specified level range and content mode.",
+	        .examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2, 'minimal')"},
+	        .categories = {"markdown"},
+	    },
+	};
 }
 
 } // namespace duckdb

@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # description: Test SELECTMacro
 
@@ -78,8 +79,12 @@ statement ok
 SELECT * FROM  gm('^m');
 
 # create a scalar macro with same name as table macro
-statement ok
+# serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: xt(a, _name) is a table macro
+statement error
 CREATE MACRO xt(a,b) as a+b;
+----
+db error: ERROR: function "xt" already exists with same argument types
+
 
 # drop table macro
 statement ok
@@ -112,26 +117,29 @@ SELECT * FROM greek_tbl where id<=(SELECT min(id) FROM xt(id,30));
 
 # check that table macros are present in  duckdb_functions() -
 # nb they have the function_type 'table_macro'
+# serened's default schema is public, as in PostgreSQL, and it shows the body as it was written, as PostgreSQL's prosrc
 query
 SELECT schema_name, function_name, function_type, description, return_type, parameters, parameter_types, varargs, macro_definition FROM sdb_functions() WHERE function_type = 'table_macro' AND
  ( function_name = 'sgreek' or  function_name = 'xt') order by function_name;
 ----
-main	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-main	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a,b FROM greek_tbl WHERE(id >= c)
+public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id,name FROM test_tbl WHERE id<=imax
 
 statement ok
 CREATE DATABASE table_macro2;
 
+# the source is the file's own database: DuckDB's test loads table_macro.db, which the importer left out
 statement ok
-COPY FROM DATABASE table_macro TO table_macro2
+COPY FROM DATABASE ${__DATABASE__} TO table_macro2
 
 # check that table macros are present in  duckdb_functions() -
 # nb they have the function_type 'table_macro'
+# serened's default schema is public; the file's database, whose name changes from run to run, sorts after table_macro2
 query
 SELECT database_name, schema_name, function_name, function_type, description, return_type, parameters, parameter_types, varargs, macro_definition FROM sdb_functions() WHERE function_type = 'table_macro' AND
  ( function_name = 'sgreek' or  function_name = 'xt') order by database_name, function_name;
 ----
-table_macro	main	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-table_macro	main	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
-table_macro2	main	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-table_macro2	main	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+table_macro2	public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a,b FROM greek_tbl WHERE(id >= c)
+table_macro2	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id,name FROM test_tbl WHERE id<=imax
+<slt:ignore>	public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a,b FROM greek_tbl WHERE(id >= c)
+<slt:ignore>	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id,name FROM test_tbl WHERE id<=imax

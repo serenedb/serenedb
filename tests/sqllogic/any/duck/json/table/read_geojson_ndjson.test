@@ -56,7 +56,7 @@ SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl', geojson=false));
 ----
 coordinates	JSON[]
-geometries	STRUCT("type" VARCHAR, coordinates DOUBLE[])[]
+geometries	STRUCT(<slt:ignore>type<slt:ignore> VARCHAR, coordinates DOUBLE[])[]
 type	VARCHAR
 
 # read_ndjson honors the option too

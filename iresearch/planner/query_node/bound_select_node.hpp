@@ -21,20 +21,25 @@ namespace duckdb {
 class BoundGroupByNode {
 public:
 	//! The total set of all group expressions
-	vector<unique_ptr<Expression>> group_expressions;
+	std::vector<std::unique_ptr<Expression>> group_expressions;
 	//! The different grouping sets as they map to the group expressions
-	vector<GroupingSet> grouping_sets;
+	std::vector<GroupingSet> grouping_sets;
 };
 
 struct BoundUnnestNode {
 	//! The index of the UNNEST node
 	TableIndex index;
 	//! The set of expressions
-	vector<unique_ptr<Expression>> expressions;
-	vector<pair<unique_ptr<ParsedExpression>, unique_ptr<Expression>>> calls;
+	std::vector<std::unique_ptr<Expression>> expressions;
+	struct Call {
+		std::unique_ptr<ParsedExpression> written;
+		std::unique_ptr<Expression> value;
+		bool is_volatile;
+	};
+	std::vector<Call> calls;
 };
 
-using BoundUnnestMap = unordered_map<idx_t, BoundUnnestNode>;
+using BoundUnnestMap = irs::containers::NodeHashMap<idx_t, BoundUnnestNode>;
 
 class BoundUnnestCollection {
 public:
@@ -62,15 +67,15 @@ public:
 	//! Bind information
 	SelectBindState bind_state;
 	//! The projection list
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	//! The FROM clause
 	BoundStatement from_table;
 	//! list of groups
 	BoundGroupByNode groups;
 	//! HAVING clause
-	unique_ptr<Expression> having;
+	std::unique_ptr<Expression> having;
 	//! QUALIFY clause
-	unique_ptr<Expression> qualify;
+	std::unique_ptr<Expression> qualify;
 
 	//! The amount of columns in the final result
 	idx_t column_count;
@@ -89,10 +94,10 @@ public:
 	//! Index used for GROUPINGS column references
 	TableIndex groupings_index;
 	//! Aggregate functions to compute (only used if HasAggregation is true)
-	vector<unique_ptr<Expression>> aggregates;
+	std::vector<std::unique_ptr<Expression>> aggregates;
 
 	//! GROUPING function calls
-	vector<unsafe_vector<ProjectionIndex>> grouping_functions;
+	std::vector<std::vector<ProjectionIndex>> grouping_functions;
 
 	//! Map from aggregate function to aggregate index (used to eliminate duplicate aggregates)
 	expression_map_t<ProjectionIndex> aggregate_map;
@@ -100,7 +105,7 @@ public:
 	//! Window index used by the LogicalWindow (only used if HasWindow is true)
 	TableIndex window_index;
 	//! Window functions to compute (only used if HasWindow is true)
-	vector<unique_ptr<Expression>> windows;
+	std::vector<std::unique_ptr<Expression>> windows;
 
 	//! UNNEST expressions, split by SELECT-list and GROUP BY binding context
 	BoundUnnestCollection unnests;

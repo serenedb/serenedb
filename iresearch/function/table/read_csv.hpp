@@ -21,7 +21,7 @@ namespace duckdb {
 
 class ReadCSV {
 public:
-	static unique_ptr<CSVFileHandle> OpenCSV(const OpenFileInfo &file, const CSVReaderOptions &options,
+	static std::unique_ptr<CSVFileHandle> OpenCSV(const OpenFileInfo &file, const CSVReaderOptions &options,
 	                                         ClientContext &context);
 };
 
@@ -38,55 +38,15 @@ struct BaseCSVData : public TableFunctionData {
 	static void Validate(CSVReaderOptions &options);
 };
 
-struct ColumnInfo {
-	ColumnInfo() {
-	}
-	ColumnInfo(vector<std::string> names_p, vector<LogicalType> types_p) {
-		names = std::move(names_p);
-		types = std::move(types_p);
-	}
-	void Serialize(Serializer &serializer) const;
-	static ColumnInfo Deserialize(Deserializer &deserializer);
-
-	vector<std::string> names;
-	vector<LogicalType> types;
-};
-
 struct ReadCSVData : public BaseCSVData {
 	ReadCSVData();
 	//! If the sql types from the file were manually set
-	vector<bool> manually_set;
+	std::vector<bool> manually_set;
 	//! The buffer manager (if any): this is used when automatic detection is used during binding.
 	//! In this case, some CSV buffers have already been read and can be reused.
-	shared_ptr<CSVBufferManager> buffer_manager;
+	std::shared_ptr<CSVBufferManager> buffer_manager;
 	//! The CSV schema, in case there is a unified schema that all files must read
 	CSVSchema csv_schema;
-};
-
-struct SerializedCSVReaderOptions {
-	SerializedCSVReaderOptions() = default;
-	SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<string> &multi_byte_delimiter);
-
-	CSVReaderOptions options;
-	MultiFileOptions file_options;
-
-	void Serialize(Serializer &serializer) const;
-	static SerializedCSVReaderOptions Deserialize(Deserializer &deserializer);
-};
-
-struct SerializedReadCSVData {
-	vector<string> files;
-	vector<LogicalType> csv_types;
-	vector<string> csv_names;
-	vector<LogicalType> return_types;
-	vector<string> return_names;
-	idx_t filename_col_idx;
-	SerializedCSVReaderOptions options;
-	MultiFileReaderBindData reader_bind;
-	vector<ColumnInfo> column_info;
-
-	void Serialize(Serializer &serializer) const;
-	static SerializedReadCSVData Deserialize(Deserializer &deserializer);
 };
 
 struct CSVCopyFunction {

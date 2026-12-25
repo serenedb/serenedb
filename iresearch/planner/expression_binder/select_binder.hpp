@@ -18,20 +18,22 @@ public:
 	SelectBinder(Binder &binder, ClientContext &context, BoundSelectNode &node);
 
 	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
-	                              unique_ptr<ParsedExpression> &expr_ptr) override;
+	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
 
 protected:
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+	                          bool root_expression = false) override;
 	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;
 	BindResult BindUnnest(FunctionExpression &function, idx_t depth, bool root_expression) override;
+	bool ExpandsSets() const override {
+		return unnest_level == 0 && function_arg_level == 0;
+	}
+	BindResult BindSet(FunctionExpression &call, idx_t depth) override;
 	BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression) override;
 
-public:
+private:
 	idx_t unnest_level = 0;
-	//! how deep we are inside another function's arguments. PostgreSQL only expands a
-	//! set-returning function at the top level of the select list; nested in an
-	//! argument the value is wanted, so generate_series must stay the scalar
-	//! LIST-returning overload there (`list_apply(generate_series(1, n), ...)`).
-	idx_t function_arg_level = 0;
+	const ParsedExpression *item = nullptr;
 };
 
 } // namespace duckdb

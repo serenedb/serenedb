@@ -1,33 +1,28 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/expression_util.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
 MatchRecognizeRef::MatchRecognizeRef() : TableRef(TableReferenceType::MATCH_RECOGNIZE) {
 }
 
-static vector<unique_ptr<ParsedExpression>> CopyExpressions(const vector<unique_ptr<ParsedExpression>> &expressions) {
-	vector<unique_ptr<ParsedExpression>> result;
-	result.reserve(expressions.size());
-	for (auto &expression : expressions) {
-		result.push_back(expression->Copy());
-	}
-	return result;
-}
-
 //===--------------------------------------------------------------------===//
 // Config
 //===--------------------------------------------------------------------===//
-unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
-	auto result = make_uniq<MatchRecognizeConfig>();
-	result->partition_expressions = CopyExpressions(partition_expressions);
+std::unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
+	auto result = std::make_unique<MatchRecognizeConfig>();
+	result->partition_expressions = irs::utils::CopyOf(partition_expressions);
 	for (auto &order : order_by_expressions) {
 		result->order_by_expressions.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
-	result->measures_expression_list = CopyExpressions(measures_expression_list);
-	result->defines_expression_list = CopyExpressions(defines_expression_list);
+	result->measures_expression_list = irs::utils::CopyOf(measures_expression_list);
+	result->defines_expression_list = irs::utils::CopyOf(defines_expression_list);
 	result->rows_per_match = rows_per_match;
 	result->after_match = after_match;
 	result->after_match_variable = after_match_variable;
@@ -42,21 +37,11 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 	    after_match_variable != other.after_match_variable || define_auto != other.define_auto) {
 		return false;
 	}
-	if (!ExpressionUtil::ListEquals(partition_expressions, other.partition_expressions) ||
-	    !ExpressionUtil::ListEquals(measures_expression_list, other.measures_expression_list) ||
-	    !ExpressionUtil::ListEquals(defines_expression_list, other.defines_expression_list)) {
+	if (!ParsedExpression::ListEquals(partition_expressions, other.partition_expressions) ||
+	    !ParsedExpression::NamedListEquals(measures_expression_list, other.measures_expression_list) ||
+	    !ParsedExpression::NamedListEquals(defines_expression_list, other.defines_expression_list) ||
+	    !OrderByNode::ListEquals(order_by_expressions, other.order_by_expressions)) {
 		return false;
-	}
-	if (order_by_expressions.size() != other.order_by_expressions.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < order_by_expressions.size(); i++) {
-		auto &mine = order_by_expressions[i];
-		auto &theirs = other.order_by_expressions[i];
-		if (mine.type != theirs.type || mine.null_order != theirs.null_order ||
-		    !mine.expression->Equals(*theirs.expression)) {
-			return false;
-		}
 	}
 	if (subsets.size() != other.subsets.size()) {
 		return false;
@@ -72,92 +57,68 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 //===--------------------------------------------------------------------===//
 // Table reference
 //===--------------------------------------------------------------------===//
-string MatchRecognizeRef::ToString() const {
-	string result = input->ToString();
-	result += " MATCH_RECOGNIZE(";
-	if (!config->partition_expressions.empty()) {
-		result += "PARTITION BY ";
-		for (idx_t i = 0; i < config->partition_expressions.size(); i++) {
-			result += i > 0 ? ", " : "";
-			result += config->partition_expressions[i]->ToString();
+std::string MatchRecognizeRef::ToString() const {
+	const auto rows_per_match = [&]() -> std::string_view {
+		switch (config->rows_per_match) {
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
+			return "ONE ROW PER MATCH ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL:
+			return "ALL ROWS PER MATCH ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY:
+			return "ALL ROWS PER MATCH OMIT EMPTY MATCHES ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED:
+			return "ALL ROWS PER MATCH WITH UNMATCHED ROWS ";
+		default:
+			return {};
 		}
-		result += " ";
-	}
-	if (!config->order_by_expressions.empty()) {
-		result += "ORDER BY ";
-		for (idx_t i = 0; i < config->order_by_expressions.size(); i++) {
-			result += i > 0 ? ", " : "";
-			result += config->order_by_expressions[i].ToString();
+	}();
+	const auto after_match = [&]() -> std::string_view {
+		switch (config->after_match) {
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
+			return "AFTER MATCH SKIP TO NEXT ROW ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW:
+			return "AFTER MATCH SKIP PAST LAST ROW ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR:
+			return "AFTER MATCH SKIP TO FIRST ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR:
+			return "AFTER MATCH SKIP TO LAST ";
+		default:
+			return {};
 		}
-		result += " ";
-	}
-	if (!config->measures_expression_list.empty()) {
-		result += "MEASURES ";
-		for (idx_t i = 0; i < config->measures_expression_list.size(); i++) {
-			auto &measure = config->measures_expression_list[i];
-			result += i > 0 ? ", " : "";
-			result += measure->ToString() + " AS " + SQLIdentifier::ToString(measure->GetAlias());
-		}
-		result += " ";
-	}
-	switch (config->rows_per_match) {
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
-		result += "ONE ROW PER MATCH ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL:
-		result += "ALL ROWS PER MATCH ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY:
-		result += "ALL ROWS PER MATCH OMIT EMPTY MATCHES ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED:
-		result += "ALL ROWS PER MATCH WITH UNMATCHED ROWS ";
-		break;
-	default:
-		break;
-	}
-	switch (config->after_match) {
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
-		result += "AFTER MATCH SKIP TO NEXT ROW ";
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW:
-		result += "AFTER MATCH SKIP PAST LAST ROW ";
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR:
-		result += "AFTER MATCH SKIP TO FIRST " + SQLIdentifier::ToString(config->after_match_variable) + " ";
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR:
-		result += "AFTER MATCH SKIP TO LAST " + SQLIdentifier::ToString(config->after_match_variable) + " ";
-		break;
-	default:
-		break;
-	}
-	result += "PATTERN (" + config->pattern->ToString() + ")";
-	if (!config->subsets.empty()) {
-		result += " SUBSET ";
-		for (idx_t i = 0; i < config->subsets.size(); i++) {
-			auto &subset = config->subsets[i];
-			result += i > 0 ? ", " : "";
-			result += SQLIdentifier::ToString(subset.name) + " = (";
-			for (idx_t member_idx = 0; member_idx < subset.members.size(); member_idx++) {
-				result += member_idx > 0 ? ", " : "";
-				result += SQLIdentifier::ToString(subset.members[member_idx]);
-			}
-			result += ")";
-		}
-	}
-	if (config->define_auto) {
-		result += " DEFINE AUTO";
-	} else if (!config->defines_expression_list.empty()) {
-		result += " DEFINE ";
-		for (idx_t i = 0; i < config->defines_expression_list.size(); i++) {
-			auto &define = config->defines_expression_list[i];
-			result += i > 0 ? ", " : "";
-			result += SQLIdentifier::ToString(define->GetAlias()) + " AS " + define->ToString();
-		}
-	}
-	result += ")";
-	return BaseToString(result, column_name_alias);
+	}();
+	const bool skip_to_variable =
+	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR ||
+	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR;
+	const auto measure_formatter = [](std::string *out, const std::unique_ptr<ParsedExpression> &measure) {
+		absl::StrAppend(out, measure->ToString(), " AS ", SQLIdentifier::ToString(measure->GetAlias()));
+	};
+	const auto subset_formatter = [](std::string *out, const MatchRecognizeSubset &subset) {
+		absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
+		                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
+	};
+	const auto define_formatter = [](std::string *out, const std::unique_ptr<ParsedExpression> &define) {
+		absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ", define->ToString());
+	};
+	const bool has_partitions = !config->partition_expressions.empty();
+	const bool has_orders = !config->order_by_expressions.empty();
+	const bool has_measures = !config->measures_expression_list.empty();
+	const bool has_defines = !config->define_auto && !config->defines_expression_list.empty();
+	return BaseToString(
+	    absl::StrCat(
+	        input->ToString(), " MATCH_RECOGNIZE(", has_partitions ? "PARTITION BY " : "",
+	        absl::StrJoin(config->partition_expressions, ", ", ToStringFormatter()), has_partitions ? " " : "",
+	        has_orders ? "ORDER BY " : "", absl::StrJoin(config->order_by_expressions, ", ", ToStringFormatter()),
+	        has_orders ? " " : "", has_measures ? "MEASURES " : "",
+	        absl::StrJoin(config->measures_expression_list, ", ", measure_formatter), has_measures ? " " : "",
+	        rows_per_match, after_match,
+	        skip_to_variable ? SQLIdentifier::ToString(config->after_match_variable) : std::string(),
+	        skip_to_variable ? " " : "", "PATTERN (", config->pattern->ToString(), ")",
+	        config->subsets.empty() ? "" : " SUBSET ", absl::StrJoin(config->subsets, ", ", subset_formatter),
+	        config->define_auto ? " DEFINE AUTO"
+	        : has_defines       ? " DEFINE "
+	                            : "",
+	        has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : std::string(), ")"),
+	    column_name_alias);
 }
 
 bool MatchRecognizeRef::Equals(const TableRef &other_p) const {
@@ -171,9 +132,8 @@ bool MatchRecognizeRef::Equals(const TableRef &other_p) const {
 	return config->Equals(*other.config);
 }
 
-unique_ptr<TableRef> MatchRecognizeRef::Copy() {
-	auto copy = make_uniq<MatchRecognizeRef>(input->Copy(), config->Copy());
-	copy->column_name_alias = column_name_alias;
+std::unique_ptr<TableRef> MatchRecognizeRef::Copy() {
+	auto copy = std::make_unique<MatchRecognizeRef>(input->Copy(), config->Copy());
 	CopyProperties(*copy);
 	return std::move(copy);
 }

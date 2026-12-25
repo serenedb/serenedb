@@ -48,7 +48,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   if (deferred_checks && expr_filter.expr->CanThrow()) {
     return duckdb::TableFilterPushdown::Reject;
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> conjuncts;
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
   if (expr_filter.expr->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION &&
       expr_filter.expr->GetExpressionType() ==
@@ -60,7 +60,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
     conjuncts.push_back(std::move(expr_filter.expr));
   }
   const bool collector_enforces = bind.score.top_k.has_value();
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> residue;
+  std::vector<std::unique_ptr<duckdb::Expression>> residue;
   for (auto& conjunct : conjuncts) {
     if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(*conjunct)) {
       if (!collector_enforces) {
@@ -84,7 +84,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   if (residue.size() == 1) {
     expr_filter.expr = std::move(residue.front());
   } else {
-    auto conj = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    auto conj = std::make_unique<duckdb::BoundConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND);
     conj->GetChildrenMutable() = std::move(residue);
     expr_filter.expr = std::move(conj);
@@ -97,7 +97,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = bind_data_p.Cast<ScanBindData>();
-  if (!bind.relation.IsInvertedIndex()) {
+  if (!bind.relation.IsIndex()) {
     return false;
   }
   const auto bind_col = col_idx.index;
@@ -110,7 +110,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
     return false;
   }
   const auto* info =
-    bind.relation.ScannedIndex().FindColumnInfo(bind.columns.ids[bind_col]);
+    bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
   return info && info->store_values;
 }
 
@@ -144,7 +144,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr) {
   const auto& bind = get.bind_data->Cast<ScanBindData>();
-  duckdb::vector<duckdb::ColumnBinding> bindings;
+  std::vector<duckdb::ColumnBinding> bindings;
   duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
   if (bindings.empty()) {
     return false;

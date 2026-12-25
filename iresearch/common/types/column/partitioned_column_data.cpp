@@ -7,26 +7,25 @@
 namespace duckdb {
 
 PartitionedColumnData::PartitionedColumnData(PartitionedColumnDataType type_p, ClientContext &context_p,
-                                             vector<LogicalType> types_p)
+                                             std::vector<LogicalType> types_p)
     : type(type_p), context(context_p), types(std::move(types_p)),
-      allocators(make_shared_ptr<PartitionColumnDataAllocators>()) {
+      allocators(std::make_shared<PartitionColumnDataAllocators>()) {
 }
 
 PartitionedColumnData::PartitionedColumnData(const PartitionedColumnData &other)
     : type(other.type), context(other.context), types(other.types), allocators(other.allocators) {
 }
 
-unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
+std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
 	switch (type) {
 	case PartitionedColumnDataType::RADIX:
-		return make_uniq<RadixPartitionedColumnData>(Cast<RadixPartitionedColumnData>());
+		return std::make_unique<RadixPartitionedColumnData>(Cast<RadixPartitionedColumnData>());
 	default:
 		throw NotImplementedException("CreateShared for this type of PartitionedColumnData");
 	}
 }
 
-PartitionedColumnData::~PartitionedColumnData() {
-}
+PartitionedColumnData::~PartitionedColumnData() = default;
 
 void PartitionedColumnData::InitializeAppendState(PartitionedColumnDataAppendState &state) const {
 	state.partition_sel.Initialize();
@@ -35,11 +34,11 @@ void PartitionedColumnData::InitializeAppendState(PartitionedColumnDataAppendSta
 }
 
 bool PartitionedColumnData::UseFixedSizeMap() const {
-	return MaxPartitionIndex() < PartitionedTupleDataAppendState::MAP_THRESHOLD;
+	return MaxPartitionIndex() < PartitionedColumnDataAppendState::MAP_THRESHOLD;
 }
 
-unique_ptr<DataChunk> PartitionedColumnData::CreatePartitionBuffer() const {
-	auto result = make_uniq<DataChunk>();
+std::unique_ptr<DataChunk> PartitionedColumnData::CreatePartitionBuffer() const {
+	auto result = std::make_unique<DataChunk>();
 	result->Initialize(BufferAllocator::Get(context), types, BufferSize());
 	return result;
 }
@@ -73,21 +72,6 @@ void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &
 	} else {
 		BuildPartitionSel<false>(state, append_count);
 	}
-}
-
-template <class MAP_TYPE>
-MAP_TYPE &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &) {
-	throw InternalException("Unknown MAP_TYPE for PartitionedTupleDataGetMap");
-}
-
-template <>
-fixed_size_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.fixed_partition_entries;
-}
-
-template <>
-perfect_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.partition_entries;
 }
 
 template <bool fixed>
@@ -199,7 +183,7 @@ void PartitionedColumnData::FlushAppendState(PartitionedColumnDataAppendState &s
 
 void PartitionedColumnData::Combine(PartitionedColumnData &other) {
 	// Now combine the state's partitions into this
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 
 	if (partitions.empty()) {
 		// This is the first merge, we just copy them over
@@ -220,12 +204,12 @@ void PartitionedColumnData::Combine(PartitionedColumnData &other) {
 	}
 }
 
-vector<unique_ptr<ColumnDataCollection>> &PartitionedColumnData::GetPartitions() {
+std::vector<std::unique_ptr<ColumnDataCollection>> &PartitionedColumnData::GetPartitions() {
 	return partitions;
 }
 
 void PartitionedColumnData::CreateAllocator() {
-	allocators->allocators.emplace_back(make_shared_ptr<ColumnDataAllocator>(BufferManager::GetBufferManager(context)));
+	allocators->allocators.emplace_back(std::make_shared<ColumnDataAllocator>(BufferManager::GetBufferManager(context)));
 	allocators->allocators.back()->MakeShared();
 }
 

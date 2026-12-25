@@ -6,24 +6,23 @@
 
 namespace duckdb {
 
-RowIdDeduplicator::RowIdDeduplicator(ClientContext &context, vector<LogicalType> row_id_types_p)
+RowIdDeduplicator::RowIdDeduplicator(ClientContext &context, std::vector<LogicalType> row_id_types_p)
     : row_id_types(std::move(row_id_types_p)), addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE) {
 	if (row_id_types.empty()) {
 		throw InternalException("Cannot deduplicate an empty row ID");
 	}
 	row_id_chunk.InitializeEmpty(row_id_types);
-	hash_table = make_uniq<GroupedAggregateHashTable>(context, Allocator::Get(context), row_id_types);
+	hash_table = std::make_unique<GroupedAggregateHashTable>(context, Allocator::Get(context), row_id_types);
 }
 
-RowIdDeduplicator::~RowIdDeduplicator() {
-}
+RowIdDeduplicator::~RowIdDeduplicator() = default;
 
-LockedRowIdSet::LockedRowIdSet(ClientContext &context, vector<LogicalType> row_id_types)
+LockedRowIdSet::LockedRowIdSet(ClientContext &context, std::vector<LogicalType> row_id_types)
     : rows(context, std::move(row_id_types)) {
 }
 
 idx_t LockedRowIdSet::Register(DataChunk &input, idx_t row_id_start) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return rows.Register(input, row_id_start);
 }
 

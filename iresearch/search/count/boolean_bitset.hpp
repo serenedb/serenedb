@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
@@ -46,16 +47,15 @@ class BooleanBitset : public Root {
       _table{table} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    constexpr auto kMin = detail::BitsetStorage::kMin;
     constexpr auto kBits = detail::BitsetStorage::kBits;
     if (!_built) {
       _set = detail::BuildBitset(_buckets, _doc, _docs_count);
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;
-    const auto lo = uint64_t{min} - kMin;
-    const auto hi =
-      std::min<uint64_t>(doc_limits::eof(max) ? bits : max - kMin, bits);
+    const uint32_t lo = min;
+    const uint32_t end = max;
+    const auto hi = std::min<uint64_t>(doc_limits::eof(max) ? bits : end, bits);
     if (lo >= hi) {
       return 0;
     }
@@ -67,16 +67,16 @@ class BooleanBitset : public Root {
       const auto tail = TailMask(hi);
       if (first == last) {
         uint64_t edge = words[first] & head & tail;
-        return _table.Count(kMin + first * kBits, &edge, 1);
+        return _table.Count(first * kBits, &edge, 1);
       }
       uint64_t edge = words[first] & head;
-      auto total = _table.Count(kMin + first * kBits, &edge, 1);
+      auto total = _table.Count(first * kBits, &edge, 1);
       if (last - first > 1) {
-        total += _table.Count(kMin + (first + 1) * kBits, words + first + 1,
+        total += _table.Count((first + 1) * kBits, words + first + 1,
                               last - first - 1);
       }
       edge = words[last] & tail;
-      return total + _table.Count(kMin + last * kBits, &edge, 1);
+      return total + _table.Count(last * kBits, &edge, 1);
     } else {
       return CountBitRange(_set.Words(), lo, hi);
     }
@@ -103,15 +103,14 @@ inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
 struct BitsetNode<count::Root::ptr> {
-  template<typename P>
   static count::Root::ptr Make(BitsetBuckets&& buckets,
                                const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {
     if (table != nullptr) {
-      return memory::make_managed<count::BooleanBitset<TableFilter*>>(
+      return std::make_unique<count::BooleanBitset<TableFilter*>>(
         std::move(buckets), doc, docs_count, table);
     }
-    return memory::make_managed<count::BooleanBitset<utils::Empty>>(
+    return std::make_unique<count::BooleanBitset<utils::Empty>>(
       std::move(buckets), doc, docs_count, utils::Empty{});
   }
 };

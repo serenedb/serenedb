@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
@@ -9,31 +9,31 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
-IcebergScanPlanner::IcebergScanPlanner(ClientContext &context_p, shared_ptr<IcebergScanInfo> scan_info,
-                                       const string &path, const IcebergOptions &options_p)
-    : shared_state(make_shared_ptr<IcebergScanPlanState>(context_p, std::move(scan_info), path, options_p)),
+IcebergScanPlanner::IcebergScanPlanner(ClientContext &context_p, std::shared_ptr<const IcebergScanInfo> scan_info)
+    : shared_state(std::make_shared<IcebergScanPlanState>(context_p, std::move(scan_info))),
       context(shared_state->context), fs(shared_state->fs) {
 }
 
-IcebergScanPlanner::IcebergScanPlanner(shared_ptr<IcebergScanPlanState> shared_state_p)
+IcebergScanPlanner::IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> shared_state_p)
     : shared_state(std::move(shared_state_p)), context(shared_state->context), fs(shared_state->fs) {
 }
 
-IcebergScanPlanner::~IcebergScanPlanner() {
-}
+IcebergScanPlanner::~IcebergScanPlanner() = default;
 
-unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(IcebergTableFilters filters) const {
-	unique_ptr<RowGroupOrderOptions> filtered_scan_order;
+std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(IcebergTableFilters filters) const {
+	std::unique_ptr<RowGroupOrderOptions> filtered_scan_order;
 	bool filtered_sort_by_path;
 	{
-		annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-		shared_state->FreezeConfiguration();
+		absl::MutexLock guard(shared_state->lock);
 		filtered_scan_order = scan_order.CopyOptions();
 		filtered_sort_by_path = sort_by_path;
 	}
-	auto result = unique_ptr<IcebergScanPlanner>(new IcebergScanPlanner(shared_state));
+	auto result = std::unique_ptr<IcebergScanPlanner>(new IcebergScanPlanner(shared_state));
 	result->table_filters = std::move(filters);
 	if (filtered_scan_order) {
 		result->SetScanOrder(std::move(filtered_scan_order));
@@ -44,75 +44,43 @@ unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(IcebergTableFilter
 	return result;
 }
 
-const string &IcebergScanPlanner::GetPath() const {
-	return shared_state->Configuration().path;
+const std::string &IcebergScanPlanner::GetPath() const {
+	return shared_state->scan_info->location;
 }
 
 const IcebergOptions &IcebergScanPlanner::GetOptions() const {
-	return shared_state->Configuration().options;
+	return shared_state->scan_info->options;
 }
 
 const IcebergTableMetadata &IcebergScanPlanner::GetMetadata() const {
-	return shared_state->Configuration().scan_info->metadata;
+	return shared_state->scan_info->metadata;
 }
 
 const IcebergTableSchema &IcebergScanPlanner::GetSchema() const {
-	return shared_state->Configuration().scan_info->schema;
+	return shared_state->scan_info->schema;
 }
 
 ClientContext &IcebergScanPlanner::GetContext() const {
 	return context;
 }
 
-bool IcebergScanPlanner::HasScanInfo() const {
-	return shared_state->Configuration().scan_info != nullptr;
-}
-
-bool IcebergScanPlanner::HasTransactionData() const {
-	return shared_state->Configuration().scan_info->transaction_data;
-}
-
 const IcebergSnapshotScanInfo &IcebergScanPlanner::GetSnapshot() const {
-	return shared_state->Configuration().scan_info->snapshot_info;
+	return shared_state->scan_info->snapshot_info;
 }
 
-optional_ptr<IcebergTableSchemaVersion> IcebergScanPlanner::GetTable() const {
-	return shared_state->Configuration().table;
-}
-
-void IcebergScanPlanner::SetTable(IcebergTableSchemaVersion &table) {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-	shared_state->SetTable(table);
-}
-
-void IcebergScanPlanner::SetScanInfo(shared_ptr<IcebergScanInfo> scan_info) {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-	shared_state->SetScanInfo(std::move(scan_info));
-}
-
-void IcebergScanPlanner::SetOptions(const IcebergOptions &new_options) {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-	shared_state->SetOptions(new_options);
-}
-
-void IcebergScanPlanner::SetScanOrder(unique_ptr<RowGroupOrderOptions> order_options) {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+void IcebergScanPlanner::SetScanOrder(std::unique_ptr<RowGroupOrderOptions> order_options) {
+	absl::MutexLock guard(shared_state->lock);
 	scan_order.Set(std::move(order_options));
 }
 
 void IcebergScanPlanner::SortFilesByPath() {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	sort_by_path = true;
 }
 
-void IcebergScanPlanner::DisableServerSidePlanning() {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-	shared_state->DisableServerSidePlanning();
-}
-
-void IcebergScanPlanner::RequireRowIds() {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
-	shared_state->RequireRowIds();
+void IcebergScanPlanner::NoteReadColumns(const std::vector<ColumnIndex> &columns) const {
+	absl::MutexLock guard(shared_state->lock);
+	shared_state->NoteReadColumns(columns);
 }
 
 const IcebergTableFilters &IcebergScanPlanner::Filters() const {
@@ -137,13 +105,15 @@ IcebergDeletePlanningContext IcebergScanPlanner::GetDeletePlanningContext() cons
 	        GetScanPlanProvider()};
 }
 
-void IcebergScanPlanner::InitializeView(annotated_lock_guard<annotated_mutex> &guard) const {
+void IcebergScanPlanner::InitializeView(absl::MutexLock &guard) const {
 	if (view_initialized) {
 		return;
 	}
 	GetScanPlanProvider().LoadManifestList();
 	IcebergFilePruner pruner(context, GetMetadata(), GetSchema(), table_filters);
 	auto &committed_data = GetScanPlanProvider().DataManifests();
+	irs::containers::ReserveMore(data_manifest_matches, committed_data.size());
+	irs::containers::ReserveMore(data_manifests, committed_data.size());
 	for (auto &manifest : committed_data) {
 		data_manifests.emplace_back(data_manifests.size(), manifest);
 		data_manifest_matches.push_back(pruner.ManifestMatchesFilter(manifest.file));
@@ -154,6 +124,8 @@ void IcebergScanPlanner::InitializeView(annotated_lock_guard<annotated_mutex> &g
 	}
 	auto &committed_deletes = GetScanPlanProvider().DeleteManifests();
 	bool has_matching_deletes = false;
+	irs::containers::ReserveMore(delete_manifest_matches, committed_deletes.size());
+	irs::containers::ReserveMore(delete_manifests, committed_deletes.size());
 	for (auto &manifest : committed_deletes) {
 		delete_manifests.emplace_back(delete_manifests.size(), manifest);
 		auto matches = pruner.ManifestMatchesFilter(manifest.file);
@@ -170,25 +142,30 @@ void IcebergScanPlanner::InitializeView(annotated_lock_guard<annotated_mutex> &g
 	view_initialized = true;
 }
 
-void IcebergScanPlanner::StartDataManifestScan(annotated_lock_guard<annotated_mutex> &) const {
+void IcebergScanPlanner::StartDataManifestScan(absl::MutexLock &) const {
 	D_ASSERT(view_initialized);
 	GetScanPlanProvider().StartDataManifestScan(data_manifest_matches, table_filters.FilterCount());
 }
 
-bool IcebergScanPlanner::TryGetNextBatch(annotated_lock_guard<annotated_mutex> &) const {
+bool IcebergScanPlanner::TryGetNextBatch(absl::MutexLock &) const {
 	return GetScanPlanProvider().TryGetNextBatch(data_view_cursor);
 }
 
-void IcebergScanPlanner::FinishScanTasks(annotated_lock_guard<annotated_mutex> &) const {
+void IcebergScanPlanner::FinishScanTasks(absl::MutexLock &) const {
 	GetScanPlanProvider().FinishScanTasks();
 }
 
 optional_ptr<const BoundIcebergManifestEntry>
-IcebergScanPlanner::GetDataFile(idx_t file_id, annotated_lock_guard<annotated_mutex> &guard) const {
+IcebergScanPlanner::GetDataFile(idx_t file_id, absl::MutexLock &guard) const {
 	InitializeView(guard);
 	StartDataManifestScan(guard);
 	if (file_id < data_manifest_entries.size()) {
 		return data_manifest_entries[file_id];
+	}
+	auto &only_files = shared_state->scan_info->only_files;
+	auto pending = shared_state->scan_info->pending;
+	if (pending && !pending->ReplacesData()) {
+		pending = nullptr;
 	}
 	while (file_id >= data_manifest_entries.size()) {
 		if (!TryGetNextBatch(guard)) {
@@ -205,22 +182,22 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, annotated_lock_guard<annotated_mu
 		     data_view_cursor.current_batch_offset++) {
 			auto &manifest_entry = batch.entries[data_view_cursor.current_batch_offset];
 			auto &data_file = manifest_entry.data_file;
-			auto entry_path = data_file.file_path;
-			if (GetOptions().allow_moved_paths) {
-				entry_path = IcebergUtils::GetFullPath(GetPath(), entry_path, fs);
-			}
 			IcebergPartition partition {manifest_file.partition_spec_id, data_file.partition_info};
-			shared_state->data_file_partitions[entry_path] = partition;
+			shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] = partition;
 			shared_state->data_file_partitions[data_file.file_path] = std::move(partition);
 			auto bound_entry = bound_manifest.BindEntry(manifest_entry);
 			if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
+				continue;
+			}
+			if ((!only_files.empty() && !only_files.contains(data_file.file_path)) ||
+			    (pending && pending->Replaces({data_file.file_path}))) {
 				continue;
 			}
 			if (table_filters.HasFilters() && !IcebergFilePruner(context, GetMetadata(), GetSchema(), table_filters)
 			                                       .FileMatchesFilter(manifest_file, manifest_entry)) {
 				continue;
 			}
-			if (StringUtil::CIEquals(data_file.file_format, "puffin")) {
+			if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
 				continue;
 			}
 			data_manifest_entries.push_back(bound_entry);
@@ -232,7 +209,7 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, annotated_lock_guard<annotated_mu
 	return data_manifest_entries[file_id];
 }
 
-void IcebergScanPlanner::EnsureScanOrderApplied(annotated_lock_guard<annotated_mutex> &guard) const {
+void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock &guard) const {
 	const bool order_pending = scan_order.IsPending();
 	const bool sort_pending = sort_by_path && !sorted_by_path;
 	if (!order_pending && !sort_pending) {
@@ -246,16 +223,16 @@ void IcebergScanPlanner::EnsureScanOrderApplied(annotated_lock_guard<annotated_m
 		scan_order.Apply(context, GetSchema(), has_matching_delete_manifests.load(), data_manifest_entries);
 	}
 	if (sort_pending) {
-		vector<idx_t> order;
+		std::vector<idx_t> order;
 		order.reserve(data_manifest_entries.size());
 		for (idx_t i = 0; i < data_manifest_entries.size(); i++) {
 			order.push_back(i);
 		}
 		auto &entries = data_manifest_entries;
-		std::sort(order.begin(), order.end(), [&entries](idx_t lhs, idx_t rhs) {
+		absl::c_sort(order, [&entries](idx_t lhs, idx_t rhs) {
 			return entries[lhs].entry.data_file.file_path < entries[rhs].entry.data_file.file_path;
 		});
-		vector<BoundIcebergManifestEntry> sorted;
+		std::vector<BoundIcebergManifestEntry> sorted;
 		sorted.reserve(order.size());
 		for (auto idx : order) {
 			sorted.push_back(data_manifest_entries[idx]);
@@ -265,41 +242,47 @@ void IcebergScanPlanner::EnsureScanOrderApplied(annotated_lock_guard<annotated_m
 	}
 }
 
+std::string IcebergScanPlanner::GetOpenPath(std::string recorded_path) const {
+	if (!GetOptions().allow_moved_paths) {
+		return recorded_path;
+	}
+	return IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, recorded_path);
+}
+
 IcebergDataFileDescriptor IcebergScanPlanner::CreateDataFileDescriptor(const BoundIcebergManifestEntry &entry) const {
 	auto &file = entry.entry.data_file;
 	auto &manifest = data_manifests[entry.manifest_file_idx].entry.file;
 	IcebergDataFileDescriptor task;
 	task.original_file_path = file.file_path;
-	task.file_path =
-	    GetOptions().allow_moved_paths ? IcebergUtils::GetFullPath(GetPath(), file.file_path, fs) : file.file_path;
+	task.file_path = GetOpenPath(file.file_path);
 	task.file_format = file.file_format;
 	task.file_size_in_bytes = file.file_size_in_bytes;
 	task.record_count = file.record_count;
 	task.sequence_number = entry.entry.GetSequenceNumber(manifest);
-	task.first_row_id = entry.HasFirstRowId() ? optional<int64_t>(entry.GetFirstRowId()) : nullopt;
+	task.first_row_id = entry.HasFirstRowId() ? std::optional<int64_t>(entry.GetFirstRowId()) : std::nullopt;
 	task.partition_spec_id = manifest.partition_spec_id;
 	return task;
 }
 
-optional<IcebergDataFileDescriptor> IcebergScanPlanner::GetDataFileDescriptor(idx_t file_id) const {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+std::optional<IcebergDataFileDescriptor> IcebergScanPlanner::GetDataFileDescriptor(idx_t file_id) const {
+	absl::MutexLock guard(shared_state->lock);
 	GetDataFile(file_id, guard);
 	EnsureScanOrderApplied(guard);
 	if (file_id >= data_manifest_entries.size()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	return CreateDataFileDescriptor(data_manifest_entries[file_id]);
 }
 
-optional<IcebergFileScanTask> IcebergScanPlanner::GetScanTask(idx_t file_id) const {
-	optional<BoundIcebergManifestEntry> entry;
+std::optional<IcebergFileScanTask> IcebergScanPlanner::GetScanTask(idx_t file_id) const {
+	std::optional<BoundIcebergManifestEntry> entry;
 	IcebergFileScanTask task;
 	{
-		annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+		absl::MutexLock guard(shared_state->lock);
 		GetDataFile(file_id, guard);
 		EnsureScanOrderApplied(guard);
 		if (file_id >= data_manifest_entries.size()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		entry.emplace(data_manifest_entries[file_id]);
 		task = IcebergFileScanTask(CreateDataFileDescriptor(*entry));
@@ -312,14 +295,14 @@ optional<IcebergFileScanTask> IcebergScanPlanner::GetScanTask(idx_t file_id) con
 }
 
 void IcebergScanPlanner::StartPrefetch() const {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	InitializeView(guard);
 	StartDataManifestScan(guard);
 	GetScanPlanProvider().StartPrefetch();
 }
 
 void IcebergScanPlanner::StopPrefetch() const {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	GetScanPlanProvider().StopPrefetch();
 }
 
@@ -331,11 +314,11 @@ idx_t IcebergScanPlanner::GetTotalFileCount() const {
 	return file_id;
 }
 
-unique_ptr<NodeStatistics> IcebergScanPlanner::GetCardinality() const {
+std::unique_ptr<NodeStatistics> IcebergScanPlanner::GetCardinality() const {
 	if (GetMetadata().iceberg_version == 1) {
 		return nullptr;
 	}
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	InitializeView(guard);
 	auto cardinality =
 	    IcebergScanStatistics(data_manifests, data_manifest_matches, delete_manifests, delete_manifest_matches)
@@ -343,14 +326,16 @@ unique_ptr<NodeStatistics> IcebergScanPlanner::GetCardinality() const {
 	if (!cardinality) {
 		return nullptr;
 	}
-	return make_uniq<NodeStatistics>(*cardinality, *cardinality);
+	return std::make_unique<NodeStatistics>(*cardinality, *cardinality);
 }
 
-void IcebergScanPlanner::GetStatistics(vector<PartitionStatistics> &result) const {
-	if (GetMetadata().iceberg_version == 1) {
+void IcebergScanPlanner::GetStatistics(std::vector<PartitionStatistics> &result) const {
+	auto &scan_info = *shared_state->scan_info;
+	if (GetMetadata().iceberg_version == 1 || !scan_info.only_files.empty() ||
+	    (scan_info.pending && scan_info.pending->ReplacesData())) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	InitializeView(guard);
 	auto count = IcebergScanStatistics(data_manifests, data_manifest_matches, delete_manifests, delete_manifest_matches)
 	                 .ExactRowCount();
@@ -363,8 +348,8 @@ void IcebergScanPlanner::GetStatistics(vector<PartitionStatistics> &result) cons
 	result.push_back(stats);
 }
 
-IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(const string &file_path) const {
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(std::string_view file_path) const {
+	absl::MutexLock guard(shared_state->lock);
 	auto entry = shared_state->data_file_partitions.find(file_path);
 	if (entry != shared_state->data_file_partitions.end()) {
 		return entry->second;
@@ -372,16 +357,16 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(const string &file_
 	throw InvalidConfigurationException("Could not find data file '%s' in manifest entries", file_path);
 }
 
-vector<IcebergDeleteFile>
+std::vector<IcebergDeleteFile>
 IcebergScanPlanner::ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry &data_manifest_entry) const {
-	vector<IcebergDeleteFile> result;
+	std::vector<IcebergDeleteFile> result;
 	if (!has_matching_delete_manifests.load()) {
 		return result;
 	}
-	vector<idx_t> manifest_indexes;
+	std::vector<idx_t> manifest_indexes;
 	optional_ptr<IcebergScanPlanProvider> provider;
 	{
-		annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+		absl::MutexLock guard(shared_state->lock);
 		InitializeView(guard);
 		manifest_indexes =
 		    IcebergDeletePlanner::GetDeleteManifestsForDataFile(GetDeletePlanningContext(), data_manifest_entry);
@@ -391,7 +376,7 @@ IcebergScanPlanner::ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry
 		return result;
 	}
 	provider->ReadDeleteManifests(manifest_indexes, table_filters.FilterCount());
-	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	absl::MutexLock guard(shared_state->lock);
 	auto delete_context = GetDeletePlanningContext();
 	auto partition_values = IcebergFilePruner::PartitionValueMap(data_manifest_entry.entry.data_file);
 	for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
@@ -410,6 +395,7 @@ IcebergScanPlanner::ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry
 		    IcebergDeletePlanner::DeleteEntryAppliesToDataFile(delete_context, delete_file.manifest_idx, delete_entry,
 		                                                       data_manifest_entry, partition_values)) {
 			auto &applicable = result.emplace_back(delete_entry.data_file);
+			applicable.file_path = GetOpenPath(std::move(applicable.file_path));
 			applicable.sequence_number = delete_entry.GetSequenceNumber(delete_manifest.file);
 		}
 	}

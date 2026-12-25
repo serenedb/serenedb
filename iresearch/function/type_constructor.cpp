@@ -1,302 +1,403 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/type_constructor.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <cstdint>
+#include <numeric>
+#include <span>
+#include <string_view>
+
+#include "catalog/builtin.h"
+#include "catalog/definition.h"
+#include "catalog/names.h"
+#include "catalog/source.h"
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/function/function_overloads.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
-
 namespace {
 
-LogicalType BindIdentityType(BindLogicalTypeInput &input) {
-	return input.base_type;
+namespace catalog = sdb::catalog;
+
+LogicalType BindIdentity(BindLogicalTypeInput& input) {
+  return input.base_type;
 }
 
-} // namespace
+std::string ToString(const FunctionParameter& parameter) {
+  const auto type = parameter.GetType().ToString();
+  switch (parameter.GetKind()) {
+    case FunctionParameterKind::VAR_POSITIONAL:
+      return absl::StrCat(type, "...");
+    case FunctionParameterKind::VAR_KEYWORD:
+      return absl::StrCat(parameter.GetName(), " := ", type, "...");
+    default: {
+      const auto* value = parameter.GetDefaultValue();
+      return absl::StrCat(parameter.GetName(), " ", type, value ? " := " : "",
+                          value ? value->ToString() : std::string{});
+    }
+  }
+}
+
+std::string CandidatesOf(const TypeConstructorSet& constructors,
+                         std::span<const uint32_t> indexes) {
+  std::string text{"\n\tCandidate definitions:"};
+  for (const auto index : indexes) {
+    const auto& signature = constructors.functions[index]->GetSignature();
+    absl::StrAppend(
+      &text, "\n\t", constructors.name, "(",
+      absl::StrJoin(signature.GetParameters(), ", ",
+                    [](std::string* out, const FunctionParameter& parameter) {
+                      absl::StrAppend(out, ToString(parameter));
+                    }),
+      ")");
+  }
+  return text;
+}
+
+std::string ArgumentsOf(const std::vector<TypeArgument>& arguments) {
+  return absl::StrCat(
+    "(",
+    absl::StrJoin(arguments, ", ",
+                  [](std::string* out, const TypeArgument& argument) {
+                    absl::StrAppend(out, argument.GetName(),
+                                    argument.HasName() ? " := " : "",
+                                    argument.GetType().ToString());
+                  }),
+    ")");
+}
+
+Value ToValue(const TypeArgument& argument) {
+  return argument.IsTypeArgument() ? Value::TYPE(argument.GetTypeArgument())
+                                   : argument.GetValue();
+}
+
+TypeArgument ConvertTo(const LogicalType& type, const TypeArgument& argument,
+                       const std::string& name, idx_t position,
+                       std::string_view type_name) {
+  const auto location = argument.GetQueryLocation();
+  if (argument.IsTypeArgument() && type.id() == LogicalTypeId::TYPE) {
+    return {name, argument.GetTypeArgument(), location};
+  }
+  auto value = ToValue(argument);
+  if (type.id() == LogicalTypeId::ANY ||
+      (!value.IsNull() && value.type() == type)) {
+    return {name, std::move(value), location};
+  }
+  const auto parameter = [&] {
+    return name.empty() ? absl::StrCat(position + 1)
+                        : SQLQuotedIdentifier::ToString(name);
+  };
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("Type parameter ", parameter(), " for type ",
+              SQLQuotedIdentifier::ToString(type_name), " cannot be NULL"),
+      CURSOR_POS(location.CursorPosition()));
+  }
+  std::string error;
+  auto converted = value.DefaultTryCastAs(type, &error);
+  if (!converted) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Type parameter ", parameter(), " for type ",
+              SQLQuotedIdentifier::ToString(type_name), " must be of type ",
+              type.ToString(), ", but ", value.ToString(),
+              " could not be converted: ", error),
+      CURSOR_POS(location.CursorPosition()));
+  }
+  return {name, *std::move(converted), location};
+}
+
+std::vector<TypeArgument> Arrange(const FunctionSignature& signature,
+                                  const std::vector<TypeArgument>& arguments,
+                                  std::string_view type_name,
+                                  QueryLocation location) {
+  const auto places = signature.GetPositionalParameterCount();
+  const auto positional = static_cast<uint32_t>(
+    absl::c_find_if(arguments,
+                    [](const auto& argument) { return argument.HasName(); }) -
+    arguments.begin());
+  std::vector<const TypeArgument*> placed(places);
+  std::vector<uint32_t> rest;
+  for (uint32_t i = 0; i < positional; ++i) {
+    if (i < places) {
+      placed[i] = &arguments[i];
+    } else {
+      rest.push_back(i);
+    }
+  }
+  NamedPlaces named{signature, positional, arguments.size() - positional};
+  for (auto i = positional; i < arguments.size(); ++i) {
+    const auto& argument = arguments[i];
+    const auto& name = argument.GetName();
+    const auto place = named.Take(name);
+    switch (place.conflict) {
+      case NameConflict::None:
+        break;
+      case NameConflict::GivenTwice:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Duplicate type parameter ", name, " for type ",
+                  SQLQuotedIdentifier::ToString(type_name)),
+          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+      case NameConflict::GivenByPosition:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Type parameter ", SQLQuotedIdentifier::ToString(name),
+                  " for type ", SQLQuotedIdentifier::ToString(type_name),
+                  " was provided both by position and by name"),
+          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    }
+    if (place.parameter.IsValid()) {
+      placed[place.parameter.GetIndex()] = &argument;
+    } else {
+      rest.push_back(i);
+    }
+  }
+
+  std::vector<TypeArgument> result;
+  result.reserve(places + rest.size());
+  for (idx_t i = 0; i < places; ++i) {
+    const auto& parameter = signature.GetParameter(i);
+    const auto& name = parameter.GetName().GetIdentifierName();
+    if (placed[i]) {
+      result.push_back(
+        ConvertTo(parameter.GetType(), *placed[i], name, i, type_name));
+      continue;
+    }
+    const auto* value = parameter.GetDefaultValue();
+    SDB_ENSURE(value, "missing parameter ", name, " for type ", type_name);
+    result.push_back(ConvertTo(parameter.GetType(), {name, *value, location},
+                               name, i, type_name));
+  }
+  for (const auto i : rest) {
+    const auto& argument = arguments[i];
+    const auto* parameter =
+      argument.HasName() ? signature.GetKwargs() : signature.GetArgs();
+    result.push_back(ConvertTo(parameter->GetType(), argument,
+                               argument.GetName(), i, type_name));
+  }
+  return result;
+}
+
+bool HasCollation(const std::vector<TypeArgument>& arguments) {
+  return !arguments.empty() && !arguments.back().IsTypeArgument() &&
+         arguments.back().GetName() == "collation";
+}
+
+std::vector<TypeArgument> WithoutCollation(
+  const std::vector<TypeArgument>& arguments) {
+  return {arguments.begin(), arguments.end() - 1};
+}
+
+LogicalType Collated(optional_ptr<ClientContext> context,
+                     const LogicalType& type, const TypeArgument& written) {
+  if (type.id() != LogicalTypeId::VARCHAR) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Only VARCHAR columns can have collations!"),
+                    CURSOR_POS(written.GetQueryLocation().CursorPosition()));
+  }
+  const auto collation = ConvertTo(LogicalType::VARCHAR, written,
+                                   written.GetName(), 0, type.ToString());
+  const auto& name = StringValue::Get(collation.GetValue());
+  if (context) {
+    ExpressionBinder::TestCollation(*context, name);
+  }
+  return LogicalType::VARCHAR_COLLATION(type, name);
+}
+
+LogicalType BindCollation(BindLogicalTypeInput& input) {
+  return Collated(input.context, input.base_type, input.modifiers[0]);
+}
+
+LogicalType RowType(const std::string& name, const auto& definition) {
+  child_list_t<LogicalType> fields;
+  fields.reserve(definition.columns.size());
+  for (const auto& column : definition.columns) {
+    fields.emplace_back(column.name, column.type);
+  }
+  return LogicalType::STRUCT(std::move(fields))
+    .WithOid(definition.row_type, name, definition.array_type);
+}
+
+LogicalType StoredType(const catalog::Object& object,
+                       const catalog::TypeDefinition& definition) {
+  const auto& header = object.header;
+  if (catalog::IsBuiltin(header.oid)) {
+    return definition.type;
+  }
+  return catalog::HasBaseType(object)
+           ? definition.type.Derive(header.oid, header.name,
+                                    definition.array_type,
+                                    static_cast<bool>(definition.domain))
+           : definition.type.WithOid(header.oid, header.name,
+                                     definition.array_type);
+}
+
+}  // namespace
+
+TypeConstructor::TypeConstructor(Identifier name, FunctionSignature signature,
+                                 bind_logical_type_function_t bind)
+  : SimpleFunction{std::move(name), std::move(signature)}, _bind{bind} {
+  GetSignature().Verify();
+}
 
 FunctionSignature TypeConstructor::Signature() {
-	return FunctionSignature(vector<FunctionParameter>(), LogicalType::TYPE());
-}
-
-TypeConstructor::TypeConstructor(Identifier name, FunctionSignature signature_p, bind_logical_type_function_t bind)
-    : SimpleFunction(std::move(name), std::move(signature_p)), bind_function(bind) {
-	D_ASSERT(bind_function);
-	signature.Verify();
-}
-
-TypeConstructor::TypeConstructor(FunctionSignature signature_p, bind_logical_type_function_t bind)
-    : TypeConstructor(Identifier(), std::move(signature_p), bind) {
+  return {std::vector<FunctionParameter>{}, LogicalType::TYPE()};
 }
 
 TypeConstructor TypeConstructor::Identity(Identifier name) {
-	return TypeConstructor(std::move(name), Signature(), BindIdentityType);
+  return {std::move(name), Signature(), BindIdentity};
 }
 
-TypeConstructor TypeConstructor::Unchecked(Identifier name, bind_logical_type_function_t bind) {
-	// accepts anything, the bind function validates the arguments itself
-	auto signature = Signature();
-	signature.AddArgs("args", LogicalType::ANY).AddKwargs("kwargs", LogicalType::ANY);
-	return TypeConstructor(std::move(name), std::move(signature), bind);
+TypeConstructor TypeConstructor::Collation(Identifier name) {
+  return {std::move(name),
+          Signature().AddParameter("collation", LogicalType::VARCHAR),
+          BindCollation};
 }
 
-TypeConstructorSet::TypeConstructorSet() : FunctionSet<TypeConstructor>(Identifier()) {
+TypeConstructor TypeConstructor::Unchecked(Identifier name,
+                                           bind_logical_type_function_t bind) {
+  return {std::move(name),
+          Signature()
+            .AddArgs("args", LogicalType::ANY)
+            .AddKwargs("kwargs", LogicalType::ANY),
+          bind};
 }
 
-TypeConstructorSet::TypeConstructorSet(Identifier name) : FunctionSet<TypeConstructor>(std::move(name)) {
+LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
+                                     const LogicalType& base_type,
+                                     const std::vector<TypeArgument>& arguments,
+                                     QueryLocation location) const {
+  if (HasCollation(arguments)) {
+    return Collated(
+      context, Bind(context, base_type, WithoutCollation(arguments), location),
+      arguments.back());
+  }
+  const auto& first = *functions.front();
+  if (first.GetSignature().GetParameterCount() == 0) {
+    if (arguments.empty()) {
+      return first.Bind({context, base_type, arguments, location});
+    }
+    if (functions.size() == 1) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
+                " does not take any type parameters"),
+        CURSOR_POS(location.CursorPosition()));
+    }
+  }
+
+  ArgumentTypes types;
+  types.reserve(arguments.size());
+  for (const auto& argument : arguments) {
+    if (!argument.HasName() && !types.empty() && !types.back().name.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Type parameter ", ToValue(argument).ToString(), " for type ",
+                SQLQuotedIdentifier::ToString(name),
+                " cannot follow a named type parameter"),
+        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    }
+    types.push_back(argument.IsTypeArgument()
+                      ? ArgumentType{.name = argument.GetName(),
+                                     .type = &argument.GetType()}
+                      : ArgumentTypeOf(argument.GetName(), argument.GetType(),
+                                       argument.GetValue()));
+  }
+  const auto cheapest = ChooseOverloads(*this, types);
+  if (cheapest.empty()) {
+    std::vector<uint32_t> all(functions.size());
+    std::iota(all.begin(), all.end(), 0);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
+              arguments.empty() ? " requires type parameters"
+                                : " does not accept type parameters ",
+              arguments.empty() ? std::string{} : ArgumentsOf(arguments),
+              CandidatesOf(*this, all)),
+      CURSOR_POS(location.CursorPosition()));
+  }
+  if (cheapest.size() > 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
+      ERR_MSG("Could not choose a definition of type ",
+              SQLQuotedIdentifier::ToString(name), " for the type parameters ",
+              ArgumentsOf(arguments),
+              ". In order to select one, please add explicit type casts.",
+              CandidatesOf(*this, cheapest)),
+      CURSOR_POS(location.CursorPosition()));
+  }
+  const auto& constructor = *functions[cheapest.front()];
+  const auto modifiers =
+    Arrange(constructor.GetSignature(), arguments, name, location);
+  return constructor.Bind({context, base_type, modifiers, location});
 }
 
-namespace {
-
-//! The type an argument is matched against. A modifier is always a constant, so an integer one matches as an
-//! integer literal exactly as it would in a function call - that is what lets DECIMAL(10) bind to a UTINYINT
-//! parameter, as the literal is known to fit.
-//! Only overload matching uses this; errors report the value's own type.
-LogicalType MatchType(const TypeArgument &arg) {
-	if (arg.IsTypeArgument()) {
-		return arg.GetType();
-	}
-	auto &value = arg.GetValue();
-	auto &type = value.type();
-	if (type.IsIntegral() && !value.IsNull()) {
-		return LogicalType::INTEGER_LITERAL(value);
-	}
-	if (type.id() == LogicalTypeId::VARCHAR && !value.IsNull()) {
-		return LogicalType(LogicalTypeId::STRING_LITERAL);
-	}
-	return type;
+LogicalType TypeOf(const catalog::Object& object, catalog::Oid oid) {
+  const auto of_definition = [&](const auto& definition, LogicalType type) {
+    return oid != 0 && oid == definition.array_type
+             ? LogicalType::LIST(std::move(type))
+             : type;
+  };
+  if (const auto* table = object.If<catalog::TableDefinition>()) {
+    return of_definition(*table, RowType(object.header.name, *table));
+  }
+  if (const auto* view = object.If<catalog::ViewDefinition>()) {
+    return of_definition(*view, RowType(object.header.name, *view));
+  }
+  const auto& definition = object.As<catalog::TypeDefinition>();
+  return of_definition(definition, StoredType(object, definition));
 }
 
-//! How a constructor reads in an error: MAP(key TYPE, value TYPE). Deliberately not SimpleFunction::ToString(),
-//! which quotes identifiers and appends the "-> TYPE" return that every constructor trivially shares.
-string ConstructorToString(const Identifier &type_name, const TypeConstructor &constructor) {
-	const auto &sig = constructor.GetSignature();
-	vector<string> parts;
-	for (auto &param : sig.GetParameters()) {
-		switch (param.GetKind()) {
-		case FunctionParameterKind::VAR_POSITIONAL:
-			parts.push_back(param.GetType().ToString() + "...");
-			continue;
-		case FunctionParameterKind::VAR_KEYWORD:
-			parts.push_back(param.GetName().GetIdentifierName() + " := " + param.GetType().ToString() + "...");
-			continue;
-		default:
-			break;
-		}
-		string part = param.GetName().GetIdentifierName() + " " + param.GetType().ToString();
-		if (param.HasDefaultValue()) {
-			part += " := " + param.GetDefaultValue()->ToString();
-		}
-		parts.push_back(std::move(part));
-	}
-	return type_name.GetIdentifierName() + "(" + StringUtil::Join(parts, ", ") + ")";
+LogicalType BindType(optional_ptr<ClientContext> context,
+                     const catalog::Object& object,
+                     const std::vector<TypeArgument>& arguments,
+                     QueryLocation location) {
+  if (object.header.kind == catalog::Kind::Type &&
+      catalog::IsBuiltin(object.header.oid) && !catalog::RemoteTypeOf(object)) {
+    const auto& definition =
+      static_cast<const catalog::BuiltinTypeDefinition&>(*object.definition);
+    return definition.constructors.Bind(context, definition.type, arguments,
+                                        location);
+  }
+  if (HasCollation(arguments)) {
+    return Collated(
+      context, BindType(context, object, WithoutCollation(arguments), location),
+      arguments.back());
+  }
+  if (!arguments.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("type modifier is not allowed for type \"",
+                            object.header.name, "\""),
+                    CURSOR_POS(location.CursorPosition()));
+  }
+  return TypeOf(object);
 }
 
-//! The type parameters of the call being bound, as (VARCHAR, INTEGER)
-string ArgumentsToString(const vector<TypeArgument> &arguments) {
-	vector<string> parts;
-	for (auto &arg : arguments) {
-		string part;
-		if (arg.HasName()) {
-			part = arg.GetName() + " := ";
-		}
-		parts.push_back(part + arg.GetType().ToString());
-	}
-	return "(" + StringUtil::Join(parts, ", ") + ")";
-}
-
-string CandidateList(const Identifier &type_name, const vector<shared_ptr<const TypeConstructor>> &constructors,
-                     const vector<idx_t> &offsets) {
-	string result = "\n\tCandidate definitions:";
-	for (auto offset : offsets) {
-		result += "\n\t" + ConstructorToString(type_name, *constructors[offset]);
-	}
-	return result;
-}
-
-//! How a modifier is referred to in errors: by its parameter name where it has one, by its position otherwise.
-string ArgumentName(const Identifier &name, idx_t position) {
-	if (name.empty()) {
-		return StringUtil::Format("%llu", position + 1);
-	}
-	return StringUtil::Format("%s", name);
-}
-
-bool KeepsTypeArgument(const TypeArgument &arg, const LogicalType &target) {
-	return arg.IsTypeArgument() && (target.id() == LogicalTypeId::TYPE || target.id() == LogicalTypeId::ANY);
-}
-
-//! Cast a modifier to the type its parameter declares. Overload selection already established the cast is possible.
-Value CastArgument(const Identifier &type_name, const string &arg_name, const Value &value, const LogicalType &target,
-                   QueryLocation location) {
-	if (target.id() == LogicalTypeId::ANY) {
-		return value;
-	}
-	if (value.IsNull()) {
-		throw BinderException(location, "Type parameter %s for type %s cannot be NULL", arg_name, type_name);
-	}
-	if (value.type() == target) {
-		return value;
-	}
-	string error;
-	auto result = value.DefaultTryCastAs(target, &error);
-	if (!result) {
-		throw BinderException(location,
-		                      "Type parameter %s for type %s must be of type %s, but %s could not be converted: %s",
-		                      arg_name, type_name, target.ToString(), value.ToString(), error);
-	}
-	return *result;
-}
-
-//! Reorder the call arguments into the constructor's declared parameter order, filling in defaults, and cast every
-//! value to the type its parameter declares. Any argument beyond the declared parameters is appended in call order
-//! with its name preserved.
-vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const TypeConstructor &constructor,
-                                        const vector<TypeArgument> &arguments, QueryLocation type_location) {
-	const auto &sig = constructor.GetSignature();
-	const auto param_count = sig.GetPositionalParameterCount();
-
-	vector<TypeArgument> result;
-	vector<optional_ptr<const TypeArgument>> slots(param_count);
-	// the position is the argument's index in the call, used to refer to unnamed arguments in errors
-	vector<pair<idx_t, reference<const TypeArgument>>> varargs;
-
-	idx_t positional_count = 0;
-	for (idx_t i = 0; i < arguments.size(); i++) {
-		auto &arg = arguments[i];
-		if (arg.HasName()) {
-			continue;
-		}
-		if (positional_count < param_count) {
-			slots[positional_count] = arg;
-		} else {
-			varargs.emplace_back(i, arg);
-		}
-		positional_count++;
-	}
-
-	identifier_set_t seen_names;
-	for (idx_t i = 0; i < arguments.size(); i++) {
-		auto &arg = arguments[i];
-		if (!arg.HasName()) {
-			continue;
-		}
-		auto name = Identifier(arg.GetName());
-		if (seen_names.find(name) != seen_names.end()) {
-			throw BinderException(arg.GetQueryLocation(), "Duplicate type parameter %s for type %s", arg.GetName(),
-			                      type_name);
-		}
-		seen_names.insert(name);
-
-		auto param_idx = sig.GetParameterIndexByName(name);
-		if (!param_idx.IsValid()) {
-			// not a declared parameter - it can only be a named vararg
-			varargs.emplace_back(i, arg);
-			continue;
-		}
-		auto index = param_idx.GetIndex();
-		if (slots[index]) {
-			throw BinderException(arg.GetQueryLocation(),
-			                      "Type parameter %s for type %s was provided both by position and by name",
-			                      sig.GetParameter(index).GetName(), type_name);
-		}
-		slots[index] = arg;
-	}
-
-	for (idx_t i = 0; i < param_count; i++) {
-		auto &param = sig.GetParameter(i);
-		auto supplied = slots[i];
-		// a parameter filled in from its default has no source text - point at the type instead
-		auto location = supplied ? supplied->GetQueryLocation() : type_location;
-		if (supplied && KeepsTypeArgument(*supplied, param.GetType())) {
-			result.emplace_back(param.GetName().GetIdentifierName(), supplied->GetTypeArgument(), location);
-			continue;
-		}
-		optional_ptr<const Value> value = supplied ? &supplied->GetValue() : param.GetDefaultValue().get();
-		if (!value) {
-			throw BinderException(type_location, "Missing type parameter %s for type %s", param.GetName(), type_name);
-		}
-		auto arg_name = ArgumentName(param.GetName(), i);
-		result.emplace_back(param.GetName().GetIdentifierName(),
-		                    CastArgument(type_name, arg_name, *value, param.GetType(), location), location);
-	}
-
-	for (auto &entry : varargs) {
-		auto &arg = entry.second.get();
-		auto arg_name = ArgumentName(Identifier(arg.GetName()), entry.first);
-		auto location = arg.GetQueryLocation();
-		// a named modifier is received by "**kwargs", an unnamed one by "*args"
-		auto param = arg.HasName() ? sig.GetKwargs() : sig.GetArgs();
-		auto &target = param ? param->GetType() : LogicalType::ANY;
-		if (KeepsTypeArgument(arg, target)) {
-			result.emplace_back(arg.GetName(), arg.GetTypeArgument(), location);
-			continue;
-		}
-		result.emplace_back(arg.GetName(), CastArgument(type_name, arg_name, arg.GetValue(), target, location),
-		                    location);
-	}
-	return result;
-}
-
-} // namespace
-
-LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const LogicalType &base_type,
-                                     const vector<TypeArgument> &arguments, QueryLocation query_location) const {
-	D_ASSERT(!functions.empty());
-
-	// Fast path for the common case: a single constructor taking no modifiers, which is every type that is not
-	// parameterised. It also gets a dedicated error, as the generic one would list a single empty candidate.
-	if (functions.size() == 1) {
-		const auto &sig = functions[0]->GetSignature();
-		if (sig.GetParameterCount() == 0) {
-			if (!arguments.empty()) {
-				throw BinderException(query_location, "Type %s does not take any type parameters", name);
-			}
-			vector<TypeArgument> modifiers;
-			BindLogicalTypeInput input {context, base_type, modifiers, query_location};
-			return functions[0]->GetBindFunction()(input);
-		}
-	}
-
-	vector<LogicalType> positional;
-	vector<pair<Identifier, LogicalType>> named;
-	for (auto &arg : arguments) {
-		if (arg.HasName()) {
-			named.emplace_back(Identifier(arg.GetName()), MatchType(arg));
-		} else if (named.empty()) {
-			positional.push_back(MatchType(arg));
-		} else {
-			throw BinderException(arg.GetQueryLocation(),
-			                      "Type parameter %s for type %s cannot follow a named type parameter",
-			                      arg.GetValue().ToString(), name);
-		}
-	}
-
-	// The candidates are selected with the regular function machinery, but reported in terms of types - a type is
-	// not a function, and "no function matches" reads as a mistake rather than as a bad type.
-	ErrorData error;
-	auto candidates = FunctionOverloads::Candidates(context, name, *this, positional, named, error);
-	if (candidates.empty()) {
-		vector<idx_t> all;
-		for (idx_t i = 0; i < functions.size(); i++) {
-			all.push_back(i);
-		}
-		if (arguments.empty()) {
-			throw BinderException(query_location, "Type %s requires type parameters%s", name,
-			                      CandidateList(name, functions, all));
-		}
-		throw BinderException(query_location, "Type %s does not accept type parameters %s%s", name,
-		                      ArgumentsToString(arguments), CandidateList(name, functions, all));
-	}
-	if (candidates.size() > 1) {
-		throw BinderException(query_location,
-		                      "Could not choose a definition of type %s for the type parameters %s. In order to "
-		                      "select one, please add explicit type casts.%s",
-		                      name, ArgumentsToString(arguments), CandidateList(name, functions, candidates));
-	}
-	auto &constructor = *GetFunctionByOffset(candidates[0]);
-
-	auto modifiers = NormalizeArguments(name, constructor, arguments, query_location);
-	BindLogicalTypeInput input {context, base_type, modifiers, query_location};
-	return constructor.GetBindFunction()(input);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

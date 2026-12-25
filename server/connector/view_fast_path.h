@@ -21,39 +21,28 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace duckdb {
+#include "catalog/definition.h"
+#include "catalog/oid.h"
+#include "catalog/source.h"
 
-class Catalog;
-class ClientContext;
-struct CreateViewInfo;
-
-}  // namespace duckdb
 namespace sdb::connector {
 
-struct CatalogTableRef {
-  std::string catalog;
-  std::string schema;
-  std::string table;
-};
-
-// One column of an ExternalColumnKey: same shape for engine PK metadata
-// (clickhouse) and user WITH (key_columns).
 struct ExternalKeyColumn {
-  std::string name;               // source column name (WHERE + re-fetch)
-  duckdb::column_t source_index;  // position in the source table (projection)
-  duckdb::LogicalType type;       // projected + stored type
+  std::string name;
+  uint32_t source_index = 0;
+  duckdb::LogicalType type;
 };
 
 // How a view-backed index identifies a source row, and therefore what its
@@ -63,7 +52,7 @@ enum class PkSpec : uint8_t {
   FileIndexPlusRowNumber,
   FileOffset,
   FileIndexPlusOffset,
-  ExternalPostgresCtid,
+  ExternalRowId,
   ExternalColumnKey,
 };
 
@@ -76,7 +65,7 @@ constexpr bool IsGlobPK(PkSpec spec) noexcept {
       return true;
     case PkSpec::FileRowNumber:
     case PkSpec::FileOffset:
-    case PkSpec::ExternalPostgresCtid:
+    case PkSpec::ExternalRowId:
     case PkSpec::ExternalColumnKey:
       return false;
   }
@@ -86,7 +75,7 @@ constexpr bool IsGlobPK(PkSpec spec) noexcept {
 // lookup re-fetches by key instead of by position.
 constexpr bool IsExternalPK(PkSpec spec) noexcept {
   switch (spec) {
-    case PkSpec::ExternalPostgresCtid:
+    case PkSpec::ExternalRowId:
     case PkSpec::ExternalColumnKey:
       return true;
     case PkSpec::FileRowNumber:
@@ -102,16 +91,7 @@ constexpr bool IsExternalPK(PkSpec spec) noexcept {
 // is the two-component struct below only for the glob variants;
 // single-file sources store a scalar row pk.
 constexpr bool IsFilePkSpec(PkSpec spec) noexcept {
-  switch (spec) {
-    case PkSpec::FileRowNumber:
-    case PkSpec::FileIndexPlusRowNumber:
-    case PkSpec::FileOffset:
-    case PkSpec::FileIndexPlusOffset:
-      return true;
-    case PkSpec::ExternalPostgresCtid:
-    case PkSpec::ExternalColumnKey:
-      return false;
-  }
+  return !IsExternalPK(spec);
 }
 
 inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
@@ -125,26 +105,20 @@ inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
 }
 
 struct ViewFastPath {
-  duckdb::vector<duckdb::Value> args;
+  const catalog::ViewDefinition* view = nullptr;
+  std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
-  std::optional<CatalogTableRef> catalog_ref;
-  // Source-side names post CAST-peel. Empty for `SELECT *`.
-  std::vector<std::string> projection_columns;
+  catalog::Oid server = 0;
+  catalog::RemotePath path;
+  std::shared_ptr<const catalog::RemoteObject> remote;
   std::string function_name;
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
-  int64_t pinned_iceberg_snapshot_id = 0;
-  PkSpec pk_spec;
-  // ExternalColumnKey: the key columns in order (any types, count >= 1);
-  // empty for ExternalPostgresCtid (keyed on the virtual duckdb rowid).
+  int64_t pinned_snapshot = 0;
+  PkSpec pk_spec = PkSpec::FileRowNumber;
+  // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;
   bool supports_filters = false;
-  // The view supports per-file DELTA refresh -- it decomposes exactly per
-  // source file: glob pk shape, no union_by_name, no LIMIT. LIMIT is the
-  // only admitted construct that couples rows ACROSS files (GROUP BY /
-  // HAVING / QUALIFY / SAMPLE / CTEs / DISTINCT never get a fast path at
-  // all; WHERE re-applies when a pass binds the view narrowed to one file;
-  // ORDER BY drops no rows). Everything else refreshes by rebuild.
   bool supports_delta = false;
 
   // The stored pk column's type -- what the create sink stages and
@@ -153,23 +127,17 @@ struct ViewFastPath {
   duckdb::LogicalType GeneratedPkType() const;
 };
 
-// key_columns: user lookup key columns; empty = auto (pg ctid / CH PK).
-// Build and lookup must pass the SAME value (CREATE INDEX / persisted opts).
 std::optional<ViewFastPath> ResolveViewFastPath(
-  duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
-  const duckdb::CreateViewInfo& view, bool as_owner,
-  std::span<const std::string> key_columns);
+  duckdb::ClientContext& context, const catalog::ViewDefinition& view,
+  const catalog::Options& index_options);
+
+std::vector<duckdb::idx_t> SourceColumnsOf(
+  const ViewFastPath& view, std::span<const std::string_view> of_source);
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindTableScan(
-  duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
-  const duckdb::EntryLookupInfo& lookup);
-
-duckdb::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
+std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp);
-
-void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept;
 
 std::string FormatLookupLabel(const ViewFastPath& fp);
 

@@ -1,43 +1,61 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/pragma_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
-unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
-	auto result = make_uniq<PragmaInfo>();
-	result->name = name;
-	for (auto &param : parameters) {
-		result->parameters.push_back(param->Copy());
-	}
-	for (auto &entry : named_parameters) {
-		result->named_parameters.insert(make_pair(entry.first, entry.second->Copy()));
-	}
-	return result;
+std::unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
+  auto copy = std::make_unique<PragmaInfo>();
+  copy->name = name;
+  copy->parameters.reserve(parameters.size());
+  for (const auto& parameter : parameters) {
+    copy->parameters.push_back(parameter->Copy());
+  }
+  for (const auto& [option, value] : named_parameters) {
+    copy->named_parameters.emplace(option, value->Copy());
+  }
+  return copy;
 }
 
-string PragmaInfo::ToString() const {
-	string result = "";
-	result += "PRAGMA";
-	// FIXME: Can pragma's live in different catalog/schemas ?
-	result += " " + SQLIdentifier(name);
-	if (!parameters.empty() || !named_parameters.empty()) {
-		vector<string> stringified;
-		for (auto &param : parameters) {
-			stringified.push_back(param->ToString());
-		}
-		vector<string> named;
-		for (auto &entry : named_parameters) {
-			named.push_back(SQLIdentifier::ToString(entry.first) + " = " + entry.second->ToString());
-		}
-		absl::c_sort(named);
-		stringified.insert(stringified.end(), named.begin(), named.end());
-		result += "(" + StringUtil::Join(stringified, ", ") + ")";
-	}
-	result += ";";
-	return result;
+std::string PragmaInfo::ToString() const {
+  std::vector<std::string> elements;
+  elements.reserve(parameters.size() + named_parameters.size());
+  for (const auto& [option, value] : named_parameters) {
+    elements.push_back(
+      absl::StrCat(SQLLabel::ToString(option), " = ", value->ToString()));
+  }
+  absl::c_sort(elements);
+  elements.insert(elements.begin(), parameters.size(), {});
+  for (size_t i = 0; i != parameters.size(); ++i) {
+    elements[i] = parameters[i]->ToString();
+  }
+  return absl::StrCat(
+    "PRAGMA ", SQLIdentifier::ToString(name), elements.empty() ? "" : "(",
+    absl::StrJoin(elements, ", "), elements.empty() ? "" : ")", ";");
 }
 
-} // namespace duckdb
+}  // namespace duckdb

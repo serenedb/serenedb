@@ -14,18 +14,13 @@
       {
         "id": 101,
         "name": "modifiers",
-        "type": "vector<ResultModifier*>"
+        "type": "std::vector<ResultModifier*>"
       },
       {
         "id": 102,
         "name": "cte_map",
         "type": "CommonTableExpressionMap"
       }
-    ],
-    "finalize_deserialization": [
-      "if (type == QueryNodeType::CTE_NODE) {",
-      "\tresult = std::move(result->Cast<CTENode>().child);",
-      "}"
     ]
   },
   {
@@ -36,7 +31,7 @@
       {
         "id": 200,
         "name": "select_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 201,
@@ -51,13 +46,13 @@
       {
         "id": 203,
         "name": "group_expressions",
-        "type": "vector<ParsedExpression*>",
+        "type": "std::vector<ParsedExpression*>",
         "property": "groups.group_expressions"
       },
       {
         "id": 204,
         "name": "group_sets",
-        "type": "vector<GroupingSet>",
+        "type": "std::vector<GroupingSet>",
         "property": "groups.grouping_sets"
       },
       {
@@ -93,18 +88,6 @@
         "type": "SetOperationType"
       },
       {
-        "id": 201,
-        "name": "left",
-        "type": "QueryNode*",
-        "serialize_property": "SerializeChildNode(serializer, 0)"
-      },
-      {
-        "id": 202,
-        "name": "right",
-        "type": "QueryNode*",
-        "serialize_property": "SerializeChildNode(serializer, 1)"
-      },
-      {
         "id": 203,
         "name": "setop_all",
         "type": "bool",
@@ -113,14 +96,11 @@
       {
         "id": 204,
         "name": "children",
-        "type": "vector<QueryNode*>",
-        "version": "v1.5.0"
+        "type": "std::vector<QueryNode*>"
       }
     ],
     "constructor": [
       "setop_type",
-      "left",
-      "right",
       "children",
       "setop_all"
     ]
@@ -155,46 +135,12 @@
       {
         "id": 204,
         "name": "aliases",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 205,
         "name": "key_targets",
-        "type": "vector<ParsedExpression*>"
-      }
-    ]
-  },
-  {
-    "class": "CTENode",
-    "base": "QueryNode",
-    "enum": "CTE_NODE",
-    "members": [
-      {
-        "id": 200,
-        "name": "cte_name",
-        "type": "Identifier",
-        "property": "ctename"
-      },
-      {
-        "id": 201,
-        "name": "query",
-        "type": "QueryNode*"
-      },
-      {
-        "id": 202,
-        "name": "child",
-        "type": "QueryNode*"
-      },
-      {
-        "id": 203,
-        "name": "aliases",
-        "type": "vector<Identifier>"
-      },
-      {
-        "id": 204,
-        "name": "materialized",
-        "type": "CTEMaterialize",
-        "default": "CTEMaterialize::CTE_MATERIALIZE_DEFAULT"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -219,18 +165,12 @@
       {
         "id": 202,
         "name": "returning_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 203,
         "name": "set_info",
         "type": "UpdateSetInfo*"
-      },
-      {
-        "id": 204,
-        "name": "prioritize_table_when_binding",
-        "type": "bool",
-        "default": "false"
       }
     ]
   },
@@ -255,32 +195,12 @@
       {
         "id": 202,
         "name": "using_clauses",
-        "type": "vector<TableRef*>"
+        "type": "std::vector<TableRef*>"
       },
       {
         "id": 203,
         "name": "returning_list",
-        "type": "vector<ParsedExpression*>"
-      },
-      {
-        "id": 16584,
-        "name": "is_truncate",
-        "type": "bool"
-      },
-      {
-        "id": 16585,
-        "name": "truncate_cascade",
-        "type": "bool"
-      },
-      {
-        "id": 16586,
-        "name": "truncate_restart_identity",
-        "type": "bool"
-      },
-      {
-        "id": 16587,
-        "name": "truncate_group",
-        "type": "vector<TableRef*>"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -291,7 +211,8 @@
     "includes": [
       "iresearch/parser/query_node/insert_query_node.hpp",
       "iresearch/parser/statement/insert_statement.hpp",
-      "iresearch/parser/statement/select_statement.hpp"
+      "iresearch/parser/statement/select_statement.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -302,30 +223,29 @@
       {
         "id": 201,
         "name": "columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 202,
-        "name": "table",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Name()"
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 203,
-        "name": "schema",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Schema()"
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
       },
       {
         "id": 204,
-        "name": "catalog",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Catalog()"
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       },
       {
         "id": 205,
         "name": "returning_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 206,
@@ -334,8 +254,8 @@
       },
       {
         "id": 207,
-        "name": "table_ref",
-        "type": "TableRef*"
+        "name": "alias",
+        "type": "Identifier"
       },
       {
         "id": 208,
@@ -348,31 +268,42 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
-      },
-      {
-        "id": 210,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->qualified_name = std::move(qualified_name);",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog",
-        "schema",
-        "table"
-      ]
-    }
+    "text": [
+      "select_statement",
+      "columns",
+      {
+        "name": "table",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "returning_list",
+      "on_conflict_info",
+      "alias",
+      "default_values",
+      "column_order",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "table"
+        ]
+      }
+    ]
   },
   {
     "class": "MergeQueryNode",
@@ -401,38 +332,18 @@
       {
         "id": 203,
         "name": "using_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 204,
         "name": "actions",
-        "type": "map<MergeActionCondition, vector<unique_ptr<MergeIntoAction>>>"
+        "type": "std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoAction>>>"
       },
       {
         "id": 205,
         "name": "returning_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       }
-    ]
-  },
-  {
-    "class": "CopyQueryNode",
-    "base": "QueryNode",
-    "enum": "COPY_QUERY_NODE",
-    "includes": [
-      "iresearch/parser/query_node/copy_query_node.hpp",
-      "iresearch/parser/parsed_data/copy_info.hpp"
-    ],
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "CopyInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
     ]
   }
 ]

@@ -19,24 +19,12 @@
 namespace duckdb {
 struct bignum_t;
 
-template <typename T, typename ExceptionT>
-class CheckedInteger;
-
-namespace internal {
-template <typename T>
-struct is_checked_integer : std::false_type {};
-template <typename T, typename ExceptionT>
-struct is_checked_integer<CheckedInteger<T, ExceptionT>> : std::true_type {};
-} // namespace internal
-
 //! Returns the PhysicalType for the given type
 template <class T>
 PhysicalType GetTypeId() {
 	using TYPE = typename std::remove_cv<T>::type;
 
-	if constexpr (internal::is_checked_integer<TYPE>::value) {
-		return GetTypeId<typename TYPE::value_type>();
-	} else if (std::is_same<TYPE, bool>()) {
+	if (std::is_same<TYPE, bool>()) {
 		return PhysicalType::BOOL;
 	} else if (std::is_same<TYPE, int8_t>()) {
 		return PhysicalType::INT8;
@@ -234,7 +222,7 @@ auto VisitPhysicalType(PhysicalType type, OP &&op) {
 	default:
 		break;
 	}
-	throw InternalException("Unsupported physical type %s", TypeIdToString(type));
+	throw InternalException("Unsupported physical type %s", magic_enum::enum_name(type));
 }
 
 } // namespace duckdb

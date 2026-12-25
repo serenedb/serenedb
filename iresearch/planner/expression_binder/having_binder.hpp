@@ -20,12 +20,11 @@ public:
 	HavingBinder(Binder &binder, ClientContext &context, BoundSelectNode &node, AggregateHandling aggregate_handling);
 
 public:
-	unique_ptr<ColumnQualifier> CreateColumnQualifier() override;
+	std::unique_ptr<ColumnQualifier> CreateColumnQualifier() override;
 
 protected:
-	BindResult BindLambdaReference(LambdaRefExpression &expr, idx_t depth);
 	BindResult BindWindowExpression(WindowExpression &expr, idx_t depth) override;
-	BindResult BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
+	BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
 
 public:
 	ColumnAliasBinder column_alias_binder;

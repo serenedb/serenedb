@@ -4,13 +4,11 @@ query
 SHOW ALL;
 ----
 name	setting	description
-__iceberg_unsafe_struct_null_default_interp	NULL	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
-access_mode	automatic	Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).
+__iceberg_unsafe_struct_null_default_interp	(empty)	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
 allocator_background_threads	off	Whether to enable the allocator background threads.
 allocator_bulk_deallocation_flush_threshold	512.0 MiB	If a bulk deallocation larger than this occurs, flush outstanding allocations.
 allocator_flush_threshold	134217728B	Peak allocation threshold at which to flush the allocator after completing a task.
 allow_asterisks_in_http_paths	off	Allow '*' character in URLs users can query
-allow_persistent_secrets	on	Allow the creation of persistent secrets that are stored and loaded on restarts.
 allow_unredacted_secrets	off	Allow printing unredacted secrets.
 allowed_configs	[]	List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.
 allowed_directories	[]	List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.
@@ -26,17 +24,17 @@ arrow_output_version	1.0	Whether strings should be produced in Utf8View format i
 asof_loop_join_threshold	64	The maximum number of rows we need on the left side of an ASOF join to use a nested loop join.
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
-azure_account_name	NULL	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	1	Enable/disable the caching of some context when performing queries. This cache is by default enable, and will for a given connection keep a local context when performing a query. If you suspect that the caching is causing some side effect you can try to disable it by setting this option to false.
-azure_credential_chain	NULL	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
+azure_account_name	(empty)	Azure account name, when set, the extension will attempt to automatically detect credentials
+azure_context_caching	on	Has no effect.
+azure_credential_chain	(empty)	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
-azure_http_proxy	NULL	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
-azure_http_stats	0	Include http info from the Azure Storage in the explain analyze statement.
-azure_proxy_password	NULL	Http proxy password if needed.
-azure_proxy_user_name	NULL	Http proxy user name if needed.
+azure_http_proxy	(empty)	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
+azure_http_stats	off	Include http info from the Azure Storage in the explain analyze statement.
+azure_proxy_password	(empty)	Http proxy password if needed.
+azure_proxy_user_name	(empty)	Http proxy user name if needed.
 azure_read_buffer_size	8388608	Size of the read buffer.
-azure_storage_connection_string	NULL	Azure connection string, used for authenticating and configuring azure requests
-azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 × azure_write_block_size bytes.
+azure_storage_connection_string	(empty)	Azure connection string, used for authenticating and configuring azure requests
+azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
@@ -46,19 +44,10 @@ ca_cert_file	(empty)	Path to a custom certificate file for self-signed certifica
 cache_local_files	off	Whether the external file cache also caches local files. Remote files are always cached.
 Calendar	gregorian	The current calendar
 catalog_error_max_schemas	100	The maximum number of schemas in the catalog that the system will scan to generate the "did you mean..." error message.
-ch_binary_as_blob	off	Read ClickHouse String/FixedString columns as BLOB instead of VARCHAR
-ch_connection_cache	on	Whether to reuse (pool) ClickHouse connections across statements; setting this to false bypasses the connection pool entirely (dynamic kill switch)
 ch_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 ch_order_pushdown	on	Push ORDER BY and LIMIT clauses to ClickHouse (default: true)
-ch_pool_acquire_mode	force	How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)
-ch_pool_enable_reaper_thread	on	Whether to run the pool reaper thread that periodically closes connections exceeding 'ch_pool_max_lifetime_millis' or 'ch_pool_idle_timeout_millis'
-ch_pool_enable_thread_local_cache	off	Whether to enable the connection caching in thread-local cache. Such connections are pinned to their threads and are not made available to other threads, while still taking a place in the pool
-ch_pool_idle_timeout_millis	60000	Maximum number of milliseconds a connection can sit idle in the pool; checked on lease and, with the reaper thread enabled, in the background
-ch_pool_max_connections	<slt:ignore>	Maximum number of connections that are allowed to be cached in a connection pool for each attached ClickHouse database
-ch_pool_max_lifetime_millis	0	Maximum number of milliseconds a connection can be kept open; checked on lease/return and, with the reaper thread enabled, in the background
-ch_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken
-ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
-check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
+ch_statement_timeout_millis	(empty)	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
+check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
@@ -66,52 +55,40 @@ compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted ind
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
-compaction_threads	0	Background compactions that run at once, over all tables and inverted indexes on views. 0 chooses it from the machine: a quarter of its cores minus one, at least 1. Raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
+compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
-custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
-default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
+default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-delim_join_as_cte	on	Rewrite delim joins to materialized CTEs during dependent join flattening.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
-enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
+enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
-enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
+enable_logging	on	Enables the logger.
 enable_optimizer	on	Whether the query optimizer is enabled.
-enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
+enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Enable server side certificate verification.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
+enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
 enabled_log_types	(empty)	Sets the list of enabled log types.
-error_on_division_by_zero	on	Throw an error instead of returning NULL when dividing by zero.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
-experimental_metadata_reuse	on	EXPERIMENTAL: Re-use row group and table metadata when checkpointing.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
 explain_output_format	SERVER	Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats)
 external_file_cache_local_max_block_size	4194304	Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.
@@ -129,13 +106,14 @@ force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
-gcs_user_project	NULL	GCS billing project for Requester Pays
-geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+gcs_user_project	(empty)	GCS billing project for Requester Pays
+geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
+hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
 home_directory	(empty)	Sets the home directory of the database instance.
-http_client_pool_capacity	<slt:ignore>	HTTP client pool capacity derived from CPU and async thread counts unless explicitly set
-http_connect_timeout_ms	2000	How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds); never longer than http_timeout
+http_client_pool_capacity	<slt:ignore>	Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set
+http_connect_timeout_ms	2000	How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds), 0 for no limit; never longer than http_timeout
 http_keep_alive	on	Keep alive connections. Setting this to false can help when running into connection failures
 http_proxy	(empty)	The HTTP proxy host. Defaults to the HTTP_PROXY environment variable.
 http_proxy_password	(empty)	The password for the HTTP proxy.
@@ -143,8 +121,8 @@ http_proxy_username	(empty)	The username for the HTTP proxy.
 http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
-http_timeout	30	HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+http_timeout	30	HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server; off, every request opens its own connection.
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.
@@ -157,7 +135,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
@@ -167,10 +144,8 @@ json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
-legacy_disable_null_type	off	When enabled, prevent the NULL type from leaving the binder.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
-log_query_path	(empty)	Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
@@ -178,6 +153,7 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
+max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
 max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
@@ -188,69 +164,47 @@ memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
-null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
-operator_memory_limit	NULL	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
+operator_memory_limit	(empty)	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
 order_by_non_integer_literal	off	Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.
 ordered_aggregate_threshold	262144	The number of rows to accumulate before sorting.
 parquet_metadata_cache	off	Cache Parquet metadata - useful when reading the same files multiple times
-parquet_prefetch_column_gap	NULL	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
+parquet_prefetch_column_gap	(empty)	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
 partitioned_write_flush_threshold	524288	The number of rows threshold after which a thread state is flushed when writing using PARTITION_BY.
 partitioned_write_max_open_files	100	The maximum amount of files the system can keep open before flushing to disk when writing using PARTITION_BY.
 password_encryption	scram-sha-256	Chooses the algorithm for encrypting passwords.
 perfect_ht_threshold	12	Threshold in bytes for when to use a perfect hash table.
-pg_array_as_varchar	off	Read Postgres arrays as varchar - enables reading mixed dimensional arrays
-pg_connection_cache	on	Whether or not to use the connection pooling. This option is deprecated, instead to disable the connection pooling use "SET pg_pool_max_connections=0" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=0)" for already attached Postgres databases.
-pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres connections. This option is deprecated, instead use "SET pg_pool_max_connections = 42" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)" for already attached Postgres databases.
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
-pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
-pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
+pg_idle_in_transaction_timeout_millis	(empty)	Postgres idle in transaction timeout in milliseconds to set on scan connections
+pg_null_byte_replacement	(empty)	When writing NULL bytes to Postgres, replace them with the given character
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
-pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)
 pg_pages_per_task	1000	The amount of pages per task
-pg_pool_acquire_mode	force	How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)
-pg_pool_enable_reaper_thread	on	Whether to enable the connection pool reaper thread, that periodically scans the pool to check the 'max_lifetime_millis' and 'idle_timeout_millis' and closes the connection which exceed the specified values. Either 'max_lifetime_millis' or 'idle_timeout_millis' must be set to a non-zero value for this option to be effective. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_reaper_thread=TRUE)"
-pg_pool_enable_thread_local_cache	off	Whether to enable the connection caching in thread-local cache. Such connections are getting pinned to the threads and are not made available to other threads, while still taking the place in the pool. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_thread_local_cache=FALSE)"
-pg_pool_health_check_query	SELECT 1	The query that is used to check that the connection is healthy. Setting this option to an empty string disables the health check. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', health_check_query=SELECT 42)"
-pg_pool_idle_timeout_millis	60000	Maximum number of milliseconds the connection can be kept idle in the pool. This number is checked when the connection is taken from the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', idle_timeout_millis=300000)"
-pg_pool_max_connections	<slt:ignore>	Maximum number of connections that are allowed to be cached in a connection pool for each attached Postgres database. This number can be temporary exceeded when parallel scans are used. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)"
-pg_pool_max_lifetime_millis	0	Maximum number of milliseconds the connection can be kept open. This number is checked when the connection is taken from the pool and returned to the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_lifetime_millis=600000)"
-pg_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', wait_timeout_millis=60000)"
-pg_staleness_query	NULL	Custom query used in place of the default table staleness query when pg_staleness_query_enabled resolves to true. Must contain a ${SCHEMA} placeholder and return at least 3 columns (identity, name, revision marker). Empty (default) uses the built-in pg_class/xmin query.
-pg_staleness_query_enabled	off	Whether or not the table catalog cache checks Postgres for external DDL changes before serving a cache hit (default: false).
-pg_statement_timeout_millis	NULL	Postgres statement timeout in milliseconds to set on scan connections
-pg_use_binary_copy	on	Whether or not to use BINARY copy to read data
+pg_statement_timeout_millis	(empty)	Postgres statement timeout in milliseconds to set on scan connections
 pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
-pg_use_information_schema_introspection	off	Use SQL-standard information_schema views for ATTACH-time schema discovery instead of pg_catalog.For compatibility with pg protocol compatible databases like spanner, cockroach, redshift, ...
-pg_use_text_protocol	off	Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
-preserve_identifier_case	lowercase	How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
-profile_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).
 profiling_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_renderer_settings	{}	A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.
 progress_bar_time	2000	Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
-regex_match_operator_semantics	partial	Configures whether regex match operators use partial or full string matching.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
+request.jwt.claims	NULL	The claims of the token the session logged in with, as JSON, which such a session cannot change. Other sessions may set it.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
 row_security	on	Not used. Added for PostgreSQL compatibility only.
-rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estimated number of matching rows is at or below this count, regardless of rtree_index_scan_ratio
-rtree_index_scan_ratio	0.075	the maximum estimated fraction of a table's rows that a bounding-box filter may match for an R-tree index scan to be used instead of a full table scan
-s3_access_key_id	NULL	S3 Access Key ID
+s3_access_key_id	(empty)	S3 Access Key ID
 s3_allow_recursive_globbing	on	Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)
-s3_endpoint	NULL	S3 Endpoint
-s3_kms_key_id	NULL	S3 KMS Key ID
+s3_enable_deprecated_url_parameters	(empty)	Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.
+s3_endpoint	(empty)	S3 Endpoint
+s3_kms_key_id	(empty)	S3 KMS Key ID
 s3_list_concurrency	256	Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by async_threads + 1 and shrinks automatically when the server throttles.
-s3_region	NULL	S3 Region
+s3_region	(empty)	S3 Region
 s3_requester_pays	off	S3 use requester pays mode
-s3_secret_access_key	NULL	S3 Access Key
-s3_session_token	NULL	S3 Session Token
+s3_secret_access_key	(empty)	S3 Access Key
+s3_session_token	(empty)	S3 Session Token
 s3_upload_checksum	on	Send the CRC32C of every S3 upload, which the store checks against the bytes it receives and keeps with the object; for stores that refuse checksums, turn it off
 s3_uploader_max_filesize	80GB	Maximum size of an S3 upload
 s3_uploader_max_parts_per_file	10000	Maximum number of parts in an S3 multipart upload
@@ -260,7 +214,6 @@ s3_url_scheme_aliases	[]	Additional URL schemes routed to the S3-compatible file
 s3_url_style	vhost	S3 URL style
 s3_use_ssl	on	S3 use SSL
 s3_version_id_pinning	off	Pin S3 reads to a specific object version for consistency
-scalar_subquery_error_on_multiple_rows	on	Deprecated setting. Throw an error when a scalar subquery returns more than one row. This will become the default behavior. When disabled, an arbitrary row is returned instead.
 schema	public	Sets the default search schema. Equivalent to setting search_path to a single value.
 scram_iterations	4096	Sets the iteration count for SCRAM secret generation.
 sdb_ai_allow_insecure_endpoint	off	When false, AI functions refuse a secret whose base_url sends requests over plain http:// to a host other than localhost, 127.0.0.0/8 or ::1, because the prompts and the API key would travel unencrypted. Default: false.
@@ -283,7 +236,7 @@ sdb_disable_top_k_optimization	off	When true, the optimizer skips pulling `ORDER
 sdb_hnsw_column_filter	auto	How an HNSW graph walk answers a predicate the columnstore can evaluate: 'fold' evaluates one only the columnstore answers over the whole segment before the walk, and takes one the index answers from the index; 'read' reads the columns of each row the walk reaches, including for predicates the index answers; 'auto' reads while the walk is expected to reach few enough rows for that to cost less than the fold, or than the index where the index answers the predicate, weighing what one read costs in the columns' encodings. Default 'auto'.
 sdb_hnsw_ef_search	-1	Search-time beam width (ef) of each segment's HNSW search. Higher values improve recall at the cost of latency. A value is used as written, floored only at what a segment must return for the query's LIMIT. -1 (the default) lets the engine choose: the index's ef_construction or the LIMIT, whichever is larger, so an untuned query keeps its recall at any LIMIT. With a quantized index every hit of the beam is rescored exactly.
 sdb_hnsw_filter_mode	auto	How an HNSW vector index answers a query with a WHERE: 'auto' picks by the predicate's estimated selectivity, and walks as 'twohop' where a vector's code is long enough that crossing a rejected row costs less than scoring it; 'scan' scores every row the predicate admits; 'walk' walks the graph scoring every neighbour and passing through rejected rows; 'prune' walks scoring and expanding admitted rows only; 'twohop' walks expanding a rejected row's neighbours in its place; 'bridge' walks scoring every neighbour but expanding a rejected row into admitted ones only. Default 'auto'.
-sdb_ident	(empty)	User name maps (pg_ident.conf syntax) as a single string: one "map system-user role" line per mapping, used by the map= option of ident, peer, cert and oauth rules in hba; applied to connections opened after the SET. Empty means no maps. Server-global.
+sdb_ident	(empty)	User name maps (pg_ident.conf syntax) as a single string: one "map system-user role" line per mapping, used by the map= option of ident, peer, cert, oauth and jwt rules in hba; applied to connections opened after the SET. Empty means no maps. Server-global.
 sdb_index_profile_nodes	off	When true, a profiled inverted-index scan also times the nested parts of its execution plans, at a cost per document. Default: false.
 sdb_ivf_max_search_fanout	-1	Upper bound on the beam of the descent through a multi-level IVF centroid tree, where each level keeps the beam's worth of its nearest centroids and scores only their children. The beam follows sdb_ivf_search_nprobe as the query resolves it; a narrower one scores fewer centroids at some recall cost. Applied after sdb_ivf_min_search_fanout. -1 (the default) leaves the beam unbounded.
 sdb_ivf_min_search_fanout	-1	Lower bound on the beam of the descent through a multi-level IVF centroid tree, where each level keeps the beam's worth of its nearest centroids and scores only their children. The beam follows sdb_ivf_search_nprobe as the query resolves it; a wider one reaches clusters a narrow descent misses, and one as wide as the segment's list count makes the descent exact. -1 (the default) leaves the beam unbounded.
@@ -294,33 +247,31 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
+sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
-search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
-secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.
+search_path	<slt:ignore>	Sets the schema search order for names that are not schema-qualified.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
 server_encoding	UTF8	Shows the server (database) character set encoding.
 server_version	18.6	Shows the server version.
 server_version_num	180006	Shows the server version as an integer.
 session_replication_role	origin	Sets the session's behavior for triggers and rewrite rules.
-show_behavior	SETTING	Configures how SHOW resolves a bare identifier. 'auto' describes a table if one exists, else it describes a setting (deprecated). 'table' always describes a table, and 'setting' always describes a setting.
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
-storage_compatibility_version	latest	Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from the version of the running database.
-streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
-table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
 tracked_metrics	[*]	A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].
+transaction_deferrable	off	Whether to defer a read-only serializable transaction until it can be executed with no possible serialization failures.
 transaction_isolation	repeatable read	Sets the current transaction's isolation level.
+transaction_read_only	off	Sets the current transaction's read-only status.
 transaction_timeout	0	Not used. Added for PostgreSQL compatibility only.
 unsafe_disable_etag_checks	off	Disable checks on ETag consistency
 unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) to find the latest version metadata. This could result in reading an uncommitted version.
@@ -329,8 +280,7 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
-worker_threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.
 
 
@@ -344,13 +294,11 @@ query
 SHOW ALL;
 ----
 name	setting	description
-__iceberg_unsafe_struct_null_default_interp	NULL	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
-access_mode	automatic	Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).
+__iceberg_unsafe_struct_null_default_interp	(empty)	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
 allocator_background_threads	off	Whether to enable the allocator background threads.
 allocator_bulk_deallocation_flush_threshold	512.0 MiB	If a bulk deallocation larger than this occurs, flush outstanding allocations.
 allocator_flush_threshold	134217728B	Peak allocation threshold at which to flush the allocator after completing a task.
 allow_asterisks_in_http_paths	off	Allow '*' character in URLs users can query
-allow_persistent_secrets	on	Allow the creation of persistent secrets that are stored and loaded on restarts.
 allow_unredacted_secrets	off	Allow printing unredacted secrets.
 allowed_configs	[]	List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.
 allowed_directories	[]	List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.
@@ -366,17 +314,17 @@ arrow_output_version	1.0	Whether strings should be produced in Utf8View format i
 asof_loop_join_threshold	64	The maximum number of rows we need on the left side of an ASOF join to use a nested loop join.
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
-azure_account_name	NULL	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	1	Enable/disable the caching of some context when performing queries. This cache is by default enable, and will for a given connection keep a local context when performing a query. If you suspect that the caching is causing some side effect you can try to disable it by setting this option to false.
-azure_credential_chain	NULL	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
+azure_account_name	(empty)	Azure account name, when set, the extension will attempt to automatically detect credentials
+azure_context_caching	on	Has no effect.
+azure_credential_chain	(empty)	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
-azure_http_proxy	NULL	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
-azure_http_stats	0	Include http info from the Azure Storage in the explain analyze statement.
-azure_proxy_password	NULL	Http proxy password if needed.
-azure_proxy_user_name	NULL	Http proxy user name if needed.
+azure_http_proxy	(empty)	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
+azure_http_stats	off	Include http info from the Azure Storage in the explain analyze statement.
+azure_proxy_password	(empty)	Http proxy password if needed.
+azure_proxy_user_name	(empty)	Http proxy user name if needed.
 azure_read_buffer_size	8388608	Size of the read buffer.
-azure_storage_connection_string	NULL	Azure connection string, used for authenticating and configuring azure requests
-azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 × azure_write_block_size bytes.
+azure_storage_connection_string	(empty)	Azure connection string, used for authenticating and configuring azure requests
+azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
@@ -386,19 +334,10 @@ ca_cert_file	(empty)	Path to a custom certificate file for self-signed certifica
 cache_local_files	off	Whether the external file cache also caches local files. Remote files are always cached.
 Calendar	gregorian	The current calendar
 catalog_error_max_schemas	100	The maximum number of schemas in the catalog that the system will scan to generate the "did you mean..." error message.
-ch_binary_as_blob	off	Read ClickHouse String/FixedString columns as BLOB instead of VARCHAR
-ch_connection_cache	on	Whether to reuse (pool) ClickHouse connections across statements; setting this to false bypasses the connection pool entirely (dynamic kill switch)
 ch_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 ch_order_pushdown	on	Push ORDER BY and LIMIT clauses to ClickHouse (default: true)
-ch_pool_acquire_mode	force	How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)
-ch_pool_enable_reaper_thread	on	Whether to run the pool reaper thread that periodically closes connections exceeding 'ch_pool_max_lifetime_millis' or 'ch_pool_idle_timeout_millis'
-ch_pool_enable_thread_local_cache	off	Whether to enable the connection caching in thread-local cache. Such connections are pinned to their threads and are not made available to other threads, while still taking a place in the pool
-ch_pool_idle_timeout_millis	60000	Maximum number of milliseconds a connection can sit idle in the pool; checked on lease and, with the reaper thread enabled, in the background
-ch_pool_max_connections	<slt:ignore>	Maximum number of connections that are allowed to be cached in a connection pool for each attached ClickHouse database
-ch_pool_max_lifetime_millis	0	Maximum number of milliseconds a connection can be kept open; checked on lease/return and, with the reaper thread enabled, in the background
-ch_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken
-ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
-check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
+ch_statement_timeout_millis	(empty)	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
+check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
@@ -406,52 +345,40 @@ compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted ind
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
-compaction_threads	0	Background compactions that run at once, over all tables and inverted indexes on views. 0 chooses it from the machine: a quarter of its cores minus one, at least 1. Raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
+compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
-custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
-default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
+default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-delim_join_as_cte	on	Rewrite delim joins to materialized CTEs during dependent join flattening.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
-enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
+enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
-enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
+enable_logging	on	Enables the logger.
 enable_optimizer	on	Whether the query optimizer is enabled.
-enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
+enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Enable server side certificate verification.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
+enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
 enabled_log_types	(empty)	Sets the list of enabled log types.
-error_on_division_by_zero	on	Throw an error instead of returning NULL when dividing by zero.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
-experimental_metadata_reuse	on	EXPERIMENTAL: Re-use row group and table metadata when checkpointing.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
 explain_output_format	SERVER	Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats)
 external_file_cache_local_max_block_size	4194304	Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.
@@ -469,13 +396,14 @@ force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
-gcs_user_project	NULL	GCS billing project for Requester Pays
-geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+gcs_user_project	(empty)	GCS billing project for Requester Pays
+geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
+hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
 home_directory	(empty)	Sets the home directory of the database instance.
-http_client_pool_capacity	<slt:ignore>	HTTP client pool capacity derived from CPU and async thread counts unless explicitly set
-http_connect_timeout_ms	2000	How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds); never longer than http_timeout
+http_client_pool_capacity	<slt:ignore>	Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set
+http_connect_timeout_ms	2000	How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds), 0 for no limit; never longer than http_timeout
 http_keep_alive	on	Keep alive connections. Setting this to false can help when running into connection failures
 http_proxy	(empty)	The HTTP proxy host. Defaults to the HTTP_PROXY environment variable.
 http_proxy_password	(empty)	The password for the HTTP proxy.
@@ -483,8 +411,8 @@ http_proxy_username	(empty)	The username for the HTTP proxy.
 http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
-http_timeout	30	HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+http_timeout	30	HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server; off, every request opens its own connection.
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.
@@ -497,7 +425,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
@@ -507,10 +434,8 @@ json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
-legacy_disable_null_type	off	When enabled, prevent the NULL type from leaving the binder.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
-log_query_path	(empty)	Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
@@ -518,6 +443,7 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
+max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
 max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
@@ -528,69 +454,47 @@ memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
-null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
-operator_memory_limit	NULL	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
+operator_memory_limit	(empty)	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
 order_by_non_integer_literal	off	Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.
 ordered_aggregate_threshold	262144	The number of rows to accumulate before sorting.
 parquet_metadata_cache	off	Cache Parquet metadata - useful when reading the same files multiple times
-parquet_prefetch_column_gap	NULL	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
+parquet_prefetch_column_gap	(empty)	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
 partitioned_write_flush_threshold	524288	The number of rows threshold after which a thread state is flushed when writing using PARTITION_BY.
 partitioned_write_max_open_files	100	The maximum amount of files the system can keep open before flushing to disk when writing using PARTITION_BY.
 password_encryption	scram-sha-256	Chooses the algorithm for encrypting passwords.
 perfect_ht_threshold	12	Threshold in bytes for when to use a perfect hash table.
-pg_array_as_varchar	off	Read Postgres arrays as varchar - enables reading mixed dimensional arrays
-pg_connection_cache	on	Whether or not to use the connection pooling. This option is deprecated, instead to disable the connection pooling use "SET pg_pool_max_connections=0" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=0)" for already attached Postgres databases.
-pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres connections. This option is deprecated, instead use "SET pg_pool_max_connections = 42" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)" for already attached Postgres databases.
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
-pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
-pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
+pg_idle_in_transaction_timeout_millis	(empty)	Postgres idle in transaction timeout in milliseconds to set on scan connections
+pg_null_byte_replacement	(empty)	When writing NULL bytes to Postgres, replace them with the given character
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
-pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)
 pg_pages_per_task	1000	The amount of pages per task
-pg_pool_acquire_mode	force	How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)
-pg_pool_enable_reaper_thread	on	Whether to enable the connection pool reaper thread, that periodically scans the pool to check the 'max_lifetime_millis' and 'idle_timeout_millis' and closes the connection which exceed the specified values. Either 'max_lifetime_millis' or 'idle_timeout_millis' must be set to a non-zero value for this option to be effective. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_reaper_thread=TRUE)"
-pg_pool_enable_thread_local_cache	off	Whether to enable the connection caching in thread-local cache. Such connections are getting pinned to the threads and are not made available to other threads, while still taking the place in the pool. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_thread_local_cache=FALSE)"
-pg_pool_health_check_query	SELECT 1	The query that is used to check that the connection is healthy. Setting this option to an empty string disables the health check. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', health_check_query=SELECT 42)"
-pg_pool_idle_timeout_millis	60000	Maximum number of milliseconds the connection can be kept idle in the pool. This number is checked when the connection is taken from the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', idle_timeout_millis=300000)"
-pg_pool_max_connections	<slt:ignore>	Maximum number of connections that are allowed to be cached in a connection pool for each attached Postgres database. This number can be temporary exceeded when parallel scans are used. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)"
-pg_pool_max_lifetime_millis	0	Maximum number of milliseconds the connection can be kept open. This number is checked when the connection is taken from the pool and returned to the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_lifetime_millis=600000)"
-pg_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken. This option only applies to newly attached Postgres databases, to configure a database that is already attached use "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', wait_timeout_millis=60000)"
-pg_staleness_query	NULL	Custom query used in place of the default table staleness query when pg_staleness_query_enabled resolves to true. Must contain a ${SCHEMA} placeholder and return at least 3 columns (identity, name, revision marker). Empty (default) uses the built-in pg_class/xmin query.
-pg_staleness_query_enabled	off	Whether or not the table catalog cache checks Postgres for external DDL changes before serving a cache hit (default: false).
-pg_statement_timeout_millis	NULL	Postgres statement timeout in milliseconds to set on scan connections
-pg_use_binary_copy	on	Whether or not to use BINARY copy to read data
+pg_statement_timeout_millis	(empty)	Postgres statement timeout in milliseconds to set on scan connections
 pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
-pg_use_information_schema_introspection	off	Use SQL-standard information_schema views for ATTACH-time schema discovery instead of pg_catalog.For compatibility with pg protocol compatible databases like spanner, cockroach, redshift, ...
-pg_use_text_protocol	off	Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
-preserve_identifier_case	lowercase	How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
-profile_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).
 profiling_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_renderer_settings	{}	A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.
 progress_bar_time	2000	Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
-regex_match_operator_semantics	partial	Configures whether regex match operators use partial or full string matching.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
+request.jwt.claims	NULL	The claims of the token the session logged in with, as JSON, which such a session cannot change. Other sessions may set it.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
 row_security	on	Not used. Added for PostgreSQL compatibility only.
-rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estimated number of matching rows is at or below this count, regardless of rtree_index_scan_ratio
-rtree_index_scan_ratio	0.075	the maximum estimated fraction of a table's rows that a bounding-box filter may match for an R-tree index scan to be used instead of a full table scan
-s3_access_key_id	NULL	S3 Access Key ID
+s3_access_key_id	(empty)	S3 Access Key ID
 s3_allow_recursive_globbing	on	Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)
-s3_endpoint	NULL	S3 Endpoint
-s3_kms_key_id	NULL	S3 KMS Key ID
+s3_enable_deprecated_url_parameters	(empty)	Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.
+s3_endpoint	(empty)	S3 Endpoint
+s3_kms_key_id	(empty)	S3 KMS Key ID
 s3_list_concurrency	256	Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by async_threads + 1 and shrinks automatically when the server throttles.
-s3_region	NULL	S3 Region
+s3_region	(empty)	S3 Region
 s3_requester_pays	off	S3 use requester pays mode
-s3_secret_access_key	NULL	S3 Access Key
-s3_session_token	NULL	S3 Session Token
+s3_secret_access_key	(empty)	S3 Access Key
+s3_session_token	(empty)	S3 Session Token
 s3_upload_checksum	on	Send the CRC32C of every S3 upload, which the store checks against the bytes it receives and keeps with the object; for stores that refuse checksums, turn it off
 s3_uploader_max_filesize	80GB	Maximum size of an S3 upload
 s3_uploader_max_parts_per_file	10000	Maximum number of parts in an S3 multipart upload
@@ -600,7 +504,6 @@ s3_url_scheme_aliases	[]	Additional URL schemes routed to the S3-compatible file
 s3_url_style	vhost	S3 URL style
 s3_use_ssl	on	S3 use SSL
 s3_version_id_pinning	off	Pin S3 reads to a specific object version for consistency
-scalar_subquery_error_on_multiple_rows	on	Deprecated setting. Throw an error when a scalar subquery returns more than one row. This will become the default behavior. When disabled, an arbitrary row is returned instead.
 schema	public	Sets the default search schema. Equivalent to setting search_path to a single value.
 scram_iterations	4096	Sets the iteration count for SCRAM secret generation.
 sdb_ai_allow_insecure_endpoint	off	When false, AI functions refuse a secret whose base_url sends requests over plain http:// to a host other than localhost, 127.0.0.0/8 or ::1, because the prompts and the API key would travel unencrypted. Default: false.
@@ -623,7 +526,7 @@ sdb_disable_top_k_optimization	off	When true, the optimizer skips pulling `ORDER
 sdb_hnsw_column_filter	auto	How an HNSW graph walk answers a predicate the columnstore can evaluate: 'fold' evaluates one only the columnstore answers over the whole segment before the walk, and takes one the index answers from the index; 'read' reads the columns of each row the walk reaches, including for predicates the index answers; 'auto' reads while the walk is expected to reach few enough rows for that to cost less than the fold, or than the index where the index answers the predicate, weighing what one read costs in the columns' encodings. Default 'auto'.
 sdb_hnsw_ef_search	-1	Search-time beam width (ef) of each segment's HNSW search. Higher values improve recall at the cost of latency. A value is used as written, floored only at what a segment must return for the query's LIMIT. -1 (the default) lets the engine choose: the index's ef_construction or the LIMIT, whichever is larger, so an untuned query keeps its recall at any LIMIT. With a quantized index every hit of the beam is rescored exactly.
 sdb_hnsw_filter_mode	auto	How an HNSW vector index answers a query with a WHERE: 'auto' picks by the predicate's estimated selectivity, and walks as 'twohop' where a vector's code is long enough that crossing a rejected row costs less than scoring it; 'scan' scores every row the predicate admits; 'walk' walks the graph scoring every neighbour and passing through rejected rows; 'prune' walks scoring and expanding admitted rows only; 'twohop' walks expanding a rejected row's neighbours in its place; 'bridge' walks scoring every neighbour but expanding a rejected row into admitted ones only. Default 'auto'.
-sdb_ident	(empty)	User name maps (pg_ident.conf syntax) as a single string: one "map system-user role" line per mapping, used by the map= option of ident, peer, cert and oauth rules in hba; applied to connections opened after the SET. Empty means no maps. Server-global.
+sdb_ident	(empty)	User name maps (pg_ident.conf syntax) as a single string: one "map system-user role" line per mapping, used by the map= option of ident, peer, cert, oauth and jwt rules in hba; applied to connections opened after the SET. Empty means no maps. Server-global.
 sdb_index_profile_nodes	off	When true, a profiled inverted-index scan also times the nested parts of its execution plans, at a cost per document. Default: false.
 sdb_ivf_max_search_fanout	-1	Upper bound on the beam of the descent through a multi-level IVF centroid tree, where each level keeps the beam's worth of its nearest centroids and scores only their children. The beam follows sdb_ivf_search_nprobe as the query resolves it; a narrower one scores fewer centroids at some recall cost. Applied after sdb_ivf_min_search_fanout. -1 (the default) leaves the beam unbounded.
 sdb_ivf_min_search_fanout	-1	Lower bound on the beam of the descent through a multi-level IVF centroid tree, where each level keeps the beam's worth of its nearest centroids and scores only their children. The beam follows sdb_ivf_search_nprobe as the query resolves it; a wider one reaches clusters a narrow descent misses, and one as wide as the segment's list count makes the descent exact. -1 (the default) leaves the beam unbounded.
@@ -634,33 +537,31 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
+sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
-search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
-secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.
+search_path	<slt:ignore>	Sets the schema search order for names that are not schema-qualified.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
 server_encoding	UTF8	Shows the server (database) character set encoding.
 server_version	18.6	Shows the server version.
 server_version_num	180006	Shows the server version as an integer.
 session_replication_role	origin	Sets the session's behavior for triggers and rewrite rules.
-show_behavior	SETTING	Configures how SHOW resolves a bare identifier. 'auto' describes a table if one exists, else it describes a setting (deprecated). 'table' always describes a table, and 'setting' always describes a setting.
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
-storage_compatibility_version	latest	Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from the version of the running database.
-streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
-table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
 tracked_metrics	[*]	A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].
+transaction_deferrable	off	Whether to defer a read-only serializable transaction until it can be executed with no possible serialization failures.
 transaction_isolation	read committed	Sets the current transaction's isolation level.
+transaction_read_only	off	Sets the current transaction's read-only status.
 transaction_timeout	0	Not used. Added for PostgreSQL compatibility only.
 unsafe_disable_etag_checks	off	Disable checks on ETag consistency
 unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) to find the latest version metadata. This could result in reading an uncommitted version.
@@ -669,6 +570,5 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
-worker_threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.

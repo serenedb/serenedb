@@ -24,7 +24,7 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_COPY_TO_FILE;
 
 public:
-	LogicalCopyToFile(CopyFunction function, unique_ptr<FunctionData> bind_data, unique_ptr<CopyInfo> copy_info,
+	LogicalCopyToFile(CopyFunction function, std::unique_ptr<FunctionData> bind_data, std::unique_ptr<CopyInfo> copy_info,
 	                  TableIndex table_index)
 	    : LogicalOperator(LogicalOperatorType::LOGICAL_COPY_TO_FILE), function(std::move(function)),
 	      bind_data(std::move(bind_data)), copy_info(std::move(copy_info)), table_index(table_index) {
@@ -32,14 +32,14 @@ public:
 
 public:
 	CopyFunction function;
-	unique_ptr<FunctionData> bind_data;
-	unique_ptr<CopyInfo> copy_info;
+	std::unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<CopyInfo> copy_info;
 	TableIndex table_index;
 
 	std::string file_path;
 	bool use_tmp_file;
 	FilenamePattern filename_pattern;
-	string file_extension;
+	std::string file_extension;
 	CopyOverwriteMode overwrite_mode;
 	bool per_thread_output;
 	optional_idx batch_size;
@@ -54,25 +54,20 @@ public:
 	bool write_empty_file = true;
 	bool hive_file_pattern = true;
 	PreserveOrderType preserve_order = PreserveOrderType::AUTOMATIC;
-	vector<idx_t> partition_columns;
-	vector<BoundOrderByNode> order_columns;
+	std::vector<idx_t> partition_columns;
+	std::vector<BoundOrderByNode> order_columns;
 	//! Directory of a partition's files relative to file_path (see PhysicalCopyToFile)
-	unique_ptr<Expression> partition_path_expression;
+	std::unique_ptr<Expression> partition_path_expression;
 
-	vector<Identifier> names;
-	vector<Identifier> query_names;
-	vector<LogicalType> expected_types;
+	std::vector<Identifier> names;
+	std::vector<Identifier> query_names;
+	std::vector<LogicalType> expected_types;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	idx_t EstimateCardinality(ClientContext &context) override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-	static vector<LogicalType> GetTypesWithoutPartitions(const vector<LogicalType> &col_types,
-	                                                     const vector<idx_t> &part_cols, bool write_part_cols);
-	static vector<Identifier> GetNamesWithoutPartitions(const vector<Identifier> &col_names,
-	                                                    const vector<column_t> &part_cols, bool write_part_cols);
-	vector<TableIndex> GetTableIndex() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
 
 protected:
 	void ResolveTypes() override {

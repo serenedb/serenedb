@@ -1,224 +1,185 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/function_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/vector.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
-// An argument passed to a function, consisting of an optional name and an expression.
-// The name is used for named arguments, and the expression is the value of the argument.
 class FunctionArgument {
-public:
-	// NOLINTNEXTLINE (allow implicit conversions)
-	FunctionArgument(unique_ptr<ParsedExpression> expression_p) : expression(std::move(expression_p)) {
-	}
+ public:
+  FunctionArgument(std::unique_ptr<ParsedExpression> expression)
+    : expression{std::move(expression)} {}
+  FunctionArgument(Identifier name,
+                   std::unique_ptr<ParsedExpression> expression)
+    : name{std::move(name)}, expression{std::move(expression)} {}
 
-	FunctionArgument(Identifier name_p, unique_ptr<ParsedExpression> expression_p)
-	    : name(std::move(name_p)), expression(std::move(expression_p)) {
-	}
+  const Identifier& GetName() const noexcept { return name; }
+  bool HasName() const noexcept { return !name.empty(); }
 
-	const Identifier &GetName() const {
-		return name;
-	}
+  std::unique_ptr<ParsedExpression>& GetExpressionMutable() noexcept {
+    return expression;
+  }
+  const ParsedExpression& GetExpression() const noexcept { return *expression; }
 
-	bool HasName() const {
-		return !name.empty();
-	}
+  FunctionArgument Copy() const {
+    return {name, expression ? expression->Copy() : nullptr};
+  }
 
-	unique_ptr<ParsedExpression> &GetExpressionMutable() {
-		return expression;
-	}
-	const ParsedExpression &GetExpression() const {
-		return *expression;
-	}
+  bool Equals(const FunctionArgument& other) const {
+    return name == other.name &&
+           ParsedExpression::Equals(expression, other.expression);
+  }
 
-	FunctionArgument Copy() const {
-		return FunctionArgument(name, expression ? expression->Copy() : nullptr);
-	}
+  std::string ToString() const {
+    return name.empty() ? expression->ToString()
+                        : absl::StrCat(SQLLabel::ToString(name),
+                                       " := ", expression->ToString());
+  }
 
-	bool Equals(const FunctionArgument &other) const {
-		if (name != other.name) {
-			return false;
-		}
-		if (expression && other.expression) {
-			return expression->Equals(*other.expression);
-		}
-		return !expression && !other.expression;
-	}
+  void Serialize(Serializer& serializer) const;
+  static FunctionArgument Deserialize(Deserializer& deserializer);
 
-	string ToString() const {
-		if (name.empty()) {
-			return expression->ToString();
-		}
-		return StringUtil::Format("%s := %s", SQLIdentifier(name), expression->ToString());
-	}
-
-	void Serialize(Serializer &serializer) const;
-	static FunctionArgument Deserialize(Deserializer &deserializer);
-
-private:
-	Identifier name;
-	unique_ptr<ParsedExpression> expression;
+ private:
+  Identifier name;
+  std::unique_ptr<ParsedExpression> expression;
 };
 
-//! Represents a function call
 class FunctionExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::FUNCTION;
+ public:
+  static constexpr auto TYPE = ExpressionClass::FUNCTION;
 
-public:
-	DUCKDB_API FunctionExpression(const QualifiedName &function_name, vector<unique_ptr<ParsedExpression>> children,
-	                              unique_ptr<ParsedExpression> filter = nullptr,
-	                              unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
-	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const Identifier &function_name, vector<unique_ptr<ParsedExpression>> children,
-	                              unique_ptr<ParsedExpression> filter = nullptr,
-	                              unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
-	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const QualifiedName &function_name, vector<FunctionArgument> children,
-	                              unique_ptr<ParsedExpression> filter = nullptr,
-	                              unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
-	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const Identifier &function_name, vector<FunctionArgument> children,
-	                              unique_ptr<ParsedExpression> filter = nullptr,
-	                              unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
-	                              bool is_operator = false, bool export_state = false);
+  FunctionExpression(QualifiedName function_name,
+                     std::vector<std::unique_ptr<ParsedExpression>> children,
+                     std::unique_ptr<ParsedExpression> filter = nullptr,
+                     std::unique_ptr<OrderModifier> order_bys = nullptr,
+                     bool distinct = false, bool is_operator = false,
+                     bool export_state = false);
+  FunctionExpression(QualifiedName function_name,
+                     std::vector<FunctionArgument> children,
+                     std::unique_ptr<ParsedExpression> filter = nullptr,
+                     std::unique_ptr<OrderModifier> order_bys = nullptr,
+                     bool distinct = false, bool is_operator = false,
+                     bool export_state = false);
 
-	DUCKDB_API static unique_ptr<FunctionExpression> Builtin(const Identifier &function_name,
-	                                                         vector<unique_ptr<ParsedExpression>> children);
-	DUCKDB_API static unique_ptr<FunctionExpression> Builtin(const Identifier &function_name,
-	                                                         vector<FunctionArgument> arguments);
-	DUCKDB_API static void SetBuiltinPrefix(string prefix);
+  static std::unique_ptr<FunctionExpression> Builtin(
+    Identifier name, std::vector<std::unique_ptr<ParsedExpression>> children,
+    sdb::catalog::Kind kind = sdb::catalog::Kind::ScalarFunction);
+  static std::unique_ptr<FunctionExpression> Builtin(
+    Identifier name, std::vector<FunctionArgument> arguments,
+    sdb::catalog::Kind kind = sdb::catalog::Kind::ScalarFunction);
+  static std::unique_ptr<FunctionExpression> OfKeyword(std::string_view word);
+  static std::unique_ptr<FunctionExpression> OfOperator(
+    std::string_view symbol,
+    std::vector<std::unique_ptr<ParsedExpression>> operands);
+  static std::unique_ptr<FunctionExpression> SimilarPattern(
+    std::vector<std::unique_ptr<ParsedExpression>> pattern);
 
-public:
-	const QualifiedName &GetQualifiedName() const {
-		return qualified_name;
-	}
-	QualifiedName &GetQualifiedNameMutable() {
-		return qualified_name;
-	}
-	void SetQualifiedName(QualifiedName name) {
-		qualified_name = std::move(name);
-	}
-	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));
-	}
-	const Identifier &FunctionName() const {
-		return qualified_name.Name();
-	}
-	void SetFunctionName(string function_name_p) {
-		qualified_name = qualified_name.WithName(Identifier(std::move(function_name_p)));
-	}
-	bool IsOperator() const {
-		return is_operator;
-	}
-	bool &IsOperatorMutable() {
-		return is_operator;
-	}
-	//! Whether this call was produced from operator syntax (LIKE / SIMILAR TO / ~ / ~* / GLOB).
-	//! Unlike is_operator (which drives operator rendering and must stay false for functions whose
-	//! name is not a real infix symbol, e.g. regexp_full_match), this only marks the origin so
-	//! PG-compatible target-list naming yields "?column?".
-	bool IsFromOperator() const {
-		return from_operator;
-	}
-	bool &FromOperatorMutable() {
-		return from_operator;
-	}
-	bool IsBuiltin() const {
-		return builtin;
-	}
-	bool &BuiltinMutable() {
-		return builtin;
-	}
-	bool Distinct() const {
-		return distinct;
-	}
-	bool &DistinctMutable() {
-		return distinct;
-	}
-	const unique_ptr<ParsedExpression> &Filter() const {
-		return filter;
-	}
-	unique_ptr<ParsedExpression> &FilterMutable() {
-		return filter;
-	}
-	const unique_ptr<OrderModifier> &OrderBy() const {
-		return order_bys;
-	}
-	unique_ptr<OrderModifier> &OrderByMutable() {
-		return order_bys;
-	}
-	bool ExportState() const {
-		return export_state;
-	}
-	bool &ExportStateMutable() {
-		return export_state;
-	}
+  const QualifiedName& GetQualifiedName() const noexcept {
+    return qualified_name;
+  }
+  QualifiedName& GetQualifiedNameMutable() noexcept { return qualified_name; }
+  void SetQualifiedName(QualifiedName name) {
+    qualified_name = std::move(name);
+  }
+  const Identifier& FunctionName() const noexcept {
+    return qualified_name.name;
+  }
+  void SetFunctionName(Identifier name) {
+    qualified_name.name = std::move(name);
+  }
 
-	string ToString() const override;
+  bool IsOperator() const noexcept { return is_operator; }
+  bool& IsOperatorMutable() noexcept { return is_operator; }
+  bool IsFromKeyword() const noexcept { return from_keyword; }
+  bool& FromKeywordMutable() noexcept { return from_keyword; }
+  bool IsBuiltin() const noexcept {
+    return reference.builtin != sdb::catalog::Kind::None;
+  }
+  bool Distinct() const noexcept { return distinct; }
+  bool& DistinctMutable() noexcept { return distinct; }
+  bool ExportState() const noexcept { return export_state; }
+  bool& ExportStateMutable() noexcept { return export_state; }
 
-	unique_ptr<ParsedExpression> Copy() const override;
+  const std::unique_ptr<ParsedExpression>& Filter() const noexcept {
+    return filter;
+  }
+  std::unique_ptr<ParsedExpression>& FilterMutable() noexcept { return filter; }
+  const std::unique_ptr<OrderModifier>& OrderBy() const noexcept {
+    return order_bys;
+  }
+  std::unique_ptr<OrderModifier>& OrderByMutable() noexcept {
+    return order_bys;
+  }
+  const std::vector<FunctionArgument>& GetArguments() const noexcept {
+    return arguments;
+  }
+  std::vector<FunctionArgument>& GetArgumentsMutable() noexcept {
+    return arguments;
+  }
 
-	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+  idx_t PositionalArgumentCount() const;
+  optional_ptr<ParsedExpression> IsLambdaFunction();
 
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  std::string ToString() const final;
+  std::unique_ptr<ParsedExpression> Copy() const final;
+  bool Equals(const ParsedExpression& other) const final;
+  hash_t NodeHash() const final;
 
-	void Verify() const override;
+  void Serialize(Serializer& serializer) const final;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-	//! Returns a pointer to the lambda expression, if the function has a lambda expression as a child, else nullptr.
-	optional_ptr<ParsedExpression> IsLambdaFunction();
+ private:
+  FunctionExpression();
 
-	bool IsLegacyFunctionCall() const {
-		return is_legacy_function_call;
-	}
+  bool is_operator = false;
+  bool from_keyword = false;
+  bool distinct = false;
+  bool export_state = false;
 
-	const vector<FunctionArgument> &GetArguments() const {
-		return arguments;
-	}
-	vector<FunctionArgument> &GetArgumentsMutable() {
-		return arguments;
-	}
-	idx_t PositionalArgumentCount() const;
+ public:
+  Reference reference;
 
-private:
-	//! Qualified name of the function (catalog.schema.name)
-	QualifiedName qualified_name;
-	//! Whether or not the function is an operator, only used for rendering
-	bool is_operator;
-	//! Whether this call originated from operator syntax; only used for "?column?" target-list naming
-	bool from_operator = false;
-	bool builtin = false;
-	//! List of arguments to the function
-	vector<FunctionArgument> arguments;
-	//! Whether or not the aggregate function is distinct, only used for aggregates
-	bool distinct;
-	//! Expression representing a filter, only used for aggregates
-	unique_ptr<ParsedExpression> filter;
-	//! Modifier representing an ORDER BY, only used for aggregates
-	unique_ptr<OrderModifier> order_bys;
-	//! whether this function should export its state or not
-	bool export_state;
-
-	//! Whether this function is a legacy function call, which means it was parsed from a function call that does not
-	//! use the new function argument syntax. This is used to determine how to handle named arguments during binding.
-	bool is_legacy_function_call = false;
-
-private:
-	FunctionExpression();
+ private:
+  QualifiedName qualified_name;
+  std::vector<FunctionArgument> arguments;
+  std::unique_ptr<ParsedExpression> filter;
+  std::unique_ptr<OrderModifier> order_bys;
 };
-} // namespace duckdb
+
+std::string OperatorToString(const QualifiedName& function,
+                             std::span<const std::string> operands);
+
+}  // namespace duckdb

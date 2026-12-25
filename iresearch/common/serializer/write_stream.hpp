@@ -11,7 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <cstring>
 #include <type_traits>
@@ -32,8 +32,7 @@ public:
 	WriteStream &operator=(const WriteStream &) {
 		return *this;
 	}
-	virtual ~WriteStream() {
-	}
+	virtual ~WriteStream() = default;
 
 	// Writes a set amount of data from the specified buffer into the stream and moves the stream forward accordingly
 	[[gnu::always_inline]] void WriteData(const_data_ptr_t buffer, idx_t write_size) {

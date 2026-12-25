@@ -29,14 +29,15 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/query_parser.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -68,6 +69,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -89,8 +91,7 @@
 #include "functions/ts_query_codec.h"
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
-#include "pg/types/logical.h"
-#include "query/config.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "search/scorer_options.h"
 
 namespace magic_enum {
@@ -217,9 +218,9 @@ ComparisonOp GetComparisonOp(duckdb::ExpressionType type) {
 }
 
 template<typename... Args>
-std::vector<duckdb::unique_ptr<duckdb::Expression>> MakeChildren(
+std::vector<std::unique_ptr<duckdb::Expression>> MakeChildren(
   Args&&... children) {
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> v;
+  std::vector<std::unique_ptr<duckdb::Expression>> v;
   v.reserve(sizeof...(children));
   (v.emplace_back(std::forward<Args>(children)), ...);
   return v;
@@ -227,7 +228,7 @@ std::vector<duckdb::unique_ptr<duckdb::Expression>> MakeChildren(
 
 const duckdb::Value* TryGetModifier(const duckdb::LogicalType& type,
                                     duckdb::LogicalTypeId modifier_type) {
-  if (!IsTSQueryStructType(type) || !type.HasExtensionInfo()) {
+  if (!irs::pg::IsTsquery(type) || !type.HasExtensionInfo()) {
     return nullptr;
   }
   const auto& mods = type.GetExtensionInfo()->modifiers;
@@ -467,7 +468,7 @@ void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
 
 namespace {
 
-duckdb::unique_ptr<duckdb::Expression> NegatedComparison(
+std::unique_ptr<duckdb::Expression> NegatedComparison(
   const duckdb::Expression& cmp) {
   auto negated = cmp.Copy();
   duckdb::BoundComparisonExpression::SetType(
@@ -501,12 +502,11 @@ void UniqueMarkers(std::vector<NullMarker>& markers) {
   markers.erase(std::ranges::unique(markers).begin(), markers.end());
 }
 
-catalog::Tokenizer::TokenizerWrapper ResolveTokenizerOrThrow(
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
-  auto wrapper =
-    AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path, name,
-                     FieldInput(column_info));
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -1380,49 +1380,49 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
+std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
   std::string_view ts_name, duckdb::LogicalType return_type,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> children) {
+  std::vector<std::unique_ptr<duckdb::Expression>> children) {
   duckdb::ScalarFunction fn(duckdb::Identifier{ts_name}, {}, return_type,
                             nullptr);
   duckdb::BoundScalarFunction bound_fn(fn);
   bound_fn.SetName(duckdb::Identifier{ts_name});
-  return duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+  return std::make_unique<duckdb::BoundFunctionExpression>(
     std::move(bound_fn), std::move(children), nullptr);
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
+std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
   std::string_view ts_name,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> children) {
+  std::vector<std::unique_ptr<duckdb::Expression>> children) {
   return MakeTSQueryCall(ts_name, MakeTSQueryType(), std::move(children));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryTokenizeList(
-  duckdb::unique_ptr<duckdb::Expression> list) {
+std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryTokenizeList(
+  std::unique_ptr<duckdb::Expression> list) {
   return MakeTSQueryCall(kTSQTokenize,
                          duckdb::LogicalType::LIST(MakeTSQueryType()),
                          MakeChildren(std::move(list)));
 }
 
 template<const std::string_view& Name>
-duckdb::unique_ptr<duckdb::Expression> BuildPassthrough(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
-  const duckdb::vector<duckdb::Identifier>& names) {
+std::unique_ptr<duckdb::Expression> BuildPassthrough(
+  std::vector<std::unique_ptr<duckdb::Expression>>&& args,
+  const std::vector<duckdb::Identifier>& names) {
   auto call = MakeTSQueryCall(Name, std::move(args));
   call->FunctionMutable().SetNamedArguments(
     call->GetChildren().size() - names.size(), names);
   return call;
 }
 
-duckdb::unique_ptr<duckdb::Expression> BuildAllTokens(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
-  const duckdb::vector<duckdb::Identifier>&) {
+std::unique_ptr<duckdb::Expression> BuildAllTokens(
+  std::vector<std::unique_ptr<duckdb::Expression>>&& args,
+  const std::vector<duckdb::Identifier>&) {
   return MakeTSQueryCall(
     kTSQAllOf, MakeChildren(MakeTSQueryTokenizeList(std::move(args.at(0)))));
 }
 
-duckdb::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
-  duckdb::unique_ptr<duckdb::Expression> text) {
+std::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
+  std::unique_ptr<duckdb::Expression> text) {
   const auto* val = TryGetConstant(*text);
   if (!val || val->IsNull()) {
     THROW_SQL_ERROR(
@@ -1432,15 +1432,15 @@ duckdb::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
       ERR_HINT("Pass a literal string or a list-form: ", kHasAnyTokens,
                "(col, ['text'], n)."));
   }
-  duckdb::vector<duckdb::Value> elems;
+  std::vector<duckdb::Value> elems;
   elems.emplace_back(*val);
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::LIST(val->type(), std::move(elems)));
 }
 
-duckdb::unique_ptr<duckdb::Expression> BuildAnyToken(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
-  const duckdb::vector<duckdb::Identifier>&) {
+std::unique_ptr<duckdb::Expression> BuildAnyToken(
+  std::vector<std::unique_ptr<duckdb::Expression>>&& args,
+  const std::vector<duckdb::Identifier>&) {
   const auto type = args.at(0)->GetReturnType().id();
   const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
                        type == duckdb::LogicalTypeId::BLOB;
@@ -1462,9 +1462,9 @@ duckdb::unique_ptr<duckdb::Expression> BuildAnyToken(
                          MakeChildren(std::move(tokenize), std::move(args[1])));
 }
 
-using PredicateInnerBuilder = duckdb::unique_ptr<duckdb::Expression> (*)(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
-  const duckdb::vector<duckdb::Identifier>& names);
+using PredicateInnerBuilder = std::unique_ptr<duckdb::Expression> (*)(
+  std::vector<std::unique_ptr<duckdb::Expression>>&& args,
+  const std::vector<duckdb::Identifier>& names);
 
 const irs::containers::FlatHashMap<std::string_view, PredicateInnerBuilder>
   kSugarBuilders = {
@@ -1490,17 +1490,18 @@ absl::Status FromPredicate(BoolTarget filter, const FilterContext& ctx,
 }
 
 using StringBuiltinBuilder =
-  duckdb::unique_ptr<duckdb::BoundFunctionExpression> (*)(
+  std::unique_ptr<duckdb::BoundFunctionExpression> (*)(
     std::string_view literal);
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWith(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWith(
   std::string_view literal) {
   return MakeTSQueryCall(
-    kTSQPrefix, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQPrefix, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                   duckdb::Value(literal))));
 }
 
 void AppendEscapedLikePattern(std::string_view s, std::string& out) {
+  irs::containers::ReserveMore(out, s.size());
   for (char c : s) {
     if (c == '\\' || c == '%' || c == '_') {
       out.push_back('\\');
@@ -1509,7 +1510,7 @@ void AppendEscapedLikePattern(std::string_view s, std::string& out) {
   }
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSContainsLike(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSContainsLike(
   std::string_view literal) {
   std::string pattern;
   pattern.reserve(literal.size() * 2 + 2);
@@ -1517,36 +1518,36 @@ duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSContainsLike(
   AppendEscapedLikePattern(literal, pattern);
   pattern.push_back('%');
   return MakeTSQueryCall(
-    kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQLike, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                 duckdb::Value(std::move(pattern)))));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSEndsWithLike(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSEndsWithLike(
   std::string_view literal) {
   std::string pattern;
   pattern.reserve(literal.size() * 2 + 1);
   pattern.push_back('%');
   AppendEscapedLikePattern(literal, pattern);
   return MakeTSQueryCall(
-    kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQLike, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                 duckdb::Value(std::move(pattern)))));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWithLike(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWithLike(
   std::string_view literal) {
   std::string pattern;
   pattern.reserve(literal.size() * 2 + 1);
   AppendEscapedLikePattern(literal, pattern);
   pattern.push_back('%');
   return MakeTSQueryCall(
-    kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQLike, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                 duckdb::Value(std::move(pattern)))));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSILike(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSILike(
   std::string_view literal) {
   return MakeTSQueryCall(
-    kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQRegexp, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                   duckdb::Value(irs::LikeRegexp(literal, true)))));
 }
 
@@ -1588,24 +1589,24 @@ std::string TSRegexpPattern(std::string_view literal) {
   return pattern;
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSRegexp(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSRegexp(
   std::string_view literal) {
   return MakeTSQueryCall(
-    kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQRegexp, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                   duckdb::Value(TSRegexpPattern(literal)))));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSFullRegexp(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSFullRegexp(
   std::string_view literal) {
   return MakeTSQueryCall(
-    kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQRegexp, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                   duckdb::Value(literal))));
 }
 
-duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSLike(
+std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSLike(
   std::string_view literal) {
   return MakeTSQueryCall(
-    kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    kTSQLike, MakeChildren(std::make_unique<duckdb::BoundConstantExpression>(
                 duckdb::Value(literal))));
 }
 
@@ -1770,7 +1771,7 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
     return nullptr;
   }
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
-  if (!IsTSQueryStructType(func.GetReturnType()) ||
+  if (!irs::pg::IsTsquery(func.GetReturnType()) ||
       ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName()) !=
         TSQueryOp::Or) {
     return nullptr;
@@ -1778,7 +1779,7 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
   return &func;
 }
 
-duckdb::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
+std::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
   duckdb::ClientContext& context, const duckdb::Expression& expr) {
   const auto& unwrapped = UnwrapTSQueryCast(expr);
   if (unwrapped.GetExpressionClass() !=
@@ -1799,10 +1800,9 @@ duckdb::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
 
 using TSQueryOperands = absl::InlinedVector<const duckdb::Expression*, 2>;
 
-void CollectOrChain(
-  duckdb::ClientContext& context, const duckdb::Expression& expr,
-  TSQueryOperands& out,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>& parsed) {
+void CollectOrChain(duckdb::ClientContext& context,
+                    const duckdb::Expression& expr, TSQueryOperands& out,
+                    std::vector<std::unique_ptr<duckdb::Expression>>& parsed) {
   if (const auto* func = AsTSQueryOr(expr)) {
     for (const auto& child : func->GetChildren()) {
       CollectOrChain(context, *child, out, parsed);
@@ -1824,7 +1824,7 @@ void FromTSQueryConjunction(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 2);
   const auto min_match = is_and ? 0 : TakeMinMatch(ctx);
   TSQueryOperands operands;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> parsed;
+  std::vector<std::unique_ptr<duckdb::Expression>> parsed;
   for (const auto& child : func.GetChildren()) {
     if (min_match != 0) {
       CollectOrChain(ctx.client_context, *child, operands, parsed);
@@ -2358,7 +2358,7 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
     if (!tokenizer.empty()) {
       expr = &duckdb::BoundCastExpression::Child(cast_expr);
       val = TryGetUnmodifiedConstant(*expr);
-      if (val && IsTSQueryStructType(val->type())) {
+      if (val && irs::pg::IsTsquery(val->type())) {
         val = nullptr;
       }
     }
@@ -2790,7 +2790,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     if (info->layout == irs::DictLayout::JsonList) {
       cast_type = irs::analysis::ElementType(cast_type);
     }
-    if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
+    if (irs::pg::IsInetOrCidr(cast_type) ||
+        irs::pg::IsInetOrCidr(info->logical_type)) {
       if (cast_type != info->logical_type) {
         return nullptr;
       }
@@ -2850,7 +2851,7 @@ DecimalText SplitDecimal(std::string_view text) {
   const auto dot = text.find('.');
   auto whole = text.substr(0, dot);
   auto fraction =
-    dot == std::string_view::npos ? std::string_view{} : text.substr(dot + 1);
+    dot == std::string_view::npos ? std::string_view{""} : text.substr(dot + 1);
   while (whole.starts_with('0')) {
     whole.remove_prefix(1);
   }
@@ -2911,7 +2912,7 @@ ColumnCast CastToColumn(const duckdb::Value& value,
     }
     if (const auto min =
           duckdb::Value::MinimumValue(type).DefaultTryCastAs(value.type());
-        min && duckdb::ValueOperations::GreaterThan(*min, value)) {
+        min && duckdb::ValueOperations::GreaterThanEquals(*min, value)) {
       return {.value = duckdb::Value{}, .outside = -1};
     }
   }
@@ -2962,13 +2963,14 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
-    if ((cast.outside > 0) != upper) {
+    const bool above = cast.outside > 0;
+    strict = above != upper;
+    if (strict && !type.IsTemporal()) {
       return {.kind = NumericBound::Kind::Empty};
     }
-    cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
+    cast = CastToColumn(above ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
                         type);
-    strict = false;
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }
@@ -3114,9 +3116,9 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
     // Peel transit casts between string-ish types and the TSQUERY
     // struct family only -- a plain VARCHAR->VARCHAR cast must stay.
     const auto in_family = [&](const duckdb::LogicalType& type) {
-      return IsTSQueryStructType(type) || is_stringish(type);
+      return irs::pg::IsTsquery(type) || is_stringish(type);
     };
-    if ((!IsTSQueryStructType(target) && !IsTSQueryStructType(source)) ||
+    if ((!irs::pg::IsTsquery(target) && !irs::pg::IsTsquery(source)) ||
         !in_family(target) || !in_family(source)) {
       break;
     }
@@ -3159,7 +3161,7 @@ void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
   if (!val || val->IsNull()) {
     ThrowArgError(err, " must be a non-null VARCHAR constant");
   }
-  if (IsTSQueryStructType(val->type())) {
+  if (irs::pg::IsTsquery(val->type())) {
     auto parts = TryGetTSQueryParts(*val);
     if (!parts) {
       ThrowArgError(err, " must be a non-null VARCHAR constant");
@@ -3422,7 +3424,7 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
       AddFilter<irs::Empty>(parent);
       return;
     }
-    if (IsTSQueryStructType(val.type())) {
+    if (irs::pg::IsTsquery(val.type())) {
       // Slop is not rejected up front: structured text re-binds below
       // and the dispatched leaf decides (FromPhrase consumes the
       // budget, everything else rejects). Plain text rejects inside
@@ -3453,7 +3455,7 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
 
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
   const auto op =
-    IsTSQueryStructType(func.GetReturnType())
+    irs::pg::IsTsquery(func.GetReturnType())
       ? ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName())
       : TSQueryOp::Unknown;
 
@@ -3569,7 +3571,7 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
 
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   irs::KeywordTokenizer identity;
@@ -3577,7 +3579,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    GetIntSetting(context, "sdb_levenshtein_max_terms");
+    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
 
   FilterContext ctx{
     .negated = false,
@@ -3588,7 +3590,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .role = &duckdb::Role(context),
     .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };
@@ -3604,7 +3605,7 @@ absl::Status MakeSearchFilter(
 }
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   auto node = std::make_unique<irs::BooleanFilter>();

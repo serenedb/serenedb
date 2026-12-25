@@ -9,11 +9,8 @@
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
-
-struct DummyBinding;
 
 //! Represents a reference to a lambda parameter
 class LambdaRefExpression : public ParsedExpression {
@@ -41,17 +38,13 @@ public:
 
 	bool IsScalar() const override;
 	Identifier GetName() const override;
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
-	unique_ptr<ParsedExpression> Copy() const override;
-
-	//! Traverses the lambda_bindings to find a matching binding for the column_name
-	static unique_ptr<ParsedExpression> FindMatchingBinding(optional_ptr<vector<DummyBinding>> &lambda_bindings,
-	                                                        const Identifier &parameter_name);
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
 	//! The index of the lambda parameter in the lambda_bindings vector

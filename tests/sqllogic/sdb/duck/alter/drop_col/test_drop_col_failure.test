@@ -1,0 +1,59 @@
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: Incorrect DROP COLUMN usage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# cannot drop column which does not exist
+statement error column "blabla" of relation "test" does not exist
+ALTER TABLE test DROP COLUMN blabla
+
+# unless IF EXISTS is specified
+statement ok
+ALTER TABLE test DROP COLUMN IF EXISTS blabla
+
+#  cannot drop ALL columns of a table
+statement ok
+ALTER TABLE test DROP COLUMN i
+
+# serened drops a table's last column, as PostgreSQL does
+statement ok
+ALTER TABLE test DROP COLUMN j
+
+# a dropped column takes the constraints that use it along, as in PostgreSQL
+statement ok
+CREATE TABLE test2 (id INT PRIMARY KEY, name TEXT, surname TEXT, age INT, UNIQUE(surname, age))
+
+statement ok
+ALTER TABLE test2 DROP COLUMN surname
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'test2'::regclass AND contype IN ('p', 'u')
+----
+test2_pkey
+
+statement ok
+ALTER TABLE test2 DROP COLUMN age
+
+statement ok
+ALTER TABLE test2 DROP COLUMN id
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'test2'::regclass
+----
+0
+
+statement ok
+CREATE TABLE test3 (a INT, b INT, c INT, PRIMARY KEY(a, b))
+
+statement ok
+ALTER TABLE test3 DROP COLUMN a
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'test3'::regclass AND contype = 'p'
+----
+0

@@ -11,7 +11,6 @@
 #include "iresearch/optimizer/optimizer.hpp"
 
 #include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 
@@ -21,15 +20,13 @@ public:
 
 	explicit WindowSelfJoinOptimizer(Optimizer &optimizer);
 
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	bool CanOptimize(const BoundWindowExpression &w_expr, const BoundWindowExpression &w_expr0) const;
-	unique_ptr<LogicalOperator> OptimizeInternal(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> OptimizeInternal(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
 
 	Optimizer &optimizer;
-	//! The parameters of the enclosing PREPARE, which copied parameter expressions must keep pointing to
-	optional_ptr<bound_parameter_map_t> parameter_data;
 };
 
 } // namespace duckdb

@@ -11,13 +11,13 @@
 #include "iresearch/common/types/validity_mask.hpp"
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <memory>
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
 #include "iresearch/common/arrow/arrow.hpp"
 
 namespace duckdb {
-struct DBConfig;
+struct RuntimeConfig;
 
 struct ArrowArrayScanState;
 
@@ -46,8 +46,8 @@ public:
 	LogicalType GetInternalType() const;
 
 	//! This function returns possible extension types to given DuckDB types
-	static unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>>
-	GetExtensionTypes(ClientContext &context, const vector<LogicalType> &duckdb_types);
+	static irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
+	GetExtensionTypes(ClientContext &context, const std::vector<LogicalType> &duckdb_types);
 	LogicalType GetDuckDBType() const;
 
 private:
@@ -60,10 +60,10 @@ private:
 class ArrowType {
 public:
 	//! From a DuckDB type
-	explicit ArrowType(LogicalType type_p, unique_ptr<ArrowTypeInfo> type_info = nullptr)
+	explicit ArrowType(LogicalType type_p, std::unique_ptr<ArrowTypeInfo> type_info = nullptr)
 	    : type(std::move(type_p)), type_info(std::move(type_info)) {
 	}
-	explicit ArrowType(string error_message_p, bool not_implemented_p = false)
+	explicit ArrowType(std::string error_message_p, bool not_implemented_p = false)
 	    : type(LogicalTypeId::INVALID), type_info(nullptr), error_message(std::move(error_message_p)),
 	      not_implemented(not_implemented_p) {
 	}
@@ -71,7 +71,7 @@ public:
 public:
 	LogicalType GetDuckType(bool use_dictionary = false) const;
 
-	void SetDictionary(unique_ptr<ArrowType> dictionary);
+	void SetDictionary(std::unique_ptr<ArrowType> dictionary);
 	bool HasDictionary() const;
 	const ArrowType &GetDictionary() const;
 
@@ -84,49 +84,49 @@ public:
 	}
 	void ThrowIfInvalid() const;
 
-	static unique_ptr<ArrowType> GetTypeFromFormat(string &format);
-	static unique_ptr<ArrowType> GetTypeFromFormat(ClientContext &context, ArrowSchema &schema, string &format);
+	static std::unique_ptr<ArrowType> GetTypeFromFormat(std::string &format);
+	static std::unique_ptr<ArrowType> GetTypeFromFormat(ClientContext &context, ArrowSchema &schema, std::string &format);
 
-	static unique_ptr<ArrowType> GetTypeFromSchema(ClientContext &context, ArrowSchema &schema);
+	static std::unique_ptr<ArrowType> GetTypeFromSchema(ClientContext &context, ArrowSchema &schema);
 
-	static unique_ptr<ArrowType> CreateListType(ClientContext &context, ArrowSchema &child,
+	static std::unique_ptr<ArrowType> CreateListType(ClientContext &context, ArrowSchema &child,
 	                                            ArrowVariableSizeType size_type, bool view);
 
-	static unique_ptr<ArrowType> GetArrowLogicalType(ClientContext &context, ArrowSchema &schema);
+	static std::unique_ptr<ArrowType> GetArrowLogicalType(ClientContext &context, ArrowSchema &schema);
 
 	bool HasExtension() const;
 
 	ArrowArrayPhysicalType GetPhysicalType() const;
 
 	//! The Arrow Type Extension data, if any
-	shared_ptr<ArrowTypeExtensionData> extension_data;
+	std::shared_ptr<ArrowTypeExtensionData> extension_data;
 
 protected:
 	LogicalType type;
 	//! Hold the optional type if the array is a dictionary
-	unique_ptr<ArrowType> dictionary_type;
+	std::unique_ptr<ArrowType> dictionary_type;
 	//! Is run-end-encoded
 	bool run_end_encoded = false;
-	unique_ptr<ArrowTypeInfo> type_info;
+	std::unique_ptr<ArrowTypeInfo> type_info;
 	//! Error message in case of an invalid type (i.e., from an unsupported extension)
-	string error_message;
+	std::string error_message;
 	//! In case of an error do we throw not implemented?
 	bool not_implemented = false;
 };
 
-using arrow_column_map_t = unordered_map<idx_t, shared_ptr<ArrowType>>;
+using arrow_column_map_t = irs::containers::NodeHashMap<idx_t, std::shared_ptr<ArrowType>>;
 
 struct ArrowTableSchema {
 public:
-	void AddColumn(idx_t index, shared_ptr<ArrowType> type, const string &name);
+	void AddColumn(idx_t index, std::shared_ptr<ArrowType> type, const std::string &name);
 	const arrow_column_map_t &GetColumns() const;
-	vector<LogicalType> &GetTypes();
-	vector<string> &GetNames();
+	std::vector<LogicalType> &GetTypes();
+	std::vector<std::string> &GetNames();
 
 private:
 	arrow_column_map_t arrow_convert_data;
-	vector<LogicalType> types;
-	vector<string> column_names;
+	std::vector<LogicalType> types;
+	std::vector<std::string> column_names;
 };
 
 } // namespace duckdb

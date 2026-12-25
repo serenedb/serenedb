@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # Create a table so our view has something to reference
@@ -18,5 +17,7 @@ statement ok
 alter view vw rename to vw2;
 
 # Our table macro now errors
-statement error Table with name vw does not exist!
+statement error
 select * from static_table();
+----
+<REGEX>:.*(Table with name vw does not exist|relation "vw" does not exist).*

@@ -3,11 +3,15 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/core_functions/scalar/struct_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -22,7 +26,7 @@ static void StructUpdateFunction(DataChunk &args, ExpressionState &state, Vector
 
 	auto &func_args = state.expr.Cast<BoundFunctionExpression>().GetChildren();
 	auto new_entries = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(args.ColumnCount(), true);
+	auto is_new_field = std::vector<bool>(args.ColumnCount(), true);
 
 	for (idx_t arg_idx = 1; arg_idx < func_args.size(); arg_idx++) {
 		auto &new_child = func_args[arg_idx];
@@ -53,7 +57,7 @@ static void StructUpdateFunction(DataChunk &args, ExpressionState &state, Vector
 	}
 }
 
-static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
@@ -66,49 +70,40 @@ static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input)
 		throw InvalidInputException("Can't update nothing into a STRUCT");
 	}
 
-	child_list_t<LogicalType> new_children;
-	auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
-
-	auto incoming_children = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(arguments.size(), true);
-
-	// Record the names of the fields that are updated
-	auto &names = *input.GetArgumentNames();
+	auto new_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
+	NameIndex known;
+	known.Reserve(new_children.size());
+	for (idx_t field_idx = 0; field_idx < new_children.size(); field_idx++) {
+		known.Add(new_children[field_idx].first, field_idx);
+	}
+	irs::containers::FlatHashSet<idx_t> updated;
 	for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
-		incoming_children.emplace(names[arg_idx], arg_idx);
-	}
-
-	for (idx_t field_idx = 0; field_idx < existing_children.size(); field_idx++) {
-		auto &existing_child = existing_children[field_idx];
-		auto update = incoming_children.find(existing_child.first);
-		if (update == incoming_children.end()) {
-			// No update provided for the named value
-			new_children.push_back(make_pair(existing_child.first, existing_child.second));
-		} else {
-			// Update the struct with the new data of the same name
-			auto arg_idx = update->second;
-			new_children.emplace_back(make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
-			is_new_field[arg_idx] = false;
+		auto &argument = *arguments[arg_idx];
+		const auto written = input.GetArgumentName(arg_idx);
+		const auto field = known.FindListed(written);
+		if (!field) {
+			new_children.emplace_back(written, argument.GetReturnType());
+			continue;
 		}
-	}
-
-	// Loop through the additional arguments (name/value pairs)
-	for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
-		if (is_new_field[arg_idx]) {
-			new_children.emplace_back(make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
+		if (!updated.insert(field.position).second) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate struct entry name \"", field.name, "\""));
 		}
+		auto &[name, type] = new_children[field.position];
+		type = argument.GetReturnType();
+		argument.SetAlias(name);
 	}
 
-	bound_function.SetReturnType(LogicalType::STRUCT(new_children));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	bound_function.SetReturnType(LogicalType::STRUCT(std::move(new_children)));
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-static unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 
 	auto incoming_children = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(expr.GetChildren().size(), true);
+	auto is_new_field = std::vector<bool>(expr.GetChildren().size(), true);
 	auto new_stats = StructStats::CreateUnknown(expr.GetReturnType());
 	new_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 
@@ -141,8 +136,8 @@ static unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, Func
 	return new_stats.ToUnique();
 }
 
-static unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &input) {
-	vector<FunctionArgument> arguments;
+static std::unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &input) {
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		auto name = i == 0 ? Identifier() : input.expression.GetChildren()[i]->GetAlias();
 		if (i > 0 && name.empty()) {
@@ -150,8 +145,7 @@ static unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &inpu
 		}
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
-	                                     std::move(arguments));
+	return FunctionExpression::Builtin(input.expression.Function().GetDefinition()->name, std::move(arguments));
 }
 
 ScalarFunction StructUpdateFun::GetFunction() {

@@ -8,9 +8,12 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -18,7 +21,7 @@ bool StringStatsData::HasMinStringLength() const {
 	if (!has_min_string_length) {
 		return false;
 	}
-	return min_string_length != NumericLimits<uint32_t>::Maximum();
+	return min_string_length != std::numeric_limits<uint32_t>::max();
 }
 
 BaseStatistics StringStats::CreateUnknown(LogicalType type) {
@@ -43,7 +46,7 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
 	auto &string_data = GetDataUnsafe(result);
 	string_data.max_string_length = 0;
 	string_data.has_max_string_length = true;
-	string_data.min_string_length = NumericLimits<uint32_t>::Maximum();
+	string_data.min_string_length = std::numeric_limits<uint32_t>::max();
 	string_data.has_min_string_length = true;
 	string_data.total_string_length = 0;
 	string_data.has_total_string_length = true;
@@ -168,8 +171,8 @@ Value StringStats::TryGetValidMin(const BaseStatistics &stats) {
 	if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(min));
 	}
-	string result;
-	if (!Utf8Proc::ValidLowerBound(min, result)) {
+	std::string result;
+	if (!irs::utf8_utils::ValidLowerBound(min, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -180,8 +183,8 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 	if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(max));
 	}
-	string result;
-	if (!Utf8Proc::ValidUpperBound(max, result)) {
+	std::string result;
+	if (!irs::utf8_utils::ValidUpperBound(max, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -191,73 +194,6 @@ void StringStats::SetMaxStringLength(BaseStatistics &stats, uint32_t length) {
 	auto &data = GetDataUnsafe(stats);
 	data.has_max_string_length = true;
 	data.max_string_length = length;
-}
-
-static void LegacyConstructValue(const_data_ptr_t data, idx_t size, data_t target[]) {
-	constexpr auto max_length = StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE;
-	idx_t value_size = size > max_length ? max_length : size;
-	memcpy(target, data, value_size);
-	for (idx_t i = value_size; i < max_length; i++) {
-		target[i] = '\0';
-	}
-}
-
-void LegacyConstructMinMax(string_t input, StringStatsType type, data_t result[], bool is_min) {
-	auto input_data = const_data_ptr_cast(input.GetData());
-	if (type == StringStatsType::EMPTY_STATS) {
-		// for empty stats we serialize min as the maximum value, and max as the minimum value
-		data_t empty_byte = is_min ? 0xFF : 0x00;
-		memset(result, empty_byte, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-	} else if (type == StringStatsType::NO_STATS) {
-		// for no stats we serialize min as 0x00..., and max as 0xFF...
-		data_t no_stats_byte = is_min ? 0x00 : 0xFF;
-		memset(result, no_stats_byte, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-	} else {
-		LegacyConstructValue(input_data, input.GetSize(), result);
-	}
-}
-
-string_t LegacyReadMinMax(const data_t result[]) {
-	// truncate any trailing 0-bytes - there's no reason to keep them around
-	uint32_t len = StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE;
-	for (; len > 0; len--) {
-		if (result[len - 1] != '\0') {
-			break;
-		}
-	}
-	return string_t(const_char_ptr_cast(result), len);
-}
-
-static bool LegacyAllCharsEqualTo(const data_t data[], data_t comp) {
-	for (idx_t i = 0; i < StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE; i++) {
-		if (data[i] != comp) {
-			return false;
-		}
-	}
-	return true;
-}
-
-StringStatsType LegacyGetMinMaxType(const data_t min[], const data_t max[], bool has_max_length, idx_t max_length) {
-	if (min[0] > max[0]) {
-		// if min > max then we have empty stats
-		return StringStatsType::EMPTY_STATS;
-	}
-	if (LegacyAllCharsEqualTo(min, 0x00) && LegacyAllCharsEqualTo(max, 0xFF)) {
-		// if min is 0x00... and max is 0xFF... then we have no min/max (nothing can ever be pruned)
-		return StringStatsType::NO_STATS;
-	}
-	if (has_max_length && max_length <= StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE) {
-		// when:
-		// (1) max length is known, and
-		// (2) max length is <= 8, and
-		// (3) min/max are equivalent to the max length
-		// We know the min/max are exact because they have not been truncated
-		// if min/max are not equal to the max length - we can't distinguish between e.g. `hello\0` and `hello`
-		if (max_length == 0 || (min[max_length - 1] != '\0' && max[max_length - 1] != '\0')) {
-			return StringStatsType::EXACT_STATS;
-		}
-	}
-	return StringStatsType::TRUNCATED_STATS;
 }
 
 struct StringStatsField {
@@ -375,7 +311,7 @@ public:
 		if (min_str_len == StringStatsData::MAXIMUM_MIN_STRING_LENGTH) {
 			// we know the min string length is >= MAXIMUM_MIN_STRING_LENGTH
 			// return UINT_MAX to indicate this
-			return NumericLimits<uint32_t>::Maximum();
+			return std::numeric_limits<uint32_t>::max();
 		}
 		if (min_str_len == 0) {
 			throw InternalException("GetMinStringLength() called but min string length is not set");
@@ -401,114 +337,79 @@ void TruncateStatsIfRequired(idx_t &len, StringStatsType &type) {
 
 void StringStats::Serialize(const BaseStatistics &stats, Serializer &serializer) {
 	auto &string_data = GetDataUnsafe(stats);
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		// targeting old storage: use legacy serialize
-		data_t min_data[StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE];
-		data_t max_data[StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE];
-		LegacyConstructMinMax(string_data.min, string_data.min_type, min_data, true);
-		LegacyConstructMinMax(string_data.max, string_data.max_type, max_data, false);
-		serializer.WriteProperty(200, "min", min_data, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-		serializer.WriteProperty(201, "max", max_data, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-		serializer.WriteProperty(202, "has_unicode", string_data.has_unicode);
-		serializer.WriteProperty(203, "has_max_string_length", string_data.has_max_string_length);
+	StringStatsField field;
+	field.SetHasUnicode(string_data.has_unicode);
+	if (string_data.has_max_string_length) {
+		// use the same field as before for max string length
 		serializer.WriteProperty(204, "max_string_length", string_data.max_string_length);
-	} else {
-		// new serialize - we try to pack elements into a single integer to save on fields
-		StringStatsField field;
-		field.SetHasUnicode(string_data.has_unicode);
-		if (string_data.has_max_string_length) {
-			// use the same field as before for max string length
-			serializer.WriteProperty(204, "max_string_length", string_data.max_string_length);
-		}
-		auto min_type = string_data.min_type;
-		auto max_type = string_data.max_type;
-		if (StatsIsSet(min_type) && StatsIsSet(max_type)) {
-			// write the min/max together as a single blob field, if they are set
-			constexpr uint32_t min_max_size = StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE * 2;
-			data_t min_max_data[min_max_size] = {};
-			auto min_size = string_data.min.GetSize();
-			auto max_size = string_data.max.GetSize();
-			TruncateStatsIfRequired(min_size, min_type);
-			TruncateStatsIfRequired(max_size, max_type);
-			field.SetMinLength(min_size);
-			field.SetMaxLength(max_size);
-
-			memcpy(min_max_data, string_data.min.GetData(), min_size);
-			memcpy(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE, string_data.max.GetData(), max_size);
-
-			serializer.WriteProperty(205, "min_max", min_max_data, min_max_size);
-		}
-		field.SetMinType(min_type);
-		field.SetMaxType(max_type);
-		if (string_data.has_min_string_length) {
-			field.SetMinStringLength(string_data.min_string_length);
-		}
-		// write the stats as a single packed field
-		serializer.WriteProperty(206, "packed_field", field.GetData());
-		serializer.WritePropertyWithDefault(207, "total_string_length",
-		                                    string_data.has_total_string_length ? string_data.total_string_length
-		                                                                        : optional_idx());
 	}
+	auto min_type = string_data.min_type;
+	auto max_type = string_data.max_type;
+	if (StatsIsSet(min_type) && StatsIsSet(max_type)) {
+		// write the min/max together as a single blob field, if they are set
+		constexpr uint32_t min_max_size = StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE * 2;
+		data_t min_max_data[min_max_size] = {};
+		auto min_size = string_data.min.GetSize();
+		auto max_size = string_data.max.GetSize();
+		TruncateStatsIfRequired(min_size, min_type);
+		TruncateStatsIfRequired(max_size, max_type);
+		field.SetMinLength(min_size);
+		field.SetMaxLength(max_size);
+
+		memcpy(min_max_data, string_data.min.GetData(), min_size);
+		memcpy(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE, string_data.max.GetData(), max_size);
+
+		serializer.WriteProperty(205, "min_max", min_max_data, min_max_size);
+	}
+	field.SetMinType(min_type);
+	field.SetMaxType(max_type);
+	if (string_data.has_min_string_length) {
+		field.SetMinStringLength(string_data.min_string_length);
+	}
+	// write the stats as a single packed field
+	serializer.WriteProperty(206, "packed_field", field.GetData());
+	serializer.WritePropertyWithDefault(207, "total_string_length",
+	                                    string_data.has_total_string_length ? string_data.total_string_length
+	                                                                        : optional_idx());
 }
 
 void StringStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) {
 	auto &string_data = GetDataUnsafe(base);
-	// try to deserialize legacy stats first
-	data_t legacy_min_data[StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE];
-	data_t legacy_max_data[StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE];
-	auto has_min =
-	    deserializer.ReadOptionalProperty(200, "min", legacy_min_data, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-	auto has_max =
-	    deserializer.ReadOptionalProperty(201, "max", legacy_max_data, StringStatsData::LEGACY_MAX_STRING_MINMAX_SIZE);
-	if (has_min && has_max) {
-		// legacy stats
-		deserializer.ReadProperty(202, "has_unicode", string_data.has_unicode);
-		deserializer.ReadProperty(203, "has_max_string_length", string_data.has_max_string_length);
-		deserializer.ReadProperty(204, "max_string_length", string_data.max_string_length);
-		string_data.min = AssignString(base, LegacyReadMinMax(legacy_min_data), true);
-		string_data.max = AssignString(base, LegacyReadMinMax(legacy_max_data), false);
-		string_data.min_type = LegacyGetMinMaxType(legacy_min_data, legacy_max_data, string_data.has_max_string_length,
-		                                           string_data.max_string_length);
-		string_data.max_type = string_data.min_type;
-		string_data.has_total_string_length = false;
-		string_data.has_min_string_length = false;
+	auto max_string_length =
+	    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", std::numeric_limits<uint32_t>::max());
+	if (max_string_length == std::numeric_limits<uint32_t>::max()) {
+		string_data.has_max_string_length = false;
 	} else {
-		auto max_string_length =
-		    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", NumericLimits<uint32_t>::Maximum());
-		if (max_string_length == NumericLimits<uint32_t>::Maximum()) {
-			string_data.has_max_string_length = false;
-		} else {
-			string_data.has_max_string_length = true;
-			string_data.max_string_length = max_string_length;
-		}
-		constexpr uint32_t min_max_size = StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE * 2;
-		data_t min_max_data[min_max_size];
-		auto has_min_max = deserializer.ReadOptionalProperty(205, "min_max", min_max_data, min_max_size);
-		auto packed_field = deserializer.ReadProperty<uint32_t>(206, "packed_field");
-		StringStatsField field(packed_field);
-		string_data.min_type = field.GetMinType(has_min_max);
-		string_data.max_type = field.GetMaxType(has_min_max);
-		if (has_min_max) {
-			auto min = string_t(const_char_ptr_cast(min_max_data), field.GetMinLength());
-			auto max = string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE),
-			                    field.GetMaxLength());
-			string_data.min = AssignString(base, min, true);
-			string_data.max = AssignString(base, max, false);
-		}
-		string_data.has_unicode = field.GetHasUnicode();
-		if (field.HasMinStringLength()) {
-			string_data.has_min_string_length = true;
-			string_data.min_string_length = field.GetMinStringLength();
-		} else {
-			string_data.has_min_string_length = false;
-		}
-		auto total_string_length = deserializer.ReadPropertyWithDefault<optional_idx>(207, "total_string_length");
-		if (total_string_length.IsValid()) {
-			string_data.has_total_string_length = true;
-			string_data.total_string_length = total_string_length.GetIndex();
-		} else {
-			string_data.has_total_string_length = false;
-		}
+		string_data.has_max_string_length = true;
+		string_data.max_string_length = max_string_length;
+	}
+	constexpr uint32_t min_max_size = StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE * 2;
+	data_t min_max_data[min_max_size];
+	auto has_min_max = deserializer.ReadOptionalProperty(205, "min_max", min_max_data, min_max_size);
+	auto packed_field = deserializer.ReadProperty<uint32_t>(206, "packed_field");
+	StringStatsField field(packed_field);
+	string_data.min_type = field.GetMinType(has_min_max);
+	string_data.max_type = field.GetMaxType(has_min_max);
+	if (has_min_max) {
+		auto min = string_t(const_char_ptr_cast(min_max_data), field.GetMinLength());
+		auto max = string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE),
+		                    field.GetMaxLength());
+		string_data.min = AssignString(base, min, true);
+		string_data.max = AssignString(base, max, false);
+	}
+	string_data.has_unicode = field.GetHasUnicode();
+	if (field.HasMinStringLength()) {
+		string_data.has_min_string_length = true;
+		string_data.min_string_length = field.GetMinStringLength();
+	} else {
+		string_data.has_min_string_length = false;
+	}
+	auto total_string_length = deserializer.ReadPropertyWithDefault<optional_idx>(207, "total_string_length");
+	if (total_string_length.IsValid()) {
+		string_data.has_total_string_length = true;
+		string_data.total_string_length = total_string_length.GetIndex();
+	} else {
+		string_data.has_total_string_length = false;
 	}
 }
 
@@ -533,13 +434,13 @@ void StringStats::FromConstant(BaseStatistics &stats, string_t value) {
 }
 
 struct StringData {
-	unique_ptr<data_t[]> data;
+	std::unique_ptr<data_t[]> data;
 	idx_t capacity = 0;
 
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
-			auto next_capacity = NextPowerOfTwo(value.GetSize());
-			data = make_uniq_array<data_t>(next_capacity);
+			auto next_capacity = std::bit_ceil(value.GetSize());
+			data = std::make_unique_for_overwrite<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
 		memcpy(data.get(), value.GetData(), value.GetSize());
@@ -556,7 +457,7 @@ string_t StringStats::AssignString(BaseStatistics &stats, const string_t &input,
 		return input;
 	}
 	if (!stats.extra_data) {
-		stats.extra_data = make_uniq<StringStatsExtraData>();
+		stats.extra_data = std::make_unique<StringStatsExtraData>();
 	}
 	auto &extra_data = stats.extra_data->Cast<StringStatsExtraData>();
 	auto data_idx = is_min ? 0ULL : 1ULL;
@@ -645,9 +546,9 @@ void StringStats::Merge(BaseStatistics &stats, const StringStatsData &other_data
 	MergeStats(stats, string_data.max, string_data.max_type, other_data.max, other_data.max_type, false);
 	string_data.has_unicode = string_data.has_unicode || other_data.has_unicode;
 	string_data.has_max_string_length = string_data.has_max_string_length && other_data.has_max_string_length;
-	string_data.max_string_length = MaxValue<uint32_t>(string_data.max_string_length, other_data.max_string_length);
+	string_data.max_string_length = std::max<uint32_t>(string_data.max_string_length, other_data.max_string_length);
 	string_data.has_min_string_length = string_data.has_min_string_length && other_data.has_min_string_length;
-	string_data.min_string_length = MinValue<uint32_t>(string_data.min_string_length, other_data.min_string_length);
+	string_data.min_string_length = std::min<uint32_t>(string_data.min_string_length, other_data.min_string_length);
 	if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
 		// when expanding bounds we cannot sum total_string_length — the other side may overlap with our data
 		string_data.has_total_string_length = false;
@@ -700,7 +601,7 @@ void StringStats::Merge(BaseStatistics &stats, const StatsWriter<string_t> &stat
 }
 
 FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-                                                array_ptr<const Value> constants) {
+                                                std::span<const Value> constants) {
 	D_ASSERT(stats.CanHaveNoNull());
 	for (auto &constant_value : constants) {
 		D_ASSERT(constant_value.type() == stats.GetType());
@@ -734,12 +635,13 @@ FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, Exp
 	// "bbbbbbbbbbbb\0" -- the min bound is obviously larger than the constant.
 	auto min = string_data.min;
 	auto min_type = string_data.min_type;
-	string min_bound;
+	std::string min_bound;
 	auto min_string_length = MinStringLength(stats);
 	if (min_type == StringStatsType::TRUNCATED_STATS && constant.GetSize() == min.GetSize() &&
 	    min_string_length.IsValid() && min_string_length.GetIndex() > constant.GetSize() &&
 	    CompareStringStats(constant, min, min_type) == 0) {
-		min_bound = min.GetString() + '\0';
+		min_bound = min.AsView();
+		min_bound.push_back('\0');
 		min = string_t(min_bound);
 		min_type = StringStatsType::EXACT_STATS;
 	}
@@ -843,12 +745,12 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 			    stats.ToString(), vector.ToString());
 		}
 		if (stats.GetType().id() == LogicalTypeId::VARCHAR && !string_data.has_unicode) {
-			auto unicode = Utf8Proc::Analyze(data, len);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(data, len);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				throw InternalException("Statistics mismatch: string value contains unicode, but statistics says it "
 				                        "shouldn't.\nStatistics: %s\nVector: %s",
 				                        stats.ToString(), vector.ToString());
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw InternalException("Invalid unicode detected in vector: %s", vector.ToString());
 			}
 		}

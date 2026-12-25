@@ -113,7 +113,7 @@ class TestReadFromStdin(object):
             ShellTest(shell)
             .input_file(f'{TEST_RESOURCES}/duckdb/data/csv/split_part.csv')
             .statement("""
-                FROM read_csv('/dev/stdin') select split_part(C1, ',', 2) as res;
+                FROM read_csv('/dev/stdin') select split_part("C1", ',', 2) as res;
             """)
             .add_argument(
                 '-csv',
@@ -212,6 +212,22 @@ class TestReadFromStdin(object):
             'v',
             'v2'
         ])
+
+    def test_read_stdin_markdown(self, shell):
+        test = (
+            ShellTest(shell)
+            .input_file(f'{TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md')
+            .statement(
+                "select count(*) as documents, bool_and(content::varchar like '%# Hello%') as hello "
+                "from read_markdown('/dev/stdin');"
+            )
+            .add_argument(
+                '-csv',
+                ':memory:'
+            )
+        )
+        result = test.run()
+        result.check_stdout(["documents,hello", "1,true"])
 
     def test_read_stdin_json_auto_recursive_cte(self, shell):
         # FIXME: disabled for now

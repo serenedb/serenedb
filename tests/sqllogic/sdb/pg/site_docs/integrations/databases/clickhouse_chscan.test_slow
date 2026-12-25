@@ -7,7 +7,7 @@ DROP SERVER IF EXISTS chdocs_${__DATABASE__};
 
 # DOCS_TEST_RAW
 #| CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-#|   OPTIONS (host 'localhost', port '9000', database 'shop');
+#|   OPTIONS (host 'localhost', port '8123', database 'shop');
 
 # DOCS_TEST_BODY
 
@@ -91,7 +91,7 @@ widget	1
 # DOCS_TEST: attach
 
 # DOCS_TEST_RAW
-#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse);
+#| ATTACH 'host=localhost port=8123 database=shop' AS ch (TYPE clickhouse);
 
 # DOCS_TEST_BODY
 
@@ -104,7 +104,7 @@ DETACH cha_${__DATABASE__};
 # DOCS_TEST: attach_uri
 
 # DOCS_TEST_RAW
-#| ATTACH 'clickhouse://default@localhost:9000/shop' AS ch (TYPE clickhouse);
+#| ATTACH 'clickhouse://default@localhost:8123/shop' AS ch (TYPE clickhouse);
 
 # DOCS_TEST_BODY
 
@@ -129,7 +129,7 @@ DETACH chu_${__DATABASE__};
 #| CREATE SECRET clickhouse_reader (
 #|     TYPE clickhouse,
 #|     host 'localhost',
-#|     port '9000',
+#|     port '8123',
 #|     user 'default'
 #| );
 #|
@@ -230,7 +230,8 @@ INSERT INTO orders VALUES (5, 2, 1);
 statement error
 INSERT INTO chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
 ----
-db error: ERROR: Attempting to write to database "<slt:ignore>" in a transaction that has already modified database "<slt:ignore>" - a single transaction can only write to a single attached database.
+db error: ERROR: cannot write to two servers in one transaction
+DETAIL: A transaction writes to the databases of this server or to one foreign server.
 
 
 statement ok
@@ -246,7 +247,7 @@ orders
 # DOCS_TEST: read_only
 
 # DOCS_TEST_RAW
-#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse, READ_ONLY);
+#| ATTACH 'host=localhost port=8123 database=shop' AS ch (TYPE clickhouse, READ_ONLY);
 
 # DOCS_TEST_BODY
 
@@ -258,14 +259,14 @@ ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chro_${__DATABASE__} 
 statement error
 INSERT INTO chro_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
 ----
-db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "chro_<slt:ignore>" which is attached in read-only mode!
+db error: ERROR: server "chro_<slt:ignore>" is read-only
 
 
 statement ok
 DETACH chro_${__DATABASE__};
 
 statement ok
-CALL clickhouse_clear_cache();
+CALL sdb_clear_server_cache();
 
 query
 SELECT count(*) AS restocks

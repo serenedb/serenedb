@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -23,6 +24,8 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 //! JSON and GeoJSON share the same COPY implementation, differing only in the per-row payload expression and in
@@ -43,13 +46,13 @@ static void ThrowJSONCopyNullException(const JSONCopyToFormat format, const Iden
 }
 
 static void ThrowJSONCopyTypeException(const JSONCopyToFormat format, const Identifier &option_name, const Value &value,
-                                       const string &expected_type) {
+                                       const std::string &expected_type) {
 	throw BinderException("COPY (FORMAT %s) parameter %s expects a %s argument, but got %s.",
 	                      GetJSONCopyFormatName(format), option_name, expected_type, value.type());
 }
 
 static const Value &GetSingleJSONCopyValue(const JSONCopyToFormat format, const Identifier &option_name,
-                                           const vector<Value> &values) {
+                                           const std::vector<Value> &values) {
 	if (values.size() != 1) {
 		ThrowJSONCopyParameterException(format, option_name);
 	}
@@ -59,8 +62,8 @@ static const Value &GetSingleJSONCopyValue(const JSONCopyToFormat format, const 
 	return values.back();
 }
 
-static string GetSingleJSONCopyString(const JSONCopyToFormat format, const Identifier &option_name,
-                                      const vector<Value> &values) {
+static std::string GetSingleJSONCopyString(const JSONCopyToFormat format, const Identifier &option_name,
+                                      const std::vector<Value> &values) {
 	auto &value = GetSingleJSONCopyValue(format, option_name, values);
 	if (value.type().id() != LogicalTypeId::VARCHAR) {
 		ThrowJSONCopyTypeException(format, option_name, value, "VARCHAR");
@@ -68,18 +71,18 @@ static string GetSingleJSONCopyString(const JSONCopyToFormat format, const Ident
 	return StringValue::Get(value);
 }
 
-static unique_ptr<ParsedExpression> JSONCopyFormatExpression(unique_ptr<ParsedExpression> expr,
-                                                             const Identifier &function_name, const string &format) {
-	vector<unique_ptr<ParsedExpression>> args;
+static std::unique_ptr<ParsedExpression> JSONCopyFormatExpression(std::unique_ptr<ParsedExpression> expr,
+                                                             const Identifier &function_name, const std::string &format) {
+	std::vector<std::unique_ptr<ParsedExpression>> args;
 	args.push_back(std::move(expr));
 	args.push_back(ConstantExpression::String(format));
-	return make_uniq<FunctionExpression>(function_name, std::move(args));
+	return std::make_unique<FunctionExpression>(function_name, std::move(args));
 }
 
-static unique_ptr<ParsedExpression> JSONCopyPartitionColumnExpression(const string &partition_column,
-                                                                      const string &date_format,
-                                                                      const string &timestamp_format) {
-	unique_ptr<ParsedExpression> result = make_uniq<ColumnRefExpression>(Identifier(partition_column));
+static std::unique_ptr<ParsedExpression> JSONCopyPartitionColumnExpression(const std::string &partition_column,
+                                                                      const std::string &date_format,
+                                                                      const std::string &timestamp_format) {
+	std::unique_ptr<ParsedExpression> result = std::make_unique<ColumnRefExpression>(Identifier(partition_column));
 	if (!date_format.empty()) {
 		result = JSONCopyFormatExpression(std::move(result), "json_copy_strftime_if_date", date_format);
 	}
@@ -101,26 +104,26 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	auto &copy_info = *stmt.info;
 
 	// Parse the options, creating options for the CSV writer while doing so
-	string date_format;
-	string timestamp_format;
+	std::string date_format;
+	std::string timestamp_format;
 	// The column-selecting GeoJSON options are three-state: unset means "use the default", NULL means "explicitly
 	// none", and anything else names a column
-	optional<string> geometry_column;
-	optional<string> id_column;
+	std::optional<std::string> geometry_column;
+	std::optional<std::string> id_column;
 	bool write_bbox = false;
 	// Partition columns are kept as separate columns (instead of being packed into the JSON object), so that the
 	// COPY writer can partition on them. By default they are excluded from the written JSON, matching the behavior
 	// of the other formats. WRITE_PARTITION_COLUMNS keeps them inside the JSON object instead.
-	vector<string> partition_columns;
+	std::vector<std::string> partition_columns;
 	bool write_partition_columns = false;
-	vector<Identifier> original_column_names;
+	std::vector<Identifier> original_column_names;
 	const auto is_geojson = format == JSONCopyToFormat::GEOJSON;
-	const auto is_geojsonl = is_geojson && StringUtil::CIEquals(stmt.info->format, "geojsonl");
+	const auto is_geojsonl = is_geojson && absl::EqualsIgnoreCase(stmt.info->format, "geojsonl");
 	// GeoJSON is wrapped in a FeatureCollection by default, but newline-delimited GeoJSON (geojsonl) and plain
 	// JSON are not wrapped unless ARRAY is requested
 	bool array_output = is_geojson && !is_geojsonl;
 	// We insert the file extension here so it works properly with PER_THREAD_OUTPUT/FILE_SIZE_BYTES etc.
-	identifier_map_t<vector<Value>> csv_copy_options {
+	identifier_map_t<std::vector<Value>> csv_copy_options {
 	    {"file_extension", {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
 	for (const auto &kv : copy_info.options) {
 		auto &option_name = kv.first;
@@ -144,7 +147,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			}
 			// An empty string marks "explicitly none", which a column name can never be
 			auto &target = option_name == "geometry_column" ? geometry_column : id_column;
-			target = value.IsNull() ? string() : StringValue::Get(value);
+			target = value.IsNull() ? std::string() : StringValue::Get(value);
 		} else if (is_geojson && option_name == "bbox") {
 			write_bbox = CopyOptionBool(option_values, option_name);
 		} else if (option_name == "file_extension") {
@@ -162,12 +165,14 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 				auto bound = child_binder->Bind(*node_copy);
 				original_column_names = bound.names;
 			}
-			auto converted = ConvertVectorToValue(vector<Value>(option_values));
+			auto converted = ConvertVectorToValue(std::vector<Value>(option_values));
 			auto partition_indices = ParseColumnsOrdered(converted, original_column_names, option_name);
+			irs::containers::ReserveMore(partition_columns, partition_indices.size());
 			for (auto &partition_index : partition_indices) {
 				partition_columns.emplace_back(original_column_names[partition_index]);
 			}
-			vector<Value> csv_partition_columns;
+			std::vector<Value> csv_partition_columns;
+			csv_partition_columns.reserve(partition_columns.size());
 			for (const auto &partition_column : partition_columns) {
 				csv_partition_columns.push_back(partition_column);
 			}
@@ -184,7 +189,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			csv_copy_options.insert(kv);
 		} else {
 			throw BinderException("Unknown option for COPY ... TO ... (FORMAT %s): %s.", GetJSONCopyFormatName(format),
-			                      SQLIdentifier(option_name));
+			                      SQLIdentifier::ToString(option_name));
 		}
 	}
 	if (!write_partition_columns && !partition_columns.empty() &&
@@ -196,17 +201,15 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	// Run the following query to convert everything into a single JSON column, then invoke the CSV writer
 	// SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source>
 
-	auto inner_select_stmt = make_uniq<SelectStatement>();
-	inner_select_stmt->node = std::move(copy_info.select_statement);
-
-	auto source_ref = make_uniq<SubqueryRef>(std::move(inner_select_stmt));
+	auto source_ref =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(std::move(copy_info.select_statement)));
 
 	// Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
-	copy_info.select_statement = make_uniq_base<QueryNode, SelectNode>();
+	copy_info.select_statement = std::make_unique<SelectNode>();
 	auto &select_node = copy_info.select_statement->Cast<SelectNode>();
 	select_node.from_table = std::move(source_ref);
 
-	auto columns_star = make_uniq<StarExpression>();
+	auto columns_star = std::make_unique<StarExpression>();
 	columns_star->IsColumnsMutable() = true;
 	if (!write_partition_columns) {
 		// Exclude the partition columns from the JSON object - they are kept as separate columns below
@@ -214,18 +217,19 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			columns_star->ExcludeListMutable().insert(QualifiedColumnName(Identifier(partition_column)));
 		}
 	}
-	auto unpack = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_UNPACK);
+	auto unpack = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_UNPACK);
 	unpack->GetChildrenMutable().push_back(std::move(columns_star));
 
-	vector<unique_ptr<ParsedExpression>> struct_pack_args;
+	std::vector<std::unique_ptr<ParsedExpression>> struct_pack_args;
 	struct_pack_args.push_back(std::move(unpack));
-	auto struct_pack = make_uniq<FunctionExpression>("struct_pack", std::move(struct_pack_args));
+	auto struct_pack = std::make_unique<FunctionExpression>("struct_pack", std::move(struct_pack_args));
 
 	select_node.select_list.push_back(std::move(struct_pack));
 
 	// Keep the partition columns as separate columns so the COPY writer can partition on them. The writer routes rows
 	// into the right files based on these columns but does not write them to disk (WRITE_PARTITION_COLUMNS is handled
 	// above by keeping the columns inside the JSON object instead).
+	irs::containers::ReserveMore(select_node.select_list, partition_columns.size());
 	for (const auto &partition_column : partition_columns) {
 		select_node.select_list.push_back(
 		    JSONCopyPartitionColumnExpression(partition_column, date_format, timestamp_format));
@@ -248,7 +252,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 		csv_copy_options["bbox"] = {Value::BOOLEAN(write_bbox)};
 	}
 	copy_info.options = std::move(csv_copy_options);
-	identifier_map_t<CopyOption> known_options;
+	irs::containers::FlatHashMap<std::string, CopyOption> known_options;
 	Binder::AddGenericCopyOptions(known_options);
 	known_options["array"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	known_options["dateformat"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
@@ -280,7 +284,7 @@ static BoundStatement CopyToGeoJSONPlan(Binder &binder, CopyStatement &stmt) {
 static void SetJSONCopyFromFunction(CopyFunction &function, Identifier name) {
 	function.copy_from_bind = TableFunctionMultiFileWrapper::MultiFileBindCopy;
 	function.copy_from_function = JSONFunctions::GetJSONTableFunction(
-	    std::move(name), make_shared_ptr<JSONScanInfo>(JSONScanType::READ_JSON, JSONFormat::AUTO_DETECT,
+	    std::move(name), std::make_shared<JSONScanInfo>(JSONScanType::READ_JSON, JSONFormat::AUTO_DETECT,
 	                                                   JSONRecordType::RECORDS, false));
 }
 
@@ -304,7 +308,7 @@ public:
 	}
 
 	void Encode(DataChunk &chunk, message::Buffer &out) final {
-		chunk.data[0].Flatten(chunk.size());
+		chunk.data[0].Flatten();
 		write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
 	}
 
@@ -318,14 +322,14 @@ private:
 
 struct JSONCopyBindData final : public CopyRowsBindData {
 	bool geojson = false;
-	unique_ptr<FunctionData> formats;
+	std::unique_ptr<FunctionData> formats;
 	bool array = false;
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-	optional<int64_t> compression_level;
+	std::optional<int64_t> compression_level;
 	std::optional<TextEncoding> encoding;
 
-	unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final {
-		return make_uniq<JSONCopyEncoder>(context, *formats, RowSeparator(),
+	std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final {
+		return std::make_unique<JSONCopyEncoder>(context, *formats, RowSeparator(),
 		                                  geojson ? JSONFunctions::WriteGeoJSONCopyRows
 		                                          : JSONFunctions::WriteJSONCopyRows);
 	}
@@ -347,7 +351,7 @@ struct JSONCopyBindData final : public CopyRowsBindData {
 	FileCompressionType Compression() const final {
 		return compression;
 	}
-	optional<int64_t> CompressionLevel() const final {
+	std::optional<int64_t> CompressionLevel() const final {
 		return compression_level;
 	}
 	std::string_view RowSeparator() const final {
@@ -358,19 +362,19 @@ struct JSONCopyBindData final : public CopyRowsBindData {
 	}
 };
 
-unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyFunctionBindInput &input,
-                                              const vector<LogicalType> &sql_types, bool geojson) {
+std::unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyFunctionBindInput &input,
+                                              const std::vector<LogicalType> &sql_types, bool geojson) {
 	if (sql_types.size() != 1 || sql_types[0].id() != LogicalTypeId::STRUCT) {
 		throw InternalException("COPY (FORMAT %s) expects one STRUCT payload column", geojson ? "GEOJSON" : "JSON");
 	}
-	auto result = make_uniq<JSONCopyBindData>();
+	auto result = std::make_unique<JSONCopyBindData>();
 	result->geojson = geojson;
-	string date_format;
-	string timestamp_format;
-	optional<string> geometry_column;
-	optional<string> id_column;
+	std::string date_format;
+	std::string timestamp_format;
+	std::optional<std::string> geometry_column;
+	std::optional<std::string> id_column;
 	bool write_bbox = false;
-	identifier_map_t<vector<Value>> file_options;
+	identifier_map_t<std::vector<Value>> file_options;
 	for (auto &[name, values] : input.info.options) {
 		if (name == "array") {
 			result->array = BooleanValue::Get(values[0]);
@@ -406,27 +410,28 @@ unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyFuncti
 	return std::move(result);
 }
 
-unique_ptr<FunctionData> JSONCopyBind(ClientContext &context, CopyFunctionBindInput &input, const vector<Identifier> &,
-                                      const vector<LogicalType> &sql_types) {
+std::unique_ptr<FunctionData> JSONCopyBind(ClientContext &context, CopyFunctionBindInput &input, const std::vector<Identifier> &,
+                                      const std::vector<LogicalType> &sql_types) {
 	return JSONCopyBindInternal(context, input, sql_types, false);
 }
 
-unique_ptr<FunctionData> GeoJSONCopyBind(ClientContext &context, CopyFunctionBindInput &input,
-                                         const vector<Identifier> &, const vector<LogicalType> &sql_types) {
+std::unique_ptr<FunctionData> GeoJSONCopyBind(ClientContext &context, CopyFunctionBindInput &input,
+                                         const std::vector<Identifier> &, const std::vector<LogicalType> &sql_types) {
 	return JSONCopyBindInternal(context, input, sql_types, true);
 }
 
-vector<unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input) {
-	vector<unique_ptr<Expression>> result;
+std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input) {
+	std::vector<std::unique_ptr<Expression>> result;
 	auto &payload = input.select_list[0];
 	const auto &type = payload->GetReturnType();
-	auto json_type = JSONFunctions::GetJSONCopyPayloadType(input.context, type);
+	auto json_type = JSONFunctions::GetJSONCopyPayloadType(type);
 	if (json_type == type) {
 		return result;
 	}
 	auto alias = payload->GetAlias();
 	payload = BoundCastExpression::AddCastToType(input.context, std::move(payload), json_type);
 	payload->SetAlias(std::move(alias));
+	irs::containers::ReserveMore(result, input.select_list.size());
 	for (auto &expression : input.select_list) {
 		result.push_back(std::move(expression));
 	}
@@ -454,6 +459,7 @@ CopyFunction JSONFunctions::GetJSONCopyFunction() {
 	function.extension = "json";
 
 	function.plan = CopyToJSONPlan;
+	function.written_type = LostInExport<LogicalTypeId::VARIANT>;
 	function.copy_to_bind = JSONCopyBind;
 	function.copy_to_select = JSONCopySelect;
 	SetCopyRowsCallbacks(function);

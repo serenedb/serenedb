@@ -20,7 +20,7 @@ class ColumnDataCollectionRenderInterface {
 public:
 	virtual ~ColumnDataCollectionRenderInterface() = default;
 
-	virtual const vector<LogicalType> &Types() const = 0;
+	virtual const std::vector<LogicalType> &Types() const = 0;
 	virtual idx_t Count() const = 0;
 	virtual idx_t ColumnCount() const = 0;
 	virtual idx_t ChunkCount() const = 0;
@@ -32,7 +32,7 @@ class ColumnDataCollectionWrapper : public ColumnDataCollectionRenderInterface {
 public:
 	explicit ColumnDataCollectionWrapper(const ColumnDataCollection &collection);
 
-	const vector<LogicalType> &Types() const override;
+	const std::vector<LogicalType> &Types() const override;
 	idx_t Count() const override;
 	idx_t ColumnCount() const override;
 	idx_t ChunkCount() const override;

@@ -31,8 +31,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
-#include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
@@ -59,7 +58,7 @@ std::shared_ptr<const FileManifest> FileManifest::Read(
 namespace sdb::connector {
 namespace {
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
+const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
   const duckdb::MultiFileBindData& bind) {
   return bind.reader_bind.schema.empty() ? bind.columns
                                          : bind.reader_bind.schema;
@@ -71,21 +70,14 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
   if (const auto& ext = file.extended_info) {
-    const auto find = [&](const char* name) -> const duckdb::Value* {
-      auto it = ext->options.find(name);
-      return it != ext->options.end() && !it->second.IsNull() ? &it->second
-                                                              : nullptr;
-    };
-    if (const auto* etag = find("etag")) {
-      entry.etag = duckdb::StringValue::Get(*etag);
+    if (ext->etag) {
+      entry.etag = *ext->etag;
       if (!entry.etag.empty()) {
         return;
       }
     }
-    if (const auto* mtime = find("last_modified")) {
-      entry.mtime_micros = mtime->DefaultCastAs(duckdb::LogicalType::TIMESTAMP)
-                             .GetValue<duckdb::timestamp_t>()
-                             .value;
+    if (ext->last_modified) {
+      entry.mtime_micros = ext->last_modified->value;
       return;
     }
   }
@@ -97,37 +89,40 @@ void FillFileIdentity(duckdb::ClientContext& context,
   }
 }
 
-duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
+std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list) {
   // Files() drives the lazy expansion; GetAllFiles returns only the
   // already-expanded prefix (a fresh iceberg bind stops at two files).
-  duckdb::vector<duckdb::OpenFileInfo> files;
+  std::vector<duckdb::OpenFileInfo> files;
   for (const auto& file : list.Files()) {
     files.push_back(file);
   }
   return files;
 }
 
-search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind) {
-  auto files = ListSourceFiles(*bind.file_list);
-  search::FileManifest manifest;
-  manifest.entries.reserve(files.size());
-  auto* iceberg_list =
-    dynamic_cast<duckdb::IcebergMultiFileList*>(bind.file_list.get());
-  if (iceberg_list) {
-    if (const auto& info = iceberg_list->GetScanPlanner().GetSnapshot();
-        info.snapshot) {
-      manifest.version = info.snapshot->snapshot_id.value_or(0);
-    }
+int64_t SnapshotOf(const duckdb::MultiFileList& list) {
+  const auto* iceberg =
+    dynamic_cast<const duckdb::IcebergMultiFileList*>(&list);
+  if (!iceberg) {
+    return 0;
   }
-  for (size_t i = 0; i < files.size(); ++i) {
-    auto& entry = manifest.entries[i];
+  const auto& snapshot = iceberg->GetScanPlanner().GetSnapshot().snapshot;
+  return snapshot ? snapshot->snapshot_id.value_or(0) : 0;
+}
+
+std::shared_ptr<const search::FileManifest> CaptureManifest(
+  duckdb::ClientContext& context, const duckdb::MultiFileList& list) {
+  auto files = ListSourceFiles(list);
+  auto manifest = std::make_shared<search::FileManifest>();
+  manifest->version = SnapshotOf(list);
+  manifest->entries.reserve(files.size());
+  for (size_t i = 0; i != files.size(); ++i) {
+    auto& entry = manifest->entries[i];
     entry.file_id = i;
-    entry.path = files[i].path;
-    if (!iceberg_list) {
+    if (manifest->version == 0) {
       FillFileIdentity(context, files[i], entry);
     }
+    entry.path = std::move(files[i].path);
   }
   return manifest;
 }
@@ -175,34 +170,17 @@ IcebergObserve::IcebergObserve(duckdb::IcebergMultiFileList& list,
 
 namespace {
 
-bool ExtractMaskRows(duckdb::IcebergMultiFileList& list,
+void ExtractMaskRows(duckdb::IcebergMultiFileList& list,
                      const duckdb::IcebergFileScanTask& task,
                      IcebergObserve::DeleteMask& mask) {
   list.ProcessDeletes(task);
   auto data = list.GetExistingPositionalDeleteData(task.original_file_path);
-  if (!data) {
-    return true;
+  if (data) {
+    // A DV replaces its predecessor wholesale, and the manifest keeps no
+    // copy of what was applied: remove the WHOLE current row set. Rows the
+    // index already dropped match nothing -- pure re-pay, never wrong.
+    mask.rows = {data, data->invalid_rows.get()};
   }
-  switch (data->type) {
-    case duckdb::IcebergDeleteType::POSITIONAL_DELETE: {
-      // Like the DV arm: remove the WHOLE current row set. Rows the index
-      // already dropped match nothing -- pure re-pay, never wrong.
-      mask.rows = {
-        data, static_cast<const duckdb::IcebergPositionalDeleteData&>(*data)
-                .invalid_rows.get()};
-      return true;
-    }
-    case duckdb::IcebergDeleteType::DELETION_VECTOR: {
-      // A DV replaces its predecessor wholesale, and the manifest keeps no
-      // copy of what was applied: remove the WHOLE current DV. Rows the
-      // index already dropped match nothing -- pure re-pay, never wrong.
-      mask.dv = {
-        data,
-        &static_cast<const duckdb::IcebergDeletionVectorData&>(*data).bitmaps};
-      return true;
-    }
-  }
-  return false;
 }
 
 }  // namespace
@@ -236,19 +214,19 @@ bool IcebergObserve::TryMask(size_t listing_idx,
     }
   }
   DeleteMask mask{.file_id = entry.file_id};
-  if (positional_new && !ExtractMaskRows(_list, *task, mask)) {
-    return false;
+  if (positional_new) {
+    ExtractMaskRows(_list, *task, mask);
   }
   if (equality_new) {
     eq_covered.push_back({live, entry.file_id, listing_idx});
   }
-  if (mask.rows || mask.dv) {
+  if (mask.rows) {
     del_masks.push_back(std::move(mask));
   }
   return true;
 }
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>&
+const std::vector<duckdb::MultiFileColumnDefinition>&
 IcebergObserve::GlobalColumns() const {
   return GlobalScanColumns(*_bind);
 }

@@ -24,7 +24,6 @@
 #include <array>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -36,7 +35,6 @@
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -145,10 +143,7 @@ const CachedIndex& IndexOf(size_t num_terms, Shape shape = Shape::Hex) {
                                 static_cast<int>(shape));
   std::filesystem::remove_all(cached.path);
   std::filesystem::create_directories(cached.path);
-  auto* db = &irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = cached.path.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{cached.path.string()};
 
   cached.terms = TermsOf(shape, num_terms);
 
@@ -514,11 +509,14 @@ void FuzzyWalk(benchmark::State& state) {
     }
   }
   const auto description = irs::MakeParametricDescription(1, true);
-  std::vector<std::unique_ptr<irs::BasicLevenshteinAcceptor<false>>> compiled;
+  std::vector<
+    std::unique_ptr<irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
+    compiled;
   compiled.reserve(targets.size());
   for (const auto& target : targets) {
-    compiled.push_back(std::make_unique<irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::bytes_view{}, AsBytes(target)));
+    compiled.push_back(
+      std::make_unique<irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+        description, irs::bytes_view{}, AsBytes(target)));
   }
   size_t i = 0;
   size_t produced = 0;

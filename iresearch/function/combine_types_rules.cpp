@@ -1,26 +1,28 @@
 #include "iresearch/function/combine_types_rule.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
 
-// ===========================================
-// ================== ALIASES ================
-// ===========================================
-static bool CombineNoAliasTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
-                                const LogicalType &right, LogicalType &result) {
-	// we always prefer aliased types
-	if (!left.GetAlias().empty()) {
-		result = left;
-		return true;
-	}
-	result = right;
+static bool CombineBases(LogicalTypeResolver &logical_type_resolver, const LogicalType &left, const LogicalType &right,
+                         LogicalType &result) {
+	return logical_type_resolver.Operation(left.Base(), right.Base(), result);
+}
+
+static bool MatchesBase(const LogicalType &left, const LogicalType &right) {
+	return (left.HasBase() || right.HasBase()) && left != right;
+}
+
+static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
+                              const LogicalType &right, LogicalType &result) {
+	result = left.IsNamed() ? left : right;
 	return true;
 }
 
-static bool MatchesNoAlias(const LogicalType &left, const LogicalType &right) {
-	return !left.GetAlias().empty() || !right.GetAlias().empty();
+static bool MatchesNamed(const LogicalType &left, const LogicalType &right) {
+	return left.IsNamed() || right.IsNamed();
 }
 
 // ===========================================
@@ -61,40 +63,25 @@ static bool CombineStructTypes(LogicalTypeResolver &logical_type_resolver, const
 	}
 
 	// Create a super-set of the STRUCT fields.
-	// First, create a name->index map of the right children.
-	InsertionOrderPreservingMap<idx_t, Identifier, identifier_map_t<idx_t>> right_children_map;
+	const auto matches = MatchFields(left, right);
+	child_types = left_children;
 	for (idx_t i = 0; i < right_children.size(); i++) {
-		auto &name = right_children[i].first;
-		right_children_map[name] = i;
-	}
-
-	for (idx_t i = 0; i < left_children.size(); i++) {
-		auto &left_child = left_children[i];
-		auto right_child_it = right_children_map.find(left_child.first);
-
-		if (right_child_it == right_children_map.end()) {
-			// We can directly put the left child.
-			child_types.emplace_back(left_child.first, left_child.second);
+		const auto &right_child = right_children[i];
+		if (!matches[i].IsValid()) {
+			child_types.push_back(right_child);
 			continue;
 		}
 
 		// We need to recurse to ensure the children have a maximum logical type.
 		LogicalType child_type;
-		auto &right_child = right_children[right_child_it->second];
+		auto &left_child = child_types[matches[i].GetIndex()];
 		if (!logical_type_resolver.Operation(left_child.second, right_child.second, child_type)) {
 			return false;
 		}
-		child_types.emplace_back(left_child.first, std::move(child_type));
-		right_children_map.erase(right_child_it);
+		left_child.second = std::move(child_type);
 	}
 
-	// Add all remaining right children.
-	for (const auto &right_child_it : right_children_map) {
-		auto &right_child = right_children[right_child_it.second];
-		child_types.emplace_back(right_child.first, right_child.second);
-	}
-
-	result = LogicalType::STRUCT(child_types);
+	result = LogicalType::STRUCT(std::move(child_types));
 	return true;
 }
 
@@ -133,8 +120,8 @@ static bool CombineEqualDecimal(LogicalTypeResolver &logical_type_resolver, cons
 	auto extra_width_left = DecimalType::GetWidth(left) - DecimalType::GetScale(left);
 	auto extra_width_right = DecimalType::GetWidth(right) - DecimalType::GetScale(right);
 	auto extra_width =
-	    MaxValue<uint8_t>(NumericCast<uint8_t>(extra_width_left), NumericCast<uint8_t>(extra_width_right));
-	auto scale = MaxValue<uint8_t>(DecimalType::GetScale(left), DecimalType::GetScale(right));
+	    std::max<uint8_t>(NumericCast<uint8_t>(extra_width_left), NumericCast<uint8_t>(extra_width_right));
+	auto scale = std::max<uint8_t>(DecimalType::GetScale(left), DecimalType::GetScale(right));
 	auto width = NumericCast<uint8_t>(extra_width + scale);
 	if (width > DecimalType::MaxWidth()) {
 		// if the resulting decimal does not fit, we truncate the scale
@@ -160,7 +147,7 @@ static bool CombineEqualArray(LogicalTypeResolver &logical_type_resolver, const 
 	if (!logical_type_resolver.Operation(ArrayType::GetChildType(left), ArrayType::GetChildType(right), new_child)) {
 		return false;
 	}
-	auto new_size = MaxValue(ArrayType::GetSize(left), ArrayType::GetSize(right));
+	auto new_size = std::max(ArrayType::GetSize(left), ArrayType::GetSize(right));
 	result = LogicalType::ARRAY(new_child, new_size);
 	return true;
 }
@@ -350,9 +337,10 @@ static bool UnequalMatchesStringLiteral(const LogicalType &left, const LogicalTy
 }
 
 // Rules are matched in order, so the first matching rule wins
-const vector<CombineTypesRule> &DefaultCombineTypesRules() {
-	static const vector<CombineTypesRule> rules = {
-	    {MatchesNoAlias, CombineNoAliasTypes},
+const std::vector<CombineTypesRule> &DefaultCombineTypesRules() {
+	static const std::vector<CombineTypesRule> rules = {
+	    {MatchesBase, CombineBases},
+	    {MatchesNamed, CombineNamedTypes},
 	    {UnequalMatchesVariant, CombineVariant},
 	    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},
 	    {UnequalMatchesEnum, CombineEnum},

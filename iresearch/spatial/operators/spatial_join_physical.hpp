@@ -10,7 +10,7 @@ class DynamicTableFilterSet;
 //! A target into which the spatial join pushes a bounding-box filter derived from the build-side R-tree.
 struct SpatialJoinPushdownTarget {
 	//! The dynamic table filter set of the probe-side LogicalGet to push the filter into
-	shared_ptr<DynamicTableFilterSet> dynamic_filters;
+	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! The storage column index of the probe-side geometry column
 	ProjectionIndex probe_column_index;
 	//! The type of the probe-side geometry column. The pushed filter's column reference must use this
@@ -24,26 +24,26 @@ public:
 
 public:
 	PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
-	                    PhysicalOperator &right, unique_ptr<Expression> spatial_predicate, JoinType join_type,
+	                    PhysicalOperator &right, std::unique_ptr<Expression> spatial_predicate, JoinType join_type,
 	                    idx_t estimated_cardinality, bool has_const_distance, double const_distance,
-	                    vector<SpatialJoinPushdownTarget> filter_pushdown_targets);
+	                    std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets);
 
 	//! The condition of the join
-	unique_ptr<Expression> condition;
+	std::unique_ptr<Expression> condition;
 	optional_ptr<Expression> build_side_key;
 	optional_ptr<Expression> probe_side_key;
 
-	vector<column_t> build_side_output_columns;
-	vector<column_t> probe_side_output_columns;
-	vector<column_t> build_side_payload_columns;
+	std::vector<column_t> build_side_output_columns;
+	std::vector<column_t> probe_side_output_columns;
+	std::vector<column_t> build_side_payload_columns;
 
-	vector<LogicalType> probe_side_output_types;
-	vector<LogicalType> build_side_output_types;
-	vector<LogicalType> build_side_payload_types;
+	std::vector<LogicalType> probe_side_output_types;
+	std::vector<LogicalType> build_side_output_types;
+	std::vector<LogicalType> build_side_payload_types;
 
-	vector<LogicalType> build_side_key_types;
+	std::vector<LogicalType> build_side_key_types;
 
-	shared_ptr<TupleDataLayout> layout;
+	std::shared_ptr<TupleDataLayout> layout;
 	idx_t build_side_match_offset = 0; // This is the byte offset to the match column for right/outer joins
 
 	// In case this is a ST_DWithin join, we store the constant distance here
@@ -51,12 +51,12 @@ public:
 	double const_distance = 0.0;
 
 	// Probe-side targets into which we push a bounding-box filter derived from the build-side R-tree
-	vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
+	std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
 
 public:
 	// Operator Interface
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
-	unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
 
 	bool ParallelOperator() const override {
 		return true;
@@ -69,8 +69,8 @@ protected:
 
 public:
 	// Sink interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
@@ -86,8 +86,8 @@ public:
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -105,8 +105,8 @@ public:
 	//! Returns the current progress percentage, or a negative value if progress bars are not supported
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
-	string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+	std::string GetName() const override;
 };
 
 } // namespace duckdb

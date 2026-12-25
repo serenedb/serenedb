@@ -72,11 +72,11 @@ struct ApproximateQuantileBindData : public FunctionData {
 	explicit ApproximateQuantileBindData(float quantile_p) : quantiles(1, quantile_p) {
 	}
 
-	explicit ApproximateQuantileBindData(vector<float> quantiles_p) : quantiles(std::move(quantiles_p)) {
+	explicit ApproximateQuantileBindData(std::vector<float> quantiles_p) : quantiles(std::move(quantiles_p)) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ApproximateQuantileBindData>(quantiles);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ApproximateQuantileBindData>(quantiles);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -94,13 +94,13 @@ struct ApproximateQuantileBindData : public FunctionData {
 		serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
-		auto result = make_uniq<ApproximateQuantileBindData>();
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+		auto result = std::make_unique<ApproximateQuantileBindData>();
 		deserializer.ReadProperty(100, "quantiles", result->quantiles);
 		return std::move(result);
 	}
 
-	vector<float> quantiles;
+	std::vector<float> quantiles;
 };
 
 struct ApproxQuantileOperation {
@@ -117,7 +117,7 @@ struct ApproxQuantileOperation {
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input) {
 		auto val = ApproxQuantileCoding::template Encode<INPUT_TYPE, SAVE_TYPE>(input);
-		if (!Value::DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return;
 		}
 		if (!state.h) {
@@ -188,7 +188,7 @@ LogicalType ApproxQuantileExportType() {
 //! Rebuilds the quantile parameter (e.g. 0.5 or [0.25, 0.75]) from the bind data so re-binding can supply it.
 //! param_type is the declared type of the quantile argument.
 Value ApproxQuantileParameterValue(const ApproximateQuantileBindData &bind_data, const LogicalType &param_type) {
-	vector<Value> quantiles;
+	std::vector<Value> quantiles;
 	for (auto &q : bind_data.quantiles) {
 		quantiles.push_back(Value::FLOAT(q));
 	}
@@ -354,10 +354,10 @@ float CheckApproxQuantile(const Value &quantile_val) {
 
 //! Binds the quantile parameter into the bind data. It stays part of the expression tree, and the aggregate is
 //! handed it along with the input - the update callbacks only consume the leading input argument
-unique_ptr<FunctionData> BindApproxQuantile(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindApproxQuantile(BindAggregateFunctionInput &input) {
 	auto quantile_val = input.GetNonNullConstant(1);
 
-	vector<float> quantiles;
+	std::vector<float> quantiles;
 	switch (quantile_val.type().id()) {
 	case LogicalTypeId::LIST:
 		for (const auto &element_val : ListValue::GetChildren(quantile_val)) {
@@ -374,7 +374,7 @@ unique_ptr<FunctionData> BindApproxQuantile(BindAggregateFunctionInput &input) {
 		break;
 	}
 
-	return make_uniq<ApproximateQuantileBindData>(quantiles);
+	return std::make_unique<ApproximateQuantileBindData>(quantiles);
 }
 
 AggregateFunction ApproxQuantileDecimalFunction(const LogicalType &type) {
@@ -397,7 +397,7 @@ void ReplaceApproxQuantileDecimal(BoundAggregateFunction &function, const Aggreg
 	}
 }
 
-unique_ptr<FunctionData> BindApproxQuantileDecimal(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindApproxQuantileDecimal(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();
@@ -458,8 +458,7 @@ AggregateFunction ApproxQuantileListAggregate(const LogicalType &input_type, con
 	return AggregateFunction(
 	    {input_type}, result_type, AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
 	    AggregateFunction::UnaryScatterUpdate<STATE, INPUT_TYPE, OP>, AggregateFunction::StateCombine<STATE, OP>,
-	    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>, FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	    AggregateFunction::NoClusterUpdate(), AggregateFunction::NoBind());
+	    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>);
 }
 
 template <typename INPUT_TYPE, typename SAVE_TYPE>
@@ -527,7 +526,7 @@ AggregateFunction ApproxQuantileDecimalListFunction(const LogicalType &type) {
 	return function;
 }
 
-unique_ptr<FunctionData> BindApproxQuantileDecimalList(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindApproxQuantileDecimalList(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();
@@ -549,7 +548,7 @@ AggregateFunction GetApproxQuantileListAggregate(const LogicalType &type) {
 	return fun;
 }
 
-unique_ptr<FunctionData> ApproxQuantileDecimalDeserialize(Deserializer &deserializer,
+std::unique_ptr<FunctionData> ApproxQuantileDecimalDeserialize(Deserializer &deserializer,
                                                           BoundAggregateFunction &function) {
 	auto bind_data = ApproximateQuantileBindData::Deserialize(deserializer, function);
 	auto &return_type = deserializer.Get<const LogicalType &>();

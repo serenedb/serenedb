@@ -1,57 +1,44 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
+
+#include <bit>
 
 namespace duckdb {
 
 namespace {
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
+std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	if (!input.aggregate.GetOrderBys()) {
 		return nullptr;
 	}
-	auto aggregate = unique_ptr_cast<Expression, BoundAggregateExpression>(input.aggregate.Copy());
+	auto aggregate = irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
 	FunctionBinder binder(input.context);
-	vector<unique_ptr<Expression>> sort_children;
+	std::vector<std::unique_ptr<Expression>> sort_children;
 	for (auto &order : aggregate->GetOrderBysMutable()->orders) {
 		sort_children.emplace_back(std::move(order.expression));
-		sort_children.emplace_back(make_uniq<BoundConstantExpression>(Value(order.GetOrderModifier())));
+		sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
 	}
 	aggregate->GetOrderBysMutable().reset();
 
-	auto sort_key = binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(sort_children));
+	auto sort_key = binder.BindScalarFunction("create_sort_key", std::move(sort_children));
 
 	auto children = std::move(aggregate->GetChildrenMutable());
 	children.emplace_back(std::move(sort_key));
-	const char *function_name;
-	if (LAST) {
-		function_name = "arg_max_null";
-	} else if (SKIP_NULLS) {
-		function_name = "arg_min";
-	} else {
-		function_name = "arg_min_null";
-	}
-
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(input.context, Identifier(function_name));
-	vector<LogicalType> child_types;
-	for (auto &child : children) {
-		child_types.push_back(child->GetReturnType());
-	}
-	const auto &function = entry.functions.GetFunctionByArguments(input.context, child_types);
-	auto result = binder.BindAggregateFunction(function, std::move(children), std::move(aggregate->GetFilterMutable()),
-	                                           aggregate->GetAggregateType());
-	return unique_ptr_cast<BoundAggregateExpression, Expression>(std::move(result));
+	static constexpr std::string_view FUNCTION_NAME = LAST ? "arg_max_null" : SKIP_NULLS ? "arg_min" : "arg_min_null";
+	return BindBuiltinAggregate(input.context, FUNCTION_NAME, std::move(children),
+	                            std::move(aggregate->GetFilterMutable()), aggregate->GetAggregateType());
 }
 
 //! The aggregate state of first/last/any_value is nullable on two levels: the state itself is NULL when no row has
@@ -80,11 +67,11 @@ struct FirstStringStateBase {
 	//! Whether the state has been set (i.e. we have seen a row)
 	bool is_set;
 	//! The size of the arena allocation for a non-inlined string value - not part of the exported state.
-	//! Must be wide enough for NextPowerOfTwo(MAX_STRING_SIZE), which does not fit in a uint32_t.
+	//! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t.
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
-		if (input.IsInlined()) {
+		if (input.IsInlined() || input_data.borrow_strings) {
 			value = input;
 			alloc_size = 0;
 		} else {
@@ -93,7 +80,7 @@ struct FirstStringStateBase {
 			if (alloc_size >= len) {
 				ptr = value.GetDataWriteable();
 			} else {
-				alloc_size = NextPowerOfTwo(len);
+				alloc_size = std::bit_ceil(len);
 				ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
 			}
 			memcpy(ptr, input.GetData(), len);
@@ -116,6 +103,8 @@ struct FirstSortKeyState : FirstStringStateBase {
 };
 
 struct FirstFunctionBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	static bool IgnoreNull() {
 		return false;
 	}
@@ -199,7 +188,7 @@ struct FirstFunction : public FirstFunctionBase {
 
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
-		if (!target.is_set) {
+		if (source.is_set && (LAST || !target.is_set)) {
 			target = source;
 		}
 	}
@@ -285,7 +274,7 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		if (!state.is_set || !state.value_is_valid) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 };
@@ -360,7 +349,7 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		}
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 
@@ -396,6 +385,8 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	                      AggregateFunction::StateCombine<FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>,
 	                      AggregateFunction::StateFinalize<FirstState<T>, T, FirstFunction<LAST, SKIP_NULLS>>,
 	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
+	using OP = FirstFunction<LAST, SKIP_NULLS>;
+	AggregateFunction::WireFrameKernels<AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
 	return result;
 }
@@ -463,8 +454,7 @@ AggregateFunction GetFirstFunction(const LogicalType &type) {
 		auto fun = AggregateFunction(
 		    {type}, type, AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
 		    OP::Update, AggregateFunction::StateCombine<STATE, OP>, AggregateFunction::StateVoidFinalize<STATE, OP>,
-		    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), OP::Bind, nullptr,
-		    nullptr, nullptr);
+		    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
 		AggregateFunction::WireStructStateType<STATE>(fun);
 		return fun;
 	}
@@ -472,7 +462,7 @@ AggregateFunction GetFirstFunction(const LogicalType &type) {
 }
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<FunctionData> BindDecimalFirst(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalFirst(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -497,7 +487,7 @@ AggregateFunction GetFirstOperator(const LogicalType &type) {
 }
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 

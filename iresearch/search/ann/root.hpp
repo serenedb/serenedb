@@ -20,9 +20,10 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::ann {
 
@@ -41,8 +42,10 @@ inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {
   };
 }
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual void Run(Collector& collector) = 0;
 };

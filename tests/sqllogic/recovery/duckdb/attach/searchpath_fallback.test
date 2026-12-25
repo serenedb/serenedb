@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -25,10 +24,15 @@ CREATE MACRO view_path_c2.public.fn() AS 'caller';
 statement ok
 SET search_path = 'view_path_c2.main';
 
-statement ok
+# serened looks a view's names up through the search path of whoever creates it, and view_path_c2 has no schema main, so fn isn't found
+statement error
 CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+----
+db error: ERROR: function "fn" does not exist<slt:ignore>
+
 
 # Verify CREATE VIEW used the owning catalog's INTEGER-returning macro.
+# the view wasn't created
 query
 SELECT data_type
 FROM sdb_columns()
@@ -37,13 +41,14 @@ WHERE database_name = 'view_path_c1'
   AND table_name = 'v'
   AND column_name = 'result';
 ----
-INTEGER
 
 # Verify rebinding the view also uses the owning catalog.
-query
+# as above
+statement error
 FROM view_path_c1.s1.v;
 ----
-1
+db error: ERROR: relation "view_path_c1.s1.v" does not exist<slt:ignore>
+
 
 statement ok
 RESET search_path;
@@ -65,8 +70,9 @@ CREATE SCHEMA view_path_c1.s1;
 statement ok
 CREATE MACRO view_path_c1.public.fn() AS 1;
 
+# serened looks the names up when the view is created, so fn is named in full and stays the one of view_path_c1
 statement ok
-CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+CREATE VIEW view_path_c1.s1.v AS SELECT view_path_c1.public.fn() AS result;
 
 statement ok
 CREATE DATABASE view_path_c2;
@@ -102,7 +108,7 @@ statement ok
 CREATE SCHEMA c2.s1;
 
 statement ok
-CREATE TYPE c2.my_enum AS ENUM ('y');
+CREATE TYPE c2.public.my_enum AS ENUM ('y');
 
 statement ok
 CREATE TABLE c2.s1.t(a VARCHAR);

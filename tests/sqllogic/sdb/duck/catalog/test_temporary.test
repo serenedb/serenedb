@@ -1,0 +1,182 @@
+show-column-names false
+
+control substitution on
+
+# description: Test temporary catalog entry creation
+
+# basic temp table creation works
+statement ok
+CREATE TEMPORARY TABLE integers(i INTEGER) ON COMMIT PRESERVE ROWS
+
+# we can (but never are required to) prefix temp tables with "temp" schema
+statement ok
+CREATE TEMPORARY TABLE integersx(i INTEGER)
+
+# we don't support temporary schemas (yet?)
+statement error
+CREATE TEMPORARY SCHEMA asdf
+----
+<REGEX>:.*Temporary schemas are not supported.*
+
+
+# we can prefix temp tables with a schema that is not "temp"
+# serened's temporary tables go in its schema pg_temp (docs/reference/sql/statements/create-table.md), and it has no schema main
+statement error
+CREATE TEMPORARY TABLE main.integersy(i INTEGER)
+----
+db error: ERROR: schema "main" does not exist<slt:ignore>
+
+
+statement ok
+CREATE TEMPORARY TABLE s1 AS SELECT 42
+
+query
+SELECT * FROM pg_temp.s1
+----
+42
+
+query
+SELECT * FROM s1
+----
+42
+
+# temp is no name of serened's: a schema called so has to be created first
+statement error
+CREATE TABLE temp.integersy(i INTEGER)
+----
+db error: ERROR: schema "temp" does not exist<slt:ignore>
+
+
+statement ok
+CREATE SCHEMA temp
+
+# serened reads temp as the schema created above, an ordinary schema name as in PostgreSQL
+statement ok
+CREATE TABLE temp.integersy(i INTEGER)
+
+# DuckDB's memory catalog is the test's database, whose schema temp got integersy above
+statement error
+CREATE TABLE ${__DATABASE__}.temp.integersy(i INTEGER)
+----
+db error: ERROR: relation "integersy" already exists
+
+
+statement ok
+DROP SCHEMA temp CASCADE
+
+statement error
+DROP TABLE ${__DATABASE__}.public.integersx
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+DROP TABLE integersx
+
+statement ok
+CREATE TEMPORARY TABLE pg_temp.integersx(i INTEGER)
+
+statement ok
+DROP TABLE pg_temp.integersx
+
+# unsupported
+statement error
+CREATE TEMPORARY TABLE integers2(i INTEGER) ON COMMIT DELETE ROWS
+----
+<REGEX>:.*Only ON COMMIT.*
+
+
+# temp table already exists
+statement error
+CREATE TEMPORARY TABLE integers(i INTEGER)
+----
+<REGEX>:.*already exists.*
+
+
+statement ok
+INSERT INTO integers VALUES (42)
+
+query
+SELECT i from integers
+----
+42
+
+# temp table survives commit
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TEMPORARY TABLE integers2(i INTEGER)
+
+statement ok
+CREATE TEMPORARY SEQUENCE seq
+
+statement ok
+CREATE TEMPORARY VIEW v1 AS SELECT 42
+
+statement ok
+INSERT INTO integers2 VALUES (42)
+
+query
+SELECT i from integers2
+----
+42
+
+query
+SELECT nextval('seq')
+----
+1
+
+query
+SELECT * from v1
+----
+42
+
+statement ok
+COMMIT
+
+query
+SELECT i from integers2
+----
+42
+
+query
+SELECT nextval('seq')
+----
+2
+
+query
+SELECT * from v1
+----
+42
+
+# temp table does not survive rollback
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TEMPORARY TABLE integers3(i INTEGER)
+
+statement ok
+INSERT INTO integers3 VALUES (42)
+
+query
+SELECT i from integers3
+----
+42
+
+statement ok
+ROLLBACK
+
+statement error
+SELECT i from integers3
+----
+<REGEX>:.*does not exist.*
+
+
+# table is not visible to other cons
+connection con2
+statement error
+INSERT INTO integers VALUES (42)
+----
+<REGEX>:.*does not exist.*

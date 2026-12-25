@@ -14,7 +14,7 @@ namespace duckdb {
 static constexpr idx_t REPLACE_CHECK_BYTES = 1 << 20;
 
 static bool FindNeedles(ExpressionState &state, const string_t &haystack, const string_t &needle,
-                        const duckdb_re2::LiteralFinder &finder, vector<idx_t> &positions) {
+                        const duckdb_re2::LiteralFinder &finder, std::vector<idx_t> &positions) {
 	auto input_haystack = const_uchar_ptr_cast(haystack.GetData());
 	auto size_haystack = haystack.GetSize();
 	auto input_needle = const_uchar_ptr_cast(needle.GetData());
@@ -39,7 +39,7 @@ static bool FindNeedles(ExpressionState &state, const string_t &haystack, const 
 }
 
 static string_t WriteReplaced(const string_t &haystack, const string_t &needle, const string_t &thread,
-                              const vector<idx_t> &positions, Vector &result) {
+                              const std::vector<idx_t> &positions, Vector &result) {
 	auto haystack_data = haystack.GetData();
 	auto haystack_size = haystack.GetSize();
 	auto needle_size = needle.GetSize();
@@ -78,10 +78,10 @@ static void ReplaceFunction(DataChunk &args, ExpressionState &state, Vector &res
 		const auto &needle = ConstantVector::GetData<string_t>(needle_vector)[0];
 		constant_finder = duckdb_re2::LiteralFinder(absl::string_view(needle.GetData(), needle.GetSize()));
 	}
-	vector<idx_t> positions;
+	std::vector<idx_t> positions;
 	TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
 	    haystack_vector, needle_vector, thread_vector, result,
-	    [&](string_t input_string, string_t needle_string, string_t thread_string) {
+	    [&](const string_t &input_string, const string_t &needle_string, const string_t &thread_string) {
 		    const auto size_needle = needle_string.GetSize();
 		    if (size_needle == 0 || input_string.GetSize() < size_needle) {
 			    return input_string;

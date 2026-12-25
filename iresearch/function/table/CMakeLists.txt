@@ -1,13 +1,11 @@
 add_subdirectory(system)
-add_subdirectory(version)
 add_subdirectory(arrow)
 add_library_unity(
   duckdb_func_table
   OBJECT
   arrow.cpp
   arrow_conversion.cpp
-  checkpoint.cpp
-  direct_file_reader.cpp
+  catalog_listing.cpp
   glob.cpp
   query_function.cpp
   range.cpp

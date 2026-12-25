@@ -7,12 +7,11 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/radix.hpp"
 #include "iresearch/common/swar.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -20,19 +19,21 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/base/internal/endian.h>
+
 namespace duckdb {
 
 namespace {
 struct SortKeyBindData : public FunctionData {
-	vector<OrderModifiers> modifiers;
+	std::vector<OrderModifiers> modifiers;
 	bool all_constant = false;
 
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<SortKeyBindData>();
 		return modifiers == other.modifiers && all_constant == other.all_constant;
 	}
-	unique_ptr<FunctionData> Copy() const override {
-		auto result = make_uniq<SortKeyBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto result = std::make_unique<SortKeyBindData>();
 		result->modifiers = modifiers;
 		result->all_constant = all_constant;
 		return std::move(result);
@@ -63,7 +64,7 @@ static void VerifyDecodeSortKeyType(const LogicalType &sort_key_type, bool all_c
 	}
 }
 
-unique_ptr<FunctionData> CreateSortKeyBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CreateSortKeyBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &function = input.GetBoundFunction();
 
@@ -71,7 +72,7 @@ unique_ptr<FunctionData> CreateSortKeyBind(BindScalarFunctionInput &input) {
 		throw BinderException(
 		    "Arguments to create_sort_key must be [key1, sort_specifier1, key2, sort_specifier2, ...]");
 	}
-	auto result = make_uniq<SortKeyBindData>();
+	auto result = std::make_unique<SortKeyBindData>();
 	for (idx_t i = 1; i < arguments.size(); i += 2) {
 		auto sort_specifier = input.GetNonNullConstant(i);
 		auto sort_specifier_str = sort_specifier.ToString();
@@ -129,20 +130,20 @@ struct SortKeyVectorData {
 		case PhysicalType::STRUCT: {
 			auto &children = StructVector::GetEntries(input);
 			for (auto &child : children) {
-				child_data.push_back(make_uniq<SortKeyVectorData>(child, size, child_modifiers));
+				child_data.push_back(std::make_unique<SortKeyVectorData>(child, size, child_modifiers));
 			}
 			break;
 		}
 		case PhysicalType::ARRAY: {
 			const auto &child_entry = ArrayVector::GetChild(input);
 			auto array_size = ArrayType::GetSize(input.GetType());
-			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, size * array_size, child_modifiers));
+			child_data.push_back(std::make_unique<SortKeyVectorData>(child_entry, size * array_size, child_modifiers));
 			break;
 		}
 		case PhysicalType::LIST: {
 			const auto &child_entry = ListVector::GetChild(input);
 			auto child_size = size == 0 ? 0 : ListVector::GetListSize(input);
-			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, child_size, child_modifiers));
+			child_data.push_back(std::make_unique<SortKeyVectorData>(child_entry, child_size, child_modifiers));
 			break;
 		}
 		default:
@@ -163,7 +164,7 @@ struct SortKeyVectorData {
 	const Vector &vec;
 	idx_t size;
 	UnifiedVectorFormat format;
-	vector<unique_ptr<SortKeyVectorData>> child_data;
+	std::vector<std::unique_ptr<SortKeyVectorData>> child_data;
 	data_t null_byte;
 	data_t valid_byte;
 };
@@ -460,7 +461,7 @@ struct SortKeyLengthInfo {
 	}
 
 	idx_t constant_length;
-	unsafe_vector<idx_t> variable_lengths;
+	std::vector<idx_t> variable_lengths;
 };
 
 static void GetSortKeyLengthRecursive(SortKeyVectorData &vector_data, SortKeyChunk chunk, SortKeyLengthInfo &result);
@@ -604,13 +605,13 @@ void GetSortKeyLength(SortKeyVectorData &vector_data, SortKeyLengthInfo &result)
 // Construct Sort Key
 //===--------------------------------------------------------------------===//
 struct SortKeyConstructInfo {
-	SortKeyConstructInfo(OrderModifiers modifiers_p, unsafe_vector<idx_t> &offsets, data_ptr_t *result_data)
+	SortKeyConstructInfo(OrderModifiers modifiers_p, std::vector<idx_t> &offsets, data_ptr_t *result_data)
 	    : modifiers(modifiers_p), offsets(offsets), result_data(result_data) {
 		flip_bytes = modifiers.order_type == OrderType::DESCENDING;
 	}
 
 	OrderModifiers modifiers;
-	unsafe_vector<idx_t> &offsets;
+	std::vector<idx_t> &offsets;
 	data_ptr_t *result_data;
 	bool flip_bytes;
 };
@@ -845,7 +846,7 @@ void PrepareSortData(Vector &result, idx_t size, SortKeyLengthInfo &key_lengths,
 }
 
 void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_lengths,
-                      const unsafe_vector<idx_t> &offsets) {
+                      const std::vector<idx_t> &offsets) {
 	switch (result.GetType().id()) {
 	case LogicalTypeId::BLOB: {
 		auto result_data = FlatVector::GetDataMutable<string_t>(result);
@@ -859,7 +860,7 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 	case LogicalTypeId::BIGINT: {
 		auto result_data = FlatVector::GetDataMutable<int64_t>(result);
 		for (idx_t r = 0; r < size; r++) {
-			result_data[r] = BSwapIfLE(result_data[r]);
+			result_data[r] = absl::big_endian::ToHost(result_data[r]);
 		}
 		break;
 	}
@@ -868,8 +869,8 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 	}
 }
 
-void CreateSortKeyInternal(vector<unique_ptr<SortKeyVectorData>> &sort_key_data,
-                           const vector<OrderModifiers> &modifiers, const bool &all_constant, Vector &result,
+void CreateSortKeyInternal(std::vector<std::unique_ptr<SortKeyVectorData>> &sort_key_data,
+                           const std::vector<OrderModifiers> &modifiers, const bool &all_constant, Vector &result,
                            idx_t row_count) {
 	// two phases
 	// a) get the length of the final sorted key
@@ -880,10 +881,10 @@ void CreateSortKeyInternal(vector<unique_ptr<SortKeyVectorData>> &sort_key_data,
 		GetSortKeyLength(*vector_data, key_lengths);
 	}
 	// allocate the empty sort keys
-	auto data_pointers = unique_ptr<data_ptr_t[]>(new data_ptr_t[row_count]);
+	auto data_pointers = std::unique_ptr<data_ptr_t[]>(new data_ptr_t[row_count]);
 	PrepareSortData(result, row_count, key_lengths, data_pointers.get(), all_constant);
 
-	unsafe_vector<idx_t> offsets;
+	std::vector<idx_t> offsets;
 	offsets.resize(row_count, 0);
 	// now construct the sort keys
 	for (idx_t c = 0; c < sort_key_data.size(); c++) {
@@ -894,8 +895,8 @@ void CreateSortKeyInternal(vector<unique_ptr<SortKeyVectorData>> &sort_key_data,
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-static void AssertSortKeyRoundTrip(vector<unique_ptr<SortKeyVectorData>> &sort_key_data,
-                                   const vector<OrderModifiers> &modifiers, const Vector &result, idx_t row_count) {
+static void AssertSortKeyRoundTrip(std::vector<std::unique_ptr<SortKeyVectorData>> &sort_key_data,
+                                   const std::vector<OrderModifiers> &modifiers, const Vector &result, idx_t row_count) {
 	DUCKDB_DEBUG_VERIFY_GUARD();
 	D_ASSERT(sort_key_data.size() == modifiers.size());
 	UnifiedVectorFormat result_format;
@@ -911,7 +912,7 @@ static void AssertSortKeyRoundTrip(vector<unique_ptr<SortKeyVectorData>> &sort_k
 		D_ASSERT(constant_encoded_size <= sizeof(int64_t));
 	}
 
-	vector<Vector> decoded_columns;
+	std::vector<Vector> decoded_columns;
 	decoded_columns.reserve(sort_key_data.size());
 	for (auto &column : sort_key_data) {
 		decoded_columns.emplace_back(column->vec.GetType());
@@ -926,7 +927,7 @@ static void AssertSortKeyRoundTrip(vector<unique_ptr<SortKeyVectorData>> &sort_k
 		if (result_is_blob) {
 			full_key = result_blob_data[key_idx];
 		} else {
-			bswapped_key = BSwapIfLE(result_int_data[key_idx]);
+			bswapped_key = absl::big_endian::FromHost(result_int_data[key_idx]);
 			full_key = string_t(const_char_ptr_cast(reinterpret_cast<const char *>(&bswapped_key)), sizeof(int64_t));
 		}
 
@@ -985,8 +986,8 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType &type, const_data_pt
 	       });
 }
 
-void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const vector<OrderModifiers> &modifiers, data_ptr_t *targets,
-                                         unsafe_vector<idx_t> &offsets) {
+void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, data_ptr_t *targets,
+                                         std::vector<idx_t> &offsets) {
 	D_ASSERT(modifiers.size() == input.ColumnCount());
 	offsets.assign(input.size(), 0);
 	for (idx_t c = 0; c < modifiers.size(); c++) {
@@ -999,28 +1000,66 @@ void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const vector<OrderMod
 void CreateSortKeyHelpers::CreateSortKey(const Vector &input, OrderModifiers order_modifier, Vector &result) {
 	// prepare the sort key data
 	const auto input_count = input.size();
-	vector<OrderModifiers> modifiers {order_modifier};
-	vector<unique_ptr<SortKeyVectorData>> sort_key_data;
-	sort_key_data.push_back(make_uniq<SortKeyVectorData>(input, input_count, order_modifier));
+	std::vector<OrderModifiers> modifiers {order_modifier};
+	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
+	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
 
 	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
 }
 
-void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const vector<OrderModifiers> &modifiers, Vector &result) {
-	vector<unique_ptr<SortKeyVectorData>> sort_key_data;
+void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result) {
+	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	D_ASSERT(modifiers.size() == input.ColumnCount());
 	for (idx_t r = 0; r < modifiers.size(); r++) {
-		sort_key_data.push_back(make_uniq<SortKeyVectorData>(input.data[r], input.size(), modifiers[r]));
+		sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input.data[r], input.size(), modifiers[r]));
 	}
 	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input.size());
 }
 
 void CreateSortKeyHelpers::CreateSortKey(const Vector &input, idx_t input_count, OrderModifiers order_modifier,
                                          Vector &result) {
-	vector<OrderModifiers> modifiers {order_modifier};
-	vector<unique_ptr<SortKeyVectorData>> sort_key_data;
-	sort_key_data.push_back(make_uniq<SortKeyVectorData>(input, input_count, order_modifier));
+	std::vector<OrderModifiers> modifiers {order_modifier};
+	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
+	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
 	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+}
+
+static void NormalizeOwnIntervals(Vector &vector) {
+	switch (vector.GetType().InternalType()) {
+	case PhysicalType::INTERVAL: {
+		const auto values = FlatVector::GetDataMutable<interval_t>(vector);
+		const auto &validity = FlatVector::Validity(vector);
+		for (idx_t i = 0; i < vector.size(); i++) {
+			if (validity.RowIsValid(i)) {
+				values[i] = values[i].Normalize();
+			}
+		}
+		break;
+	}
+	case PhysicalType::STRUCT:
+		for (auto &child : StructVector::GetEntries(vector)) {
+			NormalizeOwnIntervals(child);
+		}
+		break;
+	case PhysicalType::LIST:
+		NormalizeOwnIntervals(ListVector::GetChildMutable(vector));
+		break;
+	case PhysicalType::ARRAY:
+		NormalizeOwnIntervals(ArrayVector::GetChildMutable(vector));
+		break;
+	default:
+		break;
+	}
+}
+
+void CreateSortKeyHelpers::NormalizeIntervals(const Vector &input, Vector &result) {
+	if (input.GetType().InternalType() == PhysicalType::INTERVAL) {
+		UnaryExecutor::Execute<interval_t, interval_t>(input, result, input.size(),
+		                                               [](interval_t value) { return value.Normalize(); });
+		return;
+	}
+	result.Append(input, input.size(), VectorAppendMode::ALLOW_RESIZE);
+	NormalizeOwnIntervals(result);
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(const Vector &input, Vector &result,
@@ -1058,9 +1097,9 @@ static void CreateSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 	auto &bind_data = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<SortKeyBindData>();
 
 	// prepare the sort key data
-	vector<unique_ptr<SortKeyVectorData>> sort_key_data;
+	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	for (idx_t c = 0; c < args.ColumnCount(); c += 2) {
-		sort_key_data.push_back(make_uniq<SortKeyVectorData>(args.data[c], args.size(), bind_data.modifiers[c / 2]));
+		sort_key_data.push_back(std::make_unique<SortKeyVectorData>(args.data[c], args.size(), bind_data.modifiers[c / 2]));
 	}
 	CreateSortKeyInternal(sort_key_data, bind_data.modifiers, bind_data.all_constant, result, args.size());
 #ifdef D_ASSERT_IS_ENABLED
@@ -1109,7 +1148,7 @@ struct DecodeSortKeyVectorData {
 
 	data_t null_byte;
 	data_t valid_byte;
-	vector<DecodeSortKeyVectorData> child_data;
+	std::vector<DecodeSortKeyVectorData> child_data;
 	bool flip_bytes;
 };
 
@@ -1404,7 +1443,7 @@ idx_t CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, Vector &result, idx
 }
 
 void CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
-                                         const vector<OrderModifiers> &modifiers) {
+                                         const std::vector<OrderModifiers> &modifiers) {
 	DecodeSortKeyData decode_data(sort_key);
 	D_ASSERT(modifiers.size() == result.ColumnCount());
 	for (idx_t c = 0; c < result.ColumnCount(); c++) {
@@ -1426,8 +1465,8 @@ static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 	// However, all the actual values should be valid, so we assert that
 
 	// Construct utility for all sort keys that we will decode
-	vector<DecodeSortKeyData> decode_data(count);
-	vector<int64_t> bswapped_ints(count);
+	std::vector<DecodeSortKeyData> decode_data(count);
+	std::vector<int64_t> bswapped_ints(count);
 	if (sort_key_vec.GetType() == LogicalType::BLOB) {
 		const auto sort_keys = UnifiedVectorFormat::GetData<string_t>(sort_key_vec_format);
 		if (sort_key_vec_format.sel->IsSet()) {
@@ -1449,13 +1488,13 @@ static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 			for (idx_t i = 0; i < count; i++) {
 				const auto idx = sort_key_vec_format.sel->get_index(i);
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(idx));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[idx]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[idx]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		} else {
 			for (idx_t i = 0; i < count; i++) {
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(i));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[i]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[i]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		}
@@ -1483,8 +1522,8 @@ ScalarFunction CreateSortKeyFun::GetFunction() {
 	return sort_key_function;
 }
 
-unique_ptr<Expression> DecodeSortKeyFun::Bind(unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
-                                              vector<OrderModifiers> modifiers) {
+std::unique_ptr<Expression> DecodeSortKeyFun::Bind(std::unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
+                                              std::vector<OrderModifiers> modifiers) {
 	D_ASSERT(columns.size() == modifiers.size());
 	bool all_constant = true;
 	idx_t constant_size = 0;
@@ -1493,15 +1532,15 @@ unique_ptr<Expression> DecodeSortKeyFun::Bind(unique_ptr<Expression> sort_key, c
 	}
 	VerifyDecodeSortKeyType(sort_key->GetReturnType(), all_constant, constant_size);
 
-	auto bind_data = make_uniq<SortKeyBindData>();
+	auto bind_data = std::make_unique<SortKeyBindData>();
 	bind_data->modifiers = std::move(modifiers);
 	bind_data->all_constant = all_constant;
 	ScalarFunction definition("decode_sort_key", {sort_key->GetReturnType()}, LogicalType::STRUCT(std::move(columns)),
 	                          DecodeSortKeyFunction);
 	BoundScalarFunction function(definition);
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(sort_key));
-	return make_uniq<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
+	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
 }
 
 } // namespace duckdb

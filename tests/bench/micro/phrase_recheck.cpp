@@ -38,7 +38,6 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -51,7 +50,6 @@
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -203,10 +201,7 @@ const Index& IndexOf(size_t dictionary) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   index = std::make_unique<Index>();
-  auto* db = &irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = path.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{path.string()};
   tests::IndexOptions writer_opts;
   writer_opts.scorer = &Bm25();
   writer_opts.fields =
@@ -237,7 +232,7 @@ const Index& IndexOf(size_t dictionary) {
         doc.Columns()->OpenColumn(kStoreId, duckdb::LogicalType::VARCHAR);
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(one)[0] =
         duckdb::string_t{docs[i].data(), static_cast<uint32_t>(docs[i].size())};
-      column.Append(doc.DocId() - irs::doc_limits::min(), one, 1);
+      column.Append(doc.DocId(), one, 1);
     }
     dir.Commit(writer);
   }
@@ -276,9 +271,10 @@ irs::ByPhraseOptions Parse(std::string_view text,
       const auto comma = word.find(',');
       min += static_cast<uint32_t>(std::strtoul(
         std::string{word.substr(1, comma - 1)}.c_str(), nullptr, 10));
-      max += static_cast<uint32_t>(std::strtoul(
-        std::string{word.substr(comma + 1, word.size() - comma - 2)}.c_str(),
-        nullptr, 10));
+      const auto upper = word.substr(comma + 1, word.size() - comma - 2);
+      max = upper == "*" ? irs::pos_limits::kOpenGap
+                         : max + static_cast<uint32_t>(std::strtoul(
+                                   std::string{upper}.c_str(), nullptr, 10));
       continue;
     }
     if (phrase.empty()) {
@@ -335,7 +331,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
       continue;
     }
     if (auto plan = irs::count::MakeRoot(*query)) {
-      hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      hits += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
   }
   return hits;
@@ -496,6 +492,13 @@ bool RegisterAll() {
     "the %ity of california",
     "in {0,3} the {0,3} of {0,3} the {0,3} of",
     "the {0,80} of",
+    "the {0,*} of",
+    "united {0,*} states",
+    "united {0,*} states {0,*} census",
+    "america {0,*} of the",
+    "of the {0,*} america",
+    "the {0,*} of {0,*} the",
+    "the {0,*} of {0,3} the",
     "states united the of",
     "th* {0,3} s* {0,3} of*",
     "%ity of* {0,2} cal*",

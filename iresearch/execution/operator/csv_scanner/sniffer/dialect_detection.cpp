@@ -1,8 +1,10 @@
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -13,9 +15,9 @@ namespace {
 constexpr idx_t NEW_LINE_PIECE = 1 << 16;
 constexpr idx_t NEW_LINE_FIRST_PIECE = 1 << 10;
 
-vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, const std::function<void(idx_t)> &work) {
-	vector<ErrorData> errors(count);
-	atomic<idx_t> next {0};
+std::vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, const std::function<void(idx_t)> &work) {
+	std::vector<ErrorData> errors(count);
+	std::atomic<idx_t> next {0};
 	const auto run = [&]() {
 		for (idx_t index = next++; index < count; index = next++) {
 			try {
@@ -25,7 +27,7 @@ vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, const st
 			}
 		}
 	};
-	const idx_t tasks = MinValue<idx_t>(count, TaskScheduler::QueryThreads(context));
+	const idx_t tasks = std::min<idx_t>(count, TaskScheduler::QueryThreads(context));
 	if (tasks <= 1) {
 		run();
 		return errors;
@@ -38,10 +40,10 @@ vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, const st
 	return errors;
 }
 
-vector<ErrorData> CountCandidates(ClientContext &context, vector<unique_ptr<CsvColumnCounter>> &counters,
-                                  const vector<idx_t> &indices, CsvCandidateBytes &bytes) {
-	vector<idx_t> leaders;
-	vector<idx_t> leader_of(indices.size());
+std::vector<ErrorData> CountCandidates(ClientContext &context, std::vector<std::unique_ptr<CsvColumnCounter>> &counters,
+                                  const std::vector<idx_t> &indices, CsvCandidateBytes &bytes) {
+	std::vector<idx_t> leaders;
+	std::vector<idx_t> leader_of(indices.size());
 	for (idx_t task = 0; task < indices.size(); task++) {
 		leader_of[task] = task;
 		for (auto leader : leaders) {
@@ -54,13 +56,13 @@ vector<ErrorData> CountCandidates(ClientContext &context, vector<unique_ptr<CsvC
 			leaders.push_back(task);
 		}
 	}
-	vector<ErrorData> errors(indices.size());
+	std::vector<ErrorData> errors(indices.size());
 	auto leader_errors = ForEachCandidate(context, leaders.size(),
 	                                      [&](idx_t index) { counters[indices[leaders[index]]]->ParseChunk(); });
 	for (idx_t index = 0; index < leaders.size(); index++) {
 		errors[leaders[index]] = std::move(leader_errors[index]);
 	}
-	vector<idx_t> alone;
+	std::vector<idx_t> alone;
 	for (idx_t task = 0; task < indices.size(); task++) {
 		const idx_t leader_task = leader_of[task];
 		if (leader_task == task) {
@@ -84,7 +86,7 @@ vector<ErrorData> CountCandidates(ClientContext &context, vector<unique_ptr<CsvC
 	return errors;
 }
 
-void Rejoin(CsvColumnCounter &candidate, const ErrorData &error, const shared_ptr<CSVErrorHandler> &shared) {
+void Rejoin(CsvColumnCounter &candidate, const ErrorData &error, const std::shared_ptr<CSVErrorHandler> &shared) {
 	shared->Absorb(*candidate.error_handler);
 	candidate.error_handler = shared;
 	if (error.HasError()) {
@@ -94,63 +96,38 @@ void Rejoin(CsvColumnCounter &candidate, const ErrorData &error, const shared_pt
 
 } // namespace
 
-vector<string> DialectCandidates::GetDefaultDelimiter() {
+std::vector<std::string> DialectCandidates::GetDefaultDelimiter() {
 	return {",", "|", ";", "\t"};
 }
 
-vector<QuoteEscapeCombination> DialectCandidates::GetDefaultQuoteEscapeCombination() {
+std::vector<QuoteEscapeCombination> DialectCandidates::GetDefaultQuoteEscapeCombination() {
 	return {{'\0', '\0'}, {'\"', '\0'}, {'\"', '\"'}, {'\"', '\''}, {'\"', '\\'},
 	        {'\'', '\0'}, {'\'', '\''}, {'\'', '\"'}, {'\'', '\\'}};
 }
 
-vector<char> DialectCandidates::GetDefaultComment() {
+std::vector<char> DialectCandidates::GetDefaultComment() {
 	return {'\0', '#'};
 }
 
-string DialectCandidates::Print() {
-	std::ostringstream search_space;
-
-	search_space << "Delimiter Candidates: ";
-	for (idx_t i = 0; i < delim_candidates.size(); i++) {
-		search_space << "\'" << delim_candidates[i] << "\'";
-		if (i < delim_candidates.size() - 1) {
-			search_space << ", ";
-		}
-	}
-	search_space << "\n";
-	search_space << "Quote/Escape Candidates: ";
-	for (idx_t i = 0; i < quote_escape_candidates.size(); i++) {
-		const auto quote_candidate = quote_escape_candidates[i].quote;
-		const auto escape_candidate = quote_escape_candidates[i].escape;
-		search_space << "[\'";
-		if (quote_candidate == '\0') {
-			search_space << "(no quote)";
-		} else {
-			search_space << quote_candidate;
-		}
-		search_space << "\',\'";
-		if (escape_candidate == '\0') {
-			search_space << "(no escape)";
-		} else {
-			search_space << escape_candidate;
-		}
-		search_space << "\']";
-		if (i < quote_escape_candidates.size() - 1) {
-			search_space << ",";
-		}
-	}
-	search_space << "\n";
-
-	search_space << "Comment Candidates: ";
-	for (idx_t i = 0; i < comment_candidates.size(); i++) {
-		search_space << "\'" << comment_candidates[i] << "\'";
-		if (i < comment_candidates.size() - 1) {
-			search_space << ", ";
-		}
-	}
-	search_space << "\n";
-
-	return search_space.str();
+std::string DialectCandidates::Print() {
+	return absl::StrCat(
+	    "Delimiter Candidates: ",
+	    absl::StrJoin(delim_candidates, ", ",
+	                  [](std::string *out, const std::string &delimiter) { absl::StrAppend(out, "'", delimiter, "'"); }),
+	    "\nQuote/Escape Candidates: ",
+	    absl::StrJoin(quote_escape_candidates, ",",
+	                  [](std::string *out, const QuoteEscapeCombination &candidate) {
+		                  absl::StrAppend(
+		                      out, "['",
+		                      candidate.quote == '\0' ? "(no quote)" : std::string_view(&candidate.quote, 1), "','",
+		                      candidate.escape == '\0' ? "(no escape)" : std::string_view(&candidate.escape, 1), "']");
+	                  }),
+	    "\nComment Candidates: ",
+	    absl::StrJoin(comment_candidates, ", ",
+	                  [](std::string *out, const char &comment) {
+		                  absl::StrAppend(out, "'", std::string_view(&comment, 1), "'");
+	                  }),
+	    "\n");
 }
 
 DialectCandidates::DialectCandidates(const CSVStateMachineOptions &options) {
@@ -212,7 +189,7 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions &options) {
 	}
 }
 
-void CSVSniffer::GenerateStateMachineSearchSpace(vector<unique_ptr<CsvColumnCounter>> &column_count_scanners,
+void CSVSniffer::GenerateStateMachineSearchSpace(std::vector<std::unique_ptr<CsvColumnCounter>> &column_count_scanners,
                                                  const DialectCandidates &dialect_candidates) {
 	// Generate state machines for all option combinations
 	NewLineIdentifier new_line_id;
@@ -230,21 +207,21 @@ void CSVSniffer::GenerateStateMachineSearchSpace(vector<unique_ptr<CsvColumnCoun
 				CSVStateMachineOptions state_machine_options(
 				    delimiter, quote_escape_candidate.quote, quote_escape_candidate.escape, comment, new_line_id,
 				    options.dialect_options.state_machine_options.strict_mode.GetValue());
-				auto sniffing_state_machine = make_shared_ptr<CSVStateMachine>(options, state_machine_options);
+				auto sniffing_state_machine = std::make_shared<CSVStateMachine>(options, state_machine_options);
 				if (options.dialect_options.skip_rows.IsSetByUser()) {
 					if (!iterator_set) {
 						first_start = CsvColumnCounter::SkipRows(*buffer_manager, *sniffing_state_machine,
 						                                         options.dialect_options.skip_rows.GetValue());
 						iterator_set = true;
 					}
-					column_count_scanners.emplace_back(make_uniq<CsvColumnCounter>(
-					    buffer_manager, std::move(sniffing_state_machine), make_shared_ptr<CSVErrorHandler>(true),
+					column_count_scanners.emplace_back(std::make_unique<CsvColumnCounter>(
+					    buffer_manager, std::move(sniffing_state_machine), std::make_shared<CSVErrorHandler>(true),
 					    CSVReaderOptions::sniff_size, first_start));
 					continue;
 				}
 				column_count_scanners.emplace_back(
-				    make_uniq<CsvColumnCounter>(buffer_manager, std::move(sniffing_state_machine),
-				                                make_shared_ptr<CSVErrorHandler>(true), CSVReaderOptions::sniff_size));
+				    std::make_unique<CsvColumnCounter>(buffer_manager, std::move(sniffing_state_machine),
+				                                std::make_shared<CSVErrorHandler>(true), CSVReaderOptions::sniff_size));
 			}
 		}
 	}
@@ -292,8 +269,8 @@ bool AreCommentsAcceptable(const CsvColumnCounts &result, idx_t num_cols, const 
 	return valid_comments / detected_comments >= min_majority;
 }
 
-void CSVSniffer::AnalyzeDialectCandidate(unique_ptr<CsvColumnCounter> scanner, CandidateStats &stats,
-                                         vector<unique_ptr<CsvColumnCounter>> &successful_candidates) {
+void CSVSniffer::AnalyzeDialectCandidate(std::unique_ptr<CsvColumnCounter> scanner, CandidateStats &stats,
+                                         std::vector<std::unique_ptr<CsvColumnCounter>> &successful_candidates) {
 	// The sniffed_column_counts variable keeps track of the number of columns found for each row
 	auto &sniffed_column_counts = scanner->GetResult();
 	idx_t dirty_notes = 0;
@@ -325,8 +302,9 @@ void CSVSniffer::AnalyzeDialectCandidate(unique_ptr<CsvColumnCounter> scanner, C
 	if (sniffed_column_counts.result_position > stats.rows_read) {
 		stats.rows_read = sniffed_column_counts.result_position;
 	}
-	if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding, ignore_errors,
-	                                        sniffed_column_counts[0].last_value_always_empty)) {
+	const bool first_last_value_empty =
+	    sniffed_column_counts.result_position == 0 || sniffed_column_counts[0].last_value_always_empty;
+	if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding, ignore_errors, first_last_value_empty)) {
 		max_columns_found_error = num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
 		// Not acceptable
 		return;
@@ -437,10 +415,9 @@ void CSVSniffer::AnalyzeDialectCandidate(unique_ptr<CsvColumnCounter> scanner, C
 	                        consistent_rows == stats.best_consistent_rows && num_cols == max_columns_found;
 
 	// For our columns to match, we either don't have them manually set, or they match in value with the sniffed value
-	const bool columns_match_set =
-	    num_cols == set_columns.Size() ||
-	    (num_cols == set_columns.Size() + 1 && sniffed_column_counts[0].last_value_always_empty) ||
-	    !set_columns.IsSet();
+	const bool columns_match_set = num_cols == set_columns.Size() ||
+	                               (num_cols == set_columns.Size() + 1 && first_last_value_empty) ||
+	                               !set_columns.IsSet();
 
 	max_columns_found_error = num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
 
@@ -593,20 +570,20 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes &bytes) {
 	}
 
 	for (idx_t i = 1; i <= options.sample_size_chunks; i++) {
-		vector<unique_ptr<CsvColumnCounter>> successful_candidates;
+		std::vector<std::unique_ptr<CsvColumnCounter>> successful_candidates;
 		bool done = candidates.empty();
-		vector<idx_t> sniffed_rows;
-		vector<idx_t> refined;
+		std::vector<idx_t> sniffed_rows;
+		std::vector<idx_t> refined;
 		for (idx_t index = 0; index < candidates.size(); index++) {
 			auto &candidate = *candidates[index];
 			sniffed_rows.push_back(candidate.GetResult().result_position);
 			if (!candidate.FinishedFile() && i != options.sample_size_chunks) {
-				candidate.error_handler = make_shared_ptr<CSVErrorHandler>(true);
+				candidate.error_handler = std::make_shared<CSVErrorHandler>(true);
 				refined.push_back(index);
 			}
 		}
 		const auto errors = CountCandidates(buffer_manager->context, candidates, refined, bytes);
-		vector<uint8_t> passed(refined.size());
+		std::vector<uint8_t> passed(refined.size());
 		for (idx_t task = 0; task < refined.size(); task++) {
 			passed[task] = !errors[task].HasError() && RefineCandidateNextChunk(*candidates[refined[task]]);
 		}
@@ -636,11 +613,11 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes &bytes) {
 	}
 	// If we have multiple candidates with quotes set, we will give the preference to ones
 	// that have actually quoted values, otherwise we will choose quotes = \0
-	vector<unique_ptr<CsvColumnCounter>> successful_candidates = std::move(candidates);
+	std::vector<std::unique_ptr<CsvColumnCounter>> successful_candidates = std::move(candidates);
 	if (!successful_candidates.empty()) {
 		bool ever_quoted = false;
 		for (idx_t i = 0; i < successful_candidates.size(); i++) {
-			unique_ptr<CsvColumnCounter> cc_best_candidate = std::move(successful_candidates[i]);
+			std::unique_ptr<CsvColumnCounter> cc_best_candidate = std::move(successful_candidates[i]);
 			if (cc_best_candidate->ever_quoted) {
 				if (cc_best_candidate->ever_escaped) {
 					// It can't be better than this
@@ -685,8 +662,8 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(CSVBufferManager &buffer_ma
 	buffer_manager.sniffing = sniffing;
 	const char *data = buffer->Ptr();
 	const idx_t size = buffer->actual_size;
-	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = MinValue(piece * 2, NEW_LINE_PIECE)) {
-		end = MinValue<idx_t>(size, end + piece);
+	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = std::min(piece * 2, NEW_LINE_PIECE)) {
+		end = std::min<idx_t>(size, end + piece);
 		if (search.Feed(data, end, end == size)) {
 			break;
 		}
@@ -704,12 +681,12 @@ void CSVSniffer::DetectDialect() {
 	DialectCandidates dialect_candidates(options.dialect_options.state_machine_options);
 	CandidateStats stats;
 	// Vector of CSV State Machines
-	vector<unique_ptr<CsvColumnCounter>> csv_state_machines;
+	std::vector<std::unique_ptr<CsvColumnCounter>> csv_state_machines;
 	// Step 1: Generate state machines
 	GenerateStateMachineSearchSpace(csv_state_machines, dialect_candidates);
 	// Step 2: Analyze all candidates on the first chunk
 	CsvCandidateBytes bytes(*buffer_manager, csv_state_machines);
-	vector<idx_t> all(csv_state_machines.size());
+	std::vector<idx_t> all(csv_state_machines.size());
 	for (idx_t index = 0; index < all.size(); index++) {
 		all[index] = index;
 	}

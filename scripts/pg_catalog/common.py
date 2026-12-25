@@ -6,6 +6,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 CATALOG_DIR = os.path.join(REPO_ROOT, 'server', 'pg', 'catalog')
 GENERATED_DIR = os.path.join(CATALOG_DIR, 'generated')
 DUCKDB_INCLUDE = os.path.join(REPO_ROOT, 'iresearch')
+PG_OUTPUT_DIR = os.path.join(REPO_ROOT, 'third_party', 'postgres-cmake')
+PG_GENERATED_DIR = os.path.join(PG_OUTPUT_DIR, 'server', 'pg', 'catalog',
+                                'generated')
+TYPES_GENERATED_DIR = os.path.join(PG_OUTPUT_DIR, 'iresearch', 'pg', 'catalog',
+                                   'generated')
+DUCKDB_OUTPUT = os.path.join(PG_OUTPUT_DIR, 'iresearch')
 
 PG_CATALOG = '11'
 
@@ -36,6 +42,10 @@ def generated(source, lines):
 
 
 def write(path, text):
+    if os.path.exists(path):
+        with open(path) as current:
+            if current.read() == text:
+                return
     with open(path, 'w') as out:
         out.write(text)
     print(f'wrote {os.path.relpath(path, REPO_ROOT)}')

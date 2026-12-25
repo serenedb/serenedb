@@ -23,10 +23,10 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_TOP_N;
 
 public:
-	LogicalTopN(vector<BoundOrderByNode> orders, idx_t limit, idx_t offset);
+	LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset);
 	~LogicalTopN() override;
 
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 	//! The maximum amount of elements to emit
 	idx_t limit;
 	//! The offset from the start to begin emitting elements
@@ -34,11 +34,11 @@ public:
 	//! SQL offset before row group pruning removed rows from the scan.
 	optional_idx unpruned_offset;
 	//! Dynamic table filter (if any)
-	shared_ptr<DynamicFilterData> dynamic_filter;
-	vector<ProjectionIndex> projection_map;
+	std::shared_ptr<DynamicFilterData> dynamic_filter;
+	std::vector<ProjectionIndex> projection_map;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override {
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return GetDerivedColumnBindings();
 	}
 
@@ -47,7 +47,7 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 	idx_t EstimateCardinality(ClientContext &context) override;
 
@@ -63,7 +63,7 @@ protected:
 	optional_ptr<LogicalOperator> GetBindingChild() override {
 		return children[0].get();
 	}
-	void DeriveColumnBindings(vector<ColumnBinding> &bindings) override {
+	void DeriveColumnBindings(std::vector<ColumnBinding> &bindings) override {
 		if (HasProjectionMap()) {
 			bindings = MapBindings(bindings, projection_map);
 		}

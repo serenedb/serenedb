@@ -18,8 +18,8 @@ class ClientContext;
 // Expression Column Reader
 //===--------------------------------------------------------------------===//
 ExpressionColumnReader::ExpressionColumnReader(ClientContext &context_p,
-                                               vector<unique_ptr<ColumnReader>> child_readers_p,
-                                               unique_ptr<Expression> expr_p, const ParquetColumnSchema &schema_p)
+                                               std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
+                                               std::unique_ptr<Expression> expr_p, const ParquetColumnSchema &schema_p)
     : ColumnReader(child_readers_p[0]->Reader(), schema_p), child_readers(std::move(child_readers_p)),
       expr(std::move(expr_p)), executor(context_p, expr.get()), context(context_p) {
 	if (child_readers.empty()) {
@@ -34,9 +34,9 @@ ExpressionColumnReader::ExpressionColumnReader(ClientContext &context_p,
 }
 
 ExpressionColumnReader::ExpressionColumnReader(ClientContext &context_p,
-                                               vector<unique_ptr<ColumnReader>> child_readers_p,
-                                               unique_ptr<Expression> expr_p,
-                                               unique_ptr<ParquetColumnSchema> owned_schema_p)
+                                               std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
+                                               std::unique_ptr<Expression> expr_p,
+                                               std::unique_ptr<ParquetColumnSchema> owned_schema_p)
     : ColumnReader(child_readers_p[0]->Reader(), *owned_schema_p), child_readers(std::move(child_readers_p)),
       expr(std::move(expr_p)), executor(context_p, expr.get()), owned_schema(std::move(owned_schema_p)),
       context(context_p) {
@@ -52,7 +52,7 @@ ExpressionColumnReader::ExpressionColumnReader(ClientContext &context_p,
 }
 
 void ExpressionColumnReader::InitializeChunk() {
-	vector<LogicalType> intermediate_types;
+	std::vector<LogicalType> intermediate_types;
 	for (auto &child_reader : child_readers) {
 		intermediate_types.push_back(child_reader->Type());
 	};
@@ -66,11 +66,11 @@ void ExpressionColumnReader::InitializeRead(idx_t row_group_idx_p, idx_t row_gro
 	}
 }
 
-unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
+std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
 	if (Schema().schema_type != ParquetColumnSchemaType::EXPRESSION) {
 		return ColumnReader::Stats(row_group_idx_p, columns);
 	}
-	vector<BaseStatistics> input_stats;
+	std::vector<BaseStatistics> input_stats;
 	input_stats.reserve(child_readers.size());
 	for (auto &child_reader : child_readers) {
 		auto child_stats = child_reader->Stats(row_group_idx_p, columns);
@@ -79,8 +79,7 @@ unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(idx_t row_group_idx_p, 
 		}
 		input_stats.push_back(child_stats->Copy());
 	}
-	return ExpressionFilter::TryGetExpressionStatistics(
-	    context, *expr, array_ptr<const BaseStatistics>(input_stats.data(), input_stats.size()));
+	return ExpressionFilter::TryGetExpressionStatistics(context, *expr, input_stats);
 }
 
 static void ReverseSelectionVector(const SelectionVector &input, SelectionVector &output, idx_t input_count,

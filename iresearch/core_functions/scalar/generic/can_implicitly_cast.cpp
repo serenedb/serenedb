@@ -2,24 +2,20 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast_rules.hpp"
 
 namespace duckdb {
 
 namespace {
 
-bool CanCastImplicitly(ClientContext &context, const LogicalType &source, const LogicalType &target) {
-	return CastFunctionSet::ImplicitCastCost(context, source, target) >= 0;
+Value CanCastImplicitly(const LogicalType &source, const LogicalType &target) {
+	return Value::BOOLEAN(CastFunctionSet::Get().ImplicitCastCost(source, target) >= 0);
 }
 
-void CanCastImplicitlyFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	auto &context = state.GetContext();
-	bool can_cast_implicitly = CanCastImplicitly(context, args.data[0].GetType(), args.data[1].GetType());
-	auto v = Value::BOOLEAN(can_cast_implicitly);
-	result.Reference(v, count_t(args.size()));
+void CanCastImplicitlyFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	result.Reference(CanCastImplicitly(args.data[0].GetType(), args.data[1].GetType()), count_t(args.size()));
 }
 
-unique_ptr<Expression> BindCanCastImplicitlyExpression(FunctionBindExpressionInput &input) {
+std::unique_ptr<Expression> BindCanCastImplicitlyExpression(FunctionBindExpressionInput &input) {
 	auto &source_type = input.children[0]->GetReturnType();
 	auto &target_type = input.children[1]->GetReturnType();
 	if (source_type.id() == LogicalTypeId::UNKNOWN || source_type.id() == LogicalTypeId::SQLNULL ||
@@ -28,8 +24,7 @@ unique_ptr<Expression> BindCanCastImplicitlyExpression(FunctionBindExpressionInp
 		return nullptr;
 	}
 	// emit a constant expression
-	return make_uniq<BoundConstantExpression>(
-	    Value::BOOLEAN(CanCastImplicitly(input.context, source_type, target_type)));
+	return std::make_unique<BoundConstantExpression>(CanCastImplicitly(source_type, target_type));
 }
 
 } // namespace

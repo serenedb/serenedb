@@ -2,7 +2,6 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_prepare.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -27,7 +26,7 @@ public:
 	VolatileExpressionCounter() {
 	}
 
-	void VisitExpression(unique_ptr<Expression> *expression) override {
+	void VisitExpression(std::unique_ptr<Expression> *expression) override {
 		volatiles += (*expression)->IsVolatile();
 		LogicalOperatorVisitor::VisitExpression(expression);
 	}
@@ -44,7 +43,7 @@ static bool IsOrderableDistinctAggregate(const BoundWindowExpression &w_expr) {
 	}
 
 	const auto &arguments = w_expr.GetChildren();
-	vector<reference<Expression>> arg_refs;
+	std::vector<std::reference_wrapper<Expression>> arg_refs;
 	arg_refs.reserve(arguments.size());
 	for (auto &arg : arguments) {
 		arg_refs.emplace_back(*arg);
@@ -64,29 +63,29 @@ static bool IsOrderableDistinctAggregate(const BoundWindowExpression &w_expr) {
 	return in_args;
 }
 
-static unique_ptr<Expression> TranslateAggregate(ClientContext &client, const BoundWindowExpression &w_expr) {
+static std::unique_ptr<Expression> TranslateAggregate(ClientContext &client, const BoundWindowExpression &w_expr) {
 	auto agg_func = *w_expr.AggregateFunction();
-	unique_ptr<FunctionData> bind_info;
+	std::unique_ptr<FunctionData> bind_info;
 	if (w_expr.BindInfo()) {
 		bind_info = w_expr.BindInfo()->Copy();
 	} else {
 		bind_info = nullptr;
 	}
 
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	for (auto &child : w_expr.GetChildren()) {
 		auto child_copy = child->Copy();
 		children.push_back(std::move(child_copy));
 	}
 
-	unique_ptr<Expression> filter;
+	std::unique_ptr<Expression> filter;
 	if (w_expr.Filter()) {
 		filter = w_expr.Filter()->Copy();
 	}
 
 	const auto aggr_type = w_expr.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT;
 	const auto aggr_ordered = (agg_func.GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT);
-	auto result = make_uniq<BoundAggregateExpression>(std::move(agg_func), std::move(children), std::move(filter),
+	auto result = std::make_unique<BoundAggregateExpression>(std::move(agg_func), std::move(children), std::move(filter),
 	                                                  std::move(bind_info), aggr_type);
 
 	if (!aggr_ordered) {
@@ -95,7 +94,7 @@ static unique_ptr<Expression> TranslateAggregate(ClientContext &client, const Bo
 	}
 
 	if (!w_expr.ArgOrders().empty()) {
-		result->GetOrderBysMutable() = make_uniq<BoundOrderModifier>();
+		result->GetOrderBysMutable() = std::make_unique<BoundOrderModifier>();
 		auto &orders = result->GetOrderBysMutable()->orders;
 		for (auto &order : w_expr.ArgOrders()) {
 			auto order_copy = order.Copy();
@@ -103,7 +102,7 @@ static unique_ptr<Expression> TranslateAggregate(ClientContext &client, const Bo
 		}
 	} else if (!w_expr.OrderBy().empty()) {
 		//	If the frame was ordered, copy the frame ordering to the aggregate function
-		result->GetOrderBysMutable() = make_uniq<BoundOrderModifier>();
+		result->GetOrderBysMutable() = std::make_unique<BoundOrderModifier>();
 		auto &orders = result->GetOrderBysMutable()->orders;
 		for (auto &order : w_expr.OrderBy()) {
 			auto order_copy = order.Copy();
@@ -117,7 +116,7 @@ static unique_ptr<Expression> TranslateAggregate(ClientContext &client, const Bo
 WindowSelfJoinOptimizer::WindowSelfJoinOptimizer(Optimizer &optimizer) : optimizer(optimizer) {
 }
 
-unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::Optimize(std::unique_ptr<LogicalOperator> op) {
 	ColumnBindingReplacer replacer;
 	op = OptimizeInternal(std::move(op), replacer);
 	if (!replacer.replacement_bindings.empty()) {
@@ -192,12 +191,9 @@ bool WindowSelfJoinOptimizer::CanOptimize(const LogicalOperator &op) {
 	return false;
 }
 
-unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr<LogicalOperator> op,
+std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::unique_ptr<LogicalOperator> op,
                                                                       ColumnBindingReplacer &replacer) {
 	StackDepth::Check();
-	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-		parameter_data = op->Cast<LogicalPrepare>().prepared->value_map;
-	}
 	if (op->type == LogicalOperatorType::LOGICAL_WINDOW) {
 		auto &window = op->Cast<LogicalWindow>();
 
@@ -223,15 +219,11 @@ unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr
 		auto &partitions = w_expr0.Partitions();
 
 		// --- Transformation ---
-		// try to copy the LHS
-		unique_ptr<LogicalOperator> copy_child;
 		// Reuse the LogicalOperatorDeepCopy from CTE inlining, as the copying requirements are similar (copying an
 		// operator subtree and replacing table indices)
-		LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
-		try {
-			copy_child = deep_copy.DeepCopy(window.children[0]);
-		} catch (std::exception &ex) {
-			// failed to copy the LHS - cannot run this optimizer
+		LogicalOperatorDeepCopy deep_copy(optimizer.binder);
+		auto copy_child = deep_copy.DeepCopy(*window.children[0]);
+		if (!copy_child) {
 			return op;
 		}
 
@@ -241,7 +233,7 @@ unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr
 		ColumnBindingReplacer local_replacer;
 		auto old_bindings = window.children[0]->GetColumnBindings();
 		auto new_bindings = copy_child->GetColumnBindings();
-		vector<ReplacementBinding> binding_replacements;
+		std::vector<ReplacementBinding> binding_replacements;
 		for (idx_t i = 0; i < old_bindings.size(); ++i) {
 			binding_replacements.emplace_back(old_bindings[i], new_bindings[i]);
 		}
@@ -252,8 +244,8 @@ unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr
 		auto aggregate_index = optimizer.binder.GenerateTableIndex();
 		auto group_index = optimizer.binder.GenerateTableIndex();
 
-		vector<unique_ptr<Expression>> groups;
-		vector<unique_ptr<Expression>> aggregates;
+		std::vector<std::unique_ptr<Expression>> groups;
+		std::vector<std::unique_ptr<Expression>> aggregates;
 
 		// Create Aggregate Operator
 		for (auto &part : partitions) {
@@ -267,7 +259,7 @@ unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr
 		}
 
 		// args: group_index, aggregate_index, ...
-		auto agg_op = make_uniq<LogicalAggregate>(group_index, aggregate_index, std::move(aggregates));
+		auto agg_op = std::make_unique<LogicalAggregate>(group_index, aggregate_index, std::move(aggregates));
 
 		agg_op->groups = std::move(groups);
 		agg_op->children.push_back(std::move(copy_child));
@@ -279,14 +271,14 @@ unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(unique_ptr
 		}
 
 		// Inner Join on the partition keys, or cross join against the aggregate
-		unique_ptr<LogicalOperator> join;
+		std::unique_ptr<LogicalOperator> join;
 		if (partitions.empty()) {
 			join = LogicalCrossProduct::Create(std::move(original_child), std::move(agg_op));
 		} else {
-			auto cjoin = make_uniq<LogicalComparisonJoin>(JoinType::INNER);
+			auto cjoin = std::make_unique<LogicalComparisonJoin>(JoinType::INNER);
 			for (size_t i = 0; i < partitions.size(); ++i) {
 				auto left_expr = partitions[i]->Copy();
-				auto right_expr = make_uniq<BoundColumnRefExpression>(partitions[i]->GetReturnType(),
+				auto right_expr = std::make_unique<BoundColumnRefExpression>(partitions[i]->GetReturnType(),
 				                                                      ColumnBinding(group_index, ProjectionIndex(i)));
 				cjoin->conditions.push_back(JoinCondition(std::move(left_expr), std::move(right_expr),
 				                                          ExpressionType::COMPARE_NOT_DISTINCT_FROM));

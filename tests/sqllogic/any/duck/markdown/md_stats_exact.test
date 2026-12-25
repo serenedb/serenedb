@@ -1,7 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
-# description: md_stats(doc, exact) — opt-in cmark-derived structural counts (#21)
+# description: md_stats(doc, exact) -- opt-in cmark-derived structural counts (#21)
 
 onlyif duckdb
 statement ok
@@ -13,7 +12,7 @@ LOAD markdown
 # code, count images as links, and miss reference links, autolinks, setext
 # headings, indented code blocks and ~~~ fences.
 #
-# md_stats(doc) is NOT changed — same return type, same values. The second
+# md_stats(doc) is NOT changed -- same return type, same values. The second
 # argument opts into counts taken from cmark's AST, which by construction agree
 # with this extension's own extractors (md_extract_links,
 # md_extract_code_blocks) instead of giving a second opinion on the same doc.
@@ -33,7 +32,7 @@ SELECT (md_stats(doc())).link_count, (md_stats(doc(), true)).link_count;
 ----
 5	3
 
-# Exact mode agrees with the extractors — that is the contract, not a
+# Exact mode agrees with the extractors -- that is the contract, not a
 # coincidence of this document.
 query
 SELECT (md_stats(doc(), true)).link_count = len(md_extract_links(doc())),
@@ -94,7 +93,7 @@ SELECT (md_stats(E'    indented code')).code_block_count,
 0	1
 
 # markdown_security_regression.test: a document where the two agree. Exact mode
-# is not a general shift in the numbers — it only moves where the scanners were
+# is not a general shift in the numbers -- it only moves where the scanners were
 # wrong.
 query
 SELECT (md_stats(E'# H1\n## H2\ntext [a](b) and [c](d)\n```\ncode\n```', true)).heading_count,
@@ -111,7 +110,7 @@ SELECT (md_stats(repeat('a', 5) || '[' || repeat('b', 300000), true)).link_count
 0
 
 # =============================================================================
-# The textual fields are the same under both modes — "exact" is scoped to the
+# The textual fields are the same under both modes -- "exact" is scoped to the
 # three structural counts and claims nothing about word or character counting.
 # =============================================================================
 

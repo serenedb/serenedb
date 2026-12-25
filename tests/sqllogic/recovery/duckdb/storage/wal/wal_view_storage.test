@@ -5,10 +5,6 @@ control substitution on
 
 # description: Create and drop a view over different runs
 
-# load the DB from disk
-statement ok
-set enable_view_dependencies=true
-
 # Make sure the WAL doesn't get flushed by a checkpoint
 # Create a schema containing a table and a view
 statement ok
@@ -22,10 +18,10 @@ CREATE VIEW test.v AS SELECT * FROM test.t;
 
 # read the info from the view
 query rowsort
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
-0	a	INTEGER	f	NULL	f
-1	b	INTEGER	f	NULL	f
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
 
 # Try to drop the table
 # DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
@@ -37,8 +33,8 @@ drop table test.t;
 statement ok
 drop table test.t cascade;
 
-statement error Table with name v does not exist!
-PRAGMA table_info('test.v')
+statement error relation "test.v" does not exist
+DESCRIBE test.v
 
 statement ok
 CREATE VIEW test.v2 AS SELECT 42
@@ -59,8 +55,8 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # the view no longer exists
-statement error Table with name v does not exist!
-PRAGMA table_info('test.v')
+statement error relation "test.v" does not exist
+DESCRIBE test.v
 
 statement error
 SELECT * FROM test.v
@@ -73,17 +69,17 @@ statement ok
 SELECT * FROM test.t
 
 # We created the table, but the view still doesn't exist
-statement error Table with name v does not exist!
+statement error relation "test.v" does not exist
 SELECT * FROM test.v
 
 statement ok
 CREATE VIEW test.v AS SELECT * FROM test.t;
 
 query rowsort
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
-0	a	INTEGER	f	NULL	f
-1	b	INTEGER	f	NULL	f
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
 
 # Try to drop the table
 # DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>

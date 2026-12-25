@@ -35,7 +35,6 @@
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/query_result_stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <string>
 
@@ -54,10 +53,9 @@ int64_t Rows() {
   return rows;
 }
 
-duckdb::DatabaseInstance& Db() {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+void BuildTable() {
   static const bool kBuilt = [&] {
-    duckdb::Connection con(db);
+    duckdb::Connection con;
     auto r = con.Query(
       "CREATE TABLE t AS SELECT i::BIGINT k, (i*2)::BIGINT a, "
       "'row_' || i::VARCHAR s FROM range(" +
@@ -69,7 +67,6 @@ duckdb::DatabaseInstance& Db() {
     return true;
   }();
   benchmark::DoNotOptimize(kBuilt);
-  return db;
 }
 
 // Approximate the bytes a wire encoder would push: 2 BIGINTs + the string. Used
@@ -154,7 +151,8 @@ double CpuSecondsSelf() {
 void RunCase(benchmark::State& state, Mode mode, Order order) {
   const int threads = static_cast<int>(state.range(0));
   const int external_threads = static_cast<int>(state.range(1));
-  duckdb::Connection con(Db());
+  BuildTable();
+  duckdb::Connection con;
   Configure(con, mode, threads, external_threads);
   const std::string sql = SqlFor(order);
 

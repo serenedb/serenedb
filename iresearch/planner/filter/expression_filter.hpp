@@ -8,12 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/table_filter.hpp"
+
+#include <span>
 
 namespace duckdb {
 class ExpressionExecutor;
@@ -29,13 +30,13 @@ public:
 	static constexpr const TableFilterType TYPE = TableFilterType::EXPRESSION_FILTER;
 
 public:
-	explicit ExpressionFilter(unique_ptr<Expression> expr);
-	ExpressionFilter(unique_ptr<Expression> expr, vector<ProjectionIndex> column_indexes);
+	explicit ExpressionFilter(std::unique_ptr<Expression> expr);
+	ExpressionFilter(std::unique_ptr<Expression> expr, std::vector<ProjectionIndex> column_indexes);
 
 	//! The expression to evaluate
-	unique_ptr<Expression> expr;
+	std::unique_ptr<Expression> expr;
 	//! For multi-column filters, maps BoundReferenceExpression indexes to scan projection indexes
-	vector<ProjectionIndex> column_indexes;
+	std::vector<ProjectionIndex> column_indexes;
 
 public:
 	bool EvaluateWithConstant(ClientContext &context, const Value &val) const;
@@ -45,14 +46,14 @@ public:
 	static ExpressionFilter &GetExpressionFilter(TableFilter &filter, const char *context);
 	//! The shared runtime bound of an optional-wrapped dynamic filter expression, null when the
 	//! expression is not one.
-	static shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const Expression &expr);
+	static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const Expression &expr);
 	//! Build a COMPARE_IN expression over a single-column filter subject.
-	static unique_ptr<Expression> CreateInExpression(unique_ptr<Expression> column, vector<Value> values);
+	static std::unique_ptr<Expression> CreateInExpression(std::unique_ptr<Expression> column, std::vector<Value> values);
 	//! Build an IS NULL/IS NOT NULL expression over a single-column filter subject.
-	static unique_ptr<Expression> CreateNullCheckExpression(unique_ptr<Expression> column,
+	static std::unique_ptr<Expression> CreateNullCheckExpression(std::unique_ptr<Expression> column,
 	                                                        ExpressionType expression_type);
 	//! Build a single-column filter comparing against a constant.
-	static unique_ptr<ExpressionFilter> CreateComparisonFilter(ExpressionType comparison_type, Value constant);
+	static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(ExpressionType comparison_type, Value constant);
 	static bool IsSimpleFilterColumnRef(const Expression &expr);
 	//! Flips comparison_type for a constant on the left
 	static optional_ptr<const BoundConstantExpression>
@@ -64,14 +65,14 @@ public:
 	                                                       const Expression &expr, const BaseStatistics &stats);
 	static FilterPropagateResult CheckExpressionStatistics(optional_ptr<ClientContext> context_p,
 	                                                       const Expression &expr,
-	                                                       array_ptr<const BaseStatistics> input_stats);
+	                                                       std::span<const BaseStatistics> input_stats);
 	//! Whether statistics can be propagated through this filter expression
 	static bool CanPropagateExpressionStatistics(const Expression &expr);
 	//! Derive statistics for an expression over one or more input columns
-	static unique_ptr<BaseStatistics> TryGetExpressionStatistics(ClientContext &context, const Expression &expr,
-	                                                             array_ptr<const BaseStatistics> input_stats);
+	static std::unique_ptr<BaseStatistics> TryGetExpressionStatistics(ClientContext &context, const Expression &expr,
+	                                                             std::span<const BaseStatistics> input_stats);
 	//! Check if an expression tree contains an internal function with the given name
-	static bool ContainsInternalFunction(const Expression &expr, const string &func_name);
+	static bool ContainsInternalFunction(const Expression &expr, const std::string &func_name);
 	//! Check if an expression tree is entirely optional filter semantics
 	static bool IsOptionalExpression(const Expression &expr);
 	//! Check if the root of an expression tree is an optional filter wrapper
@@ -85,7 +86,7 @@ public:
 	//! Check if the root of a table filter tree is a non-selectivity optional filter wrapper
 	static bool IsRootNonSelectivityOptionalFilter(const TableFilter &filter);
 	//! Dynamic filter data under optional wrappers or ANDs
-	static shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const TableFilter &filter);
+	static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const TableFilter &filter);
 
 	//! Plan-time statistics checks: walk the expression (used once per filter by the optimizer)
 	FilterPropagateResult CheckStatistics(const BaseStatistics &stats) const;
@@ -94,21 +95,20 @@ public:
 	//! ExpressionFilterState); this is the hot path for per-row-group/segment/group probes
 	FilterPropagateResult CheckStatistics(const BaseStatistics &stats, TableFilterState &state) const;
 
-	string ToString(const string &column_name) const;
+	std::string ToString(const std::string &column_name) const;
 	bool Equals(const ExpressionFilter &other) const;
-	unique_ptr<ExpressionFilter> Copy() const;
-	unique_ptr<Expression> ToExpression(const Expression &column) const override;
+	std::unique_ptr<ExpressionFilter> Copy() const;
+	std::unique_ptr<Expression> ToExpression(const Expression &column) const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableFilter> Deserialize(Deserializer &deserializer);
-	static void ReplaceExpressionRecursive(unique_ptr<Expression> &expr, const Expression &column,
+	static void ReplaceExpressionRecursive(std::unique_ptr<Expression> &expr, const Expression &column,
 	                                       ExpressionType replace_type = ExpressionType::BOUND_REF);
 	//! Produce human-readable ToString for internal tablefilter functions
-	static string InternalFunctionToString(const string &func_name, optional_ptr<FunctionData> bind_data,
-	                                       const string &column_name);
+	static std::string InternalFunctionToString(const std::string &func_name, optional_ptr<FunctionData> bind_data,
+	                                       const std::string &column_name);
 
 private:
 	//! Recursively convert expression to friendly string, handling internal functions
-	static string ExpressionToFriendlyString(const Expression &expression, const string &column_name);
+	static std::string ExpressionToFriendlyString(const Expression &expression, const std::string &column_name);
 };
 
 } // namespace duckdb

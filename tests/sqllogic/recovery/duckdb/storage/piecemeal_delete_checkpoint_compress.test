@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -48,6 +47,13 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 connection con1
 statement ok
 BEGIN
+
+# serened has no immediate_transaction_mode: con1 takes its snapshot with its first query, before con2's delete
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+61440
 
 connection con2
 statement count 38560

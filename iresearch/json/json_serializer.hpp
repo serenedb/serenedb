@@ -16,8 +16,8 @@ private:
 
 	JSONBuilder &builder;
 	const char *current_tag = nullptr;
-	vector<StackFrame> stack;
-	vector<bool> property_can_be_omitted;
+	std::vector<StackFrame> stack;
+	std::vector<bool> property_can_be_omitted;
 
 	// Skip writing property if null
 	bool skip_if_null = false;
@@ -40,25 +40,23 @@ public:
 	using List = TypedList<JsonSerializer>;
 	using Serializer::WriteValue;
 
-	explicit JsonSerializer(JSONBuilder &builder, bool skip_if_null, bool skip_if_empty, bool skip_if_default,
-	                        SerializationOptions options_p = SerializationOptions())
+	explicit JsonSerializer(JSONBuilder &builder, bool skip_if_null, bool skip_if_empty, bool skip_if_default)
 	    : builder(builder), stack({StackFrame {builder.Object(), nullptr, false}}), skip_if_null(skip_if_null),
 	      skip_if_empty(skip_if_empty) {
-		options = std::move(options_p);
-		options.serialize_enum_as_string = true;
-		options.serialize_default_values = !skip_if_default;
+		serialize_enum_as_string = true;
+		serialize_default_values = !skip_if_default;
 	}
 
 	template <class T>
 	static JSONBuildValue *Serialize(T &value, JSONBuilder &builder, bool skip_if_null, bool skip_if_empty,
-	                                 bool skip_if_default, SerializationOptions options_p = SerializationOptions()) {
-		JsonSerializer serializer(builder, skip_if_null, skip_if_empty, skip_if_default, options_p);
+	                                 bool skip_if_default) {
+		JsonSerializer serializer(builder, skip_if_null, skip_if_empty, skip_if_default);
 		value.Serialize(serializer);
 		return serializer.GetRootObject();
 	}
 
 	template <class T>
-	static string SerializeToString(T &value) {
+	static std::string SerializeToString(T &value) {
 		ArenaAllocator arena(Allocator::DefaultAllocator());
 		JSONBuilder builder(arena);
 		JsonSerializer serializer(builder, false, false, false);
@@ -105,10 +103,12 @@ public:
 	void WriteValue(float value) final;
 	void WriteValue(double value) final;
 	void WriteValue(const string_t value) final;
-	void WriteValue(const string &value) final;
+	void WriteValue(const std::string &value) final;
 	void WriteValue(const char *value) final;
 	void WriteValue(bool value) final;
 	void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 };
+
+void WriteJSONError(JSONStringWriter &writer, const std::exception &exception);
 
 } // namespace duckdb

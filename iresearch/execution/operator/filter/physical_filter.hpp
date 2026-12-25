@@ -21,14 +21,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::FILTER;
 
 public:
-	PhysicalFilter(PhysicalPlan &physical_plan, vector<LogicalType> types, vector<unique_ptr<Expression>> select_list,
+	PhysicalFilter(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<std::unique_ptr<Expression>> select_list,
 	               idx_t estimated_cardinality);
 
 	//! The filter expression
-	unique_ptr<Expression> expression;
+	std::unique_ptr<Expression> expression;
 
 public:
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
 
 	bool ParallelOperator() const override {
 		return !expression->RequiresOrderedExecution();
@@ -37,7 +37,7 @@ public:
 		return PipelineExternalInputSupport::SUPPORTED;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 protected:
 	OperatorResultType ExecuteInternal(ExecutionContext &context, DataChunk &input, DataChunk &chunk,

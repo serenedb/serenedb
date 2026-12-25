@@ -24,6 +24,9 @@
 #include <absl/time/time.h>
 
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/timeout.hpp>
+#include <memory>
+#include <utility>
 
 ABSL_FLAG(
   absl::Duration, auth_timeout, absl::Seconds(30),
@@ -46,9 +49,8 @@ AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec) {
   };
 }
 
-std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
-                                               const ListenSpec& spec,
-                                               ListenTls tls) {
+std::unique_ptr<ListenerTls> MakeTls(const ListenContext& context,
+                                     const ListenSpec& spec, ListenTls tls) {
   TlsOptions options = context.tls;
   if (!spec.cert.empty()) {
     options.cert_file = spec.cert;
@@ -73,8 +75,8 @@ std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
               "(set --tls_ca or ?ca=)");
   }
   options.require_client_cert = tls.client_cert;
-  return std::make_unique<asio_ns::ssl::context>(
-    BuildServerTlsContext(options));
+  options.alpn = tls.alpn;
+  return std::make_unique<ListenerTls>(std::move(options));
 }
 
 void LogListening(const ListenSpec& spec, bool tls) {
@@ -84,7 +86,8 @@ void LogListening(const ListenSpec& spec, bool tls) {
 }
 
 std::chrono::milliseconds AuthTimeout() {
-  return absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_auth_timeout));
+  return irs::BoundedTimeout<std::chrono::milliseconds>(
+    absl::GetFlag(FLAGS_auth_timeout));
 }
 
 }  // namespace sdb::network

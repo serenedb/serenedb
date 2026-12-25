@@ -19,23 +19,23 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::LIMITED_DISTINCT;
 
 public:
-	PhysicalLimitedDistinct(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	                        vector<unique_ptr<Expression>> groups, vector<unique_ptr<Expression>> aggregates,
+	PhysicalLimitedDistinct(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	                        std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> aggregates,
 	                        idx_t limit, idx_t estimated_cardinality);
 
 	//! The group-by columns
-	vector<unique_ptr<Expression>> groups;
+	std::vector<std::unique_ptr<Expression>> groups;
 	//! The aggregate expressions (FIRST() for DISTINCT ON non-group cols; empty for plain DISTINCT)
-	vector<unique_ptr<Expression>> aggregates;
+	std::vector<std::unique_ptr<Expression>> aggregates;
 	//! The types of the group columns
-	vector<LogicalType> group_types;
+	std::vector<LogicalType> group_types;
 	//! The maximum number of distinct groups to collect (includes offset, enforced by LIMIT on top)
 	idx_t limit;
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -60,8 +60,8 @@ public:
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
 
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	bool IsSink() const override {
 		return true;
@@ -77,7 +77,7 @@ public:
 	}
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

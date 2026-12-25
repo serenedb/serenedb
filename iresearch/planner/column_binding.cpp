@@ -1,6 +1,8 @@
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ColumnBinding::ColumnBinding() {
@@ -8,19 +10,12 @@ ColumnBinding::ColumnBinding() {
 ColumnBinding::ColumnBinding(TableIndex table, ProjectionIndex column) : table_index(table), column_index(column) {
 }
 
-string ColumnBinding::ToString() const {
-	return "#[" + to_string(table_index.index) + "." + to_string(column_index) + "]";
+std::string ColumnBinding::ToString() const {
+	return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(), "]");
 }
 
-bool ColumnBinding::operator==(const ColumnBinding &rhs) const {
-	return table_index == rhs.table_index && column_index == rhs.column_index;
-}
-
-bool ColumnBinding::operator!=(const ColumnBinding &rhs) const {
-	return !(*this == rhs);
-}
-ProjectionIndex ColumnBinding::PushExpression(vector<unique_ptr<Expression>> &expressions,
-                                              unique_ptr<Expression> new_expr) {
+ProjectionIndex ColumnBinding::PushExpression(std::vector<std::unique_ptr<Expression>> &expressions,
+                                              std::unique_ptr<Expression> new_expr) {
 	if (!new_expr) {
 		throw InternalException("No expression to push");
 	}

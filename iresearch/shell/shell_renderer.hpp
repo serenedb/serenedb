@@ -14,17 +14,18 @@
 #include "iresearch/shell/shell_highlight.hpp"
 
 namespace duckdb_shell {
+
 struct ShellState;
 struct RenderingResultIterator;
 
 struct ResultMetadata {
 	explicit ResultMetadata(duckdb::QueryResult &result);
 	explicit ResultMetadata(duckdb::QueryResultStream<> &stream);
-	ResultMetadata(const vector<duckdb::Identifier> &names, const vector<duckdb::LogicalType> &result_types);
+	ResultMetadata(const std::vector<duckdb::Identifier> &names, const std::vector<duckdb::LogicalType> &result_types);
 
-	vector<string> column_names;
-	vector<duckdb::LogicalType> types;
-	vector<string> type_names;
+	std::vector<std::string> column_names;
+	std::vector<duckdb::LogicalType> types;
+	std::vector<std::string> type_names;
 
 	idx_t ColumnCount() const {
 		return column_names.size();
@@ -32,8 +33,8 @@ struct ResultMetadata {
 };
 
 struct RowData {
-	vector<duckdb::string_t> data;
-	vector<bool> is_null;
+	std::vector<duckdb::string_t> data;
+	std::vector<bool> is_null;
 	idx_t row_index = 0;
 };
 
@@ -47,7 +48,7 @@ struct RenderingQueryResult {
 	duckdb::optional_ptr<duckdb::QueryResultStream<>> stream;
 	ShellRenderer &renderer;
 	ResultMetadata metadata;
-	vector<unique_ptr<duckdb::DataChunk>> chunks;
+	std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
 	bool exhausted_result = false;
 	idx_t loaded_row_count = 0;
 
@@ -59,6 +60,7 @@ struct RenderingQueryResult {
 	void Drain(ShellState &state);
 	//! Whether the query failed while its rows were streamed: Fetch then returns null, like a clean end
 	bool HasError() const;
+	bool FailedBeforeFirstRow();
 
 public:
 	RenderingResultIterator begin(); // NOLINT: match stl API
@@ -72,7 +74,7 @@ public:
 	explicit PrintStream(ShellState &state);
 	virtual ~PrintStream() = default;
 
-	virtual void Print(const string &str) {
+	virtual void Print(const std::string &str) {
 		state.Print(str);
 	}
 	virtual void Print(duckdb::string_t str) {
@@ -92,15 +94,15 @@ public:
 	}
 
 	// Print a complete SQL statement, applying syntax highlighting when the output stream supports it
-	void PrintSQL(const string &sql);
+	void PrintSQL(const std::string &sql);
 
-	void RenderAlignedValue(const string &str, idx_t width, TextAlignment alignment = TextAlignment::CENTER);
+	void RenderAlignedValue(const std::string &str, idx_t width, TextAlignment alignment = TextAlignment::CENTER);
 	void RenderAlignedValue(const char *str, idx_t str_len, idx_t width,
 	                        TextAlignment alignment = TextAlignment::CENTER);
 	void RenderAlignedValue(duckdb::string_t str, idx_t width, TextAlignment alignment = TextAlignment::CENTER);
 	void PrintDashes(idx_t N);
-	void OutputQuotedIdentifier(const string &str);
-	void OutputQuotedString(const string &str);
+	void OutputQuotedIdentifier(const std::string &str);
+	void OutputQuotedString(std::string_view str);
 
 public:
 	ShellState &state;
@@ -113,8 +115,8 @@ public:
 
 	ShellState &state;
 	bool show_header;
-	string col_sep;
-	string row_sep;
+	std::string col_sep;
+	std::string row_sep;
 
 public:
 	virtual SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result);
@@ -127,14 +129,14 @@ public:
 	virtual const char *NullValue();
 	virtual bool RequireMaterializedResult() const = 0;
 	virtual bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) = 0;
-	virtual unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk);
+	virtual std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk);
 	virtual bool HasConvertValue() {
 		return false;
 	}
 	virtual bool ShouldConvertValue(const char *value, idx_t str_len) {
 		return false;
 	}
-	virtual string ConvertValue(const char *value, idx_t str_len);
+	virtual std::string ConvertValue(const char *value, idx_t str_len);
 };
 
 class ColumnRenderer : public ShellRenderer {
@@ -155,8 +157,8 @@ public:
 	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override;
 
 protected:
-	vector<idx_t> column_width;
-	vector<bool> right_align;
+	std::vector<idx_t> column_width;
+	std::vector<bool> right_align;
 };
 
 class RowRenderer : public ShellRenderer {
@@ -171,39 +173,19 @@ public:
 	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override;
 };
 
-unique_ptr<ShellRenderer> CreatePsqlRenderer(ShellState &state);
+std::unique_ptr<ShellRenderer> CreatePsqlRenderer(ShellState &state);
 
-class ShellLogStorage : public duckdb::LogStorage {
-public:
-	explicit ShellLogStorage(ShellState &state);
+class ShellLogStorage final : public duckdb::LogStorage {
+ public:
+  explicit ShellLogStorage(ShellState& state)
+    : _highlight{state}, _start{duckdb::TimePoint::Tick()} {}
 
-	~ShellLogStorage() override = default;
+  void Write(const duckdb::LogEntry& entry) final;
 
-	const string GetStorageName() override {
-		return "ShellLogStorage";
-	}
-
-protected:
-	void WriteLogEntry(duckdb::timestamp_t timestamp, duckdb::LogLevel level, std::string_view log_type,
-	                   std::string_view log_message, const duckdb::RegisteredLoggingContext &context) override;
-	void WriteLogEntries(duckdb::DataChunk &chunk, const duckdb::RegisteredLoggingContext &context) override {};
-	void FlushAll() override {};
-	void Flush(duckdb::LoggingTargetTable table) override {};
-	bool IsEnabled(duckdb::LoggingTargetTable table) override {
-		return true;
-	};
-
-private:
-	ShellHighlight shell_highlight;
-
-	// Warnings/errors that have already been printed, to avoid spamming the shell (loud logs only)
-	duckdb::unordered_set<uint64_t> printed_logs;
-
-	// Monotonic zero point for elapsed time in compact log lines.
-	duckdb::TimePoint start_time;
-
-	// lock to ensure thread safety of the printed_logs set and the elapsed-time state
-	mutable duckdb::mutex lock;
+ private:
+  ShellHighlight _highlight;
+  duckdb::TimePoint _start;
+  irs::containers::FlatHashSet<std::string> _printed;
 };
 
 } // namespace duckdb_shell

@@ -20,118 +20,44 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/dependency.hpp>
-#include <iresearch/parser/constraints/list.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/expression/subquery_expression.hpp>
-#include <iresearch/parser/parsed_expression_iterator.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
-#include <iresearch/parser/tableref/joinref.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <span>
+#include <vector>
 
-#include "pg/catalog/engine/system_table.h"
+#include "catalog/names.h"
+#include "catalog/references.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+
+using sdb::catalog::Constraint;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
-bool NamesSequence(const duckdb::ParsedExpression& expression,
-                   const duckdb::Identifier& sequence) {
-  if (const auto argument = NextvalArgument(expression)) {
-    return duckdb::QualifiedName::Parse(*argument,
-                                        duckdb::IdentifierCaseMode::LOWERCASE)
-             .Name() == sequence;
-  }
-  bool named = false;
-  duckdb::ParsedExpressionIterator::EnumerateChildren(
-    expression, [&](const duckdb::ParsedExpression& child) {
-      named = named || NamesSequence(child, sequence);
-    });
-  return named;
-}
-
-struct RuleScope {
-  size_t parent;
-  std::vector<const duckdb::BaseTableRef*> tables;
-  std::vector<const duckdb::ColumnRefExpression*> columns;
-  std::vector<const duckdb::StarExpression*> stars;
-  std::vector<const duckdb::Identifier*> joined;
+constexpr Kind kDependents[] = {
+  Kind::Table, Kind::View,     Kind::Index,      Kind::Sequence,
+  Kind::Type,  Kind::Function, Kind::Dictionary, Kind::Trigger,
 };
 
-constexpr size_t kNoScope = std::numeric_limits<size_t>::max();
-
-void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
-                 size_t scope);
-
-void CollectExpression(duckdb::ParsedExpression& expression,
-                       std::vector<RuleScope>& scopes, size_t scope) {
-  const auto expression_class = expression.GetExpressionClass();
-  if (expression_class == duckdb::ExpressionClass::COLUMN_REF) {
-    scopes[scope].columns.emplace_back(
-      &expression.Cast<duckdb::ColumnRefExpression>());
-  } else if (expression_class == duckdb::ExpressionClass::STAR) {
-    scopes[scope].stars.emplace_back(
-      &expression.Cast<duckdb::StarExpression>());
-  } else if (expression_class == duckdb::ExpressionClass::SUBQUERY) {
-    scopes.push_back({.parent = scope});
-    CollectRule(
-      *expression.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node,
-      scopes, scopes.size() - 1);
-  }
-  duckdb::ParsedExpressionIterator::EnumerateChildren(
-    expression, [&](duckdb::ParsedExpression& child) {
-      CollectExpression(child, scopes, scope);
-    });
-}
-
-void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
-                 size_t scope) {
-  duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    node,
-    [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
-      CollectExpression(*child, scopes, scope);
-    },
-    [&](duckdb::TableRef& ref) {
-      if (ref.type == duckdb::TableReferenceType::BASE_TABLE) {
-        scopes[scope].tables.emplace_back(&ref.Cast<duckdb::BaseTableRef>());
-      } else if (ref.type == duckdb::TableReferenceType::JOIN) {
-        for (const auto& column : ref.Cast<duckdb::JoinRef>().using_columns) {
-          scopes[scope].joined.emplace_back(&column);
-        }
-      }
-    });
-}
-
-const duckdb::Identifier& Qualifier(const duckdb::BaseTableRef& table) {
-  return table.alias.empty() ? table.GetQualifiedName().Name() : table.alias;
-}
-
 constexpr SystemIndex kIndexes[] = {
-  {kPgDependSql["objid"], SystemLookup::Dependents},
+  {kPgDependSql["objid"], SystemLookup::Object},
   {kPgDependSql["refobjid"], SystemLookup::Dependents},
 };
 
+struct Address {
+  duckdb::idx_t classid = 0;
+  Oid objid = 0;
+  int32_t objsubid = 0;
+};
+
 struct Dependency {
-  duckdb::idx_t classid;
-  duckdb::idx_t objid;
-  int32_t objsubid;
-  duckdb::idx_t refclassid;
-  duckdb::idx_t refobjid;
-  int32_t refobjsubid;
-  char deptype;
+  Address dependent;
+  Address referenced;
+  char deptype = 'n';
 };
 
 class PgDepend final : public SystemTableScan<kPgDependSql> {
@@ -140,484 +66,305 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   static constexpr duckdb::idx_t kRows = 100000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kSchemaObjectTypes, SystemSchemas::Skip, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kDependents,
+    .indexes = kIndexes,
+  }};
 
   static constexpr auto kDependency = Shape<kSql, const Dependency>(
-    Col<"classid">(&Dependency::classid), Col<"objid">(&Dependency::objid),
-    Col<"objsubid">(&Dependency::objsubid),
-    Col<"refclassid">(&Dependency::refclassid),
-    Col<"refobjid">(&Dependency::refobjid),
-    Col<"refobjsubid">(&Dependency::refobjsubid),
+    Col<"classid">([](const auto& row) { return row.dependent.classid; }),
+    Col<"objid">([](const auto& row) { return row.dependent.objid; }),
+    Col<"objsubid">([](const auto& row) { return row.dependent.objsubid; }),
+    Col<"refclassid">([](const auto& row) { return row.referenced.classid; }),
+    Col<"refobjid">([](const auto& row) { return row.referenced.objid; }),
+    Col<"refobjsubid">([](const auto& row) { return row.referenced.objsubid; }),
     Col<"deptype">(&Dependency::deptype));
 
-  void Row(duckdb::TableCatalogEntry& table) {
-    Namespace(table);
-    RowType(table);
-    for (const auto& constraint : table.GetConstraints()) {
-      if (IsPgConstraint(constraint)) {
-        Constraint(table, *constraint);
-      }
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
-      if (HasAttrdef(column)) {
-        Attrdef(table, column);
-      }
-    }
-    if (!Allows<"deptype">('n') && !Allows<"deptype">('a')) {
-      return;
-    }
-    irs::containers::FlatHashSet<duckdb::idx_t> sequences;
-    ScanSubjects(table, [&](duckdb::CatalogEntry& object,
-                            const duckdb::DependencyDependentFlags&) {
-      if (object.type == duckdb::CatalogType::TYPE_ENTRY) {
-        ColumnTypes(table, object);
-      } else if (object.type == duckdb::CatalogType::SEQUENCE_ENTRY &&
-                 sequences.insert(object.oid).second) {
-        Sequence(table, object);
-      }
-    });
-    for (const auto& owned : catalog::OwnedEntries(Transaction(), table)) {
-      if (owned.get().type == duckdb::CatalogType::SEQUENCE_ENTRY &&
-          sequences.insert(owned.get().oid).second) {
-        Sequence(table, owned);
-      }
-    }
-    if (Triggered(table)) {
-      table.ScanTriggers(Transaction(), [&](duckdb::CatalogEntry& trigger) {
-        Trigger(table, trigger.Cast<duckdb::TriggerCatalogEntry>());
-      });
-    }
-  }
-
-  void Row(const duckdb::TriggerCatalogEntry& trigger) {
-    if (!Allows<"deptype">('a') && !Allows<"deptype">('n')) {
-      return;
-    }
-    Trigger(TriggerTable(Transaction(), trigger), trigger);
-  }
-
-  void Row(duckdb::ViewCatalogEntry& view) {
-    Namespace(view);
-    Depend(kPgRewriteTable, view.rule_oid, 0, kPgClassTable, view.oid, 0, 'i');
-    RowType(view);
-    if (!Allows<"deptype">('n')) {
-      return;
-    }
-    std::vector<RuleScope> scopes{{.parent = kNoScope}};
-    CollectRule(*view.query->node, scopes, 0);
-    std::vector<duckdb::CatalogEntry*> relations;
-    ScanSubjects(view, [&](duckdb::CatalogEntry& object,
-                           const duckdb::DependencyDependentFlags&) {
-      if (object.type == duckdb::CatalogType::TABLE_ENTRY ||
-          object.type == duckdb::CatalogType::VIEW_ENTRY) {
-        relations.push_back(&object);
-      } else {
-        Reference(kPgRewriteTable, view.rule_oid, object, 'n');
-      }
-    });
-    for (auto* relation : relations) {
-      if (Shows(*relation)) {
-        RuleRelation(view, *relation, scopes, relations);
-      }
-    }
-  }
-
-  void Row(duckdb::MacroCatalogEntry& macro) {
-    for (const auto& overload : macro.macros) {
-      if (ShowsOverload(macro, *overload)) {
-        Depend(kPgProcTable, macro.OverloadOid(*overload), 0, kPgNamespaceTable,
-               macro.ParentSchemaOid(), 0, 'n');
-      }
-    }
-    if (!Allows<"deptype">('n')) {
-      return;
-    }
-    ScanSubjects(macro, [&](duckdb::CatalogEntry& object,
-                            const duckdb::DependencyDependentFlags&) {
-      for (const auto& overload : macro.macros) {
-        if (ShowsOverload(macro, *overload)) {
-          Reference(kPgProcTable, macro.OverloadOid(*overload), object, 'n');
-        }
-      }
-    });
-  }
-
-  void Row(duckdb::IndexCatalogEntry& index) {
-    if (!Allows<"deptype">('n') && !Allows<"deptype">('a')) {
-      return;
-    }
-    ScanSubjects(index, [&](duckdb::CatalogEntry& object,
-                            const duckdb::DependencyDependentFlags&) {
-      if (object.oid != index.table_oid) {
-        Reference(kPgClassTable, index.oid, object, 'n');
-        return;
-      }
-      std::vector<int32_t> attnums;
-      if (object.type == duckdb::CatalogType::TABLE_ENTRY) {
-        const auto& table = object.Cast<duckdb::TableCatalogEntry>();
-        const auto collect = [&](const duckdb::ParsedExpression& expression) {
-          for (const auto attnum : ExpressionAttnums(table, expression)) {
-            if (!absl::c_contains(attnums, attnum)) {
-              attnums.push_back(attnum);
-            }
-          }
-        };
-        for (const auto& expression : index.parsed_expressions) {
-          collect(*expression);
-        }
-        if (index.where_clause) {
-          collect(*index.where_clause);
-        }
-      } else {
-        for (const auto column : index.column_ids) {
-          attnums.push_back(static_cast<int32_t>(column + 1));
-        }
-      }
-      for (const auto attnum : attnums) {
-        Depend(kPgClassTable, index.oid, 0, kPgClassTable, object.oid, attnum,
-               'a');
-      }
-      if (absl::c_none_of(index.parsed_expressions, [](const auto& expression) {
-            return expression->GetExpressionClass() ==
-                   duckdb::ExpressionClass::COLUMN_REF;
-          })) {
-        Depend(kPgClassTable, index.oid, 0, kPgClassTable, object.oid, 0, 'a');
-      }
-    });
-  }
-
-  void Row(duckdb::SequenceCatalogEntry& sequence) {
-    Namespace(sequence);
-    if (!Allows<"deptype">('a')) {
-      return;
-    }
-    const auto owner = catalog::OwnerOf(Transaction(), sequence);
-    if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
-        !Shows(*owner)) {
-      return;
-    }
-    const auto& table = owner->Cast<duckdb::TableCatalogEntry>();
-    const auto& owner_column = sequence.owner_column;
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    const auto self = Namespace(object);
+    RowType(object, table.row_type, table.array_type);
     int32_t attnum = 0;
-    for (const auto& column : table.GetColumns().Logical()) {
-      if (owner_column.IsValid()
-            ? owner_column.GetIndex() == column.CatalogOid()
-            : (HasDefault(column) || column.Generated()) &&
-                NamesSequence(DefaultExpression(column), sequence.name)) {
-        attnum = Attnum(column);
-        break;
+    for (const auto& column : table.columns) {
+      const Address place{self.classid, self.objid, ++attnum};
+      ColumnType(place, column.type);
+      if (!HasAttrdef(column)) {
+        continue;
+      }
+      const Address attrdef{kPgAttrdefTable, column.oid};
+      Depend(attrdef, place, column.IsGenerated() ? 'i' : 'a');
+      if (Allows<"deptype">('n')) {
+        if (!column.IsGenerated()) {
+          ColumnType(attrdef, column.type);
+        }
+        References(attrdef, catalog::UsesOf(*column.value), 'n');
+        for (const auto used : AttnumsIn(table, *column.value)) {
+          Depend(attrdef, {self.classid, self.objid, used}, 'n');
+        }
       }
     }
-    Depend(kPgClassTable, sequence.oid, 0, kPgClassTable, table.oid, attnum,
-           'a');
+    for (const auto& constraint : table.constraints) {
+      Constrain(self, table, constraint);
+    }
   }
 
-  void Row(const duckdb::TypeCatalogEntry& type) {
-    Namespace(type);
-    Depend(kPgTypeTable, TypeArrayOid(type.oid), 0, kPgTypeTable, type.oid, 0,
-           'i');
-    if (duckdb::StructType::IsStruct(type.user_type)) {
-      Depend(kPgClassTable, type.oid, 0, kPgTypeTable, type.oid, 0, 'i');
+  void Row(const Object& object, const catalog::ViewDefinition& view) {
+    const auto self = Namespace(object);
+    const Address rule{kPgRewriteTable, view.rule};
+    Depend(rule, self, 'i');
+    RowType(object, view.row_type, view.array_type);
+    if (Allows<"deptype">('n')) {
+      int32_t attnum = 0;
+      for (const auto& column : view.columns) {
+        ColumnType({self.classid, self.objid, ++attnum}, column.type);
+      }
+      References(rule, catalog::UsesOf(*view.query), 'n');
     }
+  }
+
+  void Row(const Object& object, const catalog::FunctionDefinition&) {
+    UsedBy(Namespace(object), object);
+  }
+
+  void Row(const Object& object, const catalog::DictionaryDefinition&) {
+    UsedBy(Namespace(object), object);
+  }
+
+  void Row(const Object& object, const catalog::IndexDefinition& index) {
+    const auto self = AddressOf(object);
+    const auto relation = object.header.parent;
+    std::vector<Oid> own;
+    std::vector<Oid> others;
+    for (const auto& use : catalog::UsesOf(object)) {
+      if (use.referenced == relation || use.part != 0) {
+        continue;
+      }
+      (IsColumn(use.referenced) ? own : others).push_back(use.referenced);
+    }
+    const auto& table = View().Get(relation);
+    for (const auto column : own) {
+      if (const auto attnum = AttnumOf(table, column)) {
+        Depend(self, {kPgClassTable, relation, attnum}, 'a');
+      }
+    }
+    if (absl::c_none_of(index.keys, [](const catalog::IndexKey& key) {
+          return key.column != 0;
+        })) {
+      Depend(self, {kPgClassTable, relation, 0}, 'a');
+    }
+    References(self, others, 'n');
+  }
+
+  void Row(const Object& object, const catalog::SequenceDefinition& sequence) {
+    const auto self = Namespace(object);
+    if (sequence.table == 0 || !Allows<"deptype">('a')) {
+      return;
+    }
+    const auto& table = View().Get(sequence.table);
+    if (Sees(table)) {
+      Depend(self,
+             {kPgClassTable, sequence.table, AttnumOf(table, sequence.column)},
+             'a');
+    }
+  }
+
+  void Row(const Object& object, const catalog::TypeDefinition& type) {
+    const auto self = Namespace(object);
+    Depend({kPgTypeTable, type.array_type}, self, 'i');
+    if (!type.domain) {
+      if (IsComposite(object)) {
+        Depend({kPgClassTable, self.objid}, self, 'i');
+      }
+      References(self, catalog::UsesOf(type.type), 'n');
+      return;
+    }
+    const auto& domain = *type.domain;
+    if (domain.not_null_oid != 0) {
+      Depend({kPgConstraintTable, domain.not_null_oid}, self, 'a');
+    }
+    for (const auto& check : domain.checks) {
+      const Address constraint{kPgConstraintTable, check.oid};
+      Depend(constraint, self, 'a');
+      References(constraint, catalog::UsesOf(*check.expression), 'n');
+    }
+    ColumnType(self, type.type);
+    if (domain.default_value) {
+      References(self, catalog::UsesOf(*domain.default_value), 'n');
+    }
+  }
+
+  void Row(const Object& object, const catalog::TriggerDefinition& trigger) {
+    const Address self{kPgTriggerTable, object.header.oid};
+    const auto relation = object.header.parent;
+    Depend(self, {kPgClassTable, relation, 0}, 'a');
+    if (!Allows<"deptype">('n')) {
+      return;
+    }
+    const auto& table = View().Get(relation);
+    for (const auto column : trigger.columns) {
+      Depend(self, {kPgClassTable, relation, AttnumOf(table, column)}, 'n');
+    }
+    References(self, catalog::UsesOf(*trigger.body), 'n');
   }
 
  private:
-  void Depend(duckdb::idx_t classid, duckdb::idx_t objid, int32_t objsubid,
-              duckdb::idx_t refclassid, duckdb::idx_t refobjid,
-              int32_t refobjsubid, char deptype) {
-    Emit<kDependency>(
-      {classid, objid, objsubid, refclassid, refobjid, refobjsubid, deptype});
+  static Address AddressOf(const Object& object) {
+    return {catalog::RightsOf(object.header.kind).pg_class, object.header.oid};
   }
 
-  void Namespace(const duckdb::CatalogEntry& entry) {
-    Depend(duckdb::ObjectKindOf(entry.type).pg_class, entry.oid, 0,
-           kPgNamespaceTable, entry.ParentSchemaOid(), 0, 'n');
+  void Depend(Address dependent, Address referenced, char deptype) {
+    Emit<kDependency>({dependent, referenced, deptype});
   }
 
-  void RowType(const duckdb::CatalogEntry& relation) {
-    const auto row = RowTypeOid(relation);
-    SDB_ASSERT(row != kInvalidOid);
-    Depend(kPgTypeTable, row, 0, kPgClassTable, relation.oid, 0, 'i');
-    Depend(kPgTypeTable, TypeArrayOid(row), 0, kPgTypeTable, row, 0, 'i');
+  Address Namespace(const Object& object) {
+    const auto self = AddressOf(object);
+    Depend(self, {kPgNamespaceTable, object.header.parent}, 'n');
+    return self;
   }
 
-  void Reference(duckdb::idx_t classid, duckdb::idx_t objid,
-                 const duckdb::CatalogEntry& object, char deptype) {
-    using enum duckdb::CatalogType;
-    if (object.type == SCHEMA_ENTRY || object.type == DATABASE_ENTRY ||
-        !Shows(object)) {
+  void RowType(const Object& relation, Oid row_type, Oid array_type) {
+    const Address type{kPgTypeTable, row_type};
+    Depend(type, {kPgClassTable, relation.header.oid}, 'i');
+    Depend({kPgTypeTable, array_type}, type, 'i');
+  }
+
+  void ColumnType(Address dependent, const duckdb::LogicalType& type) {
+    if (!Allows<"deptype">('n')) {
       return;
     }
-    if (object.type == MACRO_ENTRY || object.type == TABLE_MACRO_ENTRY) {
-      const auto& macro = object.Cast<duckdb::MacroCatalogEntry>();
-      for (const auto& overload : macro.macros) {
-        if (ShowsOverload(macro, *overload)) {
-          Depend(classid, objid, 0, kPgProcTable, macro.OverloadOid(*overload),
-                 0, deptype);
-        }
+    const auto uses = catalog::UsesOf(type);
+    if (uses.empty()) {
+      return;
+    }
+    if (const auto oid = irs::pg::CatalogTypeOid(type);
+        oid >= irs::pg::kMaxSystem && uses.size() == 1) {
+      if (Sees(*View().Holding(uses.front()))) {
+        Depend(dependent, {kPgTypeTable, oid}, 'n');
       }
       return;
     }
-    Depend(classid, objid, 0, duckdb::ObjectKindOf(object.type).pg_class,
-           object.oid, 0, deptype);
+    References(dependent, uses, 'n');
   }
 
-  void Trigger(const duckdb::TableCatalogEntry& table,
-               const duckdb::TriggerCatalogEntry& trigger) {
-    Depend(kPgTriggerTable, trigger.oid, 0, kPgClassTable, table.oid, 0, 'a');
-    for (const auto& column : trigger.columns) {
-      if (table.GetColumns().ColumnExists(column)) {
-        Depend(kPgTriggerTable, trigger.oid, 0, kPgClassTable, table.oid,
-               Attnum(table.GetColumns().GetColumn(column)), 'n');
-      }
-    }
+  bool IsColumn(Oid oid) const {
+    return static_cast<bool>(View().HoldingColumn(oid));
   }
 
-  bool HasColumn(duckdb::CatalogEntry& relation,
-                 const duckdb::Identifier& column) {
-    if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
-      return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(column);
-    }
-    const auto columns =
-      ViewColumns(Context(), relation.Cast<duckdb::ViewCatalogEntry>());
-    return columns && absl::c_linear_search(columns->names, column);
-  }
-
-  void RuleRelation(const duckdb::ViewCatalogEntry& view,
-                    duckdb::CatalogEntry& relation,
-                    std::span<const RuleScope> scopes,
-                    std::span<duckdb::CatalogEntry* const> relations) {
-    const auto names = [&](const duckdb::CatalogEntry& entry,
-                           const duckdb::BaseTableRef* table) {
-      const auto& name = table->GetQualifiedName();
-      return name.Name() == entry.name &&
-             (name.Schema().empty() ||
-              name.Schema() == entry.ParentSchema(Transaction()).name);
-    };
-    const auto names_relation = [&](const duckdb::BaseTableRef* table) {
-      return names(relation, table);
-    };
-    const auto named = [&](const RuleScope& scope) {
-      return absl::c_any_of(scope.tables, names_relation);
-    };
-    if (absl::c_none_of(scopes, named)) {
+  void UsedBy(Address dependent, const Object& object) {
+    if (!Allows<"deptype">('n')) {
       return;
     }
-    const auto has = [&](const duckdb::BaseTableRef* table,
-                         const duckdb::Identifier& column) {
-      return absl::c_any_of(relations, [&](duckdb::CatalogEntry* entry) {
-        return names(*entry, table) && HasColumn(*entry, column);
-      });
-    };
-    const auto qualified = [&](size_t scope,
-                               const duckdb::Identifier& qualifier) {
-      for (; scope != kNoScope; scope = scopes[scope].parent) {
-        const auto& tables = scopes[scope].tables;
-        const auto it =
-          absl::c_find_if(tables, [&](const duckdb::BaseTableRef* table) {
-            return Qualifier(*table) == qualifier;
-          });
-        if (it != tables.end()) {
-          return names_relation(*it);
-        }
+    std::vector<Oid> uses;
+    for (const auto& use : catalog::UsesOf(object)) {
+      if (use.referenced != object.header.parent &&
+          use.referenced != object.header.oid) {
+        uses.push_back(use.referenced);
       }
-      return false;
-    };
-    const auto unqualified = [&](size_t scope,
-                                 const duckdb::Identifier& column) {
-      for (; scope != kNoScope; scope = scopes[scope].parent) {
-        const auto& tables = scopes[scope].tables;
-        const auto binds = [&](const duckdb::BaseTableRef* table) {
-          return has(table, column);
-        };
-        if (absl::c_any_of(tables, binds)) {
-          return absl::c_any_of(tables, [&](const duckdb::BaseTableRef* table) {
-            return names_relation(table) && binds(table);
-          });
-        }
-      }
-      return false;
-    };
-    bool star = false;
-    for (size_t scope = 0; scope < scopes.size() && !star; ++scope) {
-      star = absl::c_any_of(
-        scopes[scope].stars, [&](const duckdb::StarExpression* reference) {
-          return reference->RelationName().empty()
-                   ? named(scopes[scope])
-                   : qualified(scope, reference->RelationName());
-        });
     }
-    const auto referenced = [&](const duckdb::Identifier& column) {
-      if (star) {
-        return true;
+    References(dependent, uses, 'n');
+  }
+
+  void References(Address dependent, std::span<const Oid> uses, char deptype) {
+    for (const auto used : uses) {
+      const auto& object = View().Holding(used);
+      if (!object || !Sees(*object)) {
+        continue;
       }
-      for (size_t scope = 0; scope < scopes.size(); ++scope) {
-        if (absl::c_any_of(
-              scopes[scope].joined, [&](const duckdb::Identifier* name) {
-                return *name == column && unqualified(scope, column);
-              })) {
-          return true;
+      if (used != object->header.oid) {
+        const auto own = catalog::OwnTypesOf(*object);
+        if (used == own.type || used == own.array) {
+          Depend(dependent, {kPgTypeTable, used}, deptype);
         }
-        for (const auto* reference : scopes[scope].columns) {
-          const auto& parts = reference->ColumnNames();
-          if (parts.back() == column &&
-              (parts.size() < 2 ? unqualified(scope, column)
-                                : qualified(scope, parts[parts.size() - 2]))) {
-            return true;
+        continue;
+      }
+      const auto referenced = AddressOf(*object);
+      switch (object->header.kind) {
+        case Kind::Table:
+        case Kind::View:
+          Relation(dependent, *object, uses, deptype);
+          break;
+        case Kind::Role:
+        case Kind::Database:
+        case Kind::Schema:
+        case Kind::Tablespace:
+          break;
+        default:
+          if (referenced.classid != 0) {
+            Depend(dependent, referenced, deptype);
           }
-        }
+          break;
       }
-      return false;
-    };
+    }
+  }
+
+  void Relation(Address dependent, const Object& relation,
+                std::span<const Oid> uses, char deptype) {
+    auto referenced = AddressOf(relation);
     bool any = false;
-    const auto depend = [&](int32_t attnum) {
-      any = true;
-      Depend(kPgRewriteTable, view.rule_oid, 0, kPgClassTable, relation.oid,
-             attnum, 'n');
-    };
-    if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
-      for (const auto& column :
-           relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
-        if (referenced(column.Name())) {
-          depend(Attnum(column));
-        }
+    ForEachColumn(relation, [&](const auto& column) {
+      ++referenced.objsubid;
+      if (absl::c_binary_search(uses, column.oid)) {
+        any = true;
+        Depend(dependent, referenced, deptype);
       }
-    } else if (auto& target = relation.Cast<duckdb::ViewCatalogEntry>();
-               const auto columns = ViewColumns(Context(), target)) {
-      for (size_t i = 0; i < columns->types.size(); ++i) {
-        if (referenced(columns->names[i])) {
-          depend(static_cast<int32_t>(i + 1));
-        }
-      }
-    }
+    });
     if (!any) {
-      Depend(kPgRewriteTable, view.rule_oid, 0, kPgClassTable, relation.oid, 0,
-             'n');
+      referenced.objsubid = 0;
+      Depend(dependent, referenced, deptype);
     }
   }
 
-  template<typename R>
-  void Columns(duckdb::idx_t constraint, const duckdb::TableCatalogEntry& table,
-               const R& attnums, char deptype) {
-    for (const auto attnum : attnums) {
-      Depend(kPgConstraintTable, constraint, 0, kPgClassTable, table.oid,
-             attnum, deptype);
+  void Constrain(Address table, const catalog::TableDefinition& definition,
+                 const Constraint& constraint) {
+    const Address self{kPgConstraintTable, constraint.oid};
+    const auto on = [&](Address relation, const auto& attnums, char deptype) {
+      for (const auto attnum : attnums) {
+        Depend(self, {relation.classid, relation.objid, attnum}, deptype);
+      }
+    };
+    if (constraint.type != Constraint::Type::Check) {
+      on(table, _attnums.Of(definition, constraint.columns), 'a');
     }
-  }
-
-  void Constraint(const duckdb::TableCatalogEntry& table,
-                  const duckdb::Constraint& constraint) {
-    using enum duckdb::ConstraintType;
     switch (constraint.type) {
-      case FOREIGN_KEY:
-        ForeignKey(table, constraint.Cast<duckdb::ForeignKeyConstraint>());
-        return;
-      case UNIQUE: {
-        const auto& unique = constraint.Cast<duckdb::UniqueConstraint>();
-        if (Allows<"deptype">('a')) {
-          Columns(constraint.oid, table, KeyAttnums(table.GetColumns(), unique),
-                  'a');
-        }
-        Depend(kPgClassTable, unique.index_oid, 0, kPgConstraintTable,
-               constraint.oid, 0, 'i');
-        return;
-      }
-      case CHECK: {
-        if (!Allows<"deptype">('a') && !Allows<"deptype">('n')) {
-          return;
-        }
-        const auto attnums = ExpressionAttnums(
-          table, *constraint.Cast<duckdb::CheckConstraint>().expression);
+      using enum Constraint::Type;
+      case NotNull:
+        break;
+      case Unique:
+      case Primary:
+        Depend({kPgClassTable, constraint.index}, self, 'i');
+        break;
+      case Check: {
+        const auto attnums = AttnumsIn(definition, *constraint.check);
         if (attnums.empty()) {
-          Depend(kPgConstraintTable, constraint.oid, 0, kPgClassTable,
-                 table.oid, 0, 'a');
+          Depend(self, table, 'a');
         }
-        Columns(constraint.oid, table, attnums, 'a');
-        Columns(constraint.oid, table, attnums, 'n');
-        return;
+        on(table, attnums, 'a');
+        on(table, attnums, 'n');
+        References(self, catalog::UsesOf(*constraint.check), 'n');
+        break;
       }
-      case NOT_NULL:
-        Depend(kPgConstraintTable, constraint.oid, 0, kPgClassTable, table.oid,
-               Attnum(table.GetColumn(
-                 constraint.Cast<duckdb::NotNullConstraint>().index)),
-               'a');
-        return;
-      case INVALID:
-        return;
-    }
-  }
-
-  void ForeignKey(const duckdb::TableCatalogEntry& table,
-                  const duckdb::ForeignKeyConstraint& fk) {
-    if (Allows<"deptype">('a')) {
-      Columns(fk.oid, table, Attnums(table.GetColumns(), fk.info.fk_keys), 'a');
-    }
-    if (!Allows<"deptype">('n')) {
-      return;
-    }
-    const auto& target = ReferencedTable(Transaction(), table, fk);
-    if (!Shows(target)) {
-      return;
-    }
-    const auto referenced = Attnums(target.GetColumns(), fk.info.pk_keys);
-    if (const auto* key = ReferencedKey(target, referenced)) {
-      Depend(kPgConstraintTable, fk.oid, 0, kPgClassTable, key->index_oid, 0,
-             'n');
-    }
-    Columns(fk.oid, target, referenced, 'n');
-  }
-
-  void Attrdef(const duckdb::TableCatalogEntry& table,
-               const duckdb::ColumnDefinition& column) {
-    if (!column.Generated()) {
-      Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable, table.oid,
-             Attnum(column), 'a');
-      return;
-    }
-    Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable, table.oid,
-           Attnum(column), 'i');
-    if (!Allows<"deptype">('n')) {
-      return;
-    }
-    for (const auto attnum :
-         ExpressionAttnums(table, column.GeneratedExpression())) {
-      Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable, table.oid,
-             attnum, 'n');
-    }
-  }
-
-  void ColumnTypes(const duckdb::TableCatalogEntry& table,
-                   const duckdb::CatalogEntry& type) {
-    if (!Shows(type)) {
-      return;
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
-      const auto oid = CatalogTypeOid(column.Type());
-      if (oid == type.oid || oid == TypeArrayOid(type.oid)) {
-        Depend(kPgClassTable, table.oid, Attnum(column), kPgTypeTable, oid, 0,
-               'n');
+      case Foreign: {
+        const auto& target = View().Get(constraint.referenced_table);
+        if (!Allows<"deptype">('n') || !Sees(target)) {
+          break;
+        }
+        const auto& other = target.As<catalog::TableDefinition>();
+        if (const auto* key =
+              FindConstraint(other, constraint.referenced_key)) {
+          Depend(self, {kPgClassTable, key->index}, 'n');
+        }
+        on(AddressOf(target), AttnumsOf(other, constraint.referenced_columns),
+           'n');
+        break;
       }
     }
   }
 
-  void Sequence(const duckdb::TableCatalogEntry& table,
-                const duckdb::CatalogEntry& sequence) {
-    if (!Shows(sequence)) {
-      return;
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
-      if ((HasDefault(column) || column.Generated()) && HasAttrdef(column) &&
-          NamesSequence(DefaultExpression(column), sequence.name)) {
-        Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable,
-               sequence.oid, 0, 'n');
-      }
-    }
-  }
+  Attnums _attnums;
 };
 
 }  // namespace
 
-SystemTable gPgDepend = SystemTableOf<PgDepend>();
+constinit const SystemTable gPgDepend = SystemTableOf<PgDepend>();
 
 }  // namespace sdb::pg

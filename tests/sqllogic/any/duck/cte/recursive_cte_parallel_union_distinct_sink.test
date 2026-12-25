@@ -73,8 +73,9 @@ SELECT sum(i) FROM t;
 statement ok
 SET threads=8;
 
+onlyif duckdb
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query
 WITH RECURSIVE t(i, level) AS (
@@ -86,5 +87,6 @@ SELECT count(*), max(level) FROM t;
 ----
 20480	4
 
+onlyif duckdb
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;

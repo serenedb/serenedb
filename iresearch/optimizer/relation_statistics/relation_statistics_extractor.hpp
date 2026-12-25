@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
 
@@ -31,8 +31,8 @@ public:
 	optional_ptr<const RelationStats> Extract(LogicalOperator &op);
 
 private:
-	optional<RelationStats> ExtractInternal(LogicalOperator &op);
-	optional<RelationStats> ExtractCTERef(LogicalCTERef &cte_ref);
+	std::optional<RelationStats> ExtractInternal(LogicalOperator &op);
+	std::optional<RelationStats> ExtractCTERef(LogicalCTERef &cte_ref);
 
 private:
 	ClientContext &context;

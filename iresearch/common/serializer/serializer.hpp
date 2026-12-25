@@ -9,78 +9,35 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/queue.hpp"
-#include "iresearch/common/optional.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <queue>
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
 
 namespace duckdb {
-enum class AlterType : uint8_t;
-enum class AlterTableType : uint8_t;
-enum class AlterSchemaType : uint8_t;
-enum class AlterSequenceType : uint8_t;
-enum class AlterScalarFunctionType : uint8_t;
-
-inline constexpr field_id_t SERENEDB_FIELD_ID_BASE = 16384;
-inline constexpr uint8_t SERENEDB_ENUM_VALUE_BASE = 200;
-
-template <class T>
-constexpr bool IsSereneDBEnumValue(T value) {
-	constexpr bool extended = std::is_same_v<T, AlterTableType> || std::is_same_v<T, AlterType> ||
-	                          std::is_same_v<T, AlterSchemaType> || std::is_same_v<T, AlterSequenceType> ||
-	                          std::is_same_v<T, AlterScalarFunctionType> || std::is_same_v<T, CatalogType> ||
-	                          std::is_same_v<T, TableColumnType>;
-	return extended && static_cast<uint8_t>(value) >= SERENEDB_ENUM_VALUE_BASE;
-}
-
-class SerializationOptions {
-public:
-	bool serialize_enum_as_string = false;
-	bool serialize_default_values = false;
-	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
-};
 
 class Serializer {
 protected:
-	SerializationOptions options;
-	SerializationData data;
+	bool serialize_enum_as_string = false;
+	bool serialize_default_values = false;
 
 public:
-	virtual ~Serializer() {
-	}
+	virtual ~Serializer() = default;
 
-	bool ShouldSerializeInternal(StorageVersion version_added) const {
-		return options.storage_compatibility.Compare(version_added);
-	}
-
-	bool ShouldSerialize(StorageVersion version_added) const {
-		return ShouldSerializeInternal(version_added);
-	}
-
-	void RequireSereneDBStorageVersion(std::string_view what) const {
-		auto &compatibility = options.storage_compatibility;
-		if (!IsSereneDBStorageVersion(compatibility.GetStorageVersionCompatibility())) {
-			throw NotImplementedException("Cannot write %s to a database file with DuckDB storage version %s", what,
-			                              compatibility.duckdb_version);
-		}
+	bool IsText() const noexcept {
+		return serialize_enum_as_string;
 	}
 
 	class List {
@@ -128,17 +85,6 @@ public:
 	};
 
 public:
-	SerializationOptions GetOptions() {
-		return options;
-	}
-	SerializationData &GetSerializationData() {
-		return data;
-	}
-
-	void SetSerializationData(const SerializationData &other) {
-		data = other;
-	}
-
 	// Serialize a value
 	template <class T>
 	void WriteProperty(this auto &self, const field_id_t field_id, const char *tag, const T &value) {
@@ -151,7 +97,7 @@ public:
 	template <class T>
 	void WritePropertyWithDefault(this auto &self, const field_id_t field_id, const char *tag, const T &value) {
 		// If current value is default, don't write it
-		if (!self.options.serialize_default_values && SerializationDefaultValue::IsDefault<T>(value)) {
+		if (!self.serialize_default_values && SerializationDefaultValue::IsDefault<T>(value)) {
 			self.OnOptionalPropertyBegin(field_id, tag, false);
 			self.OnOptionalPropertyEnd(false);
 			return;
@@ -172,28 +118,13 @@ public:
 		} else {
 			is_default = value == default_value;
 		}
-		if (!self.options.serialize_default_values && is_default) {
+		if (!self.serialize_default_values && is_default) {
 			self.OnOptionalPropertyBegin(field_id, tag, false);
 			self.OnOptionalPropertyEnd(false);
 			return;
 		}
 		self.OnOptionalPropertyBegin(field_id, tag, true);
 		self.WriteValue(value);
-		self.OnOptionalPropertyEnd(true);
-	}
-
-	// Specialization for Value (default Value comparison throws when comparing nulls)
-	template <class T>
-	void WritePropertyWithDefault(this auto &self, const field_id_t field_id, const char *tag,
-	                              const CSVOption<T> &value, const T &default_value) {
-		// If current value is default, don't write it
-		if (!self.options.serialize_default_values && (value == default_value)) {
-			self.OnOptionalPropertyBegin(field_id, tag, false);
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		self.OnOptionalPropertyBegin(field_id, tag, true);
-		self.WriteValue(value.GetValue());
 		self.OnOptionalPropertyEnd(true);
 	}
 
@@ -207,7 +138,7 @@ public:
 	template <class FUNC>
 	void WritePropertyInParts(this auto &self, const field_id_t field_id, const char *tag, idx_t size, FUNC write) {
 		self.OnPropertyBegin(field_id, tag);
-		optional<MemoryStream> staged;
+		std::optional<MemoryStream> staged;
 		auto stream = self.BeginDataParts(size);
 		if (!stream) {
 			stream = &staged.emplace(size);
@@ -283,10 +214,7 @@ public:
 protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
-		if (IsSereneDBEnumValue(value)) {
-			self.RequireSereneDBStorageVersion(magic_enum::enum_name(value));
-		}
-		if (self.options.serialize_enum_as_string) {
+		if (self.serialize_enum_as_string) {
 			const auto name = magic_enum::enum_name(value);
 			if (name.empty()) {
 				throw NotImplementedException("Enum value: unrecognized enum value \"%d\" for enum \"%s\"",
@@ -307,13 +235,13 @@ protected:
 
 	// Unique Pointer Ref
 	template <typename T>
-	void WriteValue(this auto &self, const unique_ptr<T> &ptr) {
+	void WriteValue(this auto &self, const std::unique_ptr<T> &ptr) {
 		self.WriteValue(ptr.get());
 	}
 
 	// Shared Pointer Ref
 	template <typename T>
-	void WriteValue(this auto &self, const shared_ptr<T> &ptr) {
+	void WriteValue(this auto &self, const std::shared_ptr<T> &ptr) {
 		self.WriteValue(ptr.get());
 	}
 
@@ -338,7 +266,7 @@ protected:
 
 	// DuckDB Optional
 	template <typename T>
-	void WriteValue(this auto &self, const optional<T> &opt) {
+	void WriteValue(this auto &self, const std::optional<T> &opt) {
 		if (!opt) {
 			self.OnNullableBegin(false);
 			self.OnNullableEnd();
@@ -360,13 +288,13 @@ protected:
 
 	// Reference Wrapper
 	template <class T>
-	void WriteValue(this auto &self, const reference<T> ref) {
+	void WriteValue(this auto &self, const std::reference_wrapper<T> ref) {
 		self.WriteValue(ref.get());
 	}
 
 	// Vector
 	template <class T>
-	void WriteValue(this auto &self, const vector<T> &vec) {
+	void WriteValue(this auto &self, const std::vector<T> &vec) {
 		auto count = vec.size();
 		self.OnListBegin(count);
 		for (const auto &item : vec) {
@@ -375,20 +303,10 @@ protected:
 		self.OnListEnd();
 	}
 
-	template <class T>
-	void WriteValue(this auto &self, const unsafe_vector<T> &vec) {
-		auto count = vec.size();
-		self.OnListBegin(count);
-		for (auto &item : vec) {
-			self.WriteValue(item);
-		}
-		self.OnListEnd();
-	}
-
 	// UnorderedSet
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::unordered_set<T, HASH, CMP> &set) {
+	void WriteValue(this auto &self, const irs::containers::NodeHashSet<T, HASH, CMP> &set) {
 		auto count = set.size();
 		self.OnListBegin(count);
 		for (auto &item : set) {
@@ -400,7 +318,7 @@ protected:
 	// Set
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::set<T, HASH, CMP> &set) {
+	void WriteValue(this auto &self, const std::set<T, HASH, CMP> &set) {
 		auto count = set.size();
 		self.OnListBegin(count);
 		for (auto &item : set) {
@@ -412,7 +330,7 @@ protected:
 	// Map
 	// serialized as a list of pairs
 	template <class K, class V, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::unordered_map<K, V, HASH, CMP> &map) {
+	void WriteValue(this auto &self, const irs::containers::NodeHashMap<K, V, HASH, CMP> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &item : map) {
@@ -427,7 +345,7 @@ protected:
 	// Map
 	// serialized as a list of pairs
 	template <class K, class V, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::map<K, V, HASH, CMP> &map) {
+	void WriteValue(this auto &self, const std::map<K, V, HASH, CMP> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &item : map) {
@@ -441,8 +359,8 @@ protected:
 
 	// Insertion Order Preserving Map
 	// serialized as a list of pairs
-	template <class V, class KEY, class INDEX_MAP>
-	void WriteValue(this auto &self, const duckdb::InsertionOrderPreservingMap<V, KEY, INDEX_MAP> &map) {
+	template <class V, class KEY>
+	void WriteValue(this auto &self, const duckdb::InsertionOrderPreservingMap<V, KEY> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &entry : map) {
@@ -457,7 +375,7 @@ protected:
 	// priority queue
 	template <typename T>
 	void WriteValue(this auto &self, const std::priority_queue<T> &queue) {
-		vector<T> placeholder;
+		std::vector<T> placeholder;
 		auto queue_copy = std::priority_queue<T>(queue);
 		while (queue_copy.size() > 0) {
 			placeholder.emplace_back(queue_copy.top());
@@ -506,7 +424,7 @@ public:
 	virtual void WriteValue(float value) = 0;
 	virtual void WriteValue(double value) = 0;
 	virtual void WriteValue(const string_t value) = 0;
-	virtual void WriteValue(const string &value) = 0;
+	virtual void WriteValue(const std::string &value) = 0;
 	virtual void WriteValue(const char *str) = 0;
 	virtual void WriteDataPtr(const_data_ptr_t ptr, idx_t count) = 0;
 	virtual optional_ptr<WriteStream> BeginDataParts(idx_t size) {
@@ -515,13 +433,6 @@ public:
 	//! Identifiers are serialized identically to a plain string (preserving the original casing)
 	void WriteValue(this auto &self, const Identifier &value) {
 		self.WriteValue(value.GetIdentifierName());
-	}
-	void WriteValue(this auto &self, const RoleSpec &value) {
-		if (value.type == RoleSpecType::NAME) {
-			self.WriteValue(value.name);
-		} else {
-			self.WriteValue(value.ToString());
-		}
 	}
 	void WriteValue(this auto &self, LogicalIndex value) {
 		self.WriteValue(value.index);

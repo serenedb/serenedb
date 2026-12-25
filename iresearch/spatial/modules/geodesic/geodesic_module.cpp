@@ -9,6 +9,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "geodesic.h"
 
 namespace duckdb {
@@ -29,8 +31,8 @@ struct GeodesicBindData final : FunctionData {
 
 	bool always_xy = false;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto result = make_uniq<GeodesicBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto result = std::make_unique<GeodesicBindData>();
 		result->always_xy = always_xy;
 		return std::move(result);
 	}
@@ -40,26 +42,25 @@ struct GeodesicBindData final : FunctionData {
 		return always_xy == data.always_xy;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &ctx = input.GetClientContext();
 		auto &func = input.GetBoundFunction();
 
-		auto result = make_uniq<GeodesicBindData>();
+		auto result = std::make_unique<GeodesicBindData>();
 
 		bool is_set = false;
 		result->always_xy = SpatialSettings::AlwaysXY(ctx, is_set);
 
 		if (!is_set) {
-			constexpr auto raw_message =
-			    "The '%s' function is sensitive to the coordinate axis order of the input geometry.\n"
+			ctx.WarnUser(absl::StrCat(
+			    "The '", func.GetName().GetIdentifierName(),
+			    "' function is sensitive to the coordinate axis order of the input geometry.\n"
 			    "The current default for this function is to assume [LATITUDE, LONGITUDE] axis order.\n"
 			    "This is expected to change to [LONGITUDE, LATITUDE] in the future.\n "
 			    "Please explicitly set the 'geometry_always_xy' setting to avoid unexpected changes in behavior.\n"
 			    " * 'SET geometry_always_xy = true' to make this function assume all geometries are [LONGITUDE, "
 			    "LATITUDE]\n"
-			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away.";
-
-			ctx.WarnUser(StringUtil::Format(raw_message, func.GetName().c_str()));
+			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away."));
 		}
 
 		return std::move(result);
@@ -86,14 +87,14 @@ struct GeodesicLocalState final : FunctionLocalState {
 		geod_polygon_init(&poly, is_line ? 1 : 0);
 	}
 
-	static unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                                  FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), false);
+		return std::make_unique<GeodesicLocalState>(state.GetContext(), false);
 	}
 
-	static unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                               FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), true);
+		return std::make_unique<GeodesicLocalState>(state.GetContext(), true);
 	}
 
 	static GeodesicLocalState &ResetAndGet(ExpressionState &state) {
@@ -272,7 +273,7 @@ struct ST_Area_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Area_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -295,9 +296,7 @@ struct ST_Area_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -452,7 +451,7 @@ struct ST_Perimeter_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Perimeter_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -475,9 +474,7 @@ struct ST_Perimeter_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -609,7 +606,7 @@ struct ST_Length_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Length_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -632,9 +629,7 @@ struct ST_Length_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -689,7 +684,7 @@ struct ST_Distance_Spheroid {
 	-- Roughly 5863km!
 	)";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Distance_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("p1", GeoTypes::POINT_2D());
@@ -704,9 +699,7 @@ struct ST_Distance_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -755,7 +748,7 @@ struct ST_DWithin_Spheroid {
 	// TODO: add example
 	static constexpr auto EXAMPLE = "";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_DWithin_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("p1", GeoTypes::POINT_2D());
@@ -771,16 +764,14 @@ struct ST_DWithin_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
 
 } // namespace
 
-void RegisterGeodesicModule(ExtensionLoader &loader) {
+void RegisterGeodesicModule(BuiltinFunctions &loader) {
 	ST_Area_Spheroid::Register(loader);
 	ST_Perimeter_Spheroid::Register(loader);
 	ST_Length_Spheroid::Register(loader);

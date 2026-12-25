@@ -1,8 +1,9 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -10,7 +11,7 @@ namespace duckdb {
 
 enum class CastBindSource : uint8_t { CONTEXT, DEFAULT };
 
-static unique_ptr<Expression> AddCastExpressionInternal(unique_ptr<Expression> expr, const LogicalType &target_type,
+static std::unique_ptr<Expression> AddCastExpressionInternal(std::unique_ptr<Expression> expr, const LogicalType &target_type,
                                                         BoundCastInfo bound_cast, bool try_cast,
                                                         CastBindSource bind_source, optional_ptr<Binder> binder) {
 	if (ExpressionBinder::GetExpressionReturnType(*expr) == target_type) {
@@ -25,14 +26,12 @@ static unique_ptr<Expression> AddCastExpressionInternal(unique_ptr<Expression> e
 	}
 	auto cast = BoundCastExpression::Create(std::move(expr), target_type, std::move(bound_cast), try_cast);
 	if (binder) {
-		auto &call = cast->Cast<BoundFunctionExpression>();
-		call.BoundRoleMutable() = binder->BoundRole();
-		call.BoundSearchPathMutable() = binder->BoundSearchPath();
+		cast->Cast<BoundFunctionExpression>().SetScope(binder->GetRunScope());
 	}
 	return cast;
 }
 
-static unique_ptr<Expression> AddCastToTypeInternal(unique_ptr<Expression> expr, const LogicalType &target_type,
+static std::unique_ptr<Expression> AddCastToTypeInternal(std::unique_ptr<Expression> expr, const LogicalType &target_type,
                                                     CastFunctionSet &cast_functions, GetCastFunctionInput &get_input,
                                                     bool try_cast, CastBindSource bind_source,
                                                     optional_ptr<Binder> binder) {
@@ -52,9 +51,8 @@ static unique_ptr<Expression> AddCastToTypeInternal(unique_ptr<Expression> expr,
 		}
 		if (parameter.ParameterData()->return_type.id() == LogicalTypeId::UNKNOWN) {
 			// prepared statement parameter cast - but there is no type, convert the type
-			parameter.ParameterData()->return_type = target_type;
-			parameter.SetReturnType(target_type);
-			return expr;
+			parameter.ParameterData()->return_type = target_type.WithBases();
+			parameter.SetReturnType(parameter.ParameterData()->return_type);
 		}
 		// prepared statement parameter already has a type
 		if (parameter.ParameterData()->return_type == target_type) {
@@ -88,7 +86,7 @@ static unique_ptr<Expression> AddCastToTypeInternal(unique_ptr<Expression> expr,
 	                                 binder);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(std::unique_ptr<Expression> expr,
                                                                  const LogicalType &target_type, bool try_cast) {
 	CastFunctionSet default_set;
 	GetCastFunctionInput get_input;
@@ -97,27 +95,35 @@ unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(unique_ptr<Expr
 	                             CastBindSource::DEFAULT, nullptr);
 }
 
-static unique_ptr<Expression> AddContextCastToType(ClientContext &context, unique_ptr<Expression> expr,
+static std::unique_ptr<Expression> AddContextCastToType(ClientContext &context, std::unique_ptr<Expression> expr,
                                                    const LogicalType &target_type, bool try_cast,
                                                    optional_ptr<Binder> binder) {
-	auto &cast_functions = DBConfig::GetConfig(context).GetCastFunctions();
 	GetCastFunctionInput get_input(context);
+	get_input.binder = binder;
 	get_input.query_location = expr->GetQueryLocation();
-	return AddCastToTypeInternal(std::move(expr), target_type, cast_functions, get_input, try_cast,
+	return AddCastToTypeInternal(std::move(expr), target_type, CastFunctionSet::Get(), get_input, try_cast,
 	                             CastBindSource::CONTEXT, binder);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddCastToType(ClientContext &context, unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(ClientContext &context, std::unique_ptr<Expression> expr,
                                                           const LogicalType &target_type, bool try_cast) {
 	return AddContextCastToType(context, std::move(expr), target_type, try_cast, nullptr);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddCastToType(Binder &binder, unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(Binder &binder, std::unique_ptr<Expression> expr,
                                                           const LogicalType &target_type, bool try_cast) {
-	return AddContextCastToType(binder.context, std::move(expr), target_type, try_cast, &binder);
+	std::string name;
+	if (expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT && irs::pg::IsRegLike(target_type)) {
+		const auto &value = expr->Cast<BoundConstantExpression>().GetValue();
+		if (!value.IsNull() && value.type().InternalType() == PhysicalType::VARCHAR) {
+			name = StringValue::Get(value);
+		}
+	}
+	auto cast = AddContextCastToType(binder.context, std::move(expr), target_type, try_cast, &binder);
+	return name.empty() ? std::move(cast) : binder.BindName(name, std::move(cast));
 }
 
-unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(ClientContext &context, unique_ptr<Expression> expr) {
+std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(ClientContext &context, std::unique_ptr<Expression> expr) {
 	if (expr->GetReturnType().id() != LogicalTypeId::ARRAY) {
 		return expr;
 	}
@@ -169,6 +175,14 @@ static bool NestedCastIsInvertible(const LogicalType &source_type, const Logical
 
 bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
 	D_ASSERT(source_type.IsValid() && target_type.IsValid());
+	if (source_type.IsDomain() || target_type.IsDomain()) {
+		return false;
+	}
+	if (source_type.HasBase() || target_type.HasBase()) {
+		const auto source = source_type.Base();
+		const auto target = target_type.Base();
+		return source == target || CastIsInvertible(source, target);
+	}
 	if (source_type.id() == LogicalTypeId::BOOLEAN || target_type.id() == LogicalTypeId::BOOLEAN) {
 		return false;
 	}
@@ -182,7 +196,7 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const
 		return false;
 	}
 	if (source_type.id() == LogicalTypeId::STRUCT && target_type.id() == LogicalTypeId::STRUCT &&
-	    source_type.GetAlias() != target_type.GetAlias()) {
+	    source_type.Oid() != target_type.Oid()) {
 		return false;
 	}
 	if (source_type.IsNested() || target_type.IsNested()) {
@@ -238,6 +252,7 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const
 			return source_type.id() <= LogicalTypeId::TIMESTAMP_NS;
 		case LogicalTypeId::DATE:
 		case LogicalTypeId::TIME:
+		case LogicalTypeId::TIME_NS:
 		case LogicalTypeId::TIME_TZ:
 			return false;
 		case LogicalTypeId::TIMESTAMP_TZ:
@@ -352,13 +367,19 @@ bool BoundCastExpression::CastCanThrow(const LogicalType &source_type, const Log
 	if (source_type == target_type) {
 		return false;
 	}
+	if (target_type.IsDomain()) {
+		return true;
+	}
+	if (source_type.HasBase() || target_type.HasBase()) {
+		return CastCanThrow(source_type.Base(), target_type.Base(), try_cast);
+	}
 	// Converting VARIANT can hit its traversal depth limit, regardless of the target type or TRY_CAST.
 	if (source_type.id() == LogicalTypeId::VARIANT) {
 		return true;
 	}
 	// Casts involving custom types are implemented by extensions, so we cannot reason about them - they can throw
 	// even for a try_cast, e.g. casting JSON into a MAP throws when a key fails to cast, since map keys cannot be NULL
-	if (source_type.HasAlias() || target_type.HasAlias()) {
+	if (source_type.IsNamed() || target_type.IsNamed()) {
 		return true;
 	}
 	if (try_cast) {
@@ -399,7 +420,7 @@ bool BoundCastExpression::CastCanThrow(const LogicalType &source_type, const Log
 	// i.e. if the target is the maximum of the two types. Narrowing casts can overflow, and casts between types
 	// that have no ordering in the lattice can fail to convert - or not be implemented at all, e.g. INTEGER -> DATE
 	LogicalType max_type;
-	if (!LogicalType::DefaultTryGetMaxLogicalTypeUnchecked(source_type, target_type, max_type)) {
+	if (!LogicalType::DefaultTryGetMaxLogicalType(source_type, target_type, max_type)) {
 		return true;
 	}
 	return max_type != target_type;

@@ -1,39 +1,38 @@
 #include "iresearch/common/arrow/arrow.hpp"
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/vector_buffer.hpp"
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/settings.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/string_view.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowTableSchema &arrow_table,
                                                   const ArrowSchema &arrow_schema) {
-	vector<string> names;
+	std::vector<std::string> names;
+	names.reserve(static_cast<idx_t>(arrow_schema.n_children));
 	// We first gather the column names and deduplicate them
 	for (idx_t col_idx = 0; col_idx < static_cast<idx_t>(arrow_schema.n_children); col_idx++) {
 		const auto &schema = *arrow_schema.children[col_idx];
 		if (!schema.release) {
 			throw InvalidInputException("arrow_scan: released schema passed");
 		}
-		auto name = string(schema.name);
-		if (name.empty()) {
-			name = string("v") + to_string(col_idx);
-		}
-		names.push_back(name);
+		const auto name = absl::NullSafeStringView(schema.name);
+		names.push_back(name.empty() ? absl::StrCat("v", col_idx) : std::string(name));
 	}
 	QueryResult::DeduplicateColumns(names);
 
@@ -48,24 +47,24 @@ void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowT
 	}
 }
 
-unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBindDumb(ClientContext &context, TableFunctionBindInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
+std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBindDumb(ClientContext &context, TableFunctionBindInput &input,
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
 	auto bind_data = ArrowScanBind(context, input, return_types, names);
 	auto &arrow_bind_data = bind_data->Cast<ArrowScanFunctionData>();
 	arrow_bind_data.projection_pushdown_enabled = false;
 	return bind_data;
 }
 
-unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &context, TableFunctionBindInput &input,
-                                                           vector<LogicalType> &return_types,
-                                                           vector<Identifier> &names) {
+std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &context, TableFunctionBindInput &input,
+                                                           std::vector<LogicalType> &return_types,
+                                                           std::vector<Identifier> &names) {
 	if (!input.ref.bind_info) {
 		throw BinderException("arrow_scan requires an ArrowScanFactory bind input");
 	}
 	DynamicCastCheck<ArrowScanFactory>(input.ref.bind_info.get());
-	auto factory = shared_ptr_cast<TableFunctionInfo, ArrowScanFactory>(input.ref.bind_info);
-	auto res = make_uniq<ArrowScanFunctionData>(std::move(factory));
+	auto factory = irs::utils::downCast<ArrowScanFactory>(input.ref.bind_info);
+	auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
 	res->factory->GetSchema(res->schema_root.arrow_schema);
 	PopulateArrowTableSchema(context, res->arrow_table, res->schema_root.arrow_schema);
 	names = StringsToIdentifiers(res->arrow_table.GetNames());
@@ -77,8 +76,8 @@ unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &contex
 	return std::move(res);
 }
 
-unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(const ArrowScanFunctionData &function,
-                                                     const vector<column_t> &column_ids, TableFilterSet *filters) {
+std::unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(const ArrowScanFunctionData &function,
+                                                     const std::vector<column_t> &column_ids, TableFilterSet *filters) {
 	//! Generate Projection Pushdown Vector
 	ArrowStreamParameters parameters;
 	D_ASSERT(!column_ids.empty());
@@ -88,8 +87,9 @@ unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(const ArrowScanFunctionData
 		if (!IsVirtualColumn(col_idx)) {
 			auto &schema = *function.schema_root.arrow_schema.children[col_idx];
 			arrow_types.at(col_idx)->ThrowIfInvalid();
-			parameters.projected_columns.projection_map[idx] = schema.name;
-			parameters.projected_columns.columns.emplace_back(schema.name);
+			const auto name = absl::NullSafeStringView(schema.name);
+			parameters.projected_columns.projection_map[idx] = name;
+			parameters.projected_columns.columns.emplace_back(name);
 			parameters.projected_columns.filter_to_col[idx] = col_idx;
 		}
 	}
@@ -103,7 +103,7 @@ idx_t ArrowTableFunction::ArrowScanMaxThreads(ClientContext &context, const Func
 
 bool ArrowTableFunction::ArrowScanParallelStateNext(ClientContext &context, const FunctionData *bind_data_p,
                                                     ArrowScanLocalState &state, ArrowScanGlobalState &parallel_state) {
-	lock_guard<mutex> parallel_lock(parallel_state.main_mutex);
+	absl::MutexLock parallel_lock(parallel_state.main_mutex);
 	if (parallel_state.done) {
 		return false;
 	}
@@ -125,10 +125,10 @@ bool ArrowTableFunction::ArrowScanParallelStateNext(ClientContext &context, cons
 	return true;
 }
 
-unique_ptr<GlobalTableFunctionState> ArrowTableFunction::ArrowScanInitGlobal(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> ArrowTableFunction::ArrowScanInitGlobal(ClientContext &context,
                                                                              TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<ArrowScanFunctionData>();
-	auto result = make_uniq<ArrowScanGlobalState>();
+	auto result = std::make_unique<ArrowScanGlobalState>();
 	result->stream = ProduceArrowScan(bind_data, input.column_ids, input.filters.get());
 	result->max_threads = ArrowScanMaxThreads(context, input.bind_data.get());
 	if (!input.projection_ids.empty()) {
@@ -167,9 +167,9 @@ static void InitializeScanFilters(ClientContext &context, TableFunctionInitInput
 	}
 	auto &arrow_types = bind_data.arrow_table.GetColumns();
 	for (auto &entry : *file_input.expression_map) {
-		auto expression = make_uniq<ArrowScanExpression>();
-		expression->executor = make_uniq<ExpressionExecutor>(context, *entry.second.expression);
-		vector<LogicalType> input_types;
+		auto expression = std::make_unique<ArrowScanExpression>();
+		expression->executor = std::make_unique<ExpressionExecutor>(context, *entry.second.expression);
+		std::vector<LogicalType> input_types;
 		for (auto &column_index : entry.second.column_indexes) {
 			input_types.push_back(arrow_types.at(column_index.GetPrimaryIndex())->GetDuckType(true));
 		}
@@ -178,9 +178,9 @@ static void InitializeScanFilters(ClientContext &context, TableFunctionInitInput
 	}
 }
 
-unique_ptr<ArrowScanLocalState> ArrowTableFunction::ArrowScanCreateLocalState(ClientContext &context,
+std::unique_ptr<ArrowScanLocalState> ArrowTableFunction::ArrowScanCreateLocalState(ClientContext &context,
                                                                               TableFunctionInitInput &input) {
-	auto result = make_uniq<ArrowScanLocalState>(make_uniq<ArrowArrayWrapper>(), context);
+	auto result = std::make_unique<ArrowScanLocalState>(std::make_unique<ArrowArrayWrapper>(), context);
 	result->column_ids = input.column_ids;
 	result->filters = input.filters.get();
 	auto &bind_data = input.bind_data->Cast<ArrowScanFunctionData>();
@@ -192,7 +192,7 @@ unique_ptr<ArrowScanLocalState> ArrowTableFunction::ArrowScanCreateLocalState(Cl
 	return result;
 }
 
-unique_ptr<LocalTableFunctionState>
+std::unique_ptr<LocalTableFunctionState>
 ArrowTableFunction::ArrowScanInitLocalInternal(ClientContext &context, TableFunctionInitInput &input,
                                                GlobalTableFunctionState *global_state_p) {
 	auto &global_state = global_state_p->Cast<ArrowScanGlobalState>();
@@ -207,7 +207,7 @@ ArrowTableFunction::ArrowScanInitLocalInternal(ClientContext &context, TableFunc
 	return std::move(result);
 }
 
-unique_ptr<LocalTableFunctionState> ArrowTableFunction::ArrowScanInitLocal(ExecutionContext &context,
+std::unique_ptr<LocalTableFunctionState> ArrowTableFunction::ArrowScanInitLocal(ExecutionContext &context,
                                                                            TableFunctionInitInput &input,
                                                                            GlobalTableFunctionState *global_state_p) {
 	return ArrowScanInitLocalInternal(context.client, input, global_state_p);
@@ -230,7 +230,7 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext &context, TableFunction
 				return;
 			}
 		}
-		auto output_size = MinValue<idx_t>(STANDARD_VECTOR_SIZE,
+		auto output_size = std::min<idx_t>(STANDARD_VECTOR_SIZE,
 		                                   NumericCast<idx_t>(state.chunk->arrow_array.length) - state.chunk_offset);
 		data.lines_read += output_size;
 		if (global_state.CanRemoveFilterColumns()) {
@@ -251,11 +251,11 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext &context, TableFunction
 	if (global_state.CanRemoveFilterColumns()) {
 		output.ReferenceColumns(state.all_columns, global_state.projection_ids);
 	}
-	output.Verify(context);
+	output.Verify();
 }
 
-unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(ClientContext &context, const FunctionData *data) {
-	return make_uniq<NodeStatistics>();
+std::unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(ClientContext &context, const FunctionData *data) {
+	return std::make_unique<NodeStatistics>();
 }
 
 OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(ClientContext &context,
@@ -397,7 +397,7 @@ void ArrowTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(arrow_dumb);
 }
 
-void BuiltinFunctions::RegisterArrowFunctions() {
-	ArrowTableFunction::RegisterFunction(*this);
+void RegisterArrowFunctions(BuiltinFunctions &builtins) {
+	ArrowTableFunction::RegisterFunction(builtins);
 }
 } // namespace duckdb

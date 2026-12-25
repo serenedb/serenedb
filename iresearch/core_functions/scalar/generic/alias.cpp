@@ -16,8 +16,8 @@ struct AliasBindData final : public FunctionData {
 
 	Identifier alias;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<AliasBindData>(alias);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<AliasBindData>(alias);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -26,29 +26,28 @@ struct AliasBindData final : public FunctionData {
 	}
 };
 
-unique_ptr<FunctionData> AliasBind(BindScalarFunctionInput &input) {
-	return make_uniq<AliasBindData>(input.GetArguments()[0]->GetName());
+std::unique_ptr<FunctionData> AliasBind(BindScalarFunctionInput &input) {
+	return std::make_unique<AliasBindData>(input.GetArguments()[0]->GetName());
 }
 
 void AliasSerialize(Serializer &serializer, const optional_ptr<FunctionData> data, const BoundScalarFunction &) {
 	serializer.WriteProperty(100, "alias", data->Cast<AliasBindData>().alias);
 }
 
-unique_ptr<FunctionData> AliasDeserialize(Deserializer &deserializer, BoundScalarFunction &) {
-	return make_uniq<AliasBindData>(deserializer.ReadProperty<Identifier>(100, "alias"));
+std::unique_ptr<FunctionData> AliasDeserialize(Deserializer &deserializer, BoundScalarFunction &) {
+	return std::make_unique<AliasBindData>(deserializer.ReadProperty<Identifier>(100, "alias"));
 }
-unique_ptr<ParsedExpression> AliasUnbind(FunctionUnbindInput &input) {
+std::unique_ptr<ParsedExpression> AliasUnbind(FunctionUnbindInput &input) {
 	auto &expression = input.expression;
 	if (input.children.size() != 1 || (expression.GetAlias().empty() && !expression.BindInfo())) {
 		return nullptr;
 	}
 	auto value = Value(expression.GetAlias().empty() ? expression.BindInfo()->Cast<AliasBindData>().alias
 	                                                 : expression.GetAlias());
-	auto call = make_uniq<FunctionExpression>(expression.Function().GetDefinition()->GetQualifiedName(),
-	                                          std::move(input.children));
-	auto result = make_uniq<CaseExpression>();
+	auto call = FunctionExpression::Builtin(expression.Function().GetDefinition()->name, std::move(input.children));
+	auto result = std::make_unique<CaseExpression>();
 	result->CaseChecksMutable().push_back(
-	    {make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, std::move(call)),
+	    {std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, std::move(call)),
 	     ConstantExpression::FromValue(value)});
 	result->ElseMutable() = ConstantExpression::FromValue(value);
 	return std::move(result);

@@ -1,12 +1,15 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
 #include <cstring>
+#include <limits>
 
 namespace duckdb {
 
@@ -148,9 +151,9 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto hash_store = [&](SlotTab &st, uint64_t gid, sel_t pos) -> Slot {
 		uint64_t hash = slot_hash(gid) & GID_MASK;
 		Slot s = st.tab[hash];
-		if (DUCKDB_UNLIKELY(s.val.i64 == FREE_SLOT)) { // first insert
+		if (s.val.i64 == FREE_SLOT) [[unlikely]] { // first insert
 			s = new_run(st, gid, st.n_runs * HALF_VEC);
-		} else if (DUCKDB_UNLIKELY(s.val.bitfields.gid != gid)) { // collision
+		} else if (s.val.bitfields.gid != gid) [[unlikely]] { // collision
 			s = new_run(st, gid, finish_run(st, s));              // close old, new run continues in same slot
 		}
 		st.arena[s.val.bitfields.cursor] = pos;
@@ -161,7 +164,7 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto mixed_loop = [&](SlotTab &st, Slot cur, sel_t lo, sel_t hi) {
 		for (sel_t pos = lo; pos < hi; pos++) {
 			uint64_t gid = group_ids[pos] & GID_MASK;
-			if (DUCKDB_UNLIKELY(cur.val.bitfields.gid != gid)) { // no sequential match?
+			if (cur.val.bitfields.gid != gid) [[unlikely]] { // no sequential match?
 				flush(st, cur);                                  // flush previous list
 				Slot s = st.tab[slot_hash(gid)];                 // hot key lookup
 				cur = (s.val.i64 != FREE_SLOT && s.val.bitfields.gid == gid)
@@ -182,7 +185,7 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto merge_loop = [&](SlotTab &st, Slot cur, sel_t lo, sel_t hi) {
 		for (sel_t pos = lo; pos < hi; pos++) {
 			uint64_t gid = group_ids[pos] & GID_MASK;
-			if (DUCKDB_UNLIKELY(cur.val.bitfields.gid != gid)) { // just check sequentially
+			if (cur.val.bitfields.gid != gid) [[unlikely]] { // just check sequentially
 				flush(st, cur);                                  // flush previous list
 				cur = new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
 			}
@@ -280,7 +283,7 @@ const sel_t *ClusteredAggr::ClusterIter(const Vector &input) const {
 		return state->composed_sel_data.get();
 	}
 	if (!state->composed_sel_data) {
-		state->composed_sel_data = make_unsafe_uniq_array_uninitialized<sel_t>(STANDARD_VECTOR_SIZE);
+		state->composed_sel_data = std::make_unique_for_overwrite<sel_t[]>(STANDARD_VECTOR_SIZE);
 	}
 	auto composed_sel_data = state->composed_sel_data.get();
 	idx_t pos = 0;
@@ -298,9 +301,9 @@ const sel_t *ClusteredAggr::ClusterIter(const Vector &input) const {
 void ClusteredAggrState::Initialize() {
 	// Two per-cursor slices: each has MAX_HOTKEYS/2 hot regions + 1 seq region of HALF_VEC each.
 	// Total = 2 * (MAX_HOTKEYS/2 + 1) * HALF_VEC = (MAX_HOTKEYS/2 + 1) * STANDARD_VECTOR_SIZE.
-	arena = make_unsafe_uniq_array_uninitialized<sel_t>((ClusteredAggr::MAX_HOTKEYS / 2 + 1) * STANDARD_VECTOR_SIZE);
-	slots = make_unsafe_uniq_array_uninitialized<uint64_t>(2 * ClusteredAggr::HASHTAB_SZ);
-	group_runs = make_unsafe_uniq_array_uninitialized<ClusteredAggr::GroupRun>(ClusteredAggr::MAX_RUNS);
+	arena = std::make_unique_for_overwrite<sel_t[]>((ClusteredAggr::MAX_HOTKEYS / 2 + 1) * STANDARD_VECTOR_SIZE);
+	slots = std::make_unique_for_overwrite<uint64_t[]>(2 * ClusteredAggr::HASHTAB_SZ);
+	group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(ClusteredAggr::MAX_RUNS);
 	std::fill_n(slots.get(), 2 * ClusteredAggr::HASHTAB_SZ, ClusteredAggr::FREE_SLOT);
 	skipped_opportunities = 0;
 	retry_backoff = 1;
@@ -322,8 +325,27 @@ bool ClusteredAggrState::TryBuild(ClusteredAggr &clustered, const uint64_t *grou
 		return true;
 	}
 	skipped_opportunities = retry_backoff;
-	retry_backoff = MinValue<idx_t>(NumericLimits<idx_t>::Maximum() / 2, retry_backoff) * 2;
+	retry_backoff = std::min<idx_t>(std::numeric_limits<idx_t>::max() / 2, retry_backoff) * 2;
 	return false;
+}
+
+void ClusteredAggrState::BuildRuns(ClusteredAggr &clustered, const sel_t starts[], const idx_t runs,
+                                   const data_ptr_t groups[], const idx_t state_offset) {
+	static const auto rows = [] {
+		std::array<sel_t, STANDARD_VECTOR_SIZE> result;
+		absl::c_iota(result, sel_t(0));
+		return result;
+	}();
+	if (!group_runs) {
+		group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(ClusteredAggr::MAX_RUNS);
+	}
+	for (idx_t run = 0; run < runs; run++) {
+		group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run], run,
+		                   idx_t(starts[run + 1] - starts[run])};
+	}
+	clustered.group_runs = group_runs.get();
+	clustered.n_group_runs = runs;
+	clustered.state = this;
 }
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(const Vector &input) const {
@@ -351,7 +373,7 @@ optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(const Vector &inp
 	}
 
 	auto &mask = FlatVector::Validity(child);
-	auto buf = make_unsafe_uniq_array_uninitialized<int64_t>(dict_size);
+	auto buf = std::make_unique_for_overwrite<int64_t[]>(dict_size);
 	auto try_copy = [&](auto src) {
 		for (idx_t i = 0; i < dict_size; i++) {
 			if (!mask.RowIsValid(i)) {

@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/search/detail/clause_rank.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
@@ -49,20 +50,27 @@ struct LeafHits {
   ABSL_CACHELINE_ALIGNED score_t scores[doc_limits::kBlockSize];
 };
 
+template<typename Init>
+struct RestInit {
+  template<typename Leaf>
+  void operator()(Leaf& leaf, size_t i) const {
+    init(leaf, i + 1);
+  }
+
+  Init& init;
+};
+
 template<typename Leaf, size_t N = 0>
 class PrunedLeaves {
  public:
-  using LeafType = Leaf;
-
   template<typename Init>
   PrunedLeaves(ColumnArgsFetcher& fetcher, size_t size, Init&& init)
     : _fetcher{fetcher},
       _leaves{size, std::forward<Init>(init)},
       _scorers{size, [this](ScoreFunction& scorer,
                             size_t i) { scorer = Scorer(_leaves[i]); }},
-      _remaining{size},
-      _suffix{size},
-      _order{size} {}
+      _order{size},
+      _suffix{size} {}
 
   template<typename Args>
   PrunedLeaves(ColumnArgsFetcher& fetcher, size_t size,
@@ -71,9 +79,8 @@ class PrunedLeaves {
       _leaves{size, std::piecewise_construct, std::forward<Args>(args)},
       _scorers{size, [this](ScoreFunction& scorer,
                             size_t i) { scorer = Scorer(_leaves[i]); }},
-      _remaining{size},
-      _suffix{size},
-      _order{size} {}
+      _order{size},
+      _suffix{size} {}
 
   PrunedLeaves(PrunedLeaves&&) = delete;
   PrunedLeaves& operator=(PrunedLeaves&&) = delete;
@@ -113,16 +120,15 @@ class PrunedLeaves {
   score_t OpenWindow(doc_id_t min, doc_id_t last) {
     const auto count = _leaves.size();
     for (size_t i = 0; i != count; ++i) {
-      auto& leaf = _leaves[i];
-      _order[i] = static_cast<uint32_t>(i);
-      _remaining[i] = leaf.MaxScore(last);
+      _order[i] = {.max = _leaves[i].MaxScore(last),
+                   .leaf = static_cast<uint32_t>(i)};
     }
-    absl::c_sort(_order, [&](uint32_t a, uint32_t b) noexcept {
-      return _remaining[a] > _remaining[b];
-    });
+    if constexpr (N != 1) {
+      irs::detail::SortByBound(_order);
+    }
     score_t total = 0;
     for (size_t i = count; i-- != 0;) {
-      total += _remaining[_order[i]];
+      total += _order[i].max;
       _suffix[i] = total;
     }
     return total;
@@ -180,7 +186,8 @@ class PrunedLeaves {
           break;
         }
       }
-      len = Keep(_leaves[_order[i]], docs, scores, len);
+      const auto c = _order[i].leaf;
+      len = Keep(_leaves[c], docs, scores, len);
       if (len == 0) {
         break;
       }
@@ -188,7 +195,7 @@ class PrunedLeaves {
         _fetcher.Fetch(docs, static_cast<scores_size_t>(len));
         fetched = len;
       }
-      _scorers[_order[i]].template Score<ScoreMergeType::Sum>(
+      _scorers[c].template Score<ScoreMergeType::Sum>(
         scores, static_cast<scores_size_t>(len));
     }
     return len;
@@ -209,8 +216,7 @@ class PrunedLeaves {
   size_t Required(score_t lead_max, score_t threshold, uint64_t lead_cost) {
     const auto count = _leaves.size();
     if (count < 2 ||
-        lead_max + _remaining[_order[0]] + (count != 2 ? _suffix[2] : 0) >
-          threshold) {
+        lead_max + _order[0].max + (count != 2 ? _suffix[2] : 0) > threshold) {
       return 0;
     }
     score_t before = 0;
@@ -220,36 +226,31 @@ class PrunedLeaves {
            lead_max + before +
                (required + 1 != count ? _suffix[required + 1] : score_t{0}) <=
              threshold) {
-      const auto leaf = _order[required];
-      before += _remaining[leaf];
-      if (_leaves[leaf].Cost() < lead_cost) {
-        _required[sparse++] = leaf;
+      const auto [max, leaf] = _order[required];
+      before += max;
+      if (const uint64_t cost = _leaves[leaf].Cost(); cost < lead_cost) {
+        _required[sparse++] = {.cost = cost, .clause = leaf};
       }
       ++required;
     }
-    std::sort(_required.begin(), _required.begin() + sparse,
-              [&](uint32_t a, uint32_t b) noexcept {
-                return _leaves[a].Cost() < _leaves[b].Cost();
-              });
+    irs::detail::SortByCost({_required.data(), sparse});
     return sparse;
   }
 
   uint64_t DriverCost(size_t drivers) const noexcept {
     uint64_t cost = 0;
     for (size_t i = 0; i != drivers; ++i) {
-      cost += _leaves[_order[i]].Cost();
+      cost += _leaves[_order[i].leaf].Cost();
     }
     return cost;
   }
 
-  uint64_t RequiredCost() const noexcept {
-    return _leaves[_required[0]].Cost();
-  }
+  uint64_t RequiredCost() const noexcept { return _required[0].cost; }
 
   IRS_FORCE_INLINE doc_id_t FirstOf(size_t drivers, doc_id_t target) {
-    auto first = _leaves[_order[0]].Probe(target);
+    auto first = _leaves[_order[0].leaf].Probe(target);
     for (size_t i = 1; i != drivers; ++i) {
-      first = std::min(first, _leaves[_order[i]].Probe(target));
+      first = std::min(first, _leaves[_order[i].leaf].Probe(target));
     }
     return first;
   }
@@ -257,11 +258,11 @@ class PrunedLeaves {
   IRS_FORCE_INLINE doc_id_t AllOf(size_t sparse, doc_id_t target) {
     SDB_ASSERT(sparse != 0);
     if (sparse == 1) {
-      return _leaves[_required[0]].Probe(target);
+      return _leaves[_required[0].clause].Probe(target);
     }
     for (size_t i = 0, agreed = 0; agreed != sparse;
          i = i + 1 != sparse ? i + 1 : 0) {
-      const auto doc = _leaves[_required[i]].Probe(target);
+      const auto doc = _leaves[_required[i].clause].Probe(target);
       agreed = doc == target ? agreed + 1 : 1;
       target = doc;
     }
@@ -296,7 +297,7 @@ class PrunedLeaves {
           break;
         }
       }
-      const auto c = _order[i];
+      const auto c = _order[i].leaf;
       auto& leaf = _leaves[c];
       uint32_t hits = 0;
       for (uint32_t off = 0; off < len; off += kScoreBlock) {
@@ -369,10 +370,9 @@ class PrunedLeaves {
   ColumnArgsFetcher& _fetcher;
   irs::containers::Fixed<Leaf, N> _leaves;
   irs::containers::Fixed<ScoreFunction, N> _scorers;
-  irs::containers::Fixed<score_t, N> _remaining;
+  irs::containers::Fixed<irs::detail::LeafBound, N> _order;
   irs::containers::Fixed<score_t, N> _suffix;
-  irs::containers::Fixed<uint32_t, N> _order;
-  irs::containers::Fixed<uint32_t, N> _required{_leaves.size()};
+  irs::containers::Fixed<irs::detail::ClauseRank, N> _required{_leaves.size()};
   irs::containers::Fixed<ScoreMask, N> _held{_leaves.size()};
   irs::containers::Fixed<std::array<score_t, kScoreBlock>, N> _rows{
     _leaves.size()};

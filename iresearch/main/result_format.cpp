@@ -1,22 +1,18 @@
 #include "iresearch/main/result_format.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
 namespace duckdb {
 
-ResultFormatGlobalState::~ResultFormatGlobalState() {
-}
+ResultFormatGlobalState::~ResultFormatGlobalState() = default;
 
-ResultFormatLocalState::~ResultFormatLocalState() {
-}
+ResultFormatLocalState::~ResultFormatLocalState() = default;
 
-ResultFormat::~ResultFormat() {
-}
+ResultFormat::~ResultFormat() = default;
 
 bool ResultFormat::NameEquals(const char *name) const {
-	return StringUtil::Equals(Name(), name);
+	return std::string_view {Name()} == name;
 }
 
 //===--------------------------------------------------------------------===//
@@ -24,19 +20,19 @@ bool ResultFormat::NameEquals(const char *name) const {
 //===--------------------------------------------------------------------===//
 class ChunkFormatLocalState : public ResultFormatLocalState {
 public:
-	unique_ptr<ChunkUnit> unit;
+	std::unique_ptr<ChunkUnit> unit;
 };
 
 ChunkFormat::ChunkFormat(QueryResultMemoryType memory_type_p) : memory_type(memory_type_p) {
 }
 
-const shared_ptr<ResultFormat> &ChunkFormat::InMemory() {
-	static const shared_ptr<ResultFormat> format = make_shared_ptr<ChunkFormat>(QueryResultMemoryType::IN_MEMORY);
+const std::shared_ptr<ResultFormat> &ChunkFormat::InMemory() {
+	static const std::shared_ptr<ResultFormat> format = std::make_shared<ChunkFormat>(QueryResultMemoryType::IN_MEMORY);
 	return format;
 }
 
-const shared_ptr<ResultFormat> &ChunkFormat::BufferManaged() {
-	static const shared_ptr<ResultFormat> format = make_shared_ptr<ChunkFormat>(QueryResultMemoryType::BUFFER_MANAGED);
+const std::shared_ptr<ResultFormat> &ChunkFormat::BufferManaged() {
+	static const std::shared_ptr<ResultFormat> format = std::make_shared<ChunkFormat>(QueryResultMemoryType::BUFFER_MANAGED);
 	return format;
 }
 
@@ -48,19 +44,19 @@ const char *ChunkFormat::Name() const {
 	return NAME;
 }
 
-unique_ptr<ResultFormatGlobalState> ChunkFormat::InitGlobal(const ResultFormatContext &context) {
-	return make_uniq<ResultFormatGlobalState>();
+std::unique_ptr<ResultFormatGlobalState> ChunkFormat::InitGlobal(const ResultFormatContext &context) {
+	return std::make_unique<ResultFormatGlobalState>();
 }
 
-unique_ptr<ResultFormatLocalState> ChunkFormat::InitLocal(ResultFormatGlobalState &gstate) {
-	return make_uniq<ChunkFormatLocalState>();
+std::unique_ptr<ResultFormatLocalState> ChunkFormat::InitLocal(ResultFormatGlobalState &gstate) {
+	return std::make_unique<ChunkFormatLocalState>();
 }
 
 void ChunkFormat::AppendToUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate_p, DataChunk &chunk) {
 	auto &lstate = lstate_p.Cast<ChunkFormatLocalState>();
 	D_ASSERT(!lstate.unit);
 	// Copied outside the buffer's lock, so parallel producers copy concurrently
-	lstate.unit = make_uniq<ChunkUnit>(BufferedData::CopyForBuffering(chunk));
+	lstate.unit = std::make_unique<ChunkUnit>(BufferedData::CopyForBuffering(chunk));
 }
 
 bool ChunkFormat::IsUnitFinished(ResultFormatLocalState &lstate_p) {
@@ -68,19 +64,19 @@ bool ChunkFormat::IsUnitFinished(ResultFormatLocalState &lstate_p) {
 	return lstate.unit != nullptr;
 }
 
-unique_ptr<ResultUnit> ChunkFormat::FinishUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate_p) {
+std::unique_ptr<ResultUnit> ChunkFormat::FinishUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate_p) {
 	auto &lstate = lstate_p.Cast<ChunkFormatLocalState>();
 	return std::move(lstate.unit);
 }
 
-unique_ptr<RetainedResultCollection> ChunkFormat::CreateCollection(ClientContext &context,
+std::unique_ptr<RetainedResultCollection> ChunkFormat::CreateCollection(ClientContext &context,
                                                                    ResultFormatGlobalState &gstate,
                                                                    const ResultFormatContext &format_context) {
 	bool batch_ordered = format_context.ordering == ResultOrdering::BATCH_INDEX_ORDERED;
-	return make_uniq<ChunkRetainedCollection>(context, format_context.types, memory_type, batch_ordered);
+	return std::make_unique<ChunkRetainedCollection>(context, format_context.types, memory_type, batch_ordered);
 }
 
-unique_ptr<DataChunk> ChunkFormat::UnpackUnit(unique_ptr<ResultUnit> unit) {
+std::unique_ptr<DataChunk> ChunkFormat::UnpackUnit(std::unique_ptr<ResultUnit> unit) {
 	if (!unit) {
 		return nullptr;
 	}

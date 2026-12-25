@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: cast strings into (nested) structs
@@ -10,23 +9,27 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the field names with capitals are quoted: serened folds an unquoted name to lower case, as PostgreSQL does, and a key matches a field name exactly
 query
-SELECT '{key_A:0}'::STRUCT(key_A INT);
+SELECT '{key_A:0}'::STRUCT("key_A" INT);
 ----
 (0)
 
+# as above
 query
-SELECT '{key_A: 2, key_B: 46, key_C: -3000}'::STRUCT(key_A INT, key_B INT, key_C INT);
+SELECT '{key_A: 2, key_B: 46, key_C: -3000}'::STRUCT("key_A" INT, "key_B" INT, "key_C" INT);
 ----
 (2,46,-3000)
 
+# as above
 query
-SELECT '{key_A: 2, key_B: 3, key_C: 8}'::STRUCT(key_A INT, key_B DOUBLE, key_C FLOAT);
+SELECT '{key_A: 2, key_B: 3, key_C: 8}'::STRUCT("key_A" INT, "key_B" DOUBLE, "key_C" FLOAT);
 ----
 (2,3,8)
 
+# as above
 query
-SELECT '{"key_A": 2, "key_B": hello world}'::STRUCT(key_A INT, key_B VARCHAR);
+SELECT '{"key_A": 2, "key_B": hello world}'::STRUCT("key_A" INT, "key_B" VARCHAR);
 ----
 (2,"hello world")
 
@@ -114,25 +117,29 @@ SELECT col::STRUCT(a STRUCT(b INT)) FROM tbl4;
 
 #               Struct with lists
 # ---------------------------------------------------
+# as above
 query
-SELECT '{key_A: [2, 3, 4], key_B: [Hello, World]}'::STRUCT(key_A INT[], key_B VARCHAR[]);
+SELECT '{key_A: [2, 3, 4], key_B: [Hello, World]}'::STRUCT("key_A" INT[], "key_B" VARCHAR[]);
 ----
 ("{2,3,4}","{Hello,World}")
 
+# as above, and read as text: PostgreSQL's binary format can't hold the ragged list the extended protocol sends
 query
-SELECT '{key_A: [[2, 3], [4]], key_B: [Hello, World]}'::STRUCT(key_A INT[][], key_B VARCHAR[]);
+SELECT '{key_A: [[2, 3], [4]], key_B: [Hello, World]}'::STRUCT("key_A" INT[][], "key_B" VARCHAR[])::VARCHAR;
 ----
-("{{2,3},{4}}","{Hello,World}")
+{'key_A': [[2, 3], [4]], 'key_B': [Hello, World]}
 
+# as above
 query
-SELECT '{key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]], key_B: [Hello, World]}'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[]);
+SELECT '{key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]], key_B: [Hello, World]}'::STRUCT("key_A" STRUCT(a INT, b INT)[][], "key_B" VARCHAR[])::VARCHAR;
 ----
-("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}")
+{'key_A': [[{'a': 5, 'b': 900}, {'a': 3, 'b': 34}], [{'a': 2, 'b': 0}]], 'key_B': [Hello, World]}
 
 #               Unordered casting
 # ---------------------------------------------------
+# the field names with capitals are quoted, as above
 query
-SELECT '{key_B: 2, key_A: 46}'::STRUCT(key_A INT, key_B INT);
+SELECT '{key_B: 2, key_A: 46}'::STRUCT("key_A" INT, "key_B" INT);
 ----
 (46,2)
 
@@ -141,10 +148,11 @@ SELECT '{c:{a:"DuckParty"}, b:900, a:{b:DuckDB, c:{a:{a:0.9, b:{a:"DuckieDuck"},
 ----
 ("(DuckDB,""(""""(0.9,""""""""(DuckieDuck)"""""""",""""""""(9000)"""""""",""""""""(5881580-07-10)"""""""")"""",🦆)"")",900,"(DuckParty)")
 
+# the field names with capitals are quoted, and the ragged list is read as text, as above
 query
-SELECT '{key_D: "World Hello", key_B: [Hello, World], key_C : 5000, key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]]}'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[], key_C INT, key_D VARCHAR);
+SELECT '{key_D: "World Hello", key_B: [Hello, World], key_C : 5000, key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]]}'::STRUCT("key_A" STRUCT(a INT, b INT)[][], "key_B" VARCHAR[], "key_C" INT, "key_D" VARCHAR)::VARCHAR;
 ----
-("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}",5000,"World Hello")
+{'key_A': [[{'a': 5, 'b': 900}, {'a': 3, 'b': 34}], [{'a': 2, 'b': 0}]], 'key_B': [Hello, World], 'key_C': 5000, 'key_D': World Hello}
 
 #               Quote escaping
 # ---------------------------------------------------
@@ -165,8 +173,9 @@ SELECT ($${a:'}', b: "hello world"}$$::STRUCT(a VARCHAR, b VARCHAR));
 
 #               Test for whitespaces
 # ---------------------------------------------------
+# the field names with capitals are quoted, as above
 query
-SELECT '{  key_A:     2, key_B: hello world    }'::STRUCT(key_A INT, key_B VARCHAR);
+SELECT '{  key_A:     2, key_B: hello world    }'::STRUCT("key_A" INT, "key_B" VARCHAR);
 ----
 (2,"hello world")
 
@@ -176,11 +185,12 @@ SELECT '    {a:        {b:         DuckDB,    c:12  }, b:  900, c          :{a
 ----
 ("(DuckDB,12)",900,"(""DuckParty  "")")
 
+# the field names with capitals are quoted, and the ragged list is read as text, as above
 query
 SELECT '{key_A     : [      [{      a: 5    , b  : 900          }, { a: 3, b:    34}],      [   {a:
-                2, b: 0    }    ] ],     key_B: [Hello       , World]   }'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[]);
+                2, b: 0    }    ] ],     key_B: [Hello       , World]   }'::STRUCT("key_A" STRUCT(a INT, b INT)[][], "key_B" VARCHAR[])::VARCHAR;
 ----
-("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}")
+{'key_A': [[{'a': 5, 'b': 900}, {'a': 3, 'b': 34}], [{'a': 2, 'b': 0}]], 'key_B': [Hello, World]}
 
 query
 SELECT '{a  :  {c   : 9000}, b    : NULL
@@ -193,10 +203,11 @@ SELECT ' {      }   '::STRUCT(a INT, b DATE);
 ----
 (,)
 
+# the field names with capitals are quoted, as above
 statement error
-SELECT '{  key_A:     2, key_B: {key_C: hello world    }     X   }'::STRUCT(key_A INT, key_B STRUCT(key_C VARCHAR));
+SELECT '{  key_A:     2, key_B: {key_C: hello world    }     X   }'::STRUCT("key_A" INT, "key_B" STRUCT("key_C" VARCHAR));
 ----
-<slt:ignore>can't be cast to the destination type STRUCT(key_C VARCHAR)<slt:ignore>
+<slt:ignore>can't be cast to the destination type STRUCT(<slt:ignore>key_C<slt:ignore> VARCHAR)<slt:ignore>
 
 
 #               NULL values
@@ -224,33 +235,39 @@ SELECT '{a:{c: NULL}, b: NULL, c:{d: "Ducky", e: NULL}}'::STRUCT(a STRUCT(c INT)
 
 #               Missing values
 # ---------------------------------------------------
+# the field names with capitals are quoted, as above
 query
-SELECT '{key_A: 2, key_C: 8}'::STRUCT(key_A INT, key_B INT, key_C FLOAT);
+SELECT '{key_A: 2, key_C: 8}'::STRUCT("key_A" INT, "key_B" INT, "key_C" FLOAT);
 ----
 (2,,8)
 
+# as above
 query
-SELECT '{key_C: 8, key_A: 2}'::STRUCT(key_A INT, key_B DOUBLE, key_C FLOAT);
+SELECT '{key_C: 8, key_A: 2}'::STRUCT("key_A" INT, "key_B" DOUBLE, "key_C" FLOAT);
 ----
 (2,,8)
 
+# as above
 query
-SELECT '{key_C: Quack}'::STRUCT(key_A INT, key_B VARCHAR, key_C VARCHAR);
+SELECT '{key_C: Quack}'::STRUCT("key_A" INT, "key_B" VARCHAR, "key_C" VARCHAR);
 ----
 (,,Quack)
 
+# as above
 query
-SELECT {'key_C': 2, 'key_A': 4}::VARCHAR::STRUCT(key_A INT, key_B VARCHAR, key_C VARCHAR);
+SELECT {'key_C': 2, 'key_A': 4}::VARCHAR::STRUCT("key_A" INT, "key_B" VARCHAR, "key_C" VARCHAR);
 ----
 (4,,2)
 
+# as above
 query
-SELECT '{key_A:0}'::STRUCT(key_A INT, key_B VARCHAR);
+SELECT '{key_A:0}'::STRUCT("key_A" INT, "key_B" VARCHAR);
 ----
 (0,)
 
+# as above
 query
-SELECT '{key_C: {key_B: 3, key_E: 🦆}, key_A: 2}'::STRUCT(key_A INT, key_C STRUCT(key_B INT, key_D INT, key_E VARCHAR));
+SELECT '{key_C: {key_B: 3, key_E: 🦆}, key_A: 2}'::STRUCT("key_A" INT, "key_C" STRUCT("key_B" INT, "key_D" INT, "key_E" VARCHAR));
 ----
 (2,"(3,,🦆)")
 
@@ -266,18 +283,21 @@ SELECT '{}'::STRUCT(a INT, b VARCHAR);
 
 #               Try Cast
 # ---------------------------------------------------
+# the field names with capitals are quoted, as above
 query
-SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT(key_A INT, key_B VARCHAR));
+SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT("key_A" INT, "key_B" VARCHAR));
 ----
 NULL
 
+# as above
 query
-SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT(key_A INT, key_B VARCHAR, key_C INT));
+SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT("key_A" INT, "key_B" VARCHAR, "key_C" INT));
 ----
 NULL
 
+# as above
 query
-SELECT TRY_CAST('{key_B: "hello", key_A: 46}' AS STRUCT(key_A INT, key_B INT));
+SELECT TRY_CAST('{key_B: "hello", key_A: 46}' AS STRUCT("key_A" INT, "key_B" INT));
 ----
 (46,)
 
@@ -483,8 +503,9 @@ INSERT INTO json_tbl2 (VALUES   ('{"A": "Ducky", "B": [3, 50, 8, 43], "C":{"A": 
                                 ('{"A": "Hello World", "B": [0, 0, 2, 500, 0, 8], "C":{"A": "DuckieDuck !", "B": 3000, "C": [0]} }' ),
                                 ('{"A": "", "B": [], "C":{"A": "", "B": 0, "C": []} }' ));
 
+# the field names with capitals are quoted, as above
 query rowsort
-SELECT col1::VARCHAR::STRUCT(A VARCHAR, B INT[], C STRUCT(A VARCHAR, B FLOAT, C DOUBLE[])) FROM json_tbl2;
+SELECT col1::VARCHAR::STRUCT("A" VARCHAR, "B" INT[], "C" STRUCT("A" VARCHAR, "B" FLOAT, "C" DOUBLE[])) FROM json_tbl2;
 ----
 ("",{},"("""",0,{})")
 ("Hello World","{0,0,2,500,0,8}","(""DuckieDuck !"",3000,{0})")

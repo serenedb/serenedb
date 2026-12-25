@@ -37,7 +37,7 @@ static bool FieldHasArenaReferences(const LogicalType &type, const AggregateStat
 	}
 }
 
-unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout &layout) {
+std::unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout &layout) {
 	auto &aggregates = layout.GetAggregates();
 	if (aggregates.empty()) {
 		return nullptr;
@@ -52,7 +52,7 @@ unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillPlan(c
 			return nullptr;
 		}
 	}
-	auto plan = make_uniq<AggregateStateSpillPlan>();
+	auto plan = std::make_unique<AggregateStateSpillPlan>();
 	plan->state_layouts.reserve(aggregates.size());
 	for (auto &aggr : aggregates) {
 		plan->state_layouts.push_back(aggr.function.GetStateType(aggr.GetFunctionData()));
@@ -77,7 +77,7 @@ unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillPlan(c
 
 void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDataLayout &layout,
                                           const AggregateStateSpillPlan &plan, TupleDataCollection &source,
-                                          vector<unique_ptr<ColumnDataCollection>> &exported, idx_t exported_radix_bits,
+                                          std::vector<std::unique_ptr<ColumnDataCollection>> &exported, idx_t exported_radix_bits,
                                           ArenaAllocator &allocator) {
 	auto &state_layouts = plan.state_layouts;
 	auto &exported_types = plan.exported_types;
@@ -150,7 +150,7 @@ void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDat
 			routed += sel_count;
 			auto &target = exported[partition_idx];
 			if (!target) {
-				target = make_uniq<ColumnDataCollection>(BufferManager::GetBufferManager(context), exported_types);
+				target = std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(context), exported_types);
 			}
 			if (sel_count == count) {
 				target->Append(exported_chunk);
@@ -163,7 +163,7 @@ void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDat
 	}
 }
 
-void AggregateStateSpilling::ImportStates(ClientContext &context, const shared_ptr<TupleDataLayout> &layout,
+void AggregateStateSpilling::ImportStates(ClientContext &context, const std::shared_ptr<TupleDataLayout> &layout,
                                           const AggregateStateSpillPlan &plan, ColumnDataCollection &exported,
                                           ArenaAllocator &allocator,
                                           const std::function<void(TupleDataCollection &)> &combine) {
@@ -182,9 +182,9 @@ void AggregateStateSpilling::ImportStates(ClientContext &context, const shared_p
 	// scratch buffer holding one vector of deserialized states, packed consecutively
 	idx_t max_state_size = 0;
 	for (auto &state_layout : state_layouts) {
-		max_state_size = MaxValue(max_state_size, state_layout.total_state_size);
+		max_state_size = std::max(max_state_size, state_layout.total_state_size);
 	}
-	auto state_buffer = make_unsafe_uniq_array<data_t>(max_state_size * STANDARD_VECTOR_SIZE);
+	auto state_buffer = std::make_unique_for_overwrite<data_t[]>(max_state_size * STANDARD_VECTOR_SIZE);
 	Vector state_addresses(LogicalType::POINTER);
 	auto state_address_data = FlatVector::GetDataMutable<data_ptr_t>(state_addresses);
 
@@ -192,7 +192,7 @@ void AggregateStateSpilling::ImportStates(ClientContext &context, const shared_p
 	exported.InitializeScan(scan_state, ColumnDataScanProperties::DISALLOW_ZERO_COPY);
 	while (exported.Scan(scan_state, exported_chunk)) {
 		const auto count = exported_chunk.size();
-		auto result = make_uniq<TupleDataCollection>(BufferManager::GetBufferManager(context), layout,
+		auto result = std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), layout,
 		                                             MemoryTag::HASH_TABLE, nullptr, context);
 		TupleDataAppendState append_state;
 		result->InitializeAppend(append_state, TupleDataPinProperties::UNPIN_AFTER_DONE);

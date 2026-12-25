@@ -12,6 +12,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/utils/simd.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <bit>
 #include <cstring>
 #include <string_view>
@@ -186,8 +187,8 @@ struct CsvVector {
 	}
 
 	static uint64_t Bits(uint8x16_t first, uint8x16_t second, uint8x16_t third, uint8x16_t fourth) {
-		const uint8x16_t bits = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,
-		                         0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80};
+		static constexpr uint8_t weights[] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+		const auto bits = vld1q_u8(weights);
 		auto sum0 = vpaddq_u8(vandq_u8(first, bits), vandq_u8(second, bits));
 		const auto sum1 = vpaddq_u8(vandq_u8(third, bits), vandq_u8(fourth, bits));
 		sum0 = vpaddq_u8(sum0, sum1);

@@ -19,7 +19,6 @@
 
 namespace duckdb {
 
-class IcebergTableSchemaVersion;
 struct IcebergScanPlanContext;
 
 //! Plans Iceberg data-file scans independently of DuckDB's MultiFileReader API.
@@ -27,77 +26,70 @@ struct IcebergScanPlanContext;
 //! provider and manifest read state but own their pruning, ordering, and cursors.
 class IcebergScanPlanner {
 public:
-	IcebergScanPlanner(ClientContext &context, shared_ptr<IcebergScanInfo> scan_info, const string &path,
-	                   const IcebergOptions &options);
+	IcebergScanPlanner(ClientContext &context, std::shared_ptr<const IcebergScanInfo> scan_info);
 	~IcebergScanPlanner();
 
-	unique_ptr<IcebergScanPlanner> CreateView(IcebergTableFilters filters) const;
+	std::unique_ptr<IcebergScanPlanner> CreateView(IcebergTableFilters filters) const;
 
-	void SetTable(IcebergTableSchemaVersion &table);
-	optional_ptr<IcebergTableSchemaVersion> GetTable() const;
-	void SetScanInfo(shared_ptr<IcebergScanInfo> scan_info);
-	void SetOptions(const IcebergOptions &options);
-	void SetScanOrder(unique_ptr<RowGroupOrderOptions> options);
+	void SetScanOrder(std::unique_ptr<RowGroupOrderOptions> options);
 	void SortFilesByPath();
-	void DisableServerSidePlanning();
-	void RequireRowIds();
+	void NoteReadColumns(const std::vector<ColumnIndex> &columns) const;
 
 	const IcebergTableFilters &Filters() const;
 
 	const IcebergTableMetadata &GetMetadata() const;
 	const IcebergTableSchema &GetSchema() const;
 	ClientContext &GetContext() const;
-	const string &GetPath() const;
+	const std::string &GetPath() const;
 	const IcebergOptions &GetOptions() const;
-	bool HasScanInfo() const;
-	bool HasTransactionData() const;
 	const IcebergSnapshotScanInfo &GetSnapshot() const;
 
-	optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
+	std::optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
 	//! File enumeration only: does not resolve partition constants or load delete manifests.
-	optional<IcebergDataFileDescriptor> GetDataFileDescriptor(idx_t file_id) const;
+	std::optional<IcebergDataFileDescriptor> GetDataFileDescriptor(idx_t file_id) const;
 	void StartPrefetch() const;
 	void StopPrefetch() const;
 	idx_t GetTotalFileCount() const;
-	unique_ptr<NodeStatistics> GetCardinality() const;
-	void GetStatistics(vector<PartitionStatistics> &result) const;
-	IcebergPartition GetPartitionForDataFile(const string &file_path) const;
+	std::unique_ptr<NodeStatistics> GetCardinality() const;
+	void GetStatistics(std::vector<PartitionStatistics> &result) const;
+	IcebergPartition GetPartitionForDataFile(std::string_view file_path) const;
 
 private:
-	explicit IcebergScanPlanner(shared_ptr<IcebergScanPlanState> shared_state);
+	explicit IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> shared_state);
 
-	IcebergScanPlanProvider &GetScanPlanProvider() const DUCKDB_REQUIRES(shared_state->lock);
-	IcebergDeletePlanningContext GetDeletePlanningContext() const DUCKDB_REQUIRES(shared_state->lock);
+	IcebergScanPlanProvider &GetScanPlanProvider() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	IcebergDeletePlanningContext GetDeletePlanningContext() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
 
-	void InitializeView(annotated_lock_guard<annotated_mutex> &guard) const DUCKDB_REQUIRES(shared_state->lock);
-	void EnsureScanOrderApplied(annotated_lock_guard<annotated_mutex> &guard) const DUCKDB_REQUIRES(shared_state->lock);
+	void InitializeView(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	void EnsureScanOrderApplied(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
 	optional_ptr<const BoundIcebergManifestEntry> GetDataFile(idx_t file_id,
-	                                                          annotated_lock_guard<annotated_mutex> &guard) const
-	    DUCKDB_REQUIRES(shared_state->lock);
+	                                                          absl::MutexLock &guard) const
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	std::string GetOpenPath(std::string recorded_path) const;
 	IcebergDataFileDescriptor CreateDataFileDescriptor(const BoundIcebergManifestEntry &entry) const
-	    DUCKDB_REQUIRES(shared_state->lock);
-	bool TryGetNextBatch(annotated_lock_guard<annotated_mutex> &guard) const DUCKDB_REQUIRES(shared_state->lock);
-	void FinishScanTasks(annotated_lock_guard<annotated_mutex> &guard) const DUCKDB_REQUIRES(shared_state->lock);
-	void StartDataManifestScan(annotated_lock_guard<annotated_mutex> &guard) const DUCKDB_REQUIRES(shared_state->lock);
-	vector<IcebergDeleteFile> ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry &data_manifest_entry) const;
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	bool TryGetNextBatch(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	void FinishScanTasks(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	void StartDataManifestScan(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	std::vector<IcebergDeleteFile> ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry &data_manifest_entry) const;
 
 private:
-	shared_ptr<IcebergScanPlanState> shared_state;
+	std::shared_ptr<IcebergScanPlanState> shared_state;
 	ClientContext &context;
 	FileSystem &fs;
 	IcebergTableFilters table_filters;
 
-	mutable bool view_initialized DUCKDB_GUARDED_BY(shared_state->lock) = false;
-	mutable vector<BoundIcebergManifestListEntry> delete_manifests DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable vector<bool> delete_manifest_matches DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable atomic<bool> has_matching_delete_manifests {true};
-	mutable IcebergDataViewCursor data_view_cursor DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable vector<BoundIcebergManifestEntry> data_manifest_entries DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable vector<BoundIcebergManifestListEntry> data_manifests DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable vector<bool> data_manifest_matches DUCKDB_GUARDED_BY(shared_state->lock);
-	mutable IcebergScanOrder scan_order DUCKDB_GUARDED_BY(shared_state->lock);
-	bool sort_by_path DUCKDB_GUARDED_BY(shared_state->lock) = false;
-	mutable bool sorted_by_path DUCKDB_GUARDED_BY(shared_state->lock) = false;
+	mutable bool view_initialized ABSL_GUARDED_BY(shared_state->lock) = false;
+	mutable std::vector<BoundIcebergManifestListEntry> delete_manifests ABSL_GUARDED_BY(shared_state->lock);
+	mutable std::vector<bool> delete_manifest_matches ABSL_GUARDED_BY(shared_state->lock);
+	mutable std::atomic<bool> has_matching_delete_manifests {true};
+	mutable IcebergDataViewCursor data_view_cursor ABSL_GUARDED_BY(shared_state->lock);
+	mutable std::vector<BoundIcebergManifestEntry> data_manifest_entries ABSL_GUARDED_BY(shared_state->lock);
+	mutable std::vector<BoundIcebergManifestListEntry> data_manifests ABSL_GUARDED_BY(shared_state->lock);
+	mutable std::vector<bool> data_manifest_matches ABSL_GUARDED_BY(shared_state->lock);
+	mutable IcebergScanOrder scan_order ABSL_GUARDED_BY(shared_state->lock);
+	bool sort_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
+	mutable bool sorted_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
 };
 
 } // namespace duckdb

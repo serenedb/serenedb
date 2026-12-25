@@ -8,10 +8,12 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"
+#include <compare>
 #include <numeric>
 
 namespace duckdb {
@@ -43,13 +45,10 @@ private:
 };
 
 struct HivePartitioningIndex {
-	HivePartitioningIndex(string value, idx_t index);
+	HivePartitioningIndex(std::string value, idx_t index);
 
-	string value;
+	std::string value;
 	idx_t index;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static HivePartitioningIndex Deserialize(Deserializer &deserializer);
 };
 
 struct MultiFileColumnDefinition {
@@ -59,7 +58,7 @@ public:
 	}
 	MultiFileColumnDefinition(const char *name, const LogicalType &type) : name(name), type(type) {
 	}
-	MultiFileColumnDefinition(const string &name, const LogicalType &type) : name(name), type(type) {
+	MultiFileColumnDefinition(const std::string &name, const LogicalType &type) : name(name), type(type) {
 	}
 
 	MultiFileColumnDefinition(const MultiFileColumnDefinition &other)
@@ -84,6 +83,7 @@ public:
 		MultiFileColumnDefinition result(name, type);
 		if (type.id() == LogicalTypeId::STRUCT) {
 			// recursively create for children
+			irs::containers::ReserveMore(result.children, StructType::GetChildTypes(type).size());
 			for (auto &child_entry : StructType::GetChildTypes(type)) {
 				result.children.push_back(CreateFromNameAndType(child_entry.first, child_entry.second));
 			}
@@ -91,10 +91,11 @@ public:
 		return result;
 	}
 
-	static vector<MultiFileColumnDefinition> ColumnsFromNamesAndTypes(const vector<Identifier> &names,
-	                                                                  const vector<LogicalType> &types) {
-		vector<MultiFileColumnDefinition> columns;
+	static std::vector<MultiFileColumnDefinition> ColumnsFromNamesAndTypes(const std::vector<Identifier> &names,
+	                                                                  const std::vector<LogicalType> &types) {
+		std::vector<MultiFileColumnDefinition> columns;
 		D_ASSERT(names.size() == types.size());
+		columns.reserve(names.size());
 		for (idx_t i = 0; i < names.size(); i++) {
 			auto &name = names[i];
 			auto &type = types[i];
@@ -103,10 +104,12 @@ public:
 		return columns;
 	}
 
-	static void ExtractNamesAndTypes(const vector<MultiFileColumnDefinition> &columns, vector<string> &names,
-	                                 vector<LogicalType> &types) {
+	static void ExtractNamesAndTypes(const std::vector<MultiFileColumnDefinition> &columns, std::vector<std::string> &names,
+	                                 std::vector<LogicalType> &types) {
 		D_ASSERT(names.empty());
 		D_ASSERT(types.empty());
+		irs::containers::ReserveMore(names, columns.size());
+		irs::containers::ReserveMore(types, columns.size());
 		for (auto &column : columns) {
 			names.push_back(column.name.GetIdentifierName());
 			types.push_back(column.type);
@@ -119,27 +122,24 @@ public:
 		return identifier.GetValue<int32_t>();
 	}
 
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static MultiFileColumnDefinition Deserialize(Deserializer &deserializer);
-
-	string GetIdentifierName() const {
+	std::string GetIdentifierName() const {
 		if (identifier.IsNull()) {
 			// No identifier was provided, assume the name as the identifier
 			return name.GetIdentifierName();
 		}
 		D_ASSERT(identifier.type().id() == LogicalTypeId::VARCHAR);
-		return identifier.GetValue<string>();
+		return identifier.GetValue<std::string>();
 	}
 
 public:
 	Identifier name;
 	LogicalType type;
-	vector<MultiFileColumnDefinition> children;
+	std::vector<MultiFileColumnDefinition> children;
 	//! Fallback when no file column/field matches this definition. A NULL fallback must be an explicit
 	//! ConstantExpression containing a typed NULL, rather than a nullptr.
 	//! With field-id mapping, nullptr requires a matching field; a missing field raises InvalidInputException.
 	//! With name mapping, nullptr rejects missing root columns but fills missing nested fields with NULL.
-	unique_ptr<ParsedExpression> default_expression;
+	std::unique_ptr<ParsedExpression> default_expression;
 
 	//! Either the field_id or the name to map on
 	Value identifier;
@@ -211,24 +211,7 @@ public:
 		return ProjectionIndex(index);
 	}
 
-	inline bool operator==(const MultiFileLocalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator<(const MultiFileLocalIndex &rhs) const {
-		return index < rhs.index;
-	};
-	bool operator!=(const MultiFileLocalIndex &other) const {
-		return !(*this == other);
-	}
-	bool operator>(const MultiFileLocalIndex &other) const {
-		return other < *this;
-	}
-	bool operator<=(const MultiFileLocalIndex &other) const {
-		return !(other < *this);
-	}
-	bool operator>=(const MultiFileLocalIndex &other) const {
-		return !(*this < other);
-	}
+	auto operator<=>(const MultiFileLocalIndex &rhs) const = default;
 
 private:
 	idx_t index;
@@ -253,24 +236,7 @@ public:
 		return ProjectionIndex(index);
 	}
 
-	inline bool operator==(const MultiFileGlobalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator<(const MultiFileGlobalIndex &rhs) const {
-		return index < rhs.index;
-	};
-	bool operator!=(const MultiFileGlobalIndex &other) const {
-		return !(*this == other);
-	}
-	bool operator>(const MultiFileGlobalIndex &other) const {
-		return other < *this;
-	}
-	bool operator<=(const MultiFileGlobalIndex &other) const {
-		return !(other < *this);
-	}
-	bool operator>=(const MultiFileGlobalIndex &other) const {
-		return !(*this < other);
-	}
+	auto operator<=>(const MultiFileGlobalIndex &rhs) const = default;
 
 private:
 	idx_t index;
@@ -364,7 +330,7 @@ public:
 	}
 
 private:
-	vector<T> column_ids;
+	std::vector<T> column_ids;
 };
 
 struct MultiFileFilterMap {
@@ -380,13 +346,13 @@ public:
 	}
 
 private:
-	vector<MultiFileFilterEntry> filter_map;
+	std::vector<MultiFileFilterEntry> filter_map;
 };
 
 struct MultiFileConstantMap {
 public:
-	using iterator = vector<MultiFileConstantEntry>::iterator;
-	using const_iterator = vector<MultiFileConstantEntry>::const_iterator;
+	using iterator = std::vector<MultiFileConstantEntry>::iterator;
+	using const_iterator = std::vector<MultiFileConstantEntry>::const_iterator;
 
 public:
 	template <typename... Args>
@@ -414,7 +380,7 @@ public:
 	}
 
 private:
-	vector<MultiFileConstantEntry> constant_map;
+	std::vector<MultiFileConstantEntry> constant_map;
 };
 
 } // namespace duckdb

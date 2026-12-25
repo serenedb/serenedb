@@ -11,7 +11,7 @@ static constexpr idx_t EXPRESSION_SCAN_CACHED_EXECUTORS = 64;
 class ExpressionScanState : public OperatorState {
 public:
 	explicit ExpressionScanState(Allocator &allocator, const PhysicalExpressionScan &op)
-	    : executors(MinValue<idx_t>(op.expressions.size(), EXPRESSION_SCAN_CACHED_EXECUTORS)) {
+	    : executors(std::min<idx_t>(op.expressions.size(), EXPRESSION_SCAN_CACHED_EXECUTORS)) {
 		temp_chunk.Initialize(allocator, op.GetTypes());
 		ResetState();
 	}
@@ -20,7 +20,7 @@ public:
 	idx_t expression_index;
 	//! Temporary chunk for evaluating expressions
 	DataChunk temp_chunk;
-	vector<unique_ptr<ExpressionExecutor>> executors;
+	std::vector<std::unique_ptr<ExpressionExecutor>> executors;
 
 private:
 	void ResetState() {
@@ -38,8 +38,8 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalExpressionScan::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<ExpressionScanState>(Allocator::Get(context.client), *this);
+std::unique_ptr<OperatorState> PhysicalExpressionScan::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<ExpressionScanState>(Allocator::Get(context.client), *this);
 }
 
 OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -55,9 +55,9 @@ OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, Da
 		}
 		auto &executor = state.executors[state.expression_index];
 		if (!executor) {
-			executor = make_uniq<ExpressionExecutor>(context.client, expressions[state.expression_index]);
+			executor = std::make_unique<ExpressionExecutor>(context.client, expressions[state.expression_index]);
 		}
-		input.Verify(context.client.db);
+		input.Verify();
 		executor->Execute(input, state.temp_chunk);
 		chunk.Append(state.temp_chunk);
 	}
@@ -86,7 +86,7 @@ void PhysicalExpressionScan::EvaluateExpressionInternal(ClientContext &context, 
                                                         DataChunk &temp_chunk) const {
 	ExpressionExecutor executor(context, expressions[expression_idx]);
 	if (child_chunk) {
-		child_chunk->Verify(context.db);
+		child_chunk->Verify();
 		executor.Execute(*child_chunk, temp_chunk);
 	} else {
 		executor.Execute(temp_chunk);

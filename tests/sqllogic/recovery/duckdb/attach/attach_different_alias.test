@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -8,17 +7,18 @@ statement ok
 CREATE DATABASE alias1;
 
 statement ok
-create table alias1.tbl1 as select 1 as a;
+create table alias1.public.tbl1 as select 1 as a;
 
 query
-FROM alias1.tbl1
+FROM alias1.public.tbl1
 ----
 1
 
 statement ok
 CREATE DATABASE alias2;
 
-query
-FROM alias2.tbl1
+# DuckDB attaches alias1's file again as alias2; serened's databases have no file and keep their names, so alias2 is empty
+statement error
+FROM alias2.public.tbl1
 ----
-1
+db error: ERROR: relation "alias2.public.tbl1" does not exist<slt:ignore>

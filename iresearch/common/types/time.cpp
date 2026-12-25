@@ -10,6 +10,10 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 #include <cstring>
 
@@ -17,7 +21,7 @@ namespace duckdb {
 static_assert(sizeof(dtime_t) == sizeof(int64_t), "dtime_t was padded");
 
 static bool OnlySpaceRemains(const char *buf, idx_t len, idx_t &pos) {
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 	return pos == len;
@@ -42,12 +46,12 @@ static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t
 
 static bool TryParseZoneName(const char *buf, idx_t len, idx_t &pos, string_t &zone) {
 	const auto start = pos;
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 	D_ASSERT(pos < len);
 	const auto zone_check = TimeZoneNames::Check();
-	if ((pos == start && !zone_check) || !StringUtil::CharacterIsAlpha(buf[pos])) {
+	if ((pos == start && !zone_check) || !absl::ascii_isalpha(buf[pos])) {
 		return false;
 	}
 	const auto name = pos;
@@ -60,10 +64,10 @@ static bool TryParseZoneName(const char *buf, idx_t len, idx_t &pos, string_t &z
 
 idx_t Time::FieldsEnd(const char *buf, idx_t len) {
 	idx_t end = 0;
-	while (end < len && StringUtil::CharacterIsSpace(buf[end])) {
+	while (end < len && absl::ascii_isspace(buf[end])) {
 		end++;
 	}
-	while (end < len && (StringUtil::CharacterIsDigit(buf[end]) || buf[end] == ':' || buf[end] == '.')) {
+	while (end < len && (absl::ascii_isdigit(buf[end]) || buf[end] == ':' || buf[end] == '.')) {
 		end++;
 	}
 	return end;
@@ -71,14 +75,14 @@ idx_t Time::FieldsEnd(const char *buf, idx_t len) {
 
 bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time) {
 	auto word = pos;
-	while (word < len && StringUtil::CharacterIsSpace(buf[word])) {
+	while (word < len && absl::ascii_isspace(buf[word])) {
 		word++;
 	}
-	if (len - word < 2 || StringUtil::CharacterToLower(buf[word + 1]) != 'm' ||
-	    (word + 2 < len && StringUtil::CharacterIsAlpha(buf[word + 2]))) {
+	if (len - word < 2 || absl::ascii_tolower(buf[word + 1]) != 'm' ||
+	    (word + 2 < len && absl::ascii_isalpha(buf[word + 2]))) {
 		return true;
 	}
-	const auto meridiem = StringUtil::CharacterToLower(buf[word]);
+	const auto meridiem = absl::ascii_tolower(buf[word]);
 	if (meridiem != 'a' && meridiem != 'p') {
 		return true;
 	}
@@ -114,7 +118,7 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 	int sep;
 
 	// skip leading spaces
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 
@@ -122,13 +126,13 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 		return false;
 	}
 
-	if (!StringUtil::CharacterIsDigit(buf[pos])) {
+	if (!absl::ascii_isdigit(buf[pos])) {
 		return false;
 	}
 
 	// Allow up to 9 digit hours to support intervals
 	hour = 0;
-	for (int32_t digits = 9; pos < len && StringUtil::CharacterIsDigit(buf[pos]); ++pos) {
+	for (int32_t digits = 9; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
 		if (digits-- > 0) {
 			hour = hour * 10 + (buf[pos] - '0');
 		} else {
@@ -194,7 +198,7 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 			// do we expect nanoseconds?
 			mult *= Interval::NANOS_PER_MICRO;
 		}
-		for (; pos < len && StringUtil::CharacterIsDigit(buf[pos]); pos++, mult /= 10) {
+		for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++, mult /= 10) {
 			if (mult > 0) {
 				micros += (buf[pos] - '0') * mult;
 			}
@@ -252,7 +256,7 @@ bool Time::TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &resul
 }
 
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset,
-                            string_t &zone, optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos) {
+                            string_t &zone, std::optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos) {
 	dtime_t time_part;
 	has_offset = false;
 	zone = string_t(nullptr, 0);
@@ -310,14 +314,14 @@ bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset, bool strict,
                             optional_ptr<int32_t> nanos) {
 	string_t zone;
-	optional<timestamp_t> local;
+	std::optional<timestamp_t> local;
 	if (!TryConvertTimeTZ(buf, len, pos, result, has_offset, zone, local, strict, nanos)) {
 		return false;
 	}
 	if (zone.GetSize() == 0) {
 		return true;
 	}
-	has_offset = StringUtil::CIEquals(zone.AsView(), "UTC");
+	has_offset = absl::EqualsIgnoreCase(zone.AsView(), "UTC");
 	return has_offset;
 }
 
@@ -326,29 +330,25 @@ dtime_t Time::NormalizeTimeTZ(dtime_tz_t timetz) {
 	return Interval::Add(timetz.time(), {0, 0, -timetz.offset() * Interval::MICROS_PER_SEC}, date);
 }
 
-string Time::ConversionError(const string &str) {
-	return StringUtil::Format("time field value out of range: \"%s\", "
-	                          "expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])",
-	                          str);
+std::string Time::ConversionError(std::string_view str) {
+	return absl::StrCat("time field value out of range: \"", str,
+	                    "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
-string Time::ConversionError(string_t str) {
-	return Time::ConversionError(str.GetString());
+std::string Time::ConversionError(string_t str) {
+	return Time::ConversionError(str.AsView());
 }
 
 dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<int32_t> nanos) {
 	dtime_t result;
 	idx_t pos;
 	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-		throw ConversionException(ConversionError(string(buf, len)));
+		throw ConversionException(ConversionError(std::string_view(buf, len)));
 	}
 	return result;
 }
 
-idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
-	if (!seconds) {
-		offset_secs -= offset_secs % Interval::SECS_PER_MINUTE;
-	}
+idx_t Time::WriteUTCOffset(int32_t offset_secs, char *data) {
 	const bool negative = offset_secs < 0;
 	const int32_t magnitude = negative ? -offset_secs : offset_secs;
 	const int32_t minutes = magnitude % Interval::SECS_PER_HOUR / Interval::SECS_PER_MINUTE;
@@ -370,10 +370,10 @@ idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
 	return length;
 }
 
-string Time::ToUTCOffset(int hour_offset, int minute_offset) {
+std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
 	char buffer[UTC_OFFSET_MAX_LENGTH];
 	const auto offset_secs = (hour_offset * Interval::MINS_PER_HOUR + minute_offset) * Interval::SECS_PER_MINUTE;
-	return string(buffer, WriteUTCOffset(offset_secs, false, buffer));
+	return std::string(buffer, WriteUTCOffset(offset_secs, buffer));
 }
 
 dtime_t Time::FromTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds) {

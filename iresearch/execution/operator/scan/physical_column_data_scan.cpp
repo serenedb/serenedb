@@ -8,21 +8,23 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static idx_t ColumnDataScanBatchCount(idx_t count, idx_t batch_size) {
-	return MaxValue<idx_t>(count / batch_size + (count % batch_size != 0), 1);
+	return std::max<idx_t>(count / batch_size + (count % batch_size != 0), 1);
 }
 
 static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection_count,
                                         const OperatorPartitionInfo &partition_info) {
-	if (ClientConfig::GetConfig(context).verify_parallelism) {
+	if (context.config.verify_parallelism) {
 		return STANDARD_VECTOR_SIZE;
 	}
 	if (!partition_info.RequiresBatchIndex()) {
@@ -32,14 +34,14 @@ static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection
 	if (partition_info.preferred_batch_size.IsValid() && partition_info.preferred_batch_size.GetIndex() > 0) {
 		preferred_batch_size = partition_info.preferred_batch_size.GetIndex();
 	}
-	auto thread_count = MaxValue<idx_t>(TaskScheduler::QueryThreads(context), 1);
+	auto thread_count = std::max<idx_t>(TaskScheduler::QueryThreads(context), 1);
 	auto rows_per_thread = collection_count / thread_count + (collection_count % thread_count != 0);
-	auto parallelism_cap = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, rows_per_thread);
-	return MinValue(preferred_batch_size, parallelism_cap);
+	auto parallelism_cap = std::max<idx_t>(STANDARD_VECTOR_SIZE, rows_per_thread);
+	return std::min(preferred_batch_size, parallelism_cap);
 }
 
-static vector<column_t> GenerateColumnDataColumnIds(const vector<LogicalType> &types) {
-	vector<column_t> column_ids;
+static std::vector<column_t> GenerateColumnDataColumnIds(const std::vector<LogicalType> &types) {
+	std::vector<column_t> column_ids;
 	column_ids.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
 		column_ids.push_back(i);
@@ -47,23 +49,23 @@ static vector<column_t> GenerateColumnDataColumnIds(const vector<LogicalType> &t
 	return column_ids;
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                optionally_owned_ptr<ColumnDataCollection> collection_p)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality),
       collection(std::move(collection_p)), column_ids(GenerateColumnDataColumnIds(this->types)) {
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                optionally_owned_ptr<ColumnDataCollection> collection_p,
-                                               vector<column_t> column_ids_p)
+                                               std::vector<column_t> column_ids_p)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality),
       collection(std::move(collection_p)), column_ids(std::move(column_ids_p)) {
 	D_ASSERT(this->types.size() == column_ids.size());
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                TableIndex cte_index)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality), collection(nullptr),
@@ -73,7 +75,7 @@ PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vect
 class PhysicalColumnDataGlobalScanState : public GlobalSourceState {
 public:
 	PhysicalColumnDataGlobalScanState(ClientContext &context, const ColumnDataCollection &collection,
-	                                  const vector<column_t> &column_ids, const OperatorPartitionInfo &partition_info)
+	                                  const std::vector<column_t> &column_ids, const OperatorPartitionInfo &partition_info)
 	    : batch_size(GetColumnDataScanBatchSize(context, collection.Count(), partition_info)),
 	      max_threads(ColumnDataScanBatchCount(collection.Count(), batch_size)) {
 		collection.InitializeScan(global_scan_state, column_ids);
@@ -109,7 +111,7 @@ public:
 		batch_index = DConstants::INVALID_INDEX;
 
 		idx_t task_count = 0;
-		lock_guard<mutex> l(gstate.global_scan_state.lock);
+		absl::MutexLock l(gstate.global_scan_state.lock);
 		while (task_count < gstate.batch_size) {
 			idx_t chunk_index;
 			idx_t segment_index;
@@ -129,30 +131,30 @@ public:
 	}
 
 	ColumnDataLocalScanState local_scan_state;
-	vector<ColumnDataScanEntry> entries;
+	std::vector<ColumnDataScanEntry> entries;
 	idx_t entry_index = 0;
 	idx_t batch_index = DConstants::INVALID_INDEX;
 };
 
-unique_ptr<GlobalSourceState> PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context) const {
 	if (!collection) {
-		return make_uniq<GlobalSourceState>();
+		return std::make_unique<GlobalSourceState>();
 	}
 	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
 }
 
-unique_ptr<GlobalSourceState>
+std::unique_ptr<GlobalSourceState>
 PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context,
                                              const OperatorPartitionInfo &partition_info) const {
 	if (!collection) {
-		return make_uniq<GlobalSourceState>();
+		return std::make_unique<GlobalSourceState>();
 	}
-	return make_uniq<PhysicalColumnDataGlobalScanState>(context, *collection, column_ids, partition_info);
+	return std::make_unique<PhysicalColumnDataGlobalScanState>(context, *collection, column_ids, partition_info);
 }
 
-unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(ExecutionContext &,
+std::unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(ExecutionContext &,
                                                                          GlobalSourceState &) const {
-	return make_uniq<PhysicalColumnDataLocalScanState>();
+	return std::make_unique<PhysicalColumnDataLocalScanState>();
 }
 
 SourceResultType PhysicalColumnDataScan::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -204,10 +206,10 @@ ProgressData PhysicalColumnDataScan::GetProgress(ClientContext &context, GlobalS
 		return progress;
 	}
 	auto &state = gstate.Cast<PhysicalColumnDataGlobalScanState>();
-	lock_guard<mutex> guard(state.global_scan_state.lock);
-	auto total = MaxValue<idx_t>(collection->Count(), 1);
+	absl::MutexLock guard(state.global_scan_state.lock);
+	auto total = std::max<idx_t>(collection->Count(), 1);
 	ProgressData progress;
-	progress.done = double(MinValue<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
+	progress.done = double(std::min<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
 	progress.total = double(total);
 	return progress;
 }
@@ -257,15 +259,17 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			}
 			if (cte.TryRegisterDirectConsumer(current, source.consumer_idx)) {
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", to_string(source.consumer_idx)}, {"mode", "DIRECT"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "DIRECT"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
 			if (cte.ShouldUseBufferedConsumer(current)) {
 				cte.RegisterBufferedConsumer(current, source.consumer_idx);
 				current.AddDataflowDependency(cte_dependency);
+				D_ASSERT(collection);
+				state.AddBufferedConsumer(current, *this, cte_dependency, cte, source.consumer_idx);
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", to_string(source.consumer_idx)}, {"mode", "BUFFERED"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "BUFFERED"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
@@ -273,7 +277,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			cte.RegisterMaterializedConsumer(source.consumer_idx);
 			current.AddDependency(cte_dependency);
 			DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(source.consumer_idx)}, {"mode", "MATERIALIZED"}});
+			           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "MATERIALIZED"}});
 			state.SetPipelineSource(current, *this);
 			return;
 		}
@@ -303,18 +307,18 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 	state.SetPipelineSource(current, *this);
 }
 
-InsertionOrderPreservingMap<string> PhysicalColumnDataScan::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalColumnDataScan::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	switch (type) {
 	case PhysicalOperatorType::DELIM_SCAN:
 		if (delim_index.IsValid()) {
-			result["Delim Index"] = StringUtil::Format("%llu", delim_index.GetIndex());
+			result["Delim Index"] = absl::StrCat(delim_index.GetIndex());
 		}
 		break;
 	case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
 	case PhysicalOperatorType::CTE_SCAN:
 	case PhysicalOperatorType::RECURSIVE_CTE_SCAN: {
-		result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
+		result["CTE Index"] = absl::StrCat(cte_index.index);
 		break;
 	}
 	default:

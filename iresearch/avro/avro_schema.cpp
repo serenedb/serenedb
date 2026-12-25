@@ -2,9 +2,10 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -12,7 +13,7 @@ namespace {
 
 constexpr int64_t MAX_DECIMAL_WIDTH = 38;
 
-[[noreturn]] void ThrowSchema(const string &message) {
+[[noreturn]] void ThrowSchema(std::string_view message) {
 	throw InvalidInputException("Invalid Avro schema: %s", message);
 }
 
@@ -37,7 +38,7 @@ bool IntegerMember(const JSONNode &object, std::string_view key, int64_t &value)
 		return true;
 	}
 	if (member->type == JSONValueType::UNSIGNED_INTEGER &&
-	    member->unsigned_integer <= static_cast<uint64_t>(NumericLimits<int64_t>::Maximum())) {
+	    member->unsigned_integer <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
 		value = static_cast<int64_t>(member->unsigned_integer);
 		return true;
 	}
@@ -46,8 +47,8 @@ bool IntegerMember(const JSONNode &object, std::string_view key, int64_t &value)
 
 void SetFieldId(const JSONNode &object, std::string_view key, AvroType &type) {
 	int64_t id;
-	if (IntegerMember(object, key, id) && id >= NumericLimits<int32_t>::Minimum() &&
-	    id < NumericLimits<int32_t>::Maximum()) {
+	if (IntegerMember(object, key, id) && id >= std::numeric_limits<int32_t>::min() &&
+	    id < std::numeric_limits<int32_t>::max()) {
 		type.field_id = static_cast<int32_t>(id);
 	}
 }
@@ -79,31 +80,32 @@ bool MakeDecimal(const JSONNode &object, LogicalType &type) {
 }
 
 struct NamedDefinition {
-	reference<const JSONNode> node;
-	string space;
+	std::reference_wrapper<const JSONNode> node;
+	std::string space;
 };
 
 class SchemaParser {
 public:
-	AvroType Parse(const JSONNode &node, const string &space);
+	AvroType Parse(const JSONNode &node, std::string_view space);
 
 private:
 	AvroType Primitive(std::string_view type, const JSONNode *object);
-	AvroType Named(const JSONNode &object, std::string_view type, const string &space);
-	AvroType Record(const JSONNode &object, const string &name, const string &full_name, const string &record_space);
+	AvroType Named(const JSONNode &object, std::string_view type, std::string_view space);
+	AvroType Record(const JSONNode &object, std::string_view name, const std::string &full_name,
+	                std::string_view record_space);
 	AvroType Enum(const JSONNode &object);
 	AvroType Fixed(const JSONNode &object);
-	AvroType Array(const JSONNode &object, const string &space);
-	AvroType Map(const JSONNode &object, const string &space);
-	AvroType Union(const JSONNode &array, const string &space);
-	AvroType Reference(std::string_view name, const string &space);
+	AvroType Array(const JSONNode &object, std::string_view space);
+	AvroType Map(const JSONNode &object, std::string_view space);
+	AvroType Union(const JSONNode &array, std::string_view space);
+	AvroType Reference(std::string_view name, std::string_view space);
 
 private:
-	unordered_map<string, NamedDefinition> named;
-	unordered_set<string> expanding;
+	irs::containers::NodeHashMap<std::string, NamedDefinition> named;
+	irs::containers::NodeHashSet<std::string> expanding;
 };
 
-AvroType SchemaParser::Parse(const JSONNode &node, const string &space) {
+AvroType SchemaParser::Parse(const JSONNode &node, std::string_view space) {
 	if (node.type == JSONValueType::ARRAY) {
 		return Union(node, space);
 	}
@@ -123,13 +125,13 @@ AvroType SchemaParser::Parse(const JSONNode &node, const string &space) {
 	}
 	if (type == "record" || type == "enum" || type == "fixed") {
 		if (!object) {
-			ThrowSchema(StringUtil::Format("a %s type must be an object", string(type)));
+			ThrowSchema(absl::StrCat("a ", type, " type must be an object"));
 		}
 		return Named(*object, type, space);
 	}
 	if (type == "array" || type == "map") {
 		if (!object) {
-			ThrowSchema(StringUtil::Format("an %s type must be an object", string(type)));
+			ThrowSchema(absl::StrCat("an ", type, " type must be an object"));
 		}
 		return type == "array" ? Array(*object, space) : Map(*object, space);
 	}
@@ -209,32 +211,32 @@ AvroType SchemaParser::Primitive(std::string_view type, const JSONNode *object) 
 	return AvroType();
 }
 
-AvroType SchemaParser::Named(const JSONNode &object, std::string_view type, const string &space) {
+AvroType SchemaParser::Named(const JSONNode &object, std::string_view type, std::string_view space) {
 	auto name_node = object.Get("name");
 	if (!name_node || name_node->type != JSONValueType::STRING) {
-		ThrowSchema(StringUtil::Format("%s type must have a \"name\"", string(type)));
+		ThrowSchema(absl::StrCat(type, " type must have a \"name\""));
 	}
-	string name(name_node->GetString());
-	string name_space;
+	std::string_view name = name_node->GetString();
+	std::string_view name_space;
 	const auto dot = name.rfind('.');
-	if (dot != string::npos) {
+	if (dot != std::string_view::npos) {
 		name_space = name.substr(0, dot);
 		name = name.substr(dot + 1);
 	} else if (auto ns = object.Get("namespace"); ns && ns->type == JSONValueType::STRING) {
-		name_space = string(ns->GetString());
+		name_space = ns->GetString();
 	} else {
 		name_space = space;
 	}
-	const string full_name = name_space.empty() ? name : name_space + "." + name;
-	named.insert_or_assign(full_name, NamedDefinition {object, space});
+	const auto full_name = absl::StrCat(name_space, name_space.empty() ? "" : ".", name);
+	named.insert_or_assign(full_name, NamedDefinition {object, std::string(space)});
 	if (type == "record") {
 		return Record(object, name, full_name, name_space);
 	}
 	return type == "enum" ? Enum(object) : Fixed(object);
 }
 
-AvroType SchemaParser::Record(const JSONNode &object, const string &name, const string &full_name,
-                              const string &record_space) {
+AvroType SchemaParser::Record(const JSONNode &object, std::string_view name, const std::string &full_name,
+                              std::string_view record_space) {
 	auto fields = object.Get("fields");
 	if (!fields || fields->type != JSONValueType::ARRAY) {
 		ThrowSchema("record type must have \"fields\"");
@@ -243,24 +245,25 @@ AvroType SchemaParser::Record(const JSONNode &object, const string &name, const 
 		throw InvalidInputException("Recursive Avro types not supported: %s", name);
 	}
 	child_list_t<AvroType> children;
+	children.reserve(fields->size);
 	for (auto &field : fields->Elements()) {
 		if (field.type != JSONValueType::OBJECT) {
-			ThrowSchema(StringUtil::Format("field %llu of record %s must be an object", children.size(), name));
+			ThrowSchema(absl::StrCat("field ", children.size(), " of record ", name, " must be an object"));
 		}
 		auto field_name = field.Get("name");
 		auto field_type = field.Get("type");
 		if (!field_name || field_name->type != JSONValueType::STRING) {
-			ThrowSchema(StringUtil::Format("field %llu of record %s must have a \"name\"", children.size(), name));
+			ThrowSchema(absl::StrCat("field ", children.size(), " of record ", name, " must have a \"name\""));
 		}
 		if (!field_type) {
-			ThrowSchema(StringUtil::Format("field %llu of record %s must have a \"type\"", children.size(), name));
+			ThrowSchema(absl::StrCat("field ", children.size(), " of record ", name, " must have a \"type\""));
 		}
 		if (field_name->size == 0) {
 			throw InvalidInputException("Empty avro field name");
 		}
 		auto child = Parse(*field_type, record_space);
 		SetFieldId(field, "field-id", child);
-		children.emplace_back(string(field_name->GetString()), std::move(child));
+		children.emplace_back(field_name->GetString(), std::move(child));
 	}
 	expanding.erase(full_name);
 	if (children.empty()) {
@@ -306,7 +309,7 @@ AvroType SchemaParser::Fixed(const JSONNode &object) {
 	return result;
 }
 
-AvroType SchemaParser::Array(const JSONNode &object, const string &space) {
+AvroType SchemaParser::Array(const JSONNode &object, std::string_view space) {
 	auto items = object.Get("items");
 	if (!items) {
 		ThrowSchema("array type must have \"items\"");
@@ -330,7 +333,7 @@ AvroType SchemaParser::Array(const JSONNode &object, const string &space) {
 	return AvroType(AvroKind::ARRAY, map ? LogicalTypeId::MAP : LogicalTypeId::LIST, std::move(children));
 }
 
-AvroType SchemaParser::Map(const JSONNode &object, const string &space) {
+AvroType SchemaParser::Map(const JSONNode &object, std::string_view space) {
 	auto values = object.Get("values");
 	if (!values) {
 		ThrowSchema("map type must have \"values\"");
@@ -345,12 +348,13 @@ AvroType SchemaParser::Map(const JSONNode &object, const string &space) {
 	return AvroType(AvroKind::MAP, LogicalTypeId::MAP, std::move(children));
 }
 
-AvroType SchemaParser::Union(const JSONNode &array, const string &space) {
+AvroType SchemaParser::Union(const JSONNode &array, std::string_view space) {
 	if (array.size == 0) {
 		ThrowSchema("union type must have at least one branch");
 	}
 	child_list_t<AvroType> children;
-	unordered_map<idx_t, optional_idx> members;
+	children.reserve(array.size);
+	irs::containers::NodeHashMap<idx_t, optional_idx> members;
 	idx_t member = 0;
 	for (auto &branch : array.Elements()) {
 		auto type = Parse(branch, space);
@@ -358,22 +362,21 @@ AvroType SchemaParser::Union(const JSONNode &array, const string &space) {
 		if (type.duckdb_type.id() != LogicalTypeId::SQLNULL) {
 			members[index] = member++;
 		}
-		children.emplace_back(StringUtil::Format("u%llu", index), std::move(type));
+		children.emplace_back(absl::StrCat("u", index), std::move(type));
 	}
 	return AvroType(AvroKind::UNION, LogicalTypeId::UNION, std::move(children), std::move(members));
 }
 
-AvroType SchemaParser::Reference(std::string_view name, const string &space) {
-	string full_name(name);
+AvroType SchemaParser::Reference(std::string_view name, std::string_view space) {
+	auto entry = named.end();
 	if (!space.empty() && name.find('.') == std::string_view::npos) {
-		full_name = space + "." + full_name;
+		entry = named.find(absl::StrCat(space, ".", name));
 	}
-	auto entry = named.find(full_name);
 	if (entry == named.end()) {
 		entry = named.find(name);
 	}
 	if (entry == named.end()) {
-		ThrowSchema(StringUtil::Format("unknown type \"%s\"", string(name)));
+		ThrowSchema(absl::StrCat("unknown type \"", name, "\""));
 	}
 	const auto definition = entry->second;
 	return Parse(definition.node.get(), definition.space);
@@ -381,7 +384,7 @@ AvroType SchemaParser::Reference(std::string_view name, const string &space) {
 
 } // namespace
 
-AvroSchema ParseAvroSchema(const string &json) {
+AvroSchema ParseAvroSchema(const std::string &json) {
 	JSONTreeParser parser;
 	JSONParseError error;
 	auto root = parser.Parse(json.data(), json.size(), error);
@@ -390,14 +393,14 @@ AvroSchema ParseAvroSchema(const string &json) {
 	}
 	AvroSchema result;
 	SchemaParser schema_parser;
-	result.type = schema_parser.Parse(*root, string());
+	result.type = schema_parser.Parse(*root, {});
 	result.root_name = "avro_schema";
 	if (root->type == JSONValueType::OBJECT) {
 		const auto type = StringMember(root, "type");
 		const auto name = StringMember(root, "name");
 		if ((type == "record" || type == "enum" || type == "fixed") && !name.empty()) {
 			const auto dot = name.rfind('.');
-			result.root_name = string(dot == std::string_view::npos ? name : name.substr(dot + 1));
+			result.root_name = dot == std::string_view::npos ? name : name.substr(dot + 1);
 		}
 	}
 	return result;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -24,18 +23,21 @@ t
 
 endloop
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-select (-1)::bignum
+select (-1)::bignum::TEXT
 ----
 -1
 
+# as above
 query
-select 0::bignum
+select 0::bignum::TEXT
 ----
 0
 
+# as above
 query
-select 1::bignum
+select 1::bignum::TEXT
 ----
 1
 
@@ -45,39 +47,45 @@ CREATE TABLE integers(a bignum);
 statement ok
 insert into integers values (0), (1), (-1);
 
+# as above
 query rowsort
-SELECT * FROM integers;
+SELECT a::TEXT FROM integers;
 ----
 -1
 0
 1
 
+# as above
 query rowsort
-select * from integers where a >= 0::BIGNUM
+select a::TEXT from integers where a >= 0::BIGNUM
 ----
 0
 1
 
+# as above
 query
-select * from integers where a < 0::BIGNUM
+select a::TEXT from integers where a < 0::BIGNUM
 ----
 -1
 
 statement ok
 insert into integers values (300), (-300), (-10);
 
+# as above
 query
-select (300)::BIGNUM
+select (300)::BIGNUM::TEXT
 ----
 300
 
+# as above
 query
-select (-300)::BIGNUM
+select (-300)::BIGNUM::TEXT
 ----
 -300
 
+# as above
 query rowsort
-SELECT * FROM integers;
+SELECT a::TEXT FROM integers;
 ----
 -1
 -10
@@ -86,22 +94,25 @@ SELECT * FROM integers;
 1
 300
 
+# as above
 query rowsort
-select * from integers where a >= 0::BIGNUM
+select a::TEXT from integers where a >= 0::BIGNUM
 ----
 0
 1
 300
 
+# as above
 query rowsort
-select * from integers where a < 0::BIGNUM
+select a::TEXT from integers where a < 0::BIGNUM
 ----
 -1
 -10
 -300
 
+# as above
 query rowsort
-select * from integers where a >= (-10)::BIGNUM
+select a::TEXT from integers where a >= (-10)::BIGNUM
 ----
 -1
 -10
@@ -109,8 +120,9 @@ select * from integers where a >= (-10)::BIGNUM
 1
 300
 
+# as above
 query
-select * from integers where a = 1::BIGNUM
+select a::TEXT from integers where a = 1::BIGNUM
 ----
 1
 
@@ -125,12 +137,14 @@ select count(*) from integers where a < 0::BIGNUM
 3
 
 # Check Border values
+# as above
 query
-select 2147483647::bignum
+select 2147483647::bignum::TEXT
 ----
 2147483647
 
+# as above
 query
-select (-2147483647)::bignum
+select (-2147483647)::bignum::TEXT
 ----
 -2147483647

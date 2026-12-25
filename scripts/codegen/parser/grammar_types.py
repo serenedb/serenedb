@@ -12,9 +12,7 @@ class GrammarTypeInfo:
     """Per-rule type metadata loaded from grammar_types.yml."""
 
     cpp_type: str
-    by_value: bool = False  # True for unique_ptr<T>, vector<unique_ptr<T>> (non-copyable)
-    default_initializer: str = ""  # Optional enum member/full C++ initializer for Optional(...) values
-    pass_location: bool = False  # Pass parse_result.offset to the hand-written body
+    pass_tokens: bool = False  # Pass the tokens of the rule to the hand-written body
 
 
 def load_grammar_types_yaml(types_file):
@@ -72,10 +70,8 @@ def validate_grammar_types(types_file, data, rule_types, excluded_rules):
 def load_grammar_types(types_file):
     """
     Loads grammar_types.yml and returns (rule_types, excluded_rules) where
-    rule_types maps rule name -> GrammarTypeInfo (cpp_type + by_value + default_initializer), and excluded_rules is
-    the set of rules that should be skipped during stub generation.
-    Override rules default to by_value=False; a startswith('unique_ptr<') fallback covers
-    any override types that are move-only.
+    rule_types maps rule name -> GrammarTypeInfo, and excluded_rules is
+    the set of rules without a transform of their own.
     """
     data = load_grammar_types_yaml(types_file)
 
@@ -83,35 +79,24 @@ def load_grammar_types(types_file):
     rule_to_source = {}  # tracks where each rule was first seen for error messages
     duplicates = []
 
-    def register(name, cpp_type, by_value, default_initializer, pass_location, source):
+    def register(name, cpp_type, pass_tokens, source):
         name = str(name)
         if name in rule_types:
             duplicates.append(f"  '{name}' in '{source}' (already listed in '{rule_to_source[name]}')")
         else:
-            rule_types[name] = GrammarTypeInfo(
-                cpp_type=str(cpp_type),
-                by_value=by_value,
-                default_initializer=str(default_initializer or ""),
-                pass_location=pass_location,
-            )
+            rule_types[name] = GrammarTypeInfo(cpp_type=str(cpp_type), pass_tokens=pass_tokens)
             rule_to_source[name] = source
 
-    # Top-level overrides: RuleName -> "type" string OR {type, by_value, default_initializer} dict.
-    # default_initializer usually names an enum member (e.g. "INNER"), but full C++ initializers
-    # that start with "=" or "{" are also accepted by generate_transformer_trampoline.py.
+    # Top-level overrides: RuleName -> "type" string OR {type, pass_tokens} dict.
     overrides = data.get("overrides", {})
     if isinstance(overrides, dict):
         for name, value in overrides.items():
             if isinstance(value, str):
-                register(name, value, False, "", False, "overrides")
+                register(name, value, False, "overrides")
             elif isinstance(value, dict):
-                cpp_type = value.get("type", "")
-                by_value = bool(value.get("by_value", False))
-                default_initializer = value.get("default_initializer", "")
-                pass_location = bool(value.get("pass_location", False))
-                register(name, cpp_type, by_value, default_initializer, pass_location, "overrides")
+                register(name, value.get("type", ""), bool(value.get("pass_tokens", False)), "overrides")
 
-    # Category entries: CategoryName -> {type: "...", by_value: bool, default_initializer: "...", rules: [...]}
+    # Category entries: CategoryName -> {type: "...", rules: [...]}
     for key, value in data.items():
         if key in (
             "overrides",
@@ -119,7 +104,6 @@ def load_grammar_types(types_file):
             "matcher_rule_overrides",
             "packrat_memoized_rules",
             "collapsible_rules",
-            "additional_transform_result_types",
         ):
             continue
         if not isinstance(value, dict):
@@ -128,11 +112,8 @@ def load_grammar_types(types_file):
         rules = value.get("rules", [])
         if not cpp_type or not isinstance(rules, list):
             continue
-        by_value = bool(value.get("by_value", False))
-        default_initializer = value.get("default_initializer", "")
-        pass_location = bool(value.get("pass_location", False))
         for name in rules:
-            register(name, cpp_type, by_value, default_initializer, pass_location, key)
+            register(name, cpp_type, bool(value.get("pass_tokens", False)), key)
 
     if duplicates:
         print(f"Error: {types_file} contains duplicate rule listings:", file=sys.stderr)
@@ -143,16 +124,6 @@ def load_grammar_types(types_file):
     excluded_rules = set(data.get("excluded_rules", []))
     validate_grammar_types(types_file, data, rule_types, excluded_rules)
     return rule_types, excluded_rules
-
-
-def load_additional_transform_result_types(types_file):
-    """Load result types used by transformer infrastructure rather than grammar rules."""
-    data = load_grammar_types_yaml(types_file)
-    result_types = data.get("additional_transform_result_types", [])
-    if not isinstance(result_types, list) or not all(isinstance(result_type, str) for result_type in result_types):
-        print(f"Error: additional_transform_result_types in {types_file} must be a list of strings.", file=sys.stderr)
-        sys.exit(1)
-    return result_types
 
 
 def load_matcher_rule_overrides(types_file):
@@ -166,7 +137,7 @@ def load_matcher_rule_overrides(types_file):
     return overrides
 
 
-def load_rule_name_list(types_file, key, known_rules=None):
+def load_rule_name_list(types_file, key, known_rules):
     """Load a list of grammar rule names from grammar_types.yml."""
     data = load_grammar_types_yaml(types_file)
 
@@ -176,23 +147,12 @@ def load_rule_name_list(types_file, key, known_rules=None):
         sys.exit(1)
     rules = [str(rule) for rule in rules]
 
-    if known_rules is not None:
-        known_rules = set(known_rules)
-        missing_rules = sorted(rule for rule in rules if rule not in known_rules)
-        if missing_rules:
-            print(f"Error: {key} in {types_file} contains unknown grammar rules:", file=sys.stderr)
-            for rule in missing_rules:
-                print(f"  - {rule}", file=sys.stderr)
-            sys.exit(1)
+    known_rules = set(known_rules)
+    missing_rules = sorted(rule for rule in rules if rule not in known_rules)
+    if missing_rules:
+        print(f"Error: {key} in {types_file} contains unknown grammar rules:", file=sys.stderr)
+        for rule in missing_rules:
+            print(f"  - {rule}", file=sys.stderr)
+        sys.exit(1)
 
     return rules
-
-
-def load_packrat_memoized_rules(types_file, known_rules=None):
-    """Load packrat_memoized_rules from grammar_types.yml."""
-    return load_rule_name_list(types_file, "packrat_memoized_rules", known_rules)
-
-
-def load_collapsible_rules(types_file, known_rules=None):
-    """Load collapsible_rules from grammar_types.yml."""
-    return load_rule_name_list(types_file, "collapsible_rules", known_rules)

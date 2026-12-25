@@ -46,7 +46,7 @@ static void ListIntersectFunction(DataChunk &args, ExpressionState &state, Vecto
 	auto l_validity = l_child.Validity();
 	auto r_validity = r_child.Validity();
 
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> hashed;
+	absl::flat_hash_map<string_t, idx_t, StringHash> hashed;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_INTERSECT_CHECK_ELEMENTS) {
@@ -56,7 +56,7 @@ static void ListIntersectFunction(DataChunk &args, ExpressionState &state, Vecto
 	};
 
 	const auto result_offset = ListVector::GetListSize(result);
-	vector<sel_t> result_rows;
+	std::vector<sel_t> result_rows;
 	auto result_data = FlatVector::Writer<list_entry_t>(result, row_count);
 	for (idx_t i = 0; i < row_count; i++) {
 		auto l_entry = l_entries[i];
@@ -124,7 +124,7 @@ static void ListIntersectFunction(DataChunk &args, ExpressionState &state, Vecto
 	}
 	ListVector::Append(result, l_child, SelectionVector(result_rows.data(), result_rows.size()), result_rows.size());
 }
-static unique_ptr<FunctionData> ListIntersectBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ListIntersectBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(input.GetBoundFunction().GetArguments().size() == 2);

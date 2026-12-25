@@ -1,669 +1,367 @@
-#include "iresearch/parser/peg/ast/macro_parameter.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/function/table_macro_function.hpp"
-#include "iresearch/parser/tableref/expressionlistref.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/expression/case_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/parameter_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/tableref/emptytableref.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/planner/table_binding.hpp"
-#include "iresearch/common/string_util.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <charconv>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <span>
+
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parsed_data/create_function_info.hpp"
+#include "iresearch/parser/peg/matcher_token.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static void ReplacePositionalParamsInQuery(QueryNode &node, const vector<Identifier> &param_names);
+using Type = sdb::catalog::FunctionDefinition::Type;
+using Volatility = sdb::catalog::FunctionDefinition::Volatility;
+using Queries = std::vector<std::shared_ptr<const QueryNode>>;
 
-static void ReplacePositionalParams(unique_ptr<ParsedExpression> &expr, const vector<Identifier> &param_names) {
-	if (!expr) {
-		return;
-	}
-	if (expr->GetExpressionClass() == ExpressionClass::PARAMETER) {
-		auto &param = expr->Cast<ParameterExpression>();
-		const auto &param_id = param.Identifier().GetIdentifierName();
-		idx_t idx = 0;
-		auto [ptr, ec] = std::from_chars(param_id.data(), param_id.data() + param_id.size(), idx);
-		if (ec == std::errc() && ptr == param_id.data() + param_id.size() && idx >= 1 && idx <= param_names.size()) {
-			auto replacement =
-			    make_uniq<ColumnRefExpression>(param_names[idx - 1], Identifier(DummyBinding::DUMMY_NAME));
-			replacement->SetAlias(expr->GetAlias());
-			expr = std::move(replacement);
-			return;
-		}
-	}
-	if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
-		ReplacePositionalParamsInQuery(*expr->Cast<SubqueryExpression>().SubqueryMutable()->node, param_names);
-	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
+LogicalType TypeNamed(const Identifier& name) {
+  return LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+    name, std::vector<std::unique_ptr<ParsedExpression>>{}));
 }
 
-static void ReplacePositionalParamsInQuery(QueryNode &node, const vector<Identifier> &param_names) {
-	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
+const std::string* TextOf(const ParsedFunction& function) {
+  const auto* expression = std::get_if<SharedExpression>(&function.body);
+  if (!expression ||
+      (*expression)->GetExpressionClass() != ExpressionClass::CONSTANT) {
+    return nullptr;
+  }
+  const auto& literal = (*expression)->Cast<ConstantExpression>().GetLiteral();
+  return literal.kind == LiteralKind::STRING ? &literal.text : nullptr;
 }
 
-static void ApplyPositionalParamRewrite(MacroFunction &macro) {
-	if (macro.parameters.empty()) {
-		return;
-	}
-	vector<Identifier> param_name_list;
-	for (auto &p : macro.parameters) {
-		if (p->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-			param_name_list.push_back(p->Cast<ColumnRefExpression>().GetColumnName());
-		} else {
-			return;
-		}
-	}
-	if (macro.type == MacroType::SCALAR_MACRO) {
-		auto &scalar = macro.Cast<ScalarMacroFunction>();
-		ReplacePositionalParams(scalar.expression, param_name_list);
-	} else {
-		auto &table = macro.Cast<TableMacroFunction>();
-		if (table.query_node) {
-			ReplacePositionalParamsInQuery(*table.query_node, param_name_list);
-		}
-	}
+template<typename T>
+void Take(std::optional<T>& merged, const std::optional<T>& added) {
+  if (!added) {
+    return;
+  }
+  if (merged) {
+    PEGTransformerFactory::ThrowRedundantOptions();
+  }
+  merged = added;
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateMacroStmt(
-    PEGTransformer &transformer, const bool &macro_or_function, const optional<bool> &if_not_exists,
-    const QualifiedName &qualified_name, vector<unique_ptr<MacroFunction>> macro_definition) {
-	// MacroOrFunction forwards a bool meaning is_procedure (PROCEDURE vs MACRO/FUNCTION).
-	const bool is_procedure = macro_or_function;
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
-
-	info->SetQualifiedName(qualified_name);
-
-	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	info->is_procedure = is_procedure;
-	for (auto &macro_function : macro_definition) {
-		if (is_procedure) {
-			macro_function->is_procedure = true;
-		}
-		info->macros.push_back(std::move(macro_function));
-	}
-	D_ASSERT(!info->macros.empty());
-	auto macro_type = info->macros[0]->type;
-	if (info->macros.size() > 1) {
-		for (idx_t i = 1; i < info->macros.size(); ++i) {
-			if (info->macros[i]->type != macro_type) {
-				throw ParserException("Cannot mix table and scalar macro function definitions");
-			}
-		}
-	}
-	info->type = macro_type == MacroType::TABLE_MACRO ? CatalogType::TABLE_MACRO_ENTRY : CatalogType::MACRO_ENTRY;
-	result->info = std::move(info);
-	transformer.PivotEntryCheck("macro");
-	return result;
+void TakeParameters(ParsedFunction& function,
+                    std::vector<ParameterClause> parameters, bool positional) {
+  identifier_set_t names;
+  bool had_default = false;
+  function.parameters.reserve(parameters.size());
+  for (auto& written : parameters) {
+    ParsedParameter parameter{
+      .name = std::move(written.name),
+      .type = std::move(written.type),
+      .default_value = std::move(written.value),
+      .mode = written.mode,
+    };
+    if (!parameter.type && positional) {
+      parameter.type = TypeNamed(parameter.name);
+      parameter.name = {};
+    }
+    if (!parameter.name.empty() && !names.insert(parameter.name).second) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                      ERR_MSG("Duplicate parameter '", parameter.name,
+                              "' in macro definition"));
+    }
+    if (parameter.mode != ParameterMode::Out) {
+      if (had_default && !parameter.default_value) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                        ERR_MSG("Parameter without a default follows "
+                                "parameter with a default"));
+      }
+      had_default = had_default || parameter.default_value;
+    }
+    function.parameters.push_back(std::move(parameter));
+  }
 }
 
-bool PEGTransformerFactory::TransformMacroKeyword(PEGTransformer &transformer) {
-	return false;
+Type TypeOf(std::string_view keyword, const ParsedFunction& function,
+            bool of_language) {
+  if (keyword == "procedure") {
+    return Type::Procedure;
+  }
+  if (of_language) {
+    return Type::Function;
+  }
+  return std::holds_alternative<Queries>(function.body) ? Type::TableMacro
+                                                        : Type::ScalarMacro;
 }
 
-bool PEGTransformerFactory::TransformFunctionKeyword(PEGTransformer &transformer) {
-	return false;
+}  // namespace
+
+FunctionClause PEGTransformerFactory::Merge(
+  std::vector<FunctionClause> clauses) {
+  FunctionClause merged;
+  for (auto& clause : clauses) {
+    auto& given = merged.attributes;
+    const auto& added = clause.attributes;
+    Take(given.volatility, added.volatility);
+    Take(given.strict, added.strict);
+    Take(given.security_definer, added.security_definer);
+    if (added.search_path || added.current_search_path ||
+        added.reset_search_path) {
+      given.search_path = added.search_path;
+      given.current_search_path = added.current_search_path;
+      given.reset_search_path = added.reset_search_path;
+    }
+    Take(merged.language, clause.language);
+    Take(merged.cost, clause.cost);
+    Take(merged.rows, clause.rows);
+    Take(merged.parallel, clause.parallel);
+    Take(merged.leakproof, clause.leakproof);
+  }
+  return merged;
 }
 
-bool PEGTransformerFactory::TransformProcedureKeyword(PEGTransformer &transformer) {
-	return true;
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateMacroStmt(
+  PEGTransformer& transformer, std::string_view keyword,
+  const std::optional<bool>& if_not_exists, const QualifiedName& name,
+  std::vector<FunctionWithType> overloads) {
+  transformer.PivotEntryCheck("macro");
+  auto info = std::make_unique<CreateFunctionInfo>();
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  info->overloads.reserve(overloads.size());
+  for (auto& [function, text, of_language] : overloads) {
+    const auto type = TypeOf(keyword, function, of_language);
+    if (!info->overloads.empty() && type != info->type) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+        ERR_MSG("Cannot mix table and scalar macro function definitions"));
+    }
+    if (!text.empty()) {
+      const bool is_value =
+        std::holds_alternative<SharedExpression>(function.body);
+      function.body = is_value && type != Type::ScalarMacro
+                        ? absl::StrCat("SELECT ", text)
+                        : std::move(text);
+    }
+    info->type = type;
+    info->overloads.push_back(std::move(function));
+  }
+  return info;
 }
 
-struct FunctionDecoratorInfo {
-	bool has_language = false;
-	bool returns_set = false;
-	bool has_returns = false;
-	bool has_strict = false;
-	bool has_security = false;
-	bool has_stability = false;
-	bool has_config = false;
-};
-
-static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResult &decorators_pr,
-                                    MacroFunction &macro_function, FunctionDecoratorInfo &info) {
-	auto children = decorators_pr.GetChildren();
-	for (auto &child_ref : children) {
-		auto &decorator_list = child_ref.get().Cast<ListParseResult>();
-		auto &decorator_choice = decorator_list.Child<ChoiceParseResult>(0).GetResult();
-		auto decorator_name = decorator_choice.Name();
-		if (decorator_name == "ReturnsClause") {
-			auto &returns_list = decorator_choice.Cast<ListParseResult>();
-			auto &inner_group = returns_list.Child<ListParseResult>(1);
-			auto &returns_choice = inner_group.Child<ChoiceParseResult>(0).GetResult();
-			auto returns_name = returns_choice.Name();
-			if (returns_name == "ReturnsTable") {
-				auto &ret_table_list = returns_choice.Cast<ListParseResult>();
-				auto &inner_list =
-				    PEGTransformerFactory::ExtractResultFromParens(ret_table_list.Child<ListParseResult>(1));
-				auto colid_type_list = PEGTransformerFactory::ExtractParseResultsFromList(inner_list);
-				for (auto colid_type : colid_type_list) {
-					auto entry = transformer.Transform<pair<Identifier, LogicalType>>(colid_type);
-					macro_function.return_names.push_back(entry.first.GetIdentifierName());
-					macro_function.return_types.push_back(std::move(entry.second));
-				}
-				info.returns_set = true;
-				info.has_returns = true;
-			} else if (returns_name == "ReturnsNull") {
-				macro_function.strict = true;
-				info.has_strict = true;
-			} else {
-				info.returns_set = returns_name == "SetofType";
-				info.has_returns = true;
-				macro_function.return_types.push_back(transformer.Transform<LogicalType>(returns_choice));
-			}
-		} else if (decorator_name == "LanguageClause") {
-			const string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
-			if (!StringUtil::CIEquals(language, "sql")) {
-				throw NotImplementedException("language \"%s\" is not supported", language);
-			}
-			info.has_language = true;
-		} else if (decorator_name == "StrictClause") {
-			auto &strict_choice = decorator_choice.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-			macro_function.strict = strict_choice.type == ParseResultType::KEYWORD;
-			info.has_strict = true;
-		} else if (decorator_name == "SecurityClause") {
-			auto &security = decorator_choice.Cast<ListParseResult>()
-			                     .Child<ListParseResult>(2)
-			                     .Child<ChoiceParseResult>(0)
-			                     .GetResult();
-			macro_function.security_definer =
-			    StringUtil::CIEquals(security.Cast<KeywordParseResult>().keyword, "DEFINER");
-			info.has_security = true;
-		} else if (decorator_name == "VolatilityKeyword") {
-			info.has_stability = true;
-			auto keyword = decorator_choice.Cast<ListParseResult>()
-			                   .Child<ChoiceParseResult>(0)
-			                   .GetResult()
-			                   .Cast<KeywordParseResult>()
-			                   .keyword;
-			if (StringUtil::CIEquals(keyword, "IMMUTABLE")) {
-				macro_function.stability = FunctionStability::CONSISTENT;
-			} else if (StringUtil::CIEquals(keyword, "STABLE")) {
-				macro_function.stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
-			} else {
-				macro_function.stability = FunctionStability::VOLATILE;
-			}
-		} else if (decorator_name == "AlterRoleConfig") {
-			vector<string> set_config;
-			vector<string> reset_config;
-			bool reset_all_config = false;
-			PEGTransformerFactory::CollectConfigClause(transformer, decorator_choice, set_config, reset_config,
-			                                           reset_all_config);
-			for (auto &entry : set_config) {
-				const auto key = Settings::ConfigKey(entry);
-				if (!StringUtil::CIEquals(key, "search_path")) {
-					throw NotImplementedException({{"detail", "A function can set only search_path."}},
-					                              "SET of parameter \"%s\" on a function is not supported",
-					                              StringUtil::Lower(string(key)));
-				}
-				macro_function.config = {"search_path" + entry.substr(key.size())};
-				info.has_config = true;
-			}
-			if (reset_all_config || absl::c_any_of(reset_config, [](const string &key) {
-				    return StringUtil::CIEquals(key, "search_path");
-			    })) {
-				macro_function.config.clear();
-				info.has_config = true;
-			}
-		}
-	}
+FunctionClause PEGTransformerFactory::TransformFunctionDecorators(
+  PEGTransformer& transformer, std::vector<FunctionClause> clauses) {
+  return Merge(std::move(clauses));
 }
 
-static void WrapStrictBody(MacroFunction &macro_function) {
-	if (!macro_function.strict || macro_function.parameters.empty()) {
-		return;
-	}
-	auto null_argument = [&]() {
-		unique_ptr<ParsedExpression> result;
-		for (auto &parameter : macro_function.parameters) {
-			unique_ptr<ParsedExpression> is_null =
-			    make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, parameter->Copy());
-			if (result) {
-				result = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(result),
-				                                          std::move(is_null));
-			} else {
-				result = std::move(is_null);
-			}
-		}
-		return result;
-	};
-	auto filter_rows = [&](unique_ptr<QueryNode> body) {
-		auto inner = make_uniq<SelectStatement>();
-		inner->node = std::move(body);
-		auto node = make_uniq<SelectNode>();
-		node->select_list.push_back(make_uniq<StarExpression>());
-		node->from_table = make_uniq<SubqueryRef>(std::move(inner));
-		node->where_clause = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, null_argument());
-		return node;
-	};
-	if (macro_function.type == MacroType::TABLE_MACRO) {
-		auto &table_macro = macro_function.Cast<TableMacroFunction>();
-		table_macro.query_node = filter_rows(std::move(table_macro.query_node));
-		return;
-	}
-	auto &scalar = macro_function.Cast<ScalarMacroFunction>();
-	if (scalar.query_body) {
-		auto &statement = scalar.expression->Cast<SubqueryExpression>().SubqueryMutable();
-		statement->node = filter_rows(std::move(statement->node));
-		return;
-	}
-	macro_function.source = scalar.expression->ToString();
-	auto checked = make_uniq<CaseExpression>();
-	CaseCheck check;
-	check.when_expr = null_argument();
-	check.then_expr = ConstantExpression::FromValue(Value());
-	checked->CaseChecksMutable().push_back(std::move(check));
-	checked->ElseMutable() = std::move(scalar.expression);
-	scalar.expression = std::move(checked);
+FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
+  PEGTransformer& transformer,
+  std::optional<std::vector<ParameterClause>> parameters,
+  std::optional<FunctionResultClause> returned,
+  std::optional<FunctionClause> before, FunctionBodyClause body,
+  std::optional<FunctionClause> after) {
+  std::vector<FunctionClause> clauses;
+  if (before) {
+    clauses.push_back(std::move(*before));
+  }
+  if (after) {
+    clauses.push_back(std::move(*after));
+  }
+  auto merged = Merge(std::move(clauses));
+  FunctionWithType result;
+  auto& function = result.function;
+  function.body = std::move(body.body);
+  function.attributes = std::move(merged.attributes);
+  if (returned) {
+    function.result = std::move(returned->columns);
+    function.returns_set = returned->is_set;
+    function.returns_table = returned->is_table;
+  }
+  const bool in_sql = merged.language.has_value();
+  const bool sql = in_sql || body.text.empty();
+  if (parameters) {
+    TakeParameters(function, std::move(*parameters), sql);
+  }
+  if (const auto* quoted =
+        in_sql && !body.text.empty() ? TextOf(function) : nullptr) {
+    function.body = std::string{*quoted};
+  } else {
+    result.text = std::move(body.text);
+  }
+  if (sql) {
+    transformer.ClearParameters();
+  }
+  const bool is_query =
+    function.returns_set || std::holds_alternative<Queries>(function.body);
+  result.of_language = sql || (returned && is_query);
+  return result;
 }
 
-static void MoveMacroProperties(MacroFunction &source, MacroFunction &target) {
-	const auto type = target.type;
-	source.CopyProperties(target);
-	target.type = type;
+FunctionBodyClause PEGTransformerFactory::TransformAsMacroBody(
+  PEGTransformer& transformer, FunctionBodyClause body,
+  std::span<const MatcherToken> tokens) {
+  const bool after_table = std::holds_alternative<Queries>(body.body);
+  const auto& first = tokens[after_table ? 2 : 1].text;
+  const auto& last = tokens.back().text;
+  body.text = {first.data(), last.data() + last.size()};
+  return body;
 }
 
-static unique_ptr<MacroFunction> TableMacro(MacroFunction &source, unique_ptr<QueryNode> query_node) {
-	auto table_macro = make_uniq<TableMacroFunction>();
-	table_macro->query_node = std::move(query_node);
-	MoveMacroProperties(source, *table_macro);
-	return std::move(table_macro);
+FunctionBodyClause PEGTransformerFactory::TransformAtomicMacroBody(
+  PEGTransformer& transformer, std::unique_ptr<SelectStatement> query,
+  const bool& semicolon) {
+  return TransformTableMacroDefinition(transformer, std::move(query));
 }
 
-static const Identifier &TypeName(const LogicalType &type) {
-	return UnboundType::GetTypeExpression(type)->Cast<TypeExpression>().GetTypeName();
+FunctionBodyClause PEGTransformerFactory::TransformReturnMacroBody(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
+  return TransformScalarMacroDefinition(transformer, std::move(expression));
 }
 
-static bool IsSameResultType(const LogicalType &declared, const LogicalType &output) {
-	if (declared.IsUnbound() || output.IsUnbound()) {
-		return declared.IsUnbound() && output.IsUnbound() && TypeName(declared) == TypeName(output);
-	}
-	if (MacroFunction::WithoutTypmod(declared).id() != MacroFunction::WithoutTypmod(output).id() ||
-	    declared.GetAlias() != output.GetAlias()) {
-		return false;
-	}
-	if (declared.id() == LogicalTypeId::LIST) {
-		return IsSameResultType(ListType::GetChildType(declared), ListType::GetChildType(output));
-	}
-	return declared.id() != LogicalTypeId::ARRAY ||
-	       IsSameResultType(ArrayType::GetChildType(declared), ArrayType::GetChildType(output));
+FunctionBodyClause PEGTransformerFactory::TransformScalarMacroDefinition(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
+  return {.body = SharedExpression{std::move(expression)}};
 }
 
-static void CheckOutputResultType(const LogicalType &declared, const vector<LogicalType> &output_types) {
-	if (output_types.size() > 1) {
-		if (!declared.IsUnbound() || TypeName(declared) != "record") {
-			throw ParserException("function result type must be record because of OUT parameters");
-		}
-		return;
-	}
-	const auto output = UnboundType::TryDefaultBind(output_types[0]);
-	if (!IsSameResultType(UnboundType::TryDefaultBind(declared), output)) {
-		throw ParserException("function result type must be %s because of OUT parameters",
-		                      StringUtil::Lower(output.ToString()));
-	}
+FunctionBodyClause PEGTransformerFactory::TransformTableMacroDefinition(
+  PEGTransformer& transformer, std::unique_ptr<SelectStatement> query) {
+  Queries queries;
+  queries.push_back(std::move(query->node));
+  return {.body = std::move(queries)};
 }
 
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTransformer &transformer,
-                                                                          ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-
-	// MacroDefinition <- Parens(MacroParameters?) FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody)
-	//                    FunctionDecorator*
-	// children: 0 = Parens(MacroParameters?), 1 = FunctionDecorator* (Repeat), 2 = body choice group, 3 =
-	// FunctionDecorator* (Repeat).
-	auto &body_pr = list_pr.Child<ListParseResult>(2);
-	auto &body_choice = body_pr.Child<ChoiceParseResult>(0);
-	auto macro_function = transformer.Transform<unique_ptr<MacroFunction>>(body_choice.GetResult());
-	auto &parameters_pr = ExtractResultFromParens(list_pr.Child<ListParseResult>(0)).Cast<OptionalParseResult>();
-	// Collect parameters up front but defer applying them; bare `TYPE` params need to know whether LANGUAGE was
-	// specified to pick PG vs DuckDB semantics.
-	vector<MacroParameter> parameters;
-	if (parameters_pr.HasResult()) {
-		parameters = transformer.Transform<vector<MacroParameter>>(parameters_pr.GetResult());
-	}
-	// FunctionDecorator* is wrapped in an OptionalParseResult(RepeatParseResult). We allow decorators both BEFORE and
-	// AFTER the body to accept both PG-style orderings.
-	FunctionDecoratorInfo decorator_info;
-	auto apply_decorators_at = [&](idx_t pos) {
-		auto &decorators_opt = list_pr.Child<OptionalParseResult>(pos);
-		if (decorators_opt.HasResult()) {
-			auto &decorators_pr = decorators_opt.GetResult().Cast<RepeatParseResult>();
-			ApplyFunctionDecorators(transformer, decorators_pr, *macro_function, decorator_info);
-		}
-	};
-	apply_decorators_at(1);
-	apply_decorators_at(3);
-	const bool sql_body = decorator_info.has_language || body_choice.Name() != "AsMacroBody";
-
-	if (!parameters.empty()) {
-		bool default_value_found = false;
-		identifier_set_t parameter_names;
-		vector<string> output_names;
-		vector<LogicalType> output_types;
-		for (auto &parameter : parameters) {
-			if (parameter.ambiguous_bare_type) {
-				if (sql_body) {
-					auto pos_name = parameter.mode == 'o'
-					                    ? Identifier("column" + std::to_string(output_names.size() + 1))
-					                    : Identifier("$" + std::to_string(macro_function->parameters.size() + 1));
-					parameter.type = LogicalType::UNBOUND(
-					    make_uniq<TypeExpression>(parameter.name, vector<unique_ptr<ParsedExpression>>()));
-					parameter.name = pos_name;
-					parameter.expression = make_uniq<ColumnRefExpression>(pos_name);
-				} else {
-					parameter.type = LogicalType::UNKNOWN;
-				}
-			}
-			D_ASSERT(!parameter.name.empty());
-			if (parameter_names.find(parameter.name) != parameter_names.end()) {
-				throw ParserException("Duplicate parameter '%s' in macro definition",
-				                      parameter.name.GetIdentifierName());
-			}
-			parameter_names.insert(parameter.name);
-			macro_function->parameter_modes.push_back(parameter.mode);
-			if (parameter.mode != 'i') {
-				output_names.push_back(parameter.ambiguous_bare_type && sql_body
-				                           ? "column" + std::to_string(output_names.size() + 1)
-				                           : parameter.name.GetIdentifierName());
-				output_types.push_back(parameter.type);
-			}
-			if (parameter.mode == 'o') {
-				continue;
-			}
-			if (parameter.is_default) {
-				auto default_expr = std::move(parameter.expression);
-				default_expr->SetAlias(parameter.name);
-				macro_function->default_parameters[parameter.name] = std::move(default_expr);
-				macro_function->parameters.push_back(make_uniq<ColumnRefExpression>(parameter.name));
-				default_value_found = true;
-			} else {
-				if (default_value_found) {
-					throw ParserException("Parameter without a default follows parameter with a default");
-				}
-				macro_function->parameters.push_back(std::move(parameter.expression));
-			}
-			macro_function->types.push_back(parameter.type);
-		}
-		if (output_names.empty()) {
-			macro_function->parameter_modes.clear();
-		} else {
-			if (!macro_function->return_names.empty()) {
-				throw ParserException("OUT and INOUT arguments aren't allowed in TABLE functions");
-			}
-			if (!macro_function->return_types.empty()) {
-				CheckOutputResultType(macro_function->return_types[0], output_types);
-			}
-			macro_function->return_names = std::move(output_names);
-			macro_function->return_types = std::move(output_types);
-		}
-	}
-
-	// PG-style SQL body: when LANGUAGE was specified AND the body is a string constant scalar macro (parsed via
-	// `AS 'SELECT ...'`), re-parse the string as SQL and replace the scalar body with the parsed query node.
-	if (decorator_info.has_language && macro_function->type == MacroType::SCALAR_MACRO &&
-	    body_choice.Name() == "AsMacroBody") {
-		auto &scalar = macro_function->Cast<ScalarMacroFunction>();
-		if (scalar.expression && scalar.expression->GetExpressionClass() == ExpressionClass::CONSTANT) {
-			auto &literal = scalar.expression->Cast<ConstantExpression>().GetLiteral();
-			if (literal.kind == LiteralKind::STRING) {
-				auto &body_string = literal.text;
-				Parser parser(transformer.options);
-				parser.ParseQuery(body_string);
-				if (parser.statements.size() != 1) {
-					throw ParserException("Function body must contain exactly one statement");
-				}
-				auto &stmt = *parser.statements[0];
-				unique_ptr<QueryNode> body_node;
-				switch (stmt.type) {
-				case StatementType::SELECT_STATEMENT:
-					body_node = std::move(stmt.Cast<SelectStatement>().node);
-					break;
-				case StatementType::INSERT_STATEMENT:
-					body_node = std::move(stmt.Cast<InsertStatement>().node);
-					break;
-				case StatementType::UPDATE_STATEMENT:
-					body_node = std::move(stmt.Cast<UpdateStatement>().node);
-					break;
-				case StatementType::DELETE_STATEMENT:
-					body_node = std::move(stmt.Cast<DeleteStatement>().node);
-					break;
-				default:
-					throw ParserException("Unsupported statement type in SQL function/procedure body: %s", body_string);
-				}
-				auto table_macro = TableMacro(*macro_function, std::move(body_node));
-				table_macro->source = body_string;
-				macro_function = std::move(table_macro);
-			}
-		}
-	}
-
-	if (decorator_info.returns_set && macro_function->type == MacroType::SCALAR_MACRO) {
-		auto &scalar = macro_function->Cast<ScalarMacroFunction>();
-		auto row = make_uniq<SelectNode>();
-		if (scalar.return_names.size() > 1) {
-			auto fields = make_uniq<StarExpression>();
-			fields->ExpressionMutable() = std::move(scalar.expression);
-			row->select_list.emplace_back(std::move(fields));
-		} else {
-			row->select_list.emplace_back(std::move(scalar.expression));
-		}
-		row->from_table = make_uniq<EmptyTableRef>();
-		macro_function = TableMacro(*macro_function, std::move(row));
-	}
-
-	// Replace any positional $N references in the body with named ColumnRefs keyed off the parameter list. Must run
-	// AFTER any LANGUAGE-SQL rewrite above (which may flip scalar -> table macro) and BEFORE the scalar-shoehorn wrap
-	// below.
-	ApplyPositionalParamRewrite(*macro_function);
-	if (sql_body) {
-		transformer.ClearParameters();
-	}
-
-	const bool is_scalar_returns = !macro_function->return_types.empty() && !decorator_info.returns_set;
-	if (is_scalar_returns && macro_function->type == MacroType::TABLE_MACRO) {
-		auto &table_macro = macro_function->Cast<TableMacroFunction>();
-		if (table_macro.query_node) {
-			auto inner_stmt = make_uniq<SelectStatement>();
-			inner_stmt->node = std::move(table_macro.query_node);
-			if (table_macro.return_names.size() > 1) {
-				vector<unique_ptr<ParsedExpression>> fields;
-				const Identifier record_alias("0_record");
-				auto body_ref = make_uniq<SubqueryRef>(std::move(inner_stmt), record_alias);
-				for (auto &name : table_macro.return_names) {
-					auto field = make_uniq<ColumnRefExpression>(Identifier(name), record_alias);
-					field->SetAlias(Identifier(name));
-					fields.emplace_back(std::move(field));
-					body_ref->column_name_alias.emplace_back(name);
-				}
-				auto record = make_uniq<SelectNode>();
-				record->select_list.emplace_back(
-				    make_uniq<FunctionExpression>(Identifier("struct_pack"), std::move(fields)));
-				record->from_table = std::move(body_ref);
-				inner_stmt = make_uniq<SelectStatement>();
-				inner_stmt->node = std::move(record);
-			}
-			auto subquery = make_uniq<SubqueryExpression>();
-			subquery->SubqueryMutable() = std::move(inner_stmt);
-			subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-
-			auto scalar_macro = make_uniq<ScalarMacroFunction>(std::move(subquery));
-			scalar_macro->query_body = true;
-			MoveMacroProperties(table_macro, *scalar_macro);
-			macro_function = std::move(scalar_macro);
-		}
-	}
-
-	WrapStrictBody(*macro_function);
-	return macro_function;
+ParameterClause PEGTransformerFactory::TransformDefaultParameter(
+  PEGTransformer& transformer, ParameterClause parameter,
+  std::unique_ptr<ParsedExpression> value) {
+  parameter.value = std::move(value);
+  return parameter;
 }
 
-unique_ptr<MacroFunction>
-PEGTransformerFactory::TransformTableMacroDefinition(PEGTransformer &transformer,
-                                                     unique_ptr<SelectStatement> select_statement_internal) {
-	auto result = make_uniq<TableMacroFunction>();
-	result->query_node = std::move(select_statement_internal->node);
-	return std::move(result);
+ParameterClause PEGTransformerFactory::TransformModeParameter(
+  PEGTransformer& transformer, const ParameterMode& mode,
+  const Identifier& name, const std::optional<LogicalType>& type) {
+  return {.name = name, .type = type, .mode = mode};
 }
 
-unique_ptr<MacroFunction>
-PEGTransformerFactory::TransformScalarMacroDefinition(PEGTransformer &transformer,
-                                                      unique_ptr<ParsedExpression> expression) {
-	auto result = make_uniq<ScalarMacroFunction>();
-	result->expression = std::move(expression);
-	return std::move(result);
+ParameterClause PEGTransformerFactory::TransformSimpleParameter(
+  PEGTransformer& transformer, const Identifier& name,
+  const std::optional<LogicalType>& type) {
+  return {.name = name, .type = type};
 }
 
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformAsMacroBody(PEGTransformer &transformer,
-                                                                      unique_ptr<MacroFunction> macro_definition_body) {
-	return macro_definition_body;
+FunctionResultClause PEGTransformerFactory::TransformReturnsTable(
+  PEGTransformer& transformer,
+  child_list_t<std::unique_ptr<ParsedExpression>> columns) {
+  FunctionResultClause result{.is_set = true, .is_table = true};
+  result.columns.reserve(columns.size());
+  for (auto& [name, type] : columns) {
+    result.columns.push_back(
+      {.name = std::move(name),
+       .type = TransformType(transformer, std::move(type))});
+  }
+  return result;
 }
 
-// AtomicMacroBody <- 'BEGIN' 'ATOMIC' SelectStatementInternal ';'? 'END'
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformAtomicMacroBody(
-    PEGTransformer &transformer, unique_ptr<SelectStatement> select_statement_internal, const bool &has_result) {
-	auto result = make_uniq<TableMacroFunction>();
-	result->query_node = std::move(select_statement_internal->node);
-	return std::move(result);
+FunctionResultClause PEGTransformerFactory::TransformReturnsSet(
+  PEGTransformer& transformer, const LogicalType& type) {
+  return {.columns = {{.type = type}}, .is_set = true};
 }
 
-// ReturnMacroBody <- 'RETURN' Expression
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformReturnMacroBody(PEGTransformer &transformer,
-                                                                          unique_ptr<ParsedExpression> expression) {
-	auto result = make_uniq<ScalarMacroFunction>();
-	result->expression = std::move(expression);
-	return std::move(result);
+FunctionResultClause PEGTransformerFactory::TransformReturnsType(
+  PEGTransformer& transformer, const LogicalType& type) {
+  return {.columns = {{.type = type}}};
 }
 
-vector<MacroParameter> PEGTransformerFactory::TransformMacroParameters(PEGTransformer &transformer,
-                                                                       vector<MacroParameter> macro_parameter) {
-	return macro_parameter;
+FunctionClause PEGTransformerFactory::TransformVolatilityClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.attributes = {.volatility = EnumFromString<Volatility>(
+                           KeywordsOf(parse_result))}};
 }
 
-char PEGTransformerFactory::TransformInArgMode(PEGTransformer &transformer) {
-	return 'i';
+FunctionClause PEGTransformerFactory::TransformStrictClause(
+  PEGTransformer& transformer) {
+  return {.attributes = {.strict = true}};
 }
 
-char PEGTransformerFactory::TransformOutArgMode(PEGTransformer &transformer) {
-	return 'o';
+FunctionClause PEGTransformerFactory::TransformNotStrictClause(
+  PEGTransformer& transformer) {
+  return {.attributes = {.strict = false}};
 }
 
-char PEGTransformerFactory::TransformInoutArgMode(PEGTransformer &transformer) {
-	return 'b';
+FunctionClause PEGTransformerFactory::TransformLanguageClause(
+  PEGTransformer& transformer, const Identifier& name) {
+  if (name != "sql") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("language \"", name, "\" is not supported"));
+  }
+  return {.language = true};
 }
 
-char PEGTransformerFactory::TransformVariadicArgMode(PEGTransformer &transformer) {
-	throw NotImplementedException("VARIADIC parameters are not supported");
+FunctionClause PEGTransformerFactory::TransformSecurityClause(
+  PEGTransformer& transformer, const bool& external, std::string_view role) {
+  return {.attributes = {.security_definer = role == "definer"}};
 }
 
-MacroParameter PEGTransformerFactory::TransformDefaultParameter(PEGTransformer &transformer,
-                                                                MacroParameter parameter_signature,
-                                                                unique_ptr<ParsedExpression> expression) {
-	parameter_signature.expression = std::move(expression);
-	parameter_signature.is_default = true;
-	return parameter_signature;
+FunctionClause PEGTransformerFactory::TransformCostClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.cost = true};
 }
 
-MacroParameter PEGTransformerFactory::TransformModeParameter(PEGTransformer &transformer, char func_arg_mode,
-                                                             const Identifier &type_func_name,
-                                                             const optional<LogicalType> &type) {
-	auto result = TransformSimpleParameter(transformer, type_func_name, type);
-	result.mode = func_arg_mode;
-	return result;
+FunctionClause PEGTransformerFactory::TransformRowsClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.rows = true};
 }
 
-MacroParameter PEGTransformerFactory::TransformSimpleParameter(PEGTransformer &transformer,
-                                                               const Identifier &type_func_name,
-                                                               const optional<LogicalType> &type) {
-	MacroParameter result;
-	result.name = Identifier(type_func_name);
-	result.expression = make_uniq<ColumnRefExpression>(Identifier(type_func_name));
-	if (type) {
-		result.type = *type;
-	} else {
-		// Bare token with no Type after it: ambiguous between DuckDB `name` and PG positional `TYPE`. Defer the
-		// decision until we know whether LANGUAGE was specified (set in TransformMacroDefinition).
-		result.ambiguous_bare_type = true;
-	}
-	result.is_default = false;
-	return result;
+FunctionClause PEGTransformerFactory::TransformParallelClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.parallel = true};
 }
 
-void PEGTransformerFactory::TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures) {
-	const auto keyword = StringUtil::Upper(
-	    kind.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<KeywordParseResult>().keyword);
-	include_functions = keyword != "PROCEDURE";
-	include_procedures = keyword != "FUNCTION";
+FunctionClause PEGTransformerFactory::TransformLeakproofClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.leakproof = true};
 }
 
-bool PEGTransformerFactory::TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
-                                                           vector<LogicalType> &types) {
-	if (!signature.HasResult()) {
-		return false;
-	}
-	auto &arguments =
-	    ExtractResultFromParens(signature.GetResult().Cast<ListParseResult>().GetChild(0)).Cast<OptionalParseResult>();
-	if (arguments.HasResult()) {
-		for (auto &argument : ExtractParseResultsFromList(arguments.GetResult())) {
-			auto &parts =
-			    argument.get().Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<ListParseResult>();
-			auto &mode = parts.Child<OptionalParseResult>(0);
-			if (mode.HasResult() && transformer.Transform<char>(mode.GetResult()) == 'o') {
-				continue;
-			}
-			types.push_back(transformer.Transform<LogicalType>(parts.GetChild(parts.GetChildren().size() - 1)));
-		}
-	}
-	return true;
+FunctionClause PEGTransformerFactory::TransformFunctionSetting(
+  PEGTransformer& transformer, const SettingsClause& setting) {
+  if (setting.reset_all) {
+    return {.attributes = {.reset_search_path = true}};
+  }
+  const auto& change = setting.change;
+  if (!absl::EqualsIgnoreCase(change.name, "search_path")) {
+    if (!change.value && !change.from_current) {
+      return {};
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("SET of parameter \"", change.name,
+                            "\" on a function is not supported"),
+                    ERR_DETAIL("A function can set only search_path."));
+  }
+  return {.attributes = {
+            .search_path = change.value,
+            .current_search_path = change.from_current,
+            .reset_search_path = !change.value && !change.from_current,
+          }};
 }
 
-unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttributesStmt(PEGTransformer &transformer,
-                                                                                  ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto result = make_uniq<AlterFunctionAttributesInfo>(
-	    AlterEntryData(transformer.Transform<QualifiedName>(list_pr.GetChild(1)), OnEntryNotFound::THROW_EXCEPTION));
-	TransformRoutineKind(list_pr.GetChild(0), result->include_functions, result->include_procedures);
-	result->has_func_args =
-	    TransformFunctionArgumentTypes(transformer, list_pr.Child<OptionalParseResult>(2), result->func_parameters);
-	ScalarMacroFunction attributes;
-	FunctionDecoratorInfo info;
-	ApplyFunctionDecorators(transformer, list_pr.Child<RepeatParseResult>(3), attributes, info);
-	if (info.has_language || info.has_returns) {
-		throw ParserException("syntax error at or near \"%s\"", info.has_language ? "LANGUAGE" : "RETURNS");
-	}
-	result->set_security = info.has_security;
-	result->security_definer = attributes.security_definer;
-	result->set_stability = info.has_stability;
-	result->stability = attributes.stability;
-	result->set_strict = info.has_strict;
-	result->strict = attributes.strict;
-	result->replace_config = info.has_config;
-	result->config = std::move(attributes.config);
-	return std::move(result);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

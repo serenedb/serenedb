@@ -26,7 +26,8 @@ POSTGRES_DOCS = "doc/src/sgml"
 
 LIMIT = 0.25
 WORDS = 8
-KINDS = ("copied", "unlinked")
+PAGE_KINDS = ("copied", "unlinked")
+KINDS = (*PAGE_KINDS, "dropped")
 
 RELEVANT_RE = re.compile(
     r"^(docs/|tests/sqllogic/(sdb/pg|recovery)/site_docs/"
@@ -39,6 +40,13 @@ TAG_RE = re.compile(r"<[^>]+>")
 SGML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 ENTITY_RE = re.compile(r"&[a-z0-9_.-]+;")
 LINK_RE = re.compile(r"\]\(\s*<?([^)\s#>]*\.mdx?)>?(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\s*\)")
+EXTERNAL_LINK_RE = re.compile(r"\]\(\s*<?(https?://[^)\s>]+)>?")
+SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
+FUNCTION_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)\(")
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+ANCHOR_TAG_RE = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
+ANCHOR_DROP_RE = re.compile(r"[^\w\- ]")
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -176,6 +184,31 @@ def page_links(pages):
     return drafts, links
 
 
+def prose(body):
+    """The page's text outside fenced code, where a markdown link is a link the site resolves."""
+    kept, fence = [], False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            fence = not fence
+        elif not fence:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def missing_links(pages, drafts):
+    """Each published page's links to a page that does not exist: the site's build fails on every one of them."""
+    known, missing = set(pages), {}
+    for page in pages:
+        if page in drafts:
+            continue
+        _, body = generate_docs.split_frontmatter((DOCS / page).read_text(encoding="utf-8"))
+        targets = [target for target in LINK_RE.findall(prose(body)) if not SCHEME_RE.match(target)]
+        gone = {generate_docs.linked_page(page, target) for target in targets} - known - {None}
+        if gone:
+            missing[page] = gone
+    return missing
+
+
 def unlinked(pages, drafts, links):
     published = [page for page in pages if page not in drafts]
     inbound = {target for page in published for target in links[page]}
@@ -187,7 +220,8 @@ def read_exceptions(problems):
     for number, line in enumerate(EXCEPTIONS.read_text(encoding="utf-8").splitlines(), 1):
         fields = line.split()
         if len(fields) != 2 or fields[1] not in KINDS:
-            problems.append(f"scripts/check_docs.txt:{number}: expected '<page> {'|'.join(KINDS)}'")
+            problems.append(f"scripts/check_docs.txt:{number}: expected '<page> {'|'.join(PAGE_KINDS)}' "
+                            f"or '<link or function> dropped'")
         elif fields[0] in listed[fields[1]]:
             problems.append(f"scripts/check_docs.txt:{number}: {fields[0]} is listed twice")
         else:
@@ -198,7 +232,7 @@ def read_exceptions(problems):
 def check_pages(problems):
     pages = doc_pages()
     listed = read_exceptions(problems)
-    for kind in KINDS:
+    for kind in PAGE_KINDS:
         for page in sorted(listed[kind] - set(pages)):
             problems.append(f"docs/{page}: no such page, remove it from scripts/check_docs.txt")
     for page, (share, top) in copied(pages).items():
@@ -224,6 +258,73 @@ def check_pages(problems):
             for target in sorted(links[page] & drafts):
                 problems.append(f"docs/{page}: links to the draft docs/{target}, which the site leaves out: "
                                 f"link a published page instead")
+    for page, gone in missing_links(pages, drafts).items():
+        for target in sorted(gone):
+            problems.append(f"docs/{page}: links to docs/{target}, which does not exist, and the site's build "
+                            f"fails on it: link the page where it is now")
+    return listed
+
+
+def site_anchor(heading):
+    return ANCHOR_DROP_RE.sub("", generate_docs.plain_heading(heading).lower()).replace(" ", "-")
+
+
+def page_anchors(body, titles):
+    found = set(ANCHOR_TAG_RE.findall(body))
+    fence = False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            fence = not fence
+        elif not fence and (match := HEADING_RE.match(line)) and (titles or len(match.group(1)) > 1):
+            explicit = generate_docs.HEADING_ANCHOR_RE.match(line)
+            found.add(explicit.group(2) if explicit else site_anchor(match.group(2)))
+    return found
+
+
+def changed_pages():
+    pages = []
+    for line in git("diff", "HEAD", "-M", "--name-status", "--no-color", "--", "docs/").splitlines():
+        status, path = line.split("\t")[:2]
+        if status[0] in "DMR" and path.endswith((".md", ".mdx")):
+            pages.append(path)
+    return pages
+
+
+def check_removed(problems, dropped):
+    snippets = sqllogic_snippets.load(TESTS)
+    report = sqllogic_snippets.Report()
+    texts = {}
+    for page in doc_pages():
+        _, body = generate_docs.split_frontmatter((DOCS / page).read_text(encoding="utf-8"))
+        texts[page] = sqllogic_snippets.inline(body, snippets, page, report)
+    corpus = "\n".join(texts.values())
+    names = set(NAME_RE.findall(corpus))
+    for item in sorted(dropped):
+        if item in corpus if "://" in item else item in names:
+            problems.append(f"{item}: on a page again: remove its 'dropped' line from scripts/check_docs.txt")
+    routes = {generate_docs.page_route(page): page for page in texts}
+    routes = {**generate_docs.collect_redirects(DOCS), **routes}
+    for path in changed_pages():
+        meta, body = generate_docs.split_frontmatter(git("show", f"HEAD:{path}"))
+        if meta.get("draft") == "true":
+            continue
+        page = path.removeprefix("docs/")
+        route = generate_docs.page_route(page)
+        target = routes.get(route)
+        if not target:
+            problems.append(f"{path}: no page lists {generate_docs.DOCS_PATH}{route} in redirect_from: "
+                            f"add it to the page that took its content (.claude/rules/docs.md)")
+        else:
+            for anchor in sorted(page_anchors(body, False) - page_anchors(texts[target], True)):
+                problems.append(f"docs/{target}: the anchor #{anchor} of {path} is gone: put "
+                                f"<a id=\"{anchor}\"></a> above the heading that took its content (.claude/rules/docs.md)")
+        for url in sorted(set(EXTERNAL_LINK_RE.findall(body)) - dropped):
+            if url not in corpus:
+                problems.append(f"{path}: the link to {url} is on no page: keep it with its content, or list "
+                                f"'{url} dropped' in scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)")
+        for name in sorted(set(FUNCTION_RE.findall(body)) - dropped - names):
+            problems.append(f"{path}: `{name}` is on no page: keep it with its content, or list "
+                            f"'{name} dropped' in scripts/check_docs.txt if it is wrong (.claude/rules/docs.md)")
 
 
 def text_lines(lines):
@@ -280,14 +381,15 @@ def check_wording(page, added, problems):
 def main():
     parser = argparse.ArgumentParser(
         description="Check the docs: pages copied from DuckDB's or PostgreSQL's docs, the links between pages, "
-                    "and added lines that break the writing rules.")
+                    "content the change removes, and added lines that break the writing rules.")
     parser.add_argument("--all", action="store_true", help="check the pages even when the change touches no docs")
     args = parser.parse_args()
     changed = changed_files()
     if not args.all and not any(RELEVANT_RE.match(path) for path in changed):
         return 0
     problems = []
-    check_pages(problems)
+    listed = check_pages(problems)
+    check_removed(problems, listed["dropped"])
     for page, added in sorted(added_lines().items()):
         if page.endswith((".md", ".mdx")):
             check_wording(page, added, problems)

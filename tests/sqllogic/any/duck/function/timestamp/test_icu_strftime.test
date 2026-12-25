@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test sequence overflow
@@ -43,8 +42,9 @@ SELECT ts::VARCHAR FROM timestamps;
 NULL
 infinity
 
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
 query rowsort
-SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 01:40:43.987654-07:52:58	-43-03-13 01:40:43.987654 America/Los_Angeles
@@ -60,8 +60,9 @@ NULL	NULL
 infinity	infinity
 
 # TZ at the start
+# as above
 query rowsort
-SELECT ts, strftime(ts, '%Z %Y-%m-%d %H:%M:%S.%f') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Z %Y-%m-%d %H:%M:%S.%f') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 01:40:43.987654-07:52:58	America/Los_Angeles -43-03-13 01:40:43.987654
@@ -206,8 +207,9 @@ hello world
 statement ok
 SET TimeZone='Asia/Kathmandu';
 
+# as above
 query rowsort
-SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 15:14:57.987654+05:41:16	-43-03-13 15:14:57.987654 Asia/Kathmandu
@@ -222,8 +224,9 @@ SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
 NULL	NULL
 infinity	infinity
 
+# as above
 query rowsort
-SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %z') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %z') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 15:14:57.987654+05:41:16	-43-03-13 15:14:57.987654 +05:41:16
@@ -241,8 +244,9 @@ infinity	infinity
 statement ok
 SET TimeZone='Canada/Newfoundland';
 
+# as above
 query rowsort
-SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 06:02:49.987654-03:30:52	-43-03-13 06:02:49.987654 Canada/Newfoundland
@@ -257,8 +261,9 @@ SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM timestamps;
 NULL	NULL
 infinity	infinity
 
+# as above
 query rowsort
-SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %z') FROM timestamps;
+SELECT ts::VARCHAR, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %z') FROM timestamps;
 ----
 -infinity	-infinity
 0044-03-13 (BC) 06:02:49.987654-03:30:52	-43-03-13 06:02:49.987654 -03:30:52
@@ -283,19 +288,19 @@ SELECT ts, strftime(ts, '%C') FROM timestamps;
 # Tests for fix of nr3 in list of https://github.com/duckdb/duckdb/issues/5984
 #
 statement ok
-PRAGMA TIMEZONE='Asia/Baghdad';
+SET TIMEZONE='Asia/Baghdad';
 
 statement ok
 SELECT strftime(TIMESTAMPTZ '-268535-1-1 0:0:0 America/Pangnirtung','%Z');
 
 statement ok
-PRAGMA TIMEZONE='Asia/Baghdad';
+SET TIMEZONE='Asia/Baghdad';
 
 statement ok
 SELECT strftime(TIMESTAMPTZ '-268535-1-1 0:0:0 America/Pangnirtung','%Z');
 
 statement ok
-PRAGMA TIMEZONE='Pacific/Truk';
+SET TIMEZONE='Pacific/Truk';
 
 statement ok
 SELECT strftime(TIMESTAMPTZ '-217208-11-5 1:47:22 America/Merida','%Z');

@@ -43,10 +43,8 @@ statement ok
 INSERT INTO use_default_t VALUES (1, 'alpha');
 
 
-statement error
-CALL sdb_reindex('use_default_idx');
-----
-db error: ERROR: REINDEX is only supported for view-backed inverted indexes
+statement ok
+REINDEX INDEX use_default_idx;
 
 
 query

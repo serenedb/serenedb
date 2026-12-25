@@ -1,12 +1,14 @@
 #include "iresearch/avro/avro_binary.hpp"
 
 #include "iresearch/formats/byte_cursor.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/base/attributes.h>
+#include <absl/base/internal/endian.h>
+
 #define ZLIB_CONST
+#include <limits>
 #include <zlib.h>
 
 namespace duckdb {
@@ -25,42 +27,34 @@ int64_t ReadHeaderLong(HeaderCursor &reader) {
 	return EncodingUtil::ZigZagDecode(reader.ReadVarint());
 }
 
-string ReadHeaderBytes(HeaderCursor &reader) {
+std::string_view ReadHeaderBytes(HeaderCursor &reader ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	const auto length = ReadHeaderLong(reader);
 	if (length < 0) {
 		throw InvalidInputException("Avro file header has a negative length");
 	}
-	return string(reader.ReadBytes(static_cast<uint64_t>(length)));
+	return reader.ReadBytes(static_cast<uint64_t>(length));
 }
 
-void AppendLong(string &out, int64_t value) {
+void AppendLong(std::string &out, int64_t value) {
 	uint8_t bytes[AVRO_MAX_VARINT_SIZE];
 	const idx_t size = AvroWriteLong(value, bytes);
 	out.append(const_char_ptr_cast(bytes), size);
 }
 
-void AppendBytes(string &out, const string &value) {
+void AppendBytes(std::string &out, std::string_view value) {
 	AppendLong(out, NumericCast<int64_t>(value.size()));
 	out += value;
 }
 
-uint32_t LoadBigEndian(const char *data) {
-	return BSwapIfLE(Load<uint32_t>(const_data_ptr_cast(data)));
-}
-
-void StoreBigEndian(uint32_t value, data_ptr_t out) {
-	Store<uint32_t>(BSwapIfLE(value), out);
-}
-
-[[noreturn]] void ThrowCorrupt(BlockCodec codec, const string &detail) {
-	throw InvalidInputException("Avro %s block is corrupt: %s", string(AvroCodecName(codec)), detail);
+[[noreturn]] void ThrowCorrupt(BlockCodec codec, std::string_view detail) {
+	throw InvalidInputException("Avro %s block is corrupt: %s", AvroCodecName(codec), detail);
 }
 
 } // namespace
 
-optional<BlockCodec> AvroCodecFromName(std::string_view name) {
+std::optional<BlockCodec> AvroCodecFromName(std::string_view name) {
 	if (name == "null") {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (name == "deflate") {
 		return BlockCodec::DEFLATE;
@@ -71,11 +65,10 @@ optional<BlockCodec> AvroCodecFromName(std::string_view name) {
 	if (name == "zstandard") {
 		return BlockCodec::ZSTD;
 	}
-	throw InvalidInputException("Unknown codec %s, the supported codecs are null, deflate, snappy and zstandard",
-	                            string(name));
+	throw InvalidInputException("Unknown codec %s, the supported codecs are null, deflate, snappy and zstandard", name);
 }
 
-std::string_view AvroCodecName(optional<BlockCodec> codec) {
+std::string_view AvroCodecName(std::optional<BlockCodec> codec) {
 	if (!codec) {
 		return "null";
 	}
@@ -92,7 +85,7 @@ std::string_view AvroCodecName(optional<BlockCodec> codec) {
 }
 
 bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
-	if (memcmp(data, AVRO_MAGIC, MinValue(size, AVRO_MAGIC_SIZE)) != 0) {
+	if (memcmp(data, AVRO_MAGIC, std::min(size, AVRO_MAGIC_SIZE)) != 0) {
 		throw InvalidInputException("Incorrect Avro container file magic number");
 	}
 	if (size < AVRO_MAGIC_SIZE) {
@@ -107,7 +100,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 				break;
 			}
 			if (count < 0) {
-				if (count == NumericLimits<int64_t>::Minimum()) {
+				if (count == std::numeric_limits<int64_t>::min()) {
 					throw InvalidInputException("Avro file header has an invalid metadata count");
 				}
 				count = -count;
@@ -132,7 +125,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 	memcpy(header.sync, reader.Data() + reader.Position(), AVRO_SYNC_SIZE);
 	header.size = AVRO_MAGIC_SIZE + reader.Position() + AVRO_SYNC_SIZE;
 	bool has_schema = false;
-	header.codec = nullopt;
+	header.codec = std::nullopt;
 	for (auto &entry : header.metadata) {
 		if (entry.key == "avro.schema") {
 			header.schema = entry.value;
@@ -147,7 +140,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 	return true;
 }
 
-void AvroWriteHeader(const vector<AvroMetadataEntry> &metadata, const char *sync, string &out) {
+void AvroWriteHeader(const std::vector<AvroMetadataEntry> &metadata, const char *sync, std::string &out) {
 	out.append(AVRO_MAGIC, AVRO_MAGIC_SIZE);
 	if (!metadata.empty()) {
 		AppendLong(out, NumericCast<int64_t>(metadata.size()));
@@ -172,20 +165,20 @@ idx_t AvroDecompressor::Decompress(BlockCodec codec, const char *data, idx_t siz
 		compressed -= sizeof(uint32_t);
 	}
 	idx_t length;
-	string error;
+	std::string error;
 	if (!decompressor.TryDecompress(codec, const_data_ptr_cast(data), compressed, allocator, AVRO_PADDING, out, length,
 	                                error)) {
 		ThrowCorrupt(codec, error);
 	}
-	if (codec == BlockCodec::SNAPPY && crc32_z(0, out.get(), length) != LoadBigEndian(data + compressed)) {
+	if (codec == BlockCodec::SNAPPY && crc32_z(0, out.get(), length) != absl::big_endian::Load32(data + compressed)) {
 		ThrowCorrupt(codec, "CRC32 checksum mismatch");
 	}
 	return length;
 }
 
-AvroCompressor::AvroCompressor(optional<BlockCodec> codec_p, int level) : codec(codec_p) {
+AvroCompressor::AvroCompressor(std::optional<BlockCodec> codec_p, int level) : codec(codec_p) {
 	if (codec) {
-		compressor = make_uniq<BlockCompressor>(*codec, level);
+		compressor = std::make_unique<BlockCompressor>(*codec, level);
 	}
 }
 
@@ -205,7 +198,7 @@ idx_t AvroCompressor::Compress(const char *data, idx_t size, data_ptr_t out, idx
 	const idx_t checksum = codec == BlockCodec::SNAPPY ? sizeof(uint32_t) : 0;
 	auto length = compressor->Compress(const_data_ptr_cast(data), size, out, capacity - checksum);
 	if (checksum) {
-		StoreBigEndian(static_cast<uint32_t>(crc32_z(0, const_data_ptr_cast(data), size)), out + length);
+		absl::big_endian::Store32(out + length, static_cast<uint32_t>(crc32_z(0, const_data_ptr_cast(data), size)));
 		length += checksum;
 	}
 	return length;

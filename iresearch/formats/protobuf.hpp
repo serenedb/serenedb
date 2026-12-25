@@ -14,6 +14,7 @@
 #include "iresearch/formats/byte_cursor.hpp"
 #include "iresearch/common/typedefs.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -178,8 +179,8 @@ public:
 				++*this;
 				return result;
 			}
-			bool operator!=(const Iterator &other) const {
-				return pos != other.pos;
+			bool operator==(const Iterator &other) const {
+				return pos == other.pos;
 			}
 
 		private:
@@ -244,8 +245,7 @@ public:
 		if (UnsafeNumericCast<idx_t>(end - pos) < sizeof(T)) {
 			ThrowProtobufError("a packed field ends inside a value");
 		}
-		T value;
-		memcpy(&value, pos, sizeof(T));
+		const auto value = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 		return value;
 	}
@@ -382,11 +382,11 @@ public:
 	}
 	void AddFloat(uint32_t tag, float value) {
 		AddKey(tag, ProtobufWireType::FIXED32);
-		Append(reinterpret_cast<const char *>(&value), sizeof(value));
+		AddFixed(value);
 	}
 	void AddDouble(uint32_t tag, double value) {
 		AddKey(tag, ProtobufWireType::FIXED64);
-		Append(reinterpret_cast<const char *>(&value), sizeof(value));
+		AddFixed(value);
 	}
 	void AddString(uint32_t tag, std::string_view value) {
 		AddKey(tag, ProtobufWireType::LENGTH_DELIMITED);
@@ -415,6 +415,12 @@ private:
 
 	void AddKey(uint32_t tag, ProtobufWireType type) {
 		AddVarint((static_cast<uint64_t>(tag) << 3) | static_cast<uint8_t>(type));
+	}
+
+	template <class T>
+	void AddFixed(T value) {
+		value = absl::little_endian::FromHost(value);
+		Append(reinterpret_cast<const char *>(&value), sizeof(value));
 	}
 
 	void Append(const char *data, idx_t size) {

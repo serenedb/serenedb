@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -22,17 +21,13 @@ INSERT INTO tbl VALUES
 
 # We cannot create an index on union types.
 
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_2 ON tbl (u_2);
-----
-<slt:ignore>Invalid Type [UNION(string VARCHAR, bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
 
-
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_1 ON tbl (u_1);
-----
-<slt:ignore>Invalid Type [UNION(string VARCHAR)]: Invalid type for index key.<slt:ignore>
-
 
 statement ok
 CREATE INDEX idx_i ON tbl (i);
@@ -40,24 +35,24 @@ CREATE INDEX idx_i ON tbl (i);
 statement ok
 DROP INDEX idx_i;
 
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_list ON tbl (u_list);
-----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
 
-
+# serened built idx_u_list above
 statement error
 CREATE INDEX idx_u_list ON tbl (i, u_list);
 ----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+db error: ERROR: relation "idx_u_list" already exists
 
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
@@ -77,17 +72,19 @@ CREATE UNIQUE INDEX idx_u_2_1 ON tbl ((u_2.string));
 statement ok
 CREATE UNIQUE INDEX idx_u_2_2 ON tbl ((u_2.bool));
 
-statement ok
+# serened built idx_u_1 above
+statement error
 CREATE UNIQUE INDEX idx_u_1 ON tbl ((u_1.string));
+----
+db error: ERROR: relation "idx_u_1" already exists
+
 
 statement ok
 CREATE UNIQUE INDEX idx_list_1 ON tbl ((u_list.int));
 
-statement error
+# serened stores a list in an index
+statement ok
 CREATE UNIQUE INDEX idx_list_2 ON tbl ((u_list.list));
-----
-<slt:ignore>Invalid Type [INTEGER[]]: Invalid type for index key.<slt:ignore>
-
 
 statement ok
 CREATE UNIQUE INDEX idx_list_3 ON tbl ((u_list.bool));
@@ -113,13 +110,14 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	worldd	43	[1, 2, 3, 4]
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
@@ -150,7 +148,7 @@ SELECT 1;
 statement error
 INSERT INTO tbl VALUES ('helloo', 'nop', 7, true);
 ----
-<REGEX>:.*violates unique constraint.*
+db error: ERROR: duplicate key value violates unique constraint "idx_u_2_1"<slt:ignore>
 
 
 statement ok
@@ -193,11 +191,9 @@ SELECT 1;
 statement ok
 CREATE UNIQUE INDEX idx_c_1 ON tbl ((u_2.string), (u_1.string));
 
-statement error
+# serened stores a UNION column in an index, as above
+statement ok
 CREATE INDEX idx_c_fail ON tbl ((u_2.string), u_list);
-----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
-
 
 statement ok
 CREATE UNIQUE INDEX idx_c_2 ON tbl ((u_list.int), (u_1.string), (u_2.bool));
@@ -223,14 +219,15 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-sunshine	love	85	t
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	worldd	43	[1, 2, 3, 4]
+sunshine	love	85	true
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 query
@@ -247,14 +244,15 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-sunshine	love	85	t
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	worldd	43	[1, 2, 3, 4]
+sunshine	love	85	true
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 query
@@ -276,4 +274,4 @@ SELECT 1;
 statement error
 INSERT INTO tbl VALUES ('sunshine', 'love', 85, true);
 ----
-<REGEX>:.*violates unique constraint.*
+db error: ERROR: duplicate key value violates unique constraint "idx_c_1"<slt:ignore>

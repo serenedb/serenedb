@@ -1,6 +1,11 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
+#include "iresearch/common/name_lookup.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <algorithm>
+#include <array>
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -56,16 +61,25 @@ bool CSVSchema::CanWeCastIt(LogicalTypeId source, LogicalTypeId destination) {
 
 void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	// TODO: We could also merge names, maybe by giving preference to non-generated names?
-	const array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
+	const std::array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
 	                                                         LogicalType::HUGEINT, LogicalType::BIGNUM,
 	                                                         LogicalType::DOUBLE,  LogicalType::VARCHAR};
-	for (idx_t i = 0; i < columns.size() && i < other.columns.size(); i++) {
+	const auto names = SpellLike(StringsToIdentifiers(GetNames()), StringsToIdentifiers(other.GetNames()));
+	identifier_map_t<idx_t> positions;
+	positions.reserve(names.size());
+	for (idx_t i = 0; i < names.size(); i++) {
+		positions.emplace(names[i], i);
+	}
+	const bool by_name = absl::c_all_of(columns, [&](const auto &column) { return positions.contains(column.name); });
+	const auto shared = by_name ? columns.size() : std::min(columns.size(), other.columns.size());
+	for (idx_t i = 0; i < shared; i++) {
+		const auto &other_column = other.columns[by_name ? positions.find(columns[i].name)->second : i];
 		auto this_type = columns[i].type.id();
-		auto other_type = other.columns[i].type.id();
-		if (columns[i].type != other.columns[i].type) {
+		auto other_type = other_column.type.id();
+		if (columns[i].type != other_column.type) {
 			if (CanWeCastIt(this_type, other_type)) {
 				// If we can cast this to other, this becomes other
-				columns[i].type = other.columns[i].type;
+				columns[i].type = other_column.type;
 			} else if (!CanWeCastIt(other_type, this_type)) {
 				// If we can't cast this to other or other to this, we see which parent they can be both cast to
 				for (const auto &type : candidates_by_specificity) {
@@ -79,23 +93,22 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	}
 
 	if (null_padding && other.columns.size() > columns.size()) {
-		for (idx_t i = columns.size(); i < other.columns.size(); i++) {
-			auto name = other.columns[i].name;
-			auto type = other.columns[i].type;
-			columns.push_back({name, type});
-			name_idx_map[name] = i;
+		for (idx_t i = by_name ? 0 : columns.size(); i < other.columns.size(); i++) {
+			if (name_idx_map.try_emplace(names[i], columns.size()).second || !by_name) {
+				columns.push_back(other.columns[i]);
+			}
 		}
 	}
 }
 
-CSVSchema::CSVSchema(const vector<Identifier> &names, const vector<LogicalType> &types, const string &file_path,
+CSVSchema::CSVSchema(const std::vector<Identifier> &names, const std::vector<LogicalType> &types, const std::string &file_path,
                      idx_t rows_read_p, const bool empty_p)
     : rows_read(rows_read_p), empty(empty_p) {
 	Initialize(names, types, file_path);
 }
 
-void CSVSchema::Initialize(const vector<Identifier> &names, const vector<LogicalType> &types,
-                           const string &file_path_p) {
+void CSVSchema::Initialize(const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
+                           const std::string &file_path_p) {
 	if (!columns.empty()) {
 		throw InternalException("CSV Schema is already populated, this should not happen.");
 	}
@@ -110,16 +123,16 @@ void CSVSchema::Initialize(const vector<Identifier> &names, const vector<Logical
 	}
 }
 
-vector<string> CSVSchema::GetNames() const {
-	vector<string> names;
+std::vector<std::string> CSVSchema::GetNames() const {
+	std::vector<std::string> names;
 	for (auto &column : columns) {
 		names.push_back(column.name.GetIdentifierName());
 	}
 	return names;
 }
 
-vector<LogicalType> CSVSchema::GetTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> CSVSchema::GetTypes() const {
+	std::vector<LogicalType> types;
 	for (auto &column : columns) {
 		types.push_back(column.type);
 	}
@@ -142,18 +155,18 @@ idx_t CSVSchema::GetRowsRead() const {
 	return rows_read;
 }
 
-bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_result, const string &cur_file_path,
+bool CSVSchema::SchemasMatch(std::string &error_message, SnifferResult &sniffer_result, const std::string &cur_file_path,
                              bool is_minimal_sniffer) const {
 	D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
-	bool match = true;
-	unordered_map<string, TypeIdxPair> current_schema;
+	sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()), std::move(sniffer_result.names));
+	irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
 
 	for (idx_t i = 0; i < sniffer_result.names.size(); i++) {
 		// Populate our little schema
 		current_schema[sniffer_result.names[i].GetIdentifierName()] = {sniffer_result.return_types[i], i};
 	}
 	if (is_minimal_sniffer) {
-		auto min_sniffer = static_cast<AdaptiveSnifferResult &>(sniffer_result);
+		const auto &min_sniffer = static_cast<AdaptiveSnifferResult &>(sniffer_result);
 		if (!min_sniffer.more_than_one_row) {
 			bool min_sniff_match = true;
 			// If we don't have more than one row, either the names must match or the types must match.
@@ -194,38 +207,26 @@ bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_resul
 	// We consider it's not a match if:
 	// 1. The file misses columns that were defined in the original schema.
 	// 2. They have a column match, but the types do not match.
-	std::ostringstream error;
-	error << "Schema mismatch between globbed files."
-	      << "\n";
-	error << "Main file schema: " << file_path << "\n";
-	error << "Current file: " << cur_file_path << "\n";
-
+	std::string mismatches;
 	for (auto &column : columns) {
-		if (current_schema.find(column.name.GetIdentifierName()) == current_schema.end()) {
-			error << "Column with name: \"" << column.name.GetIdentifierName() << "\" is missing"
-			      << "\n";
-			match = false;
-		} else {
-			if (!CanWeCastIt(current_schema[column.name.GetIdentifierName()].type.id(), column.type.id())) {
-				error << "Column with name: \"" << column.name.GetIdentifierName()
-				      << "\" is expected to have type: " << column.type.ToString();
-				error << " But has type: " << current_schema[column.name.GetIdentifierName()].type.ToString() << "\n";
-				match = false;
-			}
+		auto &name = column.name.GetIdentifierName();
+		auto entry = current_schema.find(name);
+		if (entry == current_schema.end()) {
+			absl::StrAppend(&mismatches, "Column with name: \"", name, "\" is missing\n");
+		} else if (!CanWeCastIt(entry->second.type.id(), column.type.id())) {
+			absl::StrAppend(&mismatches, "Column with name: \"", name, "\" is expected to have type: ",
+			                column.type.ToString(), " But has type: ", entry->second.type.ToString(), "\n");
 		}
 	}
-
-	// Lets suggest some potential fixes
-	error << "Potential Fixes "
-	      << "\n";
-	error << "* Consider setting union_by_name=true."
-	      << "\n";
-	error << "* Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)"
-	      << "\n";
-	if (!match) {
-		error_message = error.str();
+	if (mismatches.empty()) {
+		return true;
 	}
-	return match;
+	// Lets suggest some potential fixes
+	error_message = absl::StrCat("Schema mismatch between globbed files.\nMain file schema: ", file_path,
+	                             "\nCurrent file: ", cur_file_path, "\n", mismatches,
+	                             "Potential Fixes \n* Consider setting union_by_name=true.\n"
+	                             "* Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)\n");
+	return false;
 }
 
 } // namespace duckdb

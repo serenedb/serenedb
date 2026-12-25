@@ -15,24 +15,24 @@ statement ok
 SET max_vacuum_tasks = 0;
 
 statement ok
-CREATE TABLE geom_no_merge.t(i INTEGER, geom GEOMETRY);
+CREATE TABLE geom_no_merge.public.t(i INTEGER, geom GEOMETRY);
 
 statement ok
-INSERT INTO geom_no_merge.t
+INSERT INTO geom_no_merge.public.t
 SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(1000) tbl(i);
 
 statement ok
 CHECKPOINT geom_no_merge;
 
 statement ok
-INSERT INTO geom_no_merge.t
+INSERT INTO geom_no_merge.public.t
 SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(1000, 2000) tbl(i);
 
 statement ok
 CHECKPOINT geom_no_merge;
 
 statement ok
-INSERT INTO geom_no_merge.t
+INSERT INTO geom_no_merge.public.t
 SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2000, 3000) tbl(i);
 
 statement ok
@@ -41,10 +41,10 @@ CHECKPOINT geom_no_merge;
 # The geometry index is serialized with the legacy pre-v1.5.0 key encoding.
 
 statement ok
-CREATE INDEX t_i_idx ON geom_no_merge.t(i);
+CREATE INDEX t_i_idx ON geom_no_merge.public.t(i);
 
 statement ok
-CREATE INDEX t_geom_idx ON geom_no_merge.t(geom);
+CREATE INDEX t_geom_idx ON geom_no_merge.public.t(geom);
 
 statement ok
 CHECKPOINT geom_no_merge;
@@ -59,31 +59,31 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
 ----
 1500	1500
 
 # Kill the middle row group entirely and vacuum.
 
 statement ok
-DELETE FROM geom_no_merge.t WHERE i >= 1000 AND i < 2000;
+DELETE FROM geom_no_merge.public.t WHERE i >= 1000 AND i < 2000;
 
 onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 
 query
-SELECT min(rowid), max(rowid), count(*) FROM geom_no_merge.t;
+SELECT min(rowid), max(rowid), count(*) FROM geom_no_merge.public.t;
 ----
 0	2999	2000
 
 query
-SELECT count(*) FROM geom_no_merge.t WHERE rowid >= 1000 AND rowid < 2000;
+SELECT count(*) FROM geom_no_merge.public.t WHERE rowid >= 1000 AND rowid < 2000;
 ----
 0
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE i IN (999, 2000) ORDER BY i;
 ----
 999	999
 2000	2000
@@ -91,12 +91,12 @@ SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
 # Both indexes are still consulted and still return the original rowids.
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE i = 2000;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE i = 2000;
 ----
 2000	2000
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
 ----
 2000	2000
 
@@ -110,12 +110,12 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE i IN (999, 2000) ORDER BY i;
 ----
 999	999
 2000	2000
 
 query
-SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
+SELECT rowid, i FROM geom_no_merge.public.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
 ----
 2000	2000

@@ -20,58 +20,35 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
-#include <string_view>
-
-#include "query/config.h"
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/settings.hpp>
 
 namespace {
 
-constexpr std::string_view kName = "sdb_levenshtein_max_terms";
-
 duckdb::ClientContext& Context() {
-  static auto* conn =
-    new duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
+  static auto* conn = new duckdb::Connection;
   return *conn->context;
 }
 
-void GetIntSetting(benchmark::State& state) {
-  auto& context = Context();
+void ByIndex(benchmark::State& state) {
+  const auto& context = Context();
   for (auto _ : state) {
-    benchmark::DoNotOptimize(sdb::GetIntSetting(context, kName));
+    benchmark::DoNotOptimize(
+      duckdb::Settings::Get<"sdb_levenshtein_max_terms", int32_t>(context));
   }
 }
 
-void IndexLookupEveryRead(benchmark::State& state) {
-  auto& context = Context();
-  auto& config = duckdb::DBConfig::GetConfig(context);
-  const duckdb::Identifier name{kName};
-  for (auto _ : state) {
-    duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-    const auto index = config.TryGetSettingIndex(name, option);
-    duckdb::Value value;
-    if (!context.config.user_settings.TryGetSetting(config.user_settings,
-                                                    index.GetIndex(), value)) {
-      context.TryGetCurrentSetting(name, value);
-    }
-    benchmark::DoNotOptimize(value.GetValue<uint32_t>());
-  }
-}
-
-void TryGetCurrentSetting(benchmark::State& state) {
-  auto& context = Context();
-  const duckdb::Identifier name{kName};
+void ByName(benchmark::State& state) {
+  const auto& context = Context();
   for (auto _ : state) {
     duckdb::Value value;
-    context.TryGetCurrentSetting(name, value);
-    benchmark::DoNotOptimize(value.GetValue<uint32_t>());
+    context.TryGetCurrentSetting("sdb_levenshtein_max_terms", value);
+    benchmark::DoNotOptimize(value.GetValue<int32_t>());
   }
 }
 
-BENCHMARK(GetIntSetting);
-BENCHMARK(IndexLookupEveryRead);
-BENCHMARK(TryGetCurrentSetting);
+BENCHMARK(ByIndex);
+BENCHMARK(ByName);
 
 }  // namespace
 

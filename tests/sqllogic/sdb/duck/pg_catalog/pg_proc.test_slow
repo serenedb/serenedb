@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3034
 show-column-names false
 control comparemode duckdb
 
@@ -21,15 +20,19 @@ select distinct proname from pg_proc where proname='sqrt';
 ----
 sqrt
 
-query
+# serened's pg_proc has PostgreSQL 18's columns, and PostgreSQL 11 replaced proisagg with prokind
+statement error
 select proisagg, prorettype, proargtypes, proargnames, pronargs, provolatile FROM pg_proc WHERE proname='corr';
 ----
-t	DOUBLE	{DOUBLE,DOUBLE}	{y,x}	2	i
+db error: ERROR: Referenced column "proisagg" not found in FROM clause!
+Candidate bindings: "prolang", "pronargs", "proacl", "probin", "prosrc"
 
+
+# pg_proc gives type OIDs and no argument names for a built-in, as PostgreSQL does
 query
 select provariadic, prorettype, proargtypes, proargnames FROM pg_proc WHERE proname='printf';
 ----
-ANY	VARCHAR	{VARCHAR}	{format}
+2276	25	25 2276	NULL
 
 query
 SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random' 
@@ -37,6 +40,6 @@ SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random'
 f	v
 
 query
-SELECT length(prosqlbody) > 0 FROM pg_proc WHERE proname = 'add_default1'
+SELECT prosrc, prosqlbody FROM pg_proc WHERE proname = 'add_default1'
 ----
-t
+a + b	NULL

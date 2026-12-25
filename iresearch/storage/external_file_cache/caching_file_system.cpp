@@ -1,23 +1,20 @@
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 namespace duckdb {
-
 namespace {
 
-constexpr idx_t MAPPED_READ_MIN_BYTES = idx_t(1) << 20;
-
 FileBufferHandleGroup OnePin(FilePin pin) {
-	vector<FilePin> pins;
+	std::vector<FilePin> pins;
 	pins.push_back(std::move(pin));
 	return FileBufferHandleGroup(std::move(pins));
 }
@@ -28,33 +25,32 @@ FileBufferHandleGroup OnePin(FilePin pin) {
 // CachingFileSystem
 //===----------------------------------------------------------------------===//
 
-CachingFileSystem::CachingFileSystem(FileSystem &file_system_p, DatabaseInstance &db_p)
-    : file_system(file_system_p), db(db_p) {
+CachingFileSystem::CachingFileSystem(FileSystem &file_system_p)
+    : file_system(file_system_p) {
 }
 
-CachingFileSystem::~CachingFileSystem() {
-}
+CachingFileSystem::~CachingFileSystem() = default;
 
 CachingFileSystem CachingFileSystem::Get(ClientContext &context) {
-	return CachingFileSystem(FileSystem::GetFileSystem(context), *context.db);
+	return CachingFileSystem(FileSystem::GetFileSystem(context));
 }
 
-unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(const OpenFileInfo &path, const FileOpenFlags &flags,
+std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(const OpenFileInfo &path, const FileOpenFlags &flags,
                                                           optional_ptr<FileOpener> opener) {
-	return make_uniq<CachingFileHandle>(QueryContext(), *this, path, flags, opener);
+	return std::make_unique<CachingFileHandle>(QueryContext(), *this, path, flags, opener);
 }
 
-unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(QueryContext context, const OpenFileInfo &path,
+std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(QueryContext context, const OpenFileInfo &path,
                                                           const FileOpenFlags &flags, optional_ptr<FileOpener> opener) {
-	return make_uniq<CachingFileHandle>(context, *this, path, flags, opener);
+	return std::make_unique<CachingFileHandle>(context, *this, path, flags, opener);
 }
 
-bool CachingFileSystem::ShouldCacheFile(DatabaseInstance &db, const string &path) {
+bool CachingFileSystem::ShouldCacheFile(const std::string &path) {
 	if (FileSystem::IsRemoteFile(path)) {
 		return true;
 	}
 	// Local files are not cached: the OS page cache already serves repeated reads
-	return Settings::Get<CacheLocalFilesSetting>(db);
+	return Settings::Get<CacheLocalFilesSetting>(irs::Runtime::Get().Config());
 }
 
 //===----------------------------------------------------------------------===//
@@ -64,12 +60,12 @@ bool CachingFileSystem::ShouldCacheFile(DatabaseInstance &db, const string &path
 CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &caching_file_system_p,
                                      const OpenFileInfo &path_p, FileOpenFlags flags_p,
                                      optional_ptr<FileOpener> opener_p)
-    : context(context), file_system(caching_file_system_p.file_system), db(caching_file_system_p.db), path(path_p),
+    : context(context), file_system(caching_file_system_p.file_system), path(path_p),
       flags(std::move(flags_p)), opener(opener_p), validate(ExternalFileCacheUtil::GetCacheValidationMode(
-                                                       path_p, context.GetClientContext(), caching_file_system_p.db)),
+                                                       path_p, context.GetClientContext())),
       position(0) {
 	// If caching is disabled, or if we must validate cache entries, we always have to open the file
-	if (!CacheAllowed() || Validate() || !ExternalFileCache::Get(db).TryGetFile(path.path, info)) {
+	if (!CacheAllowed() || Validate() || !irs::Runtime::Get().FileCache().TryGetFile(path.path, info)) {
 		auto handle = GetFileHandle();
 		// Snapshot the metadata with a single Stats call, avoiding repeated metadata lookups (e.g., fstat)
 		info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
@@ -77,7 +73,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
 		info.on_disk = handle->OnDiskFile();
 	}
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		absl::MutexLock guard(file_handle_mutex);
 		cache_valid_until = info.validation.cache_valid_until;
 	}
 	if (StripForceFullDownloadIfPresent()) {
@@ -85,8 +81,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
 	}
 }
 
-CachingFileHandle::~CachingFileHandle() {
-}
+CachingFileHandle::~CachingFileHandle() = default;
 
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto &extended_info_p = path.extended_info;
@@ -101,22 +96,22 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	}
 
 	//! We do have 'force_full_download' - strip it
-	auto new_extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+	auto new_extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	*new_extended_info = extended_info;
 	new_extended_info->options.erase("force_full_download");
-	if (!new_extended_info->options.count("file_size")) {
-		new_extended_info->options["file_size"] = Value::UBIGINT(GetFileSize());
+	if (!new_extended_info->file_size.IsValid()) {
+		new_extended_info->file_size = GetFileSize();
 	}
 	path.extended_info = new_extended_info;
 	return force_full_download;
 }
 
 bool CachingFileHandle::CacheAllowed() const {
-	return CachingFileSystem::ShouldCacheFile(db, path.path) && ExternalFileCache::Get(db).IsEnabled();
+	return CachingFileSystem::ShouldCacheFile(path.path) && irs::Runtime::Get().FileCache().IsEnabled();
 }
 
-shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
-	annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+std::shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
+	absl::MutexLock guard(file_handle_mutex);
 	if (file_handle) {
 		return file_handle;
 	}
@@ -129,33 +124,33 @@ shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
 	return file_handle;
 }
 
-shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
+std::shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
 	if (!CacheAllowed()) {
 		return nullptr;
 	}
-	shared_ptr<InputFile> file;
-	optional<timestamp_t> deadline;
+	std::shared_ptr<InputFile> file;
+	std::optional<timestamp_t> deadline;
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		absl::MutexLock guard(file_handle_mutex);
 		file = cached_file;
 		deadline = cache_valid_until;
 	}
 	if (!file) {
 		auto current = info;
 		current.validation.cache_valid_until = deadline;
-		auto &cache = ExternalFileCache::Get(db);
+		auto &cache = irs::Runtime::Get().FileCache();
 		if (current.validation.IsCacheReuseProhibited() ||
 		    (Validate() && !deadline && !CacheValidation::HasValidationMetadata(current.validation))) {
 			cache.ForgetFile(path.path);
 			return nullptr;
 		}
-		shared_ptr<FileHandle> source;
+		std::shared_ptr<FileHandle> source;
 		{
-			annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+			absl::MutexLock guard(file_handle_mutex);
 			source = file_handle;
 		}
 		file = cache.OpenFile(path.path, current, Validate(), std::move(source));
-		annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		absl::MutexLock guard(file_handle_mutex);
 		if (!cached_file) {
 			cached_file = file;
 		}
@@ -169,44 +164,70 @@ shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
 }
 
 FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t location) {
-	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	auto buf = ExternalFileCache::AllocateUncached(nr_bytes);
 	auto handle = GetFileHandle();
-	const auto read_start = steady_clock::now();
+	const auto read_start = std::chrono::steady_clock::now();
 	handle->Read(context, buf.GetDataMutable(), nr_bytes, location);
 	if (auto valid_until = handle->file_system.GetCacheValidUntil(*handle)) {
-		const annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		const absl::MutexLock guard(file_handle_mutex);
 		CacheValidation::TightenDeadline(cache_valid_until, valid_until);
 	}
-	RecordReadThroughput(duration<double>(steady_clock::now() - read_start).count(), nr_bytes);
+	RecordReadThroughput(std::chrono::duration<double>(std::chrono::steady_clock::now() - read_start).count(), nr_bytes);
 	return OnePin(std::move(buf));
 }
 
-void CachingFileHandle::MapLocalFile() {
+void CachingFileHandle::Map() {
 	auto client = context.GetClientContext();
 	if (!client || CacheAllowed() || !OnDiskFile()) {
 		return;
 	}
 	auto mapping = MapForReading(*client, path.path, true, GetFileSize(), 0);
 	if (mapping) {
-		rows = make_shared_ptr<MappedRowSource>(shared_ptr<MemoryMappedFile>(std::move(mapping)), *client, nullptr);
+		rows = std::make_shared<MappedRowSource>(std::shared_ptr<MemoryMappedFile>(std::move(mapping)), *client, nullptr);
 	}
+}
+
+FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes, idx_t location) {
+	const auto &mapping = rows->Mapping();
+	const auto data = mapping->GetData(location, nr_bytes);
+	GetFileHandle()->ReadInPlace(context, nr_bytes, location);
+	std::vector<FilePin> pins;
+	pins.emplace_back(std::make_shared<MappedRange>(mapping, location, location + nr_bytes), data, nr_bytes);
+	return FileBufferHandleGroup(std::move(pins));
 }
 
 FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t location) {
 	const auto &mapping = rows->Mapping();
-	const auto data = mapping->GetData(location, nr_bytes);
-	rows->Want(location, location + nr_bytes);
-	GetFileHandle()->ReadInPlace(context, nr_bytes, location);
-	vector<FilePin> pins;
-	pins.emplace_back(make_shared_ptr<MappedRange>(mapping, location, location + nr_bytes), data, nr_bytes);
-	return FileBufferHandleGroup(std::move(pins));
+	if (!mapping->IsCached(location, nr_bytes)) {
+		mapping->Populate(location, nr_bytes);
+	}
+	return PinMapped(nr_bytes, location);
+}
+
+std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
+	mapped.Call([this] { Map(); });
+	if (rows) {
+		if (!rows->Mapping()->IsCached(location, nr_bytes)) {
+			return std::nullopt;
+		}
+		return PinMapped(nr_bytes, location);
+	}
+	if (CacheAllowed()) {
+		return std::nullopt;
+	}
+	auto buf = ExternalFileCache::AllocateUncached(nr_bytes);
+	if (!GetFileHandle()->TryReadWithoutWaiting(context, buf.GetDataMutable(), nr_bytes, location)) {
+		return std::nullopt;
+	}
+	return OnePin(std::move(buf));
 }
 
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t location) {
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	if (rows && nr_bytes >= MAPPED_READ_MIN_BYTES) {
+	mapped.Call([this] { Map(); });
+	if (rows) {
 		return ReadMapped(nr_bytes, location);
 	}
 	auto file = GetInputFile();
@@ -216,8 +237,8 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (location >= file->GetSize()) {
 		return FileBufferHandleGroup();
 	}
-	auto &cache = ExternalFileCache::Get(db);
-	vector<FilePin> pins;
+	auto &cache = irs::Runtime::Get().FileCache();
+	std::vector<FilePin> pins;
 	if (!file->HasSource()) {
 		pins = cache.TryPinRange(*file, location, nr_bytes);
 		if (pins.empty()) {
@@ -229,7 +250,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	}
 	if (file->ReuseForbidden()) {
 		cache.ForbidReuse(*file);
-		annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		absl::MutexLock guard(file_handle_mutex);
 		cached_file.reset();
 		cache_valid_until = timestamp_t::ninfinity();
 	}
@@ -245,7 +266,7 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
 	if (location >= size || nr_bytes == 0) {
 		return true;
 	}
-	const auto count = MinValue(nr_bytes, size - location);
+	const auto count = std::min(nr_bytes, size - location);
 	if (!file->HasSource()) {
 		if (file->GetCache().IsHeld(*file, location, count)) {
 			return true;
@@ -256,7 +277,7 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
 	return true;
 }
 
-string CachingFileHandle::GetPath() const {
+std::string CachingFileHandle::GetPath() const {
 	return path.path;
 }
 
@@ -268,7 +289,7 @@ timestamp_t CachingFileHandle::GetLastModifiedTime() {
 	return info.validation.last_modified;
 }
 
-string CachingFileHandle::GetVersionTag() {
+std::string CachingFileHandle::GetVersionTag() {
 	return info.validation.version_tag;
 }
 
@@ -277,7 +298,7 @@ const CacheValidationInfo &CachingFileHandle::GetValidationInfo() const {
 }
 
 bool CachingFileHandle::Validate() const {
-	if (!CachingFileSystem::ShouldCacheFile(db, path.path)) {
+	if (!CachingFileSystem::ShouldCacheFile(path.path)) {
 		// uncached files have no stale state to serve, so their metadata must always be read fresh
 		return true;
 	}
@@ -307,7 +328,7 @@ bool CachingFileHandle::OnDiskFile() {
 
 void ReadThroughputEstimator::AddSample(double seconds, idx_t bytes) {
 	const double b = static_cast<double>(bytes);
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	sample_count++;
 	sum_bytes += b;
 	sum_seconds += seconds;
@@ -316,7 +337,7 @@ void ReadThroughputEstimator::AddSample(double seconds, idx_t bytes) {
 }
 
 bool ReadThroughputEstimator::TryEstimate(NetworkThroughputEstimate &result) const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (sample_count < 2) {
 		return false;
 	}
@@ -359,9 +380,9 @@ idx_t CachingFileHandle::SeekPosition() {
 
 void CachingFileHandle::Seek(idx_t location) {
 	position = location;
-	shared_ptr<FileHandle> handle;
+	std::shared_ptr<FileHandle> handle;
 	{
-		const annotated_lock_guard<annotated_mutex> guard(file_handle_mutex);
+		const absl::MutexLock guard(file_handle_mutex);
 		handle = file_handle;
 	}
 	if (handle) {

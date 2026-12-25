@@ -11,7 +11,7 @@
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
 
 namespace duckdb {
 class Serializer;
@@ -27,23 +27,21 @@ public:
 	UpdateQueryNode();
 
 	//! The table to update
-	unique_ptr<TableRef> table;
+	std::unique_ptr<TableRef> table;
 	//! Optional FROM clause
-	unique_ptr<TableRef> from_table;
+	std::unique_ptr<TableRef> from_table;
 	//! keep track of optional returningList if statement contains a RETURNING keyword
-	vector<unique_ptr<ParsedExpression>> returning_list;
+	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 	//! The SET clause
-	unique_ptr<UpdateSetInfo> set_info;
-	//! bind the same way as ALTER TABLE expressions (table catalog preferred)
-	bool prioritize_table_when_binding = false;
+	std::unique_ptr<UpdateSetInfo> set_info;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const QueryNode *other) const override;
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

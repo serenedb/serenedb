@@ -1,0 +1,80 @@
+control substitution on
+
+# DOCS_TEST: role_defaults
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE DATABASE shop;
+
+statement ok
+CREATE ROLE reporting LOGIN PASSWORD 'secret';
+
+statement ok
+ALTER DATABASE shop SET TimeZone = 'Europe/Berlin';
+
+statement ok
+ALTER ROLE reporting SET statement_timeout = '30s';
+
+statement ok
+ALTER ROLE reporting IN DATABASE shop SET search_path = sales, public;
+
+# DOCS_TEST: role_session
+
+# DOCS_TEST_BODY
+
+connection reporting_shop user=reporting password=secret database=shop
+query
+SELECT current_setting('TimeZone') AS timezone,
+       current_setting('statement_timeout') AS statement_timeout,
+       current_setting('search_path') AS search_path;
+----
+timezone	statement_timeout	search_path
+Europe/Berlin	30s	sales, public
+
+# DOCS_TEST: set_global
+
+# DOCS_TEST_BODY
+
+statement ok
+SET GLOBAL statement_timeout = '10min';
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+10min
+
+# DOCS_TEST_END
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# DOCS_TEST: after_restart
+
+# DOCS_TEST_BODY
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+# DOCS_TEST: role_session_after_restart
+
+# DOCS_TEST_BODY
+
+connection reporting_shop user=reporting password=secret database=shop
+query
+SELECT current_setting('TimeZone') AS timezone,
+       current_setting('statement_timeout') AS statement_timeout,
+       current_setting('search_path') AS search_path;
+----
+timezone	statement_timeout	search_path
+Europe/Berlin	30s	sales, public

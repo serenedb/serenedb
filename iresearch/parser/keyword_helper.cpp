@@ -1,97 +1,115 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/identifier.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
+
+#include "iresearch/parser/peg/compiled_grammar.hpp"
+#include "iresearch/parser/peg/matcher.hpp"
+#include "pg/sql_utils.h"
 
 namespace duckdb {
+namespace {
 
-bool KeywordHelper::IsKeyword(std::string_view text, KeywordCategory category) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text) != category;
+bool ReadsAsNumberAfterDot(std::string_view name) {
+  return name.size() > 1 && name[0] == '_' && absl::ascii_isdigit(name[1]);
 }
+
+bool IsFreeEverywhere(std::string_view word) {
+  const auto category = KeywordHelper::KeywordCategoryType(word);
+  return category == KeywordCategory::KEYWORD_NONE ||
+         category == KeywordCategory::KEYWORD_UNRESERVED;
+}
+
+}  // namespace
 
 KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
+  return CompiledGrammar::Base().GetKeywordHelper().GetKeywordCategory(text);
 }
 
-bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
-	for (size_t i = 0; i < text.size(); i++) {
-		if (i > 0 && (text[i] >= '0' && text[i] <= '9')) {
-			continue;
-		}
-		if (text[i] >= 'a' && text[i] <= 'z') {
-			continue;
-		}
-		if (allow_caps) {
-			if (text[i] >= 'A' && text[i] <= 'Z') {
-				continue;
-			}
-		}
-		if (text[i] == '_') {
-			continue;
-		}
-		return true;
-	}
-	return IsKeyword(text);
+bool KeywordHelper::NamesColumns(std::string_view word) {
+  const auto& keywords = CompiledGrammar::Base().GetKeywordHelper();
+  const auto known = keywords.LookupKeyword(word);
+  return !known.IsKeyword() || known.HasAnyFlags(keywords.GetIdentifierMask(
+                                 SuggestionState::SUGGEST_COLUMN_NAME));
 }
 
-string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
-	string result;
-	result.reserve(text.size() + 2);
-	result += quote;
-	for (auto c : text) {
-		if (c == quote) {
-			// character matches quote - escape by adding the quote again
-			result += quote;
-		}
-		result += c;
-	}
-	result += quote;
-	return result;
+void KeywordHelper::AppendQuotedAndEscaped(std::string* out,
+                                           std::string_view text, char quote) {
+  out->reserve(out->size() + text.size() + 2);
+  out->push_back(quote);
+  for (const char c : text) {
+    if (c == quote) {
+      out->push_back(quote);
+    }
+    out->push_back(c);
+  }
+  out->push_back(quote);
 }
 
-string KeywordHelper::WriteQuoted(std::string_view text, char quote) {
-	// 1. Escapes all occurrences of 'quote' by doubling them (escape in SQL)
-	// 2. Adds quotes around the string
-	return WriteQuotedAndEscaped(text, quote);
+std::string KeywordHelper::WriteQuotedAndEscaped(std::string_view text,
+                                                 char quote) {
+  std::string result;
+  AppendQuotedAndEscaped(&result, text, quote);
+  return result;
 }
 
-static bool RequiresQuotesForPrinting(const string &text, bool allow_caps) {
-	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
-	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
-	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
+void SQLIdentifierFormatter::operator()(std::string* out,
+                                        std::string_view identifier) const {
+  if (ReadsAsNumberAfterDot(identifier) || !IsFreeEverywhere(identifier) ||
+      sdb::pg::RequiresQuotes(identifier)) {
+    KeywordHelper::AppendQuotedAndEscaped(out, identifier, '"');
+  } else {
+    out->append(identifier);
+  }
 }
 
-string KeywordHelper::WriteOptionallyQuoted(const string &text, char quote, bool allow_caps) {
-	if (!RequiresQuotesForPrinting(text, allow_caps)) {
-		return text;
-	}
-	return WriteQuotedAndEscaped(text, quote);
+std::string SQLIdentifier::ToString(std::string_view identifier) {
+  std::string result;
+  SQLIdentifierFormatter{}(&result, identifier);
+  return result;
 }
 
-SQLIdentifier::SQLIdentifier(const Identifier &id) : raw_string(id.GetIdentifierName()) {
+std::string SQLLabel::ToString(std::string_view label) {
+  return sdb::pg::LabelRequiresQuotes(label)
+           ? KeywordHelper::WriteQuotedAndEscaped(label, '"')
+           : std::string{label};
 }
 
-string SQLIdentifier::ToString(const string &identifier) {
-	if (!RequiresQuotesForPrinting(identifier, true)) {
-		return identifier;
-	}
-	return SQLQuotedIdentifier::ToString(identifier);
+std::string SQLQuotedIdentifier::ToString(std::string_view identifier) {
+  return KeywordHelper::WriteQuotedAndEscaped(identifier, '"');
 }
 
-string SQLIdentifier::ToString(const Identifier &identifier) {
-	return ToString(identifier.GetIdentifierName());
+std::string SQLString::ToString(std::string_view literal) {
+  return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
 }
 
-string SQLQuotedIdentifier::ToString(const string &identifier) {
-	return KeywordHelper::WriteQuotedAndEscaped(identifier, '"');
+std::string IdentifierPathToSQL(const std::vector<Identifier>& path) {
+  return absl::StrJoin(path, ".", SQLIdentifierFormatter{});
 }
 
-string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
-	return ToString(identifier.GetIdentifierName());
+void SQLStringFormatter::operator()(std::string* out,
+                                    std::string_view literal) const {
+  KeywordHelper::AppendQuotedAndEscaped(out, literal, '\'');
 }
 
-string SQLString::ToString(std::string_view literal) {
-	return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
-}
-
-} // namespace duckdb
+}  // namespace duckdb

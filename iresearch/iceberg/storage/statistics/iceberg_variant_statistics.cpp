@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/printer.hpp"
@@ -8,26 +7,32 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// Path / type extraction (ported from ducklake_variant_stats.cpp)
+// Path / type extraction
 //===--------------------------------------------------------------------===//
 
 //! Extract the variant field names from a stats path. The path inside the variant alternates
 //! "typed_value" / <field name>, e.g. {v, typed_value, person, typed_value, age, typed_value}
 //! starting at variant_field_start -> {"person", "age"}. An empty result denotes the root.
-static vector<string> ExtractVariantFieldNames(const vector<string> &path, idx_t variant_field_start) {
-	vector<string> field_names;
+static std::vector<std::string> ExtractVariantFieldNames(const std::vector<std::string> &path, idx_t variant_field_start) {
+	std::vector<std::string> field_names;
+	if (variant_field_start < path.size()) {
+		field_names.reserve((path.size() - variant_field_start) / 2);
+	}
 	for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
 		if (path[i] != "typed_value") {
 			throw InvalidInputException("Expected typed_value at position %d in variant stats path %s", i,
-			                            StringUtil::Join(path, "."));
+			                            absl::StrJoin(path, "."));
 		}
 		field_names.push_back(path[i + 1]);
 	}
@@ -36,7 +41,7 @@ static vector<string> ExtractVariantFieldNames(const vector<string> &path, idx_t
 
 //! Walk the variant shredding type to resolve the leaf type of a shredded field. The shredding type
 //! nests a "typed_value" field at every layer; struct fields recurse by name and lists by "element".
-static LogicalType ExtractVariantType(const LogicalType &variant_type, const vector<string> &field_names,
+static LogicalType ExtractVariantType(const LogicalType &variant_type, const std::vector<std::string> &field_names,
                                       idx_t field_idx = 0) {
 	if (variant_type.id() != LogicalTypeId::STRUCT) {
 		throw InvalidInputException("Expected variant shredding type to be a struct, found %s",
@@ -54,13 +59,13 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const vec
 		if (entry.second.id() == LogicalTypeId::LIST) {
 			if (field_name != "element") {
 				throw InvalidInputException("Found a list while resolving variant field %s - expected \"element\"",
-				                            StringUtil::Join(field_names, "."));
+				                            absl::StrJoin(field_names, "."));
 			}
 			return ExtractVariantType(ListType::GetChildType(entry.second), field_names, field_idx + 1);
 		}
 		if (entry.second.id() != LogicalTypeId::STRUCT) {
 			throw InvalidInputException("Expected struct while resolving variant field %s, found %s",
-			                            StringUtil::Join(field_names, "."), entry.second.ToString());
+			                            absl::StrJoin(field_names, "."), entry.second.ToString());
 		}
 		for (auto &typed_child : StructType::GetChildTypes(entry.second)) {
 			if (typed_child.first == field_name) {
@@ -68,7 +73,7 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const vec
 			}
 		}
 		throw InvalidInputException("Could not find variant field %s in shredding type %s",
-		                            StringUtil::Join(field_names, "."), variant_type.ToString());
+		                            absl::StrJoin(field_names, "."), variant_type.ToString());
 	}
 	throw InvalidInputException("Could not find typed_value in variant shredding type %s", variant_type.ToString());
 }
@@ -76,15 +81,13 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const vec
 //! Build a normalized Iceberg JSON path from a list of field names, e.g. {"person","age"} ->
 //! "$['person']['age']". Array "element" segments are omitted - per spec the path identifies the
 //! array field itself (e.g. "$['tags']") and bounds cover all values within the array.
-static string BuildJsonPath(const vector<string> &field_names) {
-	string result = "$";
+static std::string BuildJsonPath(const std::vector<std::string> &field_names) {
+	std::string result = "$";
 	for (auto &field_name : field_names) {
 		if (field_name == "element") {
 			continue;
 		}
-		result += "['";
-		result += field_name;
-		result += "']";
+		absl::StrAppend(&result, "['", field_name, "']");
 	}
 	return result;
 }
@@ -95,22 +98,16 @@ static string BuildJsonPath(const vector<string> &field_names) {
 
 //! Serialize a bounds object (a struct keyed by JSON path) to the parquet-variant encoding by casting
 //! it to VARIANT and calling variant_to_parquet_variant, then concatenating the metadata and value blobs.
-static optional<string> SerializeBoundsVariant(ClientContext &context, Value bounds_struct) {
+static std::optional<std::string> SerializeBoundsVariant(ClientContext &context, Value bounds_struct) {
 	auto variant_value = bounds_struct.DefaultTryCastAs(LogicalType::VARIANT());
 	if (!variant_value) {
 		return std::nullopt;
 	}
 
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(std::move(*variant_value)));
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundConstantExpression>(std::move(*variant_value)));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_to_parquet_variant", std::move(children), error);
-	if (!expr) {
-		return std::nullopt;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_to_parquet_variant", std::move(children));
 	Value result;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, result) || result.IsNull()) {
 		return std::nullopt;
@@ -122,15 +119,15 @@ static optional<string> SerializeBoundsVariant(ClientContext &context, Value bou
 		return std::nullopt;
 	}
 	// return metadata + value
-	return StringValue::Get(result_children[0]) + StringValue::Get(result_children[1]);
+	return absl::StrCat(StringValue::Get(result_children[0]), StringValue::Get(result_children[1]));
 }
 
 //===--------------------------------------------------------------------===//
 // IcebergVariantBounds
 //===--------------------------------------------------------------------===//
 
-void IcebergVariantBounds::AddStatsEntry(const vector<string> &full_path, idx_t variant_field_start,
-                                         const vector<Value> &col_stats) {
+void IcebergVariantBounds::AddStatsEntry(const std::vector<std::string> &full_path, idx_t variant_field_start,
+                                         const std::vector<Value> &col_stats) {
 	D_ASSERT(variant_field_start < full_path.size());
 	auto &leaf = full_path.back();
 
@@ -152,7 +149,7 @@ void IcebergVariantBounds::AddStatsEntry(const vector<string> &full_path, idx_t 
 
 	// check leafs have values. That means path is not fully shredded
 	if (leaf == "value") {
-		optional<idx_t> null_count, num_values;
+		std::optional<idx_t> null_count, num_values;
 		for (auto &child : col_stats) {
 			auto &child_children = StructValue::GetChildren(child);
 			if (StringValue::Get(child_children[0]) == "null_count") {
@@ -174,8 +171,8 @@ void IcebergVariantBounds::AddStatsEntry(const vector<string> &full_path, idx_t 
 
 	FieldBound bound;
 	bound.field_names = ExtractVariantFieldNames(full_path, variant_field_start);
-	optional<idx_t> null_count;
-	optional<idx_t> num_values;
+	std::optional<idx_t> null_count;
+	std::optional<idx_t> num_values;
 	bool is_leaf = false;
 	for (auto &stat : col_stats) {
 		auto &stat_children = StructValue::GetChildren(stat);
@@ -205,8 +202,8 @@ bool IcebergVariantBounds::HasBounds() const {
 	return variant_type_str && !fields.empty();
 }
 
-bool IcebergVariantBounds::Finalize(ClientContext &context, optional<string> &lower_blob,
-                                    optional<string> &upper_blob) {
+bool IcebergVariantBounds::Finalize(ClientContext &context, std::optional<std::string> &lower_blob,
+                                    std::optional<std::string> &upper_blob) {
 	if (!HasBounds()) {
 		return false;
 	}
@@ -244,7 +241,7 @@ bool IcebergVariantBounds::Finalize(ClientContext &context, optional<string> &lo
 			continue;
 		}
 		LogicalType leaf_type;
-		string json_path;
+		std::string json_path;
 		try {
 			leaf_type = ExtractVariantType(shredding_type, field.field_names);
 			json_path = BuildJsonPath(field.field_names);
@@ -290,16 +287,10 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 	// The parquet extension owns the canonical variant binary decoder; the iceberg extension does not link against
 	// it, so we decode through the registered 'variant_bytes_to_variant' scalar function (the inverse of
 	// 'variant_to_parquet_variant' that IcebergVariantBounds::Finalize uses to serialize the bounds).
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(Value::BLOB_RAW(blob.GetString())));
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::BLOB_RAW(blob.AsView())));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_bytes_to_variant", std::move(children), error);
-	if (!expr) {
-		return false;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_bytes_to_variant", std::move(children));
 	Value variant_value;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, variant_value) || variant_value.IsNull()) {
 		return false;
@@ -309,13 +300,13 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 }
 
 //! Reverse of BuildJsonPath: "$['person']['address']['zip']" -> {"person","address","zip"}, "$" -> {}.
-static vector<string> ParseJsonPathSegments(const string &path) {
-	vector<string> segments;
+static std::vector<std::string> ParseJsonPathSegments(const std::string &path) {
+	std::vector<std::string> segments;
 	size_t pos = 0;
-	while ((pos = path.find("['", pos)) != string::npos) {
+	while ((pos = path.find("['", pos)) != std::string::npos) {
 		pos += 2;
 		auto end = path.find("']", pos);
-		if (end == string::npos) {
+		if (end == std::string::npos) {
 			break;
 		}
 		segments.push_back(path.substr(pos, end - pos));
@@ -331,20 +322,20 @@ namespace {
 struct BoundNode {
 	bool is_leaf = false;
 	Value leaf;
-	vector<std::pair<string, unique_ptr<BoundNode>>> children;
+	std::vector<std::pair<std::string, std::unique_ptr<BoundNode>>> children;
 
-	BoundNode &Child(const string &key) {
+	BoundNode &Child(const std::string &key) {
 		for (auto &entry : children) {
 			if (entry.first == key) {
 				return *entry.second;
 			}
 		}
-		children.emplace_back(key, make_uniq<BoundNode>());
+		children.emplace_back(key, std::make_unique<BoundNode>());
 		return *children.back().second;
 	}
 };
 
-void InsertPath(BoundNode &root, const vector<string> &segments, const Value &value) {
+void InsertPath(BoundNode &root, const std::vector<std::string> &segments, const Value &value) {
 	BoundNode *node = &root;
 	for (auto &segment : segments) {
 		node = &node->Child(segment);
@@ -358,6 +349,7 @@ Value NodeToValue(const BoundNode &node) {
 		return node.leaf;
 	}
 	child_list_t<Value> struct_children;
+	struct_children.reserve(node.children.size());
 	for (auto &entry : node.children) {
 		struct_children.emplace_back(entry.first, NodeToValue(*entry.second));
 	}

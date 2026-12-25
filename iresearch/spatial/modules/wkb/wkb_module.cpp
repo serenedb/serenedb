@@ -2,8 +2,9 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/types/geometry.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 
 namespace duckdb {
 namespace {
@@ -11,7 +12,8 @@ namespace {
 struct WKBTypes {
 
 	static LogicalType WKB_BLOB() {
-		return LogicalType(LogicalTypeId::BLOB).WithAlias("WKB_BLOB");
+		static const auto type = LogicalType::Builtin(LogicalType::BLOB, irs::pg::kSdbWkbBlob, "WKB_BLOB");
+		return type;
 	}
 
 	static bool ToWKBCast(Vector &source, Vector &result, idx_t count, CastParameters &) {
@@ -28,31 +30,31 @@ struct WKBTypes {
 		}
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		// Register the WKB_BLOB type
-		loader.RegisterType("WKB_BLOB", WKB_BLOB());
+		loader.AddType("wkb_blob", WKB_BLOB(), irs::pg::kSdbWkbBlob);
 
 		// Also register casts
 		// WKB_BLOB -> GEOMETRY (Implicit)
-		loader.RegisterCastFunction(WKB_BLOB(), LogicalType::GEOMETRY(), FromWKBCast, 1);
+		loader.AddCastFunction(WKB_BLOB(), LogicalType::GEOMETRY(), FromWKBCast, 1);
 
 		// WKB_BLOB -> BLOB (Implicit)
-		loader.RegisterCastFunction(WKB_BLOB(), LogicalType::BLOB, DefaultCasts::ReinterpretCast, 1);
+		loader.AddCastFunction(WKB_BLOB(), LogicalType::BLOB, DefaultCasts::ReinterpretCast, 1);
 
 		// TODO: Remove support for this in the future
 		// GEOMETRY -> WKB_BLOB (Explicit)
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), WKB_BLOB(), ToWKBCast);
+		loader.AddCastFunction(LogicalType::GEOMETRY(), WKB_BLOB(), ToWKBCast);
 
 		// TODO: Remove support for this in the future
 		// BLOB -> WKB_BLOB (Explicit)
-		loader.RegisterCastFunction(LogicalType::BLOB, WKB_BLOB(), DefaultCasts::ReinterpretCast);
+		loader.AddCastFunction(LogicalType::BLOB, WKB_BLOB(), DefaultCasts::ReinterpretCast);
 	}
 };
 
 } // namespace
 
-void RegisterWKBModule(ExtensionLoader &loader) {
+void RegisterWKBModule(BuiltinFunctions &loader) {
 	WKBTypes::Register(loader);
 }
 

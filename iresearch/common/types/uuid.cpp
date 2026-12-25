@@ -1,7 +1,10 @@
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/random_engine.hpp"
+
+#include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
 
 namespace duckdb {
 
@@ -9,22 +12,6 @@ namespace duckdb {
 // Base UUID
 //////////////////
 bool BaseUUID::FromString(std::string_view str, hugeint_t &result, bool strict) {
-	auto hex2char = [](char ch) -> unsigned char {
-		if (ch >= '0' && ch <= '9') {
-			return UnsafeNumericCast<unsigned char>(ch - '0');
-		}
-		if (ch >= 'a' && ch <= 'f') {
-			return UnsafeNumericCast<unsigned char>(10 + ch - 'a');
-		}
-		if (ch >= 'A' && ch <= 'F') {
-			return UnsafeNumericCast<unsigned char>(10 + ch - 'A');
-		}
-		return 0;
-	};
-	auto is_hex = [](char ch) -> bool {
-		return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-	};
-
 	if (str.empty()) {
 		return false;
 	}
@@ -53,61 +40,50 @@ bool BaseUUID::FromString(std::string_view str, hugeint_t &result, bool strict) 
 		if (str[i] == '-') {
 			continue;
 		}
-		if (count >= 32 || !is_hex(str[i])) {
+		if (count >= 32 || !absl::IsHexDigit(str[i])) {
 			return false;
 		}
 		if (count >= 16) {
-			result.lower = (result.lower << 4) | hex2char(str[i]);
+			result.lower = (result.lower << 4) | static_cast<uint64_t>(absl::HexDigitValue(str[i]));
 		} else {
-			result.upper = (result.upper << 4) | hex2char(str[i]);
+			result.upper = (result.upper << 4) | absl::HexDigitValue(str[i]);
 		}
 		count++;
 	}
 	// Flip the first bit to make `order by uuid` same as `order by uuid::varchar`
-	result.upper ^= NumericLimits<int64_t>::Minimum();
+	result.upper ^= std::numeric_limits<int64_t>::min();
 	return count == 32;
 }
 
-void BaseUUID::ToString(hugeint_t input, char *buf) {
-	auto byte_to_hex = [](uint64_t byte_val, char *buf, idx_t &pos) {
-		D_ASSERT(byte_val <= 0xFF);
-		static char const HEX_DIGITS[] = "0123456789abcdef";
-		buf[pos++] = HEX_DIGITS[(byte_val >> 4) & 0xf];
-		buf[pos++] = HEX_DIGITS[byte_val & 0xf];
-	};
+void BaseUUID::BytesToString(const uint8_t *bytes, char *buf) {
+	char hex[32];
+	absl::BytesToHexStringInternal(bytes, hex, sizeof(hex) / 2);
+	memcpy(buf, hex, 8);
+	buf[8] = '-';
+	memcpy(buf + 9, hex + 8, 4);
+	buf[13] = '-';
+	memcpy(buf + 14, hex + 12, 4);
+	buf[18] = '-';
+	memcpy(buf + 19, hex + 16, 4);
+	buf[23] = '-';
+	memcpy(buf + 24, hex + 20, 12);
+}
 
+void BaseUUID::ToString(hugeint_t input, char *buf) {
 	// Flip back before convert to string
-	int64_t upper = int64_t(uint64_t(input.upper) ^ (uint64_t(1) << 63));
-	idx_t pos = 0;
-	byte_to_hex(upper >> 56 & 0xFF, buf, pos);
-	byte_to_hex(upper >> 48 & 0xFF, buf, pos);
-	byte_to_hex(upper >> 40 & 0xFF, buf, pos);
-	byte_to_hex(upper >> 32 & 0xFF, buf, pos);
-	buf[pos++] = '-';
-	byte_to_hex(upper >> 24 & 0xFF, buf, pos);
-	byte_to_hex(upper >> 16 & 0xFF, buf, pos);
-	buf[pos++] = '-';
-	byte_to_hex(upper >> 8 & 0xFF, buf, pos);
-	byte_to_hex(upper & 0xFF, buf, pos);
-	buf[pos++] = '-';
-	byte_to_hex(input.lower >> 56 & 0xFF, buf, pos);
-	byte_to_hex(input.lower >> 48 & 0xFF, buf, pos);
-	buf[pos++] = '-';
-	byte_to_hex(input.lower >> 40 & 0xFF, buf, pos);
-	byte_to_hex(input.lower >> 32 & 0xFF, buf, pos);
-	byte_to_hex(input.lower >> 24 & 0xFF, buf, pos);
-	byte_to_hex(input.lower >> 16 & 0xFF, buf, pos);
-	byte_to_hex(input.lower >> 8 & 0xFF, buf, pos);
-	byte_to_hex(input.lower & 0xFF, buf, pos);
+	uint8_t bytes[16];
+	absl::big_endian::Store64(bytes, uint64_t(input.upper) ^ (uint64_t(1) << 63));
+	absl::big_endian::Store64(bytes + 8, input.lower);
+	BytesToString(bytes, buf);
 }
 
 hugeint_t BaseUUID::FromUHugeint(uhugeint_t input) {
 	hugeint_t result;
 	result.lower = input.lower;
-	if (input.upper > uint64_t(NumericLimits<int64_t>::Maximum())) {
-		result.upper = int64_t(input.upper - uint64_t(NumericLimits<int64_t>::Maximum()) - 1);
+	if (input.upper > uint64_t(std::numeric_limits<int64_t>::max())) {
+		result.upper = int64_t(input.upper - uint64_t(std::numeric_limits<int64_t>::max()) - 1);
 	} else {
-		result.upper = int64_t(input.upper) - NumericLimits<int64_t>::Maximum() - 1;
+		result.upper = int64_t(input.upper) - std::numeric_limits<int64_t>::max() - 1;
 	}
 	return result;
 }
@@ -116,33 +92,17 @@ uhugeint_t BaseUUID::ToUHugeint(hugeint_t input) {
 	uhugeint_t result;
 	result.lower = input.lower;
 	if (input.upper >= 0) {
-		result.upper = uint64_t(input.upper) + uint64_t(NumericLimits<int64_t>::Maximum()) + 1;
+		result.upper = uint64_t(input.upper) + uint64_t(std::numeric_limits<int64_t>::max()) + 1;
 	} else {
-		result.upper = uint64_t(input.upper + NumericLimits<int64_t>::Maximum() + 1);
+		result.upper = uint64_t(input.upper + std::numeric_limits<int64_t>::max() + 1);
 	}
 	return result;
 }
 
 hugeint_t BaseUUID::Convert(const std::array<uint8_t, 16> &bytes) {
 	hugeint_t result;
-	result.upper = 0;
-	result.upper |= ((int64_t)bytes[0] << 56);
-	result.upper |= ((int64_t)bytes[1] << 48);
-	result.upper |= ((int64_t)bytes[2] << 40);
-	result.upper |= ((int64_t)bytes[3] << 32);
-	result.upper |= ((int64_t)bytes[4] << 24);
-	result.upper |= ((int64_t)bytes[5] << 16);
-	result.upper |= ((int64_t)bytes[6] << 8);
-	result.upper |= (int64_t)bytes[7];
-	result.lower = 0;
-	result.lower |= ((uint64_t)bytes[8] << 56);
-	result.lower |= ((uint64_t)bytes[9] << 48);
-	result.lower |= ((uint64_t)bytes[10] << 40);
-	result.lower |= ((uint64_t)bytes[11] << 32);
-	result.lower |= ((uint64_t)bytes[12] << 24);
-	result.lower |= ((uint64_t)bytes[13] << 16);
-	result.lower |= ((uint64_t)bytes[14] << 8);
-	result.lower |= (uint64_t)bytes[15];
+	result.upper = static_cast<int64_t>(absl::big_endian::Load64(bytes.data()));
+	result.lower = absl::big_endian::Load64(bytes.data() + 8);
 	return result;
 }
 
@@ -217,7 +177,7 @@ hugeint_t UUIDv7::GenerateRandomUUID(RandomEngine &engine) {
 
 	// Flip the top byte
 	auto result = Convert(bytes);
-	result.upper ^= NumericLimits<int64_t>::Minimum();
+	result.upper ^= std::numeric_limits<int64_t>::min();
 	return result;
 }
 
@@ -227,16 +187,8 @@ hugeint_t UUIDv7::GenerateRandomUUID() {
 
 void BaseUUID::ToBlob(hugeint_t input, data_ptr_t output) {
 	// Based on ParquetUUIDOperator::Operation from parquet extension
-	uint64_t high_bytes = static_cast<uint64_t>(input.upper) ^ (uint64_t(1) << 63);
-	uint64_t low_bytes = input.lower;
-	for (idx_t i = 0; i < sizeof(uint64_t); i++) {
-		auto shift_count = (sizeof(uint64_t) - i - 1) * 8;
-		output[i] = static_cast<uint8_t>((high_bytes >> shift_count) & 0xFF);
-	}
-	for (idx_t i = 0; i < sizeof(uint64_t); i++) {
-		auto shift_count = (sizeof(uint64_t) - i - 1) * 8;
-		output[sizeof(uint64_t) + i] = static_cast<uint8_t>((low_bytes >> shift_count) & 0xFF);
-	}
+	absl::big_endian::Store64(output, static_cast<uint64_t>(input.upper) ^ (uint64_t(1) << 63));
+	absl::big_endian::Store64(output + 8, input.lower);
 }
 
 } // namespace duckdb

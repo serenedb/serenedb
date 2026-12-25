@@ -1,86 +1,41 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/drop_info.hpp"
+
 #include <absl/strings/str_cat.h>
+
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 
 namespace duckdb {
 
-DropInfo::DropInfo() : ParseInfo(TYPE), cascade(false) {
+std::string DropInfo::ToString() const {
+  return absl::StrCat(
+    "DROP ",
+    !persistent   ? ""
+    : *persistent ? "PERSISTENT "
+                  : "TEMPORARY ",
+    magic_enum::enum_name(type), if_exists ? " IF EXISTS " : " ",
+    duckdb::ToString(objects), table.empty() ? "" : " ON ",
+    table.empty() ? std::string{} : table.ToString(),
+    force ? " WITH (FORCE)" : "", cascade ? " CASCADE" : "", ";");
 }
 
-DropInfo::DropInfo(const DropInfo &info)
-    : ParseInfo(info.info_type), RoutineReference(info), type(info.type), if_not_found(info.if_not_found),
-      cascade(info.cascade), allow_drop_internal(info.allow_drop_internal), is_procedure(info.is_procedure),
-      is_routine(info.is_routine), is_macro(info.is_macro), objects(info.objects),
-      extra_drop_info(info.extra_drop_info ? info.extra_drop_info->Copy() : nullptr),
-      qualified_name(info.qualified_name) {
-}
-
-unique_ptr<DropInfo> DropInfo::Copy() const {
-	return make_uniq<DropInfo>(*this);
-}
-
-static string ObjectToSQL(const QualifiedName &name, const vector<LogicalType> &func_parameters, bool has_func_args) {
-	auto result = name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (has_func_args) {
-		result += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
-	}
-	return result;
-}
-
-string DropInfo::ToString() const {
-	string result = "";
-	if (type == CatalogType::PREPARED_STATEMENT) {
-		if (extra_drop_info) {
-			absl::StrAppend(&result, "DISCARD ", magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target));
-		} else if (GetQualifiedName().Name().empty()) {
-			result += "DEALLOCATE ALL";
-		} else {
-			result += "DEALLOCATE PREPARE ";
-			result += SQLIdentifier(GetQualifiedName().Name());
-		}
-	} else {
-		result += "DROP";
-		if (is_routine) {
-			result += " ROUTINE";
-		} else if (is_procedure) {
-			result += " PROCEDURE";
-		} else if (type == CatalogType::MACRO_ENTRY && !is_macro) {
-			result += " FUNCTION";
-		} else {
-			result += " " + ParseInfo::TypeToString(type);
-		}
-		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-			result += " IF EXISTS";
-		}
-		vector<string> targets;
-		for (auto &object : objects) {
-			targets.push_back(ObjectToSQL(object.name, object.func_parameters, object.has_func_args));
-		}
-		result += " " + StringUtil::Join(targets, ", ");
-		if (type == CatalogType::TRIGGER_ENTRY && extra_drop_info) {
-			auto &trigger_info = extra_drop_info->Cast<ExtraDropTriggerInfo>();
-			if (trigger_info.base_table) {
-				result += " ON ";
-				result += trigger_info.base_table->Cast<BaseTableRef>().ToString();
-			}
-		}
-		if (type == CatalogType::SECRET_ENTRY && extra_drop_info) {
-			// Preserve the `FROM <storage>` storage specifier so `DROP SECRET <name> FROM <storage>` round-trips.
-			auto &secret_info = extra_drop_info->Cast<ExtraDropSecretInfo>();
-			if (!secret_info.secret_storage.empty()) {
-				result += " FROM " + SQLIdentifier(secret_info.secret_storage);
-			}
-		}
-		if (cascade) {
-			result += " CASCADE";
-		}
-	}
-	result += ";";
-	return result;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

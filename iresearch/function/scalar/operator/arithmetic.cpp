@@ -1,8 +1,7 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/settings.hpp"
 
@@ -28,6 +27,9 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <cmath>
 #include <limits>
 
@@ -35,59 +37,42 @@ namespace duckdb {
 
 template <class OP>
 static scalar_function_t GetScalarIntegerFunction(PhysicalType type) {
-	scalar_function_t function;
 	switch (type) {
 	case PhysicalType::INT8:
-		function = &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
 	case PhysicalType::INT16:
-		function = &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
 	case PhysicalType::INT32:
-		function = &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
 	case PhysicalType::INT64:
-		function = &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
 	case PhysicalType::INT128:
-		function = &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
 	case PhysicalType::UINT8:
-		function = &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
 	case PhysicalType::UINT16:
-		function = &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
 	case PhysicalType::UINT32:
-		function = &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
 	case PhysicalType::UINT64:
-		function = &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
 	case PhysicalType::UINT128:
-		function = &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", TypeIdToString(type));
+		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", magic_enum::enum_name(type));
 	}
-	return function;
 }
 
 template <class OP>
 static scalar_function_t GetScalarBinaryFunction(PhysicalType type) {
-	scalar_function_t function;
 	switch (type) {
 	case PhysicalType::FLOAT:
-		function = &ScalarFunction::BinaryFunction<float, float, float, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<float, float, float, OP>;
 	case PhysicalType::DOUBLE:
-		function = &ScalarFunction::BinaryFunction<double, double, double, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<double, double, double, OP>;
 	default:
-		function = GetScalarIntegerFunction<OP>(type);
-		break;
+		return GetScalarIntegerFunction<OP>(type);
 	}
-	return function;
 }
 
 template <class T>
@@ -194,8 +179,8 @@ struct DecimalArithmeticBindData : public FunctionData {
 	DecimalArithmeticBindData() : check_overflow(false) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto res = make_uniq<DecimalArithmeticBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto res = std::make_unique<DecimalArithmeticBindData>();
 		res->check_overflow = check_overflow;
 		return std::move(res);
 	}
@@ -209,7 +194,7 @@ struct DecimalArithmeticBindData : public FunctionData {
 };
 
 template <class OP, class PROPAGATE, class BASEOP>
-unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 2);
@@ -284,7 +269,7 @@ unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, Functio
 }
 
 template <class PROPAGATE, class BASEOP>
-unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 2);
@@ -326,10 +311,10 @@ unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, Functi
 }
 
 template <bool IS_MODULO = false>
-unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionInput &input) {
+std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 
 	// get the max width and scale of the input arguments
 	uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
@@ -346,11 +331,11 @@ unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionIn
 		if (width > max_width) {
 			max_width = width;
 		}
-		max_scale = MaxValue<uint8_t>(scale, max_scale);
-		max_width_over_scale = MaxValue<uint8_t>(width - scale, max_width_over_scale);
+		max_scale = std::max<uint8_t>(scale, max_scale);
+		max_width_over_scale = std::max<uint8_t>(width - scale, max_width_over_scale);
 	}
 	D_ASSERT(max_width > 0);
-	uint8_t required_width = MaxValue<uint8_t>(max_scale + max_width_over_scale, max_width);
+	uint8_t required_width = std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
 	if (!IS_MODULO) {
 		// for addition/subtraction, we add 1 to the width to ensure we don't overflow
 		required_width = NumericCast<uint8_t>(required_width + 1);
@@ -380,7 +365,7 @@ unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionIn
 }
 
 template <class OP, class OPOVERFLOWCHECK, bool IS_SUBTRACT = false>
-unique_ptr<FunctionData> BindDecimalAddSubtract(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalAddSubtract(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 
 	auto bind_data = BindDecimalArithmetic(input);
@@ -411,11 +396,11 @@ void SerializeDecimalArithmetic(Serializer &serializer, const optional_ptr<Funct
 
 // TODO this is partially duplicated from the bind
 template <class OP, class OPOVERFLOWCHECK, bool IS_SUBTRACT = false>
-unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer, BoundScalarFunction &bound_function) {
+std::unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer, BoundScalarFunction &bound_function) {
 	//	// re-change the function pointers
 	auto check_overflow = deserializer.ReadProperty<bool>(100, "check_overflow");
 	auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
-	auto arguments = deserializer.ReadProperty<vector<LogicalType>>(102, "arguments");
+	auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(102, "arguments");
 	if (check_overflow) {
 		bound_function.SetFunctionCallback(GetScalarBinaryFunction<OPOVERFLOWCHECK>(return_type.InternalType()));
 	} else {
@@ -425,12 +410,12 @@ unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer
 	bound_function.SetReturnType(return_type);
 	bound_function.GetArguments() = arguments;
 
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 	bind_data->check_overflow = check_overflow;
 	return std::move(bind_data);
 }
 
-unique_ptr<FunctionData> NopDecimalBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> NopDecimalBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -446,11 +431,11 @@ bool IntegerOverflowWraps(ClientContext &context) {
 void BindWrappingArithmetic(BoundScalarFunction &bound_function, scalar_function_t function) {
 	bound_function.SetFunctionCallback(std::move(function));
 	bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-	bound_function.SetArgProperties({});
+	bound_function.DropArgProperties();
 }
 
 template <class CHECKED_OP>
-unique_ptr<FunctionData> BindIntegerArithmetic(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindIntegerArithmetic(BindScalarFunctionInput &input) {
 	if (IntegerOverflowWraps(input.GetClientContext())) {
 		auto &bound_function = input.GetBoundFunction();
 		BindWrappingArithmetic(bound_function, GetOverflowCheckFunction<CHECKED_OP, IntegerOverflowMode::WRAP>(
@@ -748,8 +733,8 @@ struct DecimalNegateBindData : public FunctionData {
 	DecimalNegateBindData() : bound_type(LogicalTypeId::INVALID) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto res = make_uniq<DecimalNegateBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto res = std::make_unique<DecimalNegateBindData>();
 		res->bound_type = bound_type;
 		return std::move(res);
 	}
@@ -762,83 +747,28 @@ struct DecimalNegateBindData : public FunctionData {
 	LogicalTypeId bound_type;
 };
 
-static unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
-	auto bind_data = make_uniq<DecimalNegateBindData>();
+	auto bind_data = std::make_unique<DecimalNegateBindData>();
 
 	auto &decimal_type = arguments[0]->GetReturnType();
-	auto width = DecimalType::GetWidth(decimal_type);
-	if (width <= Decimal::MAX_WIDTH_INT16) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::SMALLINT));
-	} else if (width <= Decimal::MAX_WIDTH_INT32) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::INTEGER));
-	} else if (width <= Decimal::MAX_WIDTH_INT64) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::BIGINT));
-	} else {
-		D_ASSERT(width <= Decimal::MAX_WIDTH_INT128);
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::HUGEINT));
-	}
+	bound_function.SetFunctionCallback(
+	    GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(decimal_type.InternalType()));
 	decimal_type.Verify();
 	bound_function.GetArguments()[0] = decimal_type;
 	bound_function.SetReturnType(decimal_type);
 	return nullptr;
 }
 
-template <class T>
-static T NegateWrapping(T value) {
-	if constexpr (std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>) {
-		return -value;
-	} else {
-		using UNSIGNED = std::make_unsigned_t<T>;
-		return static_cast<T>(static_cast<UNSIGNED>(0) - static_cast<UNSIGNED>(value));
-	}
-}
-
-template <class T>
-static void WrappingNegateFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<T, T>(input.data[0], result, NegateWrapping<T>);
-}
-
-static scalar_function_t GetWrappingNegateFunction(PhysicalType type) {
-	switch (type) {
-	case PhysicalType::INT8:
-		return WrappingNegateFunction<int8_t>;
-	case PhysicalType::INT16:
-		return WrappingNegateFunction<int16_t>;
-	case PhysicalType::INT32:
-		return WrappingNegateFunction<int32_t>;
-	case PhysicalType::INT64:
-		return WrappingNegateFunction<int64_t>;
-	case PhysicalType::INT128:
-		return WrappingNegateFunction<hugeint_t>;
-	case PhysicalType::UINT8:
-		return WrappingNegateFunction<uint8_t>;
-	case PhysicalType::UINT16:
-		return WrappingNegateFunction<uint16_t>;
-	case PhysicalType::UINT32:
-		return WrappingNegateFunction<uint32_t>;
-	case PhysicalType::UINT64:
-		return WrappingNegateFunction<uint64_t>;
-	case PhysicalType::UINT128:
-		return WrappingNegateFunction<uhugeint_t>;
-	default:
-		throw InternalException("Unimplemented type for GetWrappingNegateFunction: %s", TypeIdToString(type));
-	}
-}
-
-static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	D_ASSERT(input.GetArguments().size() == 1);
 
 	if (bound_function.GetReturnType().IsIntegral() && IntegerOverflowWraps(input.GetClientContext())) {
-		BindWrappingArithmetic(bound_function,
-		                       GetWrappingNegateFunction(bound_function.GetReturnType().InternalType()));
+		BindWrappingArithmetic(bound_function, GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::WRAP>(
+		                                           bound_function.GetReturnType().InternalType()));
 		return nullptr;
 	}
 
@@ -870,7 +800,8 @@ static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input
 	}
 	bound_function.GetArguments()[0] = promoted_type;
 	bound_function.SetReturnType(promoted_type);
-	bound_function.SetFunctionCallback(ScalarFunction::GetScalarUnaryFunction<NegateOperator>(promoted_type));
+	bound_function.SetFunctionCallback(
+	    GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(promoted_type.InternalType()));
 	return nullptr;
 }
 
@@ -890,7 +821,10 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &type) {
 		return func;
 	} else {
 		D_ASSERT(type.IsNumeric());
-		ScalarFunction func("-", {type}, type, ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
+		ScalarFunction func("-", {type}, type,
+		                    type.IsIntegral()
+		                        ? GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(type.InternalType())
+		                        : ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
 		                    IntegerNegateBind);
 		func.SetFallible();
 		func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
@@ -1095,11 +1029,11 @@ struct MultiplyPropagateStatistics {
 	}
 };
 
-unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 
 	uint8_t result_width = 0, result_scale = 0;
 	uint8_t max_width = 0;
@@ -1113,7 +1047,7 @@ unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input) {
 			throw InternalException("Could not convert type %s to a decimal?",
 			                        arguments[i]->GetReturnType().ToString());
 		}
-		max_width = MaxValue<uint8_t>(width, max_width);
+		max_width = std::max<uint8_t>(width, max_width);
 		result_width += width;
 		result_scale += scale;
 	}
@@ -1235,7 +1169,7 @@ hugeint_t DivideOperator::Operation(hugeint_t left, hugeint_t right) {
 template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
-	if (!TryMultiplyOperator::Operation<interval_t, double, interval_t>(left, 1.0 / right, result)) {
+	if (!TryDivideInterval(left, right, result)) {
 		throw OutOfRangeException("Overflow in INTERVAL division");
 	}
 
@@ -1244,18 +1178,20 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 
 namespace {
 
-[[noreturn]] void ThrowDivisionByZero(ExpressionState &state) {
-	auto message = StringUtil::Format("Division by zero in expression %s. Use TRY(...) to return NULL for this "
-	                                  "expression, or SET error_on_division_by_zero=false to return NULL for all "
-	                                  "divisions by zero.",
-	                                  state.expr.ToString());
-	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
-		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
-	}
-	throw InvalidInputException(message);
+[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
+	throw Exception(ExceptionType::DIVIDE_BY_ZERO,
+	                absl::StrCat("Division by zero in expression ", state.expr.ToString(),
+	                             ". Use TRY(...) to return NULL for this expression."));
 }
 
-template <bool NULL_ON_ZERO>
+[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {
+	throw OutOfRangeException("Overflow in division of %d / %d", left, right);
+}
+
+[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(hugeint_t left, hugeint_t right) {
+	throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
+}
+
 struct BinaryNumericDivideWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
@@ -1263,50 +1199,40 @@ struct BinaryNumericDivideWrapper {
 			if constexpr (std::is_same_v<OP, ModuloOperator>) {
 				return 0;
 			} else {
-				throw OutOfRangeException("Overflow in division of %d / %d", left, right);
+				ThrowDivisionOverflow(int64_t(left), int64_t(right));
 			}
 		} else if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				ThrowDivisionByZero(fun.get());
-			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
-template <bool NULL_ON_ZERO>
 struct BinaryZeroCheckWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
 		if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				if constexpr (std::is_floating_point_v<LEFT_TYPE>) {
-					if (Value::IsNan(left)) {
-						return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
-					}
+			if constexpr (std::is_floating_point_v<LEFT_TYPE>) {
+				if (Value::IsNan(left)) {
+					return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 				}
-				ThrowDivisionByZero(fun.get());
 			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
-template <bool NULL_ON_ZERO>
 struct BinaryNumericDivideHugeintWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
@@ -1314,31 +1240,27 @@ struct BinaryNumericDivideHugeintWrapper {
 			if constexpr (std::is_same_v<OP, ModuloOperator>) {
 				return RESULT_TYPE(0);
 			} else {
-				throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
+				ThrowDivisionOverflow(left, right);
 			}
 		} else if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				ThrowDivisionByZero(fun.get());
-			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
 template <class TA, class TB, class TC, class OP, class ZWRAPPER>
 void BinaryScalarFunctionZeroCheck(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::ExecuteWithWrapper<TA, TB, TC, OP, ZWRAPPER>(input.data[0], input.data[1], result, input.size(),
-	                                                             reference<ExpressionState>(state));
+	                                                             std::reference_wrapper<ExpressionState>(state));
 }
 
-template <class T, class OP, bool NULL_ON_ZERO>
+template <class T, class OP>
 void BinaryFloatingPointZeroCheck(DataChunk &input, ExpressionState &state, Vector &result) {
 	bool zero = false;
 	BinaryExecutor::Execute<T, T, T>(input.data[0], input.data[1], result, input.size(), [&](T left, T right) {
@@ -1346,86 +1268,65 @@ void BinaryFloatingPointZeroCheck(DataChunk &input, ExpressionState &state, Vect
 		return OP::template Operation<T, T, T>(left, right);
 	});
 	if (zero) {
-		BinaryScalarFunctionZeroCheck<T, T, T, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>(input, state, result);
+		BinaryScalarFunctionZeroCheck<T, T, T, OP, BinaryZeroCheckWrapper>(input, state, result);
 	}
 }
 
-template <class OP, bool NULL_ON_ZERO>
+template <class OP>
 scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
 	switch (type) {
 	case PhysicalType::INT8:
-		return BinaryScalarFunctionZeroCheck<int8_t, int8_t, int8_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int8_t, int8_t, int8_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT16:
-		return BinaryScalarFunctionZeroCheck<int16_t, int16_t, int16_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int16_t, int16_t, int16_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT32:
-		return BinaryScalarFunctionZeroCheck<int32_t, int32_t, int32_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int32_t, int32_t, int32_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT64:
-		return BinaryScalarFunctionZeroCheck<int64_t, int64_t, int64_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int64_t, int64_t, int64_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::UINT8:
-		return BinaryScalarFunctionZeroCheck<uint8_t, uint8_t, uint8_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint8_t, uint8_t, uint8_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT16:
-		return BinaryScalarFunctionZeroCheck<uint16_t, uint16_t, uint16_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint16_t, uint16_t, uint16_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT32:
-		return BinaryScalarFunctionZeroCheck<uint32_t, uint32_t, uint32_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint32_t, uint32_t, uint32_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT64:
-		return BinaryScalarFunctionZeroCheck<uint64_t, uint64_t, uint64_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint64_t, uint64_t, uint64_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::INT128:
-		return BinaryScalarFunctionZeroCheck<hugeint_t, hugeint_t, hugeint_t, OP,
-		                                     BinaryNumericDivideHugeintWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<hugeint_t, hugeint_t, hugeint_t, OP, BinaryNumericDivideHugeintWrapper>;
 	case PhysicalType::UINT128:
-		return BinaryScalarFunctionZeroCheck<uhugeint_t, uhugeint_t, uhugeint_t, OP,
-		                                     BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uhugeint_t, uhugeint_t, uhugeint_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::FLOAT:
-		return BinaryFloatingPointZeroCheck<float, OP, NULL_ON_ZERO>;
+		return BinaryFloatingPointZeroCheck<float, OP>;
 	case PhysicalType::DOUBLE:
-		return BinaryFloatingPointZeroCheck<double, OP, NULL_ON_ZERO>;
+		return BinaryFloatingPointZeroCheck<double, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetBinaryFunctionZeroCheck");
 	}
 }
 
 template <class OP>
-scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type, bool null_on_zero) {
-	if (null_on_zero) {
-		return GetBinaryFunctionZeroCheck<OP, true>(type);
-	}
-	return GetBinaryFunctionZeroCheck<OP, false>(type);
+std::unique_ptr<FunctionData> BindDivisionByZero(BindScalarFunctionInput &input) {
+	auto &bound_function = input.GetBoundFunction();
+	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
+	return nullptr;
 }
 
-template <class OP>
-unique_ptr<FunctionData> BindDivisionByZero(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
+std::unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
-	auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(context);
 	bound_function.SetFunctionCallback(
-	    GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType(), null_on_zero));
-	return nullptr;
-}
-
-unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
-	auto &bound_function = input.GetBoundFunction();
-	if (!Settings::Get<ErrorOnDivisionByZeroSetting>(context)) {
-		bound_function.SetFunctionCallback(BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator,
-		                                                                 BinaryZeroCheckWrapper<true>>);
-	} else {
-		bound_function.SetFunctionCallback(BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator,
-		                                                                 BinaryZeroCheckWrapper<false>>);
-	}
+	    BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator, BinaryZeroCheckWrapper>);
 	return nullptr;
 }
 
 template <class OP>
-unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
 	if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
 		bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(bound_function.GetReturnType().InternalType()));
 	} else {
-		auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(context);
-		bound_function.SetFunctionCallback(
-		    GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType(), null_on_zero));
+		bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
 	}
 	return nullptr;
 }
@@ -1469,12 +1370,67 @@ struct DividePropagateStatistics {
 // When propagation fails the divisor range may contain zero, and division by zero either raises or (with
 // error_on_division_by_zero=false) produces NULLs that the inputs do not have: return no statistics instead of the
 // validity-only statistics that PropagateNumericStats falls back to.
-unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
-	auto stats = PropagateNumericStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+template <class OP, class PROPAGATE, class BASEOP>
+std::unique_ptr<BaseStatistics> PropagateIntegerDivisionStats(ClientContext &context, FunctionStatisticsInput &input) {
+	auto stats = PropagateNumericStats<OP, PROPAGATE, BASEOP>(context, input);
 	if (stats && !NumericStats::HasMinMax(*stats)) {
 		return nullptr;
 	}
 	return stats;
+}
+
+std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+}
+
+bool TryModuloRange(hugeint_t lmin, hugeint_t lmax, hugeint_t rmin, hugeint_t rmax, hugeint_t type_min, hugeint_t &min,
+                    hugeint_t &max) {
+	const hugeint_t zero(0);
+	if (rmin <= zero && rmax >= zero) {
+		return false;
+	}
+	if (rmax == hugeint_t(-1) && lmin == type_min) {
+		return false;
+	}
+	const hugeint_t bound = rmin > zero ? rmax - hugeint_t(1) : -(rmin + hugeint_t(1));
+	min = lmin < zero ? std::max<hugeint_t>(lmin, -bound) : zero;
+	max = lmax > zero ? std::min<hugeint_t>(lmax, bound) : zero;
+	return true;
+}
+
+struct ModuloPropagateStatistics {
+	template <class T>
+	static hugeint_t Widen(T value) {
+		if constexpr (std::is_same_v<T, hugeint_t>) {
+			return value;
+		} else {
+			return Hugeint::Convert(value);
+		}
+	}
+
+	template <class T, class OP>
+	static bool Operation(const LogicalType &type, BaseStatistics &lstats, BaseStatistics &rstats, Value &new_min,
+	                      Value &new_max) {
+		D_ASSERT(NumericStats::HasMinMax(lstats) && NumericStats::HasMinMax(rstats));
+		if constexpr (std::is_same_v<T, uhugeint_t>) {
+			return true;
+		} else {
+			hugeint_t min(0);
+			hugeint_t max(0);
+			if (!TryModuloRange(Widen(NumericStats::GetMin<T>(lstats)), Widen(NumericStats::GetMax<T>(lstats)),
+			                    Widen(NumericStats::GetMin<T>(rstats)), Widen(NumericStats::GetMax<T>(rstats)),
+			                    Widen(NumericLimits<T>::Minimum()), min, max)) {
+				return true;
+			}
+			new_min = NumericStatsValue(type, Hugeint::Cast<T>(min));
+			new_max = NumericStatsValue(type, Hugeint::Cast<T>(max));
+			return false;
+		}
+	}
+};
+
+std::unique_ptr<BaseStatistics> PropagateIntegerModuloStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<ModuloOperator, ModuloPropagateStatistics, ModuloOperator>(context, input);
 }
 
 } // namespace
@@ -1521,7 +1477,7 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
 // % [modulo]
 //===--------------------------------------------------------------------===//
 template <class OP>
-static unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto bind_data = BindDecimalArithmetic<true>(input);
 	// now select the physical function to execute
@@ -1533,8 +1489,7 @@ static unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input
 		bound_function.SetReturnType(LogicalType::DOUBLE);
 	}
 	auto &result_type = bound_function.GetReturnType();
-	auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(input.GetClientContext());
-	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(result_type.InternalType(), null_on_zero));
+	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(result_type.InternalType()));
 	return std::move(bind_data);
 }
 
@@ -1566,7 +1521,8 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
 		} else if (type.id() == LogicalTypeId::DECIMAL) {
 			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDecimalModulo<ModuloOperator>));
 		} else {
-			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>));
+			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>,
+			                                  PropagateIntegerModuloStats));
 		}
 	}
 	modulo.SetFallible();

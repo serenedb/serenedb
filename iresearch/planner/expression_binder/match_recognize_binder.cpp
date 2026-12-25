@@ -3,9 +3,8 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
@@ -19,6 +18,13 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -28,25 +34,25 @@ namespace duckdb {
 //! The field a value travels in while it is carried to the row that reports it
 static constexpr const char *MATCH_RECOGNIZE_VALUE_FIELD = "v";
 
-static unique_ptr<ParsedExpression> CreateStructExtract(unique_ptr<ParsedExpression> value, const string &child_name) {
-	vector<unique_ptr<ParsedExpression>> children;
+static std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> value, const std::string &child_name) {
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(value));
 	children.push_back(ConstantExpression::String(child_name));
-	return make_uniq<FunctionExpression>("struct_extract", std::move(children));
+	return FunctionExpression::Builtin("struct_extract", std::move(children));
 }
 
-static unique_ptr<ParsedExpression> CreateStructExtract(const string &column_name, const string &child_name) {
-	return CreateStructExtract(make_uniq<ColumnRefExpression>(Identifier(column_name)), child_name);
+static std::unique_ptr<ParsedExpression> CreateStructExtract(const std::string &column_name, const std::string &child_name) {
+	return CreateStructExtract(std::make_unique<ColumnRefExpression>(Identifier(column_name)), child_name);
 }
 
-unique_ptr<ParsedExpression> MatchRecognizeStateField(const string &state, const string &field) {
+std::unique_ptr<ParsedExpression> MatchRecognizeStateField(const std::string &state, const std::string &field) {
 	return CreateStructExtract(state, field);
 }
 
 //! read. The row the match is reported on is not one of them.
-static unique_ptr<ParsedExpression> OnlyWhenMatched(const string &state, unique_ptr<ParsedExpression> value) {
-	auto in_match = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
-	auto result = make_uniq<CaseExpression>();
+static std::unique_ptr<ParsedExpression> OnlyWhenMatched(const std::string &state, std::unique_ptr<ParsedExpression> value) {
+	auto in_match = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
+	auto result = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = std::move(in_match);
 	check.then_expr = std::move(value);
@@ -57,14 +63,14 @@ static unique_ptr<ParsedExpression> OnlyWhenMatched(const string &state, unique_
 
 //! struct_pack(v := <value>) is never NULL, which keeps a NULL the value holds apart from the NULL that
 //! masks a row the variable did not match - the one MatchScopedValue walks back over
-static unique_ptr<ParsedExpression> PackValue(const string &state, unique_ptr<ParsedExpression> value) {
+static std::unique_ptr<ParsedExpression> PackValue(const std::string &state, std::unique_ptr<ParsedExpression> value) {
 	value->SetAlias(Identifier(MATCH_RECOGNIZE_VALUE_FIELD));
-	vector<unique_ptr<ParsedExpression>> fields;
+	std::vector<std::unique_ptr<ParsedExpression>> fields;
 	fields.push_back(std::move(value));
-	auto packed = make_uniq<FunctionExpression>("struct_pack", std::move(fields));
+	auto packed = FunctionExpression::Builtin("struct_pack", std::move(fields));
 
-	auto in_match = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
-	auto result = make_uniq<CaseExpression>();
+	auto in_match = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
+	auto result = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = std::move(in_match);
 	check.then_expr = std::move(packed);
@@ -75,20 +81,20 @@ static unique_ptr<ParsedExpression> PackValue(const string &state, unique_ptr<Pa
 
 //! CASE WHEN <classifier> IN (symbols) THEN <column> END - NULL on every row none of them matched.
 //! A plain pattern variable stands for itself; a SUBSET name stands for all of its members.
-static unique_ptr<ParsedExpression> ClassifierMatches(const string &state, const vector<string> &symbols) {
+static std::unique_ptr<ParsedExpression> ClassifierMatches(const std::string &state, const std::vector<std::string> &symbols) {
 	D_ASSERT(!symbols.empty());
-	vector<unique_ptr<ParsedExpression>> in_children;
+	std::vector<std::unique_ptr<ParsedExpression>> in_children;
 	in_children.push_back(CreateStructExtract(state, "classifier"));
 	for (auto &symbol : symbols) {
 		in_children.push_back(ConstantExpression::String(symbol));
 	}
-	return make_uniq<OperatorExpression>(ExpressionType::COMPARE_IN, std::move(in_children));
+	return std::make_unique<OperatorExpression>(ExpressionType::COMPARE_IN, std::move(in_children));
 }
 
-static unique_ptr<ParsedExpression> ClassifiedValue(const string &state, const vector<string> &symbols,
-                                                    unique_ptr<ParsedExpression> value) {
+static std::unique_ptr<ParsedExpression> ClassifiedValue(const std::string &state, const std::vector<std::string> &symbols,
+                                                    std::unique_ptr<ParsedExpression> value) {
 	auto matches_symbol = ClassifierMatches(state, symbols);
-	auto result = make_uniq<CaseExpression>();
+	auto result = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = std::move(matches_symbol);
 	check.then_expr = std::move(value);
@@ -97,19 +103,11 @@ static unique_ptr<ParsedExpression> ClassifiedValue(const string &state, const v
 	return std::move(result);
 }
 
-//! An ordering as the sorter will apply it: a reversed window has to spell both out, because "the
-//! opposite of the default" is not something the enums can say
-static void ResolveOrder(ClientContext &context, OrderType &type, OrderByNullType &null_order) {
-	auto &config = DBConfig::GetConfig(context);
-	type = config.ResolveOrder(context, type);
-	null_order = config.ResolveNullOrder(context, type, null_order);
-}
-
 //! A reference to <symbol>.<column> resolves to that column on the last row the variable matched.
 //! ONE ROW PER MATCH reports a finished match, so it sees the whole match (FINAL semantics); ALL ROWS
 //! PER MATCH reports progress, so it only sees the match up to the current row (RUNNING semantics).
-static void ScopeToMatch(ClientContext &context, const string &state, WindowExpression &window,
-                         const MatchRecognizeConfig &config, bool running, bool reversed = false) {
+static void ScopeToMatch(const std::string &state, WindowExpression &window, const MatchRecognizeConfig &config,
+                         bool running, bool reversed = false) {
 	// walked backwards, the rows that came before the current one come after it
 	window.WindowStartMutable() =
 	    running && reversed ? WindowBoundary::CURRENT_ROW_ROWS : WindowBoundary::UNBOUNDED_PRECEDING;
@@ -121,12 +119,10 @@ static void ScopeToMatch(ClientContext &context, const string &state, WindowExpr
 		window.PartitionsMutable().push_back(expr->Copy());
 	}
 	window.PartitionsMutable().push_back(CreateStructExtract(state, "match_number"));
-	// windows that leave the order unsaid can be grouped with one that says the opposite
 	for (auto &order : config.order_by_expressions) {
 		auto type = order.type;
 		auto null_order = order.null_order;
 		if (reversed) {
-			ResolveOrder(context, type, null_order);
 			type = type == OrderType::DESCENDING ? OrderType::ASCENDING : OrderType::DESCENDING;
 			null_order =
 			    null_order == OrderByNullType::NULLS_FIRST ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
@@ -141,22 +137,21 @@ static void ScopeToMatch(ClientContext &context, const string &state, WindowExpr
 
 //! Reports a packed value from the first or last row of the match that carries one, which is what
 //! IGNORE NULLS makes it rather than the first or last row of the match
-static unique_ptr<ParsedExpression> MatchScopedValue(ClientContext &context, const string &state,
-                                                     const MatchRecognizeConfig &config,
-                                                     unique_ptr<ParsedExpression> packed, bool running,
+static std::unique_ptr<ParsedExpression> MatchScopedValue(const std::string &state, const MatchRecognizeConfig &config,
+                                                     std::unique_ptr<ParsedExpression> packed, bool running,
                                                      bool first = false, idx_t offset = 0) {
 	// nth_value counts from the frame's first row, so counting back from the match's last one is the
 	// same window walked the other way round
 	const auto reversed = !first && offset > 0;
-	auto window =
-	    make_uniq<WindowExpression>("", "", offset > 0 ? "nth_value" : (first ? "first_value" : "last_value"));
+	auto window = WindowExpression::Builtin(offset > 0 ? "nth_value" : (first ? "first_value" : "last_value"),
+	                                        sdb::catalog::Kind::WindowFunction);
 	window->GetArgumentsMutable().emplace_back(std::move(packed));
 	if (offset > 0) {
 		window->GetArgumentsMutable().emplace_back(ConstantExpression::Integer(NumericCast<int64_t>(offset + 1)));
 	}
 	window->HasIgnoreNullsMutable() = true;
 	window->IgnoreNullsMutable() = true;
-	ScopeToMatch(context, state, *window, config, running, reversed);
+	ScopeToMatch(state, *window, config, running, reversed);
 	return CreateStructExtract(std::move(window), MATCH_RECOGNIZE_VALUE_FIELD);
 }
 
@@ -165,7 +160,7 @@ static bool HasAggregateModifiers(const FunctionExpression &function) {
 	return function.Distinct() || function.Filter() || (function.OrderBy() && !function.OrderBy()->orders.empty());
 }
 
-idx_t MatchRecognizeNavigationOffset(const string &function_name, const ParsedExpression &offset_expr) {
+idx_t MatchRecognizeNavigationOffset(const std::string &function_name, const ParsedExpression &offset_expr) {
 	if (offset_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 		throw BinderException("The offset of %s() must be a constant", function_name);
 	}
@@ -179,40 +174,16 @@ idx_t MatchRecognizeNavigationOffset(const string &function_name, const ParsedEx
 	const auto offset = offset_value.GetValue<uint64_t>();
 	// MEASURES counts the offset from one, as the window function it lowers to takes it, and a match
 	// no rows can reach is still an offset the two clauses have to agree on rather than wrap around
-	if (offset >= NumericCast<uint64_t>(NumericLimits<int64_t>::Maximum())) {
+	if (offset >= NumericCast<uint64_t>(std::numeric_limits<int64_t>::max())) {
 		throw BinderException("The offset of %s() is larger than any match can have rows", function_name);
 	}
 	return NumericCast<idx_t>(offset);
 }
 
-unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(const ColumnRefExpression &colref) {
+std::unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(const ColumnRefExpression &colref) {
 	auto copy = colref.Copy();
-	auto &copied = copy->Cast<ColumnRefExpression>();
-	auto names = copied.ColumnNames();
-	D_ASSERT(names.size() > 1);
-	names.erase(names.begin());
-	copied.ColumnNamesMutable() = std::move(names);
+	copy->Cast<ColumnRefExpression>().DropParts(1);
 	return copy;
-}
-
-bool MatchRecognizeLambdaParameters(const ParsedExpression &expr, identifier_set_t &parameters) {
-	auto &lambda = expr.Cast<LambdaExpression>();
-	if (lambda.GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
-		return false;
-	}
-	string error;
-	auto column_refs = lambda.ExtractColumnRefExpressions(error);
-	if (!error.empty()) {
-		return false;
-	}
-	for (auto &column_ref : column_refs) {
-		auto &names = column_ref.get().Cast<ColumnRefExpression>().ColumnNames();
-		if (names.size() != 1) {
-			return false;
-		}
-		parameters.insert(names[0]);
-	}
-	return true;
 }
 
 //! What a value that is not the candidate row is being computed for, for the message that says so
@@ -243,20 +214,6 @@ struct ScopedScope {
 	const MatchRecognizeScope saved;
 };
 
-//! Whether an enclosing lambda binds this name. A pattern variable and a lambda parameter can be
-//! spelled the same way, and the lambda's is the one in scope.
-static bool BoundByLambda(optional_ptr<vector<DummyBinding>> lambda_bindings, const Identifier &name) {
-	if (!lambda_bindings) {
-		return false;
-	}
-	for (auto &binding : *lambda_bindings) {
-		if (binding.HasMatchingBinding(name)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 //===--------------------------------------------------------------------===//
 // Reading the rows of a pattern variable
 //===--------------------------------------------------------------------===//
@@ -266,7 +223,7 @@ static bool BoundByLambda(optional_ptr<vector<DummyBinding>> lambda_bindings, co
 //! CLASSIFIER(), with or without a variable in front of it
 static bool IsClassifier(const ParsedExpression &expr) {
 	return expr.GetExpressionType() == ExpressionType::FUNCTION &&
-	       StringUtil::CIEquals(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName(), "classifier") &&
+	       MatchRecognizeCall(expr.Cast<FunctionExpression>()) == "CLASSIFIER" &&
 	       expr.Cast<FunctionExpression>().GetArguments().size() <= 1;
 }
 
@@ -293,23 +250,26 @@ bool MatchRecognizeContainsClassifier(const ParsedExpression &expr) {
 	return found;
 }
 
-static void ScopeToVariable(unique_ptr<ParsedExpression> &expr, const MatchRecognizeIsSymbol &symbols,
-                            case_insensitive_set_t &scope, vector<identifier_set_t> &lambda_parameters) {
-	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		identifier_set_t parameters;
-		if (MatchRecognizeLambdaParameters(*expr, parameters)) {
-			lambda_parameters.push_back(std::move(parameters));
-			ScopeToVariable(expr->Cast<LambdaExpression>().RightMutable(), symbols, scope, lambda_parameters);
-			lambda_parameters.pop_back();
-			return;
+static void ScopeToVariable(std::unique_ptr<ParsedExpression> &expr, const MatchRecognizeIsSymbol &symbols,
+                            std::vector<Identifier> &scope, std::vector<identifier_set_t> &lambda_parameters) {
+	const auto add = [&](const Identifier &variable) {
+		if (!absl::c_linear_search(scope, variable)) {
+			scope.push_back(variable);
 		}
+	};
+	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_parameters.push_back(lambda.ParameterNames());
+		ScopeToVariable(lambda.RightMutable(), symbols, scope, lambda_parameters);
+		lambda_parameters.pop_back();
+		return;
 	}
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
 		if (names.size() >= 2 && !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0]) &&
 		    symbols(names[0].GetIdentifierName())) {
-			scope.insert(names[0].GetIdentifierName());
+			add(names[0]);
 			expr = MatchRecognizeWithoutQualifier(colref);
 		}
 		return;
@@ -323,17 +283,17 @@ static void ScopeToVariable(unique_ptr<ParsedExpression> &expr, const MatchRecog
 		    !symbols(argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName())) {
 			throw BinderException("CLASSIFIER() takes a pattern variable, or nothing for the match as a whole");
 		}
-		scope.insert(argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
-		expr = make_uniq<ColumnRefExpression>(Identifier(MATCH_RECOGNIZE_CLASSIFIER_FIELD));
+		add(argument.Cast<ColumnRefExpression>().GetColumnName());
+		expr = std::make_unique<ColumnRefExpression>(Identifier(MATCH_RECOGNIZE_CLASSIFIER_FIELD));
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<ParsedExpression> &child) { ScopeToVariable(child, symbols, scope, lambda_parameters); });
+	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { ScopeToVariable(child, symbols, scope, lambda_parameters); });
 }
 
-static void ScopeToVariable(unique_ptr<ParsedExpression> &expr, const MatchRecognizeIsSymbol &symbols,
-                            case_insensitive_set_t &scope) {
-	vector<identifier_set_t> lambda_parameters;
+static void ScopeToVariable(std::unique_ptr<ParsedExpression> &expr, const MatchRecognizeIsSymbol &symbols,
+                            std::vector<Identifier> &scope) {
+	std::vector<identifier_set_t> lambda_parameters;
 	ScopeToVariable(expr, symbols, scope, lambda_parameters);
 }
 
@@ -341,21 +301,20 @@ static void ScopeToVariable(unique_ptr<ParsedExpression> &expr, const MatchRecog
 //! CLASSIFIER() with nothing in front of it: both read every row of the match. What reads one
 //! variable's rows reads a different set, so the two cannot be asked for at once - the name each was
 //! written with is reported back so the error can say which reference it was.
-static bool FindUniversalReference(const ParsedExpression &expr, const case_insensitive_map_t<string> &universal,
-                                   string &spelled) {
+static bool FindUniversalReference(const ParsedExpression &expr, const irs::containers::FlatHashMap<std::string, std::string> &universal,
+                                   std::string &spelled) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &names = expr.Cast<ColumnRefExpression>().ColumnNames();
 		auto entry = names.size() == 1 ? universal.find(names[0].GetIdentifierName()) : universal.end();
 		if (entry == universal.end()) {
 			return false;
 		}
-		spelled = "\"" + entry->second + "\"";
+		spelled = absl::StrCat("\"", entry->second, "\"");
 		return true;
 	}
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
-		if (function.GetArguments().empty() &&
-		    StringUtil::CIEquals(function.FunctionName().GetIdentifierName(), "classifier")) {
+		if (function.GetArguments().empty() && MatchRecognizeCall(function) == "CLASSIFIER") {
 			spelled = "CLASSIFIER()";
 			return true;
 		}
@@ -368,24 +327,24 @@ static bool FindUniversalReference(const ParsedExpression &expr, const case_inse
 }
 
 //! What reads the rows of one pattern variable cannot also read the whole match
-static void RejectUniversalReference(const ParsedExpression &expr, const case_insensitive_map_t<string> &universal,
-                                     const string &function_name, const string &variable) {
-	string spelled;
+static void RejectUniversalReference(const ParsedExpression &expr, const irs::containers::FlatHashMap<std::string, std::string> &universal,
+                                     const std::string &function_name, const std::string &variable) {
+	std::string spelled;
 	if (FindUniversalReference(expr, universal, spelled)) {
 		throw BinderException("%s() reads the rows of \"%s\", so %s cannot also read the whole match", function_name,
 		                      variable, spelled);
 	}
 }
 
-unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(const string &variable, const string &column) {
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(variable.empty() ? make_uniq<ColumnRefExpression>(Identifier(column))
-	                                    : make_uniq<ColumnRefExpression>(Identifier(column), Identifier(variable)));
+std::unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(const std::string &variable, const std::string &column) {
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	children.push_back(variable.empty() ? std::make_unique<ColumnRefExpression>(Identifier(column))
+	                                    : std::make_unique<ColumnRefExpression>(Identifier(column), Identifier(variable)));
 	if (offset) {
 		children.push_back(std::move(offset));
 	}
-	unique_ptr<ParsedExpression> result =
-	    make_uniq<FunctionExpression>(Identifier(last ? "last" : "first"), std::move(children));
+	std::unique_ptr<ParsedExpression> result =
+	    FunctionExpression::Builtin(last ? "last" : "first", std::move(children), sdb::catalog::Kind::Aggregate);
 	if (marker) {
 		marker->Cast<FunctionExpression>().GetArgumentsMutable()[0].GetExpressionMutable() = std::move(result);
 		result = std::move(marker);
@@ -393,9 +352,39 @@ unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(const stri
 	return result;
 }
 
+std::string_view MatchRecognizeCall(const FunctionExpression &function) {
+	struct Call {
+		std::string_view name;
+		std::string_view shown;
+	};
+	static constexpr Call kCalls[] = {
+	    {"prev", "PREV"}, {"next", "NEXT"},             {"first", "FIRST"},
+	    {"last", "LAST"}, {"classifier", "CLASSIFIER"}, {"match_number", "MATCH_NUMBER"},
+	};
+	if (!function.GetQualifiedName().schema.empty() || function.reference.oid != 0) {
+		return {};
+	}
+	const auto call =
+	    absl::c_find_if(kCalls, [&](const Call &candidate) { return function.FunctionName() == candidate.name; });
+	return call == std::end(kCalls) ? std::string_view {} : call->shown;
+}
+
+void NoteMatchRecognizeCalls(DefinitionRecorder &recorder, const ParsedExpression &expr) {
+	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
+		const auto &function = expr.Cast<FunctionExpression>();
+		const auto &name = function.FunctionName();
+		if (!MatchRecognizeCall(function).empty() || name == MATCH_RECOGNIZE_RUNNING_MARKER ||
+		    name == MATCH_RECOGNIZE_FINAL_MARKER) {
+			recorder.FoundInTree(function.node);
+		}
+	}
+	ParsedExpressionIterator::EnumerateChildren(
+	    expr, [&](const ParsedExpression &child) { NoteMatchRecognizeCalls(recorder, child); });
+}
+
 static bool ContainsStep(const ParsedExpression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-		auto name = StringUtil::Upper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+		const auto name = MatchRecognizeCall(expr.Cast<FunctionExpression>());
 		if (name == "PREV" || name == "NEXT") {
 			return true;
 		}
@@ -408,7 +397,7 @@ static bool ContainsStep(const ParsedExpression &expr) {
 
 static bool ContainsNavigation(const ParsedExpression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-		auto name = StringUtil::Upper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+		const auto name = MatchRecognizeCall(expr.Cast<FunctionExpression>());
 		if (name == "PREV" || name == "NEXT" || name == "FIRST" || name == "LAST") {
 			return true;
 		}
@@ -421,15 +410,15 @@ static bool ContainsNavigation(const ParsedExpression &expr) {
 
 //! An aggregate reads the rows of the match and a navigation reads one of them, so one inside the
 //! other has no reading (ISO/IEC 19075-5 5.5, 5.6)
-void MatchRecognizeRejectNavigationInAggregate(const ParsedExpression &argument, const string &function_name) {
+void MatchRecognizeRejectNavigationInAggregate(const ParsedExpression &argument, const std::string &function_name) {
 	if (ContainsNavigation(argument)) {
 		throw BinderException("%s() aggregates the rows of the match, so a row pattern navigation cannot be nested "
 		                      "inside it",
-		                      StringUtil::Upper(function_name));
+		                      absl::AsciiStrToUpper(function_name));
 	}
 }
 
-void MatchRecognizeRejectNestedStep(const ParsedExpression &inner, const string &function_name) {
+void MatchRecognizeRejectNestedStep(const ParsedExpression &inner, const std::string &function_name) {
 	if (ContainsStep(inner)) {
 		throw BinderException("%s() steps from a row the match names, and a step inside it names none, so the two "
 		                      "cannot be nested",
@@ -437,7 +426,7 @@ void MatchRecognizeRejectNestedStep(const ParsedExpression &inner, const string 
 	}
 }
 
-MatchRecognizeSteppedNavigation MatchRecognizePeelStep(unique_ptr<ParsedExpression> &inner) {
+MatchRecognizeSteppedNavigation MatchRecognizePeelStep(std::unique_ptr<ParsedExpression> &inner) {
 	MatchRecognizeSteppedNavigation result;
 	if (inner->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &marker = inner->Cast<FunctionExpression>();
@@ -451,7 +440,7 @@ MatchRecognizeSteppedNavigation MatchRecognizePeelStep(unique_ptr<ParsedExpressi
 	}
 	if (inner->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &navigation = inner->Cast<FunctionExpression>();
-		auto name = StringUtil::Upper(navigation.FunctionName().GetIdentifierName());
+		const std::string name {MatchRecognizeCall(navigation)};
 		if ((name == "FIRST" || name == "LAST") && !navigation.GetArguments().empty() &&
 		    navigation.GetArguments().size() <= 2) {
 			result.navigated = true;
@@ -469,28 +458,30 @@ MatchRecognizeSteppedNavigation MatchRecognizePeelStep(unique_ptr<ParsedExpressi
 	return result;
 }
 
-string MatchRecognizeNavigationVariable(unique_ptr<ParsedExpression> &inner, const MatchRecognizeIsSymbol &symbols,
-                                        const case_insensitive_map_t<string> &universal, const string &function_name) {
-	case_insensitive_set_t scope;
+std::string MatchRecognizeNavigationVariable(std::unique_ptr<ParsedExpression> &inner, const MatchRecognizeIsSymbol &symbols,
+                                        const irs::containers::FlatHashMap<std::string, std::string> &universal, const std::string &function_name) {
+	std::vector<Identifier> scope;
 	ScopeToVariable(inner, symbols, scope);
 	if (scope.size() > 1) {
-		throw BinderException("%s() reads one row of the match, so \"%s\" cannot also read a row of \"%s\"",
-		                      function_name, *scope.begin(), *std::next(scope.begin()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() reads one row of the match, so \"", scope[0],
+		                        "\" cannot also read a row of \"", scope[1], "\""));
 	}
-	if (!scope.empty()) {
-		RejectUniversalReference(*inner, universal, function_name, *scope.begin());
+	if (scope.empty()) {
+		return {};
 	}
-	return scope.empty() ? string() : *scope.begin();
+	RejectUniversalReference(*inner, universal, function_name, scope[0].GetIdentifierName());
+	return scope[0].GetIdentifierName();
 }
 
 //===--------------------------------------------------------------------===//
 // DEFINE
 //===--------------------------------------------------------------------===//
-unique_ptr<Expression> MatchRecognizeConditionInputs::Project(unique_ptr<Expression> value, const string &base) {
+std::unique_ptr<Expression> MatchRecognizeConditionInputs::Project(std::unique_ptr<Expression> value, std::string_view base) {
 	return ProjectAs(std::move(value), generated.Reserve(base));
 }
 
-unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(unique_ptr<Expression> value, const string &name) {
+std::unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(std::unique_ptr<Expression> value, const std::string &name) {
 	// A projection reads what its child produces: the input and the windows below it. Neither a column
 	// of this projection nor a field only the matcher supplies is one, and the binder decides that
 	// where the expression is bound - this is the boundary that holds it to the decision.
@@ -511,26 +502,26 @@ unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(unique_ptr<Expre
 	projection.names.emplace_back(name);
 	projection.types.push_back(type);
 	hidden.push_back(name);
-	return make_uniq<BoundColumnRefExpression>(Identifier(name), type,
+	return std::make_unique<BoundColumnRefExpression>(Identifier(name), type,
 	                                           ColumnBinding(projection.projection_index, ProjectionIndex(index)));
 }
 
 MatchRecognizeDefineBinder::MatchRecognizeDefineBinder(Binder &binder, ClientContext &context, BoundSelectNode &node,
                                                        MatchRecognizeConditionInputs &inputs_p,
                                                        const WindowExpression &window_template_p,
-                                                       const case_insensitive_set_t &symbols_p,
-                                                       const case_insensitive_map_t<string> &universal_p,
-                                                       const unique_ptr<Expression> &match_number_p)
+                                                       const irs::containers::FlatHashSet<std::string> &symbols_p,
+                                                       const irs::containers::FlatHashMap<std::string, std::string> &universal_p,
+                                                       const std::unique_ptr<Expression> &match_number_p)
     : SelectBinder(binder, context, node), inputs(inputs_p), window_template(window_template_p), symbols(symbols_p),
       universal(universal_p), match_number(match_number_p) {
 }
 
-BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult MatchRecognizeDefineBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                       bool root_expression) {
 	auto &expr = *expr_ptr;
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		const std::string function_name {MatchRecognizeCall(function)};
 		// A condition is decided while the match is still being assembled, so running is the only
 		// semantics it has: RUNNING may be written for clarity, FINAL asks for a match that is not
 		// there yet
@@ -551,7 +542,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 		if (function_name == "CLASSIFIER" && function.GetArguments().size() == 1) {
 			// the classifier of the last row mapped to the variable so far, which is what LAST() reads
 			auto variable = MatchRecognizeNavigationVariable(
-			    expr_ptr, [&](const string &name) { return symbols.count(name) > 0; }, universal, "CLASSIFIER");
+			    expr_ptr, [&](const std::string &name) { return symbols.count(name) > 0; }, universal, "CLASSIFIER");
 			return BindNavigated(std::move(expr_ptr), MatchRecognizeDefineColumn(variable), true, 0, depth);
 		}
 		if (function_name == "MATCH_NUMBER" && function.GetArguments().empty()) {
@@ -585,8 +576,8 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
 		const auto qualifier =
-		    names.size() >= 2 && !BoundByLambda(lambda_bindings, names[0]) ? names[0].GetIdentifierName() : string();
-		if (!qualifier.empty() && StringUtil::CIEquals(qualifier, define_name)) {
+		    names.size() >= 2 && !IsLambdaParameter(names[0]) ? names[0].GetIdentifierName() : std::string();
+		if (!qualifier.empty() && qualifier == define_name) {
 			// the variable being defined is the row being tested, so it is the row itself
 			expr_ptr = MatchRecognizeWithoutQualifier(colref);
 			return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
@@ -601,9 +592,9 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 	return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
 }
 
-BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function,
+BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function,
                                                      idx_t depth) {
-	const auto function_name = StringUtil::Upper(expr.FunctionName().GetIdentifierName());
+	const auto function_name = absl::AsciiStrToUpper(expr.FunctionName().GetIdentifierName());
 	if (scope != MatchRecognizeScope::CANDIDATE_ROW) {
 		return BindResult(BinderException(expr, "An aggregate reads the rows of the match, so it cannot be part of %s",
 		                                  ScopeName(scope)));
@@ -626,11 +617,11 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, A
 	// aggregate has here is running: the rows mapped to the variable up to and including this one
 	// (ISO/IEC 19075-5 5.5). COUNT(*) reads no expression at all, and its star is the universal row
 	// pattern variable, so it counts the rows of the match rather than of any one variable.
-	string variable;
-	const MatchRecognizeIsSymbol is_symbol = [&](const string &name) {
+	std::string variable;
+	const MatchRecognizeIsSymbol is_symbol = [&](const std::string &name) {
 		return symbols.count(name) > 0;
 	};
-	unique_ptr<ParsedExpression> inner;
+	std::unique_ptr<ParsedExpression> inner;
 	if (!arguments.empty()) {
 		MatchRecognizeRejectNavigationInAggregate(arguments[0].GetExpression(), function_name);
 		inner = std::move(arguments[0].GetExpressionMutable());
@@ -640,7 +631,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, A
 	// the matcher folds rows into the aggregate itself, so what is bound here is the function rather
 	// than a tree over the row: its one child says no more than what a folded value looks like
 	optional_idx column;
-	vector<pair<Identifier, unique_ptr<Expression>>> children;
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> children;
 	if (inner) {
 		BindResult operand;
 		{
@@ -653,7 +644,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, A
 		const auto operand_type = operand.expression->GetReturnType();
 		inputs.Project(std::move(operand.expression), "__mr_agg");
 		column = inputs.projection.select_list.size() - 1;
-		children.emplace_back(Identifier(), make_uniq<BoundReferenceExpression>(operand_type, 0U));
+		children.emplace_back(Identifier(), std::make_unique<BoundReferenceExpression>(operand_type, 0U));
 	}
 	FunctionBinder function_binder(binder);
 	ErrorData error;
@@ -664,22 +655,22 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, A
 	}
 	const auto return_type = bound->GetReturnType();
 	const auto slot = inputs.supplied++;
-	unique_ptr<Expression> aggregate = std::move(bound);
+	std::unique_ptr<Expression> aggregate = std::move(bound);
 	// the matcher knows a variable by the name its condition is bound under, the same as a navigation
-	auto symbol = variable.empty() ? string() : MatchRecognizeDefineColumn(variable);
+	auto symbol = variable.empty() ? std::string() : MatchRecognizeDefineColumn(variable);
 	inputs.aggregates.push_back(MatchRecognizeAggregate {std::move(symbol), column, std::move(aggregate), slot});
 
 	// read back as a field the matcher supplies, which is where the match number already lives
 	auto &supplied = match_number->Cast<BoundColumnRefExpression>();
-	return BindResult(make_uniq<BoundColumnRefExpression>(
+	return BindResult(std::make_unique<BoundColumnRefExpression>(
 	    Identifier("__mr_agg"), return_type, ColumnBinding(supplied.Binding().table_index, ProjectionIndex(slot))));
 }
 
-string MatchRecognizeDefineBinder::UnsupportedAggregateMessage() {
+std::string MatchRecognizeDefineBinder::UnsupportedAggregateMessage() {
 	return "A MATCH_RECOGNIZE condition decides one row at a time, so it cannot be an aggregate";
 }
 
-void MatchRecognizeDefineBinder::OutsideMatch(const string &what) const {
+void MatchRecognizeDefineBinder::OutsideMatch(const std::string &what) const {
 	if (scope == MatchRecognizeScope::CANDIDATE_ROW) {
 		return;
 	}
@@ -687,8 +678,8 @@ void MatchRecognizeDefineBinder::OutsideMatch(const string &what) const {
 	                      what, ScopeName(scope));
 }
 
-BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &function, const string &function_name,
-                                                     unique_ptr<ParsedExpression> &expr_ptr, idx_t depth) {
+BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &function, const std::string &function_name,
+                                                     std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.empty() || arguments.size() > 2) {
 		throw BinderException("%s() takes an expression and an optional offset", function_name);
@@ -706,7 +697,7 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 	// and a navigation reads it from there.
 	auto inner = std::move(arguments[0].GetExpressionMutable());
 	auto variable = MatchRecognizeNavigationVariable(
-	    inner, [&](const string &name) { return symbols.count(name) > 0; }, universal, function_name);
+	    inner, [&](const std::string &name) { return symbols.count(name) > 0; }, universal, function_name);
 	auto stepped = MatchRecognizePeelStep(inner);
 	if (stepped.final_semantics) {
 		throw BinderException("FINAL reads the whole match, which a DEFINE condition is still assembling, so "
@@ -724,13 +715,14 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 		    arguments.size() == 2
 		        ? NumericCast<int64_t>(MatchRecognizeNavigationOffset(function_name, arguments[1].GetExpression()))
 		        : int64_t(1);
-		auto symbol = variable.empty() ? string() : MatchRecognizeDefineColumn(variable);
+		auto symbol = variable.empty() ? std::string() : MatchRecognizeDefineColumn(variable);
 		return BindNavigated(std::move(inner), std::move(symbol), !stepped.navigated || stepped.last,
 		                     stepped.offset_value, depth, function_name == "PREV" ? -distance : distance);
 	}
 	auto neighbour = window_template.Copy();
 	auto &window = neighbour->Cast<WindowExpression>();
-	window.SetFunctionName(function_name == "PREV" ? "lag" : "lead");
+	window.SetQualifiedName(Identifier {function_name == "PREV" ? "lag" : "lead"});
+	window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
 	window.GetArgumentsMutable().push_back(std::move(inner));
 	if (arguments.size() == 2) {
 		window.GetArgumentsMutable().push_back(std::move(arguments[1].GetExpressionMutable()));
@@ -740,17 +732,17 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 	// naming it therefore reads exactly what a step naming nothing reads, and can be the same plain
 	// window rather than a position the matcher resolves per candidate row.
 	const bool own_row =
-	    !variable.empty() && StringUtil::CIEquals(variable, define_name) && stepped.last && stepped.offset_value == 0;
+	    !variable.empty() && variable == define_name && stepped.last && stepped.offset_value == 0;
 	if ((variable.empty() && !stepped.navigated) || own_row) {
 		expr_ptr = std::move(neighbour);
 		// it is a window like any other from here on, so it is bound like one
 		return BindExpression(expr_ptr, depth, false);
 	}
-	auto symbol = variable.empty() ? string() : MatchRecognizeDefineColumn(variable);
+	auto symbol = variable.empty() ? std::string() : MatchRecognizeDefineColumn(variable);
 	return BindNavigated(std::move(neighbour), std::move(symbol), stepped.last, stepped.offset_value, depth);
 }
 
-BindResult MatchRecognizeDefineBinder::BindNavigation(FunctionExpression &function, const string &function_name,
+BindResult MatchRecognizeDefineBinder::BindNavigation(FunctionExpression &function, const std::string &function_name,
                                                       idx_t depth) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.empty() || arguments.size() > 2) {
@@ -762,13 +754,13 @@ BindResult MatchRecognizeDefineBinder::BindNavigation(FunctionExpression &functi
 	}
 	auto inner = std::move(arguments[0].GetExpressionMutable());
 	auto variable = MatchRecognizeNavigationVariable(
-	    inner, [&](const string &name) { return symbols.count(name) > 0; }, universal, function_name);
+	    inner, [&](const std::string &name) { return symbols.count(name) > 0; }, universal, function_name);
 	// the qualifiers are gone, so what is left is read off the row this navigates to
-	auto symbol = variable.empty() ? string() : MatchRecognizeDefineColumn(variable);
+	auto symbol = variable.empty() ? std::string() : MatchRecognizeDefineColumn(variable);
 	return BindNavigated(std::move(inner), std::move(symbol), function_name == "LAST", offset, depth);
 }
 
-BindResult MatchRecognizeDefineBinder::BindNavigated(unique_ptr<ParsedExpression> inner, string symbol, bool last,
+BindResult MatchRecognizeDefineBinder::BindNavigated(std::unique_ptr<ParsedExpression> inner, std::string symbol, bool last,
                                                      idx_t offset, idx_t depth, int64_t step) {
 	if (scope == MatchRecognizeScope::NAVIGATED) {
 		throw BinderException("Nested row pattern navigation is not supported");
@@ -785,7 +777,7 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(unique_ptr<ParsedExpression
 		inputs.navigations.push_back(std::move(navigation));
 		auto &supplied = match_number->Cast<BoundColumnRefExpression>();
 		return BindResult(
-		    make_uniq<BoundColumnRefExpression>(Identifier("__mr_classifier"), LogicalType::VARCHAR,
+		    std::make_unique<BoundColumnRefExpression>(Identifier("__mr_classifier"), LogicalType::VARCHAR,
 		                                        ColumnBinding(supplied.Binding().table_index, ProjectionIndex(slot))));
 	}
 	if (step != 0) {
@@ -809,20 +801,20 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(unique_ptr<ParsedExpression
 // MEASURES
 //===--------------------------------------------------------------------===//
 MatchRecognizeMeasureBinder::MatchRecognizeMeasureBinder(Binder &binder, ClientContext &context, BoundSelectNode &node,
-                                                         string state_p, const MatchRecognizeConfig &config_p,
-                                                         const case_insensitive_map_t<vector<string>> &symbols_p,
-                                                         const case_insensitive_map_t<string> &universal_p,
+                                                         std::string state_p, const MatchRecognizeConfig &config_p,
+                                                         const irs::containers::FlatHashMap<std::string, std::vector<std::string>> &symbols_p,
+                                                         const irs::containers::FlatHashMap<std::string, std::string> &universal_p,
                                                          bool all_rows)
     : SelectBinder(binder, context, node), state(std::move(state_p)), config(config_p), symbols(symbols_p),
       universal(universal_p), one_row(!all_rows), running(all_rows) {
 }
 
-BindResult MatchRecognizeMeasureBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult MatchRecognizeMeasureBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                        bool root_expression) {
 	auto &expr = *expr_ptr;
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		const std::string function_name {MatchRecognizeCall(function)};
 		// RUNNING and FINAL choose how much of the match the measure sees, which ONE ROW PER MATCH
 		// makes the same thing: its current row is the last one
 		const auto is_running = function.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER;
@@ -841,13 +833,13 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(unique_ptr<ParsedExpressi
 		if (function_name == "CLASSIFIER" && function.GetArguments().size() == 1) {
 			// the classifier of the last row mapped to the variable, which is what LAST() reads (5.9)
 			auto variable = MatchRecognizeNavigationVariable(
-			    expr_ptr, [&](const string &name) { return symbols.find(name) != symbols.end(); }, universal,
+			    expr_ptr, [&](const std::string &name) { return symbols.find(name) != symbols.end(); }, universal,
 			    "CLASSIFIER");
 			auto entry = symbols.find(variable);
 			D_ASSERT(entry != symbols.end());
 			expr_ptr = MatchScopedValue(
-			    context, state, config,
-			    ClassifiedValue(state, entry->second, PackValue(state, StateField("classifier"))), running);
+			    state, config, ClassifiedValue(state, entry->second, PackValue(state, StateField("classifier"))),
+			    running);
 			return BindGenerated(expr_ptr, depth, root_expression);
 		}
 		if (function_name == "MATCH_NUMBER" && function.GetArguments().empty()) {
@@ -877,14 +869,14 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(unique_ptr<ParsedExpressi
 		return BindGenerated(expr_ptr, depth, root_expression);
 	}
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF && !scoped &&
-	    !BoundByLambda(lambda_bindings, expr.Cast<ColumnRefExpression>().ColumnNames()[0])) {
+	    !IsLambdaParameter(expr.Cast<ColumnRefExpression>().ColumnNames()[0])) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
 		auto entry = names.size() >= 2 ? symbols.find(names[0].GetIdentifierName()) : symbols.end();
 		if (entry != symbols.end()) {
 			// a pattern variable scopes the column to the rows it matched
 			expr_ptr = MatchScopedValue(
-			    context, state, config,
+			    state, config,
 			    ClassifiedValue(state, entry->second, PackValue(state, MatchRecognizeWithoutQualifier(colref))),
 			    running);
 			return BindGenerated(expr_ptr, depth, root_expression);
@@ -905,15 +897,15 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(unique_ptr<ParsedExpressi
 	return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
 }
 
-BindResult MatchRecognizeMeasureBinder::BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function,
+BindResult MatchRecognizeMeasureBinder::BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function,
                                                       idx_t depth) {
 	return BindOverMatch(expr, depth);
 }
 
 BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, idx_t depth) {
 	// naming a variable restricts the aggregate to the rows it matched
-	case_insensitive_set_t scope;
-	const MatchRecognizeIsSymbol is_symbol = [&](const string &name) {
+	std::vector<Identifier> scope;
+	const MatchRecognizeIsSymbol is_symbol = [&](const std::string &name) {
 		return symbols.find(name) != symbols.end();
 	};
 	for (auto &argument : expr.GetArgumentsMutable()) {
@@ -931,29 +923,29 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 		ScopeToVariable(expr.FilterMutable(), is_symbol, scope);
 	}
 	if (scope.size() > 1) {
-		throw BinderException("An aggregate in MEASURES reads the rows of one pattern variable, so \"%s\" "
-		                      "cannot also read those of \"%s\"",
-		                      *scope.begin(), *std::next(scope.begin()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("An aggregate in MEASURES reads the rows of one pattern variable, so \"", scope[0],
+		                        "\" cannot also read those of \"", scope[1], "\""));
 	}
 	if (!scope.empty()) {
 		const auto &name = expr.FunctionName().GetIdentifierName();
+		const auto &variable = scope[0].GetIdentifierName();
 		for (auto &argument : expr.GetArguments()) {
-			RejectUniversalReference(argument.GetExpression(), universal, name, *scope.begin());
+			RejectUniversalReference(argument.GetExpression(), universal, name, variable);
 		}
 		if (expr.OrderByMutable()) {
 			for (auto &order : expr.OrderByMutable()->orders) {
-				RejectUniversalReference(*order.expression, universal, name, *scope.begin());
+				RejectUniversalReference(*order.expression, universal, name, variable);
 			}
 		}
 		if (expr.FilterMutable()) {
-			RejectUniversalReference(*expr.FilterMutable(), universal, name, *scope.begin());
+			RejectUniversalReference(*expr.FilterMutable(), universal, name, variable);
 		}
 	}
 
-	auto &qualified = expr.GetQualifiedName();
-	auto window =
-	    make_uniq<WindowExpression>(qualified.Catalog().GetIdentifierName(), qualified.Schema().GetIdentifierName(),
-	                                qualified.Name().GetIdentifierName());
+	auto window = std::make_unique<WindowExpression>(expr.GetQualifiedName());
+	window->reference = expr.reference;
+	window->node = expr.node;
 	window->GetArgumentsMutable() = std::move(expr.GetArgumentsMutable());
 	window->DistinctMutable() = expr.Distinct();
 	// an ordered aggregate's input order is its own, and match order is no substitute
@@ -962,21 +954,15 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 	}
 	// the row carrying an empty match must not reach the aggregate at all: passed as NULL, an aggregate
 	// that keeps NULLs would still see it
-	unique_ptr<ParsedExpression> in_match =
-	    make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, StateField("is_empty"));
+	std::unique_ptr<ParsedExpression> in_match =
+	    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, StateField("is_empty"));
 	if (!scope.empty()) {
-		auto classified = symbols.find(*scope.begin());
-		D_ASSERT(classified != symbols.end());
-		in_match = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(in_match),
-		                                            ClassifierMatches(state, classified->second));
+		auto classified = symbols.find(scope[0].GetIdentifierName());
+		SDB_ASSERT(classified != symbols.end());
+		in_match = ConjunctionExpression::Conjoin(std::move(in_match), ClassifierMatches(state, classified->second));
 	}
-	if (expr.FilterMutable()) {
-		window->FilterMutable() = make_uniq<ConjunctionExpression>(
-		    ExpressionType::CONJUNCTION_AND, std::move(expr.FilterMutable()), std::move(in_match));
-	} else {
-		window->FilterMutable() = std::move(in_match);
-	}
-	ScopeToMatch(context, state, *window, config, running);
+	window->FilterMutable() = ConjunctionExpression::Conjoin(std::move(expr.FilterMutable()), std::move(in_match));
+	ScopeToMatch(state, *window, config, running);
 
 	// the frame above already restricts the rows, so the values are not masked as well
 	const auto saved = scoped;
@@ -987,16 +973,16 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 }
 
 //! a + b or a - b over parsed expressions
-static unique_ptr<ParsedExpression> Arithmetic(const char *op, unique_ptr<ParsedExpression> left,
-                                               unique_ptr<ParsedExpression> right) {
-	vector<unique_ptr<ParsedExpression>> children;
+static std::unique_ptr<ParsedExpression> Arithmetic(const char *op, std::unique_ptr<ParsedExpression> left,
+                                               std::unique_ptr<ParsedExpression> right) {
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
-	return make_uniq<FunctionExpression>(Identifier(op), std::move(children));
+	return FunctionExpression::Builtin(op, std::move(children));
 }
 
-BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &function, const string &function_name,
-                                                           unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &function, const std::string &function_name,
+                                                           std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                            bool root_expression) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.size() > 2) {
@@ -1009,14 +995,14 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	}
 	auto inner = std::move(arguments[0].GetExpressionMutable());
 	auto variable = MatchRecognizeNavigationVariable(
-	    inner, [&](const string &name) { return symbols.find(name) != symbols.end(); }, universal, function_name);
+	    inner, [&](const std::string &name) { return symbols.find(name) != symbols.end(); }, universal, function_name);
 	auto stepped = MatchRecognizePeelStep(inner);
 	if (!IsClassifierRead(*inner)) {
 		throw BinderException("%s() over CLASSIFIER() reads the classifier of the row it steps to, and nothing else "
 		                      "of it",
 		                      function_name);
 	}
-	vector<string> symbol;
+	std::vector<std::string> symbol;
 	if (!variable.empty()) {
 		symbol = symbols.find(variable)->second;
 	}
@@ -1024,18 +1010,18 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	// The row stepped from is a row of the match: the one the measure is read on, or the one a
 	// variable or a FIRST/LAST of it denotes. Its place in the partition is a field of the state, so
 	// it navigates the way a column does.
-	unique_ptr<ParsedExpression> from;
+	std::unique_ptr<ParsedExpression> from;
 	if (!variable.empty() || stepped.navigated) {
 		auto packed = PackValue(state, StateField("row_index"));
 		auto masked = symbol.empty() ? std::move(packed) : ClassifiedValue(state, symbol, std::move(packed));
 		const auto see = one_row ? false : (stepped.marker ? !stepped.final_semantics : running);
-		from = MatchScopedValue(context, state, config, std::move(masked), see, stepped.navigated && !stepped.last,
+		from = MatchScopedValue(state, config, std::move(masked), see, stepped.navigated && !stepped.last,
 		                        stepped.offset_value);
 	} else {
 		from = StateField("row_index");
 	}
-	auto as_signed = [](unique_ptr<ParsedExpression> value) {
-		return make_uniq_base<ParsedExpression, CastExpression>(LogicalType::BIGINT, std::move(value));
+	auto as_signed = [](std::unique_ptr<ParsedExpression> value) {
+		return std::make_unique<CastExpression>(LogicalType::BIGINT, std::move(value));
 	};
 	auto target = Arithmetic(function_name == "PREV" ? "-" : "+", as_signed(std::move(from)),
 	                         ConstantExpression::Integer(distance));
@@ -1043,18 +1029,18 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	// The classifiers of the whole match, in match order, are what any row of it reads its own
 	// from: a step lands on a row of the match or on nothing, since a row outside it is not
 	// classified by it (5.9). The list is final by construction; the step is what running limits.
-	auto classifiers = make_uniq<WindowExpression>("", "", "list");
+	auto classifiers = WindowExpression::Builtin("list", sdb::catalog::Kind::Aggregate);
 	classifiers->GetArgumentsMutable().emplace_back(StateField("classifier"));
-	ScopeToMatch(context, state, *classifiers, config, false);
+	ScopeToMatch(state, *classifiers, config, false);
 	auto place = Arithmetic("+", Arithmetic("-", target->Copy(), as_signed(StateField("match_start"))),
 	                        ConstantExpression::Integer(1));
-	vector<unique_ptr<ParsedExpression>> extract_children;
+	std::vector<std::unique_ptr<ParsedExpression>> extract_children;
 	extract_children.push_back(std::move(classifiers));
 	extract_children.push_back(std::move(place));
-	auto at = make_uniq<FunctionExpression>(Identifier("list_extract"), std::move(extract_children));
-	auto within = make_uniq<BetweenExpression>(std::move(target), as_signed(StateField("match_start")),
+	auto at = FunctionExpression::Builtin("list_extract", std::move(extract_children));
+	auto within = std::make_unique<BetweenExpression>(std::move(target), as_signed(StateField("match_start")),
 	                                           as_signed(StateField("match_end")));
-	auto result = make_uniq<CaseExpression>();
+	auto result = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = std::move(within);
 	check.then_expr = std::move(at);
@@ -1064,11 +1050,11 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	return BindGenerated(expr_ptr, depth, root_expression);
 }
 
-unique_ptr<ParsedExpression> MatchRecognizeMeasureBinder::StateField(const string &field) {
-	return CreateStructExtract(make_uniq<ColumnRefExpression>(Identifier(state)), Identifier(field));
+std::unique_ptr<ParsedExpression> MatchRecognizeMeasureBinder::StateField(const std::string &field) {
+	return CreateStructExtract(state, field);
 }
 
-BindResult MatchRecognizeMeasureBinder::BindGenerated(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult MatchRecognizeMeasureBinder::BindGenerated(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                       bool root_expression) {
 	const auto saved = scoped;
 	scoped = true;
@@ -1077,8 +1063,8 @@ BindResult MatchRecognizeMeasureBinder::BindGenerated(unique_ptr<ParsedExpressio
 	return result;
 }
 
-BindResult MatchRecognizeMeasureBinder::BindNavigation(FunctionExpression &function, const string &function_name,
-                                                       unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult MatchRecognizeMeasureBinder::BindNavigation(FunctionExpression &function, const std::string &function_name,
+                                                       std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                        bool root_expression) {
 	idx_t offset = 0;
 	if (function.GetArguments().size() == 2) {
@@ -1086,8 +1072,8 @@ BindResult MatchRecognizeMeasureBinder::BindNavigation(FunctionExpression &funct
 	}
 	auto inner = std::move(function.GetArgumentsMutable()[0].GetExpressionMutable());
 	auto variable = MatchRecognizeNavigationVariable(
-	    inner, [&](const string &name) { return symbols.find(name) != symbols.end(); }, universal, function_name);
-	vector<string> symbol;
+	    inner, [&](const std::string &name) { return symbols.find(name) != symbols.end(); }, universal, function_name);
+	std::vector<std::string> symbol;
 	if (!variable.empty()) {
 		auto entry = symbols.find(variable);
 		D_ASSERT(entry != symbols.end());
@@ -1096,7 +1082,7 @@ BindResult MatchRecognizeMeasureBinder::BindNavigation(FunctionExpression &funct
 	// what is navigated is an expression of the clause's own, so it is read the way one is
 	auto packed = PackValue(state, std::move(inner));
 	auto masked = symbol.empty() ? std::move(packed) : ClassifiedValue(state, symbol, std::move(packed));
-	expr_ptr = MatchScopedValue(context, state, config, std::move(masked), running, function_name == "FIRST", offset);
+	expr_ptr = MatchScopedValue(state, config, std::move(masked), running, function_name == "FIRST", offset);
 	return BindGenerated(expr_ptr, depth, root_expression);
 }
 

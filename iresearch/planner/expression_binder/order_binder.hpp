@@ -22,34 +22,37 @@ struct SelectBindState;
 //! The ORDER binder is responsible for binding an expression within the ORDER BY clause of a SQL statement
 class OrderBinder {
 public:
-	OrderBinder(vector<reference<Binder>> binders, SelectBindState &bind_state);
-	OrderBinder(vector<reference<Binder>> binders, SelectNode &node, SelectBindState &bind_state);
+	static constexpr std::string_view kPosition = "position";
+	static constexpr std::string_view kItem = "item";
+
+	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectBindState &bind_state);
+	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectNode &node, SelectBindState &bind_state);
 
 public:
-	unique_ptr<Expression> Bind(unique_ptr<ParsedExpression> expr);
+	std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> expr);
 
 	bool HasExtraList() const {
 		return extra_list;
 	}
-	const vector<reference<Binder>> &GetBinders() const {
+	const std::vector<std::reference_wrapper<Binder>> &GetBinders() const {
 		return binders;
 	}
 
-	unique_ptr<Expression> CreateExtraReference(unique_ptr<ParsedExpression> expr);
+	std::unique_ptr<Expression> CreateExtraReference(std::unique_ptr<ParsedExpression> expr);
 
 	//! Sets the query component, for error messages
-	void SetQueryComponent(string component = string());
+	void SetQueryComponent(std::string component = std::string());
 
 private:
-	unique_ptr<Expression> CreateProjectionReference(ParsedExpression &expr, const idx_t index);
-	unique_ptr<Expression> BindConstant(ParsedExpression &expr);
+	std::unique_ptr<Expression> CreateProjectionReference(ParsedExpression &expr, const idx_t index);
+	std::unique_ptr<Expression> CreateTarget(ParsedExpression &expr, std::string_view collation) const;
 	optional_idx TryGetProjectionReference(ParsedExpression &expr) const;
 
 private:
-	vector<reference<Binder>> binders;
-	optional_ptr<vector<unique_ptr<ParsedExpression>>> extra_list;
+	std::vector<std::reference_wrapper<Binder>> binders;
+	optional_ptr<std::vector<std::unique_ptr<ParsedExpression>>> extra_list;
 	SelectBindState &bind_state;
-	string query_component = "ORDER BY";
+	std::string query_component = "ORDER BY";
 };
 
 } // namespace duckdb

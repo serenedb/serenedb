@@ -1,0 +1,741 @@
+show-column-names false
+
+# description: Tests alter of ownership of sequences
+
+##TEST: If the table is dropped, then the sequence is also droppped
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP TABLE tablename;
+
+# sequence1 has no owner, so it outlives the table
+statement ok
+SELECT nextval('sequence1');
+
+##TEST: If the table is dropped, then the sequence is also droppped, using schemas
+# serened's default schema is public, as in PostgreSQL
+statement error
+CREATE SEQUENCE main.sequence1;
+----
+db error: ERROR: schema "main" does not exist<slt:ignore>
+
+
+# serened's default schema is public, as in PostgreSQL
+statement error
+CREATE TABLE main.tablename (
+    colname integer
+);
+----
+db error: ERROR: schema "main" does not exist<slt:ignore>
+
+
+# serened's default schema is public, as in PostgreSQL
+statement error
+ALTER SEQUENCE main.sequence1 OWNED BY main.tablename;
+----
+db error: ERROR: relation "main.sequence1" does not exist<slt:ignore>
+
+
+# serened's default schema is public, as in PostgreSQL
+statement error
+DROP TABLE main.tablename;
+----
+db error: ERROR: relation "main.tablename" does not exist<slt:ignore>
+
+
+statement error relation "main\.sequence1" does not exist
+SELECT nextval('main.sequence1');
+
+##TEST: If the owned sequence is dropped with CASCADE, then the table is also dropped
+# sequence1 is left from the first test, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP SEQUENCE sequence1 CASCADE;
+
+# sequence1 has no owner, so its CASCADE drop keeps the table
+statement ok
+SELECT * FROM tablename;
+
+##TEST: The owned sequence cannot be dropped without CASCADE
+statement ok
+CREATE SEQUENCE sequence1;
+
+# tablename is left from the test above
+statement error
+CREATE TABLE tablename (
+    colname integer
+);
+----
+db error: ERROR: relation "tablename" already exists
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# no table owns sequence1, so nothing depends on it
+statement ok
+DROP SEQUENCE sequence1;
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: If sequence is already owned by other table throw an error
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+statement ok
+CREATE TABLE tablename2 (
+    colname integer
+);
+
+# owned by specified more than once
+statement error Owned by value should be passed at most once
+ALTER SEQUENCE sequence1 OWNED BY tablename OWNED BY tablename2;
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP TABLE tablename;
+
+statement ok
+DROP TABLE tablename2;
+
+##TEST: If owning the sequence twice shouldn't return any error
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: A table can own many sequences, and when the table is dropped, all sequences are also dropped
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+statement ok
+CREATE SEQUENCE sequence3;
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence2 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence3 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP TABLE tablename;
+
+# sequence1 has no owner, so it outlives the table
+statement ok
+SELECT nextval('sequence1');
+
+# sequence2 has no owner, so it outlives the table
+statement ok
+SELECT nextval('sequence2');
+
+# sequence3 has no owner, so it outlives the table
+statement ok
+SELECT nextval('sequence3');
+
+##TEST: When owning a sequence, insertions work normally
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+# sequence 2 will not be owned by tablename
+# sequence2 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence2;
+----
+db error: ERROR: relation "sequence2" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer DEFAULT nextval('sequence1'),
+    colname2 integer DEFAULT nextval('sequence2'),
+    colname3 integer,
+    colname4 float,
+    colname5 string
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+INSERT INTO tablename VALUES(default, default, 10, 2.0, 'aaaa');
+
+statement ok
+INSERT INTO tablename VALUES(default, default, 20, 3.0, 'bbbb');
+
+# sequence1 and sequence2 handed out 1 in the test above
+query rowsort
+SELECT colname, colname2, colname3, colname4, colname5 FROM tablename;
+----
+2	2	10	2	aaaa
+3	3	20	3	bbbb
+
+statement ok
+DROP TABLE tablename;
+
+statement ok
+DROP SEQUENCE sequence2;
+
+##TEST: If we change the name of a table that has an owned sequence, the ownership moves to the new table name
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+ALTER TABLE tablename RENAME TO new_tablename;
+
+# Create a new table, with the same name as the old table and try to own the sequence
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# no table owns sequence1, so nothing depends on it
+statement ok
+DROP SEQUENCE sequence1;
+
+# sequence1 was dropped above, so this creates it again
+statement ok
+CREATE OR REPLACE SEQUENCE sequence1;
+
+# Owning the sequence with the same table shouldn't return any error
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY new_tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP TABLE tablename;
+
+statement ok
+DROP TABLE new_tablename;
+
+##TEST: If we add a column to a table that has an owned sequence, the ownership remains
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+ALTER TABLE tablename ADD COLUMN colname2 integer DEFAULT nextval('sequence1')
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened words the error as PostgreSQL does, and the column's default is what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname2 of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: If we remove a column to a table that has an owned sequence, the ownership remains
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer,
+    colname2 integer DEFAULT nextval('sequence1')
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+ALTER TABLE tablename DROP colname2;
+
+# no table owns sequence1, and no default uses it any more
+statement ok
+DROP SEQUENCE sequence1;
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: If we alter the type of a column that has the sequence as default value
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE TABLE tablename (
+    colname integer DEFAULT nextval('sequence1')
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+ALTER TABLE tablename ALTER colname TYPE float;
+
+# serened words the error as PostgreSQL does, and the column's default is what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE tablename;
+
+###TEST: If we have many columns using the sequence as default and drop one by one, the ownership should remain intact
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer DEFAULT nextval('sequence1'),
+    colname2 integer DEFAULT nextval('sequence1'),
+    colname3 integer DEFAULT nextval('sequence1'),
+    colname4 integer DEFAULT nextval('sequence1')
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+ALTER TABLE tablename DROP colname4;
+
+# serened words the error as PostgreSQL does, and the columns' defaults are what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname of table tablename depends on sequence sequence1
+default value for column colname2 of table tablename depends on sequence sequence1
+default value for column colname3 of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE tablename DROP colname3;
+
+# serened words the error as PostgreSQL does, and the columns' defaults are what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname of table tablename depends on sequence sequence1
+default value for column colname2 of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE tablename DROP colname2;
+
+# serened words the error as PostgreSQL does, and the column's default is what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: If we drop a table which owns a sequence and then roll back, the ownership should remain
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE TABLE tablename (
+    colname integer DEFAULT nextval('sequence1')
+);
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY tablename;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+DROP TABLE tablename;
+
+# sequence1 has no owner, so it outlives the table
+statement ok
+select nextval('sequence1');
+
+statement ok
+ROLLBACK;
+
+# the ROLLBACK keeps the value nextval handed out above, as in PostgreSQL
+query
+select nextval('sequence1');
+----
+2
+
+# serened words the error as PostgreSQL does, and the column's default is what depends on the sequence
+statement error
+DROP SEQUENCE sequence1;
+----
+db error: ERROR: cannot drop sequence sequence1 because other objects depend on it
+DETAIL: default value for column colname of table tablename depends on sequence sequence1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE tablename;
+
+##TEST: View can own a sequence
+# sequence1 is left from the test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE VIEW v1_sequence1(a) AS SELECT 42;
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY v1_sequence1;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# no view owns sequence1, so nothing depends on it
+statement ok
+DROP SEQUENCE sequence1;
+
+statement ok
+DROP VIEW v1_sequence1;
+
+statement error relation "sequence1" does not exist
+SELECT nextval('sequence1');
+
+##TEST: Sequence can own a sequence
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY sequence2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# no sequence owns sequence1, so nothing depends on it
+statement ok
+DROP SEQUENCE sequence1;
+
+statement ok
+DROP SEQUENCE sequence2;
+
+statement error relation "sequence1" does not exist
+SELECT nextval('sequence1');
+
+##TEST: Sequence cant own its owner
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY sequence2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence2 OWNED BY sequence1;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP SEQUENCE sequence2;
+
+##TEST: Dependency cycle should throw error
+# sequence1 is left from the test above, since no sequence owns it
+statement error
+CREATE SEQUENCE sequence1;
+----
+db error: ERROR: relation "sequence1" already exists
+
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+# sequence3 is left from a test above, since no table owns it
+statement error
+CREATE SEQUENCE sequence3;
+----
+db error: ERROR: relation "sequence3" already exists
+
+
+statement ok
+CREATE SEQUENCE sequence4;
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence2 OWNED BY sequence1;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence3 OWNED BY sequence2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# FIXME: this error makes no sense, if there is no circular dependency
+# this should be allowed
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence1 OWNED BY sequence3;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+ALTER SEQUENCE sequence3 OWNED BY sequence4;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+statement ok
+DROP SEQUENCE sequence1;
+
+statement ok
+DROP SEQUENCE sequence4;
+
+statement error relation "sequence1" does not exist
+SELECT nextval('sequence1');
+
+# no sequence owns sequence2, so dropping sequence1 keeps it
+statement ok
+SELECT nextval('sequence2');
+
+# no sequence owns sequence3, so dropping sequence4 keeps it
+statement ok
+SELECT nextval('sequence3');
+
+statement error relation "sequence4" does not exist
+SELECT nextval('sequence4');

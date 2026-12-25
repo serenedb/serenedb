@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
@@ -28,8 +29,7 @@ class InterruptState;
 // LCOV_EXCL_START
 class OperatorState {
 public:
-	virtual ~OperatorState() {
-	}
+	virtual ~OperatorState() = default;
 
 	virtual void Finalize(const PhysicalOperator &op, ExecutionContext &context) {
 	}
@@ -55,8 +55,7 @@ public:
 
 class GlobalOperatorState {
 public:
-	virtual ~GlobalOperatorState() {
-	}
+	virtual ~GlobalOperatorState() = default;
 
 	template <class TARGET>
 	TARGET &Cast() {
@@ -78,8 +77,7 @@ class GlobalSinkState : public StateWithBlockableTasks {
 public:
 	GlobalSinkState() : state(SinkFinalizeType::READY) {
 	}
-	virtual ~GlobalSinkState() {
-	}
+	virtual ~GlobalSinkState() = default;
 
 	SinkFinalizeType state;
 
@@ -88,7 +86,7 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 		state = SinkFinalizeType::READY;
 	}
@@ -115,8 +113,7 @@ public:
 
 class LocalSinkState {
 public:
-	virtual ~LocalSinkState() {
-	}
+	virtual ~LocalSinkState() = default;
 
 	//! Source partition info
 	SourcePartitionInfo partition_info;
@@ -142,8 +139,7 @@ public:
 
 class GlobalSourceState : public StateWithBlockableTasks {
 public:
-	virtual ~GlobalSourceState() {
-	}
+	virtual ~GlobalSourceState() = default;
 
 	virtual idx_t MaxThreads() {
 		return 1;
@@ -154,7 +150,8 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		enough_rows = false;
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 	}
 
@@ -168,12 +165,13 @@ public:
 		DynamicCastCheck<TARGET>(this);
 		return reinterpret_cast<const TARGET &>(*this);
 	}
+
+	std::atomic<bool> enough_rows {false};
 };
 
 class LocalSourceState {
 public:
-	virtual ~LocalSourceState() {
-	}
+	virtual ~LocalSourceState() = default;
 
 	virtual bool SupportsReuse() const {
 		return false;

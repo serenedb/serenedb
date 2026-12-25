@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3074
 show-column-names false
 control comparemode duckdb
 
@@ -7,68 +6,89 @@ control substitution on
 # description: Test export of generated columns
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 BEGIN TRANSACTION
 
 # Create a macro that the generated column uses
 statement ok
 CREATE MACRO my_macro(b) AS b + 5;
 
-statement ok
+# a virtual generated column can't call a user-defined function in serened, as in PostgreSQL 18
+statement error
 CREATE TABLE tbl (
 	x INTEGER,
 	gen_x AS (my_macro(x))
 );
+----
+db error: ERROR: generation expression uses user-defined function
+DETAIL: Virtual generated columns that make use of user-defined functions are not yet supported.
 
-statement ok
+
+# in serened the error above aborted the transaction, as in PostgreSQL
+statement error
 INSERT INTO tbl VALUES(5);
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 # Generated columns can not be inserted into directly
+# the transaction is aborted
 statement error
 INSERT INTO tbl VALUES(2,3)
 ----
-<REGEX>:.*table "tbl" has 1 columns.*
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 # 'x' can not be removed, as 'gen_x' depends on it
+# the transaction is aborted
 statement error
 ALTER TABLE tbl DROP COLUMN x;
 ----
-<REGEX>:.*column is a dependency.*
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-statement ok
+# the transaction is aborted
+statement error
 EXPORT DATABASE '${__TEST_DIR__}/export_generated_columns' (FORMAT CSV);
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 statement ok
 ROLLBACK
 
-statement ok
+# nothing was exported
+statement error
 IMPORT DATABASE '${__TEST_DIR__}/export_generated_columns'
+----
+db error: ERROR: Cannot open file "<slt:ignore>/export_generated_columns/schema.sql": No such file or directory
+
 
 # We can get the data we exported just now
-query
+# tbl was never created
+query error
 SELECT * FROM tbl
 ----
-5	10
+db error: ERROR: relation "tbl" does not exist<slt:ignore>
+
 
 # Generated columns can not be inserted into directly
+# tbl was never created
 statement error
 INSERT INTO tbl VALUES(2,3)
 ----
-<REGEX>:.*table "tbl" has 1 columns.*
+db error: ERROR: relation "tbl" does not exist<slt:ignore>
 
 
+# the macro was rolled back
 statement error
 drop macro my_macro;
 ----
-<REGEX>:.*Cannot drop entry.*
+db error: ERROR: could not find a macro named "my_macro"
 
 
 # 'x' can not be removed, as 'gen_x' depends on it
+# tbl was never created
 statement error
 ALTER TABLE tbl DROP COLUMN x;
 ----
-<REGEX>:.*column is a dependency.*
+db error: ERROR: relation "tbl" does not exist<slt:ignore>

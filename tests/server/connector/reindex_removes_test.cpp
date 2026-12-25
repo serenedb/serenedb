@@ -32,7 +32,6 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>
-#include <roaring/roaring.hh>
 #include <set>
 #include <span>
 #include <string>
@@ -48,31 +47,24 @@ namespace {
 
 using namespace sdb;
 using namespace sdb::connector;
-using test::EngineDb;
 using test::IndexOf;
 
 using Row = std::pair<uint64_t, int64_t>;
 using Doc = std::pair<uint64_t, irs::doc_id_t>;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
 
 constexpr uint32_t kRowGroupSize = 4;
 
-duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t> DeadRowsOf(
+std::shared_ptr<const roaring::api::roaring64_bitmap_t> DeadRowsOf(
   const std::vector<uint64_t>& rows) {
   auto* bitmap = roaring::api::roaring64_bitmap_create();
   for (const auto row : rows) {
     roaring::api::roaring64_bitmap_add(bitmap, row);
   }
-  return duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t>{
+  return std::shared_ptr<const roaring::api::roaring64_bitmap_t>{
     bitmap, [](const roaring::api::roaring64_bitmap_t* dead) {
       roaring::api::roaring64_bitmap_free(
         const_cast<roaring::api::roaring64_bitmap_t*>(dead));
     }};
-}
-
-duckdb::shared_ptr<const DeletionVector> DeletionVectorOf(
-  DeletionVector buckets) {
-  return duckdb::make_shared_ptr<const DeletionVector>(std::move(buckets));
 }
 
 std::vector<int64_t> Rows(int64_t first, int64_t last) {
@@ -98,7 +90,7 @@ class ReindexRemovesTest : public ::testing::Test {
       values.emplace_back(rows[i].second);
     }
     auto session = _dir.Session(_options);
-    test::WriteValues(session, values, &key, catalog::PkColumnKind::Has);
+    test::WriteValues(session, values, &key, search::PkColumnKind::Has);
     _dir.Commit(session);
     for (const auto segment : Segments()) {
       if (!before.contains(segment)) {
@@ -175,11 +167,9 @@ class ReindexRemovesTest : public ::testing::Test {
     return gone;
   }
 
-  static irs::doc_id_t DocAt(size_t index) {
-    return static_cast<irs::doc_id_t>(irs::doc_limits::min() + index);
-  }
+  static irs::doc_id_t DocAt(size_t index) { return index; }
 
-  ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
+  ::tests::IndexDir _dir{test::MemoryRoot("reindex_removes")};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize),
@@ -245,40 +235,31 @@ TEST_F(ReindexRemovesTest, DeadRowsPastTheEndOfAFileFindNothing) {
                          {.file_id = 6, .rows = DeadRowsOf({0})}}));
 }
 
-TEST_F(ReindexRemovesTest, DeletionVectorsNameTheirRowsBucketByBucket) {
+TEST_F(ReindexRemovesTest, DeadRowsPast32BitsFindTheirDocs) {
   constexpr int64_t kHigh = int64_t{1} << 32;
   const std::vector<int64_t> rows{
     0, 1, 2, 3, 4, 5, kHigh | 2, kHigh | 3, kHigh | 5, 2 * kHigh};
   const auto segment = AddFile(1, rows);
-  roaring::Roaring low;
-  low.add(1);
-  low.add(4);
-  low.add(6);
-  roaring::Roaring high;
-  high.add(3);
-  EXPECT_EQ((std::vector<Doc>{
-              {segment, DocAt(1)}, {segment, DocAt(4)}, {segment, DocAt(7)}}),
-            Resolve({}, {{.file_id = 1,
-                          .dv = DeletionVectorOf({{1, high}, {0, low}})}}));
+  EXPECT_EQ(
+    (std::vector<Doc>{
+      {segment, DocAt(1)}, {segment, DocAt(4)}, {segment, DocAt(7)}}),
+    Resolve({}, {{.file_id = 1, .rows = DeadRowsOf({kHigh | 3, 1, 4, 6})}}));
   EXPECT_EQ((std::vector<Doc>{{segment, DocAt(1)}, {segment, DocAt(4)}}),
-            Resolve({}, {{.file_id = 1, .dv = DeletionVectorOf({{0, low}})}}));
+            Resolve({}, {{.file_id = 1, .rows = DeadRowsOf({1, 4, 6})}}));
 }
 
 TEST_F(ReindexRemovesTest, DeletedFilesAndChangedMasksResolveTogether) {
   const auto first = AddFile(1, Rows(0, 6));
   const auto second = AddFile(2, Rows(0, 3));
   const auto third = AddFile(3, Rows(0, 4));
-  roaring::Roaring dead;
-  dead.add(2);
-  EXPECT_EQ(
-    (std::vector<Doc>{{first, DocAt(1)},
-                      {first, DocAt(4)},
-                      {second, DocAt(0)},
-                      {second, DocAt(1)},
-                      {second, DocAt(2)},
-                      {third, DocAt(2)}}),
-    Resolve({2}, {{.file_id = 1, .rows = DeadRowsOf({1, 4})},
-                  {.file_id = 3, .dv = DeletionVectorOf({{0, dead}})}}));
+  EXPECT_EQ((std::vector<Doc>{{first, DocAt(1)},
+                              {first, DocAt(4)},
+                              {second, DocAt(0)},
+                              {second, DocAt(1)},
+                              {second, DocAt(2)},
+                              {third, DocAt(2)}}),
+            Resolve({2}, {{.file_id = 1, .rows = DeadRowsOf({1, 4})},
+                          {.file_id = 3, .rows = DeadRowsOf({2})}}));
 }
 
 TEST_F(ReindexRemovesTest, RowGroupsOfAWhollyRemovedFileAreRemovedWhole) {
@@ -327,13 +308,9 @@ TEST_F(ReindexRemovesTest, RowGroupsMixingFilesRemoveEachFilesOwnRows) {
 
 TEST_F(ReindexRemovesTest, EveryKindOfRemoveOfOneFileUnites) {
   const auto segment = AddFile(1, Rows(0, 10));
-  roaring::Roaring dead;
-  dead.add(7);
   const std::vector<IcebergObserve::DeleteMask> masks{
-    {.file_id = 1, .dv = DeletionVectorOf({{0, dead}})}};
+    {.file_id = 1, .rows = DeadRowsOf({7})}};
   EXPECT_EQ(DocsOf(segment, {2, 3, 7}), Resolve({}, masks, {{1, 3}, {1, 2}}));
-  EXPECT_EQ(DocsOf(segment, {3, 5}),
-            Resolve({}, {{.file_id = 1, .rows = DeadRowsOf({5})}}, {{1, 3}}));
   EXPECT_EQ(DocsOf(segment, {8}), Resolve({}, {}, {{1, 8}}));
   EXPECT_EQ(Resolve({1}), Resolve({1}, masks, {{1, 3}}));
 }

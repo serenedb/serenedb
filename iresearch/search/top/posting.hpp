@@ -48,8 +48,8 @@ class Posting : public Root {
 
   template<typename ExcludesArgs>
   Posting(Table table, std::piecewise_construct_t, ExcludesArgs&& excludes)
-    : _excludes{std::make_from_tuple<Excludes>(
-        std::forward<ExcludesArgs>(excludes))},
+    : _excludes{
+        std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {}
 
   Posting(Posting&&) = delete;
@@ -66,7 +66,7 @@ class Posting : public Root {
     if ((_at == _len || Drain(min, max, collector)) && _block.Start(min)) {
       for (;;) {
         if constexpr (kTable) {
-          const auto from = _block.Last() + doc_limits::min();
+          const auto from = _block.Last();
           if (const auto live = _admit.Live(from);
               live != from && !_block.Step(live)) {
             break;

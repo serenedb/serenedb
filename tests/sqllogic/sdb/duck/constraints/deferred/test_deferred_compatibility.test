@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -7,14 +6,24 @@ control comparemode duckdb
 statement ok
 CREATE TABLE parent(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+# serened words these errors as PostgreSQL does
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent(i));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "parent"
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent(j));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "parent"
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent);
+----
+db error: ERROR: cannot use a deferrable primary key for referenced table "parent"
+
 
 statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (i) DO NOTHING;
@@ -50,8 +59,13 @@ statement ok
 INSERT INTO mixed VALUES (2, 2) ON CONFLICT (j) DO NOTHING;
 
 # the deferred constraint is not a conflict target, but it is still validated at commit
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# serened words this error as PostgreSQL does
+statement error
 INSERT INTO mixed VALUES (2, 3) ON CONFLICT (j) DO NOTHING;
+----
+db error: ERROR: duplicate key value violates unique constraint "mixed_i_key"
+DETAIL: Key (i)=(2) already exists.
+
 
 statement ok
 INSERT INTO mixed VALUES (3, 2) ON CONFLICT (j) DO UPDATE SET i = 3;
@@ -62,8 +76,13 @@ SELECT i, j FROM mixed;
 1	1
 3	2
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# as above
+statement error
 INSERT INTO mixed VALUES (4, 2) ON CONFLICT (j) DO UPDATE SET i = 1;
+----
+db error: ERROR: duplicate key value violates unique constraint "mixed_i_key"
+DETAIL: Key (i)=(1) already exists.
+
 
 statement ok
 BEGIN TRANSACTION;

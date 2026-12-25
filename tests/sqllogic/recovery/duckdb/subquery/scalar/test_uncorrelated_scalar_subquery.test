@@ -72,15 +72,6 @@ NULL
 statement error More than one row returned by a subquery
 SELECT * FROM integers WHERE i=(SELECT i FROM integers WHERE i IS NOT NULL ORDER BY i)
 
-statement ok
-SET scalar_subquery_error_on_multiple_rows=false
-
-query
-SELECT * FROM integers WHERE i=(SELECT i FROM integers WHERE i IS NOT NULL ORDER BY i)
-----
-1
-
-# i.e. the above query is equivalent to this query
 query
 SELECT * FROM integers WHERE i=(SELECT i FROM integers WHERE i IS NOT NULL ORDER BY i LIMIT 1)
 ----

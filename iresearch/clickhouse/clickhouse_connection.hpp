@@ -1,90 +1,185 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// clickhouse_connection.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-
-#include <clickhouse/client.h>
-
+#include <array>
 #include <cstdint>
+#include <iresearch/arrow/writer/column_data_collection_serializer.hpp>
+#include <iresearch/common/arrow/arrow_appender.hpp>
+#include <iresearch/common/arrow/arrow_wrapper.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/formats/arrow_ipc.hpp>
+#include <iresearch/function/table/arrow.hpp>
+#include <iresearch/http/client.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
-namespace duckdb {
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "iresearch/clickhouse/clickhouse_types.hpp"
 
-struct ClickHouseConnectionParams {
-	string host;
-	uint16_t port = 9000;
-	string user = "default";
-	string password;
-	string database = "default";
-	bool secure = false;
-	clickhouse::CompressionMethod compression = clickhouse::CompressionMethod::LZ4;
+namespace sdb::remote {
 
-	static ClickHouseConnectionParams FromConnectionString(const string &connection_string);
-	clickhouse::ClientOptions ToClientOptions() const;
+enum class ClickHouseCompression : uint8_t {
+  None,
+  Lz4,
+  Zstd,
 };
 
-//! Parse a decimal port string strictly (no locale, no partial parse),
-//! throwing InvalidInputException on failure. Replaces std::stoul.
-uint16_t ParseClickHousePort(const string &value);
+struct ClickHouseSettings {
+  explicit ClickHouseSettings(const catalog::Options& options);
 
-class ClickHouseConnection {
-public:
-	ClickHouseConnection() = default;
-	~ClickHouseConnection() = default;
-	// disable copy constructors
-	ClickHouseConnection(const ClickHouseConnection &other) = delete;
-	ClickHouseConnection &operator=(const ClickHouseConnection &) = delete;
-	//! enable move constructors
-	ClickHouseConnection(ClickHouseConnection &&other) noexcept = default;
-	ClickHouseConnection &operator=(ClickHouseConnection &&) noexcept = default;
-
-public:
-	static ClickHouseConnection Open(const ClickHouseConnectionParams &params);
-
-	clickhouse::Client &GetClient();
-
-	//! Wrap `sql` in a clickhouse::Query carrying the session's per-query settings:
-	//! ch_statement_timeout_millis -> SETTINGS max_execution_time (ClickHouse's
-	//! bound is in fractional seconds). The postgres analog is the SET
-	//! statement_timeout applied to scan connections. Used on the scan and execute
-	//! paths (not catalog-metadata queries, matching postgres).
-	static clickhouse::Query MakeQuery(duckdb::ClientContext &context, const string &sql);
-
-	void Execute(optional_ptr<ClientContext> context, clickhouse::Query query);
-	void Select(optional_ptr<ClientContext> context, const string &sql, clickhouse::SelectCallback callback);
-	void BeginSelect(optional_ptr<ClientContext> context, clickhouse::Query query);
-	void BeginSelectWithExternalData(optional_ptr<ClientContext> context, clickhouse::Query query,
-	                                 const clickhouse::ExternalTables &external_tables);
-	void Insert(optional_ptr<ClientContext> context, const string &table, const clickhouse::Block &block);
-	std::optional<clickhouse::Block> NextBlock();
-	void Ping();
-
-	//! Uniform error translation: throw an IOException naming the failed operation and
-	//! carrying the SQL that failed.
-	[[noreturn]] static void ThrowError(const char *op, const string &sql, const std::exception &error);
-
-	//! Whether idle connections are cached for reuse across transactions/scans
-	//! (ch_connection_cache; on by default). When off, every lease opens a fresh
-	//! connection and returns drop immediately.
-	static void SetConnectionCache(bool enabled);
-	static bool ConnectionCacheEnabled();
-
-	bool IsOpen() const {
-		return client != nullptr;
-	}
-
-private:
-	explicit ClickHouseConnection(std::unique_ptr<clickhouse::Client> client_p);
-
-	std::unique_ptr<clickhouse::Client> client;
+  std::string url;
+  std::string user = "default";
+  std::string password;
+  ClickHouseCompression compression = ClickHouseCompression::Lz4;
+  bool binary_as_blob = false;
 };
 
-} // namespace duckdb
+struct ClickHouseChannel {
+  duckdb::ClientContext& context;
+  const catalog::Object& server;
+  const ClickHouseSettings& settings;
+};
+
+struct ClickHouseRequest {
+  std::string_view op;
+  std::string_view sql;
+  std::string params;
+  std::vector<std::span<const char>> body;
+  std::string_view content_type;
+  bool timed = false;
+  bool bulk = false;
+  bool writes = false;
+};
+
+class ClickHouseExchange final {
+ public:
+  ClickHouseExchange(const ClickHouseChannel& channel,
+                     const ClickHouseRequest& request);
+
+  ClickHouseExchange(const ClickHouseExchange&) = delete;
+  ClickHouseExchange& operator=(const ClickHouseExchange&) = delete;
+
+  size_t Read(std::span<char> into);
+  size_t ReadUpTo(std::span<char> into);
+  uint64_t RowsWritten() const;
+
+  [[noreturn]] void ThrowBroken(std::string_view reason) const;
+  [[noreturn]] void ThrowFrom(std::string_view read);
+
+ private:
+  std::string Rest(std::string_view read);
+  void Cancel() const;
+  [[noreturn]] void ThrowRemote(std::string_view message) const;
+  [[noreturn]] void ThrowUnanswered();
+
+  ClickHouseChannel _channel;
+  std::string_view _op;
+  std::string _sql;
+  std::string _id;
+  std::string _url;
+  std::string _content_type;
+  std::array<irs::http::Header, 3> _headers;
+  std::vector<std::span<const char>> _body;
+  irs::http::Options _options;
+  irs::http::Request _request;
+  irs::http::BodyReader _reader;
+};
+
+uint64_t ClickHouseExecute(const ClickHouseChannel& channel,
+                           ClickHouseRequest request);
+
+class ClickHouseResult final {
+ public:
+  ClickHouseResult(const ClickHouseChannel& channel,
+                   const ClickHouseRequest& request,
+                   std::span<const duckdb::LogicalType> types,
+                   std::span<const ClickHouseType* const> sources);
+
+  const std::vector<duckdb::LogicalType>& Types() const noexcept {
+    return _types;
+  }
+  bool Next(duckdb::DataChunk& out);
+
+ private:
+  duckdb::ArrowIpcMessageType ReadMessage();
+  void ReadExactly(std::span<char> into);
+  bool NextBatch();
+
+  duckdb::ClientContext& _context;
+  ClickHouseExchange _exchange;
+  std::vector<const ClickHouseType*> _sources;
+  std::string _metadata;
+  duckdb::ArrowIpcMessage _message;
+  duckdb::ArrowIpcBody _body;
+  std::unique_ptr<duckdb::ArrowIpcDecoder> _decoder;
+  duckdb::ArrowSchemaWrapper _schema;
+  duckdb::ArrowTableSchema _arrow;
+  std::vector<duckdb::LogicalType> _types;
+  duckdb::ArrowScanLocalState _state;
+  duckdb::DataChunk _wire;
+  bool _cast = false;
+  bool _done = false;
+};
+
+template<typename OnChunk>
+void ReadClickHouse(const ClickHouseChannel& channel, std::string_view op,
+                    std::string_view sql, OnChunk&& on_chunk) {
+  ClickHouseResult result{channel, {.op = op, .sql = sql}, {}, {}};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(channel.context, result.Types());
+  while (result.Next(chunk)) {
+    chunk.Flatten();
+    on_chunk(chunk);
+    chunk.Reset();
+  }
+}
+
+class ClickHouseArrowWriter final {
+ public:
+  ClickHouseArrowWriter(duckdb::ClientContext& context,
+                        std::vector<duckdb::LogicalType> types,
+                        const std::vector<duckdb::Identifier>& names,
+                        ClickHouseCompression compression);
+
+  void Append(duckdb::DataChunk& chunk);
+  bool Empty() const noexcept { return _batches.empty() && !_appender; }
+  uint64_t Size() const noexcept { return _size; }
+  std::vector<std::span<const char>> Body();
+  void Clear() noexcept;
+
+ private:
+  void Seal();
+
+  duckdb::ext_arrow::ColumnDataCollectionSerializer _serializer;
+  duckdb::ext_arrow::ArrowIpcBytes _schema;
+  std::string _end;
+  std::unique_ptr<duckdb::ArrowAppender> _appender;
+  std::vector<duckdb::ext_arrow::ArrowIpcBytes> _batches;
+  uint64_t _size = 0;
+};
+
+}  // namespace sdb::remote

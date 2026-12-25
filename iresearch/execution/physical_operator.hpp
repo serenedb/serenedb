@@ -46,54 +46,58 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::INVALID;
 
 public:
-	PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
+	PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, std::vector<LogicalType> types,
 	                 idx_t estimated_cardinality);
-	virtual ~PhysicalOperator() {
-	}
+	virtual ~PhysicalOperator() = default;
 
 	//! Deleted copy constructors.
 	PhysicalOperator(const PhysicalOperator &other) = delete;
 	PhysicalOperator &operator=(const PhysicalOperator &) = delete;
 
 	//! The child operators.
-	ArenaLinkedList<reference<PhysicalOperator>> children;
+	ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children;
 	//! The physical operator type.
 	PhysicalOperatorType type;
 	//! The return types.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The estimated cardinality.
 	idx_t estimated_cardinality;
 
 	//! The global sink state. Published under `lock` by Pipeline::ResetSink on a worker;
 	//! a reader racing pipeline initialization must hold `lock` to observe it safely
-	unique_ptr<GlobalSinkState> sink_state;
+	std::unique_ptr<GlobalSinkState> sink_state;
 	//! The global operator state.
-	unique_ptr<GlobalOperatorState> op_state;
+	std::unique_ptr<GlobalOperatorState> op_state;
 	//! Lock for (re)setting any of the operator states.
-	mutex lock;
+	absl::Mutex lock;
 
 public:
-	virtual string GetName() const;
-	virtual InsertionOrderPreservingMap<string> ParamsToString() const {
-		return InsertionOrderPreservingMap<string>();
+	virtual std::string GetName() const;
+	virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
+		return InsertionOrderPreservingMap<std::string>();
 	}
 	//! Structured operator info: defaults to wrapping ParamsToString; overridden where a
 	//! producer attaches structured values (e.g. table scans with a to_string_value callback)
 	virtual InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const;
-	static void SetEstimatedCardinality(InsertionOrderPreservingMap<string> &result, idx_t estimated_cardinality);
+	static void SetEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result, idx_t estimated_cardinality);
 	static void SetEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result, idx_t estimated_cardinality);
-	virtual string ToString(optional_ptr<ClientContext> context = nullptr,
+	virtual std::string ToString(optional_ptr<ClientContext> context = nullptr,
 	                        const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
 	void Print() const;
-	virtual vector<const_reference<PhysicalOperator>> GetChildren() const;
+	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const;
 
 	//! Return a vector of the types that will be returned by this operator
-	const vector<LogicalType> &GetTypes() const {
+	const std::vector<LogicalType> &GetTypes() const {
 		return types;
 	}
 
 	virtual bool Equals(const PhysicalOperator &other) const {
 		return false;
+	}
+
+	//! Initialize the vectors this operator uses for its output
+	virtual void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const {
+		chunk.Initialize(allocator, types);
 	}
 
 	//! Functions to help decide how to set up pipeline dependencies
@@ -104,9 +108,9 @@ public:
 
 public:
 	// Operator interface
-	virtual unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const;
-	virtual unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const;
-	virtual bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
+	virtual std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const;
+	virtual std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const;
+	bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
 	virtual OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                                   GlobalOperatorState &gstate, OperatorState &state) const;
 	virtual OperatorFinalizeResultType FinalExecute(ExecutionContext &context, DataChunk &chunk,
@@ -148,10 +152,10 @@ public:
 
 public:
 	// Source interface
-	virtual unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	virtual std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                         GlobalSourceState &gstate) const;
-	virtual unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const;
-	virtual unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
+	virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const;
+	virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
 	                                                           const OperatorPartitionInfo &partition_info) const;
 
 protected:
@@ -230,8 +234,8 @@ public:
 	//! Called after NextBatch when the pipeline minimum advances without subsequent input for this local sink state
 	virtual SinkNextBatchType UpdateMinBatchIndex(ExecutionContext &context, OperatorSinkNextBatchInput &input) const;
 
-	virtual unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
-	virtual unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
+	virtual std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
+	virtual std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
 
 	//! The maximum amount of memory the operator should use per thread.
 	static idx_t GetMaxThreadMemory(ClientContext &context);
@@ -259,8 +263,8 @@ public:
 
 public:
 	// Pipeline construction
-	virtual vector<const_reference<PhysicalOperator>> GetSources() const;
-	bool AllSourcesSupportBatchIndex() const;
+	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const;
+	bool AllSourcesSupport(const OperatorPartitionInfo &partition_info) const;
 
 	virtual void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline);
 
@@ -287,15 +291,14 @@ private:
 
 //! Accumulator that lets a dictionary column survive the cache: pinned entry + concatenated per-chunk sels
 struct CachedDictColumn {
-	buffer_ptr<DictionaryEntry> entry;
+	std::shared_ptr<DictionaryEntry> entry;
 	SelectionVector accumulated_sel;
 };
 
 //! Contains state for the CachingPhysicalOperator
 class CachingOperatorState : public OperatorState {
 public:
-	~CachingOperatorState() override {
-	}
+	~CachingOperatorState() override = default;
 
 	void Finalize(const PhysicalOperator &op, ExecutionContext &context) override {
 	}
@@ -315,17 +318,17 @@ public:
 		dict_cache_active = false;
 	}
 
-	unique_ptr<DataChunk> cached_chunk;
+	std::unique_ptr<DataChunk> cached_chunk;
 	bool initialized = false;
 	//! Whether or not the chunk can be cached
 	OperatorCachingMode can_cache_chunk = OperatorCachingMode::NONE;
 	bool must_return_continuation_chunk = false;
 	OperatorResultType cached_result;
 
+	bool dict_cache_active = false;
 	//! One slot per cached column. Invariant: entry != null iff the column is accumulating a dictionary
 	//! (pinned by entry pointer identity); entry == null iff plain flat caching (the common case)
-	vector<CachedDictColumn> dict_columns;
-	bool dict_cache_active = false;
+	std::vector<CachedDictColumn> dict_columns;
 };
 
 //! Base class that caches output from child Operator class. Note that Operators inheriting from this class should also
@@ -333,7 +336,7 @@ public:
 class CachingPhysicalOperator : public PhysicalOperator {
 public:
 	static constexpr const idx_t CACHE_THRESHOLD = 64;
-	CachingPhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
+	CachingPhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, std::vector<LogicalType> types,
 	                        idx_t estimated_cardinality);
 
 	bool caching_supported;

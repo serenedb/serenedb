@@ -12,8 +12,8 @@ using Filter = FilterPushdown::Filter;
 
 namespace {
 
-bool CanPushdownFilter(vector<column_binding_set_t> window_exprs_partition_bindings,
-                       const vector<ColumnBinding> &bindings) {
+bool CanPushdownFilter(std::vector<column_binding_set_t> window_exprs_partition_bindings,
+                       const std::vector<ColumnBinding> &bindings) {
 	auto filter_on_all_partitions = true;
 	for (auto &partition_binding_set : window_exprs_partition_bindings) {
 		auto filter_on_binding_set = true;
@@ -31,7 +31,7 @@ bool CanPushdownFilter(vector<column_binding_set_t> window_exprs_partition_bindi
 	return filter_on_all_partitions;
 }
 
-unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filter &filter) {
+std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filter &filter) {
 	//	Must be comparison
 	if (!BoundComparisonExpression::IsComparison(*filter.filter)) {
 		return nullptr;
@@ -84,7 +84,7 @@ unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filt
 		if (!IsStrict(arg_props.monotonicity)) {
 			aux_type = ExpressionType::COMPARE_LESSTHANOREQUALTO;
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		break;
 	case ExpressionType::COMPARE_GREATERTHAN:
@@ -92,7 +92,7 @@ unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filt
 		if (!IsStrict(arg_props.monotonicity)) {
 			aux_type = ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		break;
 	default:
@@ -104,7 +104,7 @@ unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filt
 	auto c_b = partition_func.Copy();
 	c_b->Cast<BoundFunctionExpression>().GetChildrenMutable()[0] = children[const_idx]->Copy();
 	auto aux_comp = BoundComparisonExpression::Create(aux_type, std::move(e_b), std::move(c_b));
-	auto aux_filter = make_uniq<Filter>(std::move(aux_comp));
+	auto aux_filter = std::make_unique<Filter>(std::move(aux_comp));
 	aux_filter->ExtractBindings();
 	aux_filter->ExtractBarrier();
 
@@ -113,7 +113,7 @@ unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filt
 
 } // namespace
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_WINDOW);
 	auto &window = op->Cast<LogicalWindow>();
 	FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
@@ -121,7 +121,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(unique_ptr<LogicalOpe
 	// 1. Loop through the expressions, find the window expressions and investigate the partitions
 	// if a filter applies to a partition in each window expression then you can push the filter
 	// into the children.
-	vector<column_binding_set_t> window_exprs_partition_bindings;
+	std::vector<column_binding_set_t> window_exprs_partition_bindings;
 	expression_map_t<idx_t> window_partition_funcs;
 	for (auto &expr : window.expressions) {
 		if (expr->GetExpressionClass() != ExpressionClass::BOUND_WINDOW) {
@@ -168,10 +168,10 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(unique_ptr<LogicalOpe
 		return FinishPushdown(std::move(op));
 	}
 
-	vector<unique_ptr<Filter>> leftover_filters;
+	std::vector<std::unique_ptr<Filter>> leftover_filters;
 	for (idx_t i = 0; i < filters.size(); i++) {
 		// If a filter is on a partition in every window expression it can be pushed down.
-		vector<ColumnBinding> bindings;
+		std::vector<ColumnBinding> bindings;
 		ExtractFilterBindings(*filters.at(i)->filter, bindings);
 		if (CanPushdownFilter(window_exprs_partition_bindings, bindings) && !filters.at(i)->filter->IsVolatile()) {
 			pushdown.filters.push_back(std::move(filters.at(i)));

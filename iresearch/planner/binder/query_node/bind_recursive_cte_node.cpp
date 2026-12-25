@@ -1,14 +1,18 @@
+#include "catalog/builtin.h"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -36,30 +40,33 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	BoundStatement result;
 	// the result types of the CTE are the types of the LHS
 	result.types = left.types;
-	vector<LogicalType> internal_types = left.types;
-	vector<unique_ptr<Expression>> key_targets, payload_aggregates;
+	std::vector<LogicalType> internal_types = left.types;
+	std::vector<std::unique_ptr<Expression>> key_targets, payload_aggregates;
 
 	// names are picked from the LHS, unless aliases are explicitly specified
-	result.names = left.names;
-	for (idx_t i = 0; i < statement.aliases.size() && i < result.names.size(); i++) {
-		result.names[i] = statement.aliases[i];
-	}
+	const auto names = AliasColumnNames(ctename, NamesOf(left), statement.aliases, 0, "WITH query");
+	result.sources = left.sources;
+	NameColumns(result, names);
+	NotePositions(left.sources, statement.aliases.size());
 
 	// This allows the right side to reference the CTE recursively
-	bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
+	bind_context.AddBinding(
+	    std::make_unique<Binding>(BindingType::BASE, ctename, result.types, names, setop_index));
 
 	// Create temporary binder to bind expressions
-	auto aggregate_binder = Binder::CreateBinder(context, nullptr);
+	auto aggregate_binder = Binder::CreateBinder(context, this);
+	aggregate_binder->FinishSubqueryBind();
 	ErrorData error;
 	FunctionBinder function_binder(*aggregate_binder);
-	aggregate_binder->bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
+	aggregate_binder->bind_context.AddBinding(
+	    std::make_unique<Binding>(BindingType::BASE, ctename, result.types, names, setop_index));
 	ExpressionBinder expression_binder(*aggregate_binder, context);
 
 	// Set contains column indices that are already bound
-	unordered_set<ProjectionIndex> key_references;
-	unordered_map<ProjectionIndex, unique_ptr<Expression>> payload_references;
+	irs::containers::NodeHashSet<ProjectionIndex> key_references;
+	irs::containers::NodeHashMap<ProjectionIndex, std::unique_ptr<Expression>> payload_references;
 	// Temporary copy of return types that we can modify without having a conflict with binding the aggregates
-	vector<LogicalType> return_types = result.types;
+	std::vector<LogicalType> return_types = result.types;
 
 	// Bind specified keys to the referenced column
 	for (idx_t expr_idx = 0; expr_idx < statement.key_targets.size(); expr_idx++) {
@@ -72,9 +79,22 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			}
 
 			auto bound_expr = expression_binder.Bind(expr);
+			if (bound_expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+				throw BinderException(
+				    expr->GetQueryLocation(),
+				    "'%s' can't be used in the USING KEY clause.\n"
+				    "It has to be either a column name as a key or a direct call to an aggregate function.",
+				    expr->ToString());
+			}
 			auto &bound_ref = bound_expr->Cast<BoundColumnRefExpression>();
 
 			auto column_index = bound_ref.Binding().column_index;
+			if (payload_references.contains(column_index)) {
+				throw BinderException(expr->GetQueryLocation(),
+				                      "Column %s cannot be used as both key and aggregate in USING KEY clause.\n"
+				                      "Try using an alias for the aggregation.",
+				                      result.names[column_index]);
+			}
 			if (key_references.find(column_index) != key_references.end()) {
 				continue;
 			}
@@ -99,25 +119,22 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				                      "DISTINCT is not yet supported for aggregates in USING KEY");
 			}
 
-			QueryErrorContext error_context(expr->GetQueryLocation());
-
-			auto function_name = func_expr.GetQualifiedName();
-			BindSchemaOrCatalog(function_name);
-			EntryLookupInfo function_lookup(CatalogType::AGGREGATE_FUNCTION_ENTRY, BindTableName(function_name),
-			                                error_context);
-			auto entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::RETURN_NULL);
-
-			if (!entry || entry->type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
+			const auto found =
+			    FindFunctions(func_expr.GetQualifiedName(), func_expr.reference, {}, func_expr.GetQueryLocation());
+			if (!found.function || found.function->header.kind != sdb::catalog::Kind::Aggregate) {
 				throw BinderException(
 				    expr->GetQueryLocation(),
 				    "'%s' can't be used in the USING KEY clause.\n"
 				    "It has to be either a column name as a key or a direct call to an aggregate function.",
 				    expr->ToString());
 			}
-			auto &func = entry->Cast<AggregateFunctionCatalogEntry>();
+			if (auto recorder = GetRecorder()) {
+				recorder->Found(func_expr.node, *found.function);
+			}
+			auto &functions = found.function->As<sdb::catalog::AggregateDefinition>().functions;
 
-			vector<LogicalType> aggregation_input_types;
-			vector<unique_ptr<Expression>> bound_children;
+			std::vector<LogicalType> aggregation_input_types;
+			std::vector<std::unique_ptr<Expression>> bound_children;
 
 			// Bind the children of the aggregate function
 			for (auto &child : func_expr.GetArgumentsMutable()) {
@@ -139,13 +156,13 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			// If user provided an alias, prioritize that.
 			// Otherwise, we try to infer the target column from the first argument
 			if (func_expr.HasAlias()) {
-				auto names_iter = find(result.names.begin(), result.names.end(), func_expr.GetAlias());
-				if (names_iter == result.names.end()) {
+				const auto column = FindListed(names.bound, func_expr.GetAlias());
+				if (!column) {
 					throw BinderException(expr->GetQueryLocation(),
 					                      "Could not find column with name %s to bind aggregate to.",
 					                      func_expr.GetAlias());
 				}
-				aggregate_idx = ProjectionIndex(NumericCast<idx_t>(std::distance(result.names.begin(), names_iter)));
+				aggregate_idx = ProjectionIndex(column.position);
 			} else {
 				if (bound_children.empty() ||
 				    bound_children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -158,26 +175,26 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			}
 
 			// Find the best matching aggregate function
-			auto best_function_idx =
-			    function_binder.BindFunction(func.name, func.functions, aggregation_input_types, error);
+			auto best_function_idx = function_binder.BindFunction(found.function->header.name, functions,
+			                                                      aggregation_input_types, error);
 			if (!best_function_idx.IsValid()) {
 				throw BinderException("No matching aggregate function\n%s", error.Message());
 			}
 			// Found a matching function, bind it as an aggregate
-			const auto &best_function = func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
+			const auto &best_function = functions.GetFunctionByOffset(best_function_idx.GetIndex());
 			auto aggregate = function_binder.BindAggregateFunction(best_function, std::move(bound_children), nullptr,
 			                                                       AggregateType::NON_DISTINCT);
 
 			if (payload_references.find(aggregate_idx) != payload_references.end()) {
 				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' referenced multiple times in USING KEY clause.\n"
+				                      "Column %s referenced multiple times in USING KEY clause.\n"
 				                      "Try using an alias for one of the aggregates.",
 				                      result.names[aggregate_idx]);
 			}
 
 			if (key_references.find(aggregate_idx) != key_references.end()) {
 				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
+				                      "Column %s cannot be used as both key and aggregate in USING KEY clause.\n"
 				                      "Try using an alias for the aggregation.",
 				                      result.names[aggregate_idx]);
 			}
@@ -192,8 +209,6 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			    expr->ToString());
 		}
 	}
-	AdoptPrivilegeChecks(*aggregate_binder);
-	AdoptStatementProperties(*aggregate_binder);
 
 	if (key_targets.empty() && !payload_references.empty()) {
 		throw BinderException("USING KEY clause requires at least one key column.");
@@ -210,8 +225,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				auto payload_entry = payload_references.find(ProjectionIndex(i));
 				if (payload_entry == payload_references.end()) {
 					// Create a new bound column reference for the missing columns
-					vector<unique_ptr<Expression>> first_children;
-					auto bound = make_uniq<BoundColumnRefExpression>(result.types[i],
+					std::vector<std::unique_ptr<Expression>> first_children;
+					auto bound = std::make_unique<BoundColumnRefExpression>(result.types[i],
 					                                                 ColumnBinding(setop_index, ProjectionIndex(i)));
 					first_children.push_back(std::move(bound));
 
@@ -231,12 +246,15 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	auto right_binder = Binder::CreateBinder(context, this);
 
 	// Add bindings of left side to temporary CTE bindings context
-	BindingAlias cte_alias(statement.ctename);
-	auto &recursive_types = is_using_key && !union_all ? result.types : internal_types;
-	right_binder->bind_context.AddCTEBinding(setop_index, std::move(cte_alias), result.names, recursive_types);
-
-	BindingAlias recurring_alias("recurring", statement.ctename);
-	right_binder->bind_context.AddCTEBinding(setop_index, std::move(recurring_alias), result.names, result.types);
+	const QualifiedName recurring {"recurring", ctename};
+	const auto add_cte = [&](QualifiedName name, const std::vector<LogicalType> &types) {
+		auto binding =
+		    std::make_unique<CTEBinding>(std::move(name), types, names, setop_index, CTEType::CAN_BE_REFERENCED);
+		binding->sources = left.sources;
+		right_binder->bind_context.AddCTEBinding(std::move(binding));
+	};
+	add_cte(ctename, is_using_key && !union_all ? result.types : internal_types);
+	add_cte(recurring, result.types);
 
 	auto right = right_binder->BindNode(*statement.right);
 	for (auto &c : left_binder->correlated_columns) {
@@ -268,25 +286,48 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	left_node = CastLogicalOperatorToTypes(left.types, internal_types, std::move(left_node));
 	right_node = CastLogicalOperatorToTypes(right.types, internal_types, std::move(right_node));
 
-	auto recurring_binding = right_binder->GetCTEBinding(BindingAlias("recurring", ctename));
+	auto recurring_binding = right_binder->GetCTEBinding(recurring);
 	bool ref_recurring = recurring_binding && recurring_binding->IsReferenced();
 
 	// Check if there is a reference to the recursive or recurring table, if not create a set operator.
-	auto cte_binding = right_binder->GetCTEBinding(BindingAlias(ctename));
+	auto cte_binding = right_binder->GetCTEBinding(ctename);
 	bool ref_cte = cte_binding && cte_binding->IsReferenced();
 	if (!ref_cte && !ref_recurring) {
-		auto root = make_uniq<LogicalSetOperation>(setop_index, internal_types.size(), std::move(left_node),
-		                                           std::move(right_node), LogicalOperatorType::LOGICAL_UNION,
-		                                           is_using_key || union_all);
 		if (!is_using_key) {
-			result.plan = std::move(root);
+			result.plan =
+			    std::make_unique<LogicalSetOperation>(setop_index, internal_types.size(), std::move(left_node),
+			                                   std::move(right_node), LogicalOperatorType::LOGICAL_UNION, union_all);
 			return result;
+		}
+		auto add_branch = [&](std::unique_ptr<LogicalOperator> node, int32_t branch) {
+			auto bindings = node->GetColumnBindings();
+			std::vector<std::unique_ptr<Expression>> expressions;
+			expressions.reserve(bindings.size() + 1);
+			for (idx_t i = 0; i < bindings.size(); i++) {
+				expressions.push_back(std::make_unique<BoundColumnRefExpression>(internal_types[i], bindings[i]));
+			}
+			expressions.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(branch)));
+			auto projection = std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(expressions));
+			projection->AddChild(std::move(node));
+			return std::unique_ptr<LogicalOperator>(std::move(projection));
+		};
+		left_node = add_branch(std::move(left_node), 0);
+		right_node = add_branch(std::move(right_node), 1);
+		auto root = std::make_unique<LogicalSetOperation>(setop_index, internal_types.size() + 1, std::move(left_node),
+		                                           std::move(right_node), LogicalOperatorType::LOGICAL_UNION, true);
+		for (auto &payload : payload_aggregates) {
+			auto order_bys = std::make_unique<BoundOrderModifier>();
+			order_bys->orders.emplace_back(
+			    OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
+			    std::make_unique<BoundColumnRefExpression>(
+			        LogicalType::INTEGER, ColumnBinding(setop_index, ProjectionIndex(internal_types.size()))));
+			payload->Cast<BoundAggregateExpression>().GetOrderBysMutable() = std::move(order_bys);
 		}
 
 		auto group_index = GenerateTableIndex();
 		auto aggregate_index = GenerateTableIndex();
-		unordered_map<ProjectionIndex, ProjectionIndex> group_bindings;
-		unordered_map<ProjectionIndex, ProjectionIndex> collated_group_bindings;
+		irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> group_bindings;
+		irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_group_bindings;
 		for (idx_t group_idx = 0; group_idx < key_targets.size(); group_idx++) {
 			auto &group = key_targets[group_idx]->Cast<BoundColumnRefExpression>();
 			const auto column_index = group.Binding().column_index;
@@ -294,7 +335,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto uncollated_group = key_targets[group_idx]->Copy();
 			if (ExpressionBinder::PushCollation(context, key_targets[group_idx], group_type,
 			                                    CollationType::EQUALITY_COLLATIONS)) {
-				vector<unique_ptr<Expression>> first_children;
+				std::vector<std::unique_ptr<Expression>> first_children;
 				first_children.push_back(std::move(uncollated_group));
 				FunctionBinder function_binder(*this);
 				auto first_fun = GetBuiltinAggregateFunction(context, FirstFun::Name, {group_type});
@@ -306,32 +347,32 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				group_bindings[column_index] = ProjectionIndex(group_idx);
 			}
 		}
-		auto aggregate = make_uniq<LogicalAggregate>(group_index, aggregate_index, std::move(payload_aggregates));
+		auto aggregate = std::make_unique<LogicalAggregate>(group_index, aggregate_index, std::move(payload_aggregates));
 		aggregate->groups = std::move(key_targets);
 		aggregate->AddChild(std::move(root));
 
-		vector<unique_ptr<Expression>> projections;
+		std::vector<std::unique_ptr<Expression>> projections;
 		projections.reserve(result.types.size());
 		idx_t payload_idx = 0;
 		for (idx_t column_idx = 0; column_idx < result.types.size(); column_idx++) {
 			auto group_entry = group_bindings.find(ProjectionIndex(column_idx));
 			auto collated_group_entry = collated_group_bindings.find(ProjectionIndex(column_idx));
 			if (group_entry != group_bindings.end()) {
-				projections.push_back(make_uniq<BoundColumnRefExpression>(
+				projections.push_back(std::make_unique<BoundColumnRefExpression>(
 				    result.types[column_idx], ColumnBinding(group_index, group_entry->second)));
 			} else if (collated_group_entry != collated_group_bindings.end()) {
-				projections.push_back(make_uniq<BoundColumnRefExpression>(
+				projections.push_back(std::make_unique<BoundColumnRefExpression>(
 				    result.types[column_idx], ColumnBinding(aggregate_index, collated_group_entry->second)));
 			} else {
-				projections.push_back(make_uniq<BoundColumnRefExpression>(
+				projections.push_back(std::make_unique<BoundColumnRefExpression>(
 				    result.types[column_idx], ColumnBinding(aggregate_index, ProjectionIndex(payload_idx++))));
 			}
 		}
-		auto projection = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(projections));
+		auto projection = std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(projections));
 		projection->AddChild(std::move(aggregate));
 		result.plan = std::move(projection);
 	} else {
-		auto root = make_uniq<LogicalRecursiveCTE>(ctename, setop_index, result.types.size(), union_all,
+		auto root = std::make_unique<LogicalRecursiveCTE>(ctename, setop_index, result.types.size(), union_all,
 		                                           std::move(key_targets), std::move(left_node), std::move(right_node));
 		root->ref_recurring = ref_recurring;
 		root->internal_types = std::move(internal_types);

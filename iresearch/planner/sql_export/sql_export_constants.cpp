@@ -13,9 +13,9 @@ bool BoundExpressionSQLExportState::RequiresConstantConstructor(const LogicalTyp
 }
 
 BoundExpressionSQLExportResult
-BoundExpressionSQLExportState::CastToConstructedType(const LogicalType &type, unique_ptr<ParsedExpression> child,
+BoundExpressionSQLExportState::CastToConstructedType(const LogicalType &type, std::unique_ptr<ParsedExpression> child,
                                                      const LogicalPlanVerificationPath &path) {
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(std::move(child));
 	try {
 		arguments.push_back(ConstantExpression::FromValue(Value(type)));
@@ -24,11 +24,11 @@ BoundExpressionSQLExportState::CastToConstructedType(const LogicalType &type, un
 		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_type", ErrorData(ex).RawMessage())});
 	}
 	return BoundExpressionSQLExportResult::Success(
-	    SQLExportHelpers::SystemFunction("cast_to_type", std::move(arguments)));
+	    FunctionExpression::Builtin("cast_to_type", std::move(arguments)));
 }
 
 BoundExpressionSQLExportResult
-BoundExpressionSQLExportState::RestoreResultType(const LogicalType &type, unique_ptr<ParsedExpression> result,
+BoundExpressionSQLExportState::RestoreResultType(const LogicalType &type, std::unique_ptr<ParsedExpression> result,
                                                  const LogicalPlanVerificationPath &path) {
 	if (RequiresConstantConstructor(type)) {
 		return CastToConstructedType(type, std::move(result), path);
@@ -46,7 +46,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportConstant(con
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::InternalExpressionInvariant(
 		    path, expression, "Bound constant has an unexportable type")});
 	}
-	unique_ptr<ParsedExpression> result;
+	std::unique_ptr<ParsedExpression> result;
 	try {
 		result = ConstantExpression::FromValue(value);
 	} catch (const NotImplementedException &ex) {

@@ -19,10 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
 #include <optional>
 
-#include "app/embedded.h"
+#include "catalog/transaction.h"
 #include "test_resources.hpp"
 
 namespace {
@@ -33,15 +33,16 @@ std::optional<duckdb::Connection> gEngineConnection;
 
 duckdb::ClientContext& tests::EngineContext() {
   if (!gEngineConnection) {
-    gEngineConnection.emplace(irs::DuckDBEngine::Instance().instance());
+    gEngineConnection.emplace();
   }
   return *gEngineConnection->context;
 }
 
 void tests::CloseEngineContext() { gEngineConnection.reset(); }
 
-duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
-  return sdb::app::NewInstance(config);
+void tests::BeginStatement(duckdb::ClientContext& context) {
+  context.RunTransaction(duckdb::TransactionInfo{
+    .type = duckdb::TransactionType::BEGIN_TRANSACTION,
+  });
+  context.Transaction().BeginStatement();
 }
-
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }

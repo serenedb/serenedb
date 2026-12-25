@@ -29,7 +29,6 @@
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -49,7 +48,6 @@
 #include <span>
 #include <vector>
 
-#include "catalog/catalog.h"
 #include "connector/common.h"
 #include "connector/functions/search.h"
 #include "connector/functions/tokenizer_functions.h"
@@ -58,7 +56,6 @@
 #include "connector/offsets_collector.hpp"
 #include "connector/offsets_writer.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "pg/connection_context.h"
 
 namespace sdb::connector {
 
@@ -83,7 +80,7 @@ class SortingOffsetTokenizer final
     return "sorting_offset_tokenizer";
   }
 
-  explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
+  explicit SortingOffsetTokenizer(irs::analysis::TokenizerPool::Lease inner)
     : TypedTokenizer{irs::TokenTraits{.offsets = true}},
       _inner{std::move(inner)} {}
 
@@ -115,15 +112,15 @@ class SortingOffsetTokenizer final
   }
 
  private:
-  catalog::Tokenizer::TokenizerWrapper _inner;
+  irs::analysis::TokenizerPool::Lease _inner;
   irs::ValueAnalyzer _analyzer;
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}};
   std::vector<uint32_t> _order;
 };
 
-catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
-  catalog::Tokenizer::TokenizerWrapper tokenizer) {
+irs::analysis::TokenizerPool::Lease EnsureOffsets(
+  irs::analysis::TokenizerPool::Lease tokenizer) {
   const auto id = tokenizer->type();
   if (id == irs::Type<irs::analysis::UnionTokenizer>::id()) {
     THROW_SQL_ERROR(
@@ -133,7 +130,7 @@ catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
   }
   if (id == irs::Type<irs::analysis::SparseNGramTokenizer>::id()) {
     return {new SortingOffsetTokenizer(std::move(tokenizer)),
-            catalog::Tokenizer::Deleter{}};
+            irs::analysis::TokenizerPool::Deleter{}};
   }
   return tokenizer;
 }
@@ -142,8 +139,7 @@ constexpr auto kOffsetsFeatures =
   irs::IndexFeatures::Freq | irs::IndexFeatures::Pos | irs::IndexFeatures::Offs;
 
 struct IndexField {
-  void Reset(ColumnId column_id,
-             catalog::Tokenizer::TokenizerWrapper analyzer) {
+  void Reset(ColumnId column_id, irs::analysis::TokenizerPool::Lease analyzer) {
     id = static_cast<irs::field_id>(column_id);
     tokens = EnsureOffsets(std::move(analyzer));
   }
@@ -151,7 +147,7 @@ struct IndexField {
   irs::field_id Id() const noexcept { return id; }
 
   irs::field_id id{irs::field_limits::invalid()};
-  catalog::Tokenizer::TokenizerWrapper tokens;
+  irs::analysis::TokenizerPool::Lease tokens;
 };
 
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
@@ -167,14 +163,12 @@ auto& EnsureField(duckdb::ClientContext& context,
   }
 
   auto column_id = kStandaloneColumnId;
-  catalog::Tokenizer::TokenizerWrapper wrapper;
+  irs::analysis::TokenizerPool::Lease wrapper;
   if (bind.IsStandalone()) {
     wrapper =
       irs::analysis::TokenizerPool::Acquire(bind.dict_tokenizer, context);
   } else {
-    wrapper =
-      bind.tokenizers.Acquire(static_cast<irs::field_id>(bind.column_id))
-        .analyzer;
+    wrapper = bind.config->Acquire(context, bind.column_id).analyzer;
     column_id = bind.column_id;
   }
 
@@ -184,10 +178,10 @@ auto& EnsureField(duckdb::ClientContext& context,
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<OffsetsLocalState>();
+  return std::make_unique<OffsetsLocalState>();
 }
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -260,8 +254,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
   std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(entry.state, r, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }
@@ -308,17 +301,17 @@ int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
   ColumnId column_id,
-  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
+  const std::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
   duckdb::optional_ptr<duckdb::Binder> binder) {
   static constexpr duckdb::idx_t kSyntheticTableIdx = 0;
   static constexpr duckdb::idx_t kSyntheticColumnIdx = 0;
 
-  auto body_ref = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+  auto body_ref = std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{"synthetic_body"}, duckdb::LogicalType::VARCHAR,
     duckdb::ColumnBinding{duckdb::TableIndex{kSyntheticTableIdx},
                           duckdb::ProjectionIndex{kSyntheticColumnIdx}});
 
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> at_at_children;
+  std::vector<std::unique_ptr<duckdb::Expression>> at_at_children;
   at_at_children.push_back(std::move(body_ref));
   at_at_children.push_back(tsquery_expr.Copy());
 
@@ -326,11 +319,10 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
                                duckdb::LogicalType::BOOLEAN, nullptr);
   duckdb::BoundScalarFunction bound_at_at(at_at);
   bound_at_at.SetName(duckdb::Identifier{kTSQueryMatch});
-  auto match_expr = duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+  auto match_expr = std::make_unique<duckdb::BoundFunctionExpression>(
     std::move(bound_at_at), std::move(at_at_children), nullptr);
   if (binder) {
-    match_expr->BoundRoleMutable() = binder->BoundRole();
-    match_expr->BoundSearchPathMutable() = binder->BoundSearchPath();
+    match_expr->SetScope(binder->GetRunScope());
   }
 
   auto column_getter = [column_id, dict_tokenizer,
@@ -354,9 +346,9 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   };
 
   auto root = std::make_unique<irs::BooleanFilter>();
-  duckdb::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts{
-    &match_owner, 1};
+  std::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts{&match_owner,
+                                                                 1};
   if (auto s =
         MakeSearchFilter(*root, conjuncts, column_getter, context, {}, nullptr);
       !s.ok()) {
@@ -369,7 +361,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   return filter;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
+std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& arguments = input.GetArguments();
@@ -381,14 +373,14 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
                     ERR_MSG("ts_offsets(): dict must not be NULL"));
   }
 
-  auto dict = BindDictionary(input, dict_name);
+  const auto* dict = BindDictionary(input, dict_name);
   if (!dict) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_offsets(): text search dictionary not found: ", dict_name));
   }
 
-  auto bind = duckdb::make_uniq<OffsetsBindData>();
+  auto bind = std::make_unique<OffsetsBindData>();
   bind->dict_tokenizer = BindDictionaryForCall(
     context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
@@ -402,7 +394,7 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
       raw_limit > 0 ? raw_limit : std::numeric_limits<size_t>::max();
   }
 
-  arguments[2] = duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  arguments[2] = std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value{MakeTSQueryType()});
   return bind;
 }

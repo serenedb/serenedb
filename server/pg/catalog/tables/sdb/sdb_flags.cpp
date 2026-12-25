@@ -26,8 +26,9 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
+
+using irs::pg::kText;
 
 namespace sdb::pg {
 namespace {
@@ -45,7 +46,7 @@ constexpr SystemSqlColumn kSdbFlagsColumns[] = {
   {"max_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"boot_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"reset_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"pending_restart", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"pending_restart", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbFlagsSql{
@@ -71,7 +72,7 @@ std::string_view VarType(const absl::CommandLineFlag& flag) {
   return "string";
 }
 
-SystemRows<const absl::CommandLineFlag*> LoadFlags(SystemScan&) {
+SystemRows<const absl::CommandLineFlag*> LoadFlags(duckdb::ClientContext&) {
   static const auto kFlags = [] {
     auto flags = std::views::values(absl::GetAllFlags()) |
                  std::ranges::to<std::vector<const absl::CommandLineFlag*>>();
@@ -126,13 +127,13 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
     }),
     Col<"boot_val">([](const auto& row) { return row.Boot(); }),
     Col<"reset_val">([](const auto& row) { return row.Boot(); }),
-    Col<"pending_restart">([](const auto&) { return false; }));
+    Col<"pending_restart">(kAlways<false>));
 
   void Row(const absl::CommandLineFlag* flag) { Emit<kFlag>({*flag, {}, {}}); }
 };
 
 }  // namespace
 
-SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
+constinit const SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
 
 }  // namespace sdb::pg

@@ -10,10 +10,9 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 class ColumnReader;
@@ -32,7 +31,7 @@ public:
 private:
 	ColumnReader &reader;
 	ResizeableBuffer &decoded_data_buffer;
-	unique_ptr<RleBpDecoder> rle_decoder;
+	std::unique_ptr<RleBpDecoder> rle_decoder;
 };
 
 } // namespace duckdb

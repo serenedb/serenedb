@@ -1,8 +1,9 @@
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <cstring>
 #include <utility>
@@ -19,7 +20,7 @@ void CheckEncodableField(const ArrowSchema &field, const char *column) {
 		                              "VARCHAR",
 		                              column);
 	}
-	const string format(field.format);
+	const std::string format(field.format);
 	if (format == "vu" || format == "vz" || format == "+vl" || format == "+vL") {
 		throw NotImplementedException("Arrow IPC output does not support the Arrow view type \"%s\" in column "
 		                              "\"%s\", reset arrow_output_version or the arrow view settings",
@@ -30,17 +31,17 @@ void CheckEncodableField(const ArrowSchema &field, const char *column) {
 	}
 }
 
-ArrowIpcBytes CopyBytes(Allocator &allocator, const string &bytes) {
+ArrowIpcBytes CopyBytes(Allocator &allocator, const std::string &bytes) {
 	ArrowIpcBytes result;
 	result.size = bytes.size();
-	result.data = allocator.Allocate(MaxValue<idx_t>(result.size, 1));
+	result.data = allocator.Allocate(std::max<idx_t>(result.size, 1));
 	memcpy(result.data.get(), bytes.data(), result.size);
 	return result;
 }
 
 } // namespace
 
-ArrowSchemaWrapper CreateArrowIpcSchema(const vector<LogicalType> &types, const vector<Identifier> &names,
+ArrowSchemaWrapper CreateArrowIpcSchema(const std::vector<LogicalType> &types, const std::vector<Identifier> &names,
                                         ClientProperties &options) {
 	ArrowSchemaWrapper schema;
 	ArrowConverter::ToArrowSchema(schema.get(), types, IdentifiersToStrings(names), options);
@@ -56,22 +57,22 @@ ColumnDataCollectionSerializer::ColumnDataCollectionSerializer(ClientProperties 
     : options(std::move(options)), allocator(allocator), compression(compression), track_body_size(track_body_size) {
 }
 
-void ColumnDataCollectionSerializer::Init(const ArrowSchema *schema, const vector<LogicalType> &logical_types) {
+void ColumnDataCollectionSerializer::Init(const ArrowSchema *schema, const std::vector<LogicalType> &logical_types) {
 	header = ArrowIpcBytes();
-	encoder = make_uniq<ArrowIpcEncoder>(*schema);
+	encoder = std::make_unique<ArrowIpcEncoder>(*schema);
 	compressor.reset();
 	if (compression.type != ArrowIpcCodec::NONE) {
-		compressor = make_uniq<ArrowIpcBodyCompressor>(options.client_context, allocator, compression);
+		compressor = std::make_unique<ArrowIpcBodyCompressor>(options.client_context, allocator, compression);
 	}
 	types = logical_types;
 	extension_types = ArrowTypeExtensionData::GetExtensionTypes(*options.client_context, logical_types);
 }
 
-unique_ptr<ArrowAppender> ColumnDataCollectionSerializer::NewAppender(idx_t capacity) const {
-	return make_uniq<ArrowAppender>(types, capacity, options, extension_types);
+std::unique_ptr<ArrowAppender> ColumnDataCollectionSerializer::NewAppender(idx_t capacity) const {
+	return std::make_unique<ArrowAppender>(types, capacity, options, extension_types);
 }
 
-void ColumnDataCollectionSerializer::SetHeader(const string &message) {
+void ColumnDataCollectionSerializer::SetHeader(const std::string &message) {
 	header = CopyBytes(allocator, message);
 }
 
@@ -84,13 +85,13 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema *schema, 
 		}
 		// Include padding in the message length to keep record batch offsets unchanged
 		message.resize(reserved_size, '\0');
-		const auto length = BSwapIfBE(NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
-		memcpy(&message[sizeof(int32_t)], &length, sizeof(length));
+		absl::little_endian::Store(&message[sizeof(int32_t)],
+		                           NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
 	}
 	SetHeader(message);
 }
 
-void ColumnDataCollectionSerializer::SerializeFooter(ArrowSchemaWrapper schema, const vector<ArrowIpcBlock> &blocks) {
+void ColumnDataCollectionSerializer::SerializeFooter(ArrowSchemaWrapper schema, const std::vector<ArrowIpcBlock> &blocks) {
 	ClearBody();
 	SetHeader(ArrowIpcEncoder::EncodeFooter(*schema.get(), blocks, compression.type != ArrowIpcCodec::NONE));
 }
@@ -105,7 +106,7 @@ idx_t ColumnDataCollectionSerializer::Serialize(ArrowAppender &appender) {
 		ArrowBatchStatsMeasure(collected, &batch_measure);
 	}
 	const auto count = collected.buffers.size();
-	vector<ArrowIpcBufferSpan> spans(count);
+	std::vector<ArrowIpcBufferSpan> spans(count);
 	body_pieces.reserve(count);
 	const auto add_piece = [&](idx_t i, const_data_ptr_t data, idx_t size) {
 		const auto padded = AlignValue<idx_t>(size);
@@ -157,12 +158,12 @@ namespace {
 
 struct ArrowBodyHolder {
 	ArrowArrayWrapper array;
-	vector<ArrowIpcCompressedBuffer> compressed;
+	std::vector<ArrowIpcCompressedBuffer> compressed;
 };
 
 class ArrowBodyPiece final : public AsyncWriteBuffer {
 public:
-	ArrowBodyPiece(shared_ptr<ArrowBodyHolder> holder_p, const_data_ptr_t data, idx_t size)
+	ArrowBodyPiece(std::shared_ptr<ArrowBodyHolder> holder_p, const_data_ptr_t data, idx_t size)
 	    : holder(std::move(holder_p)), data(data), size(size) {
 	}
 
@@ -174,7 +175,7 @@ public:
 	}
 
 private:
-	shared_ptr<ArrowBodyHolder> holder;
+	std::shared_ptr<ArrowBodyHolder> holder;
 	const_data_ptr_t data;
 	idx_t size;
 };
@@ -189,12 +190,12 @@ ArrowIpcBlock ColumnDataCollectionSerializer::Flush(CopyFileWriter &file) {
 	ArrowIpcBlock block {NumericCast<int64_t>(batch.GetTotalWritten()), NumericCast<int32_t>(header.size), 0,
 	                     NumericCast<int64_t>(body_length)};
 	batch.WriteData(header.data.get(), header.size);
-	auto holder = make_shared_ptr<ArrowBodyHolder>();
+	auto holder = std::make_shared<ArrowBodyHolder>();
 	holder->array = std::move(array);
 	holder->compressed = std::move(compressed);
 	for (const auto &piece : body_pieces) {
 		if (piece.size >= kOwnedPieceBytes) {
-			batch.WriteData(make_uniq<ArrowBodyPiece>(holder, piece.data, piece.size));
+			batch.WriteData(std::make_unique<ArrowBodyPiece>(holder, piece.data, piece.size));
 		} else if (piece.size > 0) {
 			batch.WriteData(piece.data, piece.size);
 		}
@@ -216,7 +217,7 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetHeader() {
 ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
 	ArrowIpcBytes message;
 	message.size = header.size + body_length;
-	message.data = allocator.Allocate(MaxValue<idx_t>(message.size, 1));
+	message.data = allocator.Allocate(std::max<idx_t>(message.size, 1));
 	memcpy(message.data.get(), header.data.get(), header.size);
 	auto target = message.data.get() + header.size;
 	for (const auto &piece : body_pieces) {

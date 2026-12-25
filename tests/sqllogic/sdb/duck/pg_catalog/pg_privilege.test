@@ -1,26 +1,150 @@
-mode skip https://github.com/serenedb/serenedb/issues/3034
 show-column-names false
 control comparemode duckdb
 
-control substitution on
-
 # description: Test Postgres compatibility privilege functions
 
-foreach function has_any_column_privilege has_database_privilege has_foreign_data_wrapper_privilege has_function_privilege has_language_privilege has_schema_privilege has_sequence_privilege has_server_privilege has_table_privilege has_tablespace_privilege
-
-query
-SELECT ${function}('main', 'test')
+# serened's privilege functions look their object up, as PostgreSQL's do, and no object here is named main
+statement error
+SELECT has_any_column_privilege('main', 'test')
 ----
-t
+db error: ERROR: relation "main" does not exist<slt:ignore>
 
-query
-SELECT ${function}(current_user, 'main', 'test')
+
+# as above
+statement error
+SELECT has_any_column_privilege(current_user, 'main', 'test')
 ----
-t
+db error: ERROR: relation "main" does not exist<slt:ignore>
 
-endloop
 
-query
+# as above
+statement error
+SELECT has_database_privilege('main', 'test')
+----
+db error: ERROR: database "main" does not exist
+
+
+# as above
+statement error
+SELECT has_database_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: database "main" does not exist
+
+
+# as above
+statement error
+SELECT has_foreign_data_wrapper_privilege('main', 'test')
+----
+db error: ERROR: foreign-data wrapper "main" does not exist
+
+
+# as above
+statement error
+SELECT has_foreign_data_wrapper_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: foreign-data wrapper "main" does not exist
+
+
+# serened's has_function_privilege reads a function's signature, as PostgreSQL's does, and main has no argument list
+statement error
+SELECT has_function_privilege('main', 'test')
+----
+db error: ERROR: expected a left parenthesis
+
+
+# as above
+statement error
+SELECT has_function_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: expected a left parenthesis
+
+
+# serened's privilege functions look their object up, as PostgreSQL's do, and no object here is named main
+statement error
+SELECT has_language_privilege('main', 'test')
+----
+db error: ERROR: language "main" does not exist
+
+
+# as above
+statement error
+SELECT has_language_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: language "main" does not exist
+
+
+# as above
+statement error
+SELECT has_schema_privilege('main', 'test')
+----
+db error: ERROR: schema "main" does not exist
+
+
+# as above
+statement error
+SELECT has_schema_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: schema "main" does not exist
+
+
+# as above
+statement error
+SELECT has_sequence_privilege('main', 'test')
+----
+db error: ERROR: relation "main" does not exist<slt:ignore>
+
+
+# as above
+statement error
+SELECT has_sequence_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: relation "main" does not exist<slt:ignore>
+
+
+# as above
+statement error
+SELECT has_server_privilege('main', 'test')
+----
+db error: ERROR: server "main" does not exist
+
+
+# as above
+statement error
+SELECT has_server_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: server "main" does not exist
+
+
+# as above
+statement error
+SELECT has_table_privilege('main', 'test')
+----
+db error: ERROR: relation "main" does not exist<slt:ignore>
+
+
+# as above
+statement error
+SELECT has_table_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: relation "main" does not exist<slt:ignore>
+
+
+# as above
+statement error
+SELECT has_tablespace_privilege('main', 'test')
+----
+db error: ERROR: tablespace "main" does not exist
+
+
+# as above
+statement error
+SELECT has_tablespace_privilege(current_user, 'main', 'test')
+----
+db error: ERROR: tablespace "main" does not exist
+
+
+# as above
+statement error
 SELECT has_column_privilege('main', 'test', 'col'), has_column_privilege(current_user, 'main', 'test', 'col')
 ----
-t	t
+db error: ERROR: relation "main" does not exist<slt:ignore>

@@ -17,7 +17,7 @@ namespace {
 struct DateTruncBinaryOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA specifier, TB date) {
-		return DateTrunc::Element<TB, TR>(GetDatePartSpecifier(specifier.GetString()), date);
+		return DateTrunc::Element<TB, TR>(GetDatePartSpecifier(specifier.AsView()), date);
 	}
 };
 
@@ -50,12 +50,16 @@ void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 }
 
 template <class TA, class TR, class OP>
-TR TruncateBound(TA input) {
-	return Value::IsFinite(input) ? OP::template Operation<TA, TR>(input) : Cast::template Operation<TA, TR>(input);
+bool TryTruncateBound(TA input, TR &bound) {
+	if (Value::IsFinite(input)) {
+		return DateTrunc::TryTruncate<OP>(input, bound);
+	}
+	bound = Cast::template Operation<TA, TR>(input);
+	return true;
 }
 
 template <class TA, class TR, class OP>
-unique_ptr<BaseStatistics> DateTruncStatistics(vector<BaseStatistics> &child_stats) {
+std::unique_ptr<BaseStatistics> DateTruncStatistics(std::vector<BaseStatistics> &child_stats) {
 	// we can only propagate date stats if the child has stats
 	auto &nstats = child_stats[1];
 	if (!NumericStats::HasMinMax(nstats)) {
@@ -69,8 +73,11 @@ unique_ptr<BaseStatistics> DateTruncStatistics(vector<BaseStatistics> &child_sta
 	}
 
 	// Infinite values are unmodified
-	auto min_part = TruncateBound<TA, TR, OP>(min);
-	auto max_part = TruncateBound<TA, TR, OP>(max);
+	TR min_part;
+	TR max_part;
+	if (!TryTruncateBound<TA, TR, OP>(min, min_part) || !TryTruncateBound<TA, TR, OP>(max, max_part)) {
+		return nullptr;
+	}
 
 	auto min_value = Value::CreateValue(min_part);
 	auto max_value = Value::CreateValue(max_part);
@@ -83,7 +90,7 @@ unique_ptr<BaseStatistics> DateTruncStatistics(vector<BaseStatistics> &child_sta
 }
 
 template <class TA, class TR, class OP>
-unique_ptr<BaseStatistics> PropagateDateTruncStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateDateTruncStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 	return DateTruncStatistics<TA, TR, OP>(input.child_stats);
 }
 
@@ -93,7 +100,7 @@ function_statistics_t DateTruncStats(DatePartSpecifier type) {
 	    type, [](auto op) -> function_statistics_t { return PropagateDateTruncStatistics<TA, TR, decltype(op)>; });
 }
 
-unique_ptr<FunctionData> DateTruncBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> DateTruncBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	// Rebind to return a date if we are truncating that far - only possible if the part is a constant
 	auto part_constant = input.TryGetConstant(0);

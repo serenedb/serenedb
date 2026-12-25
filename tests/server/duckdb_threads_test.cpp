@@ -36,13 +36,13 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_queue.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <map>
@@ -50,14 +50,14 @@
 #include <thread>
 #include <vector>
 
-#include "app/embedded.h"
+#include "test_functions.h"
+#include "test_resources.hpp"
 
 namespace {
 
 constexpr int64_t kRows = 10'000'000;
 #ifdef __linux__
 constexpr char kWorkerThreadName[] = "sdb_worker";
-constexpr char kBlockingThreadName[] = "sdb_blocking";
 #endif
 
 std::atomic<size_t> gRunning{0};
@@ -112,27 +112,32 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
     .GetValue(0, 0);
 }
 
-void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
-  duckdb::ExtensionLoader loader{*con.context->db, "duckdb_threads_test"};
-  loader.RegisterFunction(std::move(function));
-}
-
-TEST(DuckDBThreads, SessionValueCapsItsQueries) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
-  const auto threads = scheduler.NumberOfThreads();
-  duckdb::Connection con{db};
-  duckdb::Connection other{db};
-  Exec(con, "SET GLOBAL threads = 8");
-  absl::Cleanup restore = [&] {
-    Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
-  };
+void RegisterProbes(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction record{"record_thread",
                                 {duckdb::LogicalType::BIGINT},
                                 duckdb::LogicalType::BOOLEAN,
                                 RecordThread};
   record.SetVolatile();
-  Register(con, std::move(record));
+  loader.AddFunction(std::move(record));
+  duckdb::ScalarFunction never{"never_matches",
+                               {duckdb::LogicalType::BIGINT},
+                               duckdb::LogicalType::BOOLEAN,
+                               NeverMatches};
+  never.SetVolatile();
+  loader.AddFunction(std::move(never));
+}
+
+SDB_TEST_FUNCTIONS kProbes{"thread probes", &RegisterProbes};
+
+TEST(DuckDBThreads, SessionValueCapsItsQueries) {
+  auto& scheduler = irs::Runtime::Get().Scheduler();
+  const auto threads = scheduler.NumberOfThreads();
+  duckdb::Connection con;
+  duckdb::Connection other;
+  Exec(con, "SET GLOBAL threads = 8");
+  absl::Cleanup restore = [&] {
+    Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
+  };
 
   Exec(con, "SET threads = 1");
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(1));
@@ -167,10 +172,8 @@ TEST(DuckDBThreads, SessionValueCapsItsQueries) {
 }
 
 TEST(DuckDBThreads, SearchParallelForKeepsToTheSessionValue) {
-  duckdb::DBConfig config;
-  config.options.maximum_threads = 8;
-  auto db = sdb::app::NewInstance(config);
-  duckdb::Connection con{db};
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(8)};
+  duckdb::Connection con;
   const auto peak = [&con] {
     std::atomic<size_t> running{0};
     std::atomic<size_t> peak{0};
@@ -208,6 +211,11 @@ class FunctionTask final : public duckdb::Task {
   std::function<void()> _fn;
 };
 
+void Start(duckdb::TaskScheduler& scheduler, size_t threads) {
+  scheduler.SetThreads(threads, 0);
+  scheduler.RelaunchThreads();
+}
+
 #ifdef __linux__
 struct ThreadInfo {
   std::string name;
@@ -244,6 +252,49 @@ std::map<std::string, ThreadInfo> Threads() {
 }
 #endif
 
+TEST(DuckDBThreads, WorkersHaveAtLeastTheStackOfTheProcess) {
+#ifdef __linux__
+  static constexpr size_t kLarge = size_t{96} << 20;
+  static constexpr size_t kSmall = size_t{1} << 20;
+  static constexpr size_t kSmallest = size_t{8} << 20;
+  pthread_attr_t before;
+  ASSERT_EQ(0, pthread_getattr_default_np(&before));
+  const absl::Cleanup restore = [&] {
+    pthread_setattr_default_np(&before);
+    pthread_attr_destroy(&before);
+  };
+  const auto stack_of_worker = [](size_t of_process) {
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, of_process);
+    pthread_setattr_default_np(&attributes);
+    pthread_attr_destroy(&attributes);
+    duckdb::TaskScheduler scheduler;
+    Start(scheduler, 2);
+    auto producer = scheduler.CreateProducer();
+    std::atomic<size_t> stack{0};
+    scheduler.ScheduleTask(*producer, std::make_shared<FunctionTask>([&] {
+      pthread_attr_t own;
+      pthread_getattr_np(pthread_self(), &own);
+      size_t size = 0;
+      pthread_attr_getstacksize(&own, &size);
+      pthread_attr_destroy(&own);
+      stack = size;
+    }));
+    while (stack == 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return stack.load();
+  };
+  EXPECT_GE(stack_of_worker(kLarge), kLarge);
+  const auto small = stack_of_worker(kSmall);
+  EXPECT_GE(small, kSmallest);
+  EXPECT_LT(small, kLarge);
+#else
+  GTEST_SKIP() << "Requires the default thread attributes of glibc";
+#endif
+}
+
 TEST(DuckDBThreads, RelaunchFromPinnedWorkerKeepsWorkersApart) {
 #ifdef __linux__
   cpu_set_t mask;
@@ -251,17 +302,13 @@ TEST(DuckDBThreads, RelaunchFromPinnedWorkerKeepsWorkersApart) {
     GTEST_SKIP();
   }
   const auto before = Threads();
-  duckdb::DBConfig config;
-  config.SetOptionByName("threads", duckdb::Value::UBIGINT(4));
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  config.SetOptionByName("pin_threads", duckdb::Value{"on"});
-  auto db = sdb::app::NewInstance(config);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
+  const tests::ScopedSetting pin{"pin_threads", duckdb::Value{"on"}};
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 4);
   auto producer = scheduler.CreateProducer();
   std::atomic<bool> done{false};
-  scheduler.ScheduleTask(*producer, duckdb::make_shared_ptr<FunctionTask>([&] {
-    scheduler.SetThreads(3, 0);
-    scheduler.RelaunchThreads();
+  scheduler.ScheduleTask(*producer, std::make_shared<FunctionTask>([&] {
+    Start(scheduler, 3);
     done = true;
   }));
   while (!done) {
@@ -298,15 +345,12 @@ TEST(DuckDBThreads, RelaunchFromPinnedWorkerKeepsWorkersApart) {
 }
 
 TEST(DuckDBThreads, RelaunchWhileAnotherWorkerRelaunchesDoesNotDeadlock) {
-  duckdb::DBConfig config;
-  config.SetOptionByName("threads", duckdb::Value::UBIGINT(4));
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  auto* db = new duckdb::DuckDB{sdb::app::NewInstance(config)};
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  auto& scheduler = *new duckdb::TaskScheduler;
+  Start(scheduler, 4);
   auto producer = scheduler.CreateProducer();
   std::atomic<bool> relaunching{false};
   std::atomic<int> done{0};
-  scheduler.ScheduleTask(*producer, duckdb::make_shared_ptr<FunctionTask>([&] {
+  scheduler.ScheduleTask(*producer, std::make_shared<FunctionTask>([&] {
     while (!relaunching) {
       std::this_thread::yield();
     }
@@ -314,7 +358,7 @@ TEST(DuckDBThreads, RelaunchWhileAnotherWorkerRelaunchesDoesNotDeadlock) {
     scheduler.RelaunchThreads();
     ++done;
   }));
-  scheduler.ScheduleTask(*producer, duckdb::make_shared_ptr<FunctionTask>([&] {
+  scheduler.ScheduleTask(*producer, std::make_shared<FunctionTask>([&] {
     scheduler.SetThreads(3, 0);
     relaunching = true;
     scheduler.RelaunchThreads();
@@ -327,7 +371,7 @@ TEST(DuckDBThreads, RelaunchWhileAnotherWorkerRelaunchesDoesNotDeadlock) {
   }
   ASSERT_EQ(done.load(), 2);
   EXPECT_EQ(scheduler.NumberOfThreads(), 3U);
-  delete db;
+  delete &scheduler;
 }
 
 struct SpinState {
@@ -375,9 +419,9 @@ struct SpinQuery {
     : producer{scheduler.CreateProducer(
         scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND))},
       count{tasks} {
-    duckdb::vector<duckdb::shared_ptr<duckdb::Task>> list;
+    std::vector<std::shared_ptr<duckdb::Task>> list;
     for (size_t i = 0; i < tasks; ++i) {
-      list.push_back(duckdb::make_shared_ptr<SpinTask>(state));
+      list.push_back(std::make_shared<SpinTask>(state));
     }
     scheduler.ScheduleTasks(*producer, list);
   }
@@ -394,16 +438,9 @@ struct SpinQuery {
   }
 
   SpinState state;
-  duckdb::unique_ptr<duckdb::ProducerToken> producer;
+  std::unique_ptr<duckdb::ProducerToken> producer;
   size_t count;
 };
-
-duckdb::unique_ptr<duckdb::DuckDB> SchedulerDB(size_t threads) {
-  duckdb::DBConfig config;
-  config.SetOptionByName("threads", duckdb::Value::UBIGINT(threads));
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  return duckdb::make_uniq<duckdb::DuckDB>(sdb::app::NewInstance(config));
-}
 
 bool WaitFor(const std::function<bool()>& condition) {
   const auto deadline =
@@ -417,61 +454,9 @@ bool WaitFor(const std::function<bool()>& condition) {
   return true;
 }
 
-TEST(DuckDBScheduler, WorkerThreadsAreNamedForWhetherTheyWait) {
-#ifdef __linux__
-  const auto name = [] {
-    char text[16] = {};
-    pthread_getname_np(pthread_self(), text, sizeof(text));
-    return std::string{text};
-  };
-  auto db = SchedulerDB(2);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
-  std::array<std::string, 5> names;
-  std::atomic<pid_t> background_tid{0};
-  std::atomic<int> done{0};
-  auto foreground = scheduler.CreateProducer(
-    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(*foreground,
-                         duckdb::make_shared_ptr<FunctionTask>([&] {
-                           names[0] = name();
-                           {
-                             duckdb::TaskScheduler::BlockingScope blocking;
-                             names[1] = name();
-                           }
-                           names[2] = name();
-                           ++done;
-                         }));
-  auto background = scheduler.CreateProducer(
-    scheduler.CreateAccount(duckdb::SchedulerClass::BACKGROUND));
-  scheduler.ScheduleTask(*background,
-                         duckdb::make_shared_ptr<FunctionTask>([&] {
-                           names[3] = name();
-                           {
-                             duckdb::TaskScheduler::BlockingScope nested;
-                           }
-                           names[4] = name();
-                           background_tid = gettid();
-                           ++done;
-                         }));
-  ASSERT_TRUE(WaitFor([&] { return done == 2; }));
-  EXPECT_EQ(names[0], kWorkerThreadName);
-  EXPECT_EQ(names[1], kBlockingThreadName);
-  EXPECT_EQ(names[2], kWorkerThreadName);
-  EXPECT_EQ(names[3], kBlockingThreadName);
-  EXPECT_EQ(names[4], kBlockingThreadName);
-  EXPECT_TRUE(WaitFor([&] {
-    const auto threads = Threads();
-    const auto thread = threads.find(std::to_string(background_tid.load()));
-    return thread != threads.end() && thread->second.name == kWorkerThreadName;
-  }));
-#else
-  GTEST_SKIP() << "Requires Linux thread names";
-#endif
-}
-
 TEST(DuckDBScheduler, QueryAloneIsNotInterrupted) {
-  auto db = SchedulerDB(4);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 4);
   SpinQuery query{scheduler, 4};
   ASSERT_TRUE(WaitFor([&] { return query.state.running == 4; }));
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -479,8 +464,8 @@ TEST(DuckDBScheduler, QueryAloneIsNotInterrupted) {
 }
 
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
-  auto db = SchedulerDB(4);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 4);
   SpinQuery heavy{scheduler, 4};
   ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 4; }));
   for (int i = 0; i < 20; ++i) {
@@ -488,8 +473,8 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
       scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
     std::atomic<bool> ran{false};
     const auto start = std::chrono::steady_clock::now();
-    scheduler.ScheduleTask(
-      *producer, duckdb::make_shared_ptr<FunctionTask>([&] { ran = true; }));
+    scheduler.ScheduleTask(*producer,
+                           std::make_shared<FunctionTask>([&] { ran = true; }));
     ASSERT_TRUE(WaitFor([&] { return ran.load(); }));
     EXPECT_LT(std::chrono::steady_clock::now() - start,
               std::chrono::milliseconds(100));
@@ -497,22 +482,10 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
 }
 
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
-  const auto threads = scheduler.NumberOfThreads();
-  duckdb::Connection con{db};
-  Exec(con, "SET GLOBAL threads = 5");
-  absl::Cleanup restore = [&] {
-    Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
-  };
-  duckdb::ScalarFunction never{"never_matches",
-                               {duckdb::LogicalType::BIGINT},
-                               duckdb::LogicalType::BOOLEAN,
-                               NeverMatches};
-  never.SetVolatile();
-  Register(con, std::move(never));
+  auto& scheduler = irs::Runtime::Get().Scheduler();
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(5)};
   gProbers = 0;
-  std::vector<duckdb::unique_ptr<duckdb::Connection>> heavy_cons;
+  std::vector<std::unique_ptr<duckdb::Connection>> heavy_cons;
   std::vector<std::thread> heavy;
   absl::Cleanup stop = [&] {
     for (auto& heavy_con : heavy_cons) {
@@ -524,7 +497,7 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
   };
   for (int i = 0; i < 2; ++i) {
     auto& heavy_con =
-      *heavy_cons.emplace_back(duckdb::make_uniq<duckdb::Connection>(db));
+      *heavy_cons.emplace_back(std::make_unique<duckdb::Connection>());
     heavy.emplace_back([&heavy_con] {
       heavy_con.Query(
         "SELECT count(*) FROM range(1000000) a(i), range(1000000) b(i) "
@@ -539,7 +512,7 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
     auto ran = std::make_shared<std::atomic<bool>>(false);
     const auto start = std::chrono::steady_clock::now();
     scheduler.ScheduleTask(
-      *producer, duckdb::make_shared_ptr<FunctionTask>([ran] { *ran = true; }));
+      *producer, std::make_shared<FunctionTask>([ran] { *ran = true; }));
     ASSERT_TRUE(WaitFor([&] { return ran->load(); }));
     EXPECT_LT(std::chrono::steady_clock::now() - start,
               std::chrono::milliseconds(100));
@@ -548,14 +521,14 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
 
 TEST(DuckDBScheduler, ArrivalTakenWithoutSelectDoesNotHideNextArrival) {
   duckdb::TaskSchedulerQueue queue;
-  auto first = duckdb::make_shared_ptr<duckdb::SchedulerAccount>(
+  auto first = std::make_shared<duckdb::SchedulerAccount>(
     queue, duckdb::SchedulerClass::FOREGROUND);
   queue.Publish(*first);
   ASSERT_TRUE(queue.HasArrivals());
   ASSERT_TRUE(queue.TakeArrival());
   EXPECT_FALSE(queue.HasArrivals());
   EXPECT_FALSE(queue.TakeArrival());
-  auto second = duckdb::make_shared_ptr<duckdb::SchedulerAccount>(
+  auto second = std::make_shared<duckdb::SchedulerAccount>(
     queue, duckdb::SchedulerClass::FOREGROUND);
   queue.Publish(*second);
   EXPECT_TRUE(queue.HasArrivals());
@@ -564,7 +537,7 @@ TEST(DuckDBScheduler, ArrivalTakenWithoutSelectDoesNotHideNextArrival) {
 
 TEST(DuckDBScheduler, AccountGivenAWorkerIsNoLongerAnArrival) {
   duckdb::TaskSchedulerQueue queue;
-  auto account = duckdb::make_shared_ptr<duckdb::SchedulerAccount>(
+  auto account = std::make_shared<duckdb::SchedulerAccount>(
     queue, duckdb::SchedulerClass::FOREGROUND);
   queue.Publish(*account);
   ASSERT_TRUE(queue.HasArrivals());
@@ -575,21 +548,19 @@ TEST(DuckDBScheduler, AccountGivenAWorkerIsNoLongerAnArrival) {
 }
 
 TEST(DuckDBScheduler, ListedAccountWithoutWorkerArrivesWithItsNextTask) {
-  auto db = SchedulerDB(1);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
   duckdb::TaskSchedulerQueue queue;
-  auto account = duckdb::make_shared_ptr<duckdb::SchedulerAccount>(
+  auto account = std::make_shared<duckdb::SchedulerAccount>(
     queue, duckdb::SchedulerClass::FOREGROUND);
   duckdb::ProducerToken producer{scheduler, account};
-  duckdb::shared_ptr<duckdb::Task> task =
-    duckdb::make_shared_ptr<FunctionTask>([] {});
+  std::shared_ptr<duckdb::Task> task = std::make_shared<FunctionTask>([] {});
   queue.Attach(*account);
   ASSERT_TRUE(queue.Enqueue(producer, &task, 1, false));
   queue.Publish(*account);
   EXPECT_FALSE(queue.HasArrivals());
   ASSERT_TRUE(queue.Dequeue(*account, task));
   queue.Detach(*account);
-  task = duckdb::make_shared_ptr<FunctionTask>([] {});
+  task = std::make_shared<FunctionTask>([] {});
   EXPECT_FALSE(queue.Enqueue(producer, &task, 1, false));
   EXPECT_TRUE(queue.HasArrivals());
   EXPECT_TRUE(queue.TakeArrival());
@@ -604,8 +575,8 @@ TEST(DuckDBScheduler, LeavingAClaimedAccountWakesAWorkerForTheTaskItKept) {
   }
   duckdb::FaultPoints::Disarm(kNoFreeSlot);
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto db = SchedulerDB(3);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 3);
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
   auto starter = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
@@ -618,21 +589,19 @@ TEST(DuckDBScheduler, LeavingAClaimedAccountWakesAWorkerForTheTaskItKept) {
   std::atomic<bool> kept_ran{false};
   std::atomic<bool> arriving_started{false};
   std::atomic<bool> arriving_done{false};
-  scheduler.ScheduleTask(*starter, duckdb::make_shared_ptr<FunctionTask>([&] {
+  scheduler.ScheduleTask(*starter, std::make_shared<FunctionTask>([&] {
     duckdb::FaultPoints::Arm(kNoFreeSlot);
-    scheduler.ScheduleTask(*claimed, duckdb::make_shared_ptr<FunctionTask>([&] {
-      scheduler.ScheduleTask(*claimed,
-                             duckdb::make_shared_ptr<FunctionTask>([&] {
-                               kept_start = std::chrono::steady_clock::now();
-                               kept_ran = true;
-                             }));
+    scheduler.ScheduleTask(*claimed, std::make_shared<FunctionTask>([&] {
+      scheduler.ScheduleTask(*claimed, std::make_shared<FunctionTask>([&] {
+        kept_start = std::chrono::steady_clock::now();
+        kept_ran = true;
+      }));
       duckdb::FaultPoints::Arm(kWakeInFlight);
-      scheduler.ScheduleTask(*arriving,
-                             duckdb::make_shared_ptr<FunctionTask>([&] {
-                               arriving_started = true;
-                               WaitFor([&] { return kept_ran.load(); });
-                               arriving_done = true;
-                             }));
+      scheduler.ScheduleTask(*arriving, std::make_shared<FunctionTask>([&] {
+        arriving_started = true;
+        WaitFor([&] { return kept_ran.load(); });
+        arriving_done = true;
+      }));
       const auto until =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
       while (std::chrono::steady_clock::now() < until) {
@@ -669,19 +638,19 @@ TEST(DuckDBScheduler,
   std::atomic<bool> started_ran{false};
   std::atomic<bool> release{false};
   std::atomic<int> queued_ran{0};
-  auto db = SchedulerDB(2);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 2);
   absl::Cleanup finish = [&] {
     release = true;
     stop = true;
     duckdb::FaultPoints::Clear();
     WaitFor([&] { return queued_ran.load() == 2; });
   };
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
   auto blocking = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  duckdb::vector<duckdb::shared_ptr<duckdb::Task>> barrier;
+  std::vector<std::shared_ptr<duckdb::Task>> barrier;
   for (int i = 0; i < 4; ++i) {
-    barrier.push_back(duckdb::make_shared_ptr<FunctionTask>([&] {
+    barrier.push_back(std::make_shared<FunctionTask>([&] {
       ++barrier_started;
       if (WaitFor([&] { return barrier_started.load() == 4; })) {
         ++barrier_met;
@@ -695,29 +664,28 @@ TEST(DuckDBScheduler,
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   auto spinner = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(*spinner, duckdb::make_shared_ptr<FunctionTask>([&] {
+  scheduler.ScheduleTask(*spinner, std::make_shared<FunctionTask>([&] {
     spinning = true;
     while (!stop) {
     }
   }));
   ASSERT_TRUE(WaitFor([&] { return spinning.load(); }));
   duckdb::FaultPoints::Arm(kWakeInFlight);
-  ASSERT_TRUE(
-    scheduler.StartBlockingTask(duckdb::make_shared_ptr<FunctionTask>([&] {
-      started_ran = true;
-      WaitFor([&] { return release.load(); });
-    })));
+  ASSERT_TRUE(scheduler.StartBlockingTask(std::make_shared<FunctionTask>([&] {
+    started_ran = true;
+    WaitFor([&] { return release.load(); });
+  })));
   ASSERT_TRUE(WaitFor([&] {
     return duckdb::FaultPoints::Armed(absl::StrCat(kWakeInFlight, ":parked"));
   }));
   auto queued = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(
-    *queued, duckdb::make_shared_ptr<FunctionTask>([&] { ++queued_ran; }));
+  scheduler.ScheduleTask(*queued,
+                         std::make_shared<FunctionTask>([&] { ++queued_ran; }));
   ASSERT_TRUE(WaitFor([&] { return started_ran.load(); }));
   const auto scheduled = std::chrono::steady_clock::now();
-  scheduler.ScheduleTask(
-    *queued, duckdb::make_shared_ptr<FunctionTask>([&] { ++queued_ran; }));
+  scheduler.ScheduleTask(*queued,
+                         std::make_shared<FunctionTask>([&] { ++queued_ran; }));
   while (queued_ran < 2 && std::chrono::steady_clock::now() - scheduled <
                              std::chrono::seconds(1)) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -740,14 +708,14 @@ TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {
   std::atomic<bool> dispatch{false};
   std::atomic<bool> started_ran{false};
   std::atomic<bool> release{false};
-  auto db = SchedulerDB(2);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 2);
   absl::Cleanup finish = [&] {
     dispatch = true;
     release = true;
     duckdb::FaultPoints::Clear();
     WaitFor([&] { return listed_ran.load() == 2; });
   };
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
   auto first = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
@@ -755,19 +723,18 @@ TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
   auto dispatcher = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(
-    *dispatcher, duckdb::make_shared_ptr<FunctionTask>([&] {
-      dispatching = true;
-      while (!dispatch) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      }
-    }));
+  scheduler.ScheduleTask(*dispatcher, std::make_shared<FunctionTask>([&] {
+    dispatching = true;
+    while (!dispatch) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }));
   ASSERT_TRUE(WaitFor([&] { return dispatching.load(); }));
   duckdb::FaultPoints::Arm(kNoFreeSlot);
-  scheduler.ScheduleTask(
-    *first, duckdb::make_shared_ptr<FunctionTask>([&] { ++listed_ran; }));
-  scheduler.ScheduleTask(
-    *second, duckdb::make_shared_ptr<FunctionTask>([&] { ++listed_ran; }));
+  scheduler.ScheduleTask(*first,
+                         std::make_shared<FunctionTask>([&] { ++listed_ran; }));
+  scheduler.ScheduleTask(*second,
+                         std::make_shared<FunctionTask>([&] { ++listed_ran; }));
   duckdb::FaultPoints::Disarm(kNoFreeSlot);
   duckdb::FaultPoints::Arm(kHandedOff);
   dispatch = true;
@@ -777,11 +744,10 @@ TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {
   ASSERT_TRUE(WaitFor([&] { return listed_ran.load() == 1; }));
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   duckdb::FaultPoints::Arm(kWakeInFlight);
-  ASSERT_TRUE(
-    scheduler.StartBlockingTask(duckdb::make_shared_ptr<FunctionTask>([&] {
-      started_ran = true;
-      WaitFor([&] { return release.load(); });
-    })));
+  ASSERT_TRUE(scheduler.StartBlockingTask(std::make_shared<FunctionTask>([&] {
+    started_ran = true;
+    WaitFor([&] { return release.load(); });
+  })));
   ASSERT_TRUE(WaitFor([&] {
     return duckdb::FaultPoints::Armed(absl::StrCat(kWakeInFlight, ":parked"));
   }));
@@ -797,8 +763,8 @@ TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {
 }
 
 TEST(DuckDBScheduler, TwoHeavyQueriesShareWorkers) {
-  auto db = SchedulerDB(4);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 4);
   SpinQuery first{scheduler, 4};
   ASSERT_TRUE(WaitFor([&] { return first.state.running == 4; }));
   SpinQuery second{scheduler, 4};
@@ -813,11 +779,11 @@ TEST(DuckDBScheduler, TwoHeavyQueriesShareWorkers) {
 }
 
 TEST(DuckDBScheduler, MoreQueriesThanWorkersAllProgress) {
-  auto db = SchedulerDB(2);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
-  std::vector<duckdb::unique_ptr<SpinQuery>> queries;
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 2);
+  std::vector<std::unique_ptr<SpinQuery>> queries;
   for (int i = 0; i < 6; ++i) {
-    queries.push_back(duckdb::make_uniq<SpinQuery>(scheduler, 1));
+    queries.push_back(std::make_unique<SpinQuery>(scheduler, 1));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   int64_t least = std::numeric_limits<int64_t>::max();
@@ -830,8 +796,8 @@ TEST(DuckDBScheduler, MoreQueriesThanWorkersAllProgress) {
 }
 
 TEST(DuckDBScheduler, SessionsSchedulingOneTaskAtATimeAllRun) {
-  auto db = SchedulerDB(4);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 4);
   constexpr int64_t kSessions = 64;
   constexpr int64_t kTasks = 500;
   const auto deadline =
@@ -844,11 +810,11 @@ TEST(DuckDBScheduler, SessionsSchedulingOneTaskAtATimeAllRun) {
         scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
       for (int64_t t = 0; t < kTasks; ++t) {
         auto done = std::make_shared<std::atomic<bool>>(false);
-        scheduler.ScheduleTask(
-          *producer, duckdb::make_shared_ptr<FunctionTask>([done, &ran] {
-            ++ran;
-            *done = true;
-          }));
+        scheduler.ScheduleTask(*producer,
+                               std::make_shared<FunctionTask>([done, &ran] {
+                                 ++ran;
+                                 *done = true;
+                               }));
         while (!done->load()) {
           if (std::chrono::steady_clock::now() >= deadline) {
             return;

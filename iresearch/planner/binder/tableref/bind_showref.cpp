@@ -1,341 +1,272 @@
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/lookup.h"
+#include "catalog/print.h"
+#include "catalog/relation.h"
+#include "catalog/search_path.h"
+#include "connector/relation_plan.hpp"
+#include "iresearch/function/pragma/show_queries.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/enums/show_behavior.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-struct BaseTableColumnInfo {
-	optional_ptr<TableCatalogEntry> table = nullptr;
-	optional_ptr<const ColumnDefinition> column = nullptr;
+struct BaseColumn {
+  const LogicalGet* scan = nullptr;
+  idx_t position = 0;
 };
 
-BaseTableColumnInfo FindBaseTableColumn(LogicalOperator &op, ColumnBinding binding) {
-	BaseTableColumnInfo result;
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_GET: {
-		auto &get = op.Cast<LogicalGet>();
-		if (get.table_index != binding.table_index) {
-			return result;
-		}
-		auto table = get.GetTable();
-		if (!table) {
-			break;
-		}
-		if (!get.projection_ids.empty()) {
-			throw InternalException("Projection ids should not exist here");
-		}
-		auto base_column_id = get.GetColumnIndex(binding.column_index);
-		if (base_column_id.IsVirtualColumn()) {
-			//! Virtual column (like ROW_ID) does not have a ColumnDefinition entry in the TableCatalogEntry
-			return result;
-		}
-		result.table = table;
-		result.column = &table->GetColumn(LogicalIndex(base_column_id.GetPrimaryIndex()));
-		return result;
-	}
-	case LogicalOperatorType::LOGICAL_PROJECTION: {
-		auto &projection = op.Cast<LogicalProjection>();
-		if (binding.table_index != projection.table_index) {
-			break;
-		}
-		auto &expr = projection.GetExpression(binding);
-		if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-			// if the projection at this index only has a column reference we can directly trace it to the base table
-			auto &bound_colref = expr.Cast<BoundColumnRefExpression>();
-			return FindBaseTableColumn(*projection.children[0], bound_colref.Binding());
-		}
-		break;
-	}
-	case LogicalOperatorType::LOGICAL_LIMIT:
-	case LogicalOperatorType::LOGICAL_ORDER_BY:
-	case LogicalOperatorType::LOGICAL_TOP_N:
-	case LogicalOperatorType::LOGICAL_SAMPLE:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-	case LogicalOperatorType::LOGICAL_FILTER:
-	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_JOIN:
-	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-		// for any "pass-through" operators - search in children directly
-		for (auto &child : op.children) {
-			result = FindBaseTableColumn(*child, binding);
-			if (result.table) {
-				return result;
-			}
-		}
-		break;
-	default:
-		// unsupported operator
-		break;
-	}
-	return result;
+struct Described {
+  std::vector<sdb::connector::RelationColumn> columns;
+  std::vector<sdb::connector::RelationKey> keys;
+};
+
+BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_GET: {
+      const auto& get = op.Cast<LogicalGet>();
+      if (get.table_index != binding.table_index || !get.relation) {
+        return {};
+      }
+      const auto& column = get.GetColumnIndex(binding);
+      return column.IsVirtualColumn()
+               ? BaseColumn{}
+               : BaseColumn{&get, column.GetPrimaryIndex()};
+    }
+    case LogicalOperatorType::LOGICAL_PROJECTION: {
+      auto& projection = op.Cast<LogicalProjection>();
+      if (projection.table_index != binding.table_index) {
+        return {};
+      }
+      const auto& expression = projection.GetExpression(binding);
+      return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
+               ? FindBaseColumn(
+                   *projection.children[0],
+                   expression.Cast<BoundColumnRefExpression>().Binding())
+               : BaseColumn{};
+    }
+    case LogicalOperatorType::LOGICAL_LIMIT:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_SAMPLE:
+    case LogicalOperatorType::LOGICAL_DISTINCT:
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+      for (const auto& child : op.children) {
+        if (const auto found = FindBaseColumn(*child, binding); found.scan) {
+          return found;
+        }
+      }
+      return {};
+    default:
+      return {};
+  }
 }
 
-BaseTableColumnInfo FindBaseTableColumn(LogicalOperator &op, idx_t column_index) {
-	auto bindings = op.GetColumnBindings();
-	return FindBaseTableColumn(op, bindings[column_index]);
+Value KeyOf(const Described& relation, uint32_t position) {
+  bool is_unique = false;
+  for (const auto& key : relation.keys) {
+    if (absl::c_linear_search(key.columns, position)) {
+      if (key.primary) {
+        return Value{"PRI"};
+      }
+      is_unique = true;
+    }
+  }
+  return is_unique ? Value{"UNI"} : Value{};
 }
 
-BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
-	// bind the child plan of the DESCRIBE statement
-	auto child_binder = Binder::CreateBinder(context, this);
-	auto plan = child_binder->Bind(*ref.query);
-
-	// construct a column data collection with the result
-	vector<Identifier> return_names = {"column_name", "column_type", "null", "key", "default", "extra"};
-	vector<LogicalType> return_types = {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR,
-	                                    LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR};
-	DataChunk output;
-	output.Initialize(Allocator::Get(context), return_types);
-
-	auto collection = make_uniq<ColumnDataCollection>(context, return_types);
-	ColumnDataAppendState append_state;
-	collection->InitializeAppend(append_state);
-	for (idx_t column_idx = 0; column_idx < plan.types.size(); column_idx++) {
-		// check if we can trace the column to a base table so that we can figure out constraint information
-		auto result = FindBaseTableColumn(*plan.plan, column_idx);
-		idx_t row_index = output.size();
-		auto &alias = plan.names[column_idx];
-		if (result.table) {
-			// we can! emit the information from the base table directly
-			PragmaTableInfo::GetColumnInfo(*result.table, *result.column, output);
-			// Override the base column name with the alias if one is specified.
-			if (alias != result.column->Name()) {
-				output.data[0].SetValue(row_index, Value(alias));
-			}
-		} else {
-			// we cannot - read the type/name from the plan instead
-			auto type = plan.types[column_idx];
-
-			// "name", VARCHAR
-			output.data[0].Append(Value(alias));
-			// "type", VARCHAR
-			output.data[1].Append(Value(type.ToString()));
-			// "null", VARCHAR
-			output.data[2].Append(Value("YES"));
-			// "pk", VARCHAR
-			output.data[3].Append(Value());
-			// "dflt_value", VARCHAR
-			output.data[4].Append(Value());
-			// "extra", VARCHAR
-			output.data[5].Append(Value());
-		}
-
-		// both branches above append exactly one row to the child vectors, growing output.size() accordingly
-		if (output.size() == STANDARD_VECTOR_SIZE) {
-			collection->Append(append_state, output);
-			output.Reset();
-		}
-	}
-	collection->Append(append_state, output);
-
-	auto table_index = GenerateTableIndex();
-
-	BoundStatement result;
-	result.names = return_names;
-	result.types = return_types;
-	result.plan = make_uniq<LogicalColumnDataGet>(table_index, return_types, std::move(collection));
-	bind_context.AddGenericBinding(table_index, "__show_select", return_names, return_types);
-	return result;
+Value DefaultText(const LogicalGet& scan, idx_t position,
+                  const sdb::catalog::Printer& printer) {
+  if (const auto* remote =
+        std::get_if<sdb::catalog::RemoteRelation>(&*scan.relation)) {
+    const auto& text = remote->object->columns[position].default_text;
+    return text.empty() ? Value{} : Value{text};
+  }
+  const auto* table = scan.GetTable();
+  const auto* value = table ? table->columns[position].value.get() : nullptr;
+  return value ? Value{printer.Expression(*value)} : Value{};
 }
 
-BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
-	auto &lname = ref.GetTableName();
-
-	string sql;
-	if (lname == "\"databases\"") {
-		sql = PragmaShowDatabases(context);
-	} else if (lname == "\"schemas\"") {
-		auto &config = DBConfig::GetConfig(context);
-		sql = StringUtil::Format("SELECT "
-		                         " schema.database_name, "
-		                         " schema.schema_name, "
-		                         " coalesce((select current_schema() = schema.schema_name) "
-		                         "  and (select current_database() = schema.database_name), false) \"current\" "
-		                         "FROM %s() schema "
-		                         "JOIN %s dbs USING (database_oid) "
-		                         "WHERE dbs.internal = false "
-		                         "ORDER BY all;",
-		                         config.SystemObjectName("schemas"), config.SystemObjectName("databases"));
-	} else if (lname == "\"tables\"") {
-		sql = PragmaShowTables(context);
-	} else if (ref.show_type == ShowType::SHOW_FROM) {
-		auto catalog_name = ref.GetCatalogName();
-		auto schema_name = ref.GetSchemaName();
-
-		// Check for unqualified name, promote schema to catalog if unambiguous, and set schema_name to empty if so
-		Binder::BindSchemaOrCatalog(catalog_name, schema_name);
-
-		optional_idx schema_oid;
-		// If fully qualified, check if the schema exists
-		if (!catalog_name.empty() && !schema_name.empty()) {
-			auto schema_entry =
-			    Catalog::FindSchema(entry_retriever, catalog_name, {schema_name}, OnEntryNotFound::RETURN_NULL).schema;
-			if (!schema_entry) {
-				// "a.b" can also name a nested schema
-				vector<Identifier> nested_path {catalog_name, schema_name};
-				schema_entry =
-				    Catalog::FindSchema(entry_retriever, Identifier(), nested_path, OnEntryNotFound::RETURN_NULL)
-				        .schema;
-				if (schema_entry) {
-					schema_oid = schema_entry->oid;
-				}
-			}
-			if (!schema_entry) {
-				throw CatalogException("SHOW TABLES FROM: No catalog + schema named \"%s.%s\" found.",
-				                       catalog_name.GetIdentifierName(), schema_name.GetIdentifierName());
-			}
-		} else if (catalog_name.empty() && !schema_name.empty()) {
-			// We have a schema name, use default catalog
-			auto &client_data = ClientData::Get(context);
-			auto &default_entry = client_data.catalog_search_path->GetDefault();
-			catalog_name = default_entry.GetCatalog();
-			auto schema_entry =
-			    Catalog::FindSchema(entry_retriever, catalog_name, {schema_name}, OnEntryNotFound::RETURN_NULL).schema;
-			if (!schema_entry) {
-				throw CatalogException("SHOW TABLES FROM: No catalog + schema named \"%s.%s\" found.",
-				                       catalog_name.GetIdentifierName(), schema_name.GetIdentifierName());
-			}
-		}
-		sql = PragmaShowTables(context, catalog_name.GetIdentifierName(), schema_name.GetIdentifierName(), schema_oid);
-	} else if (lname == "\"variables\"") {
-		sql = PragmaShowVariables(context);
-	} else if (lname == "__show_tables_expanded") {
-		sql = PragmaShowTablesExpanded(context);
-	} else {
-		sql = PragmaShow(ref.GetTableName().GetIdentifierName());
-	}
-	auto parser = Parser::GetBuiltinParser();
-	auto select = CreateViewInfo::ParseSelect(parser, sql);
-	auto subquery = make_uniq<SubqueryRef>(std::move(select));
-	return Bind(*subquery);
+std::unique_ptr<QueryNode> ShowSetting(const Identifier& name) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(ConstantExpression::String(name.GetIdentifierName()));
+  auto call =
+    FunctionExpression::Builtin("current_setting", std::move(arguments));
+  const auto option = RuntimeConfig::GetOptionByName(name);
+  call->SetAlias(option ? Identifier{option->name} : name);
+  auto select = std::make_unique<SelectNode>();
+  select->select_list.push_back(std::move(call));
+  select->from_table = std::make_unique<EmptyTableRef>();
+  return select;
 }
 
-static Identifier CanonicalSettingName(ClientContext &context, const Identifier &setting_name) {
-	if (auto option = DBConfig::GetOptionByName(setting_name)) {
-		return Identifier(option->name);
-	}
-	auto extension_settings = DBConfig::GetConfig(context).GetExtensionSettings();
-	auto entry = extension_settings.find(setting_name);
-	if (entry != extension_settings.end()) {
-		return entry->first;
-	}
-	return setting_name;
+std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
+                           const ShowRef& ref) {
+  using enum sdb::catalog::NameSet;
+  const auto name_of = [&](sdb::catalog::NameSet set,
+                           const QualifiedName& name) -> std::string_view {
+    const auto& object = lookup.Get(
+      set,
+      {.name = name, .location = ref.query_location, .any_case = true});
+    return object.header.name;
+  };
+  if (ref.name.place.empty()) {
+    return ShowTablesQuery(name_of(Places, ref.name));
+  }
+  const auto schema = name_of(Schemas, ref.name);
+  return ShowTablesQuery(name_of(Places, ref.name.place), schema);
 }
 
-bool Binder::TryBindShowSetting(ShowRef &ref, BoundStatement &result) {
-	auto setting_name = ref.GetTableName();
-	Value setting_value;
-	if (!context.TryGetCurrentSetting(setting_name, setting_value)) {
-		return false;
-	}
-	result = BindShowSetting(setting_name);
-	return true;
+std::string ListingOf(const sdb::catalog::Lookup& lookup, const ShowRef& ref) {
+  switch (ref.show_type) {
+    case ShowType::SHOW_DATABASES:
+      return std::string{kShowDatabases};
+    case ShowType::SHOW_SCHEMAS:
+      return std::string{kShowSchemas};
+    case ShowType::SHOW_TABLES:
+      return ShowTablesQuery();
+    case ShowType::SHOW_VARIABLES:
+      return std::string{kShowVariables};
+    case ShowType::SHOW_ALL_TABLES:
+      return std::string{kShowAllTables};
+    default:
+      SDB_ASSERT(ref.show_type == ShowType::SHOW_FROM);
+      return ShowTablesFrom(lookup, ref);
+  }
 }
 
-BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(setting_name.GetIdentifierName()));
-	auto setting = make_uniq<FunctionExpression>("current_setting", std::move(children));
-	setting->SetAlias(CanonicalSettingName(context, setting_name));
-	auto node = make_uniq<SelectNode>();
-	node->select_list.push_back(std::move(setting));
-	node->from_table = make_uniq<EmptyTableRef>();
-	auto select = make_uniq<SelectStatement>();
-	select->node = std::move(node);
-	auto subquery = make_uniq<SubqueryRef>(std::move(select));
-	return Bind(*subquery);
+}  // namespace
+
+BoundStatement Binder::BindDescribe(ShowRef& ref) {
+  const auto binder = CreateBinder(context, this);
+  const auto query = binder->Bind(*ref.query);
+  const auto bindings = query.plan->GetColumnBindings();
+  const sdb::catalog::Printer printer{View(), scope->lookup.Scope().place};
+
+  BoundStatement result{
+    .types = std::vector<LogicalType>(6, LogicalType::VARCHAR),
+    .names = {"column_name", "column_type", "null", "key", "default", "extra"},
+  };
+  DataChunk rows;
+  rows.Initialize(Allocator::Get(context), result.types);
+  auto collection =
+    std::make_unique<ColumnDataCollection>(context, result.types);
+  ColumnDataAppendState append;
+  collection->InitializeAppend(append);
+
+  irs::containers::NodeHashMap<const LogicalGet*, Described> scans;
+  for (idx_t i = 0; i < query.types.size(); ++i) {
+    const auto [scan, position] = FindBaseColumn(*query.plan, bindings[i]);
+    bool not_null = false;
+    Value key;
+    Value default_value;
+    if (scan) {
+      const auto [entry, is_new] = scans.try_emplace(scan);
+      auto& relation = entry->second;
+      if (is_new) {
+        relation.columns =
+          sdb::connector::ColumnsOf(context, *scan->relation);
+        relation.keys = sdb::connector::KeysOf(*scan->relation);
+      }
+      not_null = relation.columns[position].not_null;
+      key = KeyOf(relation, position);
+      default_value = DefaultText(*scan, position, printer);
+    }
+    rows.data[0].Append(Value{query.names[i].GetIdentifierName()});
+    rows.data[1].Append(Value{query.types[i].ToString()});
+    rows.data[2].Append(Value{not_null ? "NO" : "YES"});
+    rows.data[3].Append(key);
+    rows.data[4].Append(default_value);
+    rows.data[5].Append(Value{});
+    if (rows.size() == STANDARD_VECTOR_SIZE) {
+      collection->Append(append, rows);
+      rows.Reset();
+    }
+  }
+  collection->Append(append, rows);
+
+  const auto index = GenerateTableIndex();
+  bind_context.AddGenericBinding(index, "__show_select", result.names,
+                                 result.types);
+  result.plan = std::make_unique<LogicalColumnDataGet>(index, result.types,
+                                                       std::move(collection));
+  return result;
 }
 
-//! Warn that using "SHOW name" to describe a table is deprecated in favor of DESCRIBE
-static void WarnShowDescribesTable(ClientContext &context, const string &name) {
-	context.WarnUser(StringUtil::Format(
-	    "\"SHOW %s\" resolved to a table. Describing a table with SHOW is deprecated and will be "
-	    "removed in a future release - use \"DESCRIBE %s\" instead, or \"SET show_behavior='setting'\" "
-	    "to make SHOW resolve settings only.",
-	    name, name));
+BoundStatement Binder::Bind(ShowRef& ref) {
+  if (ref.query) {
+    return ref.show_type == ShowType::SUMMARY ? BindSummarize(ref)
+                                              : BindDescribe(ref);
+  }
+  if (GetRecorder() && ref.node != 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("SHOW is not allowed in a stored definition"));
+  }
+  auto statement = std::make_unique<SelectStatement>(
+    ref.show_type == ShowType::SHOW
+      ? ShowSetting(ref.name.name)
+      : Parser::GetBuiltinParser().ParseSelectNode(
+          ListingOf(scope->lookup, ref)));
+  auto names = scope->lookup.Scope();
+  names.path = std::make_shared<const sdb::catalog::SearchPath>();
+  names.session_objects = false;
+  auto& own = NewBodyScope(
+    {context, View(), std::move(names), scope->lookup.ActsAs()});
+  own.unchecked = true;
+  own.trusted = true;
+  const auto inside = Inside(own);
+  SubqueryRef subquery{std::move(statement)};
+  return Bind(subquery);
 }
 
-//! Warn that using "SHOW (query)" to describe a query is deprecated in favor of DESCRIBE
-static void WarnShowDescribesQuery(ClientContext &context) {
-	context.WarnUser("Using \"SHOW (query)\" to describe a query is deprecated and will be removed in a "
-	                 "future release, use \"DESCRIBE (query)\" instead.");
-}
-
-BoundStatement Binder::BindShow(ShowRef &ref) {
-	BoundStatement result;
-	if (ref.GetTableName().empty()) {
-		// "SHOW (SELECT ...)": describe the columns of the query. Deprecated in favor of DESCRIBE, and not affected
-		// by show_behavior (a parenthesized query is neither a setting nor a named table).
-		WarnShowDescribesQuery(context);
-		return BindDescribeQuery(ref);
-	}
-
-	auto behavior = Settings::Get<ShowBehaviorSetting>(context);
-	auto name = ref.qualified_name.ToString();
-	// A qualified name ("SHOW schema.table") cannot be a setting, so it is only ever a table.
-	bool can_be_setting = ref.GetSchemaName().empty() && ref.GetCatalogName().empty();
-
-	switch (behavior) {
-	case ShowBehaviorType::SETTING:
-		// "SHOW name" only ever resolves a setting.
-		return BindShowSetting(Settings::PathName(ref.qualified_name.Path()));
-	case ShowBehaviorType::TABLE:
-		// "SHOW name" only ever describes a table (the historical behavior). Describing a table via SHOW is
-		// deprecated, so warn whenever one is shown.
-		result = BindDescribe(ref);
-		WarnShowDescribesTable(context, name);
-		return result;
-	default:
-		// ShowBehaviorType::AUTO: describe a table if one exists (backwards-compatible, but deprecated - warn), and
-		// otherwise fall back to resolving a setting (silently - settings are the long-term behavior).
-		try {
-			result = BindDescribe(ref);
-		} catch (const std::exception &ex) {
-			if (can_be_setting && ErrorData(ex).Type() == ExceptionType::CATALOG && TryBindShowSetting(ref, result)) {
-				// No such table, but it is a setting - show its value silently.
-				return result;
-			}
-			throw;
-		}
-		WarnShowDescribesTable(context, name);
-		return result;
-	}
-}
-
-BoundStatement Binder::BindDescribe(ShowRef &ref) {
-	return ref.query ? BindDescribeQuery(ref) : BindDescribeTable(ref);
-}
-
-BoundStatement Binder::Bind(ShowRef &ref) {
-	if (ref.show_type == ShowType::SUMMARY) {
-		return BindSummarize(ref);
-	}
-	if (ref.show_type == ShowType::SHOW) {
-		return BindShow(ref);
-	}
-	return BindDescribe(ref);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

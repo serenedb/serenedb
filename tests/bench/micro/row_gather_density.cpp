@@ -36,7 +36,6 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -50,10 +49,6 @@ constexpr std::string_view kSegName = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 constexpr uint64_t kWindow = STANDARD_VECTOR_SIZE;
 constexpr uint64_t kTargetBytes = 48ULL << 20;
-
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
 
 struct Shape {
   const char* name;
@@ -157,7 +152,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   const auto rows = std::min<uint64_t>(
     64 * kWindow, std::max<uint64_t>(8 * kWindow, kTargetBytes / avg));
   c->windows = rows / kWindow;
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
@@ -165,7 +160,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{tracker, irs::WriteTier::Merge};
     irs::ColumnWriterOptions options;
     options.codec_params.segment_target = SegmentTarget();
     auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR, options);
@@ -183,7 +178,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);
@@ -192,9 +187,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(
-      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   c->col = c->reader->Column(kField);

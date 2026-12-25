@@ -1,13 +1,14 @@
 #pragma once
 
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include <stdint.h>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/uhugeint.hpp"
 
 #include <absl/numeric/int128.h>
 #include <bit>
+#include <compare>
 
 namespace duckdb {
 
@@ -60,26 +61,14 @@ public:
 		return WithSign(quotient, lhs_sign ^ rhs_sign);
 	}
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	// comparison operators
 	bool operator==(const hugeint_t &rhs) const {
 		return ToUint128() == rhs.ToUint128();
 	}
-	bool operator!=(const hugeint_t &rhs) const {
-		return ToUint128() != rhs.ToUint128();
-	}
-	bool operator<=(const hugeint_t &rhs) const {
-		return ToInt128() <= rhs.ToInt128();
-	}
-	bool operator<(const hugeint_t &rhs) const {
-		return ToInt128() < rhs.ToInt128();
-	}
-	bool operator>(const hugeint_t &rhs) const {
-		return ToInt128() > rhs.ToInt128();
-	}
-	bool operator>=(const hugeint_t &rhs) const {
-		return ToInt128() >= rhs.ToInt128();
+	auto operator<=>(const hugeint_t &rhs) const {
+		return ToInt128() <=> rhs.ToInt128();
 	}
 
 	// arithmetic operators

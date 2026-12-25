@@ -8,8 +8,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/storage_info.hpp"
-
-#include <cstring>
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
@@ -30,11 +29,14 @@ FileBuffer::FileBuffer(BlockAllocator &allocator, FileBufferType type, BlockMana
 FileBuffer::FileBuffer(BlockAllocator &allocator, FileBufferType type, MemoryMappedFile &handle, uint64_t location,
                        uint64_t user_size, idx_t block_header_size)
     : allocator(allocator), type(type) {
+	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	Init();
-	auto req = CalculateMemory(user_size, block_header_size);
-	internal_size = req.alloc_size;
-	size = internal_size - req.header_size;
-	Read(QueryContext(), handle, location);
+	internal_size = block_header_size + user_size;
+	size = user_size;
+	D_ASSERT(!internal_buffer || !owns_internal_buffer);
+	internal_buffer = handle.GetDataMutable(location, internal_size);
+	buffer = internal_buffer + block_header_size;
+	owns_internal_buffer = false;
 }
 
 void FileBuffer::Init() {
@@ -76,10 +78,7 @@ void FileBuffer::ReallocBuffer(idx_t new_size) {
 		new_buffer = allocator.AllocateData(new_size);
 	}
 
-	// FIXME: should we throw one of our exceptions here?
-	if (!new_buffer) {
-		throw std::bad_alloc();
-	}
+	SDB_ASSERT(new_buffer);
 
 	internal_buffer = new_buffer;
 	internal_size = new_size;
@@ -119,33 +118,14 @@ void FileBuffer::Resize(BlockManager &block_manager) {
 
 void FileBuffer::Read(QueryContext context, FileHandle &handle, uint64_t location) {
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
+	D_ASSERT(owns_internal_buffer);
 	handle.Read(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Read(QueryContext context, MemoryMappedFile &handle, uint64_t location) {
-	D_ASSERT(type != FileBufferType::TINY_BUFFER);
-	// Zero-copy: adopt a pointer into the mapping.
-	auto src = handle.GetDataMutable(location, internal_size);
-	const idx_t header_size = internal_size - size;
-	if (internal_buffer && owns_internal_buffer) {
-		allocator.FreeData(internal_buffer, internal_size);
-	}
-	internal_buffer = src;
-	buffer = internal_buffer + header_size;
-	owns_internal_buffer = false;
 }
 
 void FileBuffer::Write(QueryContext context, FileHandle &handle, const uint64_t location) {
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
+	D_ASSERT(owns_internal_buffer);
 	handle.Write(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Initialize(DebugInitialize initialize) {
-	if (initialize == DebugInitialize::NO_INITIALIZE) {
-		return;
-	}
-	uint8_t value = initialize == DebugInitialize::DEBUG_ZERO_INITIALIZE ? 0 : 0xFF;
-	memset(internal_buffer, value, internal_size);
 }
 
 } // namespace duckdb

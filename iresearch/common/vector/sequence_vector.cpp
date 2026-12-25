@@ -3,6 +3,10 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 SequenceBuffer::SequenceBuffer(int64_t start_p, int64_t increment_p, count_t count_p)
@@ -20,22 +24,17 @@ idx_t SequenceBuffer::GetAllocationSize() const {
 	return size;
 }
 
-string SequenceBuffer::ToString(const LogicalType &type, idx_t count) const {
-	string retval;
-	for (idx_t i = 0; i < count; i++) {
-		retval += to_string(start + static_cast<int64_t>(static_cast<uint64_t>(increment) * i));
-		if (i < count - 1) {
-			retval += ", ";
-		}
-	}
-	return retval;
+std::string SequenceBuffer::ToString(const LogicalType &type, idx_t count) const {
+	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ", [&](std::string *out, idx_t i) {
+		absl::StrAppend(out, start + static_cast<int64_t>(static_cast<uint64_t>(increment) * i));
+	});
 }
 
 Value SequenceBuffer::GetValue(const LogicalType &type, idx_t index) const {
 	return Value::Numeric(type, start + static_cast<int64_t>(static_cast<uint64_t>(increment) * index));
 }
 
-buffer_ptr<VectorBuffer> SequenceBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> SequenceBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                               idx_t count) const {
 	Vector flattened_vector(type, count);
 	VectorOperations::GenerateSequence(flattened_vector, count, sel, start, increment);
@@ -55,10 +54,10 @@ bool SequenceBuffer::TrySerialize(Serializer &serializer, const LogicalType &typ
 	return true;
 }
 
-buffer_ptr<VectorBuffer> SequenceBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count) {
+std::shared_ptr<VectorBuffer> SequenceBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count) {
 	const auto seq_start = deserializer.ReadProperty<int64_t>(91, "seq_start");
 	const auto seq_increment = deserializer.ReadProperty<int64_t>(92, "seq_increment");
-	return make_buffer<SequenceBuffer>(seq_start, seq_increment, count_t(count));
+	return std::make_shared<SequenceBuffer>(seq_start, seq_increment, count_t(count));
 }
 
 } // namespace duckdb

@@ -58,4 +58,6 @@ void SetIdentConfig(std::string path);
 bool CheckUserMap(std::string_view map, std::string_view role,
                   std::string_view system_user, MembershipFn is_member);
 
+std::string MapRole(std::string_view map, std::string_view system_user);
+
 }  // namespace sdb::network::pg::hba

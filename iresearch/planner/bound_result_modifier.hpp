@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/planner/bound_statement.hpp"
@@ -48,20 +47,20 @@ public:
 	static constexpr const ResultModifierType TYPE = ResultModifierType::ORDER_MODIFIER;
 
 public:
-	BoundOrderByNode(OrderType type, OrderByNullType null_order, unique_ptr<Expression> expression);
-	BoundOrderByNode(OrderType type, OrderByNullType null_order, unique_ptr<Expression> expression,
-	                 unique_ptr<BaseStatistics> stats);
+	BoundOrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<Expression> expression);
+	BoundOrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<Expression> expression,
+	                 std::unique_ptr<BaseStatistics> stats);
 
 	OrderType type;
 	OrderByNullType null_order;
-	unique_ptr<Expression> expression;
-	unique_ptr<BaseStatistics> stats;
+	std::unique_ptr<Expression> expression;
+	std::unique_ptr<BaseStatistics> stats;
 
 public:
 	BoundOrderByNode Copy() const;
 	bool Equals(const BoundOrderByNode &other) const;
-	string GetOrderModifier() const;
-	string ToString() const;
+	std::string GetOrderModifier() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const;
 	static BoundOrderByNode Deserialize(Deserializer &deserializer);
@@ -79,13 +78,13 @@ struct BoundLimitNode {
 public:
 	BoundLimitNode();
 	BoundLimitNode(LimitNodeType type, idx_t constant_integer, double constant_percentage,
-	               unique_ptr<Expression> expression);
+	               std::unique_ptr<Expression> expression);
 
 public:
 	static BoundLimitNode ConstantValue(int64_t value);
 	static BoundLimitNode ConstantPercentage(double percentage);
-	static BoundLimitNode ExpressionValue(unique_ptr<Expression> expression);
-	static BoundLimitNode ExpressionPercentage(unique_ptr<Expression> expression);
+	static BoundLimitNode ExpressionValue(std::unique_ptr<Expression> expression);
+	static BoundLimitNode ExpressionPercentage(std::unique_ptr<Expression> expression);
 
 	LimitNodeType Type() const {
 		return type;
@@ -102,15 +101,18 @@ public:
 
 	//! Returns a pointer to the expression - should only be used for limit-agnostic optimizations.
 	//! Prefer using the methods above in other scenarios.
-	unique_ptr<Expression> &GetExpression() {
+	std::unique_ptr<Expression> &GetExpression() {
 		return expression;
 	}
-	const unique_ptr<Expression> &GetExpression() const {
+	const std::unique_ptr<Expression> &GetExpression() const {
 		return expression;
 	}
 
+	BoundLimitNode Copy() const {
+		return {type, constant_integer, constant_percentage, expression ? expression->Copy() : nullptr};
+	}
+
 	void Serialize(Serializer &serializer) const;
-	static BoundLimitNode Deserialize(Deserializer &deserializer);
 
 private:
 	LimitNodeType type = LimitNodeType::UNSET;
@@ -119,12 +121,12 @@ private:
 	//! Percentage value, if value is a constant percentage
 	double constant_percentage = -1;
 	//! Expression in case node is not constant
-	unique_ptr<Expression> expression;
+	std::unique_ptr<Expression> expression;
 
 private:
 	explicit BoundLimitNode(int64_t constant_value);
 	explicit BoundLimitNode(double percentage_value);
-	explicit BoundLimitNode(unique_ptr<Expression> expression, bool is_percentage);
+	explicit BoundLimitNode(std::unique_ptr<Expression> expression, bool is_percentage);
 };
 
 class BoundLimitModifier : public BoundResultModifier {
@@ -148,20 +150,20 @@ public:
 	BoundOrderModifier();
 
 	//! List of order nodes
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 
-	unique_ptr<BoundOrderModifier> Copy() const;
+	std::unique_ptr<BoundOrderModifier> Copy() const;
 	static bool Equals(const BoundOrderModifier &left, const BoundOrderModifier &right);
-	static bool Equals(const unique_ptr<BoundOrderModifier> &left, const unique_ptr<BoundOrderModifier> &right);
+	static bool Equals(const std::unique_ptr<BoundOrderModifier> &left, const std::unique_ptr<BoundOrderModifier> &right);
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<BoundOrderModifier> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<BoundOrderModifier> Deserialize(Deserializer &deserializer);
 
 	//! Remove unneeded/duplicate order elements.
 	//! Returns true of orders is not empty.
-	static bool Simplify(vector<BoundOrderByNode> &orders, const vector<unique_ptr<Expression>> &groups,
-	                     optional_ptr<vector<GroupingSet>> grouping_sets);
-	bool Simplify(const vector<unique_ptr<Expression>> &groups, optional_ptr<vector<GroupingSet>> grouping_sets);
+	static bool Simplify(std::vector<BoundOrderByNode> &orders, const std::vector<std::unique_ptr<Expression>> &groups,
+	                     optional_ptr<std::vector<GroupingSet>> grouping_sets);
+	bool Simplify(const std::vector<std::unique_ptr<Expression>> &groups, optional_ptr<std::vector<GroupingSet>> grouping_sets);
 };
 
 enum class DistinctType : uint8_t { DISTINCT = 0, DISTINCT_ON = 1 };
@@ -176,7 +178,7 @@ public:
 	//! Whether or not this is a DISTINCT or DISTINCT ON
 	DistinctType distinct_type;
 	//! list of distinct on targets
-	vector<unique_ptr<Expression>> target_distincts;
+	std::vector<std::unique_ptr<Expression>> target_distincts;
 };
 
 } // namespace duckdb

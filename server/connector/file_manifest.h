@@ -24,8 +24,6 @@
 
 #include <cstdint>
 #include <iresearch/common/open_file_info.hpp>
-#include <iresearch/common/shared_ptr.hpp>
-#include <iresearch/common/unordered_map.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -33,7 +31,6 @@
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <optional>
-#include <roaring/roaring.hh>
 #include <string>
 #include <vector>
 
@@ -93,11 +90,13 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry);
 
-duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
+std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
-search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind);
+int64_t SnapshotOf(const duckdb::MultiFileList& list);
+
+std::shared_ptr<const search::FileManifest> CaptureManifest(
+  duckdb::ClientContext& context, const duckdb::MultiFileList& list);
 
 // True when `snapshot_id` is the list's pinned snapshot or one of its
 // ancestors. False = the indexed snapshot left the table's history
@@ -118,10 +117,10 @@ struct FileDiff {
 
 struct Source {
   ViewFastPath fast_path;
-  duckdb::unique_ptr<duckdb::FunctionData> bind;
+  std::unique_ptr<duckdb::FunctionData> bind;
   duckdb::MultiFileList* list = nullptr;
   duckdb::IcebergMultiFileList* iceberg_list = nullptr;
-  duckdb::vector<duckdb::OpenFileInfo> files;
+  std::vector<duckdb::OpenFileInfo> files;
   int64_t version = 0;
 };
 
@@ -139,9 +138,7 @@ class IcebergObserve {
 
   struct DeleteMask {
     uint64_t file_id;
-    duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
-    duckdb::shared_ptr<const duckdb::unordered_map<int32_t, roaring::Roaring>>
-      dv;
+    std::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
   };
 
   bool TryMask(size_t listing_idx, const search::FileManifestEntry& entry,
@@ -154,8 +151,7 @@ class IcebergObserve {
 
   duckdb::IcebergMultiFileList& List() const noexcept { return _list; }
 
-  const duckdb::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns()
-    const;
+  const std::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns() const;
 
   std::vector<DeleteMask> del_masks;
 

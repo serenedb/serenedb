@@ -10,25 +10,36 @@ SelectBinder::SelectBinder(Binder &binder, ClientContext &context, BoundSelectNo
     : BaseSelectBinder(binder, context, node) {
 }
 
+BindResult SelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+	if (root_expression) {
+		item = expr_ptr.get();
+	}
+	return BaseSelectBinder::BindExpression(expr_ptr, depth, root_expression);
+}
+
 bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
-                                            BindResult &result, unique_ptr<ParsedExpression> &expr_ptr) {
+                                            BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// must be a qualified alias.<name>
 	if (!ExpressionBinder::IsPotentialAlias(colref)) {
 		return false;
 	}
 
 	const auto &alias_name = colref.ColumnNames().back();
-	auto entry = node.bind_state.alias_map.find(alias_name);
-	if (entry == node.bind_state.alias_map.end()) {
+	const auto item = node.bind_state.FindAlias(binder, colref);
+	if (!item) {
 		return false;
 	}
 
-	auto alias_index = entry->second;
-	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
+	const auto alias_index = item.position;
 	if (alias_index >= node.bound_column_count) {
-		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "
-		                      "cannot be referenced before it is defined",
-		                      colref.ColumnNames().back());
+		const BinderException undefined("Column %s referenced that exists in the SELECT clause - but this column "
+		                                "cannot be referenced before it is defined",
+		                                alias_name);
+		result = BindInEnclosingScope(colref, depth, expr_ptr, ErrorData(undefined));
+		if (result.HasError()) {
+			throw undefined;
+		}
+		return true;
 	}
 
 	if (depth == 0 && node.lateral_aliases_by_value && !inside_window && !inside_aggregate &&
@@ -37,7 +48,7 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 			node.lateral_index = binder.GenerateTableIndex();
 		}
 		auto column = node.bind_state.GetFinalIndex(alias_index);
-		result = BindResult(make_uniq<BoundColumnRefExpression>(colref.GetColumnName(),
+		result = BindResult(std::make_unique<BoundColumnRefExpression>(colref.GetColumnName(),
 		                                                        node.select_list[column]->GetReturnType(),
 		                                                        ColumnBinding(node.lateral_index, column)));
 		return true;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
@@ -21,32 +20,34 @@ CREATE SCHEMA myschema;
 statement ok
 CREATE VIEW myschema.v2 AS SELECT 42;
 
+# serened's default schema is public and its temporary schema pg_temp, as in PostgreSQL.
 query
 SELECT schema_name, view_name, temporary
 FROM sdb_views() WHERE NOT internal ORDER BY ALL;
 ----
-main	v1	f
-main	v2	t
 myschema	v2	f
+pg_temp	v2	t
+public	v1	f
 
 query
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_views() WHERE NOT internal ORDER BY view_name;
 ----
 t
 t
 t
 
+# The view shows the same schemas, public and pg_temp.
 query
 SELECT schema_name, view_name, temporary
 FROM sdb_views ORDER BY ALL;
 ----
-main	v1	f
-main	v2	t
 myschema	v2	f
+pg_temp	v2	t
+public	v1	f
 
 query
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_views ORDER BY view_name;
 ----
 t

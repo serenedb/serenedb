@@ -1,5 +1,10 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/charconv.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -78,7 +83,7 @@ raycast_result raycast_fast(const vertex_xy &prev, const vertex_xy &next, const 
 
 // TODO: Make robust
 point_in_polygon_result vertex_in_ring(const vertex_xy &vert, const geometry &ring) {
-	SGL_ASSERT(ring.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(ring.get_type() == geometry_type::LINESTRING);
 
 	if (ring.get_vertex_count() < 3) {
 		// Degenerate case, should not happen
@@ -142,7 +147,7 @@ double vertex_segment_distance(const vertex_xy &p, const vertex_xy &v, const ver
 	}
 
 	const auto t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
-	const auto t_clamped = math::max(0.0, math::min(1.0, t));
+	const auto t_clamped = std::max(0.0, std::min(1.0, t));
 	const auto x = v.x + t_clamped * (w.x - v.x);
 	const auto y = v.y + t_clamped * (w.y - v.y);
 
@@ -170,7 +175,7 @@ double segment_segment_distance(const vertex_xy &a, const vertex_xy &b, const ve
 		const auto dist_b = vertex_segment_distance(b, c, d);
 		const auto dist_c = vertex_segment_distance(c, a, b);
 		const auto dist_d = vertex_segment_distance(d, a, b);
-		return math::min(math::min(dist_a, dist_b), math::min(dist_c, dist_d));
+		return std::min(std::min(dist_a, dist_b), std::min(dist_c, dist_d));
 	}
 
 	const auto r = ((a.y - c.y) * (d.x - c.x)) - ((a.x - c.x) * (d.y - c.y));
@@ -185,7 +190,7 @@ double segment_segment_distance(const vertex_xy &a, const vertex_xy &b, const ve
 		const auto dist_b = vertex_segment_distance(b, c, d);
 		const auto dist_c = vertex_segment_distance(c, a, b);
 		const auto dist_d = vertex_segment_distance(d, a, b);
-		return math::min(math::min(dist_a, dist_b), math::min(dist_c, dist_d));
+		return std::min(std::min(dist_a, dist_b), std::min(dist_c, dist_d));
 	}
 
 	// Intersection, so no distance!
@@ -205,7 +210,7 @@ namespace sgl {
 namespace {
 
 double vertex_array_length(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	const auto v_count = geom.get_vertex_count();
 	const auto v_array = geom.get_vertex_array();
@@ -234,7 +239,7 @@ double vertex_array_length(const geometry &geom) {
 }
 
 double vertex_array_signed_area(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	const auto v_count = geom.get_vertex_count();
 	const auto v_array = geom.get_vertex_array();
@@ -635,10 +640,10 @@ uint32_t ops::get_total_extent_xy(const geometry &geom, extent_xy &ext) {
 		for (uint32_t i = 0; i < vertex_count; i++) {
 			memcpy(&vertex, vertex_array + i * vertex_width, sizeof(vertex_xy));
 
-			ext.min.x = math::min(ext.min.x, vertex.x);
-			ext.min.y = math::min(ext.min.y, vertex.y);
-			ext.max.x = math::max(ext.max.x, vertex.x);
-			ext.max.y = math::max(ext.max.y, vertex.y);
+			ext.min.x = std::min(ext.min.x, vertex.x);
+			ext.min.y = std::min(ext.min.y, vertex.y);
+			ext.max.x = std::max(ext.max.x, vertex.x);
+			ext.max.y = std::max(ext.max.y, vertex.y);
 		}
 
 		count += vertex_count;
@@ -659,14 +664,14 @@ uint32_t ops::get_total_extent_xyzm(const geometry &geom, extent_xyzm &ext) {
 		for (uint32_t i = 0; i < vertex_count; i++) {
 			memcpy(&vertex, vertex_array + i * vertex_width, vertex_width);
 
-			ext.min.x = math::min(ext.min.x, vertex.x);
-			ext.min.y = math::min(ext.min.y, vertex.y);
-			ext.min.z = math::min(ext.min.z, vertex.z);
-			ext.min.m = math::min(ext.min.m, vertex.m);
-			ext.max.x = math::max(ext.max.x, vertex.x);
-			ext.max.y = math::max(ext.max.y, vertex.y);
-			ext.max.z = math::max(ext.max.z, vertex.z);
-			ext.max.m = math::max(ext.max.m, vertex.m);
+			ext.min.x = std::min(ext.min.x, vertex.x);
+			ext.min.y = std::min(ext.min.y, vertex.y);
+			ext.min.z = std::min(ext.min.z, vertex.z);
+			ext.min.m = std::min(ext.min.m, vertex.m);
+			ext.max.x = std::max(ext.max.x, vertex.x);
+			ext.max.y = std::max(ext.max.y, vertex.y);
+			ext.max.z = std::max(ext.max.z, vertex.z);
+			ext.max.m = std::max(ext.max.m, vertex.m);
 		}
 
 		count += vertex_count;
@@ -686,15 +691,15 @@ int32_t ops::get_max_surface_dimension(const geometry &geom, const bool ignore_e
 			switch (part->get_type()) {
 			case geometry_type::POINT:
 			case geometry_type::MULTI_POINT:
-				max_dim = math::max(max_dim, 0);
+				max_dim = std::max(max_dim, 0);
 				break;
 			case geometry_type::LINESTRING:
 			case geometry_type::MULTI_LINESTRING:
-				max_dim = math::max(max_dim, 1);
+				max_dim = std::max(max_dim, 1);
 				break;
 			case geometry_type::POLYGON:
 			case geometry_type::MULTI_POLYGON:
-				max_dim = math::max(max_dim, 2);
+				max_dim = std::max(max_dim, 2);
 				break;
 			case geometry_type::GEOMETRY_COLLECTION:
 				if (part->is_empty()) {
@@ -724,7 +729,7 @@ int32_t ops::get_max_surface_dimension(const geometry &geom, const bool ignore_e
 void ops::visit_point_geometries(const geometry &geom, void *state,
                                  void (*callback)(void *state, const geometry &part)) {
 	visit_points(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::POINT);
+		D_ASSERT(part.get_type() == geometry_type::POINT);
 		callback(state, part);
 	});
 }
@@ -732,7 +737,7 @@ void ops::visit_point_geometries(const geometry &geom, void *state,
 void ops::visit_linestring_geometries(const geometry &geom, void *state,
                                       void (*callback)(void *state, const geometry &part)) {
 	visit_lines(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::LINESTRING);
+		D_ASSERT(part.get_type() == geometry_type::LINESTRING);
 		callback(state, part);
 	});
 }
@@ -740,7 +745,7 @@ void ops::visit_linestring_geometries(const geometry &geom, void *state,
 void ops::visit_polygon_geometries(const geometry &geom, void *state,
                                    void (*callback)(void *state, const geometry &part)) {
 	visit_polygons(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::POLYGON);
+		D_ASSERT(part.get_type() == geometry_type::POLYGON);
 		callback(state, part);
 	});
 }
@@ -754,7 +759,7 @@ void ops::visit_polygon_geometries(const geometry &geom, void *state,
 namespace sgl {
 
 bool linestring::is_closed(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	if (geom.get_vertex_count() < 2) {
 		return false;
@@ -768,7 +773,7 @@ bool linestring::is_closed(const geometry &geom) {
 }
 
 bool multi_linestring::is_closed(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::MULTI_LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::MULTI_LINESTRING);
 
 	const auto tail = geom.get_last_part();
 	if (!tail) {
@@ -807,7 +812,7 @@ bool linestring::interpolate(const geometry &geom, double frac, vertex_xyzm &out
 	}
 
 	// Clamp the fraction to [0, 1]
-	frac = math::min(math::max(frac, 0.0), 1.0);
+	frac = std::min(std::max(frac, 0.0), 1.0);
 
 	// Special cases
 	if (frac == 0) {
@@ -884,7 +889,7 @@ void linestring::interpolate_points(allocator &alloc, const geometry &geom, doub
 	}
 
 	// Clamp the fraction to [0, 1]
-	frac = math::min(math::max(frac, 0.0), 1.0);
+	frac = std::min(std::max(frac, 0.0), 1.0);
 
 	const auto vertex_width = geom.get_vertex_width();
 	const auto vertex_array = geom.get_vertex_array();
@@ -1012,7 +1017,7 @@ bool linestring::interpolate_point(const geometry &linear_geom, const geometry &
 		}
 
 		const double t = ((point.x - prev.x) * dx + (point.y - prev.y) * dy) / (segment_length * segment_length);
-		const double clamped_t = math::clamp(t, 0.0, 1.0);
+		const double clamped_t = std::clamp(t, 0.0, 1.0);
 
 		const double closest_x = prev.x + clamped_t * dx;
 		const double closest_y = prev.y + clamped_t * dy;
@@ -1206,8 +1211,8 @@ public:
 	}
 
 	void assign_and_give_ownership(geometry &geom) {
-		SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING || geom.get_type() == geometry_type::POINT);
-		SGL_ASSERT(geom.get_vertex_width() == vertex_width);
+		D_ASSERT(geom.get_type() == geometry_type::LINESTRING || geom.get_type() == geometry_type::POINT);
+		D_ASSERT(geom.get_vertex_width() == vertex_width);
 
 		geom.set_vertex_array(vertex_array, vertex_count);
 		vertex_array = nullptr; // Transfer ownership to the geometry
@@ -1389,9 +1394,9 @@ void linestring::locate_between(allocator &alloc, const geometry &linear_geom, d
 
 // TODO: Make use of prepared geometry to accelerate this operation
 double linestring::line_locate_point(const geometry &line_geom, const geometry &point_geom) {
-	SGL_ASSERT(line_geom.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(point_geom.get_type() == geometry_type::POINT);
-	SGL_ASSERT(!line_geom.is_empty() && !point_geom.is_empty());
+	D_ASSERT(line_geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(point_geom.get_type() == geometry_type::POINT);
+	D_ASSERT(!line_geom.is_empty() && !point_geom.is_empty());
 
 	const auto point = point_geom.get_vertex_xy(0);
 
@@ -1427,7 +1432,7 @@ double linestring::line_locate_point(const geometry &line_geom, const geometry &
 		// Otherwise, compute the projection of the point onto the segment
 		const double t =
 		    ((point.x - prev.x) * (next.x - prev.x) + (point.y - prev.y) * (next.y - prev.y)) / segment_length_squared;
-		const double clamped_t = math::clamp(t, 0.0, 1.0);
+		const double clamped_t = std::clamp(t, 0.0, 1.0);
 		const double closest_x = prev.x + clamped_t * (next.x - prev.x);
 		const double closest_y = prev.y + clamped_t * (next.y - prev.y);
 		const double sqdist =
@@ -1472,8 +1477,8 @@ void linestring::substring(allocator &alloc, const geometry &geom, double beg_fr
 		return;
 	}
 
-	beg_frac = math::min(math::max(beg_frac, 0.0), 1.0);
-	end_frac = math::min(math::max(end_frac, 0.0), 1.0);
+	beg_frac = std::min(std::max(beg_frac, 0.0), 1.0);
+	end_frac = std::min(std::max(end_frac, 0.0), 1.0);
 
 	const auto vertex_width = geom.get_vertex_width();
 	const auto vertex_array = geom.get_vertex_array();
@@ -1698,7 +1703,7 @@ void ops::locate_along(allocator &alloc, const geometry &geom, double measure, d
 		} break;
 		default:
 			// Unsupported geometry type
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return;
 		}
 	});
@@ -1743,7 +1748,7 @@ void ops::locate_between(allocator &alloc, const geometry &geom, double measure_
 		} break;
 		default:
 			// Unsupported geometry type
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return;
 		}
 	});
@@ -1990,7 +1995,7 @@ static void handle_points(void *state, geometry *geom) {
 		geom->filter_parts(state, select_points, handle_points);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2018,7 +2023,7 @@ static void handle_lines(void *state, geometry *geom) {
 		geom->filter_parts(state, select_lines, handle_lines);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2046,7 +2051,7 @@ static void handle_polygons(void *state, geometry *geom) {
 		geom->filter_parts(state, select_polygons, handle_polygons);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2096,13 +2101,13 @@ struct distance_result {
 	}
 
 	void set(const double &dist) {
-		distance = math::min(distance, dist);
+		distance = std::min(distance, dist);
 	}
 };
 
 bool distance_point_point(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POINT);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::POINT);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either point is empty, return false;
@@ -2124,8 +2129,8 @@ bool distance_point_point(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		return false;
@@ -2159,7 +2164,7 @@ bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_res
 
 	const auto rhs_vertex_width = rhs.get_vertex_width();
 
-	SGL_ASSERT(rhs_vertex_count >= 2);
+	D_ASSERT(rhs_vertex_count >= 2);
 
 	for (size_t v_idx = 1; v_idx < rhs_vertex_count; v_idx++) {
 		vertex_xy rhs_vertex_next;
@@ -2174,8 +2179,8 @@ bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_point_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either point or polygon is empty, return false;
@@ -2209,8 +2214,8 @@ bool distance_point_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either linestring is empty, return false;
@@ -2275,7 +2280,7 @@ bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_res
 		return true;
 	}
 
-	SGL_ASSERT(lhs_vertex_count >= 2 && rhs_vertex_count >= 2);
+	D_ASSERT(lhs_vertex_count >= 2 && rhs_vertex_count >= 2);
 
 	// Otherwise, we have two linestrings with at least 2 vertices each
 	memcpy(&lhs_prev, lhs_vertex_array, sizeof(vertex_xy));
@@ -2299,8 +2304,8 @@ bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_lines_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either linestring or polygon is empty, return false;
@@ -2339,8 +2344,8 @@ bool distance_lines_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_polyg_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POLYGON);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either polygon is empty, return false;
@@ -2387,8 +2392,8 @@ bool distance_polyg_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_dispatch(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(!lhs.is_multi_geom());
-	SGL_ASSERT(!rhs.is_multi_geom());
+	D_ASSERT(!lhs.is_multi_geom());
+	D_ASSERT(!rhs.is_multi_geom());
 
 	switch (lhs.get_type()) {
 	case geometry_type::POINT:
@@ -2765,7 +2770,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2815,7 +2820,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2867,7 +2872,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2917,12 +2922,12 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return source_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		return nullptr;
 	}
 }
@@ -2933,7 +2938,7 @@ void force_zm(allocator &alloc, geometry &geom, const bool set_z, const bool set
 	    geom,
 	    [&](geometry &part) {
 		    if (!part.is_multi_part() && !part.is_empty()) {
-			    SGL_ASSERT(part.get_type() == geometry_type::LINESTRING || part.get_type() == geometry_type::POINT);
+			    D_ASSERT(part.get_type() == geometry_type::LINESTRING || part.get_type() == geometry_type::POINT);
 
 			    // Single part geometry, resize vertices
 			    const auto target_data = resize_vertices(alloc, part, set_z, set_m, default_z, default_m);
@@ -3037,16 +3042,16 @@ void prepared_geometry::build(allocator &allocator) {
 
 		// We add +1 to the node size here, to get not just the start point of the segment, but also the end point,
 		// which may be in the next node. This ensures there is no gaps between node bounding boxes.
-		const auto end = math::min(beg + NODE_SIZE + 1, vertex_count);
+		const auto end = std::min(beg + NODE_SIZE + 1, vertex_count);
 
 		for (uint32_t j = beg; j < end; j++) {
 			vertex_xy curr = {0, 0};
 			memcpy(&curr, vertex_array + j * vertex_width, sizeof(vertex_xy));
 
-			box.min.x = math::min(box.min.x, curr.x);
-			box.min.y = math::min(box.min.y, curr.y);
-			box.max.x = math::max(box.max.x, curr.x);
-			box.max.y = math::max(box.max.y, curr.y);
+			box.min.x = std::min(box.min.x, curr.x);
+			box.min.y = std::min(box.min.y, curr.y);
+			box.max.x = std::max(box.max.x, curr.x);
+			box.max.y = std::max(box.max.y, curr.y);
 		}
 	}
 
@@ -3060,15 +3065,15 @@ void prepared_geometry::build(allocator &allocator) {
 			box = extent_xy::smallest();
 
 			const auto beg = j * NODE_SIZE;
-			const auto end = math::min(beg + NODE_SIZE, prev.entry_count);
+			const auto end = std::min(beg + NODE_SIZE, prev.entry_count);
 
 			for (uint32_t k = beg; k < end; k++) {
 				auto &prev_box = prev.entry_array[k];
 
-				box.min.x = math::min(box.min.x, prev_box.min.x);
-				box.min.y = math::min(box.min.y, prev_box.min.y);
-				box.max.x = math::max(box.max.x, prev_box.max.x);
-				box.max.y = math::max(box.max.y, prev_box.max.y);
+				box.min.x = std::min(box.min.x, prev_box.min.x);
+				box.min.y = std::min(box.min.y, prev_box.min.y);
+				box.max.x = std::max(box.max.x, prev_box.max.x);
+				box.max.y = std::max(box.max.y, prev_box.max.y);
 			}
 		}
 	}
@@ -3101,7 +3106,7 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 		const auto &box = level.entry_array[entry];
 
 		// Check if the vertex is in the box y-slice
-		SGL_ASSERT(box.min.y <= box.max.y);
+		D_ASSERT(box.min.y <= box.max.y);
 		if (box.min.y <= vert.y && box.max.y >= vert.y) {
 			if (depth != index.level_count - 1) {
 				// We are not at a leaf, so go downwards
@@ -3114,7 +3119,7 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 			const auto beg_idx = entry * NODE_SIZE;
 			// We +1 to the node size here to get the end index, because the last segment spans across
 			// the end of the node. And our indexes are always sequential.
-			const auto end_idx = math::min(beg_idx + NODE_SIZE + 1, index.items_count);
+			const auto end_idx = std::min(beg_idx + NODE_SIZE + 1, index.items_count);
 
 			// Loop over the segments
 			vertex_xy prev;
@@ -3151,7 +3156,7 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 			const auto node_end = ((stack[depth - 1] + 1) * NODE_SIZE) - 1;
 			const auto levl_end = index.level_array[depth].entry_count - 1;
 
-			const auto end = math::min(node_end, levl_end);
+			const auto end = std::min(node_end, levl_end);
 
 			if (stack[depth] != end) {
 				// Go sideways!
@@ -3191,7 +3196,7 @@ bool prepared_geometry::try_get_distance_recursive(uint32_t level, uint32_t entr
 		const auto beg_idx = entry * NODE_SIZE;
 		// We +1 to the node size here to get the end index, because the last segment spans across
 		// the end of the node. And our indexes are always sequential.
-		const auto end_idx = math::min(beg_idx + NODE_SIZE + 1, index.items_count);
+		const auto end_idx = std::min(beg_idx + NODE_SIZE + 1, index.items_count);
 
 		if (beg_idx >= end_idx) {
 			return false; // No segments to check
@@ -3203,7 +3208,7 @@ bool prepared_geometry::try_get_distance_recursive(uint32_t level, uint32_t entr
 			vertex_xy next;
 			memcpy(&next, vertex_array + i * vertex_width, sizeof(vertex_xy));
 
-			distance = math::min(distance, vertex_segment_distance(vertex, prev, next));
+			distance = std::min(distance, vertex_segment_distance(vertex, prev, next));
 
 			prev = next;
 		}
@@ -3213,7 +3218,7 @@ bool prepared_geometry::try_get_distance_recursive(uint32_t level, uint32_t entr
 
 	// Find child nodes
 	const auto beg_idx = entry * NODE_SIZE;
-	const auto end_idx = math::min(beg_idx + NODE_SIZE, index.level_array[level + 1].entry_count);
+	const auto end_idx = std::min(beg_idx + NODE_SIZE, index.level_array[level + 1].entry_count);
 
 	if (beg_idx >= end_idx) {
 		return false; // No child nodes to check
@@ -3240,13 +3245,13 @@ bool prepared_geometry::try_get_distance_recursive(uint32_t level, uint32_t entr
 
 		const double term2 = squared(rmk_y - qy) + squared(rMi_x - qx);
 
-		return math::max(math::min(term1, term2), 0.0); // Ensure we don't have negative distances
+		return std::max(std::min(term1, term2), 0.0); // Ensure we don't have negative distances
 	};
 
 	const auto get_min_distance = [](const extent_xy &r, const vertex_xy &q) {
 		const double dx = (q.x < r.min.x) ? r.min.x - q.x : (q.x > r.max.x) ? q.x - r.max.x : 0.0;
 		const double dy = (q.y < r.min.y) ? r.min.y - q.y : (q.y > r.max.y) ? q.y - r.max.y : 0.0;
-		return math::max((dx * dx + dy * dy), 0.0); // Ensure we don't have negative distances
+		return std::max((dx * dx + dy * dy), 0.0); // Ensure we don't have negative distances
 	};
 
 	// Compute the minimum maximum distance for this level
@@ -3254,7 +3259,7 @@ bool prepared_geometry::try_get_distance_recursive(uint32_t level, uint32_t entr
 	for (auto i = beg_idx; i < end_idx; i++) {
 		// Get the box for this entry
 		const auto &box = index.level_array[level + 1].entry_array[i];
-		min_max_dist = math::min(min_max_dist, get_min_max_distance(box, vertex));
+		min_max_dist = std::min(min_max_dist, get_min_max_distance(box, vertex));
 	}
 
 	bool found_any = false;
@@ -3301,7 +3306,7 @@ static double point_segment_dist_sq(const vertex_xy &p, const vertex_xy &a, cons
 		return ap.norm_sq();
 	}
 
-	const auto t = math::clamp(ap.dot(ab) / ab_len_sq, 0.0, 1.0);
+	const auto t = std::clamp(ap.dot(ab) / ab_len_sq, 0.0, 1.0);
 	const auto proj = a + ab * t; // Closest point on the segment to the point p
 	const auto diff = p - proj;
 	return diff.norm_sq();
@@ -3365,14 +3370,14 @@ static double segment_segment_dist_sq(const vertex_xy &a1, const vertex_xy &a2, 
 		return 0.0; // Segments intersect, distance is zero
 	}
 
-	return math::min(math::min(point_segment_dist_sq(a1, b1, b2), point_segment_dist_sq(a2, b1, b2)),
-	                 math::min(point_segment_dist_sq(b1, a1, a2), point_segment_dist_sq(b2, a1, a2)));
+	return std::min(std::min(point_segment_dist_sq(a1, b1, b2), point_segment_dist_sq(a2, b1, b2)),
+	                 std::min(point_segment_dist_sq(b1, a1, a2), point_segment_dist_sq(b2, a1, a2)));
 }
 
 static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const prepared_geometry &rhs,
                                             double &distance) {
 
-	SGL_ASSERT(lhs.is_prepared() && rhs.is_prepared());
+	D_ASSERT(lhs.is_prepared() && rhs.is_prepared());
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		return false; // No distance to compute
@@ -3424,10 +3429,10 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 		if (lhs_is_leaf && rhs_is_leaf) {
 
 			const auto lhs_beg_idx = pair.lhs_entry * NODE_SIZE;
-			const auto lhs_end_idx = math::min(lhs_beg_idx + NODE_SIZE + 1, lhs.index.items_count);
+			const auto lhs_end_idx = std::min(lhs_beg_idx + NODE_SIZE + 1, lhs.index.items_count);
 
 			const auto rhs_beg_idx = pair.rhs_entry * NODE_SIZE;
-			const auto rhs_end_idx = math::min(rhs_beg_idx + NODE_SIZE + 1, rhs.index.items_count);
+			const auto rhs_end_idx = std::min(rhs_beg_idx + NODE_SIZE + 1, rhs.index.items_count);
 
 			if (lhs_beg_idx >= lhs_end_idx || rhs_beg_idx >= rhs_end_idx) {
 				continue; // No segments to check
@@ -3505,7 +3510,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 		} else if (lhs_is_leaf && !rhs_is_leaf) {
 			const auto rhs_beg_idx = pair.rhs_entry * NODE_SIZE;
 			const auto rhs_end_idx =
-			    math::min(rhs_beg_idx + NODE_SIZE, rhs.index.level_array[pair.rhs_level + 1].entry_count);
+			    std::min(rhs_beg_idx + NODE_SIZE, rhs.index.level_array[pair.rhs_level + 1].entry_count);
 
 			const auto lhs_box = lhs.index.level_array[pair.lhs_level].entry_array[pair.lhs_entry];
 
@@ -3521,7 +3526,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 		} else if (!lhs_is_leaf && rhs_is_leaf) {
 			const auto lhs_beg_idx = pair.lhs_entry * NODE_SIZE;
 			const auto lhs_end_idx =
-			    math::min(lhs_beg_idx + NODE_SIZE, lhs.index.level_array[pair.lhs_level + 1].entry_count);
+			    std::min(lhs_beg_idx + NODE_SIZE, lhs.index.level_array[pair.lhs_level + 1].entry_count);
 
 			const auto &rhs_box = rhs.index.level_array[pair.rhs_level].entry_array[pair.rhs_entry];
 
@@ -3534,7 +3539,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 				}
 			}
 		} else {
-			SGL_ASSERT(!lhs_is_leaf && !rhs_is_leaf);
+			D_ASSERT(!lhs_is_leaf && !rhs_is_leaf);
 
 			const auto lhs_box = lhs.index.level_array[pair.lhs_level].entry_array[pair.lhs_entry];
 			const auto rhs_box = rhs.index.level_array[pair.rhs_level].entry_array[pair.rhs_entry];
@@ -3547,7 +3552,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 
 				const auto lhs_beg_idx = pair.lhs_entry * NODE_SIZE;
 				const auto lhs_end_idx =
-				    math::min(lhs_beg_idx + NODE_SIZE, lhs.index.level_array[pair.lhs_level + 1].entry_count);
+				    std::min(lhs_beg_idx + NODE_SIZE, lhs.index.level_array[pair.lhs_level + 1].entry_count);
 
 				for (auto i = lhs_beg_idx; i < lhs_end_idx; i++) {
 					const auto &lhs_child_box = lhs.index.level_array[pair.lhs_level + 1].entry_array[i];
@@ -3561,7 +3566,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 
 				const auto rhs_beg_idx = pair.rhs_entry * NODE_SIZE;
 				const auto rhs_end_idx =
-				    math::min(rhs_beg_idx + NODE_SIZE, rhs.index.level_array[pair.rhs_level + 1].entry_count);
+				    std::min(rhs_beg_idx + NODE_SIZE, rhs.index.level_array[pair.rhs_level + 1].entry_count);
 
 				for (auto i = rhs_beg_idx; i < rhs_end_idx; i++) {
 					const auto &rhs_child_box = rhs.index.level_array[pair.rhs_level + 1].entry_array[i];
@@ -3604,7 +3609,7 @@ public:
 
 	void push_back(const double *vertex) {
 		if (vertex_count >= vertex_total) {
-			const auto new_total = math::max(vertex_total * 2, 8u);
+			const auto new_total = std::max(vertex_total * 2, 8u);
 			const auto old_total = vertex_total;
 
 			const auto new_size = vertex_width * new_total * sizeof(double);
@@ -3671,52 +3676,18 @@ bool wkt_reader::match_char(char c) {
 }
 
 bool wkt_reader::match_number(double &val) {
-	// Because we care about the length, we cant just use std::strtod straight away without risking
-	// out-of-bounds reads. Instead, we will manually parse the number and then use std::strtod to
-	// convert the value.
-
-	auto ptr = pos;
-
-	// Match sign
-	if (ptr < end && (*ptr == '+' || *ptr == '-')) {
-		ptr++;
-	}
-
-	// Match number part
-	while (ptr < end && std::isdigit(*ptr)) {
-		ptr++;
-	}
-	// Match decimal part
-	if (ptr < end && *ptr == '.') {
-		ptr++;
-		while (ptr < end && std::isdigit(*ptr)) {
-			ptr++;
-		}
-	}
-	// Match exponent part
-	if (ptr < end && (*ptr == 'e' || *ptr == 'E')) {
-		ptr++;
-		if (ptr < end && (*ptr == '+' || *ptr == '-')) {
-			ptr++;
-		}
-		while (ptr < end && std::isdigit(*ptr)) {
-			ptr++;
-		}
-	}
-
-	// Did we manage to parse anything?
-	if (ptr == pos) {
+	if (pos == end || (*pos != '+' && *pos != '-' && *pos != '.' && !absl::ascii_isdigit(*pos))) {
 		return false;
 	}
-
-	// If we got here, we know there is something resembling a number within the bounds of the buffer
-	// We can now use std::strtod to actually parse the number
-	char *end_ptr = nullptr;
-	val = std::strtod(pos, &end_ptr);
-	if (end_ptr == pos) {
+	std::string_view number {pos, static_cast<size_t>(end - pos)};
+	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
 		return false;
 	}
-	pos = end_ptr;
+	const auto parsed = absl::from_chars(number.data(), end, val);
+	if (parsed.ec != std::errc {} && parsed.ec != std::errc::result_out_of_range) {
+		return false;
+	}
+	pos = parsed.ptr;
 	match_ws();
 	return true;
 }
@@ -3730,8 +3701,8 @@ bool wkt_reader::try_parse(geometry &out, const char *buf_arg, const char *end_a
 	error = nullptr;
 
 	// These need to be set by the caller
-	SGL_ASSERT(buf != nullptr);
-	SGL_ASSERT(end != nullptr);
+	D_ASSERT(buf);
+	D_ASSERT(end);
 
 	geometry *root = &out;
 	geometry *geom = root;
@@ -3965,7 +3936,7 @@ bool wkt_reader::try_parse(geometry &out, const char *buf_arg, const char *end_a
 				return true;
 			}
 
-			SGL_ASSERT(parent->get_type() == geometry_type::GEOMETRY_COLLECTION);
+			D_ASSERT(parent->get_type() == geometry_type::GEOMETRY_COLLECTION);
 
 			if (match_char(',')) {
 				// The geometry collection is not done yet, add another sibling
@@ -3996,16 +3967,12 @@ const char *wkt_reader::get_error_message() const {
 
 	// Return a string of the current position in the input string
 	constexpr auto len = 32;
-	const auto range_beg = math::max(pos - len, buf);
-	const auto range_end = math::min(pos + 1, end);
-	auto range = std::string(range_beg, range_end);
-	if (range_beg != buf) {
-		range = "..." + range;
-	}
+	const auto range_beg = std::max(pos - len, buf);
+	const auto range_end = std::min(pos + 1, end);
+	const std::string_view range(range_beg, range_end - range_beg);
 	// Add an arrow to indicate the position
-	const auto err = std::string(error);
-	const auto pos = std::to_string(this->pos - buf);
-	const auto msg = err + " at position '" + pos + "' near: '" + range + "'|<---";
+	const auto msg = absl::StrCat(error, " at position '", pos - buf, "' near: '", range_beg != buf ? "..." : "", range,
+	                              "'|<---");
 
 	// Allocate a new string in the allocator and return it
 	const auto str = static_cast<char *>(alloc.alloc(msg.size() + 1));
@@ -4183,7 +4150,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 	end = end_ptr;
 
 	error = wkb_reader_error::OK;
-	stack_depth = 0;
+	stack.clear();
 
 	le = false;
 	type_id = 0;
@@ -4264,13 +4231,6 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 		case geometry_type::MULTI_LINESTRING:
 		case geometry_type::MULTI_POLYGON:
 		case geometry_type::GEOMETRY_COLLECTION: {
-
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
 			// Read the count
 			uint32_t count;
 			if (!read_u32(count)) {
@@ -4281,7 +4241,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 				break;
 			}
 
-			stack_buf[stack_depth++] = count;
+			stack.push_back(count);
 
 			// Make a new child
 			const auto part_mem = alloc.alloc(sizeof(geometry));
@@ -4304,8 +4264,8 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 		while (true) {
 			const auto parent = geom->get_parent();
 
-			if (stack_depth == 0) {
-				SGL_ASSERT(parent == nullptr);
+			if (stack.empty()) {
+				D_ASSERT(!parent);
 				if (pos == end) {
 					return true;
 				}
@@ -4313,7 +4273,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 				return false;
 			}
 
-			SGL_ASSERT(parent != nullptr);
+			D_ASSERT(parent);
 
 			// Check that we are of the right type
 			const auto ptype = parent->get_type();
@@ -4333,9 +4293,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 			}
 
 			// Check if we are done with the current part
-			stack_buf[stack_depth - 1]--;
-
-			if (stack_buf[stack_depth - 1] > 0) {
+			if (--stack.back() > 0) {
 				// There are still more parts to read
 				// Create a new part and append it to the parent
 				const auto part_mem = alloc.alloc(sizeof(geometry));
@@ -4350,7 +4308,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 
 			// Go upwards
 			geom = parent;
-			stack_depth--;
+			stack.pop_back();
 		}
 	}
 }
@@ -4364,7 +4322,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 	end = end_ptr;
 
 	error = wkb_reader_error::OK;
-	stack_depth = 0;
+	stack.clear();
 
 	le = false;
 	type_id = 0;
@@ -4429,10 +4387,10 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 			if (nan_as_empty && all_nan) {
 				break;
 			}
-			extent.min.x = math::min(extent.min.x, x);
-			extent.min.y = math::min(extent.min.y, y);
-			extent.max.x = math::max(extent.max.x, x);
-			extent.max.y = math::max(extent.max.y, y);
+			extent.min.x = std::min(extent.min.x, x);
+			extent.min.y = std::min(extent.min.y, y);
+			extent.max.x = std::max(extent.max.x, x);
+			extent.max.y = std::max(extent.max.y, y);
 			vertex_count++;
 		} break;
 		case geometry_type::LINESTRING: {
@@ -4459,10 +4417,10 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 						return false;
 					}
 				}
-				extent.min.x = math::min(extent.min.x, x);
-				extent.min.y = math::min(extent.min.y, y);
-				extent.max.x = math::max(extent.max.x, x);
-				extent.max.y = math::max(extent.max.y, y);
+				extent.min.x = std::min(extent.min.x, x);
+				extent.min.y = std::min(extent.min.y, y);
+				extent.max.x = std::max(extent.max.x, x);
+				extent.max.y = std::max(extent.max.y, y);
 			}
 			vertex_count += num_points;
 		} break;
@@ -4495,10 +4453,10 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 							return false;
 						}
 					}
-					extent.min.x = math::min(extent.min.x, x);
-					extent.min.y = math::min(extent.min.y, y);
-					extent.max.x = math::max(extent.max.x, x);
-					extent.max.y = math::max(extent.max.y, y);
+					extent.min.x = std::min(extent.min.x, x);
+					extent.min.y = std::min(extent.min.y, y);
+					extent.max.x = std::max(extent.max.x, x);
+					extent.max.y = std::max(extent.max.y, y);
 				}
 				vertex_count += num_points;
 			}
@@ -4507,12 +4465,6 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 		case geometry_type::MULTI_LINESTRING:
 		case geometry_type::MULTI_POLYGON:
 		case geometry_type::GEOMETRY_COLLECTION: {
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
 			// Read the count
 			uint32_t count;
 			if (!read_u32(count)) {
@@ -4523,7 +4475,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 			}
 
 			// Push the count to the stack, go downwards and continue
-			stack_buf[stack_depth++] = count;
+			stack.push_back(count);
 			continue;
 		}
 		default:
@@ -4532,7 +4484,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 		}
 
 		while (true) {
-			if (stack_depth == 0) {
+			if (stack.empty()) {
 				if (pos != end) {
 					error = wkb_reader_error::TRAILING_DATA;
 					return false;
@@ -4542,16 +4494,13 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 				return true;
 			}
 
-			// Decrement current remaining count
-			stack_buf[stack_depth - 1]--;
-
 			// Are there still more parts to read, then break out and continue
-			if (stack_buf[stack_depth - 1] > 0) {
+			if (--stack.back() > 0) {
 				break;
 			}
 
 			// Otherwise, go upwards
-			stack_depth--;
+			stack.pop_back();
 		}
 	}
 }
@@ -4569,14 +4518,6 @@ const char *wkb_reader::get_error_message() const {
 	}
 	case wkb_reader_error::TRAILING_DATA: {
 		return "Unexpected trailing data after WKB geometry";
-	}
-	case wkb_reader_error::RECURSION_LIMIT: {
-		const auto msg_fmt = "Recursion limit '%u' reached";
-		const auto msg_len = std::snprintf(nullptr, 0, msg_fmt, MAX_STACK_DEPTH);
-
-		auto msg_buf = static_cast<char *>(alloc.alloc(msg_len + 1));
-		std::snprintf(msg_buf, msg_len + 1, msg_fmt, MAX_STACK_DEPTH);
-		return msg_buf;
 	}
 	case wkb_reader_error::UNSUPPORTED_TYPE: {
 		// Try to fish out the type anyway
@@ -4670,18 +4611,19 @@ const char *wkb_reader::get_error_message() const {
 			break;
 		}
 
-		auto fmt_str = "WKB type '%s' is not supported! (type id: %u, SRID: %u)";
+		std::string_view zm_suffix;
 		if (has_z && !has_m) {
-			fmt_str = "WKB type '%s Z' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " Z";
 		} else if (!has_z && has_m) {
-			fmt_str = "WKB type '%s M' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " M";
 		} else if (has_z && has_m) {
-			fmt_str = "WKB type '%s ZM' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " ZM";
 		}
 
-		const auto msg_len = std::snprintf(nullptr, 0, fmt_str, guessed_type, type_id, has_srid ? srid : 0);
-		const auto msg_buf = static_cast<char *>(alloc.alloc(msg_len + 1));
-		std::snprintf(msg_buf, msg_len + 1, fmt_str, guessed_type, type_id, has_srid ? srid : 0);
+		const auto msg = absl::StrCat("WKB type '", guessed_type, zm_suffix, "' is not supported! (type id: ", type_id,
+		                              ", SRID: ", has_srid ? srid : 0, ")");
+		const auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
+		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
 		return msg_buf;
 	}
 	case wkb_reader_error::INVALID_CHILD_TYPE: {

@@ -3,8 +3,9 @@ redirect_from:
     - /docs/sql/expressions/comparison_operators
     - /docs/sql/expressions/logical_operators
     - /docs/sql/expressions/in
-title: "Operators: comparisons, BETWEEN, IN, AND, OR and NOT"
-description: "Compare values with comparison operators and BETWEEN, test membership with IN, ANY and ALL, and combine conditions with AND, OR and NOT. Shows what each operator returns for NULL."
+title: "SQL comparison and logical operators"
+sidebar_label: Operators
+description: "Comparison operators, BETWEEN, IN, ANY/ALL and the logical operators AND, OR and NOT, with what each returns when a value is NULL."
 sidebar_position: 1
 split: headings
 ---
@@ -46,7 +47,7 @@ Two values of different types are cast to a common type before they are compared
 
 <SqlLogicTest id="reference/sql/expressions/operators/mixed_types" />
 
-Comparison operators have no strict mode that rejects values of different types. A [macro](../../../sql/statements/create_macro/index.md) can check the types with [`typeof`](../../../sql/functions/utility.md#typeofexpression) before it compares the values:
+Comparison operators have no strict mode that rejects values of different types. A [macro](../statements/create-macro.md) can check the types with [`typeof`](../functions/utility.md#typeofexpression) before it compares the values:
 
 <SqlLogicTest id="reference/sql/expressions/operators/strict_types" />
 
@@ -115,7 +116,7 @@ For a `NULL` value, `x = TRUE` is `NULL`, while `x IS TRUE` is `false`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/null_tests" />
 
-[NULL values](../../../sql/data_types/nulls.md) describes what `NULL` does in functions, aggregates and sorts.
+[NULL values](../types/nulls.md) describes what `NULL` does in functions, aggregates and sorts.
 
 ## Row comparisons
 
@@ -157,7 +158,7 @@ With a subquery, `IN` tests the values that the subquery returns. The subquery m
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_subquery" />
 
-A `NULL` among the returned values has the same effect as in a list of values. [Subqueries](../../../sql/expressions/subqueries/index.md) describes the other tests on subqueries.
+A `NULL` among the returned values has the same effect as in a list of values. [Subqueries](./subqueries.md) describes the other tests on subqueries.
 
 <a id="in-val1-val2--list"></a>
 
@@ -172,7 +173,7 @@ When the right side is a list value, written in brackets or read from a list col
 
 ### IN with a map or text
 
-When the right side is a [`MAP`](../../../sql/data_types/map.md), `IN` tests its keys. When it is text, `IN` tests whether the text contains `x`, as [`contains`](../../../sql/functions/text.md#containsstring-search_string) does:
+When the right side is a [`MAP`](../types/map.md), `IN` tests its keys. When it is text, `IN` tests whether the text contains `x`, as [`contains`](../functions/text.md#containsstring-search_string) does:
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_map_and_text" />
 
@@ -210,16 +211,18 @@ Operators with a higher precedence apply first. From the highest to the lowest:
 | Precedence | Operators |
 | --- | --- |
 | 1 | `::` |
-| 2 | `^` and `**` |
-| 3 | `*`, `/`, `//` and `%` |
-| 4 | `+` and `-` |
-| 5 | Other operators, such as text concatenation and `@>` |
-| 6 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
-| 7 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
-| 8 | `IS` tests, `ISNULL` and `NOTNULL` |
-| 9 | `NOT` |
-| 10 | `AND` |
-| 11 | `OR` |
+| 2 | `COLLATE` |
+| 3 | `AT TIME ZONE` |
+| 4 | `^` and `**` |
+| 5 | `*`, `/`, `//` and `%` |
+| 6 | `+` and `-` |
+| 7 | Other operators, such as text concatenation and `@>` |
+| 8 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
+| 9 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
+| 10 | `IS` tests, `ISNULL` and `NOTNULL` |
+| 11 | `NOT` |
+| 12 | `AND` |
+| 13 | `OR` |
 
 Arithmetic operators of the same precedence apply from left to right. In this example, `AND` applies before `OR`, and a comparison before `NOT`:
 
@@ -231,9 +234,9 @@ Use parentheses to apply operators in another order.
 
 Operators that work on one kind of value are described with it:
 
-- arithmetic, such as `+` and `%`: [Numeric functions](../../../sql/functions/numeric.md#numeric-operators)
-- text concatenation with `||`: [Text functions](../../../sql/functions/text.md)
-- pattern matching with `LIKE` and `SIMILAR TO`: [Pattern matching](../../../sql/functions/pattern_matching/index.md)
-- lists, such as `@>` and `&&`: [List functions](../../../sql/functions/list.md)
-- JSON access with `->` and `->>`: [JSON functions](../../../data_import_and_export/json/json_functions.md)
-- full-text search with `@@`: [Full-text search](../../../sql/functions/search/full-text.md)
+- arithmetic, such as `+` and `%`: [Numeric functions](../functions/numeric.md#numeric-operators)
+- text concatenation with `||`: [Text functions](../functions/text.md)
+- pattern matching with `LIKE` and `SIMILAR TO`: [Pattern matching](../functions/pattern-matching.md)
+- lists, such as `@>` and `&&`: [List functions](../functions/lists-and-arrays.md)
+- JSON access with `->` and `->>`: [JSON functions](../functions/json.md)
+- full-text search with `@@`: [Full-text search](../functions/search/full-text.md)

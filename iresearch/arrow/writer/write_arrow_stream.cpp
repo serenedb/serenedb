@@ -2,15 +2,21 @@
 #include "iresearch/arrow/write_arrow_stream.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <mutex>
 
 namespace duckdb {
 
@@ -20,15 +26,15 @@ namespace {
 
 struct ArrowWriteBindData : public TableFunctionData {
 	ClientProperties options;
-	vector<LogicalType> sql_types;
+	std::vector<LogicalType> sql_types;
 	ArrowSchemaWrapper schema;
-	vector<pair<string, string>> kv_metadata;
-	vector<ArrowFieldMetadata> field_metadata;
+	std::vector<std::pair<std::string, std::string>> kv_metadata;
+	std::vector<ArrowFieldMetadata> field_metadata;
 	ArrowIpcCompressionOptions compression;
 	bool file_format = true;
 	bool size_metadata = false;
 	idx_t row_group_size = 122880;
-	string type_metadata_namespace;
+	std::string type_metadata_namespace;
 };
 
 struct ArrowWriteGlobalState final : public CopyFileGlobalState {
@@ -36,48 +42,49 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 		return writer->File();
 	}
 
-	unique_ptr<ArrowStreamWriter> writer;
-	mutex combine_lock;
-	unique_ptr<ColumnDataCollection> combine_buffer;
+	std::unique_ptr<ArrowStreamWriter> writer;
+	absl::Mutex combine_lock;
+	std::unique_ptr<ColumnDataCollection> combine_buffer;
 };
 
 // Reads a STRUCT of column name to STRUCT of key/value pairs
-vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const vector<Identifier> &names) {
+std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const std::vector<Identifier> &names) {
 	if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
 		throw BinderException("Expected field_metadata argument to be a STRUCT");
 	}
-	vector<ArrowFieldMetadata> result;
+	std::vector<ArrowFieldMetadata> result;
 	auto &values = StructValue::GetChildren(columns);
+	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
-		const auto column_index = FindCopyColumn(names, column);
-		if (!column_index.IsValid()) {
+		const auto found = FindListed(names, column);
+		if (!found) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
-		auto what = StringUtil::Format("field_metadata entry for column \"%s\"", column);
-		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
+		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
+		result.push_back({found.position, CopyOptionKeyValues(values[i], what, true)});
 	}
 	return result;
 }
 
-unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBindInput &input,
-                                        const vector<Identifier> &names, const vector<LogicalType> &sql_types) {
+std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBindInput &input,
+                                        const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
 	D_ASSERT(names.size() == sql_types.size());
-	auto bind_data = make_uniq<ArrowWriteBindData>();
+	auto bind_data = std::make_unique<ArrowWriteBindData>();
 	bind_data->options = context.GetClientProperties();
 	bind_data->schema = CreateArrowIpcSchema(sql_types, names, bind_data->options);
 	// Arrow recommends .arrow for the file format and .arrows for the stream
-	bind_data->file_format = !StringUtil::CIEquals(input.info.format, "arrows");
+	bind_data->file_format = !absl::EqualsIgnoreCase(input.info.format, "arrows");
 	bind_data->compression = ArrowIpcCompressionOptions::Parse(input.info.options);
 
 	for (auto &option : input.info.options) {
-		const auto loption = StringUtil::Lower(option.first.GetIdentifierName());
+		const auto loption = absl::AsciiStrToLower(option.first.GetIdentifierName());
 		if (loption == "size_metadata") {
 			bind_data->size_metadata = CopyOptionBool(option.second, option.first);
 			continue;
 		}
 		if (option.second.size() != 1) {
-			throw BinderException("%s requires exactly one argument", StringUtil::Upper(loption));
+			throw BinderException("%s requires exactly one argument", absl::AsciiStrToUpper(loption));
 		}
 
 		if (loption == "chunk_size") {
@@ -96,7 +103,7 @@ unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBind
 			}
 			// The Arrow format reserves the ARROW namespace of custom_metadata keys
 			const auto &type_metadata_namespace = bind_data->type_metadata_namespace;
-			if (type_metadata_namespace == "ARROW" || StringUtil::StartsWith(type_metadata_namespace, "ARROW:")) {
+			if (type_metadata_namespace == "ARROW" || absl::StartsWith(type_metadata_namespace, "ARROW:")) {
 				throw BinderException("TYPE_METADATA_NAMESPACE \"%s\" is in the ARROW namespace, which the Arrow "
 				                      "format reserves",
 				                      type_metadata_namespace);
@@ -141,13 +148,13 @@ unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBind
 	return std::move(bind_data);
 }
 
-unique_ptr<GlobalFunctionData> ArrowWriteInitializeGlobal(ClientContext &context, FunctionData &bind_data,
-                                                          const string &file_path) {
-	auto global_state = make_uniq<ArrowWriteGlobalState>();
+std::unique_ptr<GlobalFunctionData> ArrowWriteInitializeGlobal(ClientContext &context, FunctionData &bind_data,
+                                                          const std::string &file_path) {
+	auto global_state = std::make_unique<ArrowWriteGlobalState>();
 	auto &arrow_bind = bind_data.Cast<ArrowWriteBindData>();
 
 	auto &fs = FileSystem::GetFileSystem(context);
-	global_state->writer = make_uniq<ArrowStreamWriter>(
+	global_state->writer = std::make_unique<ArrowStreamWriter>(
 	    arrow_bind.options, fs, file_path, arrow_bind.sql_types, *arrow_bind.schema.get(), arrow_bind.kv_metadata,
 	    arrow_bind.field_metadata, arrow_bind.compression, arrow_bind.file_format, arrow_bind.size_metadata);
 	global_state->writer->WriteSchema();
@@ -171,19 +178,19 @@ void ArrowWriteFinalize(ClientContext &context, FunctionData &bind_data, GlobalF
 }
 
 struct ArrowWriteLocalState : public LocalFunctionData {
-	unique_ptr<ColumnDataCollectionSerializer> serializer;
-	unique_ptr<ColumnDataCollection> buffer;
+	std::unique_ptr<ColumnDataCollectionSerializer> serializer;
+	std::unique_ptr<ColumnDataCollection> buffer;
 	ColumnDataAppendState append_state;
-	unique_ptr<ArrowAppender> appender;
-	vector<idx_t> aux_sizes;
+	std::unique_ptr<ArrowAppender> appender;
+	std::vector<idx_t> aux_sizes;
 };
 
-unique_ptr<LocalFunctionData> ArrowWriteInitializeLocal(ExecutionContext &context, FunctionData &bind_data_p) {
-	return make_uniq<ArrowWriteLocalState>();
+std::unique_ptr<LocalFunctionData> ArrowWriteInitializeLocal(ExecutionContext &context, FunctionData &bind_data_p) {
+	return std::make_unique<ArrowWriteLocalState>();
 }
 
 idx_t ArrowWriteBatchRows(const ArrowWriteBindData &bind_data) {
-	return MaxValue<idx_t>(bind_data.row_group_size, 1);
+	return std::max<idx_t>(bind_data.row_group_size, 1);
 }
 
 void ArrowWriteFlushAppender(ArrowWriteGlobalState &global_state, ArrowWriteLocalState &local_state) {
@@ -200,7 +207,7 @@ void ArrowWriteAppend(ArrowWriteGlobalState &global_state, ArrowWriteLocalState 
 			local_state.appender = local_state.serializer->NewAppender(batch_rows);
 			local_state.appender->ReserveAux(local_state.aux_sizes);
 		}
-		const auto rows = MinValue<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
+		const auto rows = std::min<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
 		local_state.appender->Append(input, offset, offset + rows, input.size());
 		offset += rows;
 		if (local_state.appender->RowCount() == batch_rows) {
@@ -216,7 +223,7 @@ void ArrowWriteSink(ExecutionContext &context, FunctionData &bind_data_p, Global
 	const auto batch_rows = ArrowWriteBatchRows(bind_data_p.Cast<ArrowWriteBindData>());
 	if (!local_state.serializer) {
 		local_state.serializer = global_state.writer->NewSerializer();
-		local_state.buffer = make_uniq<ColumnDataCollection>(context.client, input.GetTypes());
+		local_state.buffer = std::make_unique<ColumnDataCollection>(context.client, input.GetTypes());
 		local_state.buffer->InitializeAppend(local_state.append_state);
 	}
 	if (!local_state.buffer) {
@@ -224,7 +231,7 @@ void ArrowWriteSink(ExecutionContext &context, FunctionData &bind_data_p, Global
 		return;
 	}
 	local_state.buffer->Append(local_state.append_state, input);
-	if (local_state.buffer->Count() < MaxValue<idx_t>(batch_rows / 8, 1)) {
+	if (local_state.buffer->Count() < std::max<idx_t>(batch_rows / 8, 1)) {
 		return;
 	}
 	local_state.append_state.current_chunk_state.handles.clear();
@@ -245,7 +252,7 @@ void ArrowWriteCombine(ExecutionContext &context, FunctionData &bind_data_p, Glo
 		return;
 	}
 	local_state.append_state.current_chunk_state.handles.clear();
-	unique_lock<mutex> guard(global_state.combine_lock);
+	std::unique_lock<absl::Mutex> guard(global_state.combine_lock);
 	if (global_state.combine_buffer) {
 		global_state.combine_buffer->Combine(*local_state.buffer);
 	} else {
@@ -266,16 +273,16 @@ optional_idx ArrowWriteDesiredBatchSize(ClientContext &context, FunctionData &bi
 }
 
 struct ArrowWriteBatchData : public PreparedBatchData {
-	unique_ptr<ColumnDataCollectionSerializer> serializer;
+	std::unique_ptr<ColumnDataCollectionSerializer> serializer;
 };
 
 // Batch preparation runs concurrently and only reads the shared schema.
-unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(ClientContext &context, FunctionData &bind_data,
+std::unique_ptr<PreparedBatchData> ArrowWritePrepareBatch(ClientContext &context, FunctionData &bind_data,
                                                      GlobalFunctionData &gstate,
-                                                     unique_ptr<ColumnDataCollection> collection) {
+                                                     std::unique_ptr<ColumnDataCollection> collection) {
 	auto &global_state = gstate.Cast<ArrowWriteGlobalState>();
 
-	auto batch = make_uniq<ArrowWriteBatchData>();
+	auto batch = std::make_unique<ArrowWriteBatchData>();
 	batch->serializer = global_state.writer->NewSerializer();
 	batch->serializer->Serialize(*collection);
 	collection->Reset();
@@ -290,11 +297,29 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 	global_state.writer->Flush(*batch.serializer);
 }
 
+std::optional<LogicalType> ArrowWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	if (irs::pg::IsWrittenAsText(type)) {
+		return LogicalType(LogicalTypeId::VARCHAR);
+	}
+	if (copy_to_type != CopyToType::EXPORT_DATABASE) {
+		return std::nullopt;
+	}
+	switch (type.id()) {
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::TIME_TZ:
+	case LogicalTypeId::UHUGEINT:
+		return LogicalType(LogicalTypeId::VARCHAR);
+	default:
+		return std::nullopt;
+	}
+}
+
 } // namespace
 
-void RegisterArrowStreamCopyFunction(ExtensionLoader &loader) {
+void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader) {
 	CopyFunction function("arrows");
-	function.writes_typed_columns = true;
+	function.written_type = ArrowWrittenType;
 	function.copy_to_bind = ArrowWriteBind;
 	function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
 	function.copy_to_initialize_local = ArrowWriteInitializeLocal;
@@ -311,11 +336,11 @@ void RegisterArrowStreamCopyFunction(ExtensionLoader &loader) {
 	SetCopyFileCallbacks(function);
 
 	function.extension = "arrows";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 
 	function.name = "arrow";
 	function.extension = "arrow";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 }
 
 } // namespace ext_arrow

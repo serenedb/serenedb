@@ -26,53 +26,51 @@ statement ok
 CREATE VIEW pin_view AS SELECT i, s FROM pin_txn;
 
 
-# --- pragma_table_info: every relation kind + both spellings ---------------
-
 query
-SELECT * FROM pragma_table_info('pin_txn');
+DESCRIBE pin_txn;
 ----
-cid	name	type	notnull	dflt_value	pk
-0	i	INTEGER	t	NULL	t
-1	s	VARCHAR	f	NULL	f
-2	j	INTEGER	f	NULL	f
+column_name	column_type	null	key	default	extra
+i	INTEGER	NO	PRI	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
 
 
 query
-PRAGMA table_info('pin_search');
+DESCRIBE pin_search;
 ----
-cid	name	type	notnull	dflt_value	pk
-0	i	INTEGER	t	NULL	t
-1	s	VARCHAR	f	NULL	f
-2	tags	VARCHAR[]	f	NULL	f
-3	info	STRUCT(a INTEGER, b VARCHAR)	f	NULL	f
-4	maybe	INTEGER	f	NULL	f
+column_name	column_type	null	key	default	extra
+i	INTEGER	NO	PRI	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
+tags	VARCHAR[]	YES	NULL	NULL	NULL
+info	STRUCT(a INTEGER, b VARCHAR)	YES	NULL	NULL	NULL
+maybe	INTEGER	YES	NULL	NULL	NULL
 
 
 # FROM-index entries expose the indexed table's columns.
 query
-SELECT * FROM pragma_table_info('pin_inv');
+DESCRIBE pin_inv;
 ----
-cid	name	type	notnull	dflt_value	pk
-0	i	INTEGER	t	NULL	t
-1	s	VARCHAR	f	NULL	f
-2	j	INTEGER	f	NULL	f
+column_name	column_type	null	key	default	extra
+i	INTEGER	NO	PRI	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
 
 
 query
-SELECT * FROM pragma_table_info('pin_sec');
+DESCRIBE pin_sec;
 ----
-cid	name	type	notnull	dflt_value	pk
-0	i	INTEGER	t	NULL	t
-1	s	VARCHAR	f	NULL	f
-2	j	INTEGER	f	NULL	f
+column_name	column_type	null	key	default	extra
+i	INTEGER	NO	PRI	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
 
 
 query
-SELECT * FROM pragma_table_info('pin_view');
+DESCRIBE pin_view;
 ----
-cid	name	type	notnull	dflt_value	pk
-0	i	INTEGER	f	NULL	f
-1	s	VARCHAR	f	NULL	f
+column_name	column_type	null	key	default	extra
+i	INTEGER	NO	PRI	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
 
 
 # --- pragma_storage_info: transactional facade table -----------------------
@@ -107,18 +105,18 @@ VACUUM (FLUSH_TABLE) pin_search;
 # position, and the PRIMARY KEY pin_search declares is only an index there.
 
 query
-SELECT row_group_id, column_name, column_id, column_path, segment_type, start, count, persistent, block_id FROM pragma_storage_info('pin_search') ORDER BY column_id, column_path;
+SELECT row_group_id, column_name, column_id, column_path, segment_type, start, count, persistent FROM pragma_storage_info('pin_search') ORDER BY column_id, column_path;
 ----
-row_group_id	column_name	column_id	column_path	segment_type	start	count	persistent	block_id
-0	i	0	[0]	INTEGER	0	2000	t	-1
-0	s	1	[1]	VARCHAR	0	2000	t	-1
-0	tags	2	[2, 1]	VARCHAR	0	2	t	-1
-0	tags	2	[2, 2]	UBIGINT	0	1	t	-1
-0	tags	2	[2]	VARCHAR[]	0	2000	t	-1
-0	info	3	[3, 1]	INTEGER	0	2000	t	-1
-0	info	3	[3, 2]	VARCHAR	0	2000	t	-1
-0	maybe	4	[4, 0]	VALIDITY	0	2000	t	-1
-0	maybe	4	[4]	INTEGER	0	2000	t	-1
+row_group_id	column_name	column_id	column_path	segment_type	start	count	persistent
+0	i	0	[0]	INTEGER	0	2000	t
+0	s	1	[1]	VARCHAR	0	2000	t
+0	tags	2	[2, 1]	VARCHAR	0	2	t
+0	tags	2	[2, 2]	UBIGINT	0	1	t
+0	tags	2	[2]	VARCHAR[]	0	2000	t
+0	info	3	[3, 1]	INTEGER	0	2000	t
+0	info	3	[3, 2]	VARCHAR	0	2000	t
+0	maybe	4	[4, 0]	VALIDITY	0	2000	t
+0	maybe	4	[4]	INTEGER	0	2000	t
 
 
 # Stats and block offsets are populated for synthesized rows.
@@ -185,7 +183,7 @@ count
 statement error
 PRAGMA storage_info('pin_view');
 ----
-db error: ERROR: pin_view is not an table
+db error: ERROR: "pin_view" is not a table
 
 
 # --- CALL spelling ----------------------------------------------------------

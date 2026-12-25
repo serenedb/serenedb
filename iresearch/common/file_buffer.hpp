@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/debug_initialize.hpp"
 
 namespace duckdb {
 
@@ -42,8 +41,6 @@ public:
 public:
 	//! Read into the FileBuffer from the location.
 	void Read(QueryContext context, FileHandle &handle, uint64_t location);
-	//! Read into the FileBuffer from a memory-mapped file at the location.
-	void Read(QueryContext context, MemoryMappedFile &handle, uint64_t location);
 	//! Write the FileBuffer to the location.
 	void Write(QueryContext context, FileHandle &handle, const uint64_t location);
 
@@ -84,7 +81,6 @@ public:
 	};
 
 	MemoryRequirement CalculateMemory(uint64_t user_size, uint64_t block_header_size) const;
-	void Initialize(DebugInitialize info);
 
 protected:
 	BlockAllocator &allocator;

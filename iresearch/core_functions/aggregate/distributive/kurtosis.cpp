@@ -2,7 +2,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 namespace duckdb {
 
@@ -26,6 +26,8 @@ struct KurtosisFlagNoBiasCorrection {};
 
 template <class KURTOSIS_FLAG>
 struct KurtosisOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void ConstantOperation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input,
 	                              idx_t count) {
@@ -101,7 +103,7 @@ struct KurtosisOperation {
 		} else {
 			target = (n - 1) * ((n + 1) * m4 / (m2 * m2) - 3 * (n - 1)) / ((n - 2) * (n - 3));
 		}
-		if (!Value::DoubleIsFinite(target)) {
+		if (!std::isfinite(target)) {
 			throw OutOfRangeException("Kurtosis is out of range!");
 		}
 	}

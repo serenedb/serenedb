@@ -12,6 +12,8 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
+#include <absl/base/internal/endian.h>
+
 namespace duckdb {
 
 using bitstring_t = duckdb::string_t;
@@ -23,6 +25,8 @@ public:
 	DUCKDB_API static idx_t BitLength(bitstring_t bits);
 	//! Returns the number of set bits in the bit string
 	DUCKDB_API static idx_t BitCount(bitstring_t bits);
+	static idx_t CountDifferent(bitstring_t left, bitstring_t right);
+	static idx_t CountCommon(bitstring_t left, bitstring_t right);
 	//! Returns the number of bytes in the bit string
 	DUCKDB_API static idx_t OctetLength(bitstring_t bits);
 	//! Extracts the nth bit from bit string; the first (leftmost) bit is indexed 0
@@ -38,25 +42,25 @@ public:
 	//! The string needs to have space for at least GetStringSize(bits) bytes.
 	DUCKDB_API static void ToString(bitstring_t bits, char *output);
 	//! Returns the bit size of a string -> bit conversion
-	DUCKDB_API static bool TryGetBitStringSize(string_t str, idx_t &result_size, string *error_message);
+	DUCKDB_API static bool TryGetBitStringSize(string_t str, idx_t &result_size, std::string *error_message);
 	//! Convert a string to a bit
-	DUCKDB_API static bool ToBit(string_t str, bitstring_t &output, string *error_message);
+	DUCKDB_API static bool ToBit(string_t str, bitstring_t &output, std::string *error_message);
 	//! Convert a hexadecimal string, e.g., 'x2F', to a bit string
-	DUCKDB_API static bool HexToBit(string_t str, bitstring_t &output, string *error_message);
+	DUCKDB_API static bool HexToBit(string_t str, bitstring_t &output, std::string *error_message);
 
-	DUCKDB_API static string ToBit(string_t str);
+	DUCKDB_API static std::string ToBit(string_t str);
 
 	//! output needs to have enough space allocated before calling this function (blob size + 1)
 	DUCKDB_API static void BlobToBit(string_t blob, bitstring_t &output);
 
-	DUCKDB_API static string BlobToBit(string_t blob);
+	DUCKDB_API static std::string BlobToBit(string_t blob);
 
 	//! output_str needs to have enough space allocated before calling this function (sizeof(T) + 1)
 	template <class T>
 	static void NumericToBit(T numeric, bitstring_t &output_str);
 
 	template <class T>
-	static string NumericToBit(T numeric);
+	static std::string NumericToBit(T numeric);
 
 	//! bit is expected to fit inside of output num (bit size <= sizeof(T) + 1)
 	template <class T>
@@ -68,7 +72,7 @@ public:
 	//! bit is expected to fit inside of output_blob (bit size = output_blob + 1)
 	static void BitToBlob(bitstring_t bit, string_t &output_blob);
 
-	static string BitToBlob(bitstring_t bit);
+	static std::string BitToBlob(bitstring_t bit);
 
 	//! Creates a new bitstring of determined length
 	DUCKDB_API static void BitString(const string_t &input, idx_t len, bitstring_t &result);
@@ -76,7 +80,7 @@ public:
 	DUCKDB_API static void SetEmptyBitString(bitstring_t &target, string_t &input);
 	DUCKDB_API static void SetEmptyBitString(bitstring_t &target, idx_t len);
 	DUCKDB_API static idx_t ComputeBitstringLen(idx_t len);
-	DUCKDB_API static bool ValidateInputBitString(const string_t &input, string *error_message);
+	DUCKDB_API static bool ValidateInputBitString(const string_t &input, std::string *error_message);
 
 	DUCKDB_API static void RightShift(const bitstring_t &bit_string, idx_t shift, bitstring_t &result);
 	DUCKDB_API static void LeftShift(const bitstring_t &bit_string, idx_t shift, bitstring_t &result);
@@ -102,7 +106,7 @@ template <class T>
 void Bit::NumericToBit(T numeric, bitstring_t &output_str) {
 	D_ASSERT(output_str.GetSize() >= sizeof(T) + 1);
 
-	auto le_numeric = BSwapIfBE(numeric);
+	auto le_numeric = absl::little_endian::FromHost(numeric);
 	auto output = output_str.GetDataWriteable();
 	auto data = const_data_ptr_cast(&le_numeric);
 
@@ -115,9 +119,9 @@ void Bit::NumericToBit(T numeric, bitstring_t &output_str) {
 }
 
 template <class T>
-string Bit::NumericToBit(T numeric) {
+std::string Bit::NumericToBit(T numeric) {
 	auto bit_len = sizeof(T) + 1;
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(bit_len);
+	auto buffer = std::make_unique_for_overwrite<char[]>(bit_len);
 	bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit_len));
 	Bit::NumericToBit(numeric, output_str);
 	return output_str.GetString();
@@ -146,7 +150,7 @@ void Bit::BitToNumeric(bitstring_t bit, T &output_num) {
 	for (idx_t idx = padded_byte_idx + 1; idx < sizeof(T); ++idx) {
 		output[sizeof(T) - 1 - idx] = data[1 + idx - padded_byte_idx];
 	}
-	output_num = BSwapIfBE(output_num);
+	output_num = absl::little_endian::ToHost(output_num);
 }
 
 } // namespace duckdb

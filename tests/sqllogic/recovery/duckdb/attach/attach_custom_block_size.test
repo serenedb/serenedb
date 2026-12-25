@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -34,8 +33,12 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
+# DuckDB attaches its file default_size.db again here: our database default_size is still there after the restart
+statement error
 CREATE DATABASE default_size;
+----
+db error: ERROR: database "default_size" already exists
+
 
 # We detect the block allocation size in the header.
 

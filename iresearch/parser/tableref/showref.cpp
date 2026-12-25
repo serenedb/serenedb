@@ -1,78 +1,77 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/tableref/showref.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType::DESCRIBE) {
+std::string ShowRef::ToString() const {
+  const std::string_view statement = [&] -> std::string_view {
+    switch (show_type) {
+      case ShowType::SUMMARY:
+        return "SUMMARIZE ";
+      case ShowType::DESCRIBE:
+        return "DESCRIBE ";
+      case ShowType::SHOW:
+        return "SHOW ";
+      case ShowType::SHOW_FROM:
+        return "SHOW TABLES FROM ";
+      case ShowType::SHOW_DATABASES:
+        return "SHOW DATABASES";
+      case ShowType::SHOW_SCHEMAS:
+        return "SHOW SCHEMAS";
+      case ShowType::SHOW_TABLES:
+        return "SHOW TABLES";
+      case ShowType::SHOW_VARIABLES:
+        return "SHOW VARIABLES";
+      case ShowType::SHOW_ALL_TABLES:
+        return "SHOW ALL TABLES";
+    }
+  }();
+  if (query) {
+    return absl::StrCat(statement, "(", query->ToString(), ")");
+  }
+  return absl::StrCat(statement, name.ToString());
 }
 
-string ShowRef::ToString() const {
-	string result;
-	if (show_type == ShowType::SHOW) {
-		result += "SHOW ";
-		if (!GetTableName().empty()) {
-			// "SHOW name" / "SHOW schema.table" keeps a describe fallback query, but its canonical form is the name
-			result += qualified_name.ToString();
-		} else if (query) {
-			// "SHOW (SELECT ...)"
-			result += "(" + query->ToString() + ")";
-		}
-		return result;
-	}
-	if (show_type == ShowType::SUMMARY) {
-		result += "SUMMARIZE ";
-	} else if (show_type == ShowType::SHOW_FROM) {
-		result += "SHOW TABLES FROM ";
-		string name = "";
-		if (!GetCatalogName().empty()) {
-			name += SQLIdentifier(GetCatalogName());
-			if (!GetSchemaName().empty()) {
-				name += ".";
-			}
-		}
-		name += SQLIdentifier(GetSchemaName());
-		result += name;
-	} else {
-		result += "DESCRIBE ";
-	}
-	if (query) {
-		result += "(";
-		result += query->ToString();
-		result += ")";
-	} else if (show_type == ShowType::SHOW_SPECIAL) {
-		// The special-form names are stored pre-quoted (e.g. "\"databases\"") so the binder can recognize them;
-		// emit them as-is so re-parsing yields the special form again
-		if (GetTableName() != "__show_tables_expanded") {
-			result += GetTableName().GetIdentifierName();
-		}
-	} else if (!GetTableName().empty()) {
-		result += qualified_name.ToString();
-	}
-	return result;
+bool ShowRef::Equals(const TableRef& other_ref) const {
+  if (!TableRef::Equals(other_ref)) {
+    return false;
+  }
+  const auto& other = other_ref.Cast<ShowRef>();
+  if (static_cast<bool>(query) != static_cast<bool>(other.query) ||
+      (query && !query->Equals(other.query.get()))) {
+    return false;
+  }
+  return name == other.name && show_type == other.show_type;
 }
 
-bool ShowRef::Equals(const TableRef &other_p) const {
-	if (!TableRef::Equals(other_p)) {
-		return false;
-	}
-	auto &other = other_p.Cast<ShowRef>();
-	if (other.query.get() != query.get()) {
-		if (!query || !query->Equals(other.query.get())) {
-			return false;
-		}
-	}
-	return qualified_name == other.qualified_name && show_type == other.show_type;
+std::unique_ptr<TableRef> ShowRef::Copy() {
+  auto copy = std::make_unique<ShowRef>();
+  copy->show_type = show_type;
+  copy->name = name;
+  copy->query = query ? query->Copy() : nullptr;
+  CopyProperties(*copy);
+  return copy;
 }
 
-unique_ptr<TableRef> ShowRef::Copy() {
-	auto copy = make_uniq<ShowRef>();
-
-	copy->qualified_name = qualified_name;
-	copy->query = query ? query->Copy() : nullptr;
-	copy->show_type = show_type;
-	CopyProperties(*copy);
-
-	return std::move(copy);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

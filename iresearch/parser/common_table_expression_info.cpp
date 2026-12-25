@@ -5,20 +5,10 @@
 
 namespace duckdb {
 
-CommonTableExpressionInfo::~CommonTableExpressionInfo() {
-}
+CommonTableExpressionInfo::~CommonTableExpressionInfo() = default;
 
-CommonTableExpressionInfo::CommonTableExpressionInfo(unique_ptr<SelectStatement> query,
-                                                     unique_ptr<QueryNode> query_node_p) {
-	if (query_node_p) {
-		this->query_node = std::move(query_node_p);
-	} else if (query) {
-		this->query_node = std::move(query->node);
-	}
-}
-
-unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() const {
-	auto result = make_uniq<CommonTableExpressionInfo>();
+std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() const {
+	auto result = std::make_unique<CommonTableExpressionInfo>();
 	result->aliases = aliases;
 	if (query_node) {
 		result->query_node = query_node->Copy();
@@ -31,27 +21,17 @@ unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() const {
 	}
 	result->materialized = materialized;
 	result->is_trigger_generated = is_trigger_generated;
+	result->is_at_top_of_body = is_at_top_of_body;
+	result->rows_of = rows_of;
 	result->trigger = trigger;
 	return result;
 }
 
-CTEMaterialize CommonTableExpressionInfo::GetMaterializedForSerialization(Serializer &serializer) const {
-	if (serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		return materialized;
-	}
-	return CTEMaterialize::CTE_MATERIALIZE_DEFAULT;
-}
-
-unique_ptr<SelectStatement> CommonTableExpressionInfo::GetQueryForSerialization(Serializer &serializer) const {
-	if (!query_node ||
-	    (query_node->type != QueryNodeType::SELECT_NODE && query_node->type != QueryNodeType::SET_OPERATION_NODE &&
-	     query_node->type != QueryNodeType::RECURSIVE_CTE_NODE)) {
-		throw SerializationException("Side-effecting CTEs require storage version v2.0.0 or higher and cannot be "
-		                             "serialized to older storage formats");
-	}
-	auto select = make_uniq<SelectStatement>();
-	select->node = query_node->Copy();
-	return select;
+bool CommonTableExpressionInfo::Equals(const CommonTableExpressionInfo &other) const {
+	return aliases == other.aliases && materialized == other.materialized &&
+	       ParsedExpression::ListEquals(key_targets, other.key_targets) &&
+	       ParsedExpression::NamedListEquals(payload_aggregates, other.payload_aggregates) && query_node &&
+	       query_node->Equals(other.query_node.get());
 }
 
 } // namespace duckdb

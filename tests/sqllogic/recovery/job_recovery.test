@@ -58,6 +58,26 @@ statement ok
 CREATE INDEX jrec_idx ON jrec_v USING inverted(id, body) WITH (reindex_interval=100);
 
 
+statement ok
+CREATE SCHEMA jrec_old_schema;
+
+
+statement ok
+CREATE VIEW jrec_old_schema.jrec_sv AS SELECT * FROM read_parquet('${__TEST_DIR__}/jrec_glob/f*.parquet');
+
+
+statement ok
+CREATE INDEX jrec_old_idx ON jrec_old_schema.jrec_sv USING inverted(id, body) WITH (reindex_interval=3600000);
+
+
+statement ok
+ALTER INDEX jrec_old_schema.jrec_old_idx RENAME TO jrec_new_idx;
+
+
+statement ok
+ALTER SCHEMA jrec_old_schema RENAME TO jrec_new_schema;
+
+
 query ok retry 80 backoff 250ms
 SELECT count(*) >= 1 AS fired FROM jrec_ticks WHERE src = 'every';
 ----
@@ -83,10 +103,24 @@ SELECT job_name, schedule, suspended, regexp_replace(body, '[0-9]+', 'N', 'g') A
 FROM sdb_jobs() WHERE starts_with(job_name, 'jrec_') ORDER BY job_name;
 ----
 job_name	schedule	suspended	body
-jrec_babsky_job	AFTER INTERVAL '02:00:00'	f	INSERT INTO jrec_ticks (VALUES ('babsky', N))
-jrec_every	EVERY INTERVAL '00:00:01'	f	INSERT INTO jrec_ticks (VALUES ('every', N))
-jrec_idx	AFTER INTERVAL '00:00:00.1'	f	PRAGMA sdb_reindex_by_id(CAST(N AS BIGINT));
-jrec_parked	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:07:00'	t	INSERT INTO jrec_ticks (VALUES ('parked', N))
+jrec_babsky_job	AFTER INTERVAL '02:00:00'	f	INSERT INTO jrec_ticks VALUES ('babsky', N)
+jrec_every	EVERY INTERVAL '00:00:01'	f	INSERT INTO jrec_ticks VALUES ('every', N)
+jrec_idx	AFTER INTERVAL '00:00:00.1'	f	REINDEX INDEX public.jrec_idx
+jrec_old_idx	AFTER INTERVAL '01:00:00'	f	REINDEX INDEX jrec_new_schema.jrec_new_idx
+jrec_parked	EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:07:00'	t	INSERT INTO jrec_ticks VALUES ('parked', N)
+
+
+connection r1
+statement ok
+EXECUTE JOB jrec_new_schema.jrec_old_idx;
+
+
+connection r1
+query
+SELECT count(*) FROM jrec_new_schema.jrec_new_idx;
+----
+count
+2
 
 
 connection r1
@@ -251,7 +285,7 @@ query ok retry 80 backoff 250ms
 SELECT success, error FROM sdb_job_runs() WHERE job_name = 'jrec_doomed';
 ----
 success	error
-f	Interrupted!
+f	canceling statement due to user request
 
 
 connection r2
@@ -342,6 +376,11 @@ DROP JOB jrec_babsky_job;
 connection r2
 statement ok
 DROP VIEW jrec_v CASCADE;
+
+
+connection r2
+statement ok
+DROP SCHEMA jrec_new_schema CASCADE;
 
 
 connection r2

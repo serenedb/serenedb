@@ -10,26 +10,20 @@
 
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 
 #include "parquet_types.h"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/encryption_state.hpp"
-#include "iresearch/common/encryption_functions.hpp"
-#include "iresearch/storage/object_cache.hpp"
+#include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
 
 namespace duckdb {
 class ParquetAdditionalAuthenticatedData;
 class ClientContext;
-class Deserializer;
-class EncryptionUtil;
-class Serializer;
 struct FunctionParameters;
 
 class ThriftFileTransport;
@@ -38,24 +32,17 @@ using duckdb_parquet::PageType;
 class Allocator;
 class BufferedFileWriter;
 
-class ParquetKeys : public ObjectCacheEntry {
+class ParquetKeys {
 public:
-	static ParquetKeys &Get(ClientContext &context);
+	static std::shared_ptr<ParquetKeys> Get(ClientContext &context);
 
 public:
-	void AddKey(const string &key_name, const string &key);
-	bool HasKey(const string &key_name) const;
-	const string &GetKey(const string &key_name) const;
-
-public:
-	static string ObjectType();
-	string GetObjectType() override;
-	optional_idx GetEstimatedCacheMemory() const override {
-		return optional_idx {};
-	}
+	void AddKey(const std::string &key_name, const std::string &key);
+	std::string GetKey(const std::string &key_name) const;
 
 private:
-	unordered_map<string, string> keys;
+	mutable absl::Mutex mutex;
+	irs::containers::NodeHashMap<std::string, std::string> keys ABSL_GUARDED_BY(mutex);
 };
 
 struct CryptoMetaData {
@@ -67,53 +54,54 @@ struct CryptoMetaData {
 	bool IsEmpty() const;
 
 public:
-	string unique_file_identifier = "";
+	std::string unique_file_identifier = "";
 	int8_t module;
 	int16_t row_group_ordinal;
 	int16_t column_ordinal;
 	int16_t page_ordinal;
 
 public:
-	unique_ptr<ParquetAdditionalAuthenticatedData> additional_authenticated_data;
+	std::unique_ptr<ParquetAdditionalAuthenticatedData> additional_authenticated_data;
 };
 
-class ParquetAdditionalAuthenticatedData : public AdditionalAuthenticatedData {
+class ParquetAdditionalAuthenticatedData {
 public:
 	explicit ParquetAdditionalAuthenticatedData(Allocator &allocator);
-	~ParquetAdditionalAuthenticatedData() override;
 
 public:
+	const_data_ptr_t data() const;
+	idx_t size() const;
 	idx_t GetPrefixSize() const;
-	void Rewind() const;
+	void Rewind();
 	void WriteParquetAAD(const CryptoMetaData &crypto_meta_data);
 
 private:
+	template <typename T>
+	void WriteData(const T &val) {
+		additional_authenticated_data.WriteData(const_data_ptr_cast(&val), sizeof(val));
+	}
 	void WritePrefix(const std::string &prefix);
 	void WriteSuffix(const CryptoMetaData &crypto_meta_data);
 
 private:
+	static constexpr idx_t INITIAL_CAPACITY = 32;
+
+	MemoryStream additional_authenticated_data;
 	optional_idx additional_authenticated_data_prefix_size;
 };
 
 class ParquetEncryptionConfig {
 public:
-	explicit ParquetEncryptionConfig();
 	ParquetEncryptionConfig(ClientContext &context, const Value &arg);
-	ParquetEncryptionConfig(string footer_key);
+	ParquetEncryptionConfig(std::string footer_key);
 
 public:
-	static shared_ptr<ParquetEncryptionConfig> Create(ClientContext &context, const Value &arg);
-	const string &GetFooterKey() const;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static shared_ptr<ParquetEncryptionConfig> Deserialize(Deserializer &deserializer);
+	static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext &context, const Value &arg);
+	const std::string &GetFooterKey() const;
 
 private:
 	//! The encryption key used for the footer
-	string footer_key;
-	//! Mapping from column name to key name
-	unordered_map<string, string> column_keys;
+	std::string footer_key;
 };
 
 class ParquetCrypto {
@@ -146,15 +134,14 @@ public:
 
 public:
 	//! Decrypts the module at the transport's location
-	static AllocatedData ReadPlain(ThriftFileTransport &transport, const string &key,
-	                               const EncryptionUtil &encryption_util_p, const CryptoMetaData &crypto_meta_data);
+	static AllocatedData ReadPlain(ThriftFileTransport &transport, const std::string &key,
+	                               const CryptoMetaData &crypto_meta_data);
 	//! Decrypts the module at the transport's location into [buffer_size] bytes
 	static uint32_t ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-	                         const string &key, const EncryptionUtil &encryption_util_p,
-	                         const CryptoMetaData &crypto_meta_data);
+	                         const std::string &key, const CryptoMetaData &crypto_meta_data);
 	//! Encrypts [buffer_size] bytes into a module written to [out]
 	static uint32_t WriteData(WriteStream &out, const const_data_ptr_t buffer, const uint32_t buffer_size,
-	                          const string &key, const EncryptionUtil &encryption_util_p);
+	                          const std::string &key);
 	//! The unique file identifier of the algorithm a file is encrypted with
 	static std::string_view UniqueFileIdentifier(const duckdb_parquet::EncryptionAlgorithm &encryption_algorithm);
 
@@ -167,8 +154,6 @@ public:
 	static int8_t GetModule(const duckdb_parquet::ColumnChunk &chunk, PageType::type page_type, uint16_t page_ordinal);
 	static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk &chunk, uint8_t module, uint16_t page_ordinal);
 	static void GenerateAdditionalAuthenticatedData(Allocator &allocator, CryptoMetaData &aad_crypto_metadata);
-	static unique_ptr<ParquetAdditionalAuthenticatedData> GenerateFooterAAD(Allocator &allocator,
-	                                                                        const std::string &unique_file_identifier);
 };
 
 } // namespace duckdb

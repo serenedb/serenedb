@@ -1,24 +1,26 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 using JSONPathType = JSONCommon::JSONPathType;
 
-string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
+std::string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
 	JSONStringWriter writer(WRITE_FLAG);
 	writer.Value(val);
 	return Truncate(writer.View(), max_len);
 }
 
-void JSONCommon::ThrowValFormatError(string error_string, const JSONNode &val) {
-	error_string = StringUtil::Format(error_string, JSONCommon::ValToString(val));
-	throw InvalidInputException(error_string);
+void JSONCommon::ThrowValFormatError(std::string_view prefix, const JSONNode &val) {
+	throw InvalidInputException(absl::StrCat(prefix, JSONCommon::ValToString(val)));
 }
 
-string ThrowPathError(const char *ptr, const char *end, const bool binder) {
+std::string ThrowPathError(const char *ptr, const char *end, const bool binder) {
 	ptr--;
-	auto msg = StringUtil::Format("JSON path error near '%s'", string(ptr, end - ptr));
+	auto msg = absl::StrCat("JSON path error near '", std::string_view(ptr, end - ptr), "'");
 	if (binder) {
 		throw BinderException(msg);
 	} else {
@@ -58,7 +60,7 @@ public:
 	bool wildcard;
 };
 
-static inline JSONKeyReadResult ReadString(const char *ptr, const char *const end, const bool escaped, string &key) {
+static inline JSONKeyReadResult ReadString(const char *ptr, const char *const end, const bool escaped, std::string &key) {
 	const char *const before = ptr;
 	if (escaped) {
 		key.clear();
@@ -122,7 +124,7 @@ static inline idx_t ReadInteger(const char *ptr, const char *const end, idx_t &i
 	return idx >= (idx_t)IDX_T_MAX ? 0 : ptr - before;
 }
 
-static inline JSONKeyReadResult ReadKey(const char *ptr, const char *const end, string &key) {
+static inline JSONKeyReadResult ReadKey(const char *ptr, const char *const end, std::string &key) {
 	D_ASSERT(ptr != end);
 	if (*ptr == '*') { // Wildcard
 		if (ptr + 1 != end && *(ptr + 1) == '*') {
@@ -359,7 +361,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			text[len + 2] = ']';
 			type = ReadPathElements(text, len + 3, binder, path);
 		} else {
-			const auto index = "$[" + string(ptr, len) + "]";
+			const auto index = absl::StrCat("$[", std::string_view(ptr, len), "]");
 			type = ReadPathElements(index.c_str(), index.size(), binder, path);
 		}
 		break;
@@ -373,7 +375,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			element.type = JSONPathElementType::KEY;
 			element.key.assign(ptr, len);
 		} else {
-			const auto quoted = "$.\"" + string(ptr, len) + "\"";
+			const auto quoted = absl::StrCat("$.\"", std::string_view(ptr, len), "\"");
 			type = ReadPathElements(quoted.c_str(), quoted.size(), binder, path);
 		}
 		break;
@@ -416,15 +418,15 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			path.steps.push_back(JSONPathStep::Wildcard(JSONPathStepType::DESCENT));
 			break;
 		default:
-			path.steps.push_back(JSONPathStep::Index(NumericLimits<idx_t>::Maximum()));
+			path.steps.push_back(JSONPathStep::Index(std::numeric_limits<idx_t>::max()));
 			break;
 		}
 	}
 	return type;
 }
 
-vector<JSONPathElement> JSONCommon::ParsePathElements(const char *ptr, idx_t len, bool binder) {
-	vector<JSONPathElement> elements;
+std::vector<JSONPathElement> JSONCommon::ParsePathElements(const char *ptr, idx_t len, bool binder) {
+	std::vector<JSONPathElement> elements;
 	JSONPathIterator iterator(ptr, len, binder);
 	JSONPathElement element;
 	while (iterator.Next(element)) {
@@ -433,7 +435,7 @@ vector<JSONPathElement> JSONCommon::ParsePathElements(const char *ptr, idx_t len
 	return elements;
 }
 
-bool JSONCommon::ReadPointerToken(const char *&ptr, const char *end, string &token) {
+bool JSONCommon::ReadPointerToken(const char *&ptr, const char *end, std::string &token) {
 	token.clear();
 	while (ptr < end && *ptr != '/') {
 		if (*ptr == '~') {
@@ -455,7 +457,7 @@ bool JSONCommon::PointerIndex(std::string_view token, idx_t &index) {
 	}
 	index = 0;
 	for (auto c : token) {
-		if (!StringUtil::CharacterIsDigit(c) || index > NumericLimits<uint32_t>::Maximum()) {
+		if (!absl::ascii_isdigit(c) || index > std::numeric_limits<uint32_t>::max()) {
 			return false;
 		}
 		index = index * 10 + static_cast<idx_t>(c - '0');

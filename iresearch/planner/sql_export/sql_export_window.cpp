@@ -131,8 +131,7 @@ BoundExpressionSQLExportState::ExportWindowFunction(const BoundWindowExpression 
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The window function does not retain every SQL argument")});
 	}
-	auto name = BoundExpressionSQLExportState::RebindableFunctionName(*definition);
-	if (!name || !SQLExportHelpers::IsSQLValueType(expression.GetReturnType()) ||
+	if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType()) ||
 	    definition->GetProperties().GetCaptureArgumentAliases()) {
 		return BoundExpressionSQLExportResult::Failure({BoundExpressionSQLExportState::UnsupportedFunction(
 		    path, std::move(identity), "The window function no longer represents its logical SQL signature")});
@@ -171,9 +170,9 @@ BoundExpressionSQLExportState::ExportWindowFunction(const BoundWindowExpression 
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
-	auto window = std::make_unique<WindowExpression>(name->Catalog().GetIdentifierName(), name->Schema().GetIdentifierName(),
-	                                          name->Name().GetIdentifierName());
-	window->SetQualifiedName(*name);
+	auto window = WindowExpression::Builtin(definition->GetName(), expression.AggregateFunction()
+	                                                                   ? sdb::catalog::Kind::Aggregate
+	                                                                   : sdb::catalog::Kind::WindowFunction);
 	idx_t ordinal = 0;
 	for (idx_t i = 0; i < expression.Partitions().size(); i++) {
 		window->PartitionsMutable().push_back(std::move(children[ordinal++]));

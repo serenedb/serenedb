@@ -14,7 +14,6 @@
 namespace duckdb {
 struct MapCastInfo;
 struct MapCastNode;
-struct DBConfig;
 
 typedef BoundCastInfo (*bind_cast_function_t)(BindCastInput &input, const LogicalType &source,
                                               const LogicalType &target);
@@ -27,6 +26,7 @@ struct GetCastFunctionInput {
 	}
 
 	optional_ptr<ClientContext> context;
+	optional_ptr<Binder> binder;
 	QueryLocation query_location;
 };
 
@@ -43,9 +43,7 @@ public:
 	CastFunctionSet();
 
 public:
-	DUCKDB_API static CastFunctionSet &Get(ClientContext &context);
-	DUCKDB_API static const CastFunctionSet &Get(const ClientContext &context);
-	DUCKDB_API static CastFunctionSet &Get(DatabaseInstance &db);
+	static CastFunctionSet &Get();
 
 	//! Returns a cast function (from source -> target)
 	//! Note that this always returns a function - since a cast is ALWAYS possible if the value is NULL
@@ -54,10 +52,6 @@ public:
 	//! Returns the implicit cast cost of casting from source -> target
 	//! -1 means an implicit cast is not possible
 	DUCKDB_API int64_t ImplicitCastCost(const LogicalType &source, const LogicalType &target);
-	DUCKDB_API static int64_t ImplicitCastCost(ClientContext &context, const LogicalType &source,
-	                                           const LogicalType &target);
-	DUCKDB_API static int64_t ImplicitCastCost(DatabaseInstance &db, const LogicalType &source,
-	                                           const LogicalType &target);
 	//! Register a new cast function from source to target
 	DUCKDB_API void RegisterCastFunction(const LogicalType &source, const LogicalType &target, BoundCastInfo function,
 	                                     int64_t implicit_cast_cost = -1);

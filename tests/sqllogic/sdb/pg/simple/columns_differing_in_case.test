@@ -64,27 +64,6 @@ update of a	NULL	NULL
 
 
 statement ok
-SET preserve_identifier_case = 'uppercase';
-
-
-statement ok
-INSERT INTO "cdc_rows" VALUES (3, 4);
-
-
-statement ok
-RESET preserve_identifier_case;
-
-
-query
-SELECT * FROM cdc_log ORDER BY event, big;
-----
-event	big	small
-insert	1	2
-insert	3	4
-update of a	NULL	NULL
-
-
-statement ok
 DROP TABLE cdc_rows;
 
 

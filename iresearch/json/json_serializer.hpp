@@ -40,19 +40,17 @@ public:
 	using List = TypedList<JsonSerializer>;
 	using Serializer::WriteValue;
 
-	explicit JsonSerializer(JSONBuilder &builder, bool skip_if_null, bool skip_if_empty, bool skip_if_default,
-	                        SerializationOptions options_p = SerializationOptions())
+	explicit JsonSerializer(JSONBuilder &builder, bool skip_if_null, bool skip_if_empty, bool skip_if_default)
 	    : builder(builder), stack({StackFrame {builder.Object(), nullptr, false}}), skip_if_null(skip_if_null),
 	      skip_if_empty(skip_if_empty) {
-		options = std::move(options_p);
-		options.serialize_enum_as_string = true;
-		options.serialize_default_values = !skip_if_default;
+		serialize_enum_as_string = true;
+		serialize_default_values = !skip_if_default;
 	}
 
 	template <class T>
 	static JSONBuildValue *Serialize(T &value, JSONBuilder &builder, bool skip_if_null, bool skip_if_empty,
-	                                 bool skip_if_default, SerializationOptions options_p = SerializationOptions()) {
-		JsonSerializer serializer(builder, skip_if_null, skip_if_empty, skip_if_default, options_p);
+	                                 bool skip_if_default) {
+		JsonSerializer serializer(builder, skip_if_null, skip_if_empty, skip_if_default);
 		value.Serialize(serializer);
 		return serializer.GetRootObject();
 	}

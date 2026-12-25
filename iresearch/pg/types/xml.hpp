@@ -36,8 +36,6 @@ enum class XmlOption : uint8_t {
   Document,
 };
 
-XmlOption CurrentXmlOption(duckdb::ClientContext& context);
-
 std::optional<irs::pg::SqlErrorData> CheckXml(std::string_view text,
                                               XmlOption option);
 

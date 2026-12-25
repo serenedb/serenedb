@@ -13,20 +13,20 @@ void CSVSniffer::ReplaceTypes() {
 	// override the types
 	if (!sniffing_state_machine.options.sql_types_per_column.empty()) {
 		// types supplied as name -> value map
-		idx_t found = 0;
+		const auto types = sniffing_state_machine.options.TypesByName(names);
 		for (idx_t i = 0; i < names.size(); i++) {
-			auto it = sniffing_state_machine.options.sql_types_per_column.find(names[i]);
-			if (it != sniffing_state_machine.options.sql_types_per_column.end()) {
-				best_sql_types_candidates_per_column_idx[i] = {
-				    sniffing_state_machine.options.sql_type_list[it->second]};
-				detected_types[i] = sniffing_state_machine.options.sql_type_list[it->second];
+			if (types[i].IsValid()) {
+				const auto &type = sniffing_state_machine.options.sql_type_list[types[i].GetIndex()];
+				best_sql_types_candidates_per_column_idx[i] = {type};
+				detected_types[i] = type;
 				manually_set[i] = true;
-				found++;
 			}
 		}
-		if (!file_options.union_by_name && found < sniffing_state_machine.options.sql_types_per_column.size()) {
+		if (!file_options.union_by_name) {
 			auto error_msg = CSVError::ColumnTypesError(options.sql_types_per_column, names);
-			error_handler->Error(error_msg);
+			if (!error_msg.error_message.empty()) {
+				error_handler->Error(error_msg);
+			}
 		}
 		return;
 	}

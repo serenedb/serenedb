@@ -1439,9 +1439,7 @@ void AddSql(std::vector<Spec>& out) {
 
 }  // namespace
 
-duckdb::Connection Connect() {
-  return duckdb::Connection{irs::Runtime::Get().Db()};
-}
+duckdb::Connection Connect() { return duckdb::Connection{}; }
 
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,
                                    duckdb::ClientContext& ctx) {

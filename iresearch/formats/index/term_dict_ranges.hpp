@@ -80,8 +80,10 @@ class RangeWriter final {
   void Push(size_t level, const Child& child);
   void Close(size_t level);
   void Release(size_t level);
+  void SortDocs(std::vector<doc_id_t>& docs);
 
   std::array<Level, kMaxRangeLevels> _levels;
+  std::vector<doc_id_t> _sorted;
   PostingsWriter* _pw = nullptr;
   uint64_t _heavy = 0;
   size_t _height = 0;

@@ -24,7 +24,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -380,7 +382,7 @@ void RangeWriter::Release(size_t level) {
   if (posting.join) {
     // Keys that grow with the documents, such as times, are in order already.
     if (!absl::c_is_sorted(posting.docs)) {
-      absl::c_sort(posting.docs);
+      SortDocs(posting.docs);
     }
     posting.docs.erase(std::ranges::unique(posting.docs).begin(),
                        posting.docs.end());
@@ -403,6 +405,33 @@ void RangeWriter::Release(size_t level) {
                       .docs = posting.docs,
                       .docs_count = posting.docs_count,
                     });
+  }
+}
+
+void RangeWriter::SortDocs(std::vector<doc_id_t>& docs) {
+  constexpr size_t kRadixDocs = 256;
+  constexpr uint32_t kDigitBits = 8;
+  if (docs.size() < kRadixDocs) {
+    absl::c_sort(docs);
+    return;
+  }
+  const auto [min, max] = std::ranges::minmax(docs);
+  const auto bits =
+    static_cast<uint32_t>(std::bit_width(static_cast<uint32_t>(max - min)));
+  _sorted.resize(docs.size());
+  for (uint32_t shift = 0; shift < bits; shift += kDigitBits) {
+    const auto digit = [min, shift](doc_id_t doc) IRS_FORCE_INLINE {
+      return (doc - min) >> shift & ((1U << kDigitBits) - 1);
+    };
+    std::array<uint32_t, 1U << kDigitBits> ends{};
+    for (const auto doc : docs) {
+      ++ends[digit(doc)];
+    }
+    std::exclusive_scan(ends.begin(), ends.end(), ends.begin(), 0U);
+    for (const auto doc : docs) {
+      _sorted[ends[digit(doc)]++] = doc;
+    }
+    docs.swap(_sorted);
   }
 }
 

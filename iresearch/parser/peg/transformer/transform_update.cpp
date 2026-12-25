@@ -3,6 +3,10 @@
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 namespace duckdb {
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
@@ -62,6 +66,7 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 		}
 	}
 
+	result->expressions.reserve(result->columns.size());
 	if (is_row_assignment) {
 		auto &func_expr = expression->Cast<FunctionExpression>();
 		if (func_expr.GetArguments().size() != result->columns.size()) {
@@ -72,7 +77,6 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 			result->expressions.push_back(std::move(arg.GetExpressionMutable()));
 		}
 	} else {
-		result->expressions.reserve(result->columns.size());
 		for (idx_t i = 0; i < result->columns.size(); i++) {
 			result->expressions.push_back(expression->Copy());
 		}
@@ -81,20 +85,31 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	return result;
 }
 
-std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElementList(
-    PEGTransformer &transformer, std::vector<std::pair<std::string, std::unique_ptr<ParsedExpression>>> update_set_element) {
-	auto result = std::make_unique<UpdateSetInfo>();
-	for (auto &element : update_set_element) {
-		result->columns.emplace_back(std::move(element.first));
-		result->expressions.push_back(std::move(element.second));
+std::unique_ptr<UpdateSetInfo>
+PEGTransformerFactory::TransformUpdateSetClauseList(PEGTransformer &transformer,
+                                                    std::vector<std::unique_ptr<UpdateSetInfo>> update_set_clause) {
+	auto &result = update_set_clause.front();
+	idx_t count = 0;
+	for (auto &info : update_set_clause) {
+		count += info->columns.size();
 	}
-	return result;
+	result->columns.reserve(count);
+	result->expressions.reserve(count);
+	for (idx_t i = 1; i < update_set_clause.size(); i++) {
+		auto &info = *update_set_clause[i];
+		absl::c_move(info.columns, std::back_inserter(result->columns));
+		absl::c_move(info.expressions, std::back_inserter(result->expressions));
+	}
+	return std::move(result);
 }
 
-std::pair<std::string, std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer, const std::string &update_set_column_target,
-                                                 std::unique_ptr<ParsedExpression> expression) {
-	return {update_set_column_target, std::move(expression)};
+std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer,
+                                                                           const std::string &update_set_column_target,
+                                                                           std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<UpdateSetInfo>();
+	result->columns.emplace_back(update_set_column_target);
+	result->expressions.push_back(std::move(expression));
+	return result;
 }
 
 std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(PEGTransformer &transformer, const Identifier &column_name,

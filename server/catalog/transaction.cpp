@@ -29,8 +29,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/external_resources_manager.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -39,6 +37,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <ranges>
 #include <string>
 
 #include "catalog/base_catalog.h"
@@ -100,7 +99,7 @@ class [[nodiscard]] TableLocks final {
   std::vector<absl::Mutex*> _mutexes;
 };
 
-bool ModifiesUserDatabase(SessionTransaction& session) {
+[[maybe_unused]] bool ModifiesUserDatabase(SessionTransaction& session) {
   return !session.SearchTxn().Empty() ||
          absl::c_any_of(session.Changes(), [](const Change& change) {
            const auto& db = change.Subject().ParentCatalog().GetAttached();
@@ -183,9 +182,11 @@ uint64_t NextOid() {
 }  // namespace
 
 SessionTransaction::SessionTransaction(duckdb::transaction_t id,
-                                       SessionSlot& slot)
+                                       SessionSlot& slot,
+                                       duckdb::MetaTransaction& meta)
   : _id{id},
     _slot{&slot},
+    _meta{meta},
     _snapshot{Transactions::Get().Acquire(slot.snapshot)},
     _catalog_epoch{Transactions::Get().CatalogEpoch(Snapshot())},
     _search{id, _snapshot, slot.walks} {}
@@ -785,8 +786,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
     .Detach();
 }
 
-absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
-                                       duckdb::ClientContext* context) {
+absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {
   if (!_log || _replaying) {
     return absl::OkStatus();
   }
@@ -795,26 +795,22 @@ absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
   if (!pass) {
     return absl::OkStatus();
   }
-  return Truncate(abort, context, nullptr);
+  return Truncate(context, nullptr);
 }
 
 absl::Status Transactions::TruncateLog(
   [[maybe_unused]] const utils::DrainGate::Closed& checkpoints, Pinned pinned) {
   SDB_ASSERT(checkpoints.get() == &_checkpoints);
   SDB_ASSERT(_log && !_replaying);
-  return Truncate(duckdb::CheckpointAbort::NO_ABORT, nullptr, &pinned);
+  return Truncate(nullptr, &pinned);
 }
 
-absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
-                                    duckdb::ClientContext* context,
+absl::Status Transactions::Truncate(duckdb::ClientContext* context,
                                     const Pinned* pinned) {
   absl::MutexLock round{&_truncate_mutex};
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER_NON_FATAL) {
-    return absl::AbortedError(
-      "Checkpoint aborted before header write because of "
-      "debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_header") {
+    return absl::AbortedError("Checkpoint aborted before header write");
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
   std::vector<search::TableSnapshot> tables;
@@ -822,10 +818,8 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
   if (!checkpoint) {
     return absl::OkStatus();
   }
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_WAL_FINISH) {
-    return absl::AbortedError(
-      "Checkpoint aborted before truncate because of debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_truncate") {
+    return absl::AbortedError("Checkpoint aborted before truncate");
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
                       checkpoint->file_ids, checkpoint->records, &CatalogPart,
@@ -1020,21 +1014,34 @@ void SessionTransaction::Release() noexcept {
   _on_commit.clear();
 }
 
+void SessionTransaction::FinishAttachments(
+  duckdb::optional_ptr<duckdb::ClientContext> context) {
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
+  {
+    absl::MutexLock lock{&_mutex};
+    attached.swap(_attached);
+  }
+  const auto finish = [&](auto&& databases, auto finalize) {
+    for (duckdb::AttachedDatabase& db : databases) {
+      auto& manager = duckdb::DatabaseManager::Get(db.GetDatabase());
+      (manager.*finalize)(context, _meta, db);
+    }
+  };
+  if (_state == SessionState::Committed) {
+    finish(attached, &duckdb::DatabaseManager::CommitAttach);
+  } else {
+    finish(std::views::reverse(attached),
+           &duckdb::DatabaseManager::RollbackAttach);
+  }
+}
+
 void SessionTransaction::Commit(duckdb::ClientContext& context) {
   absl::Cleanup rollback = [this, &context] { Rollback(&context); };
   Transactions::Get().Commit(*this, context);
   std::move(rollback).Cancel();
   _state = SessionState::Committed;
   absl::Cleanup release = [this] { Release(); };
-  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
-  {
-    absl::MutexLock lock{&_mutex};
-    attached.swap(_attached);
-  }
-  for (auto& db : attached) {
-    duckdb::DatabaseManager::Get(db.get().GetDatabase())
-      .CommitAttach(&context, db.get());
-  }
+  FinishAttachments(&context);
   for (auto& action : _on_commit) {
     action();
   }
@@ -1049,16 +1056,8 @@ void SessionTransaction::Rollback(
   _change_count.store(0, std::memory_order_release);
   _lsn_updates.clear();
   Release();
-  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
-  {
-    absl::MutexLock lock{&_mutex};
-    attached.swap(_attached);
-  }
-  for (auto& db : attached) {
-    duckdb::DatabaseManager::Get(db.get().GetDatabase())
-      .RollbackAttach(context, db.get());
-  }
   _state = SessionState::RolledBack;
+  FinishAttachments(context);
 }
 
 DatabaseTransaction::DatabaseTransaction(
@@ -1091,11 +1090,11 @@ duckdb::ErrorData TransactionManager::CommitTransaction(
   if (session.State() != SessionState::Active) {
     return {};
   }
-  if (duckdb::Settings::Get<duckdb::DebugForceCommitFailureSetting>(context) &&
-      ModifiesUserDatabase(session)) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::INVALID_INPUT,
-      "Forced commit failure (debug_force_commit_failure)"};
+  SDB_IF_FAILURE("force_commit_failure") {
+    if (ModifiesUserDatabase(session)) {
+      return duckdb::ErrorData{duckdb::ExceptionType::INVALID_INPUT,
+                               "Forced commit failure"};
+    }
   }
   try {
     session.Commit(context);
@@ -1131,9 +1130,7 @@ void TransactionManager::Checkpoint(duckdb::ClientContext& context, bool) {
   if (db.IsReadOnly()) {
     return;
   }
-  if (const auto status = Transactions::Get().TruncateLog(
-        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context),
-        &context);
+  if (const auto status = Transactions::Get().TruncateLog(&context);
       !status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Checkpoint failed for database ",

@@ -56,7 +56,7 @@ A change at a scope the setting does not take fails:
 
 <SqlLogicTest id="reference/settings/reset_all" />
 
-A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. `PRAGMA name = value` is the same as `SET`. [`SET`](./sql/statements/set.md) describes the statements in full.
+A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. [`SET`](./sql/statements/set.md) describes the statements in full.
 
 ## Read a setting
 
@@ -123,21 +123,21 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve, parsing their text included: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
-A query that needs more memory than the limit fails. The error tells how much memory was in use, which can be more than the limit:
+Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use:
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 
-If the operating system stops the server for using too much memory, set the limit lower, such as to 50% or 60% of the machine's memory. [Out-of-memory issues](../analytics/performance/memory.md) lists more ways to avoid such errors.
+If the operating system stops the server for using too much memory, set the limit lower, such as to `50%` or `60%`. [Out-of-memory issues](../analytics/performance/memory.md) lists more ways to avoid such errors.
 
 `operator_memory_limit` caps the memory of the sorts and hash tables of each query in a session.
 
 ## Threads
 
-`threads` caps the threads the queries of a session run on: the number of CPU cores by default. `SET GLOBAL threads` changes the size of the server's thread pool:
+`threads` caps the threads the queries of a session run on: the number of CPU cores by default. Here and in the other defaults that depend on it, that is the number of cores the server may use: a CPU quota or CPU set of its container or `systemd` unit, its CPU affinity and the `SLURM_CPUS_ON_NODE` environment variable lower it, and a quota of 1.5 cores counts as 2. `SET GLOBAL threads` changes the size of the server's thread pool:
 
 <SqlLogicTest id="reference/settings/threads_global" />
 
@@ -274,6 +274,8 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/write_log" />
 
+When the logger records warnings (`enable_logging` is on and `logging_level` is `WARNING` or lower), `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message. The server's own warnings, and one written with `scope := 'database'`, are only recorded.
+
 At the `DEBUG` level, the logger keeps the text of each query as a message of the type `QueryLog`:
 
 <SqlLogicTest id="reference/settings/logging_query_log" />
@@ -331,7 +333,7 @@ A table compresses its text columns in segments of about twice its block size.
 
 ## PRAGMA statements
 
-`PRAGMA name = value` changes a setting, the same as `SET`. The other `PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form:
+`PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form. `PRAGMA name = value` is not supported: use `SET name = value`.
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |
@@ -499,7 +501,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `sdb_ivf_sample_factor` | The share of rows used to train the centroids of an IVF index when it is created, above 0 and at most 1. | `DOUBLE` | `SESSION` | `user` | `0.2` |
 | `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which kept recall between 0.91 and 0.96 in the [measurements](../search/vector-tuning.md#ivf-nprobe). | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_levenshtein_max_terms` | The most dictionary terms a fuzzy search with `ts_levenshtein` expands to in each index segment. The terms closest to the query are kept, and the others neither match nor count for scoring. A higher limit finds more matches on a wide expansion, and costs more work per query. `0` sets no limit. | `INTEGER` | `SESSION` | `user` | `50` |
-| `sdb_object_cache_size` | Memory in bytes for decompressed column data and other objects that queries reuse. A smaller value saves memory and makes repeated reads slower. `0` uses an eighth of `max_memory`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
+| `sdb_object_cache_size` | Total bytes all databases share for decompressed column data and other reusable objects. Once it is full, column data read afterwards is not kept. Objects leave, least recently used first, when memory runs short, when the limit is lowered, or when a compaction or another object needs the room. Objects still in use count toward `memory_limit` until the last reader releases them. A smaller cache saves memory and makes repeated reads slower. `0` uses an eighth of `max_memory`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so each query compiles its own. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `search_backfill_group_bytes` | How many bytes of existing segments `CREATE INDEX`, and the forms of `ALTER TABLE` that rewrite rows, process before they swap them in and go on to the next group. A group holds whole segments, at least one, so it can be larger than this value. A group needs about twice its size in extra disk space, also when the statement runs in a transaction that stays open after it. `0`, or a value above the table's size, rewrites the table in one step. | `UBIGINT` | `SESSION` | `user` | `1073741824` |
 | `segment_docs_max` | The number of rows at which an inverted index on a view starts another segment on disk. `0` sets no row limit. `WITH (segment_docs_max = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `0` |
@@ -536,9 +538,9 @@ How much memory and how many threads the server uses.
 | `allocator_flush_threshold` | When a task's peak memory use is above this, the memory allocator returns its cached free memory to the system as the task ends. | `VARCHAR` | `GLOBAL` | `superuser` | `134217728B` |
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
-| `max_memory` | The maximum memory of the system the server may use, such as `10GB`, or a share of the machine's memory, such as `50%`. | `VARCHAR` | `GLOBAL` | `superuser` | 80% of RAM |
+| `max_memory` | The maximum memory of the system the server may use, such as `10GB`, or a share of the [memory available to it](#memory-limit), such as `50%`. | `VARCHAR` | `GLOBAL` | `superuser` | `80% of available memory` |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | `superuser` | 80% of RAM |
+| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | `superuser` | `80% of available memory` |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 
@@ -612,7 +614,6 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `default_transaction_invalidation_policy` | Which errors make a transaction unusable: `ALL_ERRORS_INVALIDATE_TRANSACTION` for any error, `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE` for any error except parser and binder errors. | `VARCHAR` | `GLOBAL` | `user` | `ALL_ERRORS_INVALIDATE_TRANSACTION` |
 | `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `default_transaction_read_only` | When on, a transaction the session opens with `BEGIN` is read-only, as with `BEGIN READ ONLY`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `dialect_compatibility_mode` | Accepts SQL of another dialect: `spark` or `none`. | `VARCHAR` | `SESSION` | `user` | `NONE` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |
 | `idle_in_transaction_session_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
@@ -856,7 +857,6 @@ Settings that fit none of the groups above.
 | `default_collation` | The collation of text comparisons that name none, such as `nocase`. | `VARCHAR` | `GLOBAL` | `user` |  |
 | `default_order` | The sort direction when `ORDER BY` names none: `ASC` or `DESC`, also written `ASCENDING` or `DESCENDING`. | `VARCHAR` | `GLOBAL` | `user` | `ASCENDING` |
 | `default_secret_storage` | Where `CREATE PERSISTENT SECRET` stores a secret that names no storage. | `VARCHAR` | `GLOBAL` | `superuser` | `local_file` |
-| `disabled_filesystems` | File systems that queries may not use, such as `LocalFileSystem`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `disabled_log_types` | Log types the logger skips when `logging_mode` is `DISABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `enable_curl_server_cert_verification` | Verifies the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_external_file_cache` | Caches data of external files, such as Parquet files, in memory. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
@@ -880,4 +880,4 @@ Settings that fit none of the groups above.
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | The row group size from which `VARIANT` columns are shredded. `-1` turns shredding off. The default is about a quarter of the default `row_group_size`. | `BIGINT` | `GLOBAL` | `superuser` | `30000` |
-| `warnings_as_errors` | Turns every warning into an error. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `warnings_as_errors` | Makes a statement fail when it logs a warning; the server's own warnings are only recorded. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |

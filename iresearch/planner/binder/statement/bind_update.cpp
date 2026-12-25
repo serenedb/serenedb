@@ -72,6 +72,10 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	auto append_assignment = [&](const ColumnDefinition &column, std::unique_ptr<ParsedExpression> &expr) {
 		columns.push_back(column.Physical());
 		if (expr->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+			if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
+				update_expressions.push_back(std::make_unique<BoundDefaultExpression>(column.Type()));
+				return;
+			}
 			auto bound_default = bound_defaults[column.StorageOid()]->Copy();
 			auto expr_index = ColumnBinding::PushExpression(projection_expressions, std::move(bound_default));
 			update_expressions.push_back(
@@ -98,7 +102,8 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	});
 
 	// Snapshot the parsed SET expressions before the bind loop consumes them.
-	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
+	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs(0, IdentifierHashFunction(true),
+	                                                                     IdentifierEquality(true));
 	if (has_stored_generated) {
 		parsed_set_exprs.reserve(set_info.columns.size());
 		for (idx_t i = 0; i < set_info.columns.size(); i++) {

@@ -161,11 +161,8 @@ SingleExpression <-
     DefaultExpression
 
 # LEVEL 1 (Lowest)
-Expression <- LambdaArrowExpression
+Expression <- LogicalOrExpression
 ColumnDefaultExpr <- ColDefOrExpr
-# LEVEL 1.5
-LambdaArrowExpression <- LogicalOrExpression SingleArrowPair*
-SingleArrowPair <- '->' LogicalOrExpression
 LogicalOrExpression <- LogicalAndExpression LogicalOrExpressionTail*
 LogicalOrExpressionTail <- 'OR' LogicalAndExpression
 ColDefOrExpr <- ColDefAndExpr ColDefOrExpressionTail*
@@ -180,13 +177,8 @@ LogicalNotExpression <- NotExpression? IsExpression
 NotExpression <- NotKeyword+
 NotKeyword <- 'NOT'
 # LEVEL 4
-IsExpression <- IsDistinctFromExpression IsExpressionContinuation?
-IsExpressionContinuation <- IsTest IsExpressionTail*
-IsExpressionTail <- IsTestTail / IsDistinctTail / IsComparisonTail / IsOtherOperatorTail
-IsTestTail <- IsTest
-IsDistinctTail <- IsDistinctFromTail
-IsComparisonTail <- ComparisonExpressionTail
-IsOtherOperatorTail <- OtherOperatorTail
+IsExpression <- IsDistinctFromExpression IsExpressionContinuation*
+IsExpressionContinuation <- IsTest PredicateTails InPredicate* BetweenLikeOp? ComparisonExpressionTail* IsDistinctFromTail*
 IsTest <- IsLiteral / IsDocument / NotNull / IsNull
 IsLiteral <- 'IS' 'NOT'? IsLiteralValue
 IsDocument <- 'IS' 'NOT'? 'DOCUMENT'
@@ -203,7 +195,9 @@ IsDistinctFromTail <- IsDistinctFromOp ComparisonExpression
 IsDistinctFromOp <- 'IS' 'NOT'? 'DISTINCT' 'FROM'
 # LEVEL 6
 ComparisonExpression <- BetweenInLikeExpression ComparisonExpressionTail*
-ComparisonExpressionTail <- ComparisonOperator NotExpression? BetweenInLikeExpression
+ComparisonExpressionTail <- ComparisonOperator ComparisonOperand
+ComparisonOperand <- NotComparisonOperand / BetweenInLikeExpression
+NotComparisonOperand <- NotExpression IsExpression
 ComparisonOperator <-
     OperatorEqual /
     OperatorNotEqual /
@@ -220,7 +214,9 @@ OperatorLessThanEquals <- '<='
 OperatorGreaterThanEquals <- '>='
 # LEVEL 7
 BetweenInLikeExpression <- OtherOperatorExpression InPredicate* BetweenLikeOp?
-InPredicate <- 'NOT'? InClause
+InPredicate <- 'NOT'? InClause PredicateTails
+PredicateTails <- OperandTails OtherOperatorTail*
+OperandTails <- CastOperator* CollateExpressionTail* AtTimeZoneExpressionTail* ExponentiationExpressionTail* MultiplicativeExpressionTail* AdditiveExpressionTail* BitwiseExpressionTail*
 BetweenLikeOp <- 'NOT'? BetweenLikeOpExpression
 BetweenLikeOpExpression <- BetweenClause / LikeClause
 LikeClause <- LikeVariations OtherOperatorExpression EscapeClause?
@@ -248,19 +244,20 @@ BetweenSymmetry <- BetweenSymmetric / BetweenAsymmetric
 BetweenSymmetric <- 'SYMMETRIC'
 BetweenAsymmetric <- 'ASYMMETRIC'
 # LEVEL 8
-OtherOperatorExpression <- InfixOtherOperatorExpression / CustomPrefixExpression
+OtherOperatorExpression <- InfixOtherOperatorExpression
 InfixOtherOperatorExpression <- BitwiseExpression OtherOperatorTail*
-CustomPrefixExpression <- OperatorLiteral OtherOperatorExpression
-OtherOperatorTail <- OtherOperator BitwiseExpression
-OtherOperator <-
-    AnyAllParsedOperator / NamedOtherOperator
-AnyAllParsedOperator <- AnyAllOperator
-NamedOtherOperator <-
-    QualifiedOperator / OperatorLiteral / QuestionMarkOperator
+OtherOperatorTail <- AnyAllTail / OtherOperatorExpressionTail
+AnyAllTail <- AnyAllOperator AnyAllOperand OperandTails
+AnyAllOperand <- AnyAllSubquery / AnyAllList
+AnyAllSubquery <- SubqueryReference
+AnyAllList <- Parens(Expression)
+OtherOperatorExpressionTail <- OtherOperator BitwiseExpression
+OtherOperator <- QualifiedOperator / OperatorLiteral / QuestionMarkOperator
 QuestionMarkOperator <- '?' AnyOperatorLiteral
 OperatorLiteral <- Identifier
 AnyOperatorLiteral <- Identifier
-AnyAllOperator <- AnyOperatorLiteral AnyOrAll
+AnyAllOperator <- AnyAllOperatorName AnyOrAll
+AnyAllOperatorName <- QualifiedOperator / AnyOperatorLiteral
 AnyOrAll <- SubqueryAny / SubqueryAll
 SubqueryAny <- 'ANY' / 'SOME'
 SubqueryAll <- 'ALL'
@@ -281,19 +278,23 @@ MultiplicativeExpression <- ExponentiationExpression MultiplicativeExpressionTai
 MultiplicativeExpressionTail <- Factor ExponentiationExpression
 Factor <- '*' / '/' / '//' / '%'
 # LEVEL 12
-ExponentiationExpression <- CollateExpression ExponentiationExpressionTail*
-ExponentiationExpressionTail <- ExponentOperator CollateExpression
+ExponentiationExpression <- AtTimeZoneExpression ExponentiationExpressionTail*
+ExponentiationExpressionTail <- ExponentOperator AtTimeZoneExpression
 ExponentOperator <- '^' / '**'
 # LEVEL 13
-CollateExpression <- AtTimeZoneExpression CollateExpressionTail*
-CollateExpressionTail <- CollateOperator AtTimeZoneExpression
-CollateOperator <- 'COLLATE'
-# LEVEL 14
-AtTimeZoneExpression <- PrefixExpression AtTimeZoneExpressionTail*
-AtTimeZoneExpressionTail <- AtTimeZoneOperator PrefixExpression
+AtTimeZoneExpression <- CollateExpression AtTimeZoneExpressionTail*
+AtTimeZoneExpressionTail <- AtTimeZoneOperator CollateExpression
 AtTimeZoneOperator <- 'AT' 'TIME' 'ZONE'
+# LEVEL 14
+CollateExpression <- UnaryExpression CollateExpressionTail*
+CollateExpressionTail <- CollateOperator DottedIdentifier CastOperator*
+CollateOperator <- 'COLLATE'
 # LEVEL 15
+UnaryExpression <- PrefixExpression / PrefixedCustomExpression
 PrefixExpression <- PrefixOperator* BaseExpression
+PrefixedCustomExpression <- PrefixOperator* CustomPrefixExpression
+CustomPrefixExpression <- CustomPrefixOperator TildeExpression
+CustomPrefixOperator <- OperatorLiteral / TildePrefixOperator
 PrefixOperator <- QualifiedOperator / MinusPrefixOperator / PlusPrefixOperator / DoubleNotPrefixOperator / QuestionMarkPrefixOperator
 QuestionMarkPrefixOperator <- '?' '|'
 MinusPrefixOperator <- '-'
@@ -315,11 +316,12 @@ MethodExpressionArguments <- Parens(MethodExpressionArgumentList)
 MethodExpressionArgumentList <- DistinctOrAll? MethodFunctionArguments? OrderByClause? IgnoreOrRespectNulls?
 MethodFunctionArguments <- List(FunctionArgument)
 SliceExpression <- '[' SliceBound ']'
-SliceBound <- Expression? EndSliceBound? StepSliceBound?
-EndSliceBound <- ':' EndSliceValue?
-EndSliceValue <- Expression / EndSliceMinus
-EndSliceMinus <- '-'
-StepSliceBound <- ':' Expression?
+SliceBound <- Expression? SliceUpperBound?
+SliceUpperBound <- MinusStepSliceBound / EndStepSliceBound
+MinusStepSliceBound <- ':' '-' StepSliceBound
+EndStepSliceBound <- EndSliceBound StepSliceBound?
+EndSliceBound <- ':' Expression?
+StepSliceBound <- ':' Expression
 PostfixOperator <- '!'
 
 

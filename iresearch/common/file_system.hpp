@@ -583,11 +583,6 @@ public:
 	//! Whether or not a file is remote or local, based only on file path
 	DUCKDB_API static bool IsRemoteFile(const std::string &path);
 
-	DUCKDB_API virtual void SetDisabledFileSystems(const std::vector<std::string> &names);
-	DUCKDB_API virtual bool SubSystemIsDisabled(const std::string &name);
-	//! Check if the filesystem that would handle this path is disabled
-	DUCKDB_API virtual bool IsDisabledForPath(const std::string &path);
-
 	DUCKDB_API static bool IsDirectory(const OpenFileInfo &info);
 
 	//! Canonicalize a path

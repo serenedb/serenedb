@@ -1,0 +1,182 @@
+# -> has the precedence of ->> and ||: it applies before comparisons, IS tests,
+# IN, BETWEEN, NOT, AND and OR, after arithmetic and casts, and from left to
+# right with the operators of its own level.
+
+statement ok
+CREATE TABLE docs (id INT PRIMARY KEY, doc JSONB);
+
+
+statement ok
+INSERT INTO docs VALUES
+  (1, '{"a": 1, "b": 1, "k": "a", "list": [1, 2], "n": {"x": {"y": "v"}}}'),
+  (2, '{"a": 2, "b": 1, "k": "b", "list": [3, 4], "n": {"x": {"y": "w"}}}'),
+  (3, '{"b": 3}');
+
+
+query
+SELECT id, doc -> 'a' = '1' AS eq, doc -> 'a' <> '1' AS ne, '1' = doc -> 'a' AS flipped, doc -> 'a' = doc -> 'b' AS both
+FROM docs ORDER BY id;
+----
+id	eq	ne	flipped	both
+1	t	f	t	t
+2	f	t	f	f
+3	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, doc -> 'a' IS NULL AS missing, doc -> 'a' IS NOT NULL AS present, doc -> 'a' IS DISTINCT FROM '1' AS differs,
+  doc -> 'a' IS NOT DISTINCT FROM '1' AS same
+FROM docs ORDER BY id;
+----
+id	missing	present	differs	same
+1	f	t	f	t
+2	f	t	t	f
+3	t	f	t	f
+
+
+query
+SELECT id, doc -> 'a' IN ('1', '5') AS listed, doc -> 'a' NOT IN ('1', '5') AS unlisted, doc -> 'a' BETWEEN '1' AND '1' AS ranged
+FROM docs ORDER BY id;
+----
+id	listed	unlisted	ranged
+1	t	f	t
+2	f	t	f
+3	NULL	NULL	NULL
+
+
+query
+SELECT id FROM docs WHERE id > 0 AND doc -> 'a' = '1' OR NOT doc -> 'b' = '1' ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id, doc -> 'n' -> 'x' -> 'y' = '"v"' AS chain, doc -> 'n' -> 'x' ->> 'y' = 'v' AS text_chain,
+  doc -> 'n' -> 'x' ->> 'y' || '!' AS concatenated, doc -> 'n' -> 'x' IS NULL AS missing
+FROM docs ORDER BY id;
+----
+id	chain	text_chain	concatenated	missing
+1	t	t	v!	f
+2	f	f	w!	f
+3	NULL	NULL	NULL	t
+
+
+query
+SELECT id, doc -> 'list' -> 2 - 1 AS second, doc -> 'n'::text IS NULL AS cast_key, doc -> (doc ->> 'k') = '1' AS by_key
+FROM docs ORDER BY id;
+----
+id	second	cast_key	by_key
+1	2	f	t
+2	4	f	t
+3	NULL	t	NULL
+
+
+query
+SELECT id, CASE doc -> 'a' WHEN '1' THEN 'one' ELSE 'other' END AS simple,
+  CASE WHEN doc -> 'a' = '2' THEN 'two' ELSE 'other' END AS searched
+FROM docs ORDER BY id;
+----
+id	simple	searched
+1	one	other
+2	other	two
+3	other	other
+
+
+query
+SELECT doc -> 'b' AS b, count(*) AS n FROM docs GROUP BY doc -> 'b' HAVING doc -> 'b' <> '9' ORDER BY doc -> 'b';
+----
+b	n
+1	2
+3	1
+
+
+query
+SELECT '{"a": {"b": 1}}'::jsonb OPERATOR(pg_catalog.->) 'a' OPERATOR(pg_catalog.->) 'b' = '1' AS qualified;
+----
+qualified
+t
+
+
+query
+SELECT '{"a": {"b": 1}}'::json -> 'a' -> 'b' IS NULL AS json_type;
+----
+json_type
+f
+
+
+query
+SELECT (SELECT count(d.doc -> 'a')) AS counted FROM docs d;
+----
+counted
+2
+
+
+query
+SELECT concat('{"a": 1}'::json -> 'a', generate_series(1, 2)) AS expanded ORDER BY 1;
+----
+expanded
+11
+12
+
+
+statement ok
+CREATE TABLE defaults (id INT, doc JSONB DEFAULT '{"a": {"b": 1}}'::jsonb -> 'a', CHECK (doc -> 'bad' IS NULL));
+
+
+statement ok
+INSERT INTO defaults (id) VALUES (1);
+
+
+query
+SELECT id, doc -> 'b' = '1' AS from_default FROM defaults;
+----
+id	from_default
+1	t
+
+
+statement error
+INSERT INTO defaults VALUES (2, '{"bad": 1}');
+
+
+statement ok
+CREATE TABLE generated (doc JSONB, a JSONB GENERATED ALWAYS AS (doc -> 'a') STORED);
+
+
+statement ok
+INSERT INTO generated (doc) VALUES ('{"a": {"b": 1}}');
+
+
+query
+SELECT a -> 'b' = '1' AS from_generated FROM generated;
+----
+from_generated
+t
+
+
+statement ok
+CREATE VIEW ones AS SELECT id FROM docs WHERE doc -> 'a' = '1' AND doc -> 'n' -> 'x' ->> 'y' = 'v';
+
+
+query
+SELECT id FROM ones;
+----
+id
+1
+
+
+statement ok
+UPDATE docs SET doc = '{"a": 9}' WHERE doc -> 'a' = '2';
+
+
+statement ok
+DELETE FROM docs WHERE doc -> 'a' IS NULL;
+
+
+query
+SELECT id, doc -> 'a' AS a FROM docs ORDER BY id;
+----
+id	a
+1	1
+2	9

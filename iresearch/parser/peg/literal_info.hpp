@@ -15,9 +15,6 @@ namespace duckdb {
 //! A grammar-local literal ID and opaque keyword properties.
 class LiteralInfo {
 public:
-	static constexpr uint16_t MAX_LITERAL_ID = 0xFFFF;
-
-public:
 	//! Zero denotes an unknown literal with no keyword flags, such as a non-keyword identifier.
 	LiteralInfo() : literal_id(0) {
 	}

@@ -1,0 +1,127 @@
+# A table whose rows arrive faster than it merges them in memory starts to write
+# them out before they reach segment_memory_max, so that commits meanwhile still
+# find room in memory. A crash loses none of them.
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE ewo (id BIGINT PRIMARY KEY, body TEXT)
+  WITH (compaction_interval = 0, row_group_size = 2048, segment_memory_max = 16777216);
+
+
+statement ok
+CREATE INDEX ewo_idx ON ewo USING inverted(id, body);
+
+
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(0, 1000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(1000, 2000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(2000, 3000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(3000, 4000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(4000, 5000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(5000, 6000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(6000, 7000) r(i);
+
+
+statement ok
+INSERT INTO ewo SELECT i, repeat('a', 700) || i FROM range(7000, 8000) r(i);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+
+statement ok
+INSERT INTO ewo VALUES (8000, 'b');
+
+
+statement ok
+DELETE FROM ewo WHERE id = 7;
+
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ewo') AND metric = 'num_files';
+----
+files
+0
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE body = 'b') AS own FROM ewo;
+----
+n	own
+8000	1
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE body = 'b') AS own, count(*) FILTER (WHERE id = 7) AS deleted FROM ewo;
+----
+n	own	deleted
+8000	1	0
+
+
+connection after_crash
+query
+SELECT (SELECT count(*) FROM ewo_idx WHERE id >= 7990) AS last, (SELECT count(*) FROM ewo_idx WHERE id IN (7, 8)) AS near_deleted;
+----
+last	near_deleted
+11	1
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) ewo;
+
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(id) AS ids FROM ewo;
+----
+n	ids
+8000	32003993
+
+
+connection after_crash
+statement ok
+DROP TABLE ewo;

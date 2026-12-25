@@ -264,6 +264,14 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool OverBudget() const noexcept {
     return PieceBytes() + DirtyBytes() >= _segment_memory_max;
   }
+  // Rows that arrive faster than they are merged are written out from a quarter
+  // of the budget on: those that arrive meanwhile find room in the rest.
+  bool FreesMemory() const noexcept {
+    const auto pieces = PieceBytes();
+    return OverBudget() ||
+           (_merges_behind.load(std::memory_order_relaxed) &&
+            pieces > _segment_memory_max / 4 && pieces >= DirtyBytes());
+  }
   uint64_t InlineRowsMax() noexcept {
     return GetTasksSettings().compaction_floor_segment_bytes.load(
       std::memory_order_relaxed);
@@ -434,6 +442,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<Tick> _last_rewrite{0};
   mutable absl::Mutex _commit_mutex;
   std::atomic<uint64_t> _piece_bytes{0};
+  std::atomic<bool> _merges_behind{false};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};
   bool _on_disk = false;

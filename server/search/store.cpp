@@ -457,7 +457,7 @@ Store::Piece Store::StartPiece() {
 }
 
 void Store::PiecesAdded() noexcept {
-  if (PieceBytes() + DirtyBytes() < _segment_memory_max && !HasMergeRun()) {
+  if (!FreesMemory() && !HasMergeRun()) {
     return;
   }
   RunCoalesced(
@@ -506,16 +506,14 @@ void Store::MaintainPieces() {
   }
   for (;;) {
     absl::MutexLock lock{&_write_out_mutex};
-    const auto pieces = PieceBytes();
-    const auto dirty = DirtyBytes();
-    if (pieces + dirty < _segment_memory_max) {
+    if (!FreesMemory()) {
       const auto run = MergeRun();
       if (run.empty() || !MergePiecesLocked(run)) {
         return;
       }
       continue;
     }
-    if (pieces < dirty) {
+    if (PieceBytes() < DirtyBytes()) {
       break;
     }
     WriteOutLocked();
@@ -582,15 +580,22 @@ bool Store::MergePiecesLocked(
   SDB_ASSERT(field_options);
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/true);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
+  const uint64_t row_group = field_options->row_group_size;
+  const auto fill = std::min<uint64_t>(row_group, DEFAULT_ROW_GROUP_SIZE);
   uint64_t docs = 0;
+  uint64_t fresh = 0;
   for (const auto& piece : pieces) {
     docs += piece->Docs();
+    fresh += piece->Docs() < fill / 2 ? piece->Docs() : 0;
+  }
+  if (fresh >= fill) {
+    _merges_behind.store(fresh >= fill + fill / 4, std::memory_order_relaxed);
   }
   irs::MergeWriter merger{_pieces,
                           MergeOptions(field_options.get(), /*to_disk=*/false)};
   merger.Reset(views);
   irs::WrittenSegment written;
-  if (docs < field_options->row_group_size) {
+  if (docs < row_group) {
     written = merger.FlushPiece(id);
   } else {
     written = RunMerge(merger, id);

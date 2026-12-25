@@ -735,8 +735,10 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t dirty = 0;
   irs::SortFootprint sort_footprint;
   const auto& entries = state.entries;
-  PieceRuns runs{
-    FillRows(RowGroupSize(), entries.empty() ? nullptr : entries.back().get())};
+  const auto fill =
+    FillRows(RowGroupSize(), entries.empty() ? nullptr : entries.back().get());
+  PieceRuns runs{fill};
+  uint64_t fresh = 0;
   bool run = false;
   for (const auto& entry : entries) {
     uint64_t inline_bytes = entry->deleted_bytes;
@@ -749,6 +751,7 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
       bytes += entry->segment->Bytes() + inline_bytes;
       irs::AddSortFootprint(sort_footprint, entry->sort_footprint);
       run = runs.Next(*entry) || run;
+      fresh += entry->Docs() < fill / 2 ? entry->Docs() : 0;
     } else {
       dirty += inline_bytes;
     }
@@ -757,6 +760,9 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
                      std::memory_order_relaxed);
   _dirty_bytes.store(dirty, std::memory_order_relaxed);
   _merge_run.store(run, std::memory_order_relaxed);
+  if (fresh >= 2 * fill) {
+    _merges_behind.store(true, std::memory_order_relaxed);
+  }
 }
 
 std::shared_ptr<StoreVersion> Store::SameEntries() const {

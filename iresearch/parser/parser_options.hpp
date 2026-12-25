@@ -12,6 +12,11 @@
 #include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 
+#include <absl/strings/ascii.h>
+
+#include <string>
+#include <string_view>
+
 namespace duckdb {
 class ClientContext;
 struct CompiledGrammar;
@@ -32,5 +37,16 @@ public:
 	optional_ptr<const CompiledGrammar> grammar;
 	optional_ptr<ClientContext> context;
 };
+
+inline std::string FoldIdentifier(std::string_view text, IdentifierCaseMode mode) {
+	switch (mode) {
+	case IdentifierCaseMode::LOWERCASE:
+		return absl::AsciiStrToLower(text);
+	case IdentifierCaseMode::UPPERCASE:
+		return absl::AsciiStrToUpper(text);
+	default:
+		return std::string(text);
+	}
+}
 
 } // namespace duckdb

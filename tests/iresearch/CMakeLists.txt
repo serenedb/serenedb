@@ -223,6 +223,7 @@ add_library(
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp
+    parser/peg_grammar_tests.cpp
     parser/query_completeness_tests.cpp
     parser/statement_tests.cpp
     search/all_filter_tests.cpp

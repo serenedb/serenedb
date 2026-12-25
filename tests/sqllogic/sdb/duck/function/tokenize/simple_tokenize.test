@@ -94,11 +94,10 @@ select start, token_type, word from sql_tokenize($$select * fro$$);
 7	OPERATOR	*
 9	IDENTIFIER	fro
 
-# serened's tokenizer calls crea a COLUMN_NAME, as DuckDB's test expects; DuckDB 2.0.1 calls it IDENTIFIER
 query rowsort
 select start, token_type, word from sql_tokenize($$crea tab$$);
 ----
-0	COLUMN_NAME	crea
+0	IDENTIFIER	crea
 5	IDENTIFIER	tab
 
 query rowsort
@@ -167,3 +166,8 @@ select start, token_type, word from sql_tokenize($$select r.e100$$);
 7	TABLE_NAME	r
 8	OPERATOR	.
 9	COLUMN_NAME	e100
+
+statement error
+select * from sql_tokenize(NULL);
+----
+db error: ERROR: sql_tokenize first parameter cannot be NULL

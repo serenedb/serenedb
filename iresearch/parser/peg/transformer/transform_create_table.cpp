@@ -142,6 +142,7 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, std::
 ColumnList PEGTransformerFactory::TransformIdentifierList(PEGTransformer &transformer,
                                                           const std::vector<Identifier> &identifier) {
 	ColumnList result(false, true);
+	result.Reserve(identifier.size());
 	for (auto &name : identifier) {
 		result.AddColumn(ColumnDefinition(name, LogicalType::UNKNOWN));
 	}
@@ -185,6 +186,7 @@ ColumnElements
 PEGTransformerFactory::TransformCreateTableColumnList(PEGTransformer &transformer,
                                                       std::vector<CreateTableColumnElement> create_table_column_element) {
 	ColumnElements result;
+	result.columns.Reserve(create_table_column_element.size());
 	for (auto &column_element : create_table_column_element) {
 		if (column_element.column_definition) {
 			auto &column_result = *column_element.column_definition;

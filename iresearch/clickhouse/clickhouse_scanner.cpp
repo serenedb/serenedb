@@ -32,6 +32,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/database_connector/query/query_writer.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -73,16 +74,6 @@ bool BinaryAsBlob(ClientContext& context) {
          BooleanValue::Get(value);
 }
 
-std::string_view TrimStatement(std::string_view sql) {
-  while (true) {
-    sql = absl::StripTrailingAsciiWhitespace(sql);
-    if (!sql.ends_with(';')) {
-      return sql;
-    }
-    sql.remove_suffix(1);
-  }
-}
-
 void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
             std::vector<Identifier>& names) {
   types = columns.types;
@@ -109,7 +100,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
   }
   auto sql = absl::StrCat("SELECT ", select.empty() ? "0" : select, " FROM ");
   if (bind.table.empty()) {
-    absl::StrAppend(&sql, "(", bind.sql, ")");
+    absl::StrAppend(&sql, "(", bind.sql, "\n)");
   } else {
     absl::StrAppend(&sql, ClickHouseQuoteIdentifier(bind.database), ".",
                     ClickHouseQuoteIdentifier(bind.table));
@@ -443,14 +434,16 @@ std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
   } else {
     bind->params = ClickHouseConnectionParams::Parse(target);
   }
-  bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
+  bind->sql =
+    dbconnector::query::TrimStatement(input.inputs[1].GetValue<std::string>());
   std::string_view schema_sql = bind->sql;
   const auto schema_query = input.named_parameters.find("schema_query");
   if (schema_query != input.named_parameters.end() &&
       !schema_query->second.IsNull()) {
-    schema_sql = StringValue::Get(schema_query->second);
+    schema_sql =
+      dbconnector::query::TrimStatement(StringValue::Get(schema_query->second));
   }
-  const auto describe = absl::StrCat("DESCRIBE (", schema_sql, ")");
+  const auto describe = absl::StrCat("DESCRIBE (", schema_sql, "\n)");
   if (!catalog) {
     DescribeClickHouse(context, bind->params, describe, bind->columns);
   } else {
@@ -571,7 +564,8 @@ std::unique_ptr<FunctionData> BindExecute(ClientContext&,
   auto bind = std::make_unique<ExecuteData>();
   bind->params =
     ClickHouseConnectionParams::Parse(input.inputs[0].GetValue<std::string>());
-  bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
+  bind->sql =
+    dbconnector::query::TrimStatement(input.inputs[1].GetValue<std::string>());
   types.push_back(LogicalType::BOOLEAN);
   names.emplace_back("success");
   return bind;

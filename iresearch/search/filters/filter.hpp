@@ -259,8 +259,7 @@ class Filter {
                                                   uint32_t threads) const;
 
   virtual bool equals(const Filter& rhs) const noexcept {
-    return type() == rhs.type() && _scorer == rhs._scorer &&
-           _boost == rhs._boost;
+    return type() == rhs.type();
   }
 
  private:

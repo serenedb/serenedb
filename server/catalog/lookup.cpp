@@ -57,6 +57,8 @@
 namespace sdb::catalog {
 namespace {
 
+constexpr double kSame = 1.0;
+
 struct Similar {
   void Add(double similarity, std::string name) {
     if (similarity > score) {
@@ -1095,10 +1097,16 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
       const auto similarity = irs::JaroSimilarity(
         irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
         absl::AsciiStrToLower(name), written, std::max(score, best.score));
-      if (similarity > score && _names.Sees(*object)) {
-        score = similarity;
+      if (similarity < score || similarity == 0 || !_names.Sees(*object)) {
+        return;
+      }
+      if (similarity == kSame) {
+        best.Add(similarity, _names.NameFor(*object));
+        closest = nullptr;
+      } else if (similarity > score) {
         closest = object.get();
       }
+      score = similarity;
     });
   if (closest && score >= best.score) {
     best.Add(score, _names.NameFor(*closest));
@@ -1133,7 +1141,6 @@ void Search::Compare(const SchemaPlace& in, NameSet set,
 
 std::string Search::Suggestions(NameSet set, std::string_view written,
                                 bool only_same) {
-  static constexpr double kSame = 1.0;
   static constexpr double kPenaltyOffPath = 0.2;
   const auto lowered = absl::AsciiStrToLower(written);
   const auto* current = CurrentPlace();

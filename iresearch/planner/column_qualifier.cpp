@@ -112,8 +112,7 @@ std::unique_ptr<ParsedExpression> StructField(
   size_t part) {
   const auto& parts = written.ColumnNames();
   auto access = StructField(std::move(base), parts[part]);
-  auto& field =
-    *access->Cast<OperatorExpression>().GetChildrenMutable().back();
+  auto& field = *access->Cast<OperatorExpression>().GetChildrenMutable().back();
   field.node = written.node;
   field.parts_behind = static_cast<uint16_t>(parts.size() - 1 - part);
   return access;
@@ -129,8 +128,8 @@ void SpellField(Binder& binder, const LogicalType& type,
   const auto columns = sdb::catalog::ColumnsOfRow(binder.View(), type);
   if (const auto column = std::exchange(literal.named_oid, 0)) {
     if (const auto it = absl::c_find(columns, column); it != columns.end()) {
-      written =
-        StructType::GetChildName(type, it - columns.begin()).GetIdentifierName();
+      written = StructType::GetChildName(type, it - columns.begin())
+                  .GetIdentifierName();
     }
   }
   const auto match = FindField(type, written);
@@ -343,7 +342,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveMerged(
   }
   const auto& [table, primary] = merged->primary;
   const SoughtColumn sought{.name = primary};
-  const auto binding = table.empty() ? nullptr : scope.GetBinding(table, sought);
+  const auto binding =
+    table.empty() ? nullptr : scope.GetBinding(table, sought);
   Resolved resolved;
   if (binding) {
     resolved = ReferenceTo(column, *binding, sought, 0);
@@ -363,8 +363,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveMerged(
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveInTables(
   const ColumnRefExpression& column, const SoughtColumn& sought) {
-  const auto table = _binder.bind_context.GetMatchingBinding(
-    sought, column.GetQueryLocation());
+  const auto table =
+    _binder.bind_context.GetMatchingBinding(sought, column.GetQueryLocation());
   return table ? ReferenceTo(column, *table, sought, 0) : Resolved{};
 }
 
@@ -440,8 +440,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
   }
   int best_rank = -1;
   uint32_t best = 0;
-  for (auto table_parts = std::min<uint32_t>(parts.size() - 1,
-                                             prefix + kTableNameParts);
+  for (auto table_parts =
+         std::min<uint32_t>(parts.size() - 1, prefix + kTableNameParts);
        table_parts != 0; --table_parts) {
     const QualifiedNameView table{parts.first(table_parts)};
     const auto sought = Sought(column, table_parts);
@@ -588,16 +588,22 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveLambdaParameter(
   return is_known ? Resolved{} : std::move(parameter);
 }
 
-bool ColumnQualifier::IsOfLambda(
-  const ColumnRefExpression& column,
+bool ColumnQualifier::SpellLambdaParameter(
+  ColumnRefExpression& column,
   const std::vector<identifier_set_t>& lambda_params) const {
   if (column.resolved) {
     return false;
   }
-  const auto& written = column.ColumnNames().front();
+  auto& written = column.ColumnNamesMutable().front();
   const auto* name = LambdaExpression::FindParameter(lambda_params, written);
-  return name && (*name == written || !body_parameters ||
-                  !body_parameters->HasMatchingBinding(written));
+  if (!name || !body_parameters || *name == written) {
+    return name;
+  }
+  if (body_parameters->HasMatchingBinding(written)) {
+    return false;
+  }
+  written = *name;
+  return true;
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::LambdaParameter(
@@ -643,8 +649,8 @@ const LogicalType* ColumnQualifier::TypeOf(
   if (!type || children[1]->GetExpressionClass() != ExpressionClass::CONSTANT) {
     return nullptr;
   }
-  const auto field = FindField(
-    *type, children[1]->Cast<ConstantExpression>().GetLiteral().text);
+  const auto field =
+    FindField(*type, children[1]->Cast<ConstantExpression>().GetLiteral().text);
   return field ? &StructType::GetChildType(*type, field.position) : nullptr;
 }
 
@@ -703,9 +709,9 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
   }
   if (auto recorder = _binder.GetRecorder();
       recorder && column.node != 0 && !name.empty()) {
-    recorder->Name(
-      column.node, column.fields + column.ColumnNames().size() - used_parts,
-      std::move(name));
+    recorder->Name(column.node,
+                   column.fields + column.ColumnNames().size() - used_parts,
+                   std::move(name));
   }
   return std::move(qualified);
 }
@@ -726,7 +732,7 @@ void ColumnQualifier::QualifyColumnNames(
   switch (expression->GetExpressionType()) {
     case ExpressionType::COLUMN_REF: {
       auto& column = expression->Cast<ColumnRefExpression>();
-      if (IsOfLambda(column, lambda_params)) {
+      if (SpellLambdaParameter(column, lambda_params)) {
         return;
       }
       ErrorData error;
@@ -786,9 +792,10 @@ FoundCall FindCall(Binder& binder, const FunctionExpression& call) {
     if (auto functions = binder.FindFunctions(call, any_case)) {
       return {std::move(functions)};
     }
-    if (auto functions = binder.FindFunctions(
-          written.name, call.reference, WrittenArguments{call.GetArguments(), 1},
-          call.GetQueryLocation(), any_case)) {
+    if (auto functions =
+          binder.FindFunctions(written.name, call.reference,
+                               WrittenArguments{call.GetArguments(), 1},
+                               call.GetQueryLocation(), any_case)) {
       return {.functions = std::move(functions), .takes_qualifier = true};
     }
   }
@@ -842,7 +849,7 @@ FoundFunctions ColumnQualifier::QualifyFunction(
   if (found.takes_qualifier) {
     auto column = QualifierOf(_binder, function);
     std::unique_ptr<ParsedExpression> argument;
-    if (!IsOfLambda(*column, lambda_params)) {
+    if (!SpellLambdaParameter(*column, lambda_params)) {
       ErrorData error;
       argument = QualifyColumnName(*column, error);
     }

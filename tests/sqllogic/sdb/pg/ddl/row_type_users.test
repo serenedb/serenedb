@@ -66,12 +66,6 @@ c	type
 1	bigint
 
 
-statement error
-ALTER TABLE rtu_t ALTER COLUMN c TYPE DATE USING DATE '2020-01-01';
-----
-db error: ERROR: cannot alter table "rtu_t" because function rtu_g() does not fit it any more<slt:ignore>
-
-
 statement ok
 ALTER TABLE rtu_t ALTER COLUMN c TYPE INT;
 

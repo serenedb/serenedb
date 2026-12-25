@@ -359,7 +359,7 @@ INSERT INTO ndc_r VALUES (1, 2, 3);
 
 
 statement ok
-CREATE VIEW ndc_v AS SELECT a, "A", x FROM ndc_r;
+CREATE VIEW ndc_vr AS SELECT a, "A", x FROM ndc_r;
 
 
 statement ok
@@ -367,14 +367,14 @@ ALTER TABLE ndc_r RENAME COLUMN x TO y;
 
 
 query
-SELECT "A", row_to_json(v) AS j FROM ndc_v v;
+SELECT "A", row_to_json(v) AS j FROM ndc_vr v;
 ----
 A	j
 2	{"a":1,"A":2,"x":3}
 
 
 query
-SELECT attname FROM pg_attribute WHERE attrelid = 'ndc_v'::regclass ORDER BY attnum;
+SELECT attname FROM pg_attribute WHERE attrelid = 'ndc_vr'::regclass ORDER BY attnum;
 ----
 attname
 a

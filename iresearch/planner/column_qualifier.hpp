@@ -115,8 +115,9 @@ class ColumnQualifier final {
     std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& column,
     uint32_t used_parts);
   Resolved Resolve(const ColumnRefExpression& column, ErrorData& error);
-  bool IsOfLambda(const ColumnRefExpression& column,
-                  const std::vector<identifier_set_t>& lambda_params) const;
+  bool SpellLambdaParameter(
+    ColumnRefExpression& column,
+    const std::vector<identifier_set_t>& lambda_params) const;
   Resolved ResolveLambdaParameter(const ColumnRefExpression& column,
                                   bool needs_field);
   Resolved ResolveUnqualified(const ColumnRefExpression& column);

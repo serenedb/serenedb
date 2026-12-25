@@ -217,7 +217,8 @@ statement ok
 DROP TABLE vtf_d CASCADE;
 
 
-# The result of a macro is part of a view's query.
+# The result of a macro is part of a view's query. The rows of a macro are read
+# like those of a file, so their values are converted.
 statement ok
 CREATE MACRO vtf_m(x) AS x + 1;
 
@@ -253,14 +254,14 @@ query
 SELECT i, pg_typeof(i) AS type FROM vtf_of_rows ORDER BY i;
 ----
 i	type
-0	text
-1	text
+0	bigint
+1	bigint
 
 
 statement error
 CREATE OR REPLACE MACRO vtf_rows(n) AS TABLE SELECT 1 AS other;
 ----
-db error: ERROR: cannot replace macro vtf_rows(n) because view vtf_of_rows does not fit it any more<slt:ignore>
+db error: ERROR: cannot replace function vtf_rows(unknown) because view vtf_of_rows does not fit it any more<slt:ignore>
 
 
 statement ok

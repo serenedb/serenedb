@@ -59,6 +59,7 @@ private:
 		values_insert_order.ToUnifiedFormat(vdata);
 
 		auto result = std::make_shared<string_map_t<T>>();
+		result->reserve(size);
 		auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
 		for (idx_t i = 0; i < size; i++) {
 			auto idx = vdata.sel->get_index(i);

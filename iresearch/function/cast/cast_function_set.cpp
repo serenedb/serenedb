@@ -316,7 +316,7 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const Logic
 	if (registration_probe && registration_probe->HasRegisteredCast(source, target)) {
 		registered_cast_found = true;
 	}
-	if (source.HasExtensionInfo() && source.WithExtensionInfo(nullptr) == target) {
+	if (source.HasExtensionInfo() && target.EqualsWithoutExtensionInfo(source)) {
 		return 0;
 	}
 	// check if a cast has been registered - a type never casts to itself, so none applies to it

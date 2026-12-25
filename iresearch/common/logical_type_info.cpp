@@ -136,11 +136,11 @@ static bool HasNoEqualityParameters(LogicalTypeInfoType type) {
 	       type == LogicalTypeInfoType::GENERIC_TYPE_INFO;
 }
 
-bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
+bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other, optional_ptr<ExtensionTypeInfo> other_extension_info) const {
 	if (alias != other.alias) {
 		return false;
 	}
-	if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
+	if (!ExtensionTypeInfo::Equals(extension_info, other_extension_info)) {
 		return false;
 	}
 	if (HasNoEqualityParameters(type) && HasNoEqualityParameters(other.type)) {

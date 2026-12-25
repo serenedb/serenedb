@@ -2005,7 +2005,11 @@ bool LogicalType::EqualTypeInfo(const LogicalType &rhs) const {
 	if (RefersToSameObject(type_info_, rhs.type_info_)) {
 		return true;
 	}
-	return type_info_.get().Equals(rhs.type_info_.get());
+	return type_info_.get().Equals(rhs.type_info_.get(), rhs.type_info_.get().extension_info);
+}
+
+bool LogicalType::EqualsWithoutExtensionInfo(const LogicalType &rhs) const {
+	return id() == rhs.id() && type_info_.get().Equals(rhs.type_info_.get(), nullptr);
 }
 
 bool LogicalType::EqualsIncludingCollation(const LogicalType &rhs) const {

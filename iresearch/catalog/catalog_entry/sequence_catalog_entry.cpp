@@ -314,13 +314,6 @@ void SequenceCatalogEntry::FetchLocked(SequenceSessionValue &cached, idx_t neede
 }
 
 int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
-	if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-		absl::MutexLock seqlock(state->lock);
-		if (!state->data.last_value) {
-			throw SequenceException::NotYetDefined();
-		}
-		return state->data.last_value.value();
-	}
 	absl::MutexLock guard(session.lock);
 	auto entry = session.values.find(oid);
 	if (entry == session.values.end() || !entry->second.last) {
@@ -403,9 +396,7 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 		data.last_value = value;
 	} else {
 		data.counter = value;
-		if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-			data.last_value.reset();
-		}
+		data.last_value.reset();
 	}
 	data.usage_count = std::max(data.usage_count, state->reserved_usage_count) + 1;
 	if (logs_values) {
@@ -450,13 +441,8 @@ std::unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 }
 
 std::string SequenceCatalogEntry::ToSQL() const {
-	auto seq_data = GetData();
-
-	const bool has_cache = seq_data.cache != 1;
-	return absl::StrCat("CREATE SEQUENCE ", name.GetIdentifierName(), " INCREMENT BY ", seq_data.increment,
-	                    " MINVALUE ", seq_data.min_value, " MAXVALUE ", seq_data.max_value, " START ",
-	                    seq_data.counter, has_cache ? " CACHE " : "",
-	                    has_cache ? absl::StrCat(seq_data.cache) : std::string_view(),
-	                    seq_data.cycle ? " CYCLE;" : " NO CYCLE;");
+	auto create_info = GetInfo();
+	create_info->StripCatalogQualification();
+	return create_info->ToString();
 }
 } // namespace duckdb

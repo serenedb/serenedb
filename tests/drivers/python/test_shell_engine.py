@@ -6,6 +6,7 @@ import http.server
 import io
 import json
 import os
+import platform
 import pty
 import select
 import struct
@@ -117,6 +118,43 @@ def test_one_thread_reads_parquet(tmp_path: Path) -> None:
         "SET GLOBAL threads = 1;\n"
         f"SELECT count(*) AS n, sum(i) AS s FROM read_parquet('{path}');\n"
     ) == [["n", "s"], ["10000", "49995000"]]
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+@pytest.mark.parametrize("slurm, threads", [(None, "2"), ("1", "1"), ("9999", "2")])
+def test_threads_follow_the_cpus_the_shell_may_use(
+        monkeypatch: pytest.MonkeyPatch, slurm: str | None, threads: str) -> None:
+    allowed = os.sched_getaffinity(0)
+    if len(allowed) < 3:
+        pytest.skip("needs three CPUs")
+    if slurm is not None:
+        monkeypatch.setenv("SLURM_CPUS_ON_NODE", slurm)
+    os.sched_setaffinity(0, set(sorted(allowed)[:2]))
+    try:
+        assert _rows(
+            "SELECT current_setting('threads') AS n;\n"
+            "SET GLOBAL threads = 7;\n"
+            "RESET GLOBAL threads;\n"
+            "SELECT current_setting('threads') AS n;\n"
+        ) == [["n"], [threads], ["n"], [threads]]
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+@pytest.mark.parametrize("limit", ["slurm", "affinity"])
+def test_a_shell_with_one_thread_exits(monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    allowed = os.sched_getaffinity(0)
+    if limit == "slurm":
+        monkeypatch.setenv("SLURM_CPUS_ON_NODE", "1")
+    else:
+        os.sched_setaffinity(0, {min(allowed)})
+    try:
+        assert _rows("SELECT current_setting('threads') AS n;") == [["n"], ["1"]]
+    finally:
+        os.sched_setaffinity(0, allowed)
 
 
 def test_show_prints_a_setting() -> None:
@@ -279,6 +317,24 @@ def test_ai_functions_call_the_provider() -> None:
     finally:
         provider.shutdown()
     assert rows[-2:] == [["answer"], ["done"]]
+
+
+def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
+    create = "SELECT attached_db_type AS ran_in FROM create_external_resource('r@local');\n"
+    rows = _rows(
+        "CREATE DATABASE second;\n"
+        + "".join(f"CREATE DATABASE later_{i};\n" for i in range(6))
+        + "USE later_0;\n"
+        "CREATE MACRO second.public.made(p) AS TABLE SELECT MAP {'id': 'r'} AS handle;\n"
+        "CREATE MACRO second.public.ready(h) AS TABLE SELECT 'ready' AS state,"
+        " MAP {'uri': 'x', 'attached_db_type': current_database()} AS result;\n"
+        "CALL register_external_resource_type('r@local', kind := 'catalog',"
+        " create_function := 'second.public.made', status_function := 'second.public.ready');\n"
+        + create
+        + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
+        "EXECUTE JOB second.public.drop_it;\n"
+        + create)
+    assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
 
 
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:

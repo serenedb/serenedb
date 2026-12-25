@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+CREATE TABLE cckc (id INT, "user" TEXT, "current_date" TEXT);
+
+
+statement ok
+INSERT INTO cckc VALUES (1, 'x', 'y');
+
+
+statement count 1
+COPY cckc TO '${__TEST_DIR__}/copy_csv_keyword_columns.csv' (FORMAT csv, FORCE_QUOTE ("user", "current_date"));
+
+
+statement ok
+CREATE TABLE cckc_line (line TEXT);
+
+
+statement count 1
+COPY cckc_line FROM '${__TEST_DIR__}/copy_csv_keyword_columns.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+query
+SELECT line FROM cckc_line;
+----
+line
+1,"x","y"
+
+
+statement count 1
+COPY (SELECT '2,,""') TO '${__TEST_DIR__}/copy_csv_keyword_columns_in.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+statement count 1
+COPY cckc FROM '${__TEST_DIR__}/copy_csv_keyword_columns_in.csv' (FORMAT csv, FORCE_NOT_NULL ("user"), FORCE_NULL ("current_date"));
+
+
+query
+SELECT id, "user" = '' AS user_empty, "current_date" IS NULL AS date_null FROM cckc ORDER BY id;
+----
+id	user_empty	date_null
+1	f	f
+2	t	t

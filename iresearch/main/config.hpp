@@ -11,7 +11,6 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
@@ -34,12 +33,9 @@
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
-class BlockAllocator;
 class BufferManager;
-class BufferPool;
 class CastFunctionSet;
 class ClientContext;
 class DuckDB;
@@ -103,22 +99,16 @@ struct DBConfigOptions {
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	//! Attached database names compare case-sensitively
-	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
 	//! Database configuration variable default values;
 	case_insensitive_map_t<Value> set_variable_defaults;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
-	//! Debug setting - how to verify ORDER BY results (e.g. by rewriting ORDER BY into create_sort_key)
-	DebugOrderVerification debug_order_verification = DebugOrderVerification::NONE;
 	//! The set of user-provided options
 	identifier_map_t<Value> user_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
-	//! Delta Only! - Fall back to recognizing Variant columns structurally
-	bool variant_legacy_encoding = false;
 	//! Metadata from DuckDB callers
 	std::string custom_user_agent;
 	std::string client_name;
@@ -152,18 +142,10 @@ public:
 	std::unique_ptr<FileSystem> file_system;
 	//! Secret manager
 	std::unique_ptr<SecretManager> secret_manager;
-	//! The allocator used by the system
-	std::unique_ptr<Allocator> allocator;
-	//! The block allocator used by the system
-	std::unique_ptr<BlockAllocator> block_allocator;
 	//! Database configuration options
 	DBConfigOptions options;
 	//! Error manager
 	std::unique_ptr<ErrorManager> error_manager;
-	//! A reference to the (shared) default allocator (Allocator::DefaultAllocator)
-	std::shared_ptr<Allocator> default_allocator;
-	//! A buffer pool can be shared across multiple databases (if desired).
-	std::shared_ptr<BufferPool> buffer_pool;
 	//! Provide a custom buffer manager implementation (if desired).
 	std::shared_ptr<BufferManager> buffer_manager;
 	create_internal_catalog_t create_internal_catalog;
@@ -217,12 +199,11 @@ public:
 	DUCKDB_API CastFunctionSet &GetCastFunctions();
 	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;
 	DUCKDB_API TypeManager &GetTypeManager();
-	static idx_t GetSystemMaxThreads(FileSystem &fs);
-	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
+	static idx_t GetSystemMaxAsyncThreads();
 	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
-	static idx_t GetSystemAvailableMemory(FileSystem &fs);
+	static idx_t GetSystemAvailableMemory();
 	static optional_idx ParseMemoryLimitSlurm(const std::string &arg);
-	void SetDefaultMaxMemory();
+	static idx_t DefaultMaxMemory();
 	void SetDefaultTempDirectory();
 
 	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;

@@ -40,7 +40,7 @@ public:
 	//! Convert a UTC offset to ±HH[:MM]
 	DUCKDB_API static std::string ToUTCOffset(int hour_offset, int minute_offset);
 	static constexpr idx_t UTC_OFFSET_MAX_LENGTH = 1 + 2 + 1 + 2 + 1 + 2;
-	DUCKDB_API static idx_t WriteUTCOffset(int32_t offset_secs, bool seconds, char *data);
+	DUCKDB_API static idx_t WriteUTCOffset(int32_t offset_secs, char *data);
 
 	DUCKDB_API static dtime_t FromTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds = 0);
 	DUCKDB_API static int64_t ToNanoTime(int32_t hour, int32_t minute, int32_t second, int32_t nanoseconds = 0);

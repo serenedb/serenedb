@@ -1,11 +1,6 @@
 *.sh eol=lf
-VERSIONS eol=lf
-scripts/unittest eol=lf
 *.csv binary
 *.json eol=lf
-server/Aql/tokens.cpp merge=ours
-server/Aql/grammar.cpp merge=ours
 third_party/** linguist-vendored
-js/node/node_modules/** linguist-vendored
 resources/** linguist-vendored
 tests/** linguist-vendored

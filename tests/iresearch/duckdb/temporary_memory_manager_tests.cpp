@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/main/connection.hpp>
@@ -53,8 +54,9 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
       connection,
       absl::StrCat("SET temp_directory='",
                    (test_dir() / "temporary_memory_minimum").string(), "'"));
-    if (force_external) {
-      Execute(connection, "SET debug_force_external=true");
+    absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
+    if (force_external && !TestEnv::ArmFaultPoint("force_external")) {
+      GTEST_SKIP() << "built without fault injection";
     }
 
     auto& manager = duckdb::TemporaryMemoryManager::Get(context);

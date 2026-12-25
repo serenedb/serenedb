@@ -7,6 +7,8 @@ REPO = pathlib.Path(REPO_ROOT)
 DOCS = REPO / "docs/reference/system-catalogs/pg-catalog.md"
 TYPE_DOCS = REPO / "docs/reference/postgresql-compatibility/data-types.md"
 CLAIM_ROW = re.compile(r"\|\s*([a-z_][a-z_0-9]*)\s*\|\s*(🟢|🟡|🔴)\s*\|")
+STATUS_IMAGE = re.compile(r'<img\b[^>]*\balt="(Supported|Stubbed for compatibility)"[^>]*>')
+STATUS_MARKS = {"Supported": "🟢", "Stubbed for compatibility": "🟡"}
 
 SECTIONS = {
     "## System Tables": ("sys_tables", "pg_catalog"),
@@ -22,7 +24,7 @@ def parse(path):
         for heading, value in SECTIONS.items():
             if line.startswith(heading):
                 section = value
-        match = CLAIM_ROW.match(line)
+        match = CLAIM_ROW.match(STATUS_IMAGE.sub(lambda m: STATUS_MARKS[m.group(1)], line))
         if match and section:
             rows.append((section[0], section[1], match.group(1), match.group(2)))
     if not rows:

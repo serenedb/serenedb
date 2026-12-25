@@ -105,7 +105,8 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `22012` | `division_by_zero` | A number is divided by zero: `Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.` |
 | `22015` | `interval_field_overflow` | A field of an interval is out of its range: `interval field value out of range: "2147483648 months"` |
 | `2201B` | `invalid_regular_expression` | A regular expression has a mistake: `invalid regular expression: missing ): (` |
-| `2201E` | `invalid_argument_for_logarithm` | `log(b, x)` gets zero or a negative number: `cannot take logarithm of zero` |
+| `2201E` | `invalid_argument_for_logarithm` | A logarithm gets zero or a negative number: `cannot take logarithm of zero` |
+| `2201F` | `invalid_argument_for_power_function` | `power` or `sqrt` gets a number it can't take: `a negative number raised to a non-integer power yields a complex result` |
 | `2201G` | `invalid_argument_for_width_bucket_function` | `width_bucket` gets a count below 1 or bounds it cannot use: `count must be greater than zero` |
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
@@ -293,7 +294,6 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | A text that is not a date, such as `'abc'::DATE` | `22P02` | `22007` |
 | A date that does not exist, such as `'2024-02-30'::DATE` | `22P02` | `22008` |
 | A cast of a value out of the target type's range, such as `99999999999::INTEGER` | `22P02` | `22003` |
-| `ln(0)` and `log10(0)` | `22003` | `2201E` |
 | A scalar subquery that returns more than one row | `22023` | `21000` |
 | `ADD COLUMN` of a column that exists, or a column named twice in `CREATE TABLE` | `42P01` | `42701` |
 | `CREATE FUNCTION` or `CREATE MACRO` of a function that exists | `42P01` | `42723` |

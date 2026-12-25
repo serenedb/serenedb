@@ -455,30 +455,29 @@ SET ieee_floating_point_ops = false;
 statement error
 select asin(-2);
 ----
-<slt:ignore>ASIN is undefined outside [-1,1]<slt:ignore>
+<slt:ignore>input is out of range<slt:ignore>
 
 
 statement error
 select acos(-2);
 ----
-<slt:ignore>ACOS is undefined outside [-1,1]<slt:ignore>
+<slt:ignore>input is out of range<slt:ignore>
 
 
 foreach unary_func sin cos tan cot
 
-statement error input value inf is out of range for numeric function
+statement error input is out of range
 select ${unary_func}('inf'::DOUBLE);
 
-statement error input value -inf is out of range for numeric function
+statement error input is out of range
 select ${unary_func}('-inf'::DOUBLE);
 
 endloop
 
-statement error
-select cot(0::DOUBLE);
+query
+select cot(0::DOUBLE), cot('-0'::DOUBLE);
 ----
-<slt:ignore>input value 0.000000 is out of range for numeric function cotangent<slt:ignore>
-
+Infinity	-Infinity
 
 # Hyperbolic trigo functions
 
@@ -488,7 +487,7 @@ foreach value 1.1 -1.1
 statement error
 select atanh(${value});
 ----
-<slt:ignore>ATANH is undefined outside [-1,1]<slt:ignore>
+<slt:ignore>input is out of range<slt:ignore>
 
 
 endloop

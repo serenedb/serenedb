@@ -10,16 +10,32 @@ SELECT gamma(NULL)
 ----
 NULL
 
+onlyif duckdb
 statement error
 SELECT gamma(0)
 ----
 <REGEX>:.*cannot take gamma.*
 
 
+skipif duckdb
+statement error
+SELECT gamma(0)
+----
+<REGEX>:.*value out of range: overflow.*
+
+
+onlyif duckdb
 query
 SELECT gamma(-1)
 ----
 NaN
+
+skipif duckdb
+statement error
+SELECT gamma(-1)
+----
+<REGEX>:.*value out of range: overflow.*
+
 
 query
 SELECT gamma(1)
@@ -62,21 +78,45 @@ SELECT lgamma(NULL)
 ----
 NULL
 
+onlyif duckdb
 statement error
 SELECT lgamma(0)
 ----
 <REGEX>:.*cannot take.*
 
 
+skipif duckdb
+statement error
+SELECT lgamma(0)
+----
+<REGEX>:.*value out of range: overflow.*
+
+
+onlyif duckdb
 query
 SELECT lgamma(-1)
 ----
 Infinity
 
+skipif duckdb
+statement error
+SELECT lgamma(-1)
+----
+<REGEX>:.*value out of range: overflow.*
+
+
+onlyif duckdb
 query
 SELECT lgamma(-100)
 ----
 Infinity
+
+skipif duckdb
+statement error
+SELECT lgamma(-100)
+----
+<REGEX>:.*value out of range: overflow.*
+
 
 query
 SELECT lgamma(1)

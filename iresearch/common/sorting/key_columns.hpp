@@ -98,6 +98,8 @@ struct SharedText {
   std::string bytes;
   bool has_text = false;
 
+  bool operator==(const SharedText&) const = default;
+
   bool Differs() const { return has_text && bytes.empty(); }
 
   void Clear() {
@@ -119,6 +121,8 @@ struct KeyRange {
   std::array<ordering::WordRange, 2> words;
   SharedText shared;
   bool has_null = false;
+
+  bool operator==(const KeyRange&) const = default;
 
   static KeyRange Of(const duckdb::LogicalType& type,
                      const duckdb::OrderModifiers& modifiers,

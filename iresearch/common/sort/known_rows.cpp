@@ -82,6 +82,7 @@ std::span<ordering::WordRow> BatchSorter::Load(const duckdb::DataChunk& rows,
   for (size_t i = 0; i < columns.size(); ++i) {
     _keys.Set(i, rows.data[columns[i].column]);
   }
+  _keys.FitRanges(begin, rows.size());
   const size_t count = rows.size() - begin;
   const std::span items{_items.Start(count), count};
   for (size_t i = 0; i < count; ++i) {

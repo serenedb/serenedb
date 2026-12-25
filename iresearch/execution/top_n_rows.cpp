@@ -55,12 +55,29 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _sorter{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
+  if (!_shares) {
+    _input_keys.ClearRanges();
+    _keys.ClearRanges();
+  }
 }
 
 void TopNRows::SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const {
   const auto columns = _columns.Keys();
   for (size_t i = 0; i < columns.size(); ++i) {
     keys.Set(i, rows.data[columns[i].column]);
+  }
+}
+
+void TopNRows::ReloadWords() {
+  if (!_best.empty()) {
+    _keys.SortKeys().Load(_best.data(), _best.size(), 0);
+  }
+}
+
+void TopNRows::ShareKeys(TopNRows& other) {
+  if (_keys.ShareRanges(other._keys)) {
+    ReloadWords();
+    other.ReloadWords();
   }
 }
 
@@ -77,6 +94,10 @@ void TopNRows::Add(const duckdb::DataChunk& input,
                    const duckdb::DataChunk& orders) {
   _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
+  if (!_shares && _input_keys.WidenRanges(0, input.size())) {
+    _keys.TakeRanges(_input_keys);
+    ReloadWords();
+  }
   std::span added{RoomFor(_added, input.size()), input.size()};
   for (size_t i = 0; i < added.size(); ++i) {
     added[i].row = i;

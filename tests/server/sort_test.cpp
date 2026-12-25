@@ -759,7 +759,7 @@ class SortTest : public ::testing::Test {
     duckdb::OperatorSinkInput input{*sink, *local, interrupt};
     sort->Sink(execution, *known.chunks[0], input);
     EXPECT_THROW(sort->Sink(execution, *table.chunks[0], input),
-                 duckdb::InternalException);
+                 duckdb::InvalidInputException);
   }
 
   duckdb::Connection _connection{irs::Runtime::Get().Db()};

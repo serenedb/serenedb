@@ -21,7 +21,7 @@
 #include "iresearch/common/sorting/keyed_rows.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
@@ -42,6 +42,14 @@ namespace irs {
 namespace {
 
 using duckdb::FlatVector;
+
+[[noreturn]] void ThrowWrongStatistics(const std::string& key) {
+  throw duckdb::InvalidInputException(
+    "A sort key has %s. This likely means that the statistics in your data "
+    "source are corrupt.\n* PRAGMA disable_optimizer to disable optimizations "
+    "that rely on correct statistics",
+    key);
+}
 
 struct TextWordsAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {
   static constexpr size_t Of(size_t words) { return words; }
@@ -105,9 +113,8 @@ void PackTexts(const duckdb::Vector& texts, size_t count, size_t words,
     return PackTexts<Words>(format, count, columns);
   });
   if (ordering::WordsOfTexts(longest) > words) {
-    throw duckdb::InternalException(
-      "A sort key has a text of %d bytes, more than its statistics allow",
-      longest);
+    ThrowWrongStatistics(absl::StrCat(
+      "a text of ", longest, " bytes, longer than its statistics allow"));
   }
 }
 
@@ -130,7 +137,8 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     const auto& expression = *order.expression;
     const auto& type = expression.GetReturnType();
     const duckdb::OrderModifiers modifiers{order.type, order.null_order};
-    const bool has_null = !order.stats || order.stats->CanHaveNull();
+    const bool has_null = texts == Texts::Whole || !order.stats ||
+                          order.stats->CanHaveNull();
     _order_types.push_back(type);
     _order_modifiers.push_back(modifiers);
     if (IsEncodedKey(type)) {
@@ -167,7 +175,7 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     const size_t words = _text_words[*column];
     if (words == 0) {
       AddKey({.column = *column}, type, modifiers,
-             KeyRange::Of(type, modifiers, order.stats.get()));
+             KeyRange::Of(type, modifiers));
     }
     for (size_t word = 0; word < words; ++word) {
       const auto& word_type = duckdb::LogicalType::UBIGINT;
@@ -236,8 +244,7 @@ void KeyedRows::Fill(const duckdb::DataChunk& input,
   rows.SetChildCardinality(count);
   if (!_can_have_null &&
       absl::c_any_of(rows.data, duckdb::VectorOperations::HasNull)) {
-    throw duckdb::InternalException(
-      "A sort key has a NULL that its statistics rule out");
+    ThrowWrongStatistics("a NULL that its statistics rule out");
   }
 }
 

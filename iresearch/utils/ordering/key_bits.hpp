@@ -44,6 +44,8 @@ struct WordRange {
     return range;
   }
 
+  bool operator==(const WordRange&) const = default;
+
   bool Empty() const { return least > most; }
   uint32_t Bits() const {
     return Empty() || varying == 0

@@ -119,10 +119,11 @@ class TopN {
                 nullptr},
       _known{limit, _boundary} {}
 
-  void Add(const Table& table, size_t worker, size_t workers) {
+  void Add(const Table& table, size_t worker, size_t workers,
+           size_t query_threads) {
     auto& allocator = duckdb::Allocator::DefaultAllocator();
-    auto top =
-      std::make_unique<irs::TopNRows>(allocator, _columns, workers, _known);
+    auto top = std::make_unique<irs::TopNRows>(allocator, _columns,
+                                               query_threads, _known);
     duckdb::SortKeyBoundaryFilter filter{allocator, _columns.OrderTypes(),
                                          _columns.OrderModifiers()};
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -225,12 +226,7 @@ void OnThreads(size_t threads, const auto& work) {
   absl::c_for_each(workers, [](std::thread& worker) { worker.join(); });
 }
 
-void CheckTopN(const Table& table, const std::vector<Order>& orders,
-               size_t limit, size_t threads) {
-  SCOPED_TRACE(absl::StrCat("limit ", limit, ", threads ", threads,
-                            ", first order ", orders[0].column));
-  TopN top{orders, limit};
-  OnThreads(threads, [&](size_t worker) { top.Add(table, worker, threads); });
+void CheckRows(const Table& table, size_t limit, TopN& top) {
   const auto rows = top.Take();
   const auto keys = top.KeysOf(table);
   auto wanted = keys;
@@ -243,6 +239,16 @@ void CheckTopN(const Table& table, const std::vector<Order>& orders,
   auto distinct = rows;
   absl::c_sort(distinct);
   EXPECT_EQ(distinct.end(), std::ranges::unique(distinct).begin());
+}
+
+void CheckTopN(const Table& table, const std::vector<Order>& orders,
+               size_t limit, size_t threads) {
+  SCOPED_TRACE(absl::StrCat("limit ", limit, ", threads ", threads,
+                            ", first order ", orders[0].column));
+  TopN top{orders, limit};
+  OnThreads(threads,
+            [&](size_t worker) { top.Add(table, worker, threads, threads); });
+  CheckRows(table, limit, top);
 }
 
 duckdb::SortKeyBoundary AscendingBoundary() {
@@ -333,6 +339,38 @@ TEST(TopNRowsTest, KeepsTheFirstRowsOfAllThreads) {
         CheckTopN(table, order, limit, 1);
         CheckTopN(table, order, limit, 5);
       }
+    }
+  }
+}
+
+TEST(TopNRowsTest, OneThreadMergesInputsWithDifferentRangesOfKeys) {
+  constexpr size_t kInputs = 3;
+  constexpr auto kDescending = duckdb::OrderType::DESCENDING;
+  Rng rng{17};
+  auto table = MakeTable(30000, 1000, rng);
+  for (size_t i = 0; i != table.chunks.size(); ++i) {
+    auto& chunk = *table.chunks[i];
+    for (size_t row = 0; row != chunk.size(); ++row) {
+      const auto scale = int64_t{1} << (12 * (i % kInputs) + i);
+      const auto number = static_cast<int64_t>(rng() % 100) - 50;
+      chunk.data[kNumber].SetValue(row, rng() % 50 == 0 && i % kInputs == 1
+                                          ? Value{LogicalType::BIGINT}
+                                          : Value::BIGINT(number * scale));
+    }
+  }
+  const std::vector<std::vector<Order>> orders{
+    {{kNumber}, {kText}},
+    {{kNumber, kDescending}, {kSpan}},
+    {{kText}, {kNumber, kDescending}},
+  };
+  for (const auto& order : orders) {
+    for (const size_t limit : {1, 100, 2048, 20000}) {
+      SCOPED_TRACE(absl::StrCat("limit ", limit, ", first ", order[0].column));
+      TopN top{order, limit};
+      for (size_t input = 0; input != kInputs; ++input) {
+        top.Add(table, input, kInputs, 1);
+      }
+      CheckRows(table, limit, top);
     }
   }
 }

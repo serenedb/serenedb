@@ -52,6 +52,7 @@ class TopNRows {
   void CountDropped(size_t rows) { _dropped += rows; }
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);
   void Cut();
+  void ShareKeys(TopNRows& other);
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
   std::vector<duckdb::sel_t> Sort();
@@ -64,6 +65,7 @@ class TopNRows {
   using WordRow = ordering::WordRow;
 
   void SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const;
+  void ReloadWords();
   void Append(const duckdb::DataChunk& source, std::span<const WordRow> added);
   void Share();
   void SpaceCuts(size_t added);
@@ -112,6 +114,7 @@ class PairwiseMerge {
         }
         other = std::move(_merged);
       }
+      run->ShareKeys(*other);
       if (other->IsBetterBaseThan(*run)) {
         std::swap(run, other);
       }

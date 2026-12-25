@@ -100,6 +100,12 @@ class KeyVectors {
              std::span<const duckdb::OrderModifiers> modifiers,
              std::span<const KeyRange> ranges);
 
+  void ClearRanges();
+  void FitRanges(size_t begin, size_t end);
+  bool WidenRanges(size_t begin, size_t end);
+  bool ShareRanges(KeyVectors& other);
+  void TakeRanges(const KeyVectors& other) { SetRanges(other._ranges); }
+
   KeyVectors(const KeyVectors&) = delete;
   KeyVectors& operator=(const KeyVectors&) = delete;
 
@@ -111,8 +117,14 @@ class KeyVectors {
   Rows KeyRows() const { return Rows{_plan}; }
 
  private:
+  std::vector<KeyRange> MeasureRanges(size_t begin, size_t end) const;
+  void SetRanges(std::vector<KeyRange> ranges);
+
   std::vector<Column> _columns;
+  const std::vector<duckdb::OrderModifiers> _modifiers;
+  std::vector<KeyRange> _ranges;
   Plan _plan;
+  const bool _fits_one_word;
 };
 
 }  // namespace irs

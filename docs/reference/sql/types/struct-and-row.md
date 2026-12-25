@@ -46,7 +46,7 @@ The name of a subquery stands for its whole row:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_003" />
 
-Where an outer join finds no match, the whole row is `NULL`, not a struct of `NULL`s.
+Where an outer join finds no match, the whole row is `NULL`, not a struct of `NULL`s. A field of the row is the column itself: `(t).c` means `t.c`.
 
 A struct can hold values of one type:
 

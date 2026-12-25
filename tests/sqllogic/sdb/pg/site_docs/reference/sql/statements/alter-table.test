@@ -574,3 +574,59 @@ SELECT pg_get_serial_sequence('tickets', 'id') AS sequence;
 ----
 sequence
 public.tickets_id_seq
+
+# DOCS_TEST: several_actions
+
+statement ok
+CREATE TABLE parcels (id INTEGER PRIMARY KEY, weight INTEGER NOT NULL, note VARCHAR);
+
+statement ok
+INSERT INTO parcels VALUES (1, 2, 'fragile'), (2, 5, NULL);
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE parcels
+    ALTER COLUMN weight TYPE BIGINT USING weight * 1000,
+    ALTER COLUMN weight DROP NOT NULL,
+    ADD COLUMN unit VARCHAR DEFAULT 'g',
+    ADD CONSTRAINT heavy_enough CHECK (weight >= 1000),
+    DROP COLUMN note;
+
+query
+SELECT *
+FROM parcels
+ORDER BY id;
+----
+id	weight	unit
+1	2000	g
+2	5000	g
+
+# DOCS_TEST: not_valid
+
+statement ok
+CREATE TABLE readings (id INTEGER, celsius INTEGER);
+
+statement ok
+INSERT INTO readings VALUES (1, -400), (2, 21);
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE readings
+ADD CONSTRAINT above_zero_kelvin CHECK (celsius >= -273) NOT VALID;
+
+statement error
+ALTER TABLE readings
+VALIDATE CONSTRAINT above_zero_kelvin;
+----
+db error: ERROR: check constraint "above_zero_kelvin" of relation "readings" is violated by some row
+
+
+statement ok
+DELETE FROM readings
+WHERE celsius < -273;
+
+statement ok
+ALTER TABLE readings
+VALIDATE CONSTRAINT above_zero_kelvin;

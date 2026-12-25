@@ -28,7 +28,7 @@ public:
 public:
 	LogicalSecureView(std::string view_name, std::unique_ptr<LogicalOperator> child);
 	LogicalSecureView(std::string view_name, QualifiedName source_name, std::vector<LogicalType> source_types,
-	                  optional_ptr<BoundAtClause> at_clause, std::unique_ptr<LogicalOperator> child);
+	                  const BoundAtClause *at_clause, std::unique_ptr<LogicalOperator> child);
 
 	//! The name of the view - used for printing the plan
 	std::string view_name;
@@ -61,7 +61,7 @@ public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 protected:
 	void ResolveTypes() override;

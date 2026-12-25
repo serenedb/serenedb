@@ -209,8 +209,7 @@ CompressedFile::~CompressedFile() {
 			// FIXME: Make any log context available here.
 			ErrorData data(ex);
 			try {
-				const auto logger = child_handle->logger;
-				if (logger) {
+				if (const auto &logger = child_handle->logger) {
 					DUCKDB_LOG_ERROR(logger, absl::StrCat("CompressedFile::~CompressedFile()\t\t", data.Message()));
 				}
 			} catch (...) { // NOLINT

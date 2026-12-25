@@ -2,36 +2,22 @@
 
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
 
-BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, std::vector<LogicalType> types_p,
-                                             ColumnDataAllocatorType allocator_type_p,
-                                             ColumnDataCollectionLifetime lifetime_p)
-    : context(context_p), types(std::move(types_p)), allocator_type(allocator_type_p), lifetime(lifetime_p) {
-}
-
-BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, std::vector<LogicalType> types_p, batch_map_t batches,
-                                             ColumnDataAllocatorType allocator_type_p,
-                                             ColumnDataCollectionLifetime lifetime_p)
-    : context(context_p), types(std::move(types_p)), allocator_type(allocator_type_p), lifetime(lifetime_p),
-      data(std::move(batches)) {
+BatchedDataCollection::BatchedDataCollection(std::vector<LogicalType> types_p, optional_ptr<BufferManager> buffer_manager_p)
+    : types(std::move(types_p)), buffer_manager(buffer_manager_p) {
 }
 
 std::unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection() const {
 	if (last_collection.collection) {
 		return std::make_unique<ColumnDataCollection>(*last_collection.collection);
-	} else if (allocator_type == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
-		auto &buffer_manager = lifetime == ColumnDataCollectionLifetime::REGULAR
-		                           ? BufferManager::GetBufferManager(context)
-		                           : BufferManager::GetBufferManager(*context.db);
-		return std::make_unique<ColumnDataCollection>(buffer_manager, types, lifetime);
-	} else {
-		D_ASSERT(allocator_type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-		return std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 	}
+	if (auto buffers = buffer_manager) {
+		return std::make_unique<ColumnDataCollection>(*buffers, types);
+	}
+	return std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 }
 
 void BatchedDataCollection::Append(DataChunk &input, idx_t batch_index) {

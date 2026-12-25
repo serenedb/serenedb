@@ -118,7 +118,7 @@ connection c_mop user=xmb_cte_mop password=xmb_cte_mop_pw
 statement error
 SELECT * FROM xmb_cte_makak;
 ----
-db error: ERROR: Table with name xmb_cte_makak does not exist!<slt:ignore>
+db error: ERROR: relation "xmb_cte_makak" does not exist<slt:ignore>
 
 
 # ---- Restore the top edge: full chain flows again ----

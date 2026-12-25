@@ -1,11 +1,6 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-
-#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -27,9 +22,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 	auto &collation = expr.Collation();
 	auto collation_type = LogicalType::VARCHAR_COLLATION(collation);
 	PushCollation(context, collation_test, collation_type);
-	const bool apply_default_collation =
-	    absl::EqualsIgnoreCase(collation, "default") || absl::EqualsIgnoreCase(collation, "pg_catalog.default");
-	if (apply_default_collation) {
+	if (collation == "default" || collation == "pg_catalog.default") {
 		if (!StringType::GetCollation(child->GetReturnType()).empty()) {
 			child->SetReturnType(LogicalType::VARCHAR_COLLATION(child->GetReturnType(), {}));
 		}

@@ -2571,8 +2571,11 @@ private:
 	}
 
 	bool AcceptCondition(const Expression &expr) {
-		if (!ReadsKeys(expr) || ReadsOnlyKeys(expr)) {
+		if (!ReadsKeys(expr)) {
 			return true;
+		}
+		if (ReadsOnlyKeys(expr)) {
+			return !IsExpensiveKey(expr);
 		}
 		if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 			return !ExpressionIterator::AnyChild(expr,

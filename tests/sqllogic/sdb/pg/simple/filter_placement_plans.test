@@ -245,3 +245,40 @@ STREAMING_LIMIT (est=0) Limit: 10
   UNION
     GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES
     GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE TABLE fpp_outer AS SELECT (i % 20)::INT AS k, 'name of a customer ' || i % 20 AS name, i AS id FROM generate_series(1, 20000) t(i);
+
+statement ok
+CREATE TABLE fpp_inner AS SELECT (i % 50)::TEXT AS id_text, i AS v FROM generate_series(1, 100) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM fpp_outer o,
+  LATERAL (SELECT i.v FROM fpp_inner i WHERE i.id_text::int = o.k AND regexp_matches(o.name, '(m|n)[a-z ]+(1|7)[0-9]*$')) x;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  PROJECTION (est=20000) Projections: (v + id)
+    CTE (est=20000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=20000) Table: fpp_outer; Projections: k, name, id
+      HASH_JOIN (est=20000) Join Type: INNER; Conditions: k = CAST(id_text AS INTEGER)
+        HASH_JOIN (est=4000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
+          CTE_SCAN (est=20000) CTE Index: 17
+          FILTER (est=2000) Expression: regexp_matches(name, '(m|n)[a-z ]+(1|7)[0-9]*$')
+            PROJECTION (est=10000) Projections: CAST(#0 AS INTEGER), #1
+              HASH_GROUP_BY (est=10000) Groups: #0, #1
+                PROJECTION (est=20000) Projections: CAST(#[0.0] AS TINYINT), #[0.1]
+                  CTE_SCAN (est=20000) CTE Index: 17
+        PROJECTION (est=100) Projections: #0, #1, CAST(#1 AS INTEGER)
+          PROJECTION (est=100) Projections: #0, CAST(#1 AS TINYINT)
+            IRESEARCH_SCAN (est=100) Table: fpp_inner; Projections: id_text, v
+
+
+query
+SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM fpp_outer o,
+  LATERAL (SELECT i.v FROM fpp_inner i WHERE i.id_text::int = o.k AND regexp_matches(o.name, '(m|n)[a-z ]+(1|7)[0-9]*$')) x;
+----
+rows	total
+24000	240972000

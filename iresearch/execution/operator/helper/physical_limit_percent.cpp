@@ -76,6 +76,9 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		} else {
 			limit_percent = 100.0;
 		}
+		if (Value::IsNan(limit_percent) || limit_percent < 0 || limit_percent > 100) {
+			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
+		}
 		state.is_limit_set = true;
 	}
 	if (!state.offset.IsValid()) {
@@ -156,9 +159,6 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 		idx_t count = gstate.data.Count();
 		if (count > 0) {
 			count += offset.GetIndex();
-		}
-		if (Value::IsNan(percent_limit) || percent_limit < 0 || percent_limit > 100) {
-			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
 		}
 		auto limit_percentage = idx_t(percent_limit / 100.0 * double(count));
 		if (limit_percentage > count) {

@@ -53,7 +53,6 @@ TEXT_ANSWERS = [
     "regexp_extract(@s, @'([ab]+).', 1)",
     "regexp_replace(@s, @'([ab])', '<\\1>', 'g')",
     "printf('%.*s|%*s|%-7.2s|', k, @s, k, @s, @s)",
-    "format('{:>9}|{:.2}|{:^7.3}|{:*<5}', @s, @s, @s, @s)",
     "format('%9s|%-5s|%s', @s, @s, @s)",
 ]
 

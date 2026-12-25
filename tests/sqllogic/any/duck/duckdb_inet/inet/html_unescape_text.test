@@ -10,6 +10,18 @@ SELECT html_unescape('&notit;'), html_unescape('&copy2024;'), html_unescape('&no
 ----
 ¬it;	©2024;	∉	&é;	&é;
 
+onlyif duckdb
+query
+SELECT html_unescape('&amp then a long text without any semicolons here'), html_unescape('&#;')
+----
+&amp then a long text without any semicolons here	�
+
+skipif duckdb
+query
+SELECT html_unescape('&amp then a long text without any semicolons here'), html_unescape('&#;')
+----
+& then a long text without any semicolons here	&#;
+
 query
 SELECT html_unescape('a' || chr(13) || 'b') = 'a' || chr(13) || 'b', html_unescape('a' || chr(1) || chr(127) || 'b') = 'a' || chr(1) || chr(127) || 'b'
 ----

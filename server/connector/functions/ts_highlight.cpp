@@ -21,7 +21,6 @@
 #include "connector/functions/ts_highlight.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
 
 #include <algorithm>
 #include <cmath>
@@ -313,29 +312,12 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
   return 1.0 / (1.0 + static_cast<double>(hit_offset_in_passage));
 }
 
-size_t CharacterStart(std::string_view doc, size_t offset) noexcept {
-  if (offset >= doc.size() || !irs::utf8_utils::IsContinuation(doc[offset])) {
-    return offset;
-  }
-  const auto* const begin = irs::ViewCast<irs::byte_type>(doc).data();
-  return irs::utf8_utils::Prev(begin, begin + offset + 1) - begin;
-}
-
-size_t CharacterEnd(std::string_view doc, size_t offset) noexcept {
-  if (offset >= doc.size() || absl::ascii_isascii(doc[offset])) {
-    return offset + 1;
-  }
-  const auto bytes = irs::ViewCast<irs::byte_type>(doc);
-  const auto* const begin = bytes.data();
-  return irs::utf8_utils::Next(begin + CharacterStart(doc, offset),
-                               begin + bytes.size()) -
-         begin;
-}
-
 highlight::HitRange WholeCharacters(std::string_view doc,
                                     highlight::HitRange hit) noexcept {
-  return {CharacterStart(doc, hit.first),
-          hit.second == 0 ? 0 : CharacterEnd(doc, hit.second - 1)};
+  return {
+    irs::utf8_utils::CharacterStart(doc, hit.first),
+    hit.second == 0 ? 0
+                    : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
 }
 
 std::span<const highlight::Passage> GetPassages(
@@ -354,7 +336,8 @@ std::span<const highlight::Passage> GetPassages(
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
     const auto hit_start = view[cursor].first;
-    const auto start = sentence_iter.Preceding(CharacterEnd(doc, hit_start));
+    const auto start = sentence_iter.Preceding(
+      irs::utf8_utils::CharacterEnd(doc, hit_start));
     passage.range.byte_start =
       start == BreakIterator::DONE ? 0 : static_cast<uint32_t>(start);
     const auto end = sentence_iter.Next();

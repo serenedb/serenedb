@@ -207,9 +207,9 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 		return SubstringEmptyString(result);
 	}
 
+	const auto text = input.AsView();
 	if (offset < 0) {
-		const auto ascii_start = UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0));
-		if (irs::utf8_utils::IsAscii(input_data + ascii_start, input_size - ascii_start)) {
+		if (EveryByteIsGrapheme(text.substr(UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0))))) {
 			return SubstringSlice(input_data, start, end - start);
 		}
 		// negative offset, this case is more difficult
@@ -219,7 +219,7 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 		if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(num_characters), offset, length, start, end)) {
 			return SubstringEmptyString(result);
 		}
-	} else if (irs::utf8_utils::IsAscii(input_data, std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size))) {
+	} else if (EveryByteIsGrapheme(text.substr(0, UnsafeNumericCast<idx_t>(end + 1)))) {
 		return SubstringSlice(input_data, start, end - start);
 	}
 

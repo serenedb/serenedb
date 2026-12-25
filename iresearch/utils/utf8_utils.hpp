@@ -327,6 +327,24 @@ IRS_FORCE_INLINE constexpr const byte_type* Prev(const byte_type* begin,
   return it;
 }
 
+inline size_t CharacterStart(std::string_view text, size_t offset) noexcept {
+  if (offset >= text.size() || !IsContinuation(text[offset])) {
+    return offset;
+  }
+  const auto* const begin = ViewCast<byte_type>(text).data();
+  return Prev(begin, begin + offset + 1) - begin;
+}
+
+inline size_t CharacterEnd(std::string_view text, size_t offset) noexcept {
+  if (offset >= text.size() || static_cast<uint8_t>(text[offset]) < 0x80) {
+    return offset + 1;
+  }
+  const auto bytes = ViewCast<byte_type>(text);
+  const auto* const begin = bytes.data();
+  return Next(begin + CharacterStart(text, offset), begin + bytes.size()) -
+         begin;
+}
+
 inline size_t Length(bytes_view str) {
   auto* it = str.data();
   auto* end = str.data() + str.size();

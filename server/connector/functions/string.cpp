@@ -982,17 +982,6 @@ size_t Utf8CharCount(const char* begin, size_t byte_len) {
   return count;
 }
 
-size_t Utf8NextCharPos(const char* begin, size_t byte_len, size_t pos) {
-  if (pos >= byte_len) {
-    return pos + 1;  // past end - just bump to terminate loop
-  }
-  auto* it = reinterpret_cast<const irs::byte_type*>(begin) + pos;
-  auto* end = reinterpret_cast<const irs::byte_type*>(begin) + byte_len;
-  it = irs::utf8_utils::Next(it, end);
-  return static_cast<size_t>(it -
-                             reinterpret_cast<const irs::byte_type*>(begin));
-}
-
 size_t Utf8Advance(const char* begin, size_t byte_len, size_t n) {
   auto* it = reinterpret_cast<const irs::byte_type*>(begin);
   auto* end = it + byte_len;
@@ -1182,7 +1171,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
       }
       pos = match.data() + match.size() - input.data();
       if (match.size() == 0) {
-        pos = Utf8NextCharPos(text.GetData(), text.GetSize(), pos);
+        pos = irs::utf8_utils::CharacterEnd(text.AsView(), pos);
       }
     }
     result_data[row] = 0;

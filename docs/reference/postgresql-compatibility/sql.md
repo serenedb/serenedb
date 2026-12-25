@@ -985,6 +985,10 @@ A temporary function or macro can be called by its name alone. PostgreSQL needs 
 
 **Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
 
+### New Types for Columns of Views
+
+`ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, and the view shows the new type. PostgreSQL refuses it with `cannot alter type of a column used by a view or rule`. When the view's query doesn't work with the new type, the statement fails here too. The same holds for functions with a `RETURN` or `BEGIN ATOMIC` body, and for triggers. **Why:** a view doesn't have to be dropped and created again with all its grants for each change of a type.
+
 ### Row Types in Columns
 
 When a column of one table has the row type of another table, as in `CREATE TABLE archive (row_of orders)`, no column of `orders` can be added, dropped or renamed. PostgreSQL refuses only a change of a column's type there, and a new column with a default. **Why:** the rows of `archive` are stored with the fields of `orders`, and each of them would have to be written again.

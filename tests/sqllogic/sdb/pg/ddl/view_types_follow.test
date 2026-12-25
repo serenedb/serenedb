@@ -1,0 +1,261 @@
+# The list of a view's columns is fixed, their types follow the tables. A view
+# that doesn't work with the new type stops the statement, wherever it is.
+# As any/pg/ddl/alter_type_of_used_column, for what PostgreSQL refuses.
+
+statement ok
+CREATE TABLE vtf_t (id INT, a INT, b TEXT);
+
+
+statement ok
+INSERT INTO vtf_t VALUES (1, 10, 'x');
+
+
+statement ok
+CREATE VIEW vtf_v AS SELECT id, a, a + 1 AS n, b FROM vtf_t;
+
+
+statement ok
+CREATE VIEW vtf_w AS SELECT n * 2 AS m, v.* FROM vtf_v v;
+
+
+statement ok
+CREATE VIEW vtf_x AS SELECT max(m) AS m, max(b) AS b FROM vtf_w;
+
+
+statement ok
+ALTER TABLE vtf_t ALTER COLUMN a TYPE BIGINT;
+
+
+query
+SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN ('vtf_v', 'vtf_w', 'vtf_x') AND data_type = 'bigint' ORDER BY table_name, column_name;
+----
+table_name	column_name
+vtf_v	a
+vtf_v	n
+vtf_w	a
+vtf_w	m
+vtf_w	n
+vtf_x	m
+
+
+query
+SELECT x.m, w.a, pg_typeof(w.a) AS type FROM vtf_x x, vtf_w w;
+----
+m	a	type
+22	10	bigint
+
+
+# a + 1 works for a date, n * 2 doesn't.
+statement error
+ALTER TABLE vtf_t ALTER COLUMN a TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: cannot alter table "vtf_t" because view vtf_w does not fit it any more<slt:ignore>
+
+
+query
+SELECT pg_typeof(a) AS a, pg_typeof(n) AS n FROM vtf_v;
+----
+a	n
+bigint	bigint
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER TABLE vtf_t ALTER COLUMN a TYPE NUMERIC(20, 2);
+
+
+query
+SELECT pg_typeof(a) AS a, m FROM vtf_w;
+----
+a	m
+numeric	22.00
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT pg_typeof(a) AS a, m FROM vtf_w;
+----
+a	m
+bigint	22
+
+
+# A replaced table is a change of the types as well.
+statement ok
+CREATE OR REPLACE TABLE vtf_t (b TEXT, a INT, id SMALLINT);
+
+
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vtf_v' ORDER BY ordinal_position;
+----
+column_name	data_type
+id	smallint
+a	integer
+n	integer
+b	text
+
+
+statement error
+CREATE OR REPLACE TABLE vtf_t (b TEXT, a TEXT, id INT);
+----
+db error: ERROR: cannot replace table vtf_t because view vtf_v does not fit it any more<slt:ignore>
+
+
+# The view of another role follows too.
+statement ok
+CREATE ROLE vtf_other;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO vtf_other;
+
+
+statement ok
+GRANT SELECT ON vtf_t TO vtf_other;
+
+
+statement ok
+SET ROLE vtf_other;
+
+
+statement ok
+CREATE VIEW vtf_of_other AS SELECT a FROM vtf_t;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER TABLE vtf_t ALTER COLUMN a TYPE BIGINT;
+
+
+query
+SELECT pg_get_userbyid(relowner) AS owner, atttypid::regtype AS type FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid WHERE relname = 'vtf_of_other';
+----
+owner	type
+vtf_other	bigint
+
+
+statement ok
+DROP VIEW vtf_of_other;
+
+
+statement ok
+DROP VIEW vtf_v CASCADE;
+
+
+statement ok
+DROP TABLE vtf_t;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM vtf_other;
+
+
+statement ok
+DROP ROLE vtf_other;
+
+
+# A whole row in the list of a view has the fields of now, as in PostgreSQL.
+statement ok
+CREATE TABLE vtf_r (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO vtf_r VALUES (1, 'x');
+
+
+statement ok
+CREATE VIEW vtf_row AS SELECT vtf_r AS r, a FROM vtf_r;
+
+
+statement ok
+CREATE VIEW vtf_of_row AS SELECT (r).b, r FROM vtf_row;
+
+
+statement ok
+ALTER TABLE vtf_r ADD COLUMN c INT DEFAULT 5;
+
+
+query
+SELECT * FROM vtf_of_row;
+----
+b	r
+x	(1,x,5)
+
+
+statement ok
+ALTER TABLE vtf_r RENAME COLUMN c TO d;
+
+
+query
+SELECT (r).d, to_json(r)::text AS j FROM vtf_of_row;
+----
+d	j
+5	{"a":1,"b":"x","d":5}
+
+
+statement ok
+ALTER TABLE vtf_r DROP COLUMN d;
+
+
+query
+SELECT r FROM vtf_of_row;
+----
+r
+(1,x)
+
+
+statement ok
+ALTER TABLE vtf_r RENAME TO vtf_renamed;
+
+
+query
+SELECT r, pg_get_viewdef('vtf_row'::regclass) AS text FROM vtf_row;
+----
+r	text
+(1,x)	SELECT vtf_r AS r, a FROM vtf_renamed AS vtf_r;
+
+
+# Another view needs the field.
+statement error
+ALTER TABLE vtf_renamed DROP COLUMN b;
+----
+db error: ERROR: cannot alter table "vtf_renamed" because view vtf_of_row does not fit it any more<slt:ignore>
+
+
+statement ok
+DROP TABLE vtf_renamed CASCADE;
+
+
+# An index on a view holds the values.
+statement ok
+CREATE TABLE vtf_i (id INT PRIMARY KEY, a INT, b TEXT);
+
+
+statement ok
+CREATE VIEW vtf_indexed AS SELECT id, a, b FROM vtf_i;
+
+
+statement ok
+CREATE INDEX vtf_idx ON vtf_indexed USING inverted (id, b);
+
+
+statement ok
+ALTER TABLE vtf_i ALTER COLUMN a TYPE BIGINT;
+
+
+statement error
+ALTER TABLE vtf_i ALTER COLUMN b TYPE INT USING length(b);
+----
+db error: ERROR: cannot alter table "vtf_i" because index vtf_idx stores the values of column "b" of view "vtf_indexed"
+
+
+statement ok
+DROP TABLE vtf_i CASCADE;

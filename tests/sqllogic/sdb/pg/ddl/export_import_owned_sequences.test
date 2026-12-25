@@ -124,10 +124,10 @@ ALTER SEQUENCE public.drawn OWNED BY public.drawers.b;
 
 query
 SELECT position('CREATE SEQUENCE public.free ' IN content) < position('CREATE VIEW eios.free_next ' IN content) AS view_after_sequence,
-       position('CREATE SEQUENCE public.released ' IN content) < position('released_next' IN content) AS macro_after_sequence
+       position('CREATE SEQUENCE public.released ' IN content) > position('released_next' IN content) AS macro_first
 FROM read_text('${__TEST_DIR__}/eios/schema.sql');
 ----
-view_after_sequence	macro_after_sequence
+view_after_sequence	macro_first
 t	t
 
 

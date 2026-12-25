@@ -132,6 +132,7 @@ a
 
 
 # What reads a column through the row type counts as its user.
+onlyif postgres
 statement error
 ALTER TABLE rct_t ALTER COLUMN b TYPE INT USING length(b);
 ----
@@ -175,6 +176,7 @@ n	c
 5	6
 
 
+onlyif postgres
 statement error
 ALTER TABLE rct_t ALTER COLUMN n TYPE BIGINT;
 ----

@@ -4,7 +4,8 @@ t = Test("What the server prints for a view, a trigger, a macro or a constraint 
          "meaning: the same session runs what pg_get_viewdef prints, and EXPORT and IMPORT make the same "
          "definitions with the same answers. The same after columns, tables and functions got names that an alias, "
          "another column or the parameter of a lambda in a definition has already, and after tables got more columns "
-         "or were replaced by ones that have the columns in another order.")
+         "or were replaced by ones that have the columns in another order. A whole row has the columns of now, so "
+         "only the views with one are compared with each other.")
 t.control("substitution on")
 
 DATABASE = "drb_{}_${{__DATABASE__}}"
@@ -186,7 +187,6 @@ SELECT sum(b) AS n FROM t
 SELECT b, w FROM t JOIN u ON t.a = u.k AND b > w ORDER BY b, w
 SELECT [n + b for n in l] AS r FROM t
 SELECT unnest(l) AS n, b FROM t
-SELECT struct_extract_at(t, 1) AS r1, struct_extract_at(t, 2) AS r2 FROM t WHERE b > 10
 SELECT t.* FROM t WHERE b > 10
 SELECT b FROM t ORDER BY b LIMIT 2
 SELECT a FROM t, generate_series(1, 2) AS g (n) WHERE n < b
@@ -223,10 +223,6 @@ SELECT * FROM upto(2)
 SELECT t1.k, (SELECT max(upto.upto) FROM upto(t1.k)) AS n FROM t1
 SELECT s2.t.z, pair.y, twice.i FROM s2.t, pair(3), twice(2)
 SELECT x, i FROM pair(3), twice(2) WHERE i < x
-SELECT t1 FROM t1
-SELECT to_json(t1)::text AS r FROM t1
-SELECT *, to_json(t2)::text AS r FROM t2
-SELECT x.k, count(x) AS n, x.* EXCLUDE (k), max(x::text) AS m FROM t2 AS x GROUP BY ALL
 SELECT COLUMNS(*) FROM t1
 SELECT COLUMNS('^[kv]$') + 1 FROM t1
 SELECT max(COLUMNS(*)) FROM t1
@@ -253,6 +249,14 @@ SELECT * FROM pair(2) WITH ORDINALITY
 SELECT * EXCLUDE (ordinality) FROM pair(2) WITH ORDINALITY AS x (p, q)
 SELECT * FROM query('SELECT * FROM t1')
 SELECT * FROM query_table('t1')
+"""
+
+WHOLE_ROWS = """
+SELECT struct_extract_at(t, 1) AS r1, struct_extract_at(t, 2) AS r2 FROM t WHERE b > 10
+SELECT t1 FROM t1
+SELECT to_json(t1)::text AS r FROM t1
+SELECT *, to_json(t2)::text AS r FROM t2
+SELECT x.k, count(x) AS n, x.* EXCLUDE (k), max(x::text) AS m FROM t2 AS x GROUP BY ALL
 """
 
 CAUGHT_TABLES = [
@@ -472,6 +476,7 @@ for title, changes in ([("Names that were taken already.", renames) for renames 
     t.section(title)
     a, b = begin(CAUGHT_TABLES)
     names = views(lines(CAUGHT))
+    rows = views(lines(WHOLE_ROWS), len(names))
     for name in names:
         t.statement(f"CREATE TABLE {name}_before AS SELECT * FROM {name}")
     for change in changes:
@@ -479,8 +484,10 @@ for title, changes in ([("Names that were taken already.", renames) for renames 
     for name in names:
         differ(name, f"{name}_before")
         differ(read_back(name), f"{name}_before")
+    for name in rows:
+        differ(name, read_back(name))
     copy(a, b)
-    for name in names:
+    for name in names + rows:
         differ(f"{a}.public.{name}", f"{b}.public.{name}")
     end(a, b)
 

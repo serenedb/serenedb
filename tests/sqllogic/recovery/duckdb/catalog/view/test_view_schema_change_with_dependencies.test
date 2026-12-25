@@ -73,12 +73,10 @@ statement ok
 CREATE VIEW v1 AS SELECT * FROM t1
 
 # Changing the types of the table can't be done because we have dependencies
-statement error
+# serened lets ALTER COLUMN TYPE change a column that a view reads, and the view follows the new type
+# (docs/reference/sql/statements/alter-table.md)
+statement ok
 ALTER TABLE t1 ALTER i TYPE VARCHAR;
-----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: rule _RETURN on view v1 depends on column "i"
-
 
 statement ok
 drop view v1;

@@ -140,11 +140,11 @@ A column or table that a view uses, a temporary view of the session included, ca
 
 With `CASCADE`, the views that use it are dropped too.
 
-The type of a column that a view uses can't be changed either:
+When a column that the view uses gets another type, the view follows it:
 
 <SqlLogicTest id="reference/sql/statements/create-view/alter_type" />
 
-Drop the view, change the type and create the view again.
+When the view's query doesn't work with the new type, `ALTER TABLE` fails and names the view.
 
 A view with `SELECT *` returns the columns that the table had when the view was created, and uses all of them. To add the columns that the table got later, replace the view with the same query:
 
@@ -152,7 +152,7 @@ A view with `SELECT *` returns the columns that the table had when the view was 
 
 The name of a table as a value, as in `to_json(orders)`, is its whole row. In a view it has the columns that the table has now, and it doesn't keep a column from being dropped.
 
-The same holds for a view over a [file](../../../data/index.md) or a table of another server. Its columns are found by their names, in any order and [letter case](../identifiers-and-keywords.md#columns-in-queries), and a column that the file gets later isn't in the view. When a column has another type than at the time of `CREATE VIEW`, its values are converted to the type of the view. A value that can't be converted is an error, and so is a column that is gone.
+The same holds for a view over a [file](../../../data/index.md) or a table of another server. Its columns are found by their names, in any order and [letter case](../identifiers-and-keywords.md#columns-in-queries), and a column that the file gets later isn't in the view. There is no `ALTER TABLE` for them, so when a column has another type than at the time of `CREATE VIEW`, its values are converted to the type that the view has. A value that can't be converted is an error, and so is a column that is gone.
 
 ## Rename or drop a view
 
@@ -165,7 +165,7 @@ The same holds for a view over a [file](../../../data/index.md) or a table of an
 - Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
 - There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../search/views.md).
 - `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
-- The columns of a view and their types never change by themselves. This includes a column that is a whole row, as in `SELECT orders FROM orders`: its fields are those that the table had when the view was created. In PostgreSQL, they change with the table.
+- `ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, if the view's query works with the new type. PostgreSQL refuses it.
 
 ## See also
 

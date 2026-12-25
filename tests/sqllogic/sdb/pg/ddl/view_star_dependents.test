@@ -165,9 +165,19 @@ id	x	y
 1	2	two
 
 
-# Another field is another type of the column.
-statement error
+# Another field is another type of the column. The view keeps its columns.
+statement ok
 ALTER TABLE vsd_s ADD COLUMN t.z INTEGER;
+
+
+query
+SELECT * FROM vsd_fields;
 ----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: rule _RETURN on view vsd_fields depends on column "t"
+id	x	y
+1	2	two
+
+
+statement error
+ALTER TABLE vsd_s DROP COLUMN t.y;
+----
+db error: ERROR: cannot alter table "vsd_s" because view vsd_fields does not fit it any more<slt:ignore>

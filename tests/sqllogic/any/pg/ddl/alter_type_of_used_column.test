@@ -1,6 +1,7 @@
-# A view, a function whose body is a statement and a trigger have the types of the
-# day when they were made, so the type of a column that they use can't change. A
-# body that is a string is looked up at every call and stops nothing.
+# PostgreSQL refuses another type for a column that a view, a function whose body
+# is a statement or a trigger uses. SereneDB takes it when they work with it, and
+# what a view shows gets the new type. When they don't, it is an error in both.
+# A body that is a string is looked up at every call and stops nothing.
 
 statement ok
 CREATE TABLE atu_t (id INT PRIMARY KEY, a INT, b INT, c INT DEFAULT 5 CHECK (c > 0), d INT);
@@ -18,6 +19,7 @@ statement ok
 CREATE VIEW atu_v AS SELECT a FROM atu_t WHERE d > 0;
 
 
+onlyif postgres
 statement error
 ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
 ----
@@ -25,19 +27,38 @@ db error: ERROR: cannot alter type of a column used by a view or rule
 DETAIL: rule _RETURN on view atu_v depends on column "a"
 
 
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+
+
+skipif postgres
+query
+SELECT pg_typeof(a) AS type, a FROM atu_v;
+----
+type	a
+bigint	10
+
+
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE INT;
+
+
+# Nothing of the statement happens when the view doesn't work with the new type.
+onlyif postgres
 statement error
-ALTER TABLE atu_t ALTER COLUMN d SET DATA TYPE TEXT USING d::text;
+ALTER TABLE atu_t ADD COLUMN e INT, ALTER COLUMN d SET DATA TYPE DATE USING DATE '2020-01-01';
 ----
 db error: ERROR: cannot alter type of a column used by a view or rule
 DETAIL: rule _RETURN on view atu_v depends on column "d"
 
 
-# Nothing of the statement happens.
+skipif postgres
 statement error
-ALTER TABLE atu_t ADD COLUMN e INT, ALTER COLUMN a TYPE BIGINT;
+ALTER TABLE atu_t ADD COLUMN e INT, ALTER COLUMN d SET DATA TYPE DATE USING DATE '2020-01-01';
 ----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: rule _RETURN on view atu_v depends on column "a"
+db error: ERROR: cannot alter table "atu_t" because view atu_v does not fit it any more<slt:ignore>
 
 
 query
@@ -72,11 +93,25 @@ statement ok
 ALTER TABLE atu_t ALTER COLUMN e TYPE BIGINT;
 
 
+onlyif postgres
 statement error
 ALTER TABLE atu_t ALTER COLUMN b TYPE INT;
 ----
 db error: ERROR: cannot alter type of a column used by a view or rule
 DETAIL: rule _RETURN on view atu_star depends on column "b"
+
+
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN b TYPE INT;
+
+
+skipif postgres
+query
+SELECT pg_typeof(b) AS b, pg_typeof(c) AS c FROM atu_star;
+----
+b	c
+integer	bigint
 
 
 statement ok
@@ -91,11 +126,37 @@ statement ok
 CREATE FUNCTION atu_string() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(b) FROM atu_t';
 
 
+onlyif postgres
 statement error
 ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
 ----
 db error: ERROR: cannot alter type of a column used by a function or procedure
 DETAIL: function atu_tree(integer) depends on column "a"
+
+
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+
+
+skipif postgres
+query
+SELECT pg_typeof(atu_tree(1)) AS type;
+----
+type
+integer
+
+
+skipif postgres
+statement error
+ALTER TABLE atu_t ALTER COLUMN a TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: cannot alter table "atu_t" because function atu_tree(integer) does not fit it any more<slt:ignore>
+
+
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE INT;
 
 
 statement ok
@@ -132,11 +193,34 @@ statement ok
 CREATE TRIGGER atu_g AFTER UPDATE OF a ON atu_t FOR EACH STATEMENT INSERT INTO atu_log VALUES (1);
 
 
+onlyif postgres
 statement error
 ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
 ----
 db error: ERROR: cannot alter type of a column used in a trigger definition
 DETAIL: trigger atu_g on table atu_t depends on column "a"
+
+
+skipif postgres
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+
+
+skipif postgres
+statement ok
+UPDATE atu_t SET a = a;
+
+
+onlyif postgres
+statement ok
+INSERT INTO atu_log VALUES (1);
+
+
+query
+SELECT count(*) AS fired FROM atu_log;
+----
+fired
+1
 
 
 statement ok

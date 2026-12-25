@@ -296,11 +296,16 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 # DOCS_TEST_BODY
 
-statement error
+statement ok
 ALTER TABLE orders ALTER COLUMN total TYPE NUMERIC(12, 2);
+
+query
+SELECT column_name, data_type, numeric_precision
+FROM information_schema.columns
+WHERE table_name = 'open_orders' AND column_name = 'total';
 ----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: rule _RETURN on view open_orders depends on column "total"
+column_name	data_type	numeric_precision
+total	numeric	12
 
 
 # DOCS_TEST: star

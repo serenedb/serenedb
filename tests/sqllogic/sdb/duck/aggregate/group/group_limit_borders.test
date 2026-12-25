@@ -2,7 +2,7 @@ show-column-names false
 control comparemode duckdb
 
 statement ok
-PRAGMA explain_output = 'PHYSICAL_ONLY'
+SET explain_output = 'PHYSICAL_ONLY'
 
 statement ok
 SET explain_output_format = 'CLI'

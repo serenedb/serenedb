@@ -12,10 +12,10 @@ statement ok
 CREATE TABLE numbers AS SELECT i FROM range(491520) r(i)
 
 statement ok
-PRAGMA enable_profiling = 'json'
+SET enable_profiling = 'json'
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json'
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json'
 
 statement ok
 SET tracked_metrics = ['system.total_memory_allocated']

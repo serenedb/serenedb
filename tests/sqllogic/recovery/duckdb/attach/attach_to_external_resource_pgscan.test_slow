@@ -175,7 +175,16 @@ CALL register_external_resource_type('count@local', kind := 'catalog',
 
 # Use a second PostgreSQL database for conflicts and replacements. Equal endpoints can reuse an attachment.
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS taken (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS taken (TYPE postgres);
 
 statement error
 ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS taken;
@@ -196,7 +205,7 @@ statement ok
 ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS replaced;
 
 statement ok
-ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS replaced (TYPE postgres);
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS replaced (TYPE postgres);
 
 query
 SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'destroy_seq';
@@ -221,10 +230,10 @@ statement ok
 BEGIN;
 
 statement ok
-ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS failed_replace (TYPE postgres);
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS failed_replace (TYPE postgres);
 
 statement ok
-ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS also_replaced (TYPE postgres);
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS also_replaced (TYPE postgres);
 
 connection observer
 query
@@ -245,10 +254,10 @@ also_replaced	ok	f
 failed_replace	error	t
 
 query
-SELECT * FROM postgres_query('failed_replace', 'SELECT current_database() AS db');
+SELECT * FROM postgres_query('failed_replace', 'SELECT current_database() = ''${__DATABASE__}'' AS replaced');
 ----
-db
-postgresscanner
+replaced
+t
 
 statement ok
 DETACH failed_replace;

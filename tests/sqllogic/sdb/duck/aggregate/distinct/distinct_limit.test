@@ -11,7 +11,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # the groups of the OFFSET count too
 statement ok

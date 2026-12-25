@@ -27,5 +27,6 @@ https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credent
 https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
 clickhouse_clear_cache dropped
 clickhouse_configure_pool dropped
+postgres_configure_pool dropped
 pragma_collations dropped
 pragma_table_info dropped

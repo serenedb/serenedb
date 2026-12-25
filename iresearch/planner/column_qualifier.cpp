@@ -213,6 +213,14 @@ std::unique_ptr<ParsedExpression> RowOf(const Binding& binding) {
   return FunctionExpression::Builtin(Identifier{kWholeRow}, std::move(fields));
 }
 
+sdb::catalog::Oid RowTypeOf(const Binding& binding) {
+  const auto* relation = binding.row_follows ? binding.GetRelation() : nullptr;
+  return relation ? sdb::catalog::OwnTypesOf(
+                      *std::get<sdb::catalog::LocalRelation>(*relation).object)
+                      .type
+                  : 0;
+}
+
 std::vector<Identifier> RowNames(const ParsedExpression& row) {
   if (row.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return {};
@@ -296,7 +304,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
     return nullptr;
   }
   if (auto recorder = _binder.GetRecorder()) {
-    recorder->Row(column.node, binding->row_follows ? 0 : binding->node);
+    recorder->Row(column.node, binding->row_follows ? 0 : binding->node,
+                  RowTypeOf(*binding));
     RecordTable(column, parts.size(), *binding);
   }
   auto row = RowOf(*binding);

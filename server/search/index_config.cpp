@@ -193,7 +193,8 @@ bool IndexConfig::IsKeywordField(irs::field_id field) const noexcept {
 duckdb::LogicalType IndexConfig::ExpressionType(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
-  return key ? key->type : duckdb::LogicalType::INVALID;
+  return key && !key->expression.empty() ? key->type
+                                         : duckdb::LogicalType::INVALID;
 }
 
 std::string_view IndexConfig::ExpressionText(

@@ -562,12 +562,23 @@ void Binder::NoteText(const ConstantExpression& constant) {
   }
 }
 
-void Binder::NoteCaller(ParsedExpression& argument) const {
-  if (argument.scope == 0) {
-    argument.scope = std::min<uint32_t>(scope->number, NamedText::kFarScope);
+void Binder::NoteCaller(ParsedExpression& argument) {
+  auto& calls = global_binder_state->calls;
+  const auto site = GetCallSite();
+  auto known = std::ranges::find_last(calls, site).begin();
+  if (known == calls.end() && calls.size() < NamedText::kFarCall - 1) {
+    known = calls.insert(calls.end(), site);
   }
-  ParsedExpressionIterator::EnumerateChildren(
-    argument, [&](ParsedExpression& child) { NoteCaller(child); });
+  const auto number = known == calls.end()
+                        ? NamedText::kFarCall
+                        : static_cast<uint16_t>(known - calls.begin() + 1);
+  const auto mark = [&](this const auto& self, ParsedExpression& part) -> void {
+    if (part.scope == 0) {
+      part.scope = number;
+    }
+    ParsedExpressionIterator::EnumerateChildren(part, self);
+  };
+  mark(argument);
 }
 
 std::unique_ptr<ParsedExpression> Binder::KeepBound(

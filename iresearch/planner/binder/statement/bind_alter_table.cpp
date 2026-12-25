@@ -455,38 +455,8 @@ class TableAlteration final {
     return column;
   }
 
-  void RefuseUsed(const Column& column) const {
-    const auto& view = _draft.View();
-    view.ForEachReference(column.oid, [&](const auto& key) {
-      const auto where = [&] -> std::string_view {
-        switch (key.kind) {
-          case Kind::View:
-            return "by a view or rule";
-          case Kind::Function:
-            return "by a function or procedure";
-          case Kind::Trigger:
-            return "in a trigger definition";
-          default:
-            return {};
-        }
-      }();
-      if (where.empty()) {
-        return;
-      }
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot alter type of a column used ", where),
-        ERR_DETAIL(sdb::catalog::DescribeDefinition(_draft.Names(),
-                                                    view.Get(key.object)),
-                   " depends on column \"", column.name, "\""));
-    });
-  }
-
   void Convert(Column& column, LogicalType type,
                std::unique_ptr<ParsedExpression> value) {
-    if (!type.EqualsIncludingCollation(column.type)) {
-      RefuseUsed(column);
-    }
     if (auto* known = ConversionOf(column.oid)) {
       known->value = std::move(value);
     } else {

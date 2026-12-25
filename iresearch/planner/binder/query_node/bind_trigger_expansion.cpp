@@ -437,16 +437,26 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   BoundStatement result;
   auto returning = std::exchange(ReturningOf(node), {});
   const auto index = GenerateTableIndex();
+  std::vector<std::unique_ptr<ParsedExpression>> written_columns;
   if (!returning.empty()) {
     std::vector<ColumnIndex> returned;
     returned.reserve(target.columns.size());
     for (size_t i = 0; i < target.columns.size(); ++i) {
       returned.emplace_back(i);
     }
-    result = BindReturning(std::move(returning),
-                           WrittenRows(node, target, index, returned));
+    auto rows = WrittenRows(node, target, index, returned);
+    const auto virtual_columns = rows->virtual_columns;
+    result = BindReturning(std::move(returning), std::move(rows));
+    written_columns.reserve(returned.size());
+    for (const auto& column : target.columns) {
+      written_columns.push_back(
+        std::make_unique<ColumnRefExpression>(Identifier{column.name}));
+    }
     for (auto i = target.columns.size(); i < returned.size(); ++i) {
-      base.virtual_columns.push_back(returned[i].GetPrimaryIndex());
+      const auto id = returned[i].GetPrimaryIndex();
+      base.virtual_columns.push_back(id);
+      written_columns.push_back(std::make_unique<ColumnRefExpression>(
+        Identifier{absl::StrCat(kHiddenColumn, virtual_columns.at(id).name)}));
     }
   }
 
@@ -456,8 +466,11 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   };
   const auto written = name("rows");
   auto chain = SelectFrom(written);
-  chain->select_list.push_back(
-    result.plan ? std::make_unique<StarExpression>() : CountOfRows());
+  if (result.plan) {
+    chain->select_list = std::move(written_columns);
+  } else {
+    chain->select_list.push_back(CountOfRows());
+  }
   auto& ctes = chain->cte_map.map;
   const auto add_bodies = [&](TriggerTiming timing) {
     for (const auto* trigger : triggers) {

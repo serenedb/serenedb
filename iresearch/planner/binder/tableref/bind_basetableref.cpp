@@ -233,6 +233,7 @@ ShownColumns ListedColumns(const SeenRelation& seen,
     }
   }
   const auto place_of = [&](size_t i) { return is_moved ? places[i] : i; };
+  const bool by_name = !seen.columns.empty() && seen.columns[0].column == 0;
   ShownColumns shown;
   shown.names.bound.reserve(columns.size());
   shown.names.shown.reserve(columns.size());
@@ -242,7 +243,7 @@ ShownColumns ListedColumns(const SeenRelation& seen,
     const auto place = place_of(i);
     const auto* known = listed[place];
     const auto& now = *columns[place].type;
-    const bool converts = known && !IsSameType(known->type, now);
+    const bool converts = known && by_name && !IsSameType(known->type, now);
     AddName(shown.names, known, columns[place].name);
     if (known && known->name != columns[place].name) {
       shown.renamed.emplace_back(i, Identifier{columns[place].name});
@@ -595,6 +596,17 @@ std::span<const ViewColumn> Binder::ColumnsOfView(
   return definition.text_columns.Add(std::move(columns));
 }
 
+BoundStatement Binder::BindQueryOf(const sdb::catalog::Object& view) {
+  const auto& owner = OwnerOf(view);
+  auto acting = scope->lookup.ActsAs();
+  acting.lookups = &owner;
+  acting.privileges = &owner;
+  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
+  auto& body = binder->ScopeOf(
+    view, View().VersionOf(view.header.oid).PlaceOf(view), acting);
+  return binder->BindBody(view, body, nullptr);
+}
+
 BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
                                 TableRefUse use, sdb::catalog::AclMode target,
                                 const BoundAtClause* at) {
@@ -724,6 +736,12 @@ BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
 
 BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
                             sdb::catalog::AclMode target) {
+  if (ref.in_text != 0) {
+    auto& found = global_binder_state->relations_in_texts[ref.in_text - 1];
+    if (found.cte) {
+      return BindReference(ref, *found.cte);
+    }
+  }
   const bool may_be_cte =
     !ref.reference && ref.in_text == 0 && use == TableRefUse::READ;
   optional_ptr<CTEBinding> cte;
@@ -738,7 +756,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   const auto& name = ref.GetQualifiedName();
   auto found = [&] -> std::optional<Relation> {
     if (ref.in_text != 0) {
-      return global_binder_state->relations_in_texts[ref.in_text - 1];
+      return global_binder_state->relations_in_texts[ref.in_text - 1].relation;
     }
     if (ref.reference) {
       return std::nullopt;

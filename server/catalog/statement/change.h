@@ -86,11 +86,13 @@ class Change final {
 
   void Set(Oid oid, Operation operation);
   const Object& Add(Object object);
-  void FollowRow(const Object& before, const Object& after);
+  void AddUser(Oid user);
+  void Follow(const Object& before, const Object& after);
+  void FollowRow(const Object& after, bool is_retyped);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;
-  void CheckUsers() const;
+  void FollowUsers() const;
 
   duckdb::ClientContext& _context;
   Lookup _names;

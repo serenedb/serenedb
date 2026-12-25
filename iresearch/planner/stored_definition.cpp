@@ -87,6 +87,7 @@ using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;
 using sdb::catalog::ViewDefinition;
+using sdb::catalog::VisitTree;
 using sdb::connector::RelationColumn;
 using FunctionBody = decltype(FunctionDefinition::body);
 
@@ -597,25 +598,23 @@ void CheckBody(Binder& binder, const CatalogView& view,
   }
 }
 
-void BindAgain(ClientContext& context, const Object& object) {
+std::vector<LogicalType> BindAgain(ClientContext& context,
+                                   const Object& object) {
   const auto binder = Binder::CreateBinder(context);
   binder->Scope().unchecked = true;
   if (object.header.kind == Kind::View) {
-    BaseTableRef view{QualifiedName{object.header.name}};
-    view.reference.oid = object.header.oid;
-    view.seen.name = object.header.name;
-    TableRef& relation = view;
-    binder->Bind(relation);
-    return;
+    auto types = binder->BindQueryOf(object).types;
+    absl::c_transform(types, types.begin(), WithoutRemoteName);
+    return types;
   }
   if (const auto* trigger = object.If<sdb::catalog::TriggerDefinition>()) {
     const auto body = trigger->body->Copy();
     binder->BindTrigger(object, *body, trigger->seen, 0);
-    return;
+    return {};
   }
   const auto& function = object.As<FunctionDefinition>();
   if (std::holds_alternative<std::string>(function.body)) {
-    return;
+    return {};
   }
   binder->Enter(binder->ScopeOf(object));
   auto body = PlainBody(function, function.body);
@@ -623,6 +622,7 @@ void BindAgain(ClientContext& context, const Object& object) {
   const auto bound = InBody(
     object, [&] { return binder->BindBody(object, std::move(body)); });
   CheckResult(context, function, bound.types, gives);
+  return {};
 }
 
 const Object* FindBuiltinCall(const FunctionExpression& call) {

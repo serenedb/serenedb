@@ -238,6 +238,8 @@ struct BoundMacroArgument {
 };
 
 struct CallSite {
+  bool operator==(const CallSite&) const = default;
+
   Binder* binder = nullptr;
   BodyScope* scope = nullptr;
   size_t outside_body = 0;
@@ -278,7 +280,6 @@ struct BodyScope {
   std::shared_ptr<const sdb::catalog::RunScope> run;
   std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   const sdb::catalog::Object* server = nullptr;
-  uint32_t number = 0;
   sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
   bool unchecked = false;
   bool trusted = false;
@@ -298,13 +299,17 @@ struct UnfoldedQuery {
 };
 
 struct NamedText {
-  static constexpr uint16_t kFarScope =
-    (1 << ParsedExpression::kScopeBits) - 1;
+  static constexpr uint16_t kFarCall = (1 << ParsedExpression::kScopeBits) - 1;
 
   std::string text;
   ObjectMark reference;
   uint32_t node = 0;
-  uint16_t scope = 0;
+  uint16_t call = 0;
+};
+
+struct RelationInText {
+  std::optional<sdb::catalog::Relation> relation;
+  optional_ptr<CTEBinding> cte;
 };
 
 struct WriteTarget {
@@ -377,9 +382,7 @@ struct OpenCTE {
 
 struct GlobalBinderState {
   BodyScope& AddScope(sdb::catalog::Lookup lookup) {
-    auto& added = scopes.emplace_back(std::move(lookup));
-    added.number = static_cast<uint32_t>(scopes.size());
-    return added;
+    return scopes.emplace_back(std::move(lookup));
   }
 
   idx_t bound_tables = 0;
@@ -405,7 +408,8 @@ struct GlobalBinderState {
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
-  std::vector<sdb::catalog::Relation> relations_in_texts;
+  std::vector<RelationInText> relations_in_texts;
+  std::vector<CallSite> calls;
   std::shared_ptr<PlanningReads> reads;
   uint32_t open_calls = 0;
 };
@@ -583,7 +587,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     sdb::catalog::AclMode target = sdb::catalog::AclMode::NoRights);
 
   void NoteText(const ConstantExpression& constant);
-  void NoteCaller(ParsedExpression& argument) const;
+  void NoteCaller(ParsedExpression& argument);
   std::unique_ptr<ParsedExpression> KeepBound(
     std::unique_ptr<Expression> value,
     optional_ptr<const ExpressionBinder> owner = nullptr, idx_t depth = 0);
@@ -609,6 +613,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::Object* ViewAt(TableIndex index) const;
   BoundStatement BindBody(const sdb::catalog::Object& function,
                           RoutineBody body);
+  BoundStatement BindQueryOf(const sdb::catalog::Object& view);
   void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
                    const SeenRelation& rows, uint32_t node);
   std::unique_ptr<TableRef> ReaderFor(const FileRef& file);

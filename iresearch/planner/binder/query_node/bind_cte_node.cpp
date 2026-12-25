@@ -137,7 +137,8 @@ BoundStatement Binder::BindNode(QueryNode& node) {
   idx_t writes = 0;
   for (auto& [name, cte] : node.cte_map.map) {
     const auto type = cte->query_node->type;
-    if (HasSideEffects(type) && parent && !cte->is_trigger_generated) {
+    if (HasSideEffects(type) && parent && !cte->is_trigger_generated &&
+        !cte->is_at_top_of_body) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("WITH clause containing a ",
                               type == QueryNodeType::COPY_QUERY_NODE

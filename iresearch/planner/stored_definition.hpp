@@ -86,7 +86,8 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
 
 void CheckBody(Binder& binder, const sdb::catalog::CatalogView& view,
                const sdb::catalog::Object& function);
-void BindAgain(ClientContext& context, const sdb::catalog::Object& object);
+std::vector<LogicalType> BindAgain(ClientContext& context,
+                                   const sdb::catalog::Object& object);
 
 const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
 void ReferToTypes(Binder& binder, ParsedExpression& tree);

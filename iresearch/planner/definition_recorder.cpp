@@ -299,14 +299,15 @@ void DefinitionRecorder::Star(uint32_t node) {
   }
 }
 
-void DefinitionRecorder::Row(uint32_t node, uint32_t relation) {
+void DefinitionRecorder::Row(uint32_t node, uint32_t relation,
+                             sdb::catalog::Oid type) {
   if (node == 0) {
     return;
   }
   if (_rows_of == 0) {
     Star(relation);
   }
-  _answers[node].column = _rows_of;
+  _answers[node].column = _rows_of != 0 ? _rows_of : type;
 }
 
 void DefinitionRecorder::Column(uint32_t node, sdb::catalog::Oid column,

@@ -555,7 +555,7 @@ void Binder::NoteRead(const Binding& binding, column_t column,
   const auto* local = std::get_if<sdb::catalog::LocalRelation>(relation);
   recorder->Column(
     written.node,
-    local && local->directory ? 0 : binding.SourceOf(column).column, fields);
+    local && !local->directory ? binding.SourceOf(column).column : 0, fields);
 }
 
 void Binder::NotePositions(const Binding& binding, idx_t count) {

@@ -30,7 +30,6 @@
 #include <deque>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/parser/common_table_expression_info.hpp>
-#include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/conjunction_expression.hpp>
@@ -95,8 +94,6 @@ constexpr std::string_view kOldRow = "old";
 struct ItemColumn {
   std::string_view known;
   std::string_view now;
-  const duckdb::LogicalType* type = nullptr;
-  bool is_converted = false;
 };
 
 struct Scope;
@@ -359,6 +356,7 @@ class CurrentNames final {
   void Enter(const duckdb::QueryNode& node);
   void Leave(const duckdb::QueryNode& node);
   void Read(const duckdb::ParsedExpression& node);
+  bool IsWholeRow(const duckdb::ColumnRefExpression& reference) const;
   void Read(const duckdb::ColumnRefExpression& reference);
   void Read(const duckdb::StarExpression& star);
   void Read(const duckdb::TableRef& node);
@@ -611,8 +609,7 @@ void CurrentNames::Describe(Item& item, const Object& relation,
       _columns.try_emplace(column.column, it->second);
     }
     const bool keeps = i < aliases.size() || it == names.end();
-    item.columns.try_emplace(column.column, known, keeps ? known : it->second,
-                             &column.type);
+    item.columns.try_emplace(column.column, known, keeps ? known : it->second);
     item.known.try_emplace(known, column.column);
   }
   for (const auto& [oid, name] : names) {
@@ -627,11 +624,6 @@ void CurrentNames::Describe(Item& item, const Object& relation,
                        (place >= seen.columns.size() ||
                         seen.columns[place].column != column.oid);
     ++place;
-    if (const auto it = item.columns.find(column.oid);
-        it != item.columns.end() && *it->second.type != column.type) {
-      it->second.is_converted = true;
-      item.is_changed = true;
-    }
   });
 }
 
@@ -822,10 +814,9 @@ void CurrentNames::HideFrom(const duckdb::MergeQueryNode& merge) {
   if (merge.using_columns.empty()) {
     return;
   }
-  const bool is_split = absl::c_any_of(target.columns, [&](const auto& each) {
-    const auto& column = each.second;
-    return column.known != column.now &&
-           absl::c_linear_search(merge.using_columns, column.known);
+  const bool is_split = absl::c_any_of(target.columns, [&](const auto& column) {
+    const auto& [known, now] = column.second;
+    return known != now && absl::c_linear_search(merge.using_columns, known);
   });
   if (is_split) {
     _split.insert(&merge);
@@ -870,9 +861,18 @@ void CurrentNames::Read(const duckdb::ParsedExpression& node) {
   }
 }
 
+bool CurrentNames::IsWholeRow(
+  const duckdb::ColumnRefExpression& reference) const {
+  if (reference.column == 0) {
+    return false;
+  }
+  const auto& relation = _view.Holding(reference.column);
+  return relation && OwnTypesOf(*relation).type == reference.column;
+}
+
 void CurrentNames::Read(const duckdb::ColumnRefExpression& reference) {
   const auto& names = reference.ColumnNames();
-  const bool is_marked = reference.column != 0;
+  const bool is_marked = reference.column != 0 && !IsWholeRow(reference);
   if (!is_marked && _in_trigger && names.size() > 1 &&
       IsRowOfTrigger(names.front())) {
     return;
@@ -1145,7 +1145,8 @@ bool CurrentNames::ResolveToOutput(Use& use, const Scope& scope, size_t part) {
 void CurrentNames::Resolve(Use& use) {
   const auto& reference = *use.reference;
   const auto& names = reference.ColumnNames();
-  const bool is_marked = reference.column != 0;
+  const bool is_row = IsWholeRow(reference);
+  const bool is_marked = reference.column != 0 && !is_row;
   use.part = reference.ColumnPart();
   if (use.is_order && ResolveToOutput(use, *use.scope, 0)) {
     return;
@@ -1158,6 +1159,14 @@ void CurrentNames::Resolve(Use& use) {
       if (!IsVisible(use, *item, time)) {
         continue;
       }
+      if (is_row) {
+        if (names.back() == item->known_name && item->relation &&
+            OwnTypesOf(*item->relation).type == reference.column) {
+          item->has_row = true;
+          return;
+        }
+        continue;
+      }
       if (const auto part = PartOf(*item, reference)) {
         use.item = item;
         use.home = scope;
@@ -1168,10 +1177,9 @@ void CurrentNames::Resolve(Use& use) {
         }
         return;
       }
-      const bool is_row = !is_marked && names.size() == 1 &&
-                          names.front() == item->known_name;
-      item->has_row |= is_row && item->relation;
-      is_unclear |= is_row || (!is_marked && MayShow(*item, names));
+      is_unclear |= !is_marked &&
+                    (MayShow(*item, names) ||
+                     (names.size() == 1 && names.front() == item->known_name));
     }
     if (!is_unclear &&
         ResolveToOutput(use, *scope,
@@ -1242,11 +1250,10 @@ bool CurrentNames::NeedsList(const Item& item) const {
            });
   }
   return item.is_changed ||
-         absl::c_any_of(item.columns, [&](const auto& each) {
-           const auto& column = each.second;
-           return column.known != column.now &&
-                  (item.seen->complete || item.passes_names ||
-                   _loose.contains(column.known));
+         absl::c_any_of(item.columns, [&](const auto& column) {
+           const auto& [known, now] = column.second;
+           return known != now && (item.seen->complete || item.passes_names ||
+                                   _loose.contains(known));
          });
 }
 
@@ -1566,17 +1573,9 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   known.reserve(columns.size());
   for (const auto& column : columns) {
     const auto* name = NameOf(column.column);
-    std::unique_ptr<duckdb::ParsedExpression> output =
-      std::make_unique<duckdb::ColumnRefExpression>(
-        Identifier{name ? *name : column.name});
-    const auto it = item.columns.find(column.column);
-    const bool is_converted =
-      it != item.columns.end() && it->second.is_converted;
-    if (is_converted) {
-      output = std::make_unique<duckdb::CastExpression>(column.type,
-                                                        std::move(output));
-    }
-    if (is_converted || (name && *name != column.name)) {
+    auto output = std::make_unique<duckdb::ColumnRefExpression>(
+      Identifier{name ? *name : column.name});
+    if (name && *name != column.name) {
       output->SetAlias(Identifier{column.name});
     }
     outputs.push_back(std::move(output));
@@ -1677,6 +1676,9 @@ void CurrentNames::Write(duckdb::ColumnRefExpression& reference) {
                     use->item ? QualifierOf(*use->item) : kOutputs);
       return;
     }
+  }
+  if (IsWholeRow(reference)) {
+    return;
   }
   const bool of_row =
     _in_trigger && names.size() > 1 && IsRowOfTrigger(names.front());

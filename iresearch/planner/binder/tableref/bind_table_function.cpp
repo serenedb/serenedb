@@ -191,29 +191,27 @@ void Binder::FindTablesInTexts(const Value& names, SubqueryRef& tables) {
       return;
     }
     auto& table = from.Cast<BaseTableRef>();
-    const bool is_callers = constant && constant->scope != 0 &&
-                            constant->scope != scope->number;
-    if (!is_callers && GetCTEBinding(table.GetQualifiedName())) {
+    const auto call = constant ? constant->call : 0;
+    if (call == NamedText::kFarCall) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+        ERR_MSG("query_table() cannot find \"", text,
+                "\": the statement uses too many functions and views"));
+    }
+    const auto site =
+      call == 0 ? GetCallSite() : global_binder_state->calls[call - 1];
+    RelationInText found;
+    found.cte = site.binder->GetCTEBinding(table.GetQualifiedName());
+    if (found.cte && call == 0) {
       return;
     }
-    auto relation = [&] {
-      if (!is_callers) {
-        return GetNamedRelation(text, NoRights, constant);
-      }
-      if (constant->scope == NamedText::kFarScope) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
-          ERR_MSG("query_table() cannot find \"", text,
-                  "\": the statement uses too many functions and views"));
-      }
-      SDB_ASSERT(constant->scope <= global_binder_state->scopes.size());
-      const auto inside =
-        Inside(global_binder_state->scopes[constant->scope - 1]);
-      return GetNamedRelation(text, NoRights, constant);
-    }();
-    auto& found = global_binder_state->relations_in_texts;
-    found.push_back(std::move(relation));
-    table.in_text = static_cast<uint32_t>(found.size());
+    if (!found.cte) {
+      const auto inside = Inside(*site.scope);
+      found.relation = GetNamedRelation(text, NoRights, constant);
+    }
+    auto& in_texts = global_binder_state->relations_in_texts;
+    in_texts.push_back(std::move(found));
+    table.in_text = static_cast<uint32_t>(in_texts.size());
   };
   auto& query = *tables.subquery->node;
   if (names.type().id() == LogicalTypeId::VARCHAR) {

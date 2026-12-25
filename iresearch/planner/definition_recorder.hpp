@@ -68,7 +68,7 @@ class DefinitionRecorder final {
                    const LogicalType& type);
   void Star(uint32_t node);
   void ReadsRowsOf(sdb::catalog::Oid relation) noexcept { _rows_of = relation; }
-  void Row(uint32_t node, uint32_t relation);
+  void Row(uint32_t node, uint32_t relation, sdb::catalog::Oid type);
   void Column(uint32_t node, sdb::catalog::Oid column, uint32_t fields);
   void Field(uint32_t node, uint32_t parts_after, sdb::catalog::Oid column);
   void StarOfValue(uint32_t node, const LogicalType& row,

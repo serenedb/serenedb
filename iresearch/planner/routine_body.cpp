@@ -274,6 +274,9 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition,
     IsMacro(definition) ? std::span<const Identifier>{} : names;
   if (query) {
     writes = Writes(*query);
+    for (auto& [_, cte] : query->cte_map.map) {
+      cte->is_at_top_of_body = true;
+    }
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
       *query, [&](std::unique_ptr<ParsedExpression>& child) {
         NameParameters(child, positions);

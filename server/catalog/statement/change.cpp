@@ -31,6 +31,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -106,6 +107,24 @@ std::vector<Field> FieldsOf(const Object& relation) {
   return fields;
 }
 
+bool IsBoundAgain(Kind kind) {
+  return kind == Kind::View || kind == Kind::Function || kind == Kind::Trigger;
+}
+
+std::vector<Field> RetypedColumns(const Object& before, const Object& after) {
+  std::vector<Field> retyped;
+  const auto known = FieldsOf(before);
+  for (const auto& field : FieldsOf(after)) {
+    const auto it = absl::c_find_if(
+      known, [&](const Field& other) { return other.oid == field.oid; });
+    if (it != known.end() &&
+        !it->type->EqualsIncludingCollation(*field.type)) {
+      retyped.push_back(field);
+    }
+  }
+  return retyped;
+}
+
 enum class RowChange : uint8_t {
   None,
   Names,
@@ -179,7 +198,7 @@ const Object& Change::Put(Object object) {
   const auto* before = Find(object.header.oid);
   const auto& put = Add(std::move(object));
   if (before) {
-    FollowRow(*before, put);
+    Follow(*before, put);
   }
   return put;
 }
@@ -192,31 +211,45 @@ const Object& Change::Add(Object object) {
   return *put;
 }
 
-void Change::FollowRow(const Object& before, const Object& after) {
+void Change::AddUser(Oid user) {
+  if (!absl::c_linear_search(_users, user)) {
+    _users.push_back(user);
+  }
+}
+
+void Change::Follow(const Object& before, const Object& after) {
   const auto how = CompareRows(before, after);
   if (how == RowChange::None) {
     return;
   }
+  if (_refusal.empty()) {
+    _refusal = absl::StrCat("cannot alter ", NounOf(after), " \"",
+                            after.header.name, "\"");
+  }
+  if (how == RowChange::Types) {
+    for (const auto& column : RetypedColumns(before, after)) {
+      View().ForEachReference(column.oid, [&](const ReferenceKey& key) {
+        if (IsBoundAgain(key.kind)) {
+          AddUser(key.object);
+        } else if (key.kind == Kind::Index && after.header.kind == Kind::View) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG(_refusal, " because ",
+                    DescribeDependent(_names, *Find(key.object)),
+                    " stores the values of column \"", column.name,
+                    "\" of view \"", after.header.name, "\""));
+        }
+      });
+    }
+  }
+  FollowRow(after, how == RowChange::Types);
+}
+
+void Change::FollowRow(const Object& after, bool is_retyped) {
   const auto row = duckdb::TypeOf(after);
-  const auto altered = absl::StrCat("cannot alter ", NounOf(after), " \"",
-                                    after.header.name, "\"");
   const auto refuse = [&](std::string_view user) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG(altered, " because ", user, " uses its row type"));
-  };
-  const auto follow_tree = [&](const Object& user, Oid part) {
-    const auto kind = user.header.kind;
-    if (how == RowChange::Types ||
-        !(kind == Kind::View || kind == Kind::Function ||
-          kind == Kind::Trigger)) {
-      refuse(DescribeDefinition(_names, user, part));
-    }
-    if (!absl::c_linear_search(_users, user.header.oid)) {
-      _users.push_back(user.header.oid);
-    }
-    if (_refusal.empty()) {
-      _refusal = altered;
-    }
+                    ERR_MSG(_refusal, " because ", user, " uses its row type"));
   };
   irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
   std::vector<Oid> types;
@@ -244,9 +277,13 @@ void Change::FollowRow(const Object& before, const Object& after) {
                                   user->running}));
         }
       }
-      if (how != RowChange::Names &&
-          absl::c_binary_search(UsesInTrees(*user), type)) {
-        follow_tree(*user, key.part);
+      if (!absl::c_binary_search(UsesInTrees(*user), type)) {
+        return;
+      }
+      if (IsBoundAgain(user->header.kind)) {
+        AddUser(key.object);
+      } else if (is_retyped) {
+        refuse(DescribeDefinition(_names, *user, key.part));
       }
     });
   }
@@ -286,21 +323,11 @@ void Change::Warn(int code, std::string_view message) {
 
 void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
-  irs::containers::FlatHashSet<Oid> seen{_users.begin(), _users.end()};
-  const auto add_users = [&](Oid of) {
-    View().ForEachReference(of, [&](const ReferenceKey& key) {
-      if ((key.kind == Kind::View || key.kind == Kind::Function ||
-           key.kind == Kind::Trigger) &&
-          seen.insert(key.object).second) {
-        _users.push_back(key.object);
-      }
-    });
-  };
-  auto next = _users.size();
-  add_users(changed.header.oid);
-  for (; next != _users.size(); ++next) {
-    add_users(_users[next]);
-  }
+  View().ForEachReference(changed.header.oid, [&](const ReferenceKey& key) {
+    if (IsBoundAgain(key.kind)) {
+      AddUser(key.object);
+    }
+  });
 }
 
 void Change::Claim(const Object& relation,
@@ -346,12 +373,31 @@ void Change::ClaimLayouts() const {
   }
 }
 
-void Change::CheckUsers() const {
+void Change::FollowUsers() const {
   for (const auto oid : _users) {
-    if (const auto& user = _context.View().Find(oid)) {
-      BindUser(_names, *user, _refusal,
-               [&] { duckdb::BindAgain(_context, *user); });
+    const auto user = _context.View().Find(oid);
+    if (!user) {
+      continue;
     }
+    std::vector<duckdb::LogicalType> types;
+    BindUser(_names, *user, _refusal,
+             [&] { types = duckdb::BindAgain(_context, *user); });
+    const auto* view = user->If<ViewDefinition>();
+    if (!view || absl::c_equal(view->columns, types,
+                               [](const ViewColumn& column, const auto& type) {
+                                 return column.type.EqualsIncludingCollation(
+                                   type);
+                               })) {
+      continue;
+    }
+    auto definition = std::make_shared<ViewDefinition>(*view);
+    for (auto [column, type] : std::views::zip(definition->columns, types)) {
+      column.type = std::move(type);
+    }
+    Change change{_context};
+    change._refusal = _refusal;
+    change.Put(*user, std::move(definition));
+    std::move(change).Apply();
   }
 }
 
@@ -369,7 +415,7 @@ void Change::Apply() && {
     transaction.Writes().ReplaceRows(std::static_pointer_cast<search::Store>(
       _context.View().Get(oid).running));
   }
-  CheckUsers();
+  FollowUsers();
 }
 
 void BindUser(const Lookup& names, const Object& user, std::string_view refusal,

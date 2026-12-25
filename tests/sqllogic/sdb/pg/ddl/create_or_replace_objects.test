@@ -216,31 +216,42 @@ id
 3
 
 
-# The column may change its type: the views have the types of the day when they
-# were made, so the values are converted.
-statement ok
-CREATE VIEW coro_dep_abs AS SELECT abs(id) AS n FROM coro_dep;
-
-
+# The column may change its type, and the views follow it. A view that doesn't
+# work with the new type refuses the replace.
 statement ok
 CREATE OR REPLACE TABLE coro_dep AS SELECT '-4' AS id;
 
 
 query
-SELECT v.id, a.n, pg_typeof(v.id) AS type FROM coro_dep_v v, coro_dep_abs a;
+SELECT id, pg_typeof(id) AS type FROM coro_dep_v;
 ----
-id	n	type
--4	4	integer
+id	type
+-4	text
 
 
 statement ok
-CREATE OR REPLACE TABLE coro_dep AS SELECT 'x' AS id;
+CREATE OR REPLACE TABLE coro_dep AS SELECT -5 AS id;
+
+
+statement ok
+CREATE VIEW coro_dep_abs AS SELECT abs(id) AS n FROM coro_dep;
 
 
 statement error
-SELECT id FROM coro_dep_v;
+CREATE OR REPLACE TABLE coro_dep AS SELECT '-4' AS id;
 ----
-db error: ERROR: Could not convert string 'x' to INT32<slt:ignore>
+db error: ERROR: cannot replace table coro_dep because view coro_dep_abs does not fit it any more<slt:ignore>
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT -4::BIGINT AS id;
+
+
+query
+SELECT v.id, a.n, pg_typeof(a.n) AS type FROM coro_dep_v v, coro_dep_abs a;
+----
+id	n	type
+-4	4	bigint
 
 
 statement ok

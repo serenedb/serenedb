@@ -211,6 +211,10 @@ void BaseStatistics::Merge(const BaseStatistics &other, StatsMergeType merge_typ
 	}
 }
 
+bool BaseStatistics::HasAdditiveStatistics() const {
+	return GetStatsType() != StatisticsType::STRING_STATS || stats_union.string_data.has_total_string_length;
+}
+
 void BaseStatistics::ResetAdditiveStatistics() {
 	switch (GetStatsType()) {
 	case StatisticsType::STRING_STATS:

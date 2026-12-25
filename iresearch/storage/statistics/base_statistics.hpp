@@ -125,6 +125,7 @@ public:
 	void Merge(const BaseStatistics &other, StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
 	void Copy(const BaseStatistics &other);
+	bool HasAdditiveStatistics() const;
 	void ResetAdditiveStatistics();
 	void SubtractAdditiveStatistics(const BaseStatistics &part);
 

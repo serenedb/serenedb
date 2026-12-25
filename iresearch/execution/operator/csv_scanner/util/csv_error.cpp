@@ -1,11 +1,11 @@
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
-#include "iresearch/main/appender.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 
 #include <absl/algorithm/container.h>
@@ -238,111 +238,20 @@ idx_t CSVErrorHandler::GetSize() {
 	return errors.size();
 }
 
-bool IsCSVErrorAcceptedReject(CSVErrorType type) {
-	switch (type) {
-	case CSVErrorType::INVALID_STATE:
-	case CSVErrorType::CAST_ERROR:
-	case CSVErrorType::TOO_MANY_COLUMNS:
-	case CSVErrorType::TOO_FEW_COLUMNS:
-	case CSVErrorType::MAXIMUM_LINE_SIZE:
-	case CSVErrorType::UNTERMINATED_QUOTES:
-	case CSVErrorType::INVALID_ENCODING:
-		return true;
-	default:
-		return false;
-	}
-}
-std::string CSVErrorTypeToEnum(CSVErrorType type) {
-	switch (type) {
-	case CSVErrorType::CAST_ERROR:
-		return "CAST";
-	case CSVErrorType::TOO_FEW_COLUMNS:
-		return "MISSING COLUMNS";
-	case CSVErrorType::TOO_MANY_COLUMNS:
-		return "TOO MANY COLUMNS";
-	case CSVErrorType::MAXIMUM_LINE_SIZE:
-		return "LINE SIZE OVER MAXIMUM";
-	case CSVErrorType::UNTERMINATED_QUOTES:
-		return "UNQUOTED VALUE";
-	case CSVErrorType::INVALID_ENCODING:
-		return "INVALID ENCODING";
-	case CSVErrorType::INVALID_STATE:
-		return "INVALID STATE";
-	default:
-		throw InternalException("CSV Error is not valid to be stored in a Rejects Table");
-	}
-}
-
-void CSVErrorHandler::FillRejectsTable(InternalAppender &errors_appender, const idx_t file_idx, const idx_t scan_idx,
-                                       const CSVFileScan &file, CSVRejectsTable &rejects,
-                                       const std::vector<Identifier> &column_names, const idx_t limit) {
-	absl::MutexLock parallel_lock(main_mutex);
-	// We first insert the file into the file scans table
-	for (auto &error : file.error_handler->errors) {
-		if (!IsCSVErrorAcceptedReject(error.type)) {
+std::vector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
+	absl::MutexLock lock {&main_mutex};
+	std::vector<RejectedRow> rows;
+	for (const auto &error : errors) {
+		const auto kind = RejectedErrorName(error.type);
+		if (kind.empty()) {
 			continue;
 		}
-		// short circuit if we already have too many rejects
-		if (limit == 0 || rejects.count < limit) {
-			if (limit != 0 && rejects.count >= limit) {
-				break;
-			}
-			rejects.count++;
-			const auto row_line = file.error_handler->GetLineInternal(error.error_info);
-			const auto col_idx = error.column_idx;
-			// Add the row to the rejects table
-			errors_appender.BeginRow();
-			// 1. Scan ID
-			errors_appender.Append(scan_idx);
-			// 2. File ID
-			errors_appender.Append(file_idx);
-			// 3. Row Line
-			errors_appender.Append(row_line);
-			// 4. Byte Position of the row error
-			errors_appender.Append(error.row_byte_position + 1);
-			// 5. Byte Position where error occurred
-			if (!error.byte_position.IsValid()) {
-				// This means this error comes from a flush, and we don't support this yet, so we give it
-				// a null
-				errors_appender.Append(Value());
-			} else {
-				errors_appender.Append(error.byte_position.GetIndex() + 1);
-			}
-			// 6. Column Index
-			if (error.type == CSVErrorType::MAXIMUM_LINE_SIZE) {
-				errors_appender.Append(Value());
-			} else {
-				errors_appender.Append(col_idx + 1);
-			}
-			// 7. Column Name (If Applicable)
-			switch (error.type) {
-			case CSVErrorType::TOO_MANY_COLUMNS:
-			case CSVErrorType::MAXIMUM_LINE_SIZE:
-				errors_appender.Append(Value());
-				break;
-			case CSVErrorType::TOO_FEW_COLUMNS:
-				if (col_idx + 1 < column_names.size()) {
-					errors_appender.Append(string_t(column_names[col_idx + 1].GetIdentifierName()));
-				} else {
-					errors_appender.Append(Value());
-				}
-				break;
-			default:
-				if (col_idx < column_names.size()) {
-					errors_appender.Append(string_t(column_names[col_idx].GetIdentifierName()));
-				} else {
-					errors_appender.Append(Value());
-				}
-			}
-			// 8. Error Type
-			errors_appender.Append(string_t(CSVErrorTypeToEnum(error.type)));
-			// 9. Original CSV Line
-			errors_appender.Append(string_t(error.csv_row));
-			// 10. Full Error Message
-			errors_appender.Append(string_t(error.error_message));
-			errors_appender.EndRow();
+		if (limit != 0 && rows.size() == limit) {
+			break;
 		}
+		rows.emplace_back(&error, kind, GetLineInternal(error.error_info));
 	}
+	return rows;
 }
 
 void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {
@@ -356,7 +265,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, LinesPerBou
 
 CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t column_idx_p, std::string csv_row_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position, optional_idx byte_position_p,
-                   const CSVReaderOptions &reader_options, const std::string &fixes, const String &current_path)
+                   const CSVReaderOptions &reader_options, const std::string &fixes, std::string_view current_path)
     : error_message(std::move(error_message_p)), type(type_p), column_idx(column_idx_p), csv_row(std::move(csv_row_p)),
       error_info(error_info_p), row_byte_position(row_byte_position), byte_position(byte_position_p) {
 	// What were the options
@@ -372,20 +281,21 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t colum
 	full_error_message = absl::StrCat(error_message, "\n", fixes, "\n", reader_options.ToString(current_path), "\n");
 }
 
-CSVError CSVError::ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names) {
-	for (auto &name : names) {
-		sql_types_per_column.erase(name);
-	}
-	if (sql_types_per_column.empty()) {
-		return CSVError("", COLUMN_NAME_TYPE_MISMATCH, {});
-	}
-	return CSVError(absl::StrCat("COLUMN_TYPES error: Columns with names: ",
-	                             absl::StrJoin(sql_types_per_column, ",",
-	                                           [](std::string *out, const auto &col) {
-		                                           absl::StrAppend(out, "\"", col.first.GetIdentifierName(), "\"");
-	                                           }),
-	                             " do not exist in the CSV File"),
-	                COLUMN_NAME_TYPE_MISMATCH, {});
+CSVError CSVError::ColumnTypesError(
+  const identifier_map_t<idx_t>& sql_types_per_column,
+  const std::vector<Identifier>& names) {
+  const NameIndex known{names};
+  std::string missing;
+  for (const auto& [written, _] : sql_types_per_column) {
+    if (!known.FindListed(written)) {
+      absl::StrAppend(&missing, missing.empty() ? "\"" : ",\"", written, "\"");
+    }
+  }
+  if (!missing.empty()) {
+    missing = absl::StrCat("COLUMN_TYPES error: Columns with names: ", missing,
+                           " do not exist in the CSV File");
+  }
+  return CSVError(std::move(missing), COLUMN_NAME_TYPE_MISMATCH, {});
 }
 
 void CSVError::RemoveNewLine(std::string &error) {
@@ -399,7 +309,7 @@ void CSVError::RemoveNewLine(std::string &error) {
 
 CSVError CSVError::CastError(const CSVReaderOptions &options, const std::string &column_name, std::string &cast_error,
                              idx_t column_idx, std::string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,
-                             optional_idx byte_position, LogicalTypeId type, const String &current_path) {
+                             optional_idx byte_position, LogicalTypeId type, std::string_view current_path) {
 	auto error = absl::StrCat("Error when converting column \"", column_name, "\". ", cast_error, "\n");
 	const auto type_name = magic_enum::enum_name(type);
 	const auto how_to_fix_it =
@@ -423,7 +333,7 @@ CSVError CSVError::CastError(const CSVReaderOptions &options, const std::string 
 }
 
 CSVError CSVError::LineSizeError(const CSVReaderOptions &options, LinesPerBoundary error_info, std::string &csv_row,
-                                 idx_t byte_position, const String &current_path) {
+                                 idx_t byte_position, std::string_view current_path) {
 	auto error = absl::StrCat("Maximum line size of ", options.maximum_line_size.GetValue(),
 	                          " bytes exceeded. Actual Size:", csv_row.size(), " bytes.\n");
 	const auto how_to_fix_it = absl::StrCat(
@@ -435,7 +345,7 @@ CSVError CSVError::LineSizeError(const CSVReaderOptions &options, LinesPerBounda
 
 CSVError CSVError::InvalidState(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
                                 std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-                                const String &current_path) {
+                                std::string_view current_path) {
 	std::string how_to_fix_it;
 	if (options.dialect_options.state_machine_options.strict_mode.GetValue()) {
 		how_to_fix_it = absl::StrCat("Possible fixes:\n", kDisableStrictModeFix);
@@ -522,7 +432,7 @@ CSVError CSVError::SniffingError(const CSVReaderOptions &options, const std::str
 
 CSVError CSVError::UnterminatedQuotesError(const CSVReaderOptions &options, idx_t current_column,
                                            LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-                                           optional_idx byte_position, const String &current_path) {
+                                           optional_idx byte_position, std::string_view current_path) {
 	const auto how_to_fix_it =
 	    absl::StrCat("Possible fixes:\n",
 	                 options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
@@ -534,7 +444,7 @@ CSVError CSVError::UnterminatedQuotesError(const CSVReaderOptions &options, idx_
 
 CSVError CSVError::IncorrectColumnAmountError(const CSVReaderOptions &options, idx_t actual_columns,
                                               LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-                                              optional_idx byte_position, const String &current_path) {
+                                              optional_idx byte_position, std::string_view current_path) {
 	// We don't have a fix for this
 	const auto how_to_fix_it = absl::StrCat(
 	    "Possible fixes:\n",
@@ -556,7 +466,7 @@ CSVError CSVError::IncorrectColumnAmountError(const CSVReaderOptions &options, i
 
 CSVError CSVError::InvalidUTF8(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
                                std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-                               const String &current_path) {
+                               std::string_view current_path) {
 	return CSVError(
 	    absl::StrCat("Invalid unicode (byte sequence mismatch) detected. This file is not ", options.encoding,
 	                 " encoded.\n"),

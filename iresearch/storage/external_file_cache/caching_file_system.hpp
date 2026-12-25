@@ -12,7 +12,6 @@
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include <absl/base/call_once.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/query_context.hpp"
@@ -21,11 +20,11 @@
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
+#include "iresearch/utils/blocking_once.hpp"
 
 namespace duckdb {
 
 class ClientContext;
-class DatabaseInstance;
 class CachingFileSystem;
 class MappedRowSource;
 
@@ -61,9 +60,6 @@ public:
 	DUCKDB_API std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool ReadAhead(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool CacheAllowed() const;
-	DatabaseInstance &GetDatabase() const {
-		return db;
-	}
 	//! Get some properties of the file
 	DUCKDB_API std::string GetPath() const;
 	DUCKDB_API idx_t GetFileSize();
@@ -94,8 +90,6 @@ private:
 	QueryContext context;
 	//! The client file system (copied, as the caching file system can be destroyed before the handle)
 	FileSystem &file_system;
-	//! The DatabaseInstance
-	DatabaseInstance &db;
 	//! For opening the file (possibly with extra info)
 	OpenFileInfo path;
 	//! Flags used to open the file
@@ -116,7 +110,7 @@ private:
 
 	//! Current position (if non-seeking reads)
 	idx_t position;
-	absl::once_flag mapped;
+	irs::BlockingOnce mapped;
 	std::shared_ptr<MappedRowSource> rows;
 
 	//! Throughput fitted from this handle's own uncached reads, used for local files (remote files measure their
@@ -130,7 +124,7 @@ private:
 
 public:
 	// Notice, the provided [file_system] should be a raw, non-caching filesystem.
-	DUCKDB_API CachingFileSystem(FileSystem &file_system, DatabaseInstance &db);
+	explicit CachingFileSystem(FileSystem &file_system);
 	DUCKDB_API ~CachingFileSystem();
 
 public:
@@ -143,13 +137,11 @@ public:
 	                                                  optional_ptr<FileOpener> opener = nullptr);
 	//! Whether reads of [path] go through the external file cache: remote files, and local ones when
 	//! cache_local_files is set
-	static bool ShouldCacheFile(DatabaseInstance &db, const std::string &path);
+	static bool ShouldCacheFile(const std::string &path);
 
 private:
 	//! The Client FileSystem (needs to be client-specific so we can do, e.g., HTTPFS profiling)
 	FileSystem &file_system;
-	//! The DatabaseInstance.
-	DatabaseInstance &db;
 };
 
 } // namespace duckdb

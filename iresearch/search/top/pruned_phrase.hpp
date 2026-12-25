@@ -105,38 +105,30 @@ class PrunedPhrase : public Root {
   }
 
   doc_id_t SkipBlocks(doc_id_t doc, score_t threshold) {
-    if constexpr (!Slots::kBounds) {
+    const auto* const index = _bound.Index(_slots);
+    if (!index) {
       _block_last = doc_limits::kEOF;
       return doc;
-    } else {
-      const auto* const index = _bound.Index(_slots);
-      if (!index) {
-        _block_last = doc_limits::kEOF;
-        return doc;
-      }
-      const auto first = _slots.BoundLeaf()->LeafBlock();
-      const auto b = FirstCompetitive(
-        *index, first, threshold,
-        [&](uint32_t r) { return RunScore(*index, r); },
-        [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
-      if (b == first) {
-        _block_last = index->Last(b);
-        return doc;
-      }
-      if (b == index->Size()) {
-        return doc_limits::kEOF;
-      }
-      if (b >= _hint_at &&
-          (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
-        HintCompetitive(*index, b, threshold);
-      }
-      return _slots.Seek(index->Last(b - 1) + 1);
     }
+    const auto first = _slots.BoundLeaf()->LeafBlock();
+    const auto b = FirstCompetitive(
+      *index, first, threshold, [&](uint32_t r) { return RunScore(*index, r); },
+      [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
+    if (b == first) {
+      _block_last = index->Last(b);
+      return doc;
+    }
+    if (b == index->Size()) {
+      return doc_limits::kEOF;
+    }
+    if (b >= _hint_at && (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
+      HintCompetitive(*index, b, threshold);
+    }
+    return _slots.Seek(index->Last(b - 1) + 1);
   }
 
   IRS_NO_INLINE void HintCompetitive(const BlockIndex& index, uint32_t b,
                                      score_t threshold) {
-    static_assert(Slots::kBounds);
     uint32_t blocks[detail::kMostSpans];
     const auto count = CompetitiveBlocks(
       index, b, threshold, [&](uint32_t r) { return RunScore(index, r); },

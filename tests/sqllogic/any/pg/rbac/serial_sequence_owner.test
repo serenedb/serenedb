@@ -140,7 +140,7 @@ connection other user=sso_other password=sso_other_pw
 statement error
 ALTER SEQUENCE sso_t_id_seq OWNER TO sso_heir
 ----
-db error: ERROR: Sequence with name sso_t_id_seq does not exist!<slt:ignore>
+db error: ERROR: relation "sso_t_id_seq" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -156,7 +156,7 @@ connection other user=sso_other password=sso_other_pw
 statement error
 ALTER SEQUENCE sso_t_id_seq OWNER TO sso_owner
 ----
-db error: ERROR: Sequence with name sso_t_id_seq does not exist!<slt:ignore>
+db error: ERROR: relation "sso_t_id_seq" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -172,7 +172,7 @@ connection other user=sso_other password=sso_other_pw
 statement error
 ALTER TABLE sso_t OWNER TO sso_owner
 ----
-db error: ERROR: Table with name sso_t does not exist!<slt:ignore>
+db error: ERROR: relation "sso_t" does not exist<slt:ignore>
 
 
 statement ok
@@ -312,7 +312,7 @@ connection other user=sso_other password=sso_other_pw
 statement error
 ALTER TABLE sso_t ADD COLUMN theirs serial
 ----
-db error: ERROR: Table with name sso_t does not exist!<slt:ignore>
+db error: ERROR: relation "sso_t" does not exist<slt:ignore>
 
 
 query

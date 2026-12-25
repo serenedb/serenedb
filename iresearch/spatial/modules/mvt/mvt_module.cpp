@@ -15,6 +15,8 @@
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
+#include <numbers>
+
 namespace duckdb {
 
 namespace {
@@ -68,8 +70,7 @@ string_t LocalState::Serialize(Vector &vector, const sgl::geometry &geom) {
 
 struct ST_TileEnvelope {
 	static constexpr double RADIUS = 6378137.0;
-	static constexpr double PI = 3.141592653589793;
-	static constexpr double CIRCUMFERENCE = 2 * PI * RADIUS;
+	static constexpr double CIRCUMFERENCE = 2 * std::numbers::pi * RADIUS;
 
 	static void ExecuteWebMercator(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
@@ -165,8 +166,7 @@ struct ST_TileEnvelope {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -1253,8 +1253,7 @@ struct ST_AsMVT {
 			}
 
 			func.SetDescription(DESCRIPTION);
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 			func.CanThrowErrors();
 		});
 	}

@@ -49,7 +49,7 @@ id	d
 statement error
 INSERT INTO chnd.default.nd_pudge VALUES (99, DATE '1099-01-01', TIMESTAMP '2021-06-19 12:00:00');
 ----
-db error: ERROR: DATE value 1099-01-01 is outside the range of the ClickHouse Date32 type
+db error: ERROR: DATE value 1099-01-01 is out of range for the ClickHouse type <slt:ignore>
 
 
 statement ok

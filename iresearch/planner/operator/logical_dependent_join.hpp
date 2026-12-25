@@ -35,5 +35,6 @@ public:
 	bool perform_delim = true;
 	bool any_join = false;
 	bool propagate_null_values = true;
+	bool left_per_outer_row = false;
 };
 } // namespace duckdb

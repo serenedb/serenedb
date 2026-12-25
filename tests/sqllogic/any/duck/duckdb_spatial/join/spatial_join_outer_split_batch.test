@@ -14,7 +14,7 @@ statement ok
 LOAD spatial
 
 statement ok
-PRAGMA threads=4;
+SET threads=4;
 
 # Build side: 50x50 grid of points, ids 0..2499
 statement ok
@@ -47,17 +47,17 @@ INSERT INTO tris SELECT 1000 + i, NULL FROM range(5000) r(i);
 #-----------------------------------------------------------------------------------------------------------------------
 onlyif duckdb
 statement ok
-PRAGMA disabled_optimizers='extension';
+SET disabled_optimizers='extension';
 
 skipif duckdb
 statement ok
-PRAGMA disabled_optimizers='spatial_join';
+SET disabled_optimizers='spatial_join';
 
 #-----------------------------------------------------------------------------------------------------------------------
 # Now with the spatial join
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-PRAGMA disabled_optimizers='';
+SET disabled_optimizers='';
 
 # Every row of the left table must be preserved exactly once when it has no match
 query

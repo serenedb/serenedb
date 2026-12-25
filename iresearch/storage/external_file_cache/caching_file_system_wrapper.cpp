@@ -7,22 +7,9 @@
 #include "iresearch/formats/row_remote.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
-
-namespace {
-// Get database instance from file opener, throw InvalidInput exception.
-DatabaseInstance &GetDatabaseInstance(optional_ptr<FileOpener> file_opener) {
-	if (file_opener == nullptr) {
-		throw InvalidInputException("Cannot get database instance out of file opener, because file opener is nullptr.");
-	}
-	auto database_ptr = file_opener->TryGetDatabase();
-	if (database_ptr == nullptr) {
-		throw InvalidInputException("Cannot extract database instance out of file opener.");
-	}
-	return *database_ptr;
-}
-} // namespace
 
 //===----------------------------------------------------------------------===//
 // CachingFileHandleWrapper implementation
@@ -35,8 +22,7 @@ CachingFileHandleWrapper::CachingFileHandleWrapper(std::shared_ptr<CachingFileSy
 	D_ASSERT(!flags.OpenForAppending());
 }
 
-CachingFileHandleWrapper::~CachingFileHandleWrapper() {
-}
+CachingFileHandleWrapper::~CachingFileHandleWrapper() = default;
 
 void CachingFileHandleWrapper::Close() {
 	ahead.reset();
@@ -47,14 +33,8 @@ void CachingFileHandleWrapper::Close() {
 //===----------------------------------------------------------------------===//
 // CachingFileSystemWrapper implementation
 //===----------------------------------------------------------------------===//
-CachingFileSystemWrapper::CachingFileSystemWrapper(FileSystem &file_system, DatabaseInstance &db, CachingMode mode)
-    : caching_file_system(file_system, db), underlying_file_system(file_system), caching_mode(mode) {
-}
-
-CachingFileSystemWrapper::CachingFileSystemWrapper(FileSystem &file_system, optional_ptr<FileOpener> file_opener,
-                                                   CachingMode mode)
-    : caching_file_system(file_system, GetDatabaseInstance(file_opener)), underlying_file_system(file_system),
-      caching_mode(mode) {
+CachingFileSystemWrapper::CachingFileSystemWrapper(FileSystem &file_system, CachingMode mode)
+    : caching_file_system(file_system), underlying_file_system(file_system), caching_mode(mode) {
 }
 
 bool CachingFileSystemWrapper::ShouldUseCache(const std::string &path) const {
@@ -77,8 +57,7 @@ CachingFileHandle *CachingFileSystemWrapper::GetCachingHandleIfPossible(FileHand
 	return wrapper.caching_handle.get();
 }
 
-CachingFileSystemWrapper::~CachingFileSystemWrapper() {
-}
+CachingFileSystemWrapper::~CachingFileSystemWrapper() = default;
 
 optional_ptr<CachingFileHandle> CachingFileSystemWrapper::CachingHandle(FileHandle &handle) {
 	auto wrapper = dynamic_cast<CachingFileHandleWrapper *>(&handle);
@@ -199,9 +178,8 @@ int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t
 	} else {
 		auto &wrapper = handle.Cast<CachingFileHandleWrapper>();
 		if (!wrapper.ahead) {
-			auto &db = caching_handle->GetDatabase();
-			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::Get(db),
-			                                                  TaskScheduler::GetScheduler(db));
+			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
+			                                                  irs::Runtime::Get().Scheduler());
 			wrapper.ahead = wrapper.ahead_source->Cursor();
 		}
 		wrapper.ahead->Read(static_cast<char *>(buffer), NumericCast<idx_t>(nr_bytes), current_position);
@@ -437,18 +415,6 @@ std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryCo
 optional_ptr<CompressedFileSystem>
 CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path) {
 	return underlying_file_system.GetCompressedFileSystem(compression, path);
-}
-
-void CachingFileSystemWrapper::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	underlying_file_system.SetDisabledFileSystems(names);
-}
-
-bool CachingFileSystemWrapper::SubSystemIsDisabled(const std::string &name) {
-	return underlying_file_system.SubSystemIsDisabled(name);
-}
-
-bool CachingFileSystemWrapper::IsDisabledForPath(const std::string &path) {
-	return underlying_file_system.IsDisabledForPath(path);
 }
 
 } // namespace duckdb

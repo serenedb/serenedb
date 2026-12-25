@@ -12,5 +12,5 @@ CREATE DATABASE db1;
 statement ok
 SET VARIABLE db_type='UNKNOWN_TYPE'
 
-statement error unknown_type
+statement error UNKNOWN_TYPE
 ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))

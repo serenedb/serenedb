@@ -9,6 +9,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 An HTTP listener with `?api=mcp` serves AI agents over the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Its tools search and read the docs of the server's own version, and check SQL against your tables without running it. An agent that uses them sees the server's error for a statement before it hands the statement over.
 
+To give an agent its own login role and scope what it can read and change, see [database for AI agents](https://serenedb.com/use-cases/database-for-ai-agents).
+
 ## Start the endpoint
 
 Add an HTTP listener with `?api=mcp` to the [`--listen`](../cli/serened.mdx) flag of the server. The flag takes every listener in one comma-separated value, and a second `--listen` replaces the first, so keep the PostgreSQL listener in the same value:

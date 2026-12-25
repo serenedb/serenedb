@@ -1,9 +1,8 @@
 control substitution on
 
-# ALTER SCHEMA RENAME is an ALTER record of the schema entry in the WAL, and
-# every record written after it names the schema by its new name. Both must
-# replay from the WAL alone, survive a checkpoint, and leave the contents
-# reachable and writable under the new name.
+# A renamed schema and what is written after the rename must come back from the WAL
+# alone, survive a checkpoint, and leave the contents reachable and writable under
+# the new name.
 
 statement ok
 CREATE SCHEMA srr_a;
@@ -26,9 +25,8 @@ INSERT INTO srr_b.t (v) VALUES (3);
 statement ok
 CREATE TABLE srr_b.after (a INTEGER);
 
-# A rename that loses the write-write conflict, and a rename rolled back, both
-# leave the children naming the schema as it is; the WAL written afterwards must
-# replay.
+# A rename that loses a conflict, and a rename rolled back, both leave the schema as
+# it is; the WAL written afterwards must replay.
 connection s1
 statement ok
 BEGIN;
@@ -38,11 +36,23 @@ statement ok
 ALTER SCHEMA srr_b RENAME TO srr_x;
 
 connection s2
+statement ok
+COMMENT ON SCHEMA srr_b IS 'kept';
+
+connection s1
 statement error
-ALTER SCHEMA srr_b RENAME TO srr_y;
+COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "srr_b"
 
+
+connection s1
+statement ok
+BEGIN;
+
+connection s1
+statement ok
+ALTER SCHEMA srr_b RENAME TO srr_y;
 
 connection s1
 statement ok

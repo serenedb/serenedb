@@ -35,6 +35,9 @@ public:
 		return children;
 	}
 	void AddExpression(std::unique_ptr<ParsedExpression> expr);
+	static std::unique_ptr<ParsedExpression> Conjoin(std::unique_ptr<ParsedExpression> left,
+	                                                 std::unique_ptr<ParsedExpression> right);
+	static std::unique_ptr<ParsedExpression> Conjoin(std::vector<std::unique_ptr<ParsedExpression>> predicates);
 
 	std::string ToString() const override;
 

@@ -21,6 +21,7 @@
 #include "iresearch/clickhouse/storage/clickhouse_schema_entry.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/clickhouse/clickhouse_scanner.hpp"
@@ -41,6 +42,7 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -97,6 +99,7 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
         keys.push_back(
           columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName());
       } else {
+        irs::containers::ReserveMore(keys, unique.GetColumnNames().size());
         for (const auto& name : unique.GetColumnNames()) {
           keys.push_back(name.GetIdentifierName());
         }
@@ -191,6 +194,9 @@ std::string CreateViewSql(const Identifier& catalog, std::string_view database,
 }
 
 std::unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
+  if (absl::StrContains(text, '\\')) {
+    return nullptr;
+  }
   try {
     auto expressions =
       Parser::GetBuiltinParser().ParseExpressionList(std::string{text});
@@ -260,14 +266,19 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
         const auto* kinds = FlatVector::GetData<string_t>(chunk.data[3]);
         const auto* defaults = FlatVector::GetData<string_t>(chunk.data[4]);
         for (idx_t row = 0; row < chunk.size(); ++row) {
-          columns.Add(std::string{names[row].AsView()},
-                      std::string{types[row].AsView()}, blob);
+          const auto type = types[row].AsView();
+          columns.Add(std::string{names[row].AsView()}, std::string{type},
+                      blob);
           ColumnDefinition column{Identifier{columns.names.back()},
                                   columns.types.back()};
-          if (kinds[row].AsView() == "DEFAULT") {
-            if (auto value = ParseConstant(defaults[row].AsView())) {
-              column.SetDefaultValue(std::move(value));
-            }
+          const auto kind = kinds[row].AsView();
+          const auto sql = defaults[row].AsView();
+          if (auto value = kind == "DEFAULT" ? ParseConstant(sql) : nullptr) {
+            column.SetDefaultValue(std::move(value));
+          } else if (!kind.empty() ||
+                     (!absl::StartsWith(type, "Nullable(") &&
+                      !absl::StartsWith(type, "LowCardinality(Nullable("))) {
+            column.SetRemoteDefault(std::string{sql});
           }
           info.columns.AddColumn(std::move(column));
           if (primary[row] != 0) {
@@ -404,6 +415,7 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction,
 
 void ClickHouseSchemaEntry::ClearCache() {
   absl::MutexLock lock{&_mutex};
+  irs::containers::ReserveMore(_retired, _tables.size());
   for (auto& [name, table] : _tables) {
     _retired.push_back(std::move(table));
   }
@@ -423,6 +435,7 @@ void ClickHouseSchemaEntry::Scan(
                  ClickHouseStringLiteral(_database)),
     [&](DataChunk& chunk) {
       const auto* values = FlatVector::GetData<string_t>(chunk.data[0]);
+      irs::containers::ReserveMore(names, chunk.size());
       for (idx_t row = 0; row < chunk.size(); ++row) {
         names.emplace_back(values[row].AsView());
       }

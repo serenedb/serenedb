@@ -192,7 +192,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   c->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(
-      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   c->col = c->reader->Column(kField);

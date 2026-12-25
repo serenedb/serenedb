@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -27,6 +28,7 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 	result->action_type = action.action_type;
 	result->condition = std::move(action.condition);
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
+	bound_constraints.reserve(op.bound_constraints.size());
 	for (auto &constraint : op.bound_constraints) {
 		bound_constraints.push_back(constraint->Copy());
 	}
@@ -40,6 +42,7 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 			break;
 		}
 		LogicalUpdate update(op.table);
+		irs::containers::ReserveMore(update.bound_defaults, op.bound_defaults.size());
 		for (auto &def : op.bound_defaults) {
 			update.bound_defaults.push_back(def->Copy());
 		}
@@ -64,6 +67,8 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 	case MergeActionType::MERGE_INSERT: {
 		LogicalInsert insert_op(op.table, TableIndex(0));
 		insert_op.bound_constraints = std::move(bound_constraints);
+		insert_op.columns = std::move(action.columns);
+		irs::containers::ReserveMore(insert_op.bound_defaults, op.bound_defaults.size());
 		for (auto &def : op.bound_defaults) {
 			insert_op.bound_defaults.push_back(def->Copy());
 		}
@@ -98,6 +103,7 @@ PhysicalOperator &PostgresCatalog::PlanMergeInto(ClientContext &context, Physica
 	idx_t append_count = 0;
 	for (auto &entry : op.actions) {
 		std::vector<std::unique_ptr<MergeIntoOperator>> planned_actions;
+		planned_actions.reserve(entry.second.size());
 		for (auto &action : entry.second) {
 			if (action->action_type == MergeActionType::MERGE_INSERT ||
 			    action->action_type == MergeActionType::MERGE_UPDATE ||

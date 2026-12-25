@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -6,10 +5,11 @@ control substitution on
 
 # description: Isolate default in-memory runner spill directories after database initialization
 
+# serened's default temp_directory is the temp folder of the server directory (docs/reference/settings.md)
 query
 SELECT contains(current_setting('temp_directory'), 'sqllogic_temp_');
 ----
-1
+f
 
 statement ok
 SET temp_directory='${__TEST_DIR__}/explicit_temp';
@@ -19,15 +19,17 @@ SELECT current_setting('temp_directory') = '${__TEST_DIR__}/explicit_temp';
 ----
 t
 
+# the import dropped DuckDB's loads of a new database, so the temp_directory set above stays
 query
 SELECT contains(current_setting('temp_directory'), 'sqllogic_temp_');
 ----
-1
+f
 
+# as above
 query
 SELECT ends_with(current_setting('temp_directory'), 'runner_temp_directory.db.tmp');
 ----
-1
+f
 
 statement ok
 RESET temp_directory;

@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/classify_text
-title: "classify_text"
+    - /docs/sql/statements/create_text_search_dictionary/classification
+title: "classify_text: label text with fastText"
+sidebar_label: classify_text
 description: "Classify text with a fastText model and index each document under the predicted labels, such as topic or language. Set top_k and a probability threshold."
 split: headings
 sidebar_position: 1
@@ -9,13 +11,13 @@ sidebar_position: 1
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# classify_text
+# classify_text: label text with fastText
 
 The `classify_text` template runs a pre-trained text-classification model over the input and emits its predicted category labels as tokens. This lets you index documents by an inferred property — topic, language, sentiment — and then query them by label like any other term, without storing the label yourself.
 
 At index and query time the analyzer hands the value to a [fastText](https://fasttext.cc/) supervised model loaded from `MODEL_LOCATION` and turns the model's predictions into terms. `TOP_K` caps how many of the highest-scoring labels are emitted and `THRESHOLD` drops any whose probability falls below the given score.
 
-The model file is **required** and must exist on the server host when the dictionary is created; a file the loader rejects fails with `failed to load fasttext model from: <path>, error: <...>` and no dictionary is created. It also has to be a supervised model: a model trained any other way still loads, but classifying a value with it fails with fastText's `Model needs to be supervised for prediction!`. Dictionaries that name the same `MODEL_LOCATION` share one in-memory copy of the model.
+The model file is **required** and must exist on the server host when the dictionary is created; a file the loader rejects fails with `failed to load fasttext model from: <path>, error: <...>` and no dictionary is created. The model may be a full `.bin` or a quantized `.ftz` file, and it has to be a supervised model: one trained with `skipgram` or `cbow` fails with `classify_text: <path> is not a supervised model`, and no dictionary is created. Dictionaries that name the same `MODEL_LOCATION` share one in-memory copy of the model.
 
 Classification and [`find_nearest_words`](./find-nearest-words.md) are the two model-backed templates — use `classify_text` to tag a document with predicted categories, and `find_nearest_words` to expand it with semantically related terms.
 
@@ -33,13 +35,13 @@ Classification and [`find_nearest_words`](./find-nearest-words.md) are the two m
 
 ## Tokenization
 
-The value goes to the model as one line. The model's own reader splits it on ASCII whitespace only — space, tab, carriage return, vertical tab, form feed and NUL — and looks each word up in the model's dictionary; a word the model does not know contributes nothing. A newline is where that line ends: the reader stops at the first `\n` in the value, so anything after it is never classified. Nothing is folded on the way in: no case conversion, no accent folding, no Unicode normalization, so the input bytes reach the model unchanged.
+The value goes to the model as one line. The model's own reader splits it on ASCII whitespace only — space, tab, carriage return, vertical tab, form feed and NUL — and looks each word up in the model's dictionary. A word the model does not know contributes its character n-grams when the model was trained with them (`minn` and `maxn` above `0`) and nothing otherwise; a model trained with `wordNgrams` above `1` also reads each run of up to that many consecutive words. A newline is where that line ends: the reader stops at the first `\n` in the value and reads it as fastText's end-of-sentence marker `</s>`, so anything after it is never classified. Nothing is folded on the way in: no case conversion, no accent folding, no Unicode normalization, so the input bytes reach the model unchanged.
 
 The emitted tokens are the model's label strings, copied verbatim from the model file, which means the label prefix (`__label__`, unless the model was trained with another one) is part of the term. Labels arrive ordered by descending probability, capped at `TOP_K`, and a label is kept only when its probability is at least `THRESHOLD`, so one value yields between zero and `TOP_K` tokens. The input text itself is never emitted.
 
 All labels of one value share a single position: they form one stacked set rather than a sequence, so a phrase or proximity query cannot order them. Each label also carries the offsets of the whole value — start `0`, end the length of the value in bytes — because a predicted label has no span of its own in the text.
 
-An empty value, or a value in which the model recognizes no word, produces no tokens at all. All four [feature flags](../../../statements/create-text-search-dictionary/index.md#feature-flags) — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` — are accepted with this template, as long as their dependencies hold: `OFFSET` requires `POSITION`, and `POSITION` and `NORM` require `FREQUENCY`.
+An empty value produces no tokens at all, and so does a value with no word the model knows when the model has no character n-grams. All four [feature flags](../../../statements/create-text-search-dictionary/index.md#feature-flags) — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` — are accepted with this template, as long as their dependencies hold: `OFFSET` requires `POSITION`, and `POSITION` and `NORM` require `FREQUENCY`.
 
 ## Examples
 

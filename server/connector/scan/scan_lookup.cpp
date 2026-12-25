@@ -153,6 +153,8 @@ std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   const auto output_count = input.projection_ids.empty()
                               ? input.column_indexes.size()
                               : input.projection_ids.size();
+  columns.reserve(output_count);
+  types.reserve(output_count);
   for (duckdb::idx_t c = 0; c < output_count; ++c) {
     const auto& column_index =
       input

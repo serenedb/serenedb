@@ -1,0 +1,83 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Scalar joins check every remaining candidate after the first true match
+
+# Keep the operator logs across statements.
+statement ok
+SET threads=1;
+
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation,compressed_materialization';
+
+statement ok
+CREATE TABLE p(k BIGINT,v INTEGER);
+
+statement ok
+INSERT INTO p VALUES (1,5),(2,6),(3,0);
+
+statement ok
+CREATE TABLE b(k BIGINT,v INTEGER);
+
+statement ok
+INSERT INTO b VALUES (1,10),(1,5),(1,20),(2,7),(2,6);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
+----
+physical_plan	<REGEX>:.*Join Type: SINGLE.*v != v.*
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+statement error More than one row returned by a subquery used as an expression
+SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
+
+# serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
+statement error
+SET scalar_subquery_error_on_multiple_rows=false;
+----
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
+
+Did you mean: "ca_cert_file"
+
+
+# serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
+statement error
+SELECT k,CASE WHEN k=1 THEN v IN (10,20) WHEN k=2 THEN v=7 ELSE v IS NULL END
+FROM (SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) v FROM p) ORDER BY k;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT count(*)=2
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='direct';
+----
+true
+
+# The duplicate-match check also applies to the normal hash backend.
+# serened has no scalar_subquery_error_on_multiple_rows: it always checks.
+statement error
+SET scalar_subquery_error_on_multiple_rows=true;
+----
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
+
+Did you mean: "ca_cert_file"
+
+
+statement ok
+CREATE TABLE p_string AS SELECT k::VARCHAR k, v FROM p;
+
+statement ok
+CREATE TABLE b_string AS SELECT k::VARCHAR k, v FROM b;
+
+statement error More than one row returned by a subquery used as an expression
+SELECT k,(SELECT b.v FROM b_string b WHERE b.k=p.k AND b.v!=p.v) FROM p_string p;

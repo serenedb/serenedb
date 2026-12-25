@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <span>
 
 #include "iresearch/index/segment_view.hpp"
@@ -43,7 +44,7 @@ Root::ptr Family::MakeBoosted(
   const auto& boost = should.front();
   const auto& meta = lead.state.cookie;
   const auto& boost_meta = boost.state.cookie;
-  if (meta.docs_count <= 1 || meta.docs_count < boost_meta.docs_count ||
+  if (IsInline(meta) || meta.docs_count < boost_meta.docs_count ||
       lead.stats.stats == nullptr || boost.stats.stats == nullptr) {
     return {};
   }
@@ -64,7 +65,7 @@ Root::ptr Family::MakeBoosted(
   }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
     auto root =
-      memory::make_managed<Posting<Input, BoostTerm<Input>, utils::Empty>>(
+      std::make_unique<Posting<Input, BoostTerm<Input>, utils::Empty>>(
         std::piecewise_construct, std::forward_as_tuple(ctx.fetcher),
         std::forward_as_tuple());
     root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),

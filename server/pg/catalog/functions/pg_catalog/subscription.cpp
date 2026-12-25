@@ -24,6 +24,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string>
@@ -78,6 +79,7 @@ void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
     const auto subid = subids[row];
     if (!subid.IsValid()) {
+      irs::containers::ReserveMore(rows, runtime.size());
       for (const auto& [id, worker] : runtime) {
         rows.emplace_back(Worker{.subid = id, .runtime = worker});
       }

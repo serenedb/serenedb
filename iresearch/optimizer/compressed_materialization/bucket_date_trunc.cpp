@@ -640,7 +640,7 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 			}
 			continue;
 		}
-		if (auto stats = CopyStatistics(statistics_map, old_bindings[col_idx])) {
+		if (auto stats = CopyStatistics(statistics_map, kept_bindings[kept_position[col_idx]])) {
 			statistics_map[new_bindings[col_idx]] = std::move(stats);
 		}
 	}

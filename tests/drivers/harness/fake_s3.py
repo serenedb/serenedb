@@ -39,6 +39,9 @@ PUT /__admin/log?enabled=1 each GET of an object is logged with its key, range
 and start and end times, which GET /__admin/log returns and clears. While
 `trace` is a list, each HEAD, listing and single-request upload is appended to
 it with its method, its key (a listing's prefix) and start and end times.
+With `weak_etags` every object's ETag is a weak one, which no request can be
+conditioned on, and without `read_etags` a read gets no ETag. A request to the Google Cloud Storage host is answered with
+the object's generation as well.
 """
 
 from __future__ import annotations
@@ -138,17 +141,21 @@ class _Upload:
 
 
 class _Object:
-    def __init__(self, data: bytes, metadata: dict[str, str] | None = None) -> None:
+    def __init__(self, data: bytes, metadata: dict[str, str] | None = None,
+                 weak: bool = False) -> None:
         self.data = data
         self.metadata = metadata or {}
-        self.etag = '"' + hashlib.md5(data).hexdigest() + '"'
+        self.etag = ("W/" if weak else "") + '"' + hashlib.md5(data).hexdigest() + '"'
         self.modified = time.time()
 
 
 class FakeS3(FakeStore):
-    def __init__(self, latency: float = 0.0, port: int = 0) -> None:
+    def __init__(self, latency: float = 0.0, port: int = 0, weak_etags: bool = False,
+                 read_etags: bool = True) -> None:
         super().__init__(_Handler, port)
         self.latency = latency
+        self.weak_etags = weak_etags
+        self.read_etags = read_etags
         self.objects: dict[tuple[str, str], _Object] = {}
         self.uploads: dict[str, _Upload] = {}
         self.parts_in_flight = 0
@@ -195,7 +202,7 @@ class FakeS3(FakeStore):
 
     def replace(self, bucket: str, key: str, data: bytes) -> None:
         with self.lock:
-            self.objects[(bucket, key)] = _Object(data)
+            self.objects[(bucket, key)] = _Object(data, weak=self.weak_etags)
 
     def delete(self, bucket: str, key: str) -> None:
         with self.lock:
@@ -372,8 +379,11 @@ class _Handler(Handler):
                     content_length=len(obj.data))
 
     def _object_headers(self, obj: _Object) -> dict[str, str]:
-        return {"ETag": obj.etag, "Accept-Ranges": "bytes",
-                "Last-Modified": http_date(obj.modified), **obj.metadata}
+        headers = {"ETag": obj.etag, "Accept-Ranges": "bytes",
+                   "Last-Modified": http_date(obj.modified), **obj.metadata}
+        if self.headers.get("Host", "").split(":")[0] == GCS_HOST:
+            headers["x-goog-generation"] = str(int(obj.modified * 1e6))
+        return headers
 
     def do_GET(self) -> None:
         bucket, key, query = self._target()
@@ -403,6 +413,8 @@ class _Handler(Handler):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
         headers = self._object_headers(obj)
+        if not self.fake.read_etags:
+            del headers["ETag"]
         ranged = self.headers.get("Range")
         if not ranged:
             self._reply(200, obj.data, headers, trickle=True)
@@ -475,7 +487,8 @@ class _Handler(Handler):
             self._payload_mismatch()
             return
         obj = _Object(body, {header.lower(): value for header, value in self.headers.items()
-                             if header.lower().startswith("x-amz-meta-")})
+                             if header.lower().startswith("x-amz-meta-")},
+                      self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
@@ -494,7 +507,7 @@ class _Handler(Handler):
         if source is None:
             self._missing(source_key)
             return
-        obj = _Object(source.data, dict(source.metadata))
+        obj = _Object(source.data, dict(source.metadata), self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
@@ -604,7 +617,7 @@ class _Handler(Handler):
                 self._bad_digest()
                 return
             self.fake.count("CHECKSUM")
-        obj = _Object(data)
+        obj = _Object(data, weak=self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return

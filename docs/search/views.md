@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/indexing-views
 title: Inverted Index over Views
 sidebar_label: Index a view
-description: "Build an inverted index over a view of a table, a join or files, and search, rank and facet it. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
+description: "Build an inverted index over a view of a table, a join or files, then search, rank and facet it. See how rows are identified and how REINDEX refreshes it."
 sidebar_position: 14
 split: headings
 ---
@@ -58,9 +58,11 @@ Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)
 
 ### A reusable saved search
 
-Wrap a search in a view and it becomes a named query you point applications at. Callers add their own predicates on top and they fuse into the same index scan, so `recent_hits` filtered by category stays a single indexed lookup, not a scan over the results. Re-point it with `CREATE OR REPLACE VIEW` when you want the name to follow a new search, which is how you stand in for an index alias ([Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) maps index aliases to views).
+Wrap a search in a view and it becomes a named query you point applications at. Callers add their own predicates on top and they fuse into the same index scan, so `recent_hits` filtered by category stays a single indexed lookup, not a scan over the results. Re-point it with `CREATE OR REPLACE VIEW` when you want the name to follow a new search, which is how you stand in for an index alias ([Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md) maps index aliases to views).
 
 <SqlLogicTest id="search/views-examples/example_003" />
+
+To match an incoming document against many stored queries instead, as alerts do, see [Saved Searches](./recipes/results/saved-searches.md).
 
 ### No materialized views
 
@@ -165,9 +167,13 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 <SqlLogicTest id="search/views/materialize" />
 
-Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source: rows deleted from the source are left out of the result, and edited content shows its new value (or raises an error if a file became unreadable). A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. A file rewritten with rows removed also shifts the position or byte offset of every later row, so such an identity reads whatever row now sits there, and a file that disappeared raises an error; [refreshing the index](#refreshing-the-index) brings it back in line with the source. Edited content shows its new value. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, `file_index, file_row_number`, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
+Here the last row of the file is removed after the index was built: the count still sees two matches, while the materialized result has one row:
+
+<SqlLogicTest id="search/views/deleted_source_row" />
+
+With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, the pair `file_index, file_row_number` for a glob, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 
 Columns a file reader adds on its own materialize too, with the values the view gives them: a hive partition column (`hive_partitioning`) comes from the path of the row's file, `filename` is that path, and `file_row_number` is the position the reader reports for the row. Filters on these columns work like filters on any other materialized column.
 
@@ -218,7 +224,7 @@ Two caveats:
 
 `sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_up_to_date" />
+<SqlLogicTest id="search/views/reindex_up_to_date" />
 
 ### Automatic refresh
 

@@ -205,7 +205,9 @@ class Tokenizer {
     }
     std::string text;
     try {
-      if (!Fs().FileExists(path)) {
+      auto read =
+        irs::TryReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+      if (!read) {
         if (!missing_ok) {
           return Fail(line, absl::StrCat("could not open file \"", path,
                                          "\": No such file or directory"));
@@ -214,8 +216,7 @@ class Tokenizer {
                  ToUtf8(std::move(path)), "\"");
         return true;
       }
-      text =
-        ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
+      text = ToUtf8(std::move(*read));
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
                                      duckdb::ErrorData{e}.RawMessage()));
@@ -341,11 +342,12 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     return {};
   }
   try {
-    if (!Fs().FileExists(path)) {
+    auto read =
+      irs::TryReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+    if (!read) {
       return {};
     }
-    text =
-      ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
+    text = ToUtf8(std::move(*read));
   } catch (const std::exception& e) {
     return absl::StrCat(what, " config file '", path, "' could not be read: ",
                         duckdb::ErrorData{e}.RawMessage());

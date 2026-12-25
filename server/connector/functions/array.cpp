@@ -41,6 +41,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -58,13 +59,15 @@
 namespace sdb::connector {
 namespace {
 
-// Count nesting depth of LIST types at bind time.
 int32_t CountListDepth(const duckdb::LogicalType& type) {
   int32_t depth = 0;
   auto* t = &type;
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
+    if (t->HasAlias()) {
+      break;
+    }
   }
   return depth;
 }
@@ -269,6 +272,7 @@ void ReadDimensions(const IntegerList& list, duckdb::idx_t row,
   const auto index = list.lists.sel->get_index(row);
   const auto entry = list.lists.GetData<duckdb::list_entry_t>()[index];
   out.clear();
+  out.reserve(entry.length);
   for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
     const auto value = list.values.sel->get_index(i);
     if (!list.values.validity.RowIsValid(value)) {
@@ -463,6 +467,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto first = indexes.size();
     const auto begin = entry.offset - base;
+    irs::containers::ReserveMore(indexes, entry.length);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
@@ -746,7 +751,7 @@ template<typename T, typename Writer, bool Nullable>
 IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
                                    const Run& run, duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
-  constexpr size_t kMaxSize =
+  constexpr uint64_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);

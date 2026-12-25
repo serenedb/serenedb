@@ -10,6 +10,7 @@
 
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -61,6 +62,8 @@ void IcebergMultiFileList::Bind(std::vector<LogicalType> &return_types, std::vec
 		planner->SetScanInfo(std::make_shared<IcebergScanInfo>(resolved_metadata.table_location, std::move(temp_data),
 		                                                      snapshot_info, schema));
 	}
+	irs::containers::ReserveMore(names, planner->GetSchema().columns.size());
+	irs::containers::ReserveMore(return_types, planner->GetSchema().columns.size());
 	for (auto &schema_entry : planner->GetSchema().columns) {
 		names.push_back(Identifier(schema_entry->name));
 		return_types.push_back(schema_entry->type);
@@ -77,7 +80,7 @@ std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDe
 
 IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(const IcebergFileScanTask &task) const {
 	IcebergDeleteExecutionContext execution {planner->GetContext(), FileSystem::GetFileSystem(planner->GetContext()),
-	                                         planner->GetPath(), planner->GetOptions(), planner->GetMetadata()};
+	                                         planner->GetMetadata()};
 	return delete_execution->ProcessDeletes(execution, task.original_file_path, task.delete_files);
 }
 

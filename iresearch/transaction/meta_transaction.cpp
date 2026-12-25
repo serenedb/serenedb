@@ -1,6 +1,7 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -21,7 +22,12 @@ MetaTransaction::MetaTransaction(ClientContext &context_p, timestamp_t start_tim
                      IdentifierEquality(DatabaseManager::Get(context_p).CaseSensitiveNames())) {
 }
 
-MetaTransaction::~MetaTransaction() = default;
+MetaTransaction::~MetaTransaction() {
+	Finalize();
+	for (auto &deleter : deleters) {
+		deleter->TryDelete();
+	}
+}
 
 MetaTransaction &MetaTransaction::Get(ClientContext &context) {
 	return context.transaction.ActiveTransaction();
@@ -101,7 +107,7 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	// Rollback looks every entry of all_transactions up in transactions, so the two must not get out of sync:
 	// reserve first, then insert, so that a failing allocation happens before either is modified and the
 	// push_back that follows cannot allocate.
-	all_transactions.reserve(all_transactions.size() + 1);
+	irs::containers::ReserveMore(all_transactions, 1);
 	transactions.emplace(db, TransactionReference(new_transaction));
 	all_transactions.push_back(db);
 	auto shared_db = db.shared_from_this();
@@ -203,12 +209,8 @@ void MetaTransaction::Rollback() {
 }
 
 void MetaTransaction::Finalize() {
-	// Try to checkpoint any attached databases potentially still held by this transaction.
-	for (auto &database : referenced_databases) {
-		// If the use count is down to one, then we already detached the database.
-		// That means new transactions can no longer obtain a shared pointer to it.
-		AttachedDatabase::InvokeCloseIfLastReference(database.second, context);
-	}
+	referenced_databases.clear();
+	statement_databases.clear();
 }
 
 idx_t MetaTransaction::GetActiveQuery() {
@@ -236,6 +238,15 @@ optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Iden
 void MetaTransaction::DetachDatabase(AttachedDatabase &database) {
 	absl::MutexLock guard(referenced_database_lock);
 	used_databases.erase(database.GetName());
+}
+
+bool MetaTransaction::HoldsDatabase(AttachedDatabase &database) {
+	absl::MutexLock guard(referenced_database_lock);
+	return referenced_databases.contains(database);
+}
+
+void MetaTransaction::DestroyAtEnd(std::unique_ptr<ResourceDeleter> deleter) {
+	deleters.push_back(std::move(deleter));
 }
 
 AttachedDatabase &MetaTransaction::UseDatabase(std::shared_ptr<AttachedDatabase> &database) {

@@ -206,7 +206,7 @@ public:
 		auto num_threads = TaskScheduler::QueryThreads(client);
 		std::vector<std::shared_ptr<Task>> tasks;
 
-		const auto tasks_scheduled = MinValue<idx_t>(num_threads, table.global_source->MaxThreads());
+		const auto tasks_scheduled = std::min<idx_t>(num_threads, table.global_source->MaxThreads());
 		for (idx_t tnum = 0; tnum < tasks_scheduled; ++tnum) {
 			tasks.push_back(
 			    std::make_unique<RangeJoinMaterializeTask>(*pipeline, shared_from_this(), client, table, tasks_scheduled));
@@ -253,12 +253,12 @@ bool PhysicalRangeJoin::LessThan(const JoinCondition &a, const JoinCondition &b)
 	//	(higher is more selective, zero is unknown/completely unselective)
 	const auto a_left = a.GetLeftStats() ? a.GetLeftStats()->GetDistinctCount() : 0;
 	const auto a_right = a.GetRightStats() ? a.GetRightStats()->GetDistinctCount() : 0;
-	const auto a_min = MinValue(a_left, a_right);
+	const auto a_min = std::min(a_left, a_right);
 	const auto a_type = a.GetRHS().GetReturnType().InternalType();
 
 	const auto b_left = b.GetLeftStats() ? b.GetLeftStats()->GetDistinctCount() : 0;
 	const auto b_right = b.GetRightStats() ? b.GetRightStats()->GetDistinctCount() : 0;
-	const auto b_min = MinValue(b_left, b_right);
+	const auto b_min = std::min(b_left, b_right);
 	const auto b_type = b.GetRHS().GetReturnType().InternalType();
 
 	switch (a.GetComparisonType()) {
@@ -385,8 +385,12 @@ idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const std
 	if (all_constant == keys.data.size()) {
 		for (size_t c = 1; c < keys.data.size(); ++c) {
 			// Skip comparisons that accept NULLs
-			if (conditions[c].GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM) {
+			switch (conditions[c].GetComparisonType()) {
+			case ExpressionType::COMPARE_DISTINCT_FROM:
+			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 				continue;
+			default:
+				break;
 			}
 			const auto &v = keys.data[c];
 			if (ConstantVector::IsNull(v)) {
@@ -403,8 +407,12 @@ idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const std
 		D_ASSERT(keys.ColumnCount() == conditions.size());
 		for (size_t c = 1; c < keys.data.size(); ++c) {
 			// Skip comparisons that accept NULLs
-			if (conditions[c].GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM) {
+			switch (conditions[c].GetComparisonType()) {
+			case ExpressionType::COMPARE_DISTINCT_FROM:
+			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 				continue;
+			default:
+				break;
 			}
 			//	ToUnifiedFormat the rest, as the sort code will do this anyway.
 			const auto &v = keys.data[c];

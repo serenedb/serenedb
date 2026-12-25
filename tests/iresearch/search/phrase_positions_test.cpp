@@ -210,8 +210,7 @@ template<typename ScorerT>
 std::vector<irs::score_t> Scores(const irs::Filter& filter,
                                  std::span<const irs::SegmentView> reader) {
   ScorerT scorer;
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, reader, &scorer, counter};
+  tests::PreparedFilter prepared{filter, reader, &scorer};
   std::vector<irs::score_t> out;
   for (size_t i = 0; i != prepared.size(); ++i) {
     irs::ColumnArgsFetcher fetcher;
@@ -407,7 +406,7 @@ class PhraseIndex : public tests::FamilyIndex {
 
 tests::Families Expected(std::span<const Outcome> outcomes) {
   tests::Families out;
-  for (irs::doc_id_t doc = 0; doc != outcomes.size(); ++doc) {
+  for (irs::doc_id_t doc = 0; std::cmp_not_equal(doc, outcomes.size()); ++doc) {
     if (!outcomes[doc].matched) {
       continue;
     }

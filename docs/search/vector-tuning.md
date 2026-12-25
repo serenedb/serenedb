@@ -1,16 +1,16 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/vector-tuning
-title: "Tune Vector Search: HNSW vs IVF, Recall and Quantization"
-sidebar_label: "Tune Vector Search"
-description: "Choose HNSW or IVF, raise recall with ef_search or nprobe, and shrink the index with scalar, product or binary quantization. With measured sizes and recall."
+title: "Tune vector search: HNSW vs IVF, recall"
+sidebar_label: Tune Vector Search
+description: "Choose HNSW or IVF, raise recall with ef_search or nprobe and shrink the index with scalar, product or binary quantization, with measured sizes and recall."
 sidebar_position: 8
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Tune Vector Search: HNSW vs IVF, Recall and Quantization
+# Tune vector search: HNSW vs IVF, recall
 
 A [vector index](./vector-search.md) answers a nearest-neighbor query fast because it compares the query with a small part of the stored vectors. It returns most of the true nearest rows and can miss a few: the share it returns is its **recall**. This page helps you choose between `hnsw` and `ivf`, measure recall on your own data, and trade recall against speed and index size.
 
@@ -43,6 +43,8 @@ Each cell gives the 384-dimension set first and the 1,024-dimension set second; 
 Choose `hnsw` for high recall at low latency: at the same recall it answered about three times faster. Choose `ivf` when the build time or the server's memory matters more: it built up to four times faster and held a quarter of the memory. The recall of either index goes up with one session setting, shown below.
 
 pgvector's `ivfflat` index corresponds to `ivf` with `quant = 'none'`, and its `hnsw` index to `hnsw` with `quant = 'none'`.
+
+For the two indexes on one million Cohere vectors, from a plain top-10 query to a 1% filter, with the SQL to reproduce it, see [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf).
 
 ## Measure recall on your data {#measure-recall}
 
@@ -157,4 +159,5 @@ A query vector that comes from a subquery computes the distance of every row too
 
 - [Vector Search](./vector-search.md): the index options, the distance operators and filtered search
 - [RAG Evaluation](./recipes/ranking/rag-evaluation.md): score retrieval with recall@k, MRR and nDCG
+- [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf): both indexes measured on one million vectors
 - [Inverted index maintenance](./visibility-and-maintenance.md#session-settings): every session setting of the index

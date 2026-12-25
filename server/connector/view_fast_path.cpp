@@ -584,6 +584,8 @@ std::unique_ptr<duckdb::LogicalGet> BindTableScan(
   auto function = table.GetScanFunction(context, bind_data, lookup);
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::Identifier> names;
+  types.reserve(table.GetColumns().LogicalColumnCount());
+  names.reserve(table.GetColumns().LogicalColumnCount());
   for (const auto& column : table.GetColumns().Logical()) {
     types.push_back(column.Type());
     names.push_back(column.Name());

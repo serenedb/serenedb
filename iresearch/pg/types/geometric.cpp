@@ -2362,6 +2362,7 @@ T ToValue(const T& value) {
 
 duckdb::LogicalType Doubles(std::span<const std::string_view> names) {
   duckdb::child_list_t<duckdb::LogicalType> children;
+  children.reserve(names.size());
   for (const auto name : names) {
     children.emplace_back(std::string{name}, duckdb::LogicalType::DOUBLE);
   }

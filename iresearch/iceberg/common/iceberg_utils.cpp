@@ -1,3 +1,4 @@
+#include "iresearch/common/path.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 
 #include "iresearch/duckdb.hpp"
@@ -15,10 +16,18 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
+
+#include <algorithm>
+#include <optional>
+#include <string_view>
+#include <vector>
 
 namespace duckdb {
 
@@ -125,10 +134,30 @@ static std::string ExtractIcebergScanPath(const std::string &sql) {
 	return sql.substr(start, end - start);
 }
 
+static bool HasEmptyPart(const std::vector<Identifier> &name) {
+	return absl::c_any_of(name, [](const Identifier &part) { return part.empty(); });
+}
+
+static std::vector<Identifier> ParseEntryName(const std::string &input_string, const char *kind) {
+	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	if (qualified_name.empty() || HasEmptyPart(qualified_name)) {
+		throw InvalidInputException("Invalid %s name '%s': empty identifier", kind, input_string);
+	}
+	return qualified_name;
+}
+
+std::optional<QualifiedName> IcebergUtils::ParseFullName(const std::string &input) {
+	const auto parts = QualifiedName::ParseComponents(input);
+	if (parts.size() != 3 || HasEmptyPart(parts)) {
+		return std::nullopt;
+	}
+	return QualifiedName(parts[0], parts[1], parts[2]);
+}
+
 optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                        AclMode use) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	auto qualified_name = ParseEntryName(input_string, "table");
 	auto default_db = DatabaseManager::GetDefaultDatabase(context);
 	auto &catalog = Catalog::GetCatalog(context, Identifier(default_db));
 	switch (qualified_name.size()) {
@@ -160,9 +189,17 @@ optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &re
 	}
 }
 
+IcebergTableSchemaVersion &IcebergUtils::RequireIcebergTable(CatalogEntry &entry, const TableFunctionBindInput &input) {
+	if (entry.type != CatalogType::TABLE_ENTRY || entry.ParentCatalog().GetCatalogType() != "iceberg") {
+		throw InvalidInputException("Cannot call %s on non-iceberg table",
+		                            input.table_function.GetName().GetIdentifierName());
+	}
+	return entry.Cast<IcebergTableSchemaVersion>();
+}
+
 optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                               AclMode use) {
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	auto qualified_name = ParseEntryName(input_string, "schema");
 	auto default_db = DatabaseManager::GetDefaultDatabase(retriever.GetContext());
 
 	switch (qualified_name.size()) {
@@ -189,16 +226,15 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 
 std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, const std::string &input) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input);
+	const auto table_name = ParseFullName(input);
 	std::string storage_location = input;
 
 	do {
-		if (qualified_name.size() != 3) {
+		if (!table_name) {
 			break;
 		}
 		//! Fully qualified table reference, let's do a lookup
-		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY,
-		                           QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, *table_name);
 		auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_info, OnEntryNotFound::RETURN_NULL);
 		if (!catalog_entry) {
 			break;
@@ -226,14 +262,36 @@ std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, c
 	return storage_location;
 }
 
+namespace {
+
+std::optional<std::string_view> RelativeTo(std::string_view location, std::string_view path) {
+	if (absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) && absl::StartsWith(path, "/")) {
+		return path.substr(std::min(path.find_first_not_of('/'), path.size()));
+	}
+	return std::nullopt;
+}
+
+std::string TableRoot(const std::string &metadata_file, const IcebergTableMetadata &metadata, FileSystem &fs) {
+	constexpr std::string_view kDefault = "metadata";
+	const auto path = Path::FromString(metadata_file);
+	const auto &parts = path.GetPathSegments();
+	const auto recorded = metadata.GetMetadataPath(fs);
+	for (const auto directory : {RelativeTo(metadata.GetLocation(), recorded).value_or(kDefault), kDefault}) {
+		const std::vector<std::string_view> steps = absl::StrSplit(directory, '/', absl::SkipEmpty());
+		if (parts.size() > steps.size() && std::equal(steps.rbegin(), steps.rend(), parts.rbegin() + 1)) {
+			return path.Parent(static_cast<int>(steps.size()) + 1).ToString();
+		}
+	}
+	return path.Parent().ToString();
+}
+
+}
+
 IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever &retriever, const std::string &input,
                                                            const IcebergOptions &options) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input);
-	if (qualified_name.size() == 3) {
-		auto table_name =
-		    QualifiedName(Identifier(qualified_name[0]), Identifier(qualified_name[1]), Identifier(qualified_name[2]));
-		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, std::move(table_name));
+	if (const auto table_name = ParseFullName(input)) {
+		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, *table_name);
 		auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_info, OnEntryNotFound::RETURN_NULL);
 		if (catalog_entry && catalog_entry->type == CatalogType::TABLE_ENTRY) {
 			auto &table = catalog_entry->Cast<TableCatalogEntry>();
@@ -253,7 +311,11 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever
 	auto caching_fs = std::make_shared<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
 	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
-	return IcebergResolvedMetadata(std::move(table_location), IcebergTableMetadata::FromTableMetadata(table_metadata));
+	auto metadata = IcebergTableMetadata::FromTableMetadata(table_metadata);
+	if (options.allow_moved_paths && table_location == metadata_path) {
+		table_location = TableRoot(metadata_path, metadata, fs);
+	}
+	return IcebergResolvedMetadata(std::move(table_location), std::move(metadata));
 }
 
 // Function to decompress a gz file content string
@@ -263,24 +325,20 @@ std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs
 	return GZipFileSystem::UncompressGZIPString(gzipped_string);
 }
 
-std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &relative_file_path, FileSystem &fs) {
-	auto lpath = absl::AsciiStrToLower(relative_file_path);
-	auto found = lpath.rfind("/metadata/");
-	if (found != std::string::npos) {
-		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
+std::string IcebergUtils::GetFullPath(std::string_view iceberg_path, std::string_view recorded_location,
+                                      std::string_view recorded_path) {
+	if (const auto relative = RelativeTo(recorded_location, recorded_path)) {
+		return FileSystem::JoinPath(iceberg_path, *relative);
 	}
 
-	found = lpath.rfind("/data/");
-	if (found != std::string::npos) {
-		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
-	}
-
-	if (absl::StartsWith(lpath, "data/") || absl::StartsWith(lpath, "metadata/")) {
-		return fs.JoinPath(iceberg_path, relative_file_path);
+	const auto lower = absl::AsciiStrToLower(recorded_path);
+	const auto start = std::max(lower.rfind("/metadata/") + 1, lower.rfind("/data/") + 1);
+	if (start != 0 || absl::StartsWith(lower, "data/") || absl::StartsWith(lower, "metadata/")) {
+		return FileSystem::JoinPath(iceberg_path, recorded_path.substr(start));
 	}
 
 	throw InvalidConfigurationException("Could not create full path from Iceberg Path (%s) and the relative path (%s)",
-	                                    iceberg_path, relative_file_path);
+	                                    std::string {iceberg_path}, std::string {recorded_path});
 }
 
 } // namespace duckdb

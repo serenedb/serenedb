@@ -34,8 +34,10 @@
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/field_sink.hpp"
+#include "iresearch/formats/flush_state.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -46,30 +48,16 @@
 
 namespace irs {
 
-struct FlushState;
-struct BasicTermReader;
-
-namespace term_dict {
-
-class FieldWriter;
-}
-
-struct InverterMemory {
-  duckdb::Allocator& allocator;
-  IResourceManager& rm;
-};
-
 class FieldInverter : util::Noncopyable {
  public:
   using TermIds = std::span<uint32_t, TokenBatch::kCapacity>;
 
   FieldInverter(field_id id, duckdb::ArenaAllocator& arena, TermIds term_ids,
-                IResourceManager& rm, IndexFeatures index_features,
-                SegmentNormsWriter* norms,
+                IndexFeatures index_features, SegmentNormsWriter* norms,
                 const IndexFieldOptions* field_options)
     : _term_ids{term_ids},
-      _dict{arena, rm},
-      _log{MakePostingLog(arena, rm, LayoutFromFeatures(index_features))},
+      _dict{arena},
+      _log{MakePostingLog(arena, LayoutFromFeatures(index_features))},
       _meta{id, index_features} {
     if (!norms || !IsSubsetOf(IndexFeatures::Norm, index_features)) {
       return;
@@ -220,8 +208,7 @@ class FieldInverter : util::Noncopyable {
       const auto* ids = ResolveTerms(batch.terms, batch.count);
       uint32_t tok = 0;
       for (const auto& run : runs) {
-        const auto e =
-          _dict_base + static_cast<uint32_t>(run.doc - doc_limits::min());
+        const uint32_t e = _dict_base + run.doc;
         SDB_ASSERT(e < _dict_base + _dict_size);
         if (e != _fill_entry) {
           SDB_ASSERT(_fill_entry == kNoEntry || e > _fill_entry);
@@ -354,7 +341,7 @@ class FieldInverter : util::Noncopyable {
 
   template<typename Log>
   IRS_FORCE_INLINE bool PushRef(Log& log, doc_id_t id, uint32_t e) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     Reset<Log::kLayout>(id);
     const auto& entry = log.Entries()[e];
     if (entry.count == 0) {
@@ -400,7 +387,7 @@ class FieldInverter : util::Noncopyable {
   IRS_FORCE_INLINE bool PushDoc(Log& log, doc_id_t id, TokenBatch& batch,
                                 uint32_t base, uint32_t n, const uint32_t* ids,
                                 bool value_start) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     SDB_ASSERT(base + n <= batch.count);
     if constexpr (Log::kLayout == TokenLayout::Terms) {
       return PushDocTerms(log, id, ids, n);
@@ -646,7 +633,7 @@ class FieldInverter : util::Noncopyable {
     SDB_ASSERT(!_norms);
     for (size_t j = 0; j < n; ++j) {
       const doc_id_t doc = doc_at(j);
-      SDB_ASSERT(doc < doc_limits::eof());
+      SDB_ASSERT(!doc_limits::eof(doc));
       SDB_ASSERT(doc >= _state.last_doc);
       log.PushOne(doc, ids[j]);
     }
@@ -657,7 +644,7 @@ class FieldInverter : util::Noncopyable {
   template<typename Log>
   bool PushKeyword(Log& log, doc_id_t id, uint32_t value_size,
                    uint32_t term_id) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
 
     Reset<Log::kLayout>(id);
 
@@ -700,13 +687,12 @@ class FieldInverter : util::Noncopyable {
     if (!_norm_writer) {
       _norm_writer = &_norms->Open(_meta.norm, _norm_row_group_size);
     }
-    _norm_writer->Append(
-      static_cast<uint64_t>(_state.last_doc) - doc_limits::min(),
-      _state.stats.len);
+    _norm_writer->Append(static_cast<uint32_t>(_state.last_doc),
+                         _state.stats.len);
   }
 
   struct DocState {
-    doc_id_t last_doc{doc_limits::invalid()};
+    doc_id_t last_doc{doc_limits::kInvalid};
     FieldStats stats;
     uint32_t last_pos{0};
     uint32_t offs{0};
@@ -770,9 +756,8 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = std::deque<TermMember, ManagedTypedAllocator<TermMember>>;
-using DocMembers = std::deque<ManagedVector<doc_id_t>,
-                              ManagedTypedAllocator<ManagedVector<doc_id_t>>>;
+using TermMembers = std::deque<TermMember>;
+using DocMembers = std::deque<std::vector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -831,14 +816,14 @@ class MemberDocs {
   }
 
  private:
-  static void PushTo(ManagedVector<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(std::vector<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  ManagedVector<doc_id_t>& Docs(DictMember member) const noexcept {
+  std::vector<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -850,18 +835,14 @@ class MemberDocs {
 
 class FieldsInverter : util::Noncopyable {
  public:
-  explicit FieldsInverter(InverterMemory mem)
-    : _mem{mem},
-      _arena{mem.allocator},
-      _fields{ManagedTypedAllocator<FieldInverter>{mem.rm}},
-      _terms{ManagedTypedAllocator<TermMember>{mem.rm}},
-      _docs{ManagedTypedAllocator<ManagedVector<doc_id_t>>{mem.rm}} {}
+  explicit FieldsInverter(duckdb::Allocator& allocator)
+    : _allocator{allocator}, _arena{allocator} {}
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
     _field_options = field_options;
   }
-  duckdb::Allocator& Allocator() const noexcept { return _mem.allocator; }
+  duckdb::Allocator& Allocator() const noexcept { return _allocator; }
 
   FieldInverter* Emplace(field_id id, DictRef dict,
                          IndexFeatures index_features) {
@@ -871,8 +852,8 @@ class FieldsInverter : util::Noncopyable {
       return member.field;
     }
 
-    auto& field = _fields.emplace_back(id, _arena, _term_ids, _mem.rm,
-                                       index_features, _norms, _field_options);
+    auto& field = _fields.emplace_back(id, _arena, _term_ids, index_features,
+                                       _norms, _field_options);
     member.field = &field;
     if (member.last_terms) {
       field.ReserveTerms(member.last_terms);
@@ -890,7 +871,7 @@ class FieldsInverter : util::Noncopyable {
     }
   }
 
-  void Flush(FieldSink& fw, FlushState& state);
+  void Flush(FieldSink& fw, FlushState& state, const DocOrder& order);
 
   size_t MemoryActive() const noexcept {
     return _arena.SizeInBytes() + FieldsMemory();
@@ -899,6 +880,8 @@ class FieldsInverter : util::Noncopyable {
   size_t MemoryReserved() const noexcept {
     return _arena.AllocationSize() + FieldsMemory();
   }
+
+  uint64_t ReorderBytes() const noexcept;
 
   void Reset() noexcept {
     for (auto& member : _terms) {
@@ -910,7 +893,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = ManagedVector<doc_id_t>{docs.get_allocator()};
+      docs = std::vector<doc_id_t>{};
     }
     _fields.clear();
     _arena.Reset();
@@ -931,7 +914,7 @@ class FieldsInverter : util::Noncopyable {
       entry = {.terms = _terms.size(), .docs = _docs.size(), .layout = layout};
       _terms.resize(_terms.size() + kTermMembers);
       for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back(ManagedTypedAllocator<doc_id_t>{_mem.rm});
+        _docs.emplace_back();
       }
     }
     SDB_ENSURE(entry.layout == layout, "term dictionary: field ", id,
@@ -951,10 +934,10 @@ class FieldsInverter : util::Noncopyable {
     return size;
   }
 
-  InverterMemory _mem;
+  duckdb::Allocator& _allocator;
   duckdb::ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  std::deque<FieldInverter, ManagedTypedAllocator<FieldInverter>> _fields;
+  std::deque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

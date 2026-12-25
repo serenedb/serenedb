@@ -23,7 +23,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/memory_file_system.hpp"
@@ -36,7 +35,6 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
-#include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -65,34 +63,41 @@ DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::D
 }
 
 DatabaseInstance::~DatabaseInstance() {
-	// destroy all attached databases
-	if (db_manager) {
-		db_manager->ResetDatabases();
-	}
+	Stop();
 	// destroy child elements
 	connection_manager.reset();
-	object_cache.reset();
+	object_cache.Close();
 	shared_object_cache.reset();
-	if (external_file_cache) {
-		external_file_cache->StopFetching();
-	}
 	scheduler.reset();
 	db_manager.reset();
 
-	// stop the log manager, after this point Logger calls are unsafe.
-	log_manager.reset();
-
+	result_set_manager.reset();
 	if (memory_file_system) {
 		memory_file_system->Clear();
 	}
 	external_file_cache.reset();
-	result_set_manager.reset();
+
+	// stop the log manager, after this point Logger calls are unsafe.
+	log_manager.reset();
 
 	buffer_manager.reset();
 
-	// flush allocations and disable the background thread
-	config.block_allocator->FlushAll();
-	Allocator::SetBackgroundThreads(false);
+	if (registered_with_buffer_pool) {
+		BufferPool::Get().CloseDatabase();
+	}
+}
+
+void DatabaseInstance::Stop() {
+	// destroy all attached databases
+	if (db_manager) {
+		db_manager->ResetDatabases();
+	}
+	if (external_file_cache) {
+		external_file_cache->StopFetching();
+	}
+	if (scheduler) {
+		scheduler->Join();
+	}
 }
 
 DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {
@@ -192,6 +197,8 @@ std::shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(Clien
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 	InitializeInstance(nullptr, user_config);
 	StartScheduler();
+	BufferPool::Get().OpenDatabase(config);
+	registered_with_buffer_pool = true;
 }
 
 void DatabaseInstance::StartScheduler() {
@@ -231,10 +238,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	result_set_manager = std::make_unique<ResultSetManager>(*this);
 
 	scheduler = std::make_unique<TaskScheduler>(*this);
-	object_cache =
-	    std::make_unique<ObjectCache>(ObjectCache::DefaultMaxMemory(config.options.maximum_memory), *config.buffer_pool);
-	config.buffer_pool->SetObjectCache(object_cache.get());
-	shared_object_cache = std::make_unique<SharedObjectCache>(config.buffer_pool);
+	shared_object_cache = std::make_unique<SharedObjectCache>();
 	connection_manager = std::make_unique<ConnectionManager>();
 
 	// initialize the secret manager
@@ -276,7 +280,7 @@ BufferManager &DatabaseInstance::GetBufferManager() {
 }
 
 BufferPool &DatabaseInstance::GetBufferPool() const {
-	return *config.buffer_pool;
+	return BufferPool::Get();
 }
 
 DatabaseManager &DatabaseManager::Get(DatabaseInstance &db) {
@@ -293,14 +297,6 @@ TaskScheduler &DatabaseInstance::GetScheduler() {
 
 SharedObjectCache &DatabaseInstance::GetSharedObjectCache() {
 	return *shared_object_cache;
-}
-
-ObjectCache &DatabaseInstance::GetObjectCache() {
-	return *object_cache;
-}
-
-ObjectCache &ObjectCache::GetObjectCache(ClientContext &context) {
-	return context.db->GetObjectCache();
 }
 
 FileSystem &DatabaseInstance::GetFileSystem() {
@@ -325,9 +321,10 @@ void DatabaseFileSystem::ForgetRemoteFile(const std::string &path) {
 	}
 }
 
-std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path,
+                                                        optional_ptr<const WrittenFile> written) {
 	if (!IsRemote(path)) {
-		return OpenerFileSystem::OpenBlockFile(path);
+		return OpenerFileSystem::OpenBlockFile(path, written);
 	}
 	auto &cache = ExternalFileCache::Get(db);
 	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
@@ -336,7 +333,18 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	auto &options = file.extended_info->options;
 	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
-	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
+	bool versioned = cache.TryGetFile(path, known) && !known.validation.version_tag.empty();
+	if (!versioned && written && !written->version_tag.empty()) {
+		known = ExternalFileCacheFileInfo();
+		known.validation.file_size = written->size;
+		known.validation.version_tag = written->version_tag;
+		known.recorded = written->recorded;
+		versioned = true;
+	}
+	if (versioned) {
+		if (known.recorded) {
+			options.emplace("recorded_version", Value::BOOLEAN(true));
+		}
 		file.extended_info->file_size = known.validation.file_size;
 		file.extended_info->etag = known.validation.version_tag;
 		file.extended_info->last_modified = known.validation.last_modified;
@@ -427,21 +435,23 @@ public:
 		return true;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!handle) {
-			return;
+			return {};
 		}
 		handle->Close();
+		auto &fs = handle->file_system;
+		auto version_tag = fs.GetVersionTag(*handle);
 		if (appender) {
-			auto &fs = handle->file_system;
 			try {
-				appender->Finish(fs.GetVersionTag(*handle), fs.GetLastModifiedTime(*handle));
+				appender->Finish(version_tag, fs.GetLastModifiedTime(*handle));
 			} catch (std::exception &) {
 				appender->Abandon();
 			}
 			appender.reset();
 		}
 		Finished();
+		return version_tag;
 	}
 
 	void Abort() noexcept override {
@@ -606,14 +616,6 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-Allocator &Allocator::Get(ClientContext &context) {
-	return Allocator::Get(*context.db);
-}
-
-Allocator &Allocator::Get(DatabaseInstance &db) {
-	return *db.config.allocator;
-}
-
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
@@ -653,23 +655,9 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (new_config.secret_manager) {
 		config.secret_manager = std::move(new_config.secret_manager);
 	}
-	if (config.options.maximum_memory == DConstants::INVALID_INDEX) {
-		config.SetDefaultMaxMemory();
-	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
-		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
-	}
-	config.allocator = std::move(new_config.allocator);
-	if (!config.allocator) {
-		config.allocator = std::make_unique<Allocator>();
-	}
-	config.block_allocator = std::move(new_config.block_allocator);
-	if (!config.block_allocator) {
-		auto default_block_size = Settings::Get<DefaultBlockSizeSetting>(config);
-		config.block_allocator = std::make_unique<BlockAllocator>(
-		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
-		    config.options.block_allocator_size);
+		    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);
@@ -677,16 +665,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {
 		config.error_manager = std::make_unique<ErrorManager>();
-	}
-	if (!config.default_allocator) {
-		config.default_allocator = Allocator::DefaultAllocatorReference();
-	}
-	if (new_config.buffer_pool) {
-		config.buffer_pool = std::move(new_config.buffer_pool);
-	} else {
-		config.buffer_pool = std::make_shared<BufferPool>(*config.block_allocator, config.options.maximum_memory,
-		                                                 config.options.allocator_bulk_deallocation_flush_threshold,
-		                                                 config.options.external_file_cache_min_memory);
 	}
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;
@@ -707,38 +685,6 @@ SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key
 	// check the session values
 	auto &db_config = DBConfig::GetConfig(*this);
 	return db_config.TryGetCurrentSetting(key, result);
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetMbedTLSUtil(bool force_mbedtls) const {
-	auto encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
-
-	if (force_mbedtls) {
-		encryption_util->ForceMbedTLSUnsafe();
-	}
-
-	return encryption_util;
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
-	auto force_mbedtls = config.options.force_mbedtls;
-
-	if (force_mbedtls) {
-		// return mbedtls if setting is enabled
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	if (config.encryption_util) {
-		return config.encryption_util;
-	}
-
-	if (read_only) {
-		// return mbedtls if only reading and OpenSSL is not set
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET debug_force_mbedtls_unsafe = 'true'.");
 }
 
 ValidChecker &DatabaseInstance::GetValidChecker() {

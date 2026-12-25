@@ -120,8 +120,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc,
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(vec.size());
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v,
-            /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
@@ -136,8 +135,7 @@ void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
   duckdb::FlatVector::ValidityMutable(v).SetInvalid(0);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v,
-            /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 tests::Reader BuildIndex(const tests::IndexDir& dir,
@@ -183,8 +181,7 @@ std::vector<irs::doc_id_t> BruteForceTopK(
       s = irs::ComputeDistance<M>(query.data(), vecs[i].data(),
                                   static_cast<uint16_t>(query.size()));
     });
-    scored.emplace_back(s,
-                        static_cast<irs::doc_id_t>(i) + irs::doc_limits::min());
+    scored.emplace_back(s, i);
   }
   std::ranges::sort(
     scored, [](const auto& l, const auto& r) { return l.first > r.first; });
@@ -430,8 +427,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   };
   std::vector<irs::doc_id_t> docs(vecs.size());
   for (size_t i = 0; i < vecs.size(); ++i) {
-    docs[i] = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
-                                         (i / kRows + 1) * kNulls + i);
+    docs[i] = (i / kRows + 1) * kNulls + i;
   }
 
   const auto queries = MakeVectors(20, 43);
@@ -452,7 +448,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
       const std::vector<std::vector<float>> owned(rows.begin(), rows.end());
       for (const auto ordinal : BruteForceTopK(owned, q, metric, kK)) {
         ++total;
-        const auto doc = want_docs[ordinal - irs::doc_limits::min()];
+        const auto doc = want_docs[ordinal];
         matched += std::ranges::find(got, doc) != got.end() ? 1 : 0;
       }
     }
@@ -564,7 +560,7 @@ TEST_P(HnswIndexTest, QueryVectorFindsItself) {
   for (size_t i = 0; i < vecs.size(); i += 25) {
     auto filter = MakeKnnFilter(vecs[i], metric, Quant(), 64);
     const auto got = RunKnn(reader, filter);
-    const auto self = static_cast<irs::doc_id_t>(i) + irs::doc_limits::min();
+    const irs::doc_id_t self = i;
     found += std::ranges::find(got, self) != got.end() ? 1 : 0;
   }
   EXPECT_EQ(12U, found);
@@ -592,7 +588,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
     out->Close();
   }
   irs::SegmentFiles files{.id = segment.Id()};
-  files.Add(irs::kIdxFile, segment.Id(), size);
+  files.Add(irs::kIdxFile, segment.Id(), size, {});
   auto meta =
     irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
   const irs::SegmentReader idx{zeroed.Db(),
@@ -997,7 +993,7 @@ void CheckPanoramaDist(const std::vector<float>& base,
 TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
   for (const uint32_t d : {64U, 96U, 130U}) {
     constexpr size_t kRows = 400;
-    pcg32 rng{d};
+    absl::random_internal::pcg32_oneseq_engine rng{d};
     const auto draw = [&](uint32_t j) {
       return absl::Uniform<float>(rng, -1.f, 1.f) /
              (1.f + static_cast<float>(j) / 8.f);
@@ -1008,7 +1004,7 @@ TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
       for (uint32_t j = 0; j < d; ++j) {
         base[i * d + j] = draw(j);
       }
-      norms[i] = faiss::fvec_norm_L2sqr(base.data() + i * d, d);
+      norms[i] = irs::NormL2Sqr(base.data() + i * d, d);
     }
     for (size_t qi = 0; qi < 8; ++qi) {
       std::vector<float> query(d);
@@ -1056,7 +1052,7 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
 
 TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;
-  pcg32 rng{kD};
+  absl::random_internal::pcg32_oneseq_engine rng{kD};
   const auto random = [&](size_t n) {
     std::vector<float> out(n);
     for (auto& v : out) {
@@ -1116,7 +1112,7 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
 
 TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;
-  pcg32 rng{kD + 1};
+  absl::random_internal::pcg32_oneseq_engine rng{kD + 1};
   const auto random = [&](size_t n) {
     std::vector<float> out(n);
     for (auto& v : out) {
@@ -1154,7 +1150,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
 
 TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel;
-  pcg32 rng{kD};
+  absl::random_internal::pcg32_oneseq_engine rng{kD};
   std::vector<float> values(size_t{kD} * kD);
   for (auto& v : values) {
     v = absl::Uniform<float>(rng, -1.f, 1.f);
@@ -1374,7 +1370,7 @@ TEST(HnswMergeTest, ADonorGraphBuiltWithAnotherMIsNotReused) {
 TEST(HnswRandomLevelTest, UpperLevelShareMatchesRoundedDraw) {
   for (const uint32_t m : {8U, 16U, 32U}) {
     constexpr size_t kDraws = 200000;
-    pcg32 rng{irs::kHnswBuildSeed};
+    absl::random_internal::pcg32_oneseq_engine rng{irs::kHnswBuildSeed};
     size_t above = 0;
     double levels = 0;
     for (size_t i = 0; i < kDraws; ++i) {
@@ -1401,7 +1397,7 @@ TEST(HnswVisitedTest, MembershipSurvivesGrowthAndTheSwitchToTheBitset) {
       for (const auto walks : {irs::HnswWalks::One, irs::HnswWalks::Many}) {
         irs::HnswVisited visited;
         std::vector<bool> marked(nodes);
-        pcg32 rng{irs::kHnswBuildSeed};
+        absl::random_internal::pcg32_oneseq_engine rng{irs::kHnswBuildSeed};
         visited.Reset(nodes, visits, walks);
         for (const size_t count : {size_t{0}, size_t{10}, size_t{5000},
                                    size_t{300000}, size_t{10}}) {
@@ -1577,7 +1573,7 @@ void CheckWalkAsksPerHop() {
   constexpr uint32_t kEf = 64;
   constexpr size_t kK = 10;
   constexpr size_t kQueries = 50;
-  pcg32 rng{20261013};
+  absl::random_internal::pcg32_oneseq_engine rng{20261013};
   std::normal_distribution<float> nd{0.f, 1.f};
   std::vector<float> pts(size_t{kNodes} * kD);
   for (float& v : pts) {
@@ -1590,7 +1586,7 @@ void CheckWalkAsksPerHop() {
 
   irs::HnswGraphWriter writer;
   writer.Reset(kNodes, kM);
-  pcg32 levels{irs::kHnswBuildSeed};
+  absl::random_internal::pcg32_oneseq_engine levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
   for (uint32_t i = 0; i < kNodes; ++i) {
     writer.SetLevel(i, irs::HnswRandomLevel(levels, kM));
@@ -1683,7 +1679,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   constexpr uint32_t kEf = 64;
   constexpr size_t kK = 10;
   constexpr size_t kQueries = 30;
-  pcg32 rng{20261015};
+  absl::random_internal::pcg32_oneseq_engine rng{20261015};
   std::normal_distribution<float> nd{0.f, 1.f};
   std::vector<float> pts(size_t{kNodes} * kD);
   for (float& v : pts) {
@@ -1691,7 +1687,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   }
   irs::HnswGraphWriter writer;
   writer.Reset(kNodes, kM);
-  pcg32 levels{irs::kHnswBuildSeed};
+  absl::random_internal::pcg32_oneseq_engine levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
   for (uint32_t i = 0; i < kNodes; ++i) {
     writer.SetLevel(i, irs::HnswRandomLevel(levels, kM));
@@ -1785,7 +1781,7 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
   }
   irs::HnswGraphWriter writer;
   writer.Reset(kNodes, kM);
-  pcg32 levels{irs::kHnswBuildSeed};
+  absl::random_internal::pcg32_oneseq_engine levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
   for (uint32_t i = 0; i < kNodes; ++i) {
     writer.SetLevel(i, irs::HnswRandomLevel(levels, kM));
@@ -1927,8 +1923,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
           continue;
         }
         ++links;
-        const auto doc =
-          static_cast<irs::doc_id_t>(peer) + irs::doc_limits::min();
+        const irs::doc_id_t doc = peer;
         near += std::ranges::find(want, doc) != want.end() ? 1 : 0;
       }
     }

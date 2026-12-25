@@ -52,7 +52,8 @@ class HookFileSystem : public duckdb::FileSystem {
     const duckdb::MMapOptions& options,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   std::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& path) override;
+    const std::string& path,
+    duckdb::optional_ptr<const duckdb::WrittenFile> written = nullptr) override;
   std::unique_ptr<duckdb::FileWriter> OpenFileWriter(
     const std::string& path,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;

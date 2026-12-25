@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -94,8 +93,9 @@ SELECT count(*) FROM s1.child.t1;
 ----
 6
 
+# serened's rowid is the row's place in storage (Row IDs in the SELECT docs), so this deletes one copy of each row by its values
 statement ok
-DELETE FROM s1.child.t1 WHERE rowid >= 3;
+DELETE FROM s1.child.t1 WHERE rowid IN (SELECT max(rowid) FROM s1.child.t1 GROUP BY i, s);
 
 # table info of a nested table
 query rowsort

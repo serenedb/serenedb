@@ -36,10 +36,12 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
+#include <yaclib/algo/wait_group.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
@@ -104,6 +106,12 @@ inline std::chrono::steady_clock::duration gHttpBodyTimeout =
 
 template<typename Session>
 class StreamTransport : public TransportBase {
+  struct IoUnpin {
+    void operator()(StreamTransport* transport) const noexcept {
+      transport->Unpin();
+    }
+  };
+
  public:
   using Clock = std::chrono::steady_clock;
   using Status = irs::network::Stream::Status;
@@ -113,9 +121,26 @@ class StreamTransport : public TransportBase {
     Task,
   };
 
-  explicit StreamTransport(irs::network::IoExecutor& exec)
-    : _stream{exec}, _task{MakeResumer()}, _timer{exec.Context()} {
+  StreamTransport(irs::network::IoExecutor& exec, CancelRegistry* cancel,
+                  yaclib::WaitGroup<>* sessions)
+    : _stream{exec},
+      _task{MakeResumer()},
+      _cancel{cancel},
+      _sessions{sessions},
+      _timer{exec.Context()} {
     _recv.UsePool(&_recv_chunks);
+  }
+
+  // Run is the session's sole owner: Start hands it the acceptor's reference.
+  static void Start(std::shared_ptr<Session> session) {
+    auto& self = *session;
+    self._cancel_token = std::make_shared<CancelToken>();
+    self._cancel_token->session = session;
+    if (self._cancel) {
+      self._cancel_key = self._cancel->Register(self._cancel_token);
+    }
+    self._sessions->template Consume<false>(self.Run(std::move(session)));
+    self._task->Start();
   }
 
   auto& Lowest() noexcept { return _stream.Lowest(); }
@@ -154,11 +179,15 @@ class StreamTransport : public TransportBase {
   }
 
   void Stop() final {
+    if (_stopping.load(std::memory_order_acquire)) {
+      return;
+    }
+    auto pin = Pin();
     if (_stopping.exchange(true, std::memory_order_acq_rel)) {
       return;
     }
     asio_ns::post(_stream.Lowest().get_executor(),
-                  [this, self = Self().shared_from_this()] {
+                  [this, pin = std::move(pin)] {
                     _stream.Cancel();
                     _timer.cancel();
                   });
@@ -166,10 +195,31 @@ class StreamTransport : public TransportBase {
     if (auto* reader = _reader.load(std::memory_order_acquire)) {
       reader->RequestRun();
     }
-    Self().OnStop();
+    if (_cancel_token) {
+      _cancel_token->Cancel();
+    }
   }
 
  protected:
+  using IoPin = std::unique_ptr<StreamTransport, IoUnpin>;
+
+  IoPin Pin() noexcept {
+    _io_pins.fetch_add(1, std::memory_order_relaxed);
+    return IoPin{this};
+  }
+
+  // Detach-then-Unregister on every exit path, while the connection is still
+  // alive, so a racing Cancel/Terminate can never touch a torn-down context or
+  // session.
+  auto CancelGuard() {
+    return absl::Cleanup{[this] {
+      _cancel_token->Detach();
+      if (_cancel && _cancel_key) {
+        _cancel->Unregister(_cancel_key);
+      }
+    }};
+  }
+
   bool SendBroken() const noexcept {
     return _stopping.load(std::memory_order_acquire);
   }
@@ -324,17 +374,6 @@ class StreamTransport : public TransportBase {
   bool Proxied() const noexcept { return _proxy_client.has_value(); }
 
   yaclib::Task<bool> Handshake(SSL_CTX* context) {
-    if (_recv.Readable()) {
-      std::string received;
-      for (const auto bytes : _recv.ReadableView()) {
-        received.append(message::AsChars(bytes));
-      }
-      _recv.Consume(received.size());
-      _stream.Inject(received);
-    }
-    if (!_stream.AcceptTls(context)) {
-      co_return false;
-    }
     for (;;) {
       if (SendBroken()) {
         co_return false;
@@ -342,6 +381,19 @@ class StreamTransport : public TransportBase {
       if (_stream.ReadArmed() || _stream.WriteArmed()) {
         co_await Park();
         continue;
+      }
+      if (!_stream.IsTls()) {
+        if (_recv.Readable()) {
+          std::string received;
+          for (const auto bytes : _recv.ReadableView()) {
+            received.append(message::AsChars(bytes));
+          }
+          _recv.Consume(received.size());
+          _stream.Inject(received);
+        }
+        if (!_stream.AcceptTls(context)) {
+          co_return false;
+        }
       }
       const auto status = _stream.TryHandshake();
       if (!FlushCipher()) {
@@ -375,13 +427,11 @@ class StreamTransport : public TransportBase {
       co_await Park();
     }
     asio_ns::post(_stream.Lowest().get_executor(),
-                  [this, self = Self().shared_from_this()] {
-                    _stream.Close();
-                    _closed.store(true, std::memory_order_release);
-                    _task->RequestRun();
-                  });
-    while (!_closed.load(std::memory_order_acquire)) {
-      co_await Park();
+                  [this, pin = Pin()] { _stream.Close(); });
+    if (_io_pins.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+      do {
+        co_await Park();
+      } while (_io_pins.load(std::memory_order_acquire) != 0);
     }
     co_return {};
   }
@@ -390,7 +440,7 @@ class StreamTransport : public TransportBase {
     _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
     if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
       asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, self = Self().shared_from_this()] { WaitTimer(); });
+                    [this, pin = Pin()] { WaitTimer(); });
     }
   }
 
@@ -523,6 +573,10 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _stopping{false};
   const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
+  CancelRegistry* _cancel = nullptr;
+  yaclib::WaitGroup<>* _sessions = nullptr;
+  std::shared_ptr<CancelToken> _cancel_token;
+  uint64_t _cancel_key = 0;
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }
@@ -530,6 +584,20 @@ class StreamTransport : public TransportBase {
   static std::shared_ptr<CpuResumer> MakeResumer() {
     return std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+  }
+
+  void Unpin() noexcept {
+    std::shared_ptr<CpuResumer> task;
+    auto pins = _io_pins.load(std::memory_order_relaxed);
+    do {
+      if (pins == 1 && !task) {
+        task = _task;
+      }
+    } while (!_io_pins.compare_exchange_weak(
+      pins, pins - 1, std::memory_order_acq_rel, std::memory_order_relaxed));
+    if (pins == 1) {
+      task->RequestRun();
+    }
   }
 
   int LocalFamily() {
@@ -617,6 +685,10 @@ class StreamTransport : public TransportBase {
         if (direct && !ec && read != 0) {
           _recv.CommitWrite(read);
         }
+        SDB_IF_FAILURE("pause_recv_committed") {
+          _task->RequestRun();
+          SDB_PARK_ONCE_ON_FAILURE("pause_recv_committed");
+        }
         const bool failed =
           direct ? (ec || read == 0) : (ec && ec != asio_ns::error::eof);
         if (failed || ec == asio_ns::error::eof) {
@@ -635,8 +707,7 @@ class StreamTransport : public TransportBase {
         auto next = ReserveRead();
         return {reinterpret_cast<char*>(next.data()), next.size()};
       },
-      [this, self = Self().shared_from_this()](const asio_ns::error_code&,
-                                               size_t) {
+      [this, pin = Pin()](const asio_ns::error_code&, size_t) {
         if (auto* reader = _reader.load(std::memory_order_acquire)) {
           reader->RequestRun();
         } else {
@@ -661,7 +732,7 @@ class StreamTransport : public TransportBase {
     switch (_sender.load(std::memory_order_relaxed)) {
       case Sender::Io:
         asio_ns::post(_stream.Lowest().get_executor(),
-                      [this, self = Self().shared_from_this(), view] {
+                      [this, pin = Pin(), view] {
                         WriteViews(view);
                         _task->RequestRun();
                       });
@@ -709,8 +780,9 @@ class StreamTransport : public TransportBase {
       return false;
     }
     switch (TryWriteLocked([this] {
-      return [this, self = Self().shared_from_this()](
-               const asio_ns::error_code& ec, size_t) { OnViewWritten(ec); };
+      return [this, pin = Pin()](const asio_ns::error_code& ec, size_t) {
+        OnViewWritten(ec);
+      };
     })) {
       case Status::Done:
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
@@ -726,6 +798,7 @@ class StreamTransport : public TransportBase {
   void OnViewWritten(const asio_ns::error_code& ec) {
     if (ec) {
       Stop();
+      _task->RequestRun();
       return;
     }
     if (_stream.IsTls()) {
@@ -756,6 +829,7 @@ class StreamTransport : public TransportBase {
   }
 
   yaclib::Future<> WriterLoop() {
+    const auto pin = Pin();
     co_await _writer->Park();
     while (!_writer_stop.load(std::memory_order_acquire)) {
       const auto written = _send_written.load(std::memory_order_relaxed);
@@ -776,8 +850,7 @@ class StreamTransport : public TransportBase {
       return true;
     }
     switch (TryWriteLocked([this] {
-      return [this, self = Self().shared_from_this()](
-               const asio_ns::error_code& ec, size_t) {
+      return [this, pin = Pin()](const asio_ns::error_code& ec, size_t) {
         if (ec) {
           Stop();
         }
@@ -804,26 +877,25 @@ class StreamTransport : public TransportBase {
       return;
     }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
-    _timer.async_wait(
-      [this, self = Self().shared_from_this()](const asio_ns::error_code& ec) {
-        if (ec) {
-          _timer_running.store(false, std::memory_order_release);
-          return;
-        }
-        const auto at = _deadline.load(std::memory_order_acquire);
-        if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
-          _deadline.store(0, std::memory_order_release);
-          Self().OnDeadline();
-        }
-        WaitTimer();
-      });
+    _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
+      if (ec) {
+        _timer_running.store(false, std::memory_order_release);
+        return;
+      }
+      const auto at = _deadline.load(std::memory_order_acquire);
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
+        _deadline.store(0, std::memory_order_release);
+        Self().OnDeadline();
+      }
+      WaitTimer();
+    });
   }
 
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
-  std::atomic<bool> _closed{false};
+  std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};
   std::atomic<size_t> _read_block{kReadBlock};
   std::atomic<size_t> _read_chunk{0};

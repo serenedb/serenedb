@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/execution/operator/persistent/physical_merge_into.hpp"
 #include "iresearch/iceberg/execution/operator/iceberg_delete.hpp"
 
@@ -138,6 +139,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 
 	UnifiedVectorFormat file_name_vdata;
 	file_name_vector.ToUnifiedFormat(file_name_vdata);
+	irs::containers::ReserveMore(local_state.file_row_numbers, chunk.size());
 	for (idx_t i = 0; i < chunk.size(); i++) {
 		auto row_idx = row_data.sel->get_index(i);
 		auto file_name_idx = file_name_vdata.sel->get_index(i);
@@ -558,6 +560,7 @@ PhysicalOperator &IcebergCatalog::PlanDeleteOperation(ClientContext &context, Ph
 		//! The row ids of the table contain the _row_id column, which we're not interested in
 		column_offset = 1;
 	}
+	row_id_indexes.reserve(2);
 	for (idx_t i = 0; i < 2; i++) {
 		auto &bound_ref = op.expressions[column_offset + i]->Cast<BoundReferenceExpression>();
 		row_id_indexes.push_back(bound_ref.Index());

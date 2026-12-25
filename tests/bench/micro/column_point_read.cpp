@@ -300,7 +300,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   seg->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                 col_size,
+                                 col_size, {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   seg->col = seg->reader->Column(kField);

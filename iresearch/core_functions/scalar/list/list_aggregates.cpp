@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -24,20 +23,11 @@ namespace {
 
 constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
 
-struct ListAggregatesArena final : public AuxiliaryDataHolder {
-	explicit ListAggregatesArena(Allocator &allocator) : arena_allocator(allocator) {
-	}
-
-	ArenaAllocator arena_allocator;
-};
-
 struct ListAggregatesLocalState : public FunctionLocalState {
-	explicit ListAggregatesLocalState(Allocator &allocator_p)
-	    : allocator(allocator_p), arena(std::make_unique<ListAggregatesArena>(allocator_p)) {
+	explicit ListAggregatesLocalState(Allocator &allocator) : arena(allocator) {
 	}
 
-	Allocator &allocator;
-	std::unique_ptr<ListAggregatesArena> arena;
+	ArenaAllocator arena;
 	std::unique_ptr<ExpressionExecutor> element_executor;
 	DataChunk elements;
 	DataChunk element_results;
@@ -171,7 +161,7 @@ struct FinalizeValueFunctor {
 struct FinalizeStringValueFunctor {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
-		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::AddStringOrBlob(result, value);
+		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::CopyBlob(result, value);
 	}
 };
 
@@ -224,7 +214,7 @@ struct DistinctFunctor {
 			auto entry = state.hist->begin();
 			const auto entry_end = current_offset + state.hist->size();
 			while (true) {
-				const auto block_end = MinValue<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
+				const auto block_end = std::min<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
 				for (; current_offset < block_end; ++entry, ++current_offset) {
 					OP::template HistogramFinalize<T>(entry->first, child_elements, current_offset);
 				}
@@ -281,7 +271,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	auto &info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
 	auto &aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<ListAggregatesLocalState>();
-	auto &allocator = local_state.arena->arena_allocator;
+	auto &allocator = local_state.arena;
 	allocator.Reset();
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 
@@ -386,8 +376,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		// finalize all the aggregate states
 		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
 		if (!allocator.IsEmpty()) {
-			result.AddAuxiliaryData(std::move(local_state.arena));
-			local_state.arena = std::make_unique<ListAggregatesArena>(local_state.allocator);
+			result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(local_state.arena)));
 		}
 
 	} else {
@@ -396,7 +385,6 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		auto key_type = aggr.Function().GetArguments()[0];
 
 		switch (key_type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(list_aggregate_types)
 		case PhysicalType::BOOL:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, bool>(
 			    result, state_vector.state_vector, count, state);
@@ -446,7 +434,6 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
 			                                                                       count, state);
 			break;
-#endif
 		default:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeGenericValueFunctor, string_t,
 			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,

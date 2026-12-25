@@ -1,4 +1,5 @@
 #include "iresearch/json/json_engine.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_functions.hpp"
 
 #include "absl/cleanup/cleanup.h"
@@ -570,6 +571,7 @@ void JsonScanGlobal::PlanDirect() {
 	walk_steps.resize(walk.size());
 	for (idx_t i = 0; i < walk.size(); i++) {
 		column_walk[walk[i].column].push_back(i);
+		irs::containers::ReserveMore(walk_steps[i], walk[i].path.size());
 		for (const auto &key : walk[i].path) {
 			walk_steps[i].push_back(JSONPathStep::Key(key, !walk[i].text));
 		}
@@ -598,11 +600,11 @@ bool JsonWalkPushdown(const Expression &expr) {
 }
 
 void JsonScanGlobal::Detect() {
-	const idx_t limit = MinValue(options.maximum_object_size * 2, source->Size());
+	const idx_t limit = std::min(options.maximum_object_size * 2, source->Size());
 	auto &allocator = BufferAllocator::Get(context);
 	JSONTreeParser parser(read_flags, allocator);
 	parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
-	idx_t want = MinValue(RowWindow::PIECE, limit);
+	idx_t want = std::min(RowWindow::PIECE, limit);
 	auto detect = allocator.Allocate(want + JSON_PADDING);
 	idx_t read = 0;
 	while (true) {
@@ -624,7 +626,7 @@ void JsonScanGlobal::Detect() {
 		    JsonDetectFormat(data, read, complete, parser, format, record_type)) {
 			return;
 		}
-		want = format == JSONFormat::ARRAY ? limit : MinValue(want * 2, limit);
+		want = format == JSONFormat::ARRAY ? limit : std::min(want * 2, limit);
 		detect.Reallocate(want + JSON_PADDING);
 	}
 }
@@ -719,7 +721,7 @@ JsonScan::JsonScan(JsonScanGlobal &global_p)
 				trees.back().predicates.push_back(path);
 			}
 		}
-		walk_leaves.resize(MaxValue<idx_t>(walk_leaves.size(), predicates.size()));
+		walk_leaves.resize(std::max<idx_t>(walk_leaves.size(), predicates.size()));
 	}
 }
 
@@ -730,7 +732,7 @@ JsonScan::~JsonScan() {
 }
 
 bool JsonScan::Park(TableFunctionInput &input) {
-	return claimed && !loaded && global.ranges->Intake() && global.ranges->Park(unit, input);
+	return claimed && !loaded && !intake && global.ranges->Intake() && global.ranges->Park(unit, input);
 }
 
 bool JsonScan::Claim() {
@@ -746,15 +748,29 @@ bool JsonScan::Claim() {
 	return true;
 }
 
-void JsonScan::Load() {
+void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	auto &ranges = *global.ranges;
 	if (ranges.Intake()) {
-		RowIntake intake(window);
-		if (!intake.Start(unit, global.stream_bytes)) {
+		if (!intake) {
+			intake.emplace(window);
+			if (!intake->Read(unit, global.stream_bytes)) {
+				intake.reset();
+				claimed = false;
+				return;
+			}
+		}
+		const auto turn = intake->Claim(input);
+		if (turn == RowTurn::PARKED) {
+			return;
+		}
+		absl::Cleanup done_intake = [this] {
+			intake.reset();
+		};
+		if (turn == RowTurn::ENDED) {
 			claimed = false;
 			return;
 		}
-		const auto &claim = intake.claim;
+		const auto &claim = intake->claim;
 		begin = claim.begin;
 		first = begin == 0;
 		data = window.bytes->data;
@@ -766,12 +782,12 @@ void JsonScan::Load() {
 		search.searched_to = claim.resumed ? claim.search.searched_to : begin;
 		limit = CutRecords(search.searched_to);
 		if (limit == DConstants::INVALID_INDEX) {
-			intake.CarryOn(search);
+			intake->CarryOn(search);
 			global.Finish(unit, 0);
 			claimed = false;
 			return;
 		}
-		intake.Cut(limit);
+		intake->Cut(limit);
 		Begin();
 		return;
 	}
@@ -787,7 +803,7 @@ void JsonScan::Load() {
 	file_offset = from;
 	cursor = 0;
 	count = 0;
-	ReadWindow(from, MinValue(limit - from, JSON_READ_BYTES));
+	ReadWindow(from, std::min(limit - from, JSON_READ_BYTES));
 	if (!first) {
 		while (true) {
 			auto newline = NextNewline(data + cursor, size - cursor);
@@ -818,7 +834,7 @@ void JsonScan::LoadValueRange() {
 		ReadWindow(begin, limit - begin);
 		while (file_offset + size < limit && ReadMore()) {
 		}
-		span = MinValue(size, limit - file_offset);
+		span = std::min(size, limit - file_offset);
 		if (publish && first && array) {
 			global.Publish(unit, JsonRangeOrigin::BEFORE_ARRAY,
 			               JsonRangeTransfer(data, span, JsonRangeOrigin::BEFORE_ARRAY, true));
@@ -872,13 +888,13 @@ bool JsonScan::ReadMore(bool may_idle) {
 		idle = true;
 		return false;
 	}
-	const idx_t keep = count != 0 ? MinValue(starts[0], cursor) : cursor;
+	const idx_t keep = count != 0 ? std::min(starts[0], cursor) : cursor;
 	if (may_idle && window.Stitches(file_offset + keep)) {
 		idle = true;
 		return false;
 	}
-	const idx_t rest = limit > window.read_to ? MinValue(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
-	return ReadWindow(file_offset + keep, MaxValue(rest, size - cursor));
+	const idx_t rest = limit > window.read_to ? std::min(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
+	return ReadWindow(file_offset + keep, std::max(rest, size - cursor));
 }
 
 bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
@@ -902,7 +918,7 @@ bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
 }
 
 idx_t JsonScan::CutRecords(idx_t &searched_to) {
-	const idx_t from = MaxValue(searched_to, begin);
+	const idx_t from = std::max(searched_to, begin);
 	const idx_t end = window.Parted() ? window.PartsEnd() : file_offset + size;
 	idx_t last = DConstants::INVALID_INDEX;
 	if (window.Parted()) {
@@ -1163,19 +1179,22 @@ void JsonScan::TransformError(idx_t record, const std::string &message) {
 	stopped = true;
 }
 
-idx_t JsonScan::Scan(DataChunk &output) {
+idx_t JsonScan::Scan(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const idx_t rows = ScanUnit(output);
+	const idx_t rows = ScanUnit(output, input);
 	std::move(fail).Cancel();
 	return rows;
 }
 
-idx_t JsonScan::ScanUnit(DataChunk &output) {
+idx_t JsonScan::ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	output.Reset();
 	if (claimed && !loaded) {
-		Load();
+		Load(input);
+		if (!loaded) {
+			return 0;
+		}
 	}
 	while (claimed && !stopped) {
 		if (!NextRecords()) {
@@ -1960,6 +1979,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 	const bool decode = global.direct && !columns.column_ids.empty();
 	std::vector<Vector *> vectors;
 	if (decode) {
+		vectors.reserve(columns.column_ids.size());
 		for (auto column : columns.column_ids) {
 			vectors.push_back(&output.data[column]);
 		}

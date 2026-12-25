@@ -22,5 +22,6 @@ ARG POSTGIS_VERSION=3.6.4+dfsg-2.pgdg13+1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        "postgresql-18-postgis-3=${POSTGIS_VERSION}" "postgresql-18-postgis-3-scripts=${POSTGIS_VERSION}" \
+       tzdata-legacy \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=regress /tmp/regress.so /usr/lib/postgresql/18/lib/regress.so

@@ -151,8 +151,8 @@ ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
 
 #ifdef __APPLE__
 	if (OsxRosettaIsActive()) {
-		DUCKDB_LOG_WARNING(*this, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
-		                          "causes a significant performance degradation: build SereneDB for arm64 instead.");
+		DUCKDB_LOG_WARNING(*db, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
+		                        "causes a significant performance degradation: build SereneDB for arm64 instead.");
 	}
 #endif
 }
@@ -187,11 +187,11 @@ void ClientContext::DisconnectFromCatalog() {
 	is_connected = false;
 }
 
-std::shared_ptr<AttachedDatabase> ClientContext::TryGetConnectedCatalog() const {
+DatabasePin ClientContext::TryGetConnectedCatalog() const {
 	if (!is_connected) {
-		return nullptr;
+		return {};
 	}
-	return AttachedDatabase::TryGetReference(connected_to_database);
+	return AttachedDatabase::TryPin(connected_to_database);
 }
 
 //! True if `type` is a CONNECT control statement that must execute against LOCAL even while a
@@ -452,7 +452,7 @@ std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view que
 		plan = optimizer.Optimize(std::move(plan));
 
 		ColumnBindingResolver resolver;
-		LogicalPlanVerifier::Verify(*this, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 		resolver.VisitOperator(*plan);
 
 		plan->ResolveOperatorTypes();
@@ -679,7 +679,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 			// the rewrite is invisible to the user - keep reporting the SQL they issued
 			rewritten->query = std::move(statement->query);
 			statement = std::move(rewritten);
-			AttachedDatabase::InvokeCloseIfLastReference(live, *this);
 			// statement is now SELECT * FROM <remote-ref>; fall through.
 		}
 	}
@@ -1285,6 +1284,7 @@ ParserOptions ClientContext::GetParserOptions() {
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
+	options.context = *this;
 	return options;
 }
 

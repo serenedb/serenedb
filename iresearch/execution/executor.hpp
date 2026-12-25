@@ -67,7 +67,7 @@ public:
 	QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
 	void WaitForTask();
 	void WaitForTask(absl::FunctionRef<bool()> is_done);
-	void SignalTaskRescheduled(absl::MutexLock &);
+	std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
 	void Reset();
 
@@ -106,7 +106,7 @@ public:
 		if (++completed_pipelines == total_pipelines) {
 			// The query just finished: wake an async driver parked on NO_TASKS so it
 			// can observe completion instead of polling.
-			NotifyDriver();
+			NotifyFinished();
 		}
 	}
 	ProducerToken &GetToken() {
@@ -150,7 +150,6 @@ public:
 		return completed_pipelines.load();
 	}
 
-	//! The progress verifier of this query (if debug_verify_progress is enabled)
 	optional_ptr<ProgressVerifier> GetProgressVerifier() {
 		return progress_verifier.get();
 	}
@@ -162,8 +161,16 @@ private:
 	//! Whether this query's store can park a producer for the consumer at all. A store settled on
 	//! retained never parks, so the retained hot path skips the readiness checks
 	bool ResultStoreCanPark();
-	//! Fire on_reschedule (if set) to wake an async driver parked on NO_TASKS_AVAILABLE. Takes executor_lock.
-	void NotifyDriver();
+	//! Who wants to hear from this query: its driver, parked until there is something to do, or whoever asked to be
+	//! told when the query ends. A driver learns of the end from ExecuteTask, so a query never has both
+	enum class Listener : uint8_t { None, Driver, Finish };
+
+	//! Store the callback of the listener. Needs executor_lock
+	void SetListener(Listener kind, std::function<void()> callback);
+	//! Take the callback of the listener if it is of this kind. Needs executor_lock, to be released before the call
+	std::function<void()> TakeListener(Listener kind);
+	//! The query is over: call its listener, whatever its kind
+	void NotifyFinished();
 	void InitializeInternal(PhysicalOperator &physical_plan);
 
 	struct DriverScope {
@@ -216,7 +223,6 @@ private:
 	std::shared_ptr<QueryProfiler> profiler;
 	//! Task error manager
 	TaskErrorManager error_manager;
-	//! Verifies the progress reported by the pipelines (debug setting)
 	std::unique_ptr<ProgressVerifier> progress_verifier;
 
 	//! The amount of completed pipelines of the query
@@ -230,6 +236,7 @@ private:
 	QueryResultState execution_result;
 	bool caller_drives = false;
 	bool driver_only = false;
+	Listener listener = Listener::None;
 	//! The current task in process (if any)
 	std::shared_ptr<Task> task;
 	//! Driver-bypass slot (TrySubmitInlineTask). Own lock: submission happens
@@ -251,8 +258,8 @@ private:
 	//! The buffer of the result this query produces, or null for a query that has none
 	std::shared_ptr<BufferedData> result_buffer;
 
-	//! External callback for task rescheduling notification
-	std::function<void()> on_reschedule;
+	//! The callback of the listener
+	std::function<void()> on_wake;
 
 	//! Total time blocked while waiting on tasks, in microseconds
 	std::atomic<idx_t> blocked_thread_time;

@@ -64,9 +64,9 @@ class CountingSession final {
     return _socket;
   }
 
-  void Start() {
-    _deps.counters->started.Notify();
-    _deps.sessions->Done();
+  static void Start(std::shared_ptr<CountingSession> session) {
+    session->_deps.counters->started.Notify();
+    session->_deps.sessions->Done();
   }
 
  private:

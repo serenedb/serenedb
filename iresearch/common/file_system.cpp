@@ -144,9 +144,9 @@ optional_idx FileSystem::GetAvailableMemory() {
 #ifdef __MVS__
 	struct rlimit limit;
 	int rlim_rc = getrlimit(RLIMIT_AS, &limit);
-	idx_t max_memory = MinValue<idx_t>(limit.rlim_max, UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>(limit.rlim_max, UINTPTR_MAX);
 #else
-	idx_t max_memory = MinValue<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
 #endif
 	if (errno != 0) {
 		return optional_idx();
@@ -244,14 +244,14 @@ std::string FileSystem::PathSeparator(const std::string &path) {
 optional_idx FileSystem::GetAvailableMemory() {
 	ULONGLONG available_memory_kb;
 	if (GetPhysicallyInstalledSystemMemory(&available_memory_kb)) {
-		return MinValue<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
+		return std::min<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
 	}
 	// fallback: try GlobalMemoryStatusEx
 	MEMORYSTATUSEX mem_state;
 	mem_state.dwLength = sizeof(MEMORYSTATUSEX);
 
 	if (GlobalMemoryStatusEx(&mem_state)) {
-		return MinValue<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
+		return std::min<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
 	}
 	return optional_idx();
 }
@@ -793,12 +793,13 @@ void FileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOp
 void FileSystem::SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener) {
 }
 
-std::shared_ptr<InputFile> FileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> FileSystem::OpenBlockFile(const std::string &path, optional_ptr<const WrittenFile> written) {
 	return nullptr;
 }
 
-std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, MappedFileAccess access) {
-	if (auto blocks = OpenBlockFile(path)) {
+std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, MappedFileAccess access,
+                                                optional_ptr<const WrittenFile> written) {
+	if (auto blocks = OpenBlockFile(path, written)) {
 		return blocks;
 	}
 	auto mapping = MemoryMapFile(OpenFileInfo(path), FileFlags::FILE_FLAGS_READ, MMapOptions());

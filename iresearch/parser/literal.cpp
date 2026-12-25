@@ -18,6 +18,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -79,7 +80,7 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 	}
 	for (; pos != unchecked_end; pos++) {
 		if (*pos != '_') {
-			value = value << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+			value = value << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 		}
 	}
 	for (; pos != end; pos++) {
@@ -89,7 +90,7 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 		if (value >> (64 - digit_bits) != 0) {
 			break;
 		}
-		value = value << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+		value = value << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 	}
 	magnitude = value;
 	return pos;
@@ -139,6 +140,10 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 static std::string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
                                       bool negative) {
 	const idx_t size = (bit_count + 7) / 8;
+	if (size > Bignum::MAX_DATA_SIZE) {
+		throw OutOfRangeException("Integer literal is out of range: a BIGNUM can hold max %d data bytes, the literal has %d",
+		                          Bignum::MAX_DATA_SIZE, size);
+	}
 	std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
 	Bignum::SetHeader(result.data(), size, negative);
 	char *const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;
@@ -151,7 +156,7 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 		if (c == '_') {
 			continue;
 		}
-		pending |= static_cast<uint32_t>(Blob::HexValue(c)) << pending_bits;
+		pending |= static_cast<uint32_t>(absl::HexDigitValue(c)) << pending_bits;
 		pending_bits += digit_bits;
 		if (pending_bits >= 8) {
 			*--out = static_cast<char>(pending ^ complement);
@@ -184,7 +189,7 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 			break;
 		}
 		high = high << digit_bits | low >> (64 - digit_bits);
-		low = low << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+		low = low << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 	}
 	if (pos == end) {
 		const auto upper = static_cast<int64_t>(negative ? ~high + (low == 0 ? 1 : 0) : high);

@@ -1,73 +1,25 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/main/secret/secret.hpp"
+#include "iresearch/main/secret/secret_manager.hpp"
 
 namespace duckdb {
+namespace {
 
-struct DuckDBSecretTypesData : public GlobalTableFunctionState {
-	DuckDBSecretTypesData() : offset(0) {
-	}
-
-	std::vector<SecretType> types;
-	idx_t offset;
+constexpr std::tuple SECRET_TYPE_COLUMNS {
+    Col {"type", &SecretType::name},
+    Col {"default_provider", &SecretType::default_provider},
+    Col {"extension", &SecretType::extension},
 };
 
-static std::unique_ptr<FunctionData> DuckDBSecretTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	names.emplace_back("type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("default_provider");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("extension");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	return nullptr;
+ListedRows<SecretType> ListSecretTypes(ClientContext &context, TableFunctionInitInput &) {
+	return SecretManager::Get(context).AllSecretTypes();
 }
 
-std::unique_ptr<GlobalTableFunctionState> DuckDBSecretTypesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = std::make_unique<DuckDBSecretTypesData>();
-
-	auto &secret_manager = SecretManager::Get(context);
-	result->types = secret_manager.AllSecretTypes();
-
-	return std::move(result);
-}
-
-void DuckDBSecretTypesFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBSecretTypesData>();
-	if (data.offset >= data.types.size()) {
-		// finished returning values
-		return;
-	}
-	// start returning values
-	// either fill up the chunk or return all the remaining columns
-	idx_t count = 0;
-
-	// type, LogicalType::VARCHAR
-	auto &type = output.data[0];
-	// default_provider, LogicalType::VARCHAR
-	auto &default_provider = output.data[1];
-	// extension, LogicalType::VARCHAR
-	auto &extension = output.data[2];
-
-	while (data.offset < data.types.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &entry = data.types[data.offset++];
-
-		type.Append(Value(entry.name));
-		default_provider.Append(Value(entry.default_provider));
-		extension.Append(Value(entry.extension));
-
-		count++;
-	}
-}
+} // namespace
 
 void DuckDBSecretTypesFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(Identifier("sdb_secret_types"), {}, DuckDBSecretTypesFunction,
-	                              DuckDBSecretTypesBind, DuckDBSecretTypesInit));
+	set.AddFunction(ListingFunction<SECRET_TYPE_COLUMNS, ListSecretTypes>("sdb_secret_types"));
 }
 
 } // namespace duckdb

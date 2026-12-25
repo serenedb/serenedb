@@ -43,6 +43,7 @@
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -121,15 +122,13 @@ class HttpSession final : public StreamTransport<HttpSession>,
   using Deps = HttpServerContext;
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
-    : StreamTransport<HttpSession>{exec},
+    : StreamTransport<HttpSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
       _router{ctx.router},
       _credentials{ctx.credentials},
       _login{ctx.login},
       _run_as_header{ctx.run_as},
       _active{ctx.active},
-      _cancel{ctx.cancel},
-      _sessions{ctx.sessions},
       _max_conn{ctx.max_connections},
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
@@ -139,24 +138,6 @@ class HttpSession final : public StreamTransport<HttpSession>,
       _proxy_from{ctx.proxy_from},
       _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
-
-  // Run is the session's sole owner: it grabs the one shared_from_this, starts
-  // the writer + cpu futures on a raw `this`, and joins both before it returns.
-  void Start() {
-    _cancel_token = std::make_shared<CancelToken>();
-    _cancel_token->session = this->shared_from_this();
-    if (_cancel) {
-      _cancel_key = _cancel->Register(_cancel_token);
-    }
-    _sessions->Consume<false>(Run());
-    _task->Start();
-  }
-
-  void OnStop() {
-    if (_cancel_token) {
-      _cancel_token->Cancel();
-    }
-  }
 
   void OnDeadline();
 
@@ -299,6 +280,8 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
  private:
+  friend class StreamTransport<HttpSession>;
+
   static duckdb::QueryParameters MaterializedQuery() {
     duckdb::QueryParameters parameters;
     parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
@@ -337,7 +320,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     }
   }
 
-  yaclib::Future<> Run();
+  yaclib::Future<> Run(std::shared_ptr<HttpSession> session);
   yaclib::Task<bool> Negotiate();
   yaclib::Task<> Serve();
 
@@ -430,7 +413,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     }
   }
 
-  bool KnownLogin(const Sha256Digest& digest) const {
+  bool KnownLogin(const irs::Digest<irs::Sha256::kDigestSize>& digest) const {
     return _identity.role &&
            irs::pg::ConstantTimeEqual(digest, _authorization_digest) &&
            _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
@@ -459,10 +442,6 @@ class HttpSession final : public StreamTransport<HttpSession>,
   bool _login = true;
   bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
-  CancelRegistry* _cancel = nullptr;
-  std::shared_ptr<CancelToken> _cancel_token;
-  uint64_t _cancel_key = 0;
-  yaclib::WaitGroup<>* _sessions = nullptr;
   uint32_t _max_conn = 0;
   std::string_view _cors_origins;
   std::string _cors_origin;
@@ -495,7 +474,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   std::string _run_as;
   std::string _conn_run_as;
   bool _conn_checked = false;
-  Sha256Digest _authorization_digest{};
+  irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
   uint64_t _login_auth_epoch = 0;
   int64_t _login_valid_until = 0;
 };

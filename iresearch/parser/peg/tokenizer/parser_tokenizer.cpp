@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type) {
+bool ParserTokenizerBehavior::IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type) {
 	return type == TokenType::IDENTIFIER && end == start + 2 && sql.substr(start, 2) == "\"\"";
 }
 
@@ -28,12 +28,11 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, 
 
 void ParserTokenizerBehavior::OnStatementEnd(idx_t pos) {
 	// Always emit ';' as a TERMINATOR token so the grammar can consume it.
-	// Statement boundaries are determined by the PEG grammar (Program rule), not the tokenizer.
-	tokens.emplace_back(";", pos, TokenType::TERMINATOR);
+	// Statement boundaries are determined by the PEG grammar (TopLevelStatement rule), not the tokenizer.
+	AddToken(";", pos, TokenType::TERMINATOR, TokenClass::OTHER);
 }
 
-void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word,
-                                          idx_t last_pos) {
+void ParserTokenizerBehavior::OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) {
 	switch (state) {
 	case TokenizeState::STRING_LITERAL:
 		throw ParserException::SyntaxError(sql, "unterminated string literal", optional_idx(last_pos));
@@ -42,7 +41,7 @@ void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeSt
 	default:
 		break;
 	}
-	TokenizerBehavior::OnLastToken(tokenizer, state, last_word, last_pos);
+	TokenizerBehavior::OnLastToken(state, last_word, last_pos);
 }
 
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {

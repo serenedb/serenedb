@@ -228,7 +228,7 @@ const Seg& GetSeg(size_t layout, Arm arm) {
       CsDb(),
       irs::format_utils::OpenInput(fs, root.string(),
                                    irs::FileName(kSeg, irs::kColFile),
-                                   tracker.Written(0).Size(irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),
       std::move(meta));
     slot->col = slot->reader->Column(kField);

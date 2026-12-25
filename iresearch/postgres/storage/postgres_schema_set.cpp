@@ -29,6 +29,7 @@ std::vector<std::unique_ptr<PostgresResultSlice>> SliceResult(PostgresResult &sc
 	auto &to_slice = *shared_result;
 
 	std::vector<std::unique_ptr<PostgresResultSlice>> result;
+	result.reserve(schemas.Count());
 	idx_t current_offset = 0;
 	for (idx_t schema_idx = 0; schema_idx < schemas.Count(); schema_idx++) {
 		auto oid = schemas.GetInt64(schema_idx, 0);
@@ -53,6 +54,7 @@ static std::vector<std::unique_ptr<PostgresResultSlice>> SliceResultByName(Postg
 	auto &to_slice = *shared_result;
 
 	std::vector<std::unique_ptr<PostgresResultSlice>> result;
+	result.reserve(schemas.Count());
 	idx_t current_offset = 0;
 	for (idx_t schema_idx = 0; schema_idx < schemas.Count(); schema_idx++) {
 		auto name = schemas.GetString(schema_idx, 0);
@@ -171,6 +173,7 @@ optional_ptr<CatalogEntry> PostgresSchemaSet::CreateSchema(PostgresTransaction &
 	auto info_copy = info.Copy();
 	info.internal = PostgresSchemaEntry::SchemaIsInternal(info_copy->GetQualifiedName().Schema().GetIdentifierName());
 	auto schema_entry = std::make_shared<PostgresSchemaEntry>(catalog, info_copy->Cast<CreateSchemaInfo>());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(schema_entry));
 }
 

@@ -49,6 +49,7 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -670,7 +671,7 @@ class JsonSetColumn {
                               json.data() + json.size())) {
         _borrowed = true;
       } else {
-        text = duckdb::StringVector::AddString(_vector, text);
+        text = duckdb::StringVector::CopyString(_vector, text);
       }
     }
     _data[row] = text;
@@ -1012,6 +1013,7 @@ class RecordWriter {
                                            duckdb::LogicalType::VARCHAR);
     std::vector<bool> staged;
     _field_nodes.reserve(fields.size());
+    staged.reserve(fields.size());
     for (const auto& field : fields) {
       staged.push_back(field.kind == FieldKind::Cast);
       _field_nodes.push_back(field.kind == FieldKind::List ||
@@ -1121,6 +1123,8 @@ class RecordWriter {
     if (type.id() == duckdb::LogicalTypeId::LIST) {
       children.push_back(PlanNode(duckdb::ListType::GetChildType(type)));
     } else if (type.id() == duckdb::LogicalTypeId::STRUCT) {
+      irs::containers::ReserveMore(
+        children, duckdb::StructType::GetChildTypes(type).size());
       for (const auto& child : duckdb::StructType::GetChildTypes(type)) {
         children.push_back(PlanNode(child.second));
       }
@@ -1503,6 +1507,8 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
   std::vector<duckdb::Identifier>& names) {
   const auto& children = duckdb::StructType::GetChildTypes(
     RowType(input.input_table_types[0], "json_populate_recordset"));
+  irs::containers::ReserveMore(names, children.size());
+  irs::containers::ReserveMore(return_types, children.size());
   for (const auto& [name, type] : children) {
     names.push_back(name);
     return_types.push_back(type);
@@ -1603,13 +1609,6 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
   local.writer.Flush(base, targets, count);
 }
 
-void WriteQuoted(duckdb::JSONStringWriter& out, std::string_view text) {
-  auto* begin =
-    out.RawSpace(duckdb::JSONStringWriter::MaxStringLength(text.size()));
-  out.RawEnd(duckdb::JSONStringWriter::WriteString(
-    begin, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE));
-}
-
 template<typename Members>
 void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
                      duckdb::VectorWriter<duckdb::string_t>& writer,
@@ -1626,10 +1625,10 @@ void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
       if (i != 0) {
         out.Raw(", ");
       }
-      WriteQuoted(out, key.GetValue().AsView());
+      out.String(key.GetValue().AsView());
       out.Raw(" : ");
       if (value.IsValid()) {
-        WriteQuoted(out, value.GetValue().AsView());
+        out.String(value.GetValue().AsView());
       } else {
         out.Raw(duckdb::JSONStringWriter::NULL_TEXT);
       }
@@ -1647,7 +1646,7 @@ void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
     args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1674,7 +1673,7 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
         duckdb::VectorListType<duckdb::VectorListType<duckdb::string_t>>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1723,7 +1722,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
     args.data[1].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto key_list = keys[row];
     const auto value_list = values[row];

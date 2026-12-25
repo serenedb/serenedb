@@ -14,7 +14,7 @@ SET SESSION preserve_insertion_order = true;
 # now test that the unnest optimizer rewrote the plan
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 statement ok
 SET explain_output_format = 'CLI'

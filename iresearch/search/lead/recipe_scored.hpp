@@ -85,7 +85,7 @@ class RecipeScored {
   const SegmentView* _segment;
   const TermReader* _field = nullptr;
   detail::ScoreArgs _args;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

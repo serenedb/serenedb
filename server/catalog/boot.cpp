@@ -41,6 +41,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -81,11 +82,12 @@ constexpr std::string_view kBackupsDir = "backups";
 std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
                                         const ServerDirectory& layout) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  if (!fs.FileExists(path)) {
+  const auto content =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  if (!content) {
     return std::nullopt;
   }
-  auto owner = UniqueId::FromBytes(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
+  auto owner = UniqueId::FromBytes(*content);
   if (!owner) {
     SDB_FATAL(STARTUP, "'", path,
               "' is damaged: it must hold the last 16 bytes of the ",
@@ -555,6 +557,7 @@ void InitCatalog(const CatalogStart& start) {
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
           [&] { clean = ReplayRecord(context, target, payload, version); });
+        return clean;
       },
       &CatalogPart);
     if (const auto oids = log->SnapshotOids(); oids != 0) {
@@ -575,10 +578,13 @@ void InitCatalog(const CatalogStart& start) {
       TakeServerOwner(fs, layout, opened.wal_id,
                       opened.owner == OwnerStart::kReplaced);
     }
-    fs.CreateDirectoryExtended(layout.StoreDir(),
-                               {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
-                                .sync = true,
-                                .owner_only = true});
+    if (opened.created || !layout.Remote()) {
+      fs.CreateDirectoryExtended(
+        layout.StoreDir(), {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                            .sync = true,
+                            .owner_only = true});
+    }
+    SDB_ASSERT(!replayed.closed || clean);
     if (clean) {
       log->Append(StartupRecord());
     }
@@ -609,8 +615,10 @@ void InitCatalog(const CatalogStart& start) {
   std::vector<std::string> directories;
   irs::containers::FlatHashSet<std::string> locations;
   context.RunFunctionInTransaction([&] {
-    for (auto& tablespace :
-         cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
+    auto tablespaces =
+      cluster.TablespaceDirs(cluster.GetCatalogTransaction(context));
+    directories.reserve(tablespaces.size());
+    for (auto& tablespace : tablespaces) {
       directories.push_back(StoreDirOf(tablespace));
       if (tablespace != layout.directory) {
         locations.emplace(std::move(tablespace));

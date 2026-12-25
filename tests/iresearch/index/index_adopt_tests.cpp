@@ -110,7 +110,8 @@ TEST_F(IndexAdoptTest, FlushReportsEveryFlushedSegment) {
   // 3 docs at 1 doc per segment: two auto-flushes during Insert, plus the tail.
   ASSERT_EQ(3, flushed.size());
   size_t docs = 0;
-  for (const auto& [segment, deleted] : flushed) {
+  for (const auto& written : flushed) {
+    const auto& segment = written.segment;
     EXPECT_NE(0, segment->Id());
     EXPECT_NE(0, segment->Files().kinds);
     docs += segment->Docs();

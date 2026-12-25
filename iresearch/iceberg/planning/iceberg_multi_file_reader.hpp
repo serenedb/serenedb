@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
@@ -32,6 +33,7 @@ struct IcebergEqualityDeleteReadColumn {
 struct IcebergEqualityDeleteReadState {
 	explicit IcebergEqualityDeleteReadState(std::vector<IcebergEqualityDeleteReadColumn> columns_p)
 	    : columns(std::move(columns_p)) {
+		irs::containers::ReserveMore(types, columns.size());
 		for (idx_t i = 0; i < columns.size(); i++) {
 			field_indexes.emplace(columns[i].field_id, i);
 			types.push_back(columns[i].type);

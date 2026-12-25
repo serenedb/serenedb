@@ -34,6 +34,20 @@
 
 namespace irs {
 
+IRS_FORCE_INLINE inline uint64_t LoadPartial64(const uint8_t* in,
+                                               size_t size) noexcept {
+  if (size >= 4) {
+    const uint64_t low = absl::little_endian::Load32(in);
+    const uint64_t high = absl::little_endian::Load32(in + size - 4);
+    return low | (high << (8 * (size - 4)));
+  }
+  if (size == 0) {
+    return 0;
+  }
+  return uint64_t{in[0]} | (uint64_t{in[size / 2]} << (8 * (size / 2))) |
+         (uint64_t{in[size - 1]} << (8 * (size - 1)));
+}
+
 template<typename T, size_t N = sizeof(T)>
 struct bytes_io;
 

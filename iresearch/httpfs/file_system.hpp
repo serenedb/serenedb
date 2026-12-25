@@ -62,10 +62,7 @@ class FileState {
  public:
   Download download;
 
-  Ranges Support() const noexcept {
-    return _support.load(std::memory_order_acquire);
-  }
-  bool Probe();
+  Ranges Probe();
   void Resolve(Ranges result);
   void Abandon();
 
@@ -124,6 +121,12 @@ struct ReadPolicy {
   bool fallback = false;
 };
 
+enum class Trust : uint8_t {
+  Confirmed,
+  Recorded,
+  Dropped,
+};
+
 class RemoteHandle : public duckdb::FileHandle {
  public:
   RemoteHandle(RemoteFileSystem& fs, const duckdb::OpenFileInfo& file,
@@ -132,6 +135,7 @@ class RemoteHandle : public duckdb::FileHandle {
   ~RemoteHandle() override;
 
   void Close() override;
+  void LogClose();
 
   RemoteFileSystem& Fs() const noexcept;
 
@@ -140,6 +144,7 @@ class RemoteHandle : public duckdb::FileHandle {
   std::string key;
   ObjectMeta meta;
   ReadPolicy read;
+  std::atomic<Trust> trust = Trust::Confirmed;
   Version requested;
   std::shared_ptr<QueryState> query;
   std::shared_ptr<FileState> state;

@@ -29,6 +29,8 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
 
+#include "iresearch/utils/containers/reserve.hpp"
+
 namespace irs::http {
 
 void ParseProxy(std::string_view value, Proxy& proxy) {
@@ -89,6 +91,8 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
         "extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"",
         headers.type().ToString(), "\""));
     }
+    irs::containers::ReserveMore(options.extra_headers,
+                                 duckdb::MapValue::GetChildren(headers).size());
     for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
       const auto& pair = duckdb::StructValue::GetChildren(child);
       if (pair[1].IsNull()) {

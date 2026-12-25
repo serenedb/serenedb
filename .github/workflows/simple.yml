@@ -49,8 +49,6 @@ jobs:
         fi
         gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=$state -f context=pre-commit \
           -f description="${description:0:140}" -f target_url="$RUN_URL" >/dev/null
-    - name: Check out the PostgreSQL sources the system catalogs are generated from
-      run: git submodule update --init --depth 1 third_party/postgres
     - name: Python version
       id: python
       run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"

@@ -53,6 +53,27 @@ constexpr uint64_t kMinBandwidthSample = 1 << 16;
 
 duckdb::timestamp_t Now() { return duckdb::Timestamp::GetCurrentTimestamp(); }
 
+ReadOptions Conditions(const RemoteHandle& handle) {
+  const auto& read = handle.read;
+  if (handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
+    return {.version = &read.version};
+  }
+  return {.condition = read.condition,
+          .condition_value = read.condition_value,
+          .version = &read.version};
+}
+
+bool DropCondition(RemoteHandle& handle) {
+  auto trust = Trust::Recorded;
+  return handle.trust.compare_exchange_strong(trust, Trust::Dropped) ||
+         trust == Trust::Dropped;
+}
+
+void Confirm(RemoteHandle& handle) {
+  auto trust = Trust::Recorded;
+  handle.trust.compare_exchange_strong(trust, Trust::Confirmed);
+}
+
 bool StrongETag(std::string_view etag) {
   etag = absl::StripAsciiWhitespace(etag);
   if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"') {
@@ -156,20 +177,20 @@ void Download::Invalidate() {
   data.reset();
 }
 
-bool FileState::Probe() {
+Ranges FileState::Probe() {
+  if (const auto support = _support.load(std::memory_order_acquire);
+      support != Ranges::Unknown) {
+    return support;
+  }
   absl::MutexLock lock{&_mutex};
-  auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-    return !_probing || _support.load() != Ranges::Unknown;
-  };
-  if (!ready()) {
+  if (_probing) {
     duckdb::TaskScheduler::BlockingScope blocking;
+    auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; };
     _mutex.Await(absl::Condition{&ready});
   }
-  if (_support.load() != Ranges::Unknown) {
-    return false;
-  }
-  _probing = true;
-  return true;
+  const auto support = _support.load(std::memory_order_relaxed);
+  _probing = support == Ranges::Unknown;
+  return support;
 }
 
 void FileState::Resolve(Ranges result) {
@@ -322,36 +343,47 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
   if (full != info.end()) {
     full_download = full->second.GetValue<bool>();
   }
+  auto recorded = info.find("recorded_version");
+  if (recorded != info.end() && recorded->second.GetValue<bool>()) {
+    trust.store(Trust::Recorded, std::memory_order_relaxed);
+  }
   initialized = listed.last_modified && listed.etag &&
                 listed.file_size.IsValid() &&
                 (this->path.empty() || this->path.back() != '/');
 }
 
 RemoteHandle::~RemoteHandle() {
-  if (!upload) {
-    return;
-  }
-  if (std::uncaught_exceptions() == 0) {
+  if (upload) {
+    if (std::uncaught_exceptions() == 0) {
+      try {
+        upload->Finalize();
+      } catch (...) {
+      }
+    }
     try {
-      Close();
-      return;
+      upload->Abort();
     } catch (...) {
     }
   }
   try {
-    upload->Abort();
+    LogClose();
   } catch (...) {
   }
 }
 
 void RemoteHandle::Close() {
-  if (!upload) {
-    return;
+  if (upload) {
+    auto etag = upload->Finalize();
+    if (!etag.empty()) {
+      meta.etag = std::move(etag);
+    }
   }
-  auto etag = upload->Finalize();
-  if (!etag.empty()) {
-    meta.etag = std::move(etag);
-  }
+  LogClose();
+}
+
+void RemoteHandle::LogClose() {
+  DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+  logger.reset();
 }
 
 RemoteFileSystem& RemoteHandle::Fs() const noexcept {
@@ -440,6 +472,11 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   if (!handle) {
     return nullptr;
   }
+  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
+    handle->logger = context->logger;
+  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
+    handle->logger = db->GetLogManager().GlobalLoggerReference();
+  }
   DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
   return handle;
 }
@@ -492,11 +529,6 @@ void RemoteFileSystem::Configure(
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
   handle.store->MutableOptions().stats = StatsOf(*handle.query, opener);
-  if (context) {
-    handle.logger = context->logger;
-  } else if (db) {
-    handle.logger = db->GetLogManager().GlobalLoggerReference();
-  }
 }
 
 void RemoteFileSystem::Adopt(RemoteHandle& handle, const ObjectMeta& meta) {
@@ -552,7 +584,8 @@ void RemoteFileSystem::Initialize(
   const bool reading = handle.flags.OpenForReading();
   bool write_cache = false;
   if (reading) {
-    if (handle.force_download && !handle.metadata_only) {
+    if ((handle.force_download || handle.full_download) &&
+        !handle.metadata_only) {
       Finalize(handle);
       if (auto data = FullDownload(handle)) {
         handle.meta.size = data->meta.size;
@@ -742,11 +775,19 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     }
     return;
   }
-  if (!read.validate_etag || read.etag.empty()) {
+  if (!read.validate_etag || read.etag.empty() ||
+      handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
     return;
   }
   auto etag = head.headers.Find("ETag");
-  if (!etag || etag->empty() || StripQuotes(*etag) == StripQuotes(read.etag)) {
+  if (!etag || etag->empty()) {
+    return;
+  }
+  if (StripQuotes(*etag) == StripQuotes(read.etag)) {
+    Confirm(handle);
+    return;
+  }
+  if (DropCondition(handle)) {
     return;
   }
   Forget(handle.path);
@@ -773,7 +814,8 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
   }
   const bool etag = !read.validate_etag || read.etag.empty() ||
                     data.meta.etag.empty() ||
-                    StripQuotes(data.meta.etag) == StripQuotes(read.etag);
+                    StripQuotes(data.meta.etag) == StripQuotes(read.etag) ||
+                    DropCondition(handle);
   if (!version || !etag) {
     Forget(handle.path);
     throw duckdb::HTTPException(
@@ -869,12 +911,14 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
               .op = Op::Get,
               .key = handle.key,
               .expected_bytes = handle.meta.size};
-    handle.store->Select(call, {.condition = handle.read.condition,
-                                .condition_value = handle.read.condition_value,
-                                .version = &handle.read.version});
+    const auto conditions = Conditions(handle);
+    handle.store->Select(call, conditions);
     Failure failure;
     if (!handle.store->Execute(call, sink, failure)) {
-      if (failure.status == 412 && handle.read.condition != Condition::None) {
+      if (failure.status == 412 && conditions.condition != Condition::None) {
+        if (DropCondition(handle)) {
+          continue;
+        }
         ConditionFailed(handle);
       }
       if (!handle.initialized && handle.flags.ReturnNullIfNotExists() &&
@@ -883,6 +927,9 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
         return nullptr;
       }
       handle.store->Throw(call, failure);
+    }
+    if (conditions.condition != Condition::None) {
+      Confirm(handle);
     }
     auto& meta = sink.meta;
     meta.size = sink.size;
@@ -914,13 +961,11 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
                                 duckdb::FileReadProgress* progress) {
   auto& state = *handle.state;
   const bool coordinate = handle.read.fallback;
-  bool prober = false;
-  if (coordinate) {
-    if (state.Support() == Ranges::Unsupported) {
-      return false;
-    }
-    prober = state.Probe();
+  const auto support = coordinate ? state.Probe() : Ranges::Supported;
+  if (support == Ranges::Unsupported) {
+    return false;
   }
+  bool prober = support == Ranges::Unknown;
   absl::Cleanup abandon = [&] {
     if (prober) {
       state.Abandon();
@@ -960,17 +1005,26 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
     *this, handle,    Targets{targets, progress}, Now(), http::Clock::now(), {},
     false, coordinate};
   const auto capacity = sink.targets.Capacity();
-  Call call{.method = http::Method::Get,
+  Call call;
+  const auto prepare = [&] {
+    call = {.method = http::Method::Get,
             .op = Op::Get,
             .key = handle.key,
             .expected_bytes = capacity};
-  call.headers.Set(
-    "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
-  handle.store->Select(call, {.condition = handle.read.condition,
-                              .condition_value = handle.read.condition_value,
-                              .version = &handle.read.version});
+    call.headers.Set(
+      "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
+    const auto conditions = Conditions(handle);
+    handle.store->Select(call, conditions);
+    return conditions.condition;
+  };
+  auto condition = prepare();
   Failure failure;
-  const bool ok = handle.store->Execute(call, sink, failure);
+  bool ok = handle.store->Execute(call, sink, failure);
+  if (!ok && !sink.unsupported && failure.status == 412 &&
+      condition != Condition::None && DropCondition(handle)) {
+    condition = prepare();
+    ok = handle.store->Execute(call, sink, failure);
+  }
   if (sink.unsupported) {
     if (handle.read.fallback) {
       prober = false;
@@ -982,10 +1036,13 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
       "force_download=true`");
   }
   if (!ok) {
-    if (failure.status == 412 && handle.read.condition != Condition::None) {
+    if (failure.status == 412 && condition != Condition::None) {
       ConditionFailed(handle);
     }
     handle.store->Throw(call, failure);
+  }
+  if (condition != Condition::None) {
+    Confirm(handle);
   }
   if (!sink.targets.Full()) {
     throw duckdb::IOException(
@@ -1205,6 +1262,7 @@ void RemoteFileSystem::AbortFileWrite(duckdb::FileHandle& handle) {
   if (remote.upload) {
     remote.upload->Abort();
   }
+  remote.LogClose();
 }
 
 duckdb::FileWriteMode RemoteFileSystem::GetWriteMode(

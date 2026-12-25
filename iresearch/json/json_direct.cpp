@@ -1,4 +1,5 @@
 #include "iresearch/json/json_direct.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
@@ -32,7 +33,7 @@ namespace ondemand = simdjson::ondemand;
 namespace {
 
 void InvalidateRows(ValidityMask &validity, idx_t from, idx_t capacity) {
-	const idx_t aligned = MinValue(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
+	const idx_t aligned = std::min(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
 	for (idx_t row = from; row < aligned; row++) {
 		validity.SetInvalid(row);
 	}
@@ -203,6 +204,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 			const idx_t child_count = StructType::GetChildCount(type);
 			const idx_t projected = index ? index->ChildIndexCount() : child_count;
 			std::vector<bool> kept(child_count, false);
+			irs::containers::ReserveMore(node.children, projected);
+			irs::containers::ReserveMore(node.names, projected);
+			irs::containers::ReserveMore(node.slots, projected);
 			for (idx_t i = 0; i < projected; i++) {
 				const idx_t slot = index ? index->GetChildIndex(i).GetPrimaryIndex() : i;
 				const auto &name = StructType::GetChildName(type, slot).GetIdentifierName();
@@ -248,6 +252,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 		}
 		case LogicalTypeId::UNION:
 			node.kind = JsonDirectKind::UNION;
+			irs::containers::ReserveMore(node.children, UnionType::GetMemberCount(type));
+			irs::containers::ReserveMore(node.names, UnionType::GetMemberCount(type));
 			for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
 				node.names.push_back(UnionType::GetMemberName(type, i).GetIdentifierName());
 				node.children.push_back(PlanJsonNode(nodes, UnionType::GetMemberType(type, i), nullptr, plan));
@@ -410,7 +416,7 @@ void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {
 void JsonDirectDecoder::Grow(idx_t id) {
 	auto &node = nodes[id];
 	auto &state = states[id];
-	ListVector::Reserve(*state.target, MaxValue<idx_t>(2 * state.list_capacity, STANDARD_VECTOR_SIZE));
+	ListVector::Reserve(*state.target, std::max<idx_t>(2 * state.list_capacity, STANDARD_VECTOR_SIZE));
 	const idx_t from = state.list_capacity;
 	state.list_capacity = ListVector::GetListCapacity(*state.target);
 	Refresh(node.child, from, state.list_capacity);
@@ -1349,7 +1355,7 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
 				state.validity->SetValid(i);
 				continue;
 			}
-		} catch (std::exception &ex) {
+		} catch (const InvalidInputException &ex) {
 			ErrorData error_data(ex);
 			error = error_data.RawMessage();
 		}

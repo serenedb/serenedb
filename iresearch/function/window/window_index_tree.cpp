@@ -32,9 +32,7 @@ void WindowIndexTreeLocalState::BuildLeaves() {
 		return;
 	}
 
-	// Find our chunk range
-	const auto block_begin = (build_task * collection.ChunkCount()) / window_tree.total_tasks;
-	const auto block_end = ((build_task + 1) * collection.ChunkCount()) / window_tree.total_tasks;
+	const auto [block_begin, block_end] = LeafBlocks();
 
 	//	Scan the index column (the last one)
 	std::vector<column_t> index_ids(1, window_tree.scan_cols.size() - 1);

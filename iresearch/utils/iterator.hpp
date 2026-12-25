@@ -24,13 +24,12 @@
 
 #include <memory>
 
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/std.hpp"
 
 namespace irs {
 
-template<typename T, typename Base = memory::Managed>
+template<typename T, typename Base>
 struct Iterator : Base {
   virtual T value() const noexcept = 0;
   // TODO(mbkkt) return T? In such case some algorithms probably will be faster

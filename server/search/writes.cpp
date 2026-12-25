@@ -36,6 +36,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -520,6 +521,9 @@ OwnWrites OwnOf(const StoreWrites& w) {
           .removals = w.changes.removals,
           .patches = w.changes.patches};
 }
+
+// Fewer rows are packed before another thread is awake.
+constexpr duckdb::idx_t kPackAsideRows = 256;
 
 void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   auto& store = *w.store;
@@ -2178,7 +2182,24 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       const auto rows_id = OwnRowsId(w.rows_generation);
       auto removed = TakeRowRemovals(changes.removals, rows_id);
       auto piece = w.store->StartPiece();
+      const std::shared_ptr<duckdb::ColumnDataCollection> collection =
+        std::move(changes.collection);
       size_t chunks = 0;
+      const auto pack = [&](size_t count) {
+        w.rows.columns = changes.column_ids;
+        w.rows.chunks = count;
+        w.rows.scan = [collection, removed](ChunkVisit visit) {
+          ForEachLiveChunk(*collection, removed.get(), visit);
+        };
+        PackRows(w.rows, kLogFrameBytes, parallel);
+      };
+      std::optional<duckdb::TaskExecutor> packing;
+      if (Logged(w) && !removed && collection->Count() >= kPackAsideRows &&
+          duckdb::TaskScheduler::QueryThreads(context) > 1) {
+        packing.emplace(context);
+        packing->ScheduleTask([&] { pack(collection->ChunkCount()); },
+                              "PackRows");
+      }
       {
         const auto made = connector::MakeSearchTableInsertSink(
           piece.session, *w.store, *changes.catalog, context);
@@ -2186,25 +2207,22 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
           w.version = made.version;
         }
         ForEachLiveChunk(
-          *changes.collection, removed.get(), [&](duckdb::DataChunk& chunk) {
+          *collection, removed.get(), [&](duckdb::DataChunk& chunk) {
             connector::WriteChunkToSearchSink(
               *made.sink, chunk, changes.column_ids, w.store->GetId(), context);
             ++chunks;
           });
       }
-      if (Logged(w)) {
-        w.rows.columns = changes.column_ids;
-        w.rows.chunks = chunks;
-        w.rows.scan = [collection = std::move(changes.collection),
-                       removed](ChunkVisit visit) {
-          ForEachLiveChunk(*collection, removed.get(), visit);
-        };
-        PackRows(w.rows, kLogFrameBytes, parallel);
+      if (Logged(w) && !packing) {
+        pack(chunks);
       }
       const auto docs =
         (piece.session.Writer() ? piece.session.Writer()->Docs() : 0);
       if (docs != 0) {
         w.piece = piece.session.Seal();
+      }
+      if (packing) {
+        packing->WorkOnTasks();
       }
       const std::array<irs::DocMap, 1> sealed{
         irs::DocMap{.source = rows_id,

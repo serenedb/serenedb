@@ -68,6 +68,7 @@ def values(entry):
 
 class SearchBench(api.SqlBenchmark):
     name = "searchbench"
+    queries = "queries.pin"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
     large_scale = "1b"
     published_rows = True

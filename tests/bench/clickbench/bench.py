@@ -19,6 +19,7 @@ MISSING_TIME = 300
 SHARES = {"hot": 0.6, "cold": 0.2, "load": 0.1, "size": 0.1}
 CATEGORIES = {"elite", "production", "challenger", "retired"}
 SYSTEM_FIELDS = ("system", "date", "category", "tuned", "tags", "hardware", "proprietary", "cluster_size")
+TIED = ("Q12", "Q18", "Q19", "Q22", "Q23", "Q25", "Q31", "Q32", "Q33", "Q39", "Q40", "Q41")
 
 
 def value(text):
@@ -161,10 +162,18 @@ def published_rows(published, ours, machine):
 
 class ClickBench(api.SqlBenchmark):
     name = "clickbench"
+    queries = "queries.pin"
     scales = {"smoke": (0,), "ci": tuple(range(0, 100, 10)), "full": tuple(range(100))}
     large_scale = "full"
     cost = {"smoke": 300.0, "ci": 1200.0, "full": 5400.0}
     disk_gb = {"smoke": (0.2, 1.0), "ci": (1.5, 8.0), "full": (15.0, 80.0)}
+
+    def cases(self, side):
+        found = [api.Case(f"Q{i:02d}", sql) for i, sql in enumerate(api.split_statements(self.query_text(side)), 1)]
+        for case in found:
+            if case.id in TIED:
+                case.tags["check"] = case.check = "count"
+        return found
 
     def inputs(self, env):
         return [env.data / "downloads" / f"hits_{i}.parquet" for i in env.params]

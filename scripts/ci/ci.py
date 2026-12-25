@@ -27,7 +27,8 @@ DIGEST_VERSION = "3"
 NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
     "tests/drivers/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
-    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
+    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "tests/bench/*/*.pin", "scripts/ci/bench.sh",
+    "scripts/ci/machine.sh",
     "scripts/ci/build_base.sh", "scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py",
     "scripts/ci/bench_cloud.sh", "scripts/ci/bench_report.py", "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py",
     "scripts/ci/aws/*",

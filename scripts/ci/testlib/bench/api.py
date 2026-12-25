@@ -26,6 +26,9 @@ REMAP = "--remap_executable=true"
 NO_REMAP = "--remap_executable=false"
 OPTIMIZED = ("Release", "RelWithDebInfo", "MinSizeRel")
 CHECKS = ("sorted", "ordered", "count", "none")
+UPSTREAM = re.compile(r"([\w.-]+/[\w.-]+)@([0-9a-f]{40}):(\S+)")
+UPSTREAM_URL = "https://raw.githubusercontent.com/{}/{}/{}"
+UPSTREAM_CACHE = Path("out") / "bench-upstream"
 
 
 class Unsupported(Exception):
@@ -236,6 +239,18 @@ class Side:
             if res.returncode == 0:
                 return res.stdout
         return (self.root / rel).read_text()
+
+    def upstream(self, pin):
+        found = UPSTREAM.fullmatch(self.read(pin).strip())
+        if not found:
+            raise ValueError(f"{pin} must name <owner>/<repo>@<40-digit commit>:<path>")
+        cached = self.root / UPSTREAM_CACHE / found.group(1) / found.group(2) / found.group(3)
+        if not cached.is_file():
+            with urllib.request.urlopen(UPSTREAM_URL.format(*found.groups()), timeout=60) as r:
+                text = r.read().decode()
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_text(text)
+        return cached.read_text()
 
 
 class Env:
@@ -482,8 +497,12 @@ class SqlBenchmark(Benchmark):
     def substitutions(self, env):
         return {}
 
+    def query_text(self, side):
+        path = self.dir / self.queries
+        return side.upstream(path) if path.suffix == ".pin" else side.read(path)
+
     def cases(self, side):
-        return parse_cases(side.read(self.dir / self.queries))
+        return parse_cases(self.query_text(side))
 
     def statements(self, env, side, name):
         return split_statements(substitute(side.read(self.dir / name), self.substitutions(env)))

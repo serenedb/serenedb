@@ -36,7 +36,6 @@
 #include <numbers>
 #include <utility>
 
-#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
@@ -47,6 +46,10 @@
 namespace irs::geo {
 namespace {
 
+// EWKB type-flag bits (PostGIS extension).
+constexpr uint32_t kEwkbSridFlag = 0x20000000;
+constexpr uint32_t kEwkbZFlag = 0x80000000;
+constexpr uint32_t kEwkbMFlag = 0x40000000;
 constexpr int32_t kCRS84Srid = 4326;
 constexpr size_t kWkbHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
 constexpr size_t kWkbPointSize = 2 * sizeof(double);
@@ -61,6 +64,9 @@ enum class WkbType : uint32_t {
   MultiLineString = 5,
   MultiPolygon = 6,
   GeometryCollection = 7,
+
+  Min = Point,
+  Max = GeometryCollection,
 };
 
 // Byte-oriented cursor with typed little-/big-endian fixed-size readers.
@@ -226,12 +232,18 @@ void ReadHeader(R& r, WkbType& type) {
   if (!r.ReadU32(raw_type)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated type word"));
   }
-  const duckdb::WKBTypeWord word{raw_type};
-  if (!word.IsKnown()) {
+  const bool has_srid = (raw_type & kEwkbSridFlag) != 0;
+  const uint32_t code = raw_type & 0x0000FFFF;
+  const uint32_t bare = code % 1000;
+  const uint32_t dimensions = code / 1000;
+  if (bare < std::to_underlying(WkbType::Min) ||
+      bare > std::to_underlying(WkbType::Max) || dimensions > 3) {
     THROW_SQL_ERROR(ERR_MSG("WKB: unsupported geometry type"));
   }
-  r.SetPointSize(word.Dimensions() * sizeof(double));
-  if (word.has_srid) {
+  const bool has_z = (dimensions & 1) != 0 || (raw_type & kEwkbZFlag) != 0;
+  const bool has_m = (dimensions & 2) != 0 || (raw_type & kEwkbMFlag) != 0;
+  r.SetPointSize(kWkbPointSize + (has_z + has_m) * sizeof(double));
+  if (has_srid) {
     uint32_t srid;
     if (!r.ReadU32(srid)) {
       THROW_SQL_ERROR(ERR_MSG("WKB: truncated SRID"));
@@ -241,7 +253,7 @@ void ReadHeader(R& r, WkbType& type) {
         ERR_MSG("WKB: only SRID 4326 (CRS84) is supported; got ", srid));
     }
   }
-  type = static_cast<WkbType>(word.type_id);
+  type = static_cast<WkbType>(bare);
 }
 
 template<typename R>

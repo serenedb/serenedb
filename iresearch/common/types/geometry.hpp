@@ -35,28 +35,6 @@ enum class GeometryType : uint8_t {
 
 enum class VertexType : uint8_t { XY = 0, XYZ = 1, XYM = 2, XYZM = 3 };
 
-struct WKBTypeWord {
-	explicit constexpr WKBTypeWord(uint32_t word)
-	    : type_id((word & 0xFFFF) % 1000), flag_id((word & 0xFFFF) / 1000), is_ewkb((word & 0xE0000000) != 0),
-	      has_srid((word & 0x20000000) != 0), has_z((flag_id & 1) != 0 || (word & 0x80000000) != 0),
-	      has_m((flag_id & 2) != 0 || (word & 0x40000000) != 0) {
-	}
-
-	constexpr bool IsKnown() const {
-		return type_id >= 1 && type_id <= 7 && flag_id <= 3;
-	}
-	constexpr uint32_t Dimensions() const {
-		return 2 + has_z + has_m;
-	}
-
-	uint32_t type_id;
-	uint32_t flag_id;
-	bool is_ewkb;
-	bool has_srid;
-	bool has_z;
-	bool has_m;
-};
-
 struct VertexXY {
 	static constexpr auto TYPE = VertexType::XY;
 	static constexpr auto HAS_Z = false;

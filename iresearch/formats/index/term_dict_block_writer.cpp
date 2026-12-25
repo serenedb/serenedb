@@ -220,6 +220,15 @@ struct FixedSize {
   bool fits;
 };
 
+// Enough for a key and its share of the block, whatever the keys are: at most
+// three bits above the ones of its stride, a sample or a head now and then.
+bool FixedFits(uint64_t count, uint64_t records, uint64_t width,
+               uint64_t prefix) noexcept {
+  constexpr uint64_t kRest = 64;
+  return count * (width - prefix + 1) + prefix + records + kSlack + kRest <=
+         kPage;
+}
+
 FixedSize FixedSizeOf(uint64_t count, uint64_t records, uint64_t width,
                       uint64_t prefix, uint64_t universe) noexcept {
   const uint64_t stride = width - prefix;
@@ -690,13 +699,20 @@ bool BlockEncoder::AppendFixedKey(bytes_view key, uint64_t records) {
     count == 0
       ? width
       : static_cast<uint32_t>(CommonPrefixLength(KeyAt(block, 0), key));
-  const uint64_t universe =
-    count == 0 ? 0 : KeyRange(KeyAt(block, 0), key, prefix);
-  const auto size = FixedSizeOf(count + 1, records, width, prefix, universe);
-  if (count != 0 && !size.fits) {
-    return false;
+  const auto fits = [&] {
+    return FixedSizeOf(count + 1, records, width, prefix,
+                       KeyRange(KeyAt(block, 0), key, prefix))
+      .fits;
+  };
+  if (count != 0) {
+    if (!FixedFits(count + 1, records, width, prefix)) {
+      if (!fits()) {
+        return false;
+      }
+    } else {
+      SDB_ASSERT(fits());
+    }
   }
-  block.size = size.bytes;
   block.prefix = prefix;
   block.kind = BlockKind::FixedStride;
   return true;
@@ -798,7 +814,14 @@ bool BlockEncoder::AppendCodedKey(const VarEntry& entry, uint64_t records) {
 
 uint64_t BlockEncoder::Seal(uint64_t records) {
   auto& block = _block;
-  if (block.kind == BlockKind::VarFsst) {
+  if (block.kind == BlockKind::FixedStride) {
+    const auto count = static_cast<uint32_t>(block.ends.size());
+    const auto first = KeyAt(block, 0);
+    block.size =
+      FixedSizeOf(count, records, first.size(), block.prefix,
+                  KeyRange(first, KeyAt(block, count - 1), block.prefix))
+        .bytes;
+  } else if (block.kind == BlockKind::VarFsst) {
     EncodeDeferred();
     block.size =
       VarBytes(block.ends.size(), block.head_skip, block.columns.suffix_bytes,

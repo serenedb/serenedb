@@ -36,6 +36,13 @@ void CompoundTermIterator<Postings>::Add(const TermReader& reader,
                                          const DocRemap& remap) {
   auto it = reader.iterator();
   SDB_ASSERT(it);
+  if (reader.size() != 0) {
+    const auto min = reader.min();
+    const auto max = reader.max();
+    _min = _bounded ? std::min(_min, min) : min;
+    _max = _bounded ? std::max(_max, max) : max;
+    _bounded = true;
+  }
   _term_iterators.push_back({
     .it = std::move(it),
     .postings = OpenPostings(reader, _meta->index_features),
@@ -48,6 +55,7 @@ template<typename Postings>
 void CompoundTermIterator<Postings>::Start() {
   _started = true;
   _heads.resize(_term_iterators.size());
+  _shared = CommonPrefixLength(_min, _max);
   _tree.Build(
     _term_iterators.size(),
     [&](size_t input) -> Head {

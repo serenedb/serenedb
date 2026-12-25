@@ -68,6 +68,10 @@ class CompoundTermIterator : public TermOnlyIterator {
     Release();
     _begin = {};
     _end = {};
+    _min = {};
+    _max = {};
+    _shared = 0;
+    _bounded = false;
     _ranged = false;
     _started = false;
   }
@@ -136,9 +140,9 @@ class CompoundTermIterator : public TermOnlyIterator {
     static constexpr uint64_t Leaf(Node node) noexcept { return InputOf(node); }
   };
 
-  static uint64_t HeadKey(bytes_view term) noexcept {
-    return (HeadAt(term, 0) & ~kSizeMask) |
-           std::min<uint64_t>(term.size(), kLonger);
+  uint64_t HeadKey(bytes_view term) const noexcept {
+    return (HeadAt(term, _shared) & ~kSizeMask) |
+           std::min<uint64_t>(term.size() - _shared, kLonger);
   }
 
   static bool KeyHoldsTerm(uint64_t key) noexcept {
@@ -147,7 +151,8 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool Before(Head l, Head r) const noexcept {
     if (KeyOf(l) == KeyOf(r) && !KeyHoldsTerm(KeyOf(l))) {
-      const auto cmp = _heads[InputOf(l)].compare(_heads[InputOf(r)]);
+      const auto cmp = _heads[InputOf(l)].substr(_shared).compare(
+        _heads[InputOf(r)].substr(_shared));
       if (cmp != 0) {
         return cmp < 0;
       }
@@ -176,6 +181,11 @@ class CompoundTermIterator : public TermOnlyIterator {
   duckdb::LoserTree<HeadTraits> _tree;
   bytes_view _begin;
   bytes_view _end;
+  // The bounds of all inputs; every term begins with what the two share.
+  bytes_view _min;
+  bytes_view _max;
+  size_t _shared = 0;
+  bool _bounded = false;
   bool _ranged = false;
   bool _started = false;
   Postings _postings;

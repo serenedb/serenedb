@@ -19,6 +19,7 @@
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/blocked_bloom.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -555,7 +556,7 @@ static void CreateDynamicMinMaxFilters(const PhysicalComparisonJoin &op, const J
 }
 
 static idx_t BloomFilterBitBudget(idx_t ht_count) {
-	return BloomFilter::GetNumberOfSectors(ht_count) * 64;
+	return irs::bloom::BlocksFor(ht_count) * irs::bloom::kBlockBits;
 }
 
 struct JoinFilterPushdownCandidate {

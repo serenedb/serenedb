@@ -295,6 +295,7 @@ add_library(
     utils/bit_utils_tests.cpp
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp
+    utils/blocked_bloom_test.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp
     utils/compression_test.cpp

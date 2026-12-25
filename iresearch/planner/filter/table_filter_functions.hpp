@@ -19,6 +19,8 @@
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <span>
+
 namespace duckdb {
 
 class BaseStatistics;
@@ -95,7 +97,7 @@ class BloomFilter {
 public:
 	class ReadView {
 	public:
-		ReadView(const uint64_t *buffer, uint64_t bitmask) : buffer(buffer), bitmask(bitmask) {
+		explicit ReadView(std::span<const uint64_t> blocks) : blocks(blocks) {
 		}
 
 		bool LookupOne(hash_t hash) const;
@@ -104,8 +106,7 @@ public:
 		                   idx_t count) const;
 
 	private:
-		const uint64_t *buffer;
-		uint64_t bitmask;
+		std::span<const uint64_t> blocks;
 	};
 
 	//! Deferred buffers must be cleared through InitializeRange before inserting any keys.
@@ -124,13 +125,12 @@ public:
 	//! Inserts every hash the vector carries
 	void InsertHashes(const Vector &hashes_v);
 
-	void InsertOne(hash_t hash);
-	//! Folds the filter down to the smallest size that still meets the target false positive rate, releases excess
-	//! spare capacity, and marks the filter complete.
+	//! Folds the filter down to the size its distinct keys need, releases excess spare capacity, and marks the filter
+	//! complete.
 	void Seal(ClientContext &context);
 
 	idx_t GetBitmapSize() const {
-		return num_sectors * sizeof(uint64_t);
+		return num_blocks * sizeof(uint64_t);
 	}
 	ReadView GetReadView() const;
 
@@ -155,18 +155,13 @@ public:
 		published = true;
 	}
 
-	static idx_t GetNumberOfSectors(idx_t number_of_rows);
+private:
+	std::span<uint64_t> Blocks() {
+		return {bf, num_blocks};
+	}
 
 private:
-	//! Halves the filter until only new_num_sectors sectors remain. Bit-exact with a filter that was built at
-	//! the smaller size from the start.
-	void Fold(idx_t new_num_sectors);
-	//! Fraction of bits that are set, over the sectors currently in use
-	double Density() const;
-
-private:
-	idx_t num_sectors;
-	uint64_t bitmask; // num_sectors - 1 -> used to get the sector offset
+	idx_t num_blocks;
 
 	bool initialized = false;
 	bool sealed = false;

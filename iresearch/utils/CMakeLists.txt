@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         application_exit.cpp
         attributes.cpp
+        blocked_bloom.cpp
         cgroup.cpp
         compression.cpp
         conjunction_acceptor.cpp

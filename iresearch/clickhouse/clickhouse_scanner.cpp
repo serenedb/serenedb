@@ -83,6 +83,10 @@ void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
   }
 }
 
+void AppendSubquery(std::string& sql, std::string_view query) {
+  absl::StrAppend(&sql, "(", query, "\n)");
+}
+
 std::string ScanSql(const ClickHouseBindData& bind,
                     const std::vector<column_t>& column_ids,
                     std::string_view where) {
@@ -100,7 +104,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
   }
   auto sql = absl::StrCat("SELECT ", select.empty() ? "0" : select, " FROM ");
   if (bind.table.empty()) {
-    absl::StrAppend(&sql, "(", bind.sql, "\n)");
+    AppendSubquery(sql, bind.sql);
   } else {
     absl::StrAppend(&sql, ClickHouseQuoteIdentifier(bind.database), ".",
                     ClickHouseQuoteIdentifier(bind.table));
@@ -443,7 +447,8 @@ std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
     schema_sql =
       dbconnector::query::TrimStatement(StringValue::Get(schema_query->second));
   }
-  const auto describe = absl::StrCat("DESCRIBE (", schema_sql, "\n)");
+  std::string describe = "DESCRIBE ";
+  AppendSubquery(describe, schema_sql);
   if (!catalog) {
     DescribeClickHouse(context, bind->params, describe, bind->columns);
   } else {

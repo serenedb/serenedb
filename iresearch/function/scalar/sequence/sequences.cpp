@@ -96,7 +96,7 @@ catalog::ObjectPtr FindSequence(BindScalarFunctionInput& input,
   if (name.type() == irs::pg::REGCLASS()) {
     const auto oid = static_cast<catalog::Oid>(BigIntValue::Get(name));
     const auto& found = binder.View().Find(oid);
-    if (!found) {
+    if (!found || !binder.GetLookup().SeesPlaceOf(*found)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                       ERR_MSG("could not open relation with OID ", oid));
     }

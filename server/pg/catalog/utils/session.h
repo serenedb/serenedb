@@ -52,7 +52,7 @@ struct Session {
     return *lookup.ActsAs().lookups;
   }
   bool Sees(const catalog::Object& object) const {
-    return observer.Sees(object);
+    return observer.Sees(object) && lookup.SeesPlaceOf(object);
   }
 
   duckdb::ClientContext* context;

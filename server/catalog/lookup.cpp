@@ -1504,6 +1504,14 @@ bool Lookup::Sees(const Object& object) const {
          _observer.Sees(object);
 }
 
+bool Lookup::SeesPlaceOf(const Object& object) const {
+  if (_acting.lookups->superuser) {
+    return true;
+  }
+  const auto place = _view.PlaceOf(object);
+  return place == 0 || Sees(_view.Get(place));
+}
+
 bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
   const bool only_names = set != NameSet::Types && !_context.uses;
   if (only_names && _way.schema == schema && _way.set == set &&

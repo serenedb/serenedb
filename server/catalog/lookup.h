@@ -159,6 +159,7 @@ class Lookup final {
   CreateTarget WhereToCreate(const Asked& asked, bool temporary) const;
 
   bool Sees(const Object& object) const;
+  bool SeesPlaceOf(const Object& object) const;
   bool LeadsTo(Oid schema, NameSet set, std::string_view key) const;
   bool LeadsTo(const Object& object, Oid part = 0) const;
   std::string NameFor(const Object& object) const;

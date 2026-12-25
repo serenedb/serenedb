@@ -263,11 +263,11 @@ std::string NormalizeMarkdown(std::string_view markdown_str);
 bool NeedsMarkdownEscape(std::string_view text, bool line_start);
 bool IsPlainMarkdown(std::string_view text, bool line_start);
 std::string EscapeMarkdownText(std::string_view text, bool line_start);
-std::string LinkToMarkdown(std::string_view label, std::string_view address, std::string_view title);
-std::string ImageToMarkdown(std::string_view label, std::string_view address, std::string_view title);
-std::string CodeSpanToMarkdown(std::string_view code);
-std::string CodeBlockToMarkdown(std::string_view info, std::string_view code);
-std::string HeadingToMarkdown(idx_t level, std::string_view content);
+void AppendLink(std::string &out, std::string_view label, std::string_view address, std::string_view title);
+void AppendImage(std::string &out, std::string_view label, std::string_view address, std::string_view title);
+void AppendCodeSpan(std::string &out, std::string_view code);
+void AppendCodeBlock(std::string &out, std::string_view info, std::string_view code);
+void AppendHeading(std::string &out, idx_t level, std::string_view content);
 
 const ByteSet &TableCellSpecials();
 idx_t TableCellSize(std::string_view value, const ByteSet &specials);

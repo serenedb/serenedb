@@ -1200,7 +1200,11 @@ std::string GetInlineText(cmark_node *node, InlineText form, int depth = 0) {
 			const std::string_view url = url_c ? url_c : "";
 			const std::string_view title = title_c ? title_c : "";
 			const std::string label = GetInlineText(child, InlineText::LinkLabel, depth + 1);
-			result += type == CMARK_NODE_IMAGE ? ImageToMarkdown(label, url, title) : LinkToMarkdown(label, url, title);
+			if (type == CMARK_NODE_IMAGE) {
+				AppendImage(result, label, url, title);
+			} else {
+				AppendLink(result, label, url, title);
+			}
 		} else {
 			// Emphasis, strong, strikethrough, and anything else whose text is
 			// its whole content: recurse and keep only the text.
@@ -1408,15 +1412,16 @@ std::string MarkdownFence(std::string_view code, char mark, idx_t shortest) {
 	return std::string(std::max(shortest, longest_run + 1), mark);
 }
 
-std::string LabelAndTarget(std::string_view label, std::string_view address, std::string_view title) {
+void AppendLabelAndTarget(std::string &out, std::string_view label, std::string_view address, std::string_view title) {
 	if (title.empty() && !kAddressSpecials.In(address)) {
-		return absl::StrCat("[", label, "](", address, ")");
+		absl::StrAppend(&out, "[", label, "](", address, ")");
+		return;
 	}
 	const bool enclosed = address.starts_with('<') || (address.empty() && !title.empty()) ||
 	                      !IsBalanced(address, '(', ')') || absl::c_any_of(address, [](char c) {
 		                      return absl::ascii_isspace(c) || absl::ascii_iscntrl(c);
 	                      });
-	std::string out = absl::StrCat("[", label, enclosed ? "](<" : "](");
+	absl::StrAppend(&out, "[", label, enclosed ? "](<" : "](");
 	AppendEscaped(out, address, enclosed ? kEnclosedAddressMarkup : kAddressMarkup);
 	if (enclosed) {
 		out += '>';
@@ -1427,59 +1432,60 @@ std::string LabelAndTarget(std::string_view label, std::string_view address, std
 		out += '"';
 	}
 	out += ')';
-	return out;
 }
 
 } // namespace
 
-std::string LinkToMarkdown(std::string_view label, std::string_view address, std::string_view title) {
+void AppendLink(std::string &out, std::string_view label, std::string_view address, std::string_view title) {
 	if (title.empty() && label.size() >= address.size() && IsAutolink(address) &&
 	    label == EscapeMarkdownText(address, false)) {
-		return absl::StrCat("<", address, ">");
+		absl::StrAppend(&out, "<", address, ">");
+		return;
 	}
-	return LabelAndTarget(label, address, title);
+	AppendLabelAndTarget(out, label, address, title);
 }
 
-std::string ImageToMarkdown(std::string_view label, std::string_view address, std::string_view title) {
-	return absl::StrCat("!", LabelAndTarget(label, address, title));
+void AppendImage(std::string &out, std::string_view label, std::string_view address, std::string_view title) {
+	out += '!';
+	AppendLabelAndTarget(out, label, address, title);
 }
 
-std::string CodeSpanToMarkdown(std::string_view code) {
+void AppendCodeSpan(std::string &out, std::string_view code) {
 	if (!kCodeSpanSpecials.In(code)) {
-		return absl::StrCat("`", code, "`");
+		absl::StrAppend(&out, "`", code, "`");
+		return;
 	}
 	const auto fence = MarkdownFence(code, '`', 1);
 	const bool is_blank = code.find_first_not_of(' ') == std::string_view::npos;
 	const bool padded = fence.size() > 1 || (!is_blank && code.front() == ' ' && code.back() == ' ');
 	const std::string_view padding = padded ? " " : "";
-	std::string out = absl::StrCat(fence, padding);
+	absl::StrAppend(&out, fence, padding);
 	AppendEscaped(out, code, kLineEnds);
 	absl::StrAppend(&out, padding, fence);
-	return out;
 }
 
-std::string CodeBlockToMarkdown(std::string_view info, std::string_view code) {
+void AppendCodeBlock(std::string &out, std::string_view info, std::string_view code) {
 	const bool tildes = info.contains('`');
 	const auto fence = MarkdownFence(code, tildes ? '~' : '`', 3);
-	std::string escaped_info;
-	AppendEscaped(escaped_info, info, kAddressMarkup);
-	return absl::StrCat(fence, tildes ? " " : "", escaped_info, "\n", code, code.empty() ? "" : "\n", fence, "\n\n");
+	absl::StrAppend(&out, fence, tildes ? " " : "");
+	AppendEscaped(out, info, kAddressMarkup);
+	absl::StrAppend(&out, "\n", code, code.empty() ? "" : "\n", fence, "\n\n");
 }
 
-std::string HeadingToMarkdown(idx_t level, std::string_view content) {
+void AppendHeading(std::string &out, idx_t level, std::string_view content) {
 	content = absl::StripTrailingAsciiWhitespace(content);
 	const auto marks = std::string_view("######").substr(0, level);
 	if (!kHeadingSpecials.In(content)) {
-		return absl::StrCat(marks, " ", content, "\n\n");
+		absl::StrAppend(&out, marks, " ", content, "\n\n");
+		return;
 	}
-	std::string out = absl::StrCat(marks, " ");
+	absl::StrAppend(&out, marks, " ");
 	AppendEscaped(out, content, kLineEnds);
 	const auto text_end = out.find_last_not_of('#');
 	if (text_end + 1 < out.size() && absl::ascii_isblank(out[text_end])) {
 		out.insert(out.size() - 1, 1, '\\');
 	}
 	out += "\n\n";
-	return out;
 }
 
 // True if `container`'s inline content is a single plain-text run (or empty),

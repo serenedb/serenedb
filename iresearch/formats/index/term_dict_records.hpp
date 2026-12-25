@@ -578,8 +578,20 @@ class BlockRecords {
 
   uint64_t Bytes() const noexcept { return _bytes; }
 
+  BlockRecords Closed() const {
+    BlockRecords closed{_runs.begin(), _runs.begin() + _closed};
+    closed._closed = _closed;
+    closed._bytes = _bytes;
+    return closed;
+  }
+
  private:
-  std::vector<RecordRun> _runs;
+  using Runs = std::vector<RecordRun>;
+
+  BlockRecords(Runs::const_iterator begin, Runs::const_iterator end)
+    : _runs{begin, end} {}
+
+  Runs _runs;
   size_t _closed = 0;
   uint64_t _bytes = 0;
   IndexFeatures _features = IndexFeatures::None;

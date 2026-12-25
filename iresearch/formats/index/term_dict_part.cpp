@@ -143,13 +143,13 @@ uint64_t DictPart::RetainedBytes() const noexcept {
 void DictPart::Cut() {
   SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
                             uint64_t size, uint64_t records_bytes) {
+    // Blocks wait in memory to be appended, so they are copied into their size.
     _blocks.push_back({
-      .keys = std::exchange(block, {}),
-      .records = std::exchange(records, {}),
+      .keys = block,
+      .records = records.Closed(),
       .size = size,
       .records_bytes = records_bytes,
     });
-    records.Start(_props.index_features, _pw.HasScoreBounds());
   });
 }
 

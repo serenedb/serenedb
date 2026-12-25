@@ -5118,6 +5118,22 @@ def test_the_time_between_two_pages_does_not_count(conn):
         conn.run_ok("RESET max_execution_time")
 
 
+def test_a_cancel_between_two_pages_does_nothing(conn):
+    other = WireConn()
+    try:
+        pid = int(first_field(conn.run_ok("SELECT pg_backend_pid()")))
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_idle", "SELECT i FROM generate_series(1, 5000) g(i)")
+        conn.cancel()
+        assert _numbers(_page(conn, "sp_idle", 2)) == [3, 4]
+        assert first_field(other.run_ok(f"SELECT pg_cancel_backend({pid})")) == b"t"
+        assert _numbers(_page(conn, "sp_idle")) == list(range(5, 5001))
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+    finally:
+        _simple(conn, "ROLLBACK")
+        other.sock.close()
+
+
 def test_suspended_portal_survives_ddl_in_same_transaction(conn):
     # A portal suspended mid-scan while DDL runs in the same transaction: the
     # DDL replaces the transaction's catalog view under an already-open scan.

@@ -1,0 +1,123 @@
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE dated (ts TIMESTAMPTZ);
+
+statement ok
+INSERT INTO dated SELECT TIMESTAMPTZ '2025-08-20 12:00:00+02' + to_days(i::INTEGER) FROM range(0, 400) t(i);
+
+statement ok
+INSERT INTO dated VALUES ('1988-12-31 12:00:00+01'), ('1989-01-07 12:00:00+01'), ('1989-01-08 12:00:00+01'),
+  ('2019-04-30 12:00:00+02'), ('2019-05-01 12:00:00+02');
+
+statement ok
+SET Calendar = 'coptic';
+
+query
+SELECT count(*) AS rows FROM dated WHERE month(ts) = 13;
+----
+rows
+10
+
+query
+SELECT month(ts) AS month, count(*) AS rows FROM dated GROUP BY month(ts) ORDER BY month DESC LIMIT 3;
+----
+month	rows
+13	10
+12	47
+11	30
+
+query
+SELECT date_trunc('month', ts) AS month, count(*) AS rows FROM dated WHERE date_trunc('month', ts) >= '2026-08-07 00:00:00+02' GROUP BY 1 ORDER BY 1;
+----
+month	rows
+1742-12-01 00:00:00+02	30
+1742-13-01 00:00:00+02	5
+1743-01-01 00:00:00+02	13
+
+query
+SELECT date_diff('month', TIMESTAMPTZ '2025-09-11 12:00:00+02', max(ts)) AS diff, date_sub('month', TIMESTAMPTZ '2025-09-11 12:00:00+02', max(ts)) AS sub FROM dated;
+----
+diff	sub
+13	13
+
+statement ok
+SET Calendar = 'buddhist';
+
+query
+SELECT year(ts) AS year, count(*) AS rows FROM dated GROUP BY year(ts) ORDER BY year;
+----
+year	rows
+2531	1
+2532	2
+2562	2
+2568	134
+2569	266
+
+query
+SELECT count(*) AS rows FROM dated WHERE year(ts) = 2569;
+----
+rows
+266
+
+query
+SELECT count(*) AS rows FROM dated WHERE date_part('decade', ts) = 256;
+----
+rows
+402
+
+statement ok
+SET Calendar = 'japanese';
+
+query
+SELECT era(ts) AS era, year(ts) AS year, count(*) AS rows FROM dated GROUP BY era(ts), year(ts) ORDER BY era, year;
+----
+era	year	rows
+234	63	1
+234	64	1
+235	1	1
+235	31	1
+236	1	1
+236	7	134
+236	8	266
+
+query
+SELECT count(*) AS rows FROM dated WHERE year(ts) = 7;
+----
+rows
+134
+
+query
+SELECT count(*) AS rows FROM dated WHERE era(ts) = 236;
+----
+rows
+401
+
+query
+SELECT date_trunc('era', ts) AS era, count(*) AS rows FROM dated GROUP BY 1 ORDER BY 1;
+----
+era	rows
+1925-01-01 00:00:00+01	2
+1988-01-01 00:00:00+01	2
+2018-01-01 00:00:00+01	401
+
+query
+SELECT date_trunc('hour', TIMESTAMPTZ '2026-10-25 02:15:00+02') AS hour, date_trunc('day', TIMESTAMPTZ '2026-10-25 02:15:00+02') AS day,
+  date_trunc('year', TIMESTAMPTZ '2026-10-25 02:15:00+02') AS year, date_trunc('decade', TIMESTAMPTZ '2026-10-25 02:15:00+02') AS decade;
+----
+hour	day	year	decade
+2026-10-25 02:00:00+02	2026-10-25 00:00:00+02	2026-01-01 00:00:00+01	2018-01-01 00:00:00+01
+
+query
+SELECT date_trunc('era', ts, 'Asia/Tokyo') AS era, date_trunc('year', ts, 'Asia/Tokyo') AS year, date_trunc('day', ts, 'Asia/Tokyo') AS day, date_trunc('hour', ts, 'Asia/Kolkata') AS hour
+FROM (VALUES (TIMESTAMPTZ '2026-10-25 02:15:00+02')) v(ts);
+----
+era	year	day	hour
+2017-12-31 16:00:00+01	2025-12-31 16:00:00+01	2026-10-24 17:00:00+02	2026-10-25 01:30:00+02
+
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+DROP TABLE dated;

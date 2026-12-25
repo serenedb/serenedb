@@ -1,5 +1,4 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -39,66 +38,22 @@ static idx_t GetLambdaParamIndex(std::vector<DummyBinding> &lambda_bindings, con
 	return offset;
 }
 
-static void ExtractParameter(const ParsedExpression &expr, std::vector<Identifier> &column_names,
-                             std::vector<std::string> &column_aliases) {
-	auto &column_ref = expr.Cast<ColumnRefExpression>();
-	if (column_ref.IsQualified() || column_ref.MacroParameter().IsValid()) {
-		throw BinderException(LambdaExpression::InvalidParametersErrorMessage());
-	}
-
-	column_names.emplace_back(column_ref.GetName());
-	column_aliases.push_back(column_ref.ToString());
-}
-
-static void ExtractParameters(LambdaExpression &expr, std::vector<Identifier> &column_names,
-                              std::vector<std::string> &column_aliases) {
-	// extract the lambda parameters, which are a single column
-	// reference, or a list of column references (ROW function)
-	std::string error_message;
-	auto column_refs = expr.ExtractColumnRefExpressions(error_message);
-	if (!error_message.empty()) {
-		throw BinderException(error_message);
-	}
-
-	for (const auto &column_ref : column_refs) {
-		ExtractParameter(column_ref.get(), column_names, column_aliases);
-	}
-	D_ASSERT(!column_names.empty());
-}
-
 BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
                                             const std::vector<LogicalType> &function_child_types,
                                             optional_ptr<bind_lambda_function_t> bind_lambda_function,
                                             optional_ptr<BindLambdaContext> bind_lambda_context) {
-	if (expr.GetLambdaSyntaxType() == LambdaSyntaxType::LAMBDA_KEYWORD && !bind_lambda_function) {
-		return BindResult("invalid lambda expression");
-	}
-
 	if (!bind_lambda_function) {
-		// This is not a lambda expression, but the JSON arrow operator.
-		// Remember the original expression in case of a binding error.
-		if (!expr.CopiedExprMutable()) {
-			expr.CopiedExprMutable() = expr.Right().Copy();
-		}
-		OperatorExpression arrow_expr(ExpressionType::ARROW, std::move(expr.LeftMutable()),
-		                              std::move(expr.RightMutable()));
-		auto bind_result = BindExpression(arrow_expr, depth);
-
-		// The arrow_expr now might contain bound nodes.
-		// Restore the original expression.
-		if (bind_result.HasError()) {
-			D_ASSERT(arrow_expr.GetChildrenMutable().size() == 2);
-			expr.LeftMutable() = std::move(arrow_expr.GetChildrenMutable()[0]);
-			expr.RightMutable() = std::move(arrow_expr.GetChildrenMutable()[1]);
-		}
-		return bind_result;
+		return BindResult("invalid lambda expression");
 	}
 
 	// extract and verify lambda parameters to create dummy columns
 	std::vector<LogicalType> column_types;
 	std::vector<Identifier> column_names;
 	std::vector<std::string> column_aliases;
-	ExtractParameters(expr, column_names, column_aliases);
+	for (auto &column_ref : expr.ExtractColumnRefExpressions()) {
+		column_names.emplace_back(column_ref.get().GetName());
+		column_aliases.push_back(column_ref.get().ToString());
+	}
 	for (idx_t i = 0; i < column_names.size(); i++) {
 		column_types.push_back((*bind_lambda_function)(context, function_child_types, i, bind_lambda_context));
 	}
@@ -125,9 +80,6 @@ BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
 		}
 	};
 
-	if (expr.CopiedExprMutable()) {
-		expr.RightMutable() = std::move(expr.CopiedExprMutable());
-	}
 	auto result = BindExpression(expr.RightMutable(), depth, false);
 	std::move(pop_lambda_binding).Invoke();
 

@@ -72,7 +72,11 @@ std::string MergeIntoAction::ToString() const {
 		break;
 	case MergeActionType::MERGE_INSERT:
 		absl::StrAppend(&result, "INSERT ", by_name, insert_columns.empty() ? "" : "(",
-		                absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter()), insert_columns.empty() ? "" : ") ",
+		                absl::StrJoin(insert_columns, ", ",
+		                              [](std::string *out, const Identifier &column) {
+			                              out->append(SQLIdentifier::ToString(column.GetIdentifierName(), false));
+		                              }),
+		                insert_columns.empty() ? "" : ") ",
 		                expressions.empty() ? (default_values ? "DEFAULT VALUES" : "*") : "VALUES (",
 		                absl::StrJoin(expressions, ", ", ToStringFormatter()), expressions.empty() ? "" : ")");
 		break;

@@ -661,7 +661,7 @@ bool Stream::ConnectUnix(std::string_view path) {
 }
 
 bool Stream::StartSsl(SSL_CTX* context) {
-  _ssl = SSL_new(context);
+  _ssl = SDB_FAILURE_ARMED("ssl_new_fails") ? nullptr : SSL_new(context);
   if (_ssl == nullptr) {
     return Fail("SSL: could not create a connection");
   }
@@ -727,6 +727,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
 }
 
 bool Stream::AcceptTls(SSL_CTX* context) {
+  SDB_ASSERT(!ReadArmed() && !WriteArmed());
   if (!StartSsl(context)) {
     return false;
   }

@@ -357,7 +357,8 @@ void BM_OtelOrder(benchmark::State& state) {
        {absl::StrCat("SET threads = ", state.range(1)),
         absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
                      "file_row_number // 625000 AS seg, file_row_number AS rn, "
-                     "ServiceName AS svc, Timestamp AS ts FROM read_parquet('",
+                     "\"ServiceName\" AS svc, \"Timestamp\" AS ts "
+                     "FROM read_parquet('",
                      parquet, "', file_row_number = true)")}) {
     if (const auto result = connection.Query(statement); result->HasError()) {
       state.SkipWithError(result->GetError());
@@ -457,7 +458,8 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
   connection.Query(
     absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
                  "file_row_number // 625000 AS seg, file_row_number AS rn, "
-                 "ServiceName AS svc, Timestamp AS ts FROM read_parquet('",
+                 "\"ServiceName\" AS svc, \"Timestamp\" AS ts "
+                 "FROM read_parquet('",
                  parquet, "', file_row_number = true)"));
   duckdb::QueryResultStream<> stream{connection.Submit(
     composite ? "SELECT seg, svc, ts FROM otel_keys ORDER BY seg, svc, ts"

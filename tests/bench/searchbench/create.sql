@@ -2,21 +2,21 @@ CREATE TEXT SEARCH DICTIONARY en AS split_by_non_alpha(case := 'lower') WITH (fr
 
 CREATE VIEW otel_logs AS
 SELECT
-    timestamp AS Timestamp,
-    traceid AS TraceId,
-    spanid AS SpanId,
-    traceflags AS TraceFlags,
-    severityText AS SeverityText,
-    severityNumber::INTEGER AS SeverityNumber,
-    serviceName AS ServiceName,
-    body AS Body,
-    resourceschemaurl AS ResourceSchemaUrl,
-    resourceattributes AS ResourceAttributes,
-    scopeschemaurl AS ScopeSchemaUrl,
-    scopename AS ScopeName,
-    scopeversion AS ScopeVersion,
-    scopeattributes AS ScopeAttributes,
-    logattributes AS LogAttributes
+    "Timestamp" AS Timestamp,
+    "TraceId" AS TraceId,
+    "SpanId" AS SpanId,
+    "TraceFlags" AS TraceFlags,
+    "SeverityText" AS SeverityText,
+    "SeverityNumber"::INTEGER AS SeverityNumber,
+    "ServiceName" AS ServiceName,
+    "Body" AS Body,
+    "ResourceSchemaUrl" AS ResourceSchemaUrl,
+    "ResourceAttributes" AS ResourceAttributes,
+    "ScopeSchemaUrl" AS ScopeSchemaUrl,
+    "ScopeName" AS ScopeName,
+    "ScopeVersion" AS ScopeVersion,
+    "ScopeAttributes" AS ScopeAttributes,
+    "LogAttributes" AS LogAttributes
 FROM read_parquet({{files}});
 
 CREATE TABLE otel_logs_idx

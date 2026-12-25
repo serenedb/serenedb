@@ -19,6 +19,7 @@ struct timestamp_base_t { // NOLINT
 	// different for subclasses (e.g. it's nanos for timestamp_ns, etc).
 	static constexpr int64_t PRECISION = P;
 	static constexpr bool TIMEZONED = Z;
+	static constexpr bool LOWEST_VALUE_IS_FINITE = P == 1000000000;
 
 	int64_t value;
 
@@ -57,7 +58,10 @@ struct timestamp_base_t { // NOLINT
 
 	//! True, if the timestamp is finite, else false.
 	inline bool IsFinite() const {
-		return *this != infinity() && *this != ninfinity();
+		if constexpr (LOWEST_VALUE_IS_FINITE) {
+			return *this != infinity() && *this != ninfinity();
+		}
+		return static_cast<int64_t>(static_cast<uint64_t>(value) + 1) > ninfinity().value + 1;
 	}
 };
 

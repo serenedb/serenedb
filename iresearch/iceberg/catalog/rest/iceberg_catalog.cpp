@@ -86,15 +86,12 @@ void LoadTableResultCache::SetOrOverwrite(const std::string &table_key,
 
 void LoadTableResultCache::Store(const std::string &table_key, std::unique_ptr<const rest_api_objects::LoadTableResult> result) {
 	// With staleness disabled, retain the payload for identity-based invalidation but expire it immediately.
-	std::chrono::system_clock::time_point expires_at;
+	auto expire_timestamp_ms = timestamp_ms_t::ninfinity();
 	if (attach_options.max_table_staleness_micros.IsValid()) {
-		expires_at =
-		    std::chrono::system_clock::now() + std::chrono::microseconds(attach_options.max_table_staleness_micros.GetIndex());
-	} else {
-		expires_at = std::chrono::system_clock::time_point::min();
+		const auto expires_at =
+		    Timestamp::GetCurrentTimestamp().value + int64_t(attach_options.max_table_staleness_micros.GetIndex());
+		expire_timestamp_ms = timestamp_ms_t(Timestamp::GetEpochMs(timestamp_t(expires_at)));
 	}
-	auto epoch_micros = timestamp_t(std::chrono::duration_cast<std::chrono::microseconds>(expires_at.time_since_epoch()).count());
-	auto expire_timestamp_ms = timestamp_ms_t(Timestamp::GetEpochMs(epoch_micros));
 	tables.erase(table_key);
 	tables.emplace(table_key, MetadataCacheValue(expire_timestamp_ms, std::move(result)));
 }

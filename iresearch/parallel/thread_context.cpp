@@ -25,7 +25,6 @@ ThreadContext::ThreadContext(ClientContext &context) : profiler(context) {
 	logger = LogManager::Get(context).CreateLogger(log_context, context.log_config.config);
 }
 
-ThreadContext::~ThreadContext() {
-}
+ThreadContext::~ThreadContext() = default;
 
 } // namespace duckdb

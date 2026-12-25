@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -58,32 +57,6 @@ struct RegexpStringSplit {
 		return UnsafeNumericCast<idx_t>(match.data() - input_data);
 	}
 };
-
-struct RegexpSplitBindData final : public RegexpMatchesBindData {
-	RegexpSplitBindData(const RegexpMatchesBindData &matches, bool ignore_degenerate)
-	    : RegexpMatchesBindData(matches.options, matches.constant_string, matches.constant_pattern, matches.range_min,
-	                            matches.range_max, matches.range_success),
-	      ignore_degenerate(ignore_degenerate) {
-	}
-
-	bool ignore_degenerate;
-
-	std::unique_ptr<FunctionData> Copy() const final {
-		return std::make_unique<RegexpSplitBindData>(*this, ignore_degenerate);
-	}
-
-	bool Equals(const FunctionData &other_p) const final {
-		return RegexpMatchesBindData::Equals(other_p) &&
-		       ignore_degenerate == other_p.Cast<RegexpSplitBindData>().ignore_degenerate;
-	}
-};
-
-std::unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
-	auto matches = RegexpMatchesBind(input);
-	return std::make_unique<RegexpSplitBindData>(matches->Cast<RegexpMatchesBindData>(),
-	                                      Catalog::DefaultCompatibility(input.GetClientContext()) ==
-	                                          SqlCompatibility::POSTGRES);
-}
 
 struct StringSplitter {
 	template <class OP, class CB>
@@ -298,19 +271,17 @@ void SplitPartFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 
 void StringSplitRegexFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
-	auto &info = func_expr.BindInfo()->Cast<RegexpSplitBindData>();
+	auto &info = func_expr.BindInfo()->Cast<RegexpMatchesBindData>();
 	if (info.constant_pattern) {
 		// fast path: pre-compiled regex
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 		StringSplitExecutor<RegexpStringSplit>(
-		    args, state, result, [&](const string_t &) -> void * { return &lstate.constant_pattern; },
-		    info.ignore_degenerate);
+		    args, state, result, [&](const string_t &) -> void * { return &lstate.constant_pattern; }, true);
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 		StringSplitExecutor<RegexpStringSplit>(
 		    args, state, result,
-		    [&](const string_t &delim) -> void * { return &cache.Get(regexp_util::CreateStringPiece(delim)); },
-		    info.ignore_degenerate);
+		    [&](const string_t &delim) -> void * { return &cache.Get(regexp_util::CreateStringPiece(delim)); }, true);
 	}
 }
 
@@ -339,7 +310,7 @@ ScalarFunction SplitPartFun::GetFunction() {
 ScalarFunctionSet StringSplitRegexFun::GetFunctions() {
 	auto varchar_list_type = LogicalType::LIST(LogicalType::VARCHAR);
 	ScalarFunctionSet regexp_split;
-	ScalarFunction regex_fun({}, varchar_list_type, StringSplitRegexFunction, RegexpSplitBind, nullptr,
+	ScalarFunction regex_fun({}, varchar_list_type, StringSplitRegexFunction, RegexpMatchesBind, nullptr,
 	                         RegexInitLocalState, LogicalType::INVALID, FunctionStability::CONSISTENT,
 	                         FunctionNullHandling::SPECIAL_HANDLING);
 	regex_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR).AddParameter("regex", LogicalType::VARCHAR);

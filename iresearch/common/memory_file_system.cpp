@@ -207,8 +207,7 @@ MemoryFileSystem::MemoryFileSystem(DatabaseInstance &db_p) : db(&db_p) {
 MemoryFileSystem::MemoryFileSystem() {
 }
 
-MemoryFileSystem::~MemoryFileSystem() {
-}
+MemoryFileSystem::~MemoryFileSystem() = default;
 
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
 	const auto prefix = strlen(PREFIX);

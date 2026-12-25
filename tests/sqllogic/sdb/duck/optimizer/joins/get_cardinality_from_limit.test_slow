@@ -17,7 +17,7 @@ statement ok
 create table t_right as select range b from range(10000000);
 
 statement ok
-pragma explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
 SET explain_output_format = 'CLI'

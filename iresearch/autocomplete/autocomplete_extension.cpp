@@ -321,18 +321,6 @@ static std::vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context
 	return result;
 }
 
-// The following functions have been moved to autocomplete_core.cpp:
-// - UnicodeSpace struct
-// - ReplaceUnicodeSpaces
-// - IsValidDollarQuotedStringTagFirstChar
-// - IsValidDollarQuotedStringTagSubsequentChar
-// - StripUnicodeSpaces
-// - AutoCompleteTokenizer class
-// - GenerateAutoCompleteSuggestions
-
-// Forward declaration for StripUnicodeSpaces (defined in autocomplete_core.cpp)
-bool StripUnicodeSpaces(const std::string &query_str, std::string &new_query);
-
 // ClientContext-based provider — wraps existing Suggest* functions for in-process use.
 class ClientContextCatalogProvider : public AutoCompleteCatalogProvider {
 public:
@@ -552,8 +540,7 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 	const auto sql = StringValue::Get(input.inputs[0]);
 
 	std::vector<MatcherToken> root_tokens;
-	std::vector<char> clean_sql;
-	ParserTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), root_tokens);
+	ParserTokenizerBehavior behavior(sql, root_tokens);
 	auto &compiled_grammar = CompiledGrammar::Get(context);
 	auto &tokenizer = compiled_grammar.GetTokenizer();
 	tokenizer.TokenizeInput(behavior);

@@ -76,9 +76,6 @@ public:
 		}
 		return true;
 	}
-	inline bool operator!=(const ColumnIndex &rhs) const {
-		return !(*this == rhs);
-	}
 	inline bool operator<(const ColumnIndex &rhs) const {
 		//! FIXME: does it make sense to check children here?
 		return index < rhs.index;

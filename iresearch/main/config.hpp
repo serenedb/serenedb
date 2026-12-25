@@ -11,7 +11,6 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
@@ -100,8 +99,6 @@ struct DBConfigOptions {
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	//! Attached database names compare case-sensitively
-	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
 	//! Database configuration variable default values;
@@ -195,12 +192,11 @@ public:
 	DUCKDB_API CastFunctionSet &GetCastFunctions();
 	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;
 	DUCKDB_API TypeManager &GetTypeManager();
-	static idx_t GetSystemMaxThreads(FileSystem &fs);
-	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
+	static idx_t GetSystemMaxAsyncThreads();
 	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
-	static idx_t GetSystemAvailableMemory(FileSystem &fs);
+	static idx_t GetSystemAvailableMemory();
 	static optional_idx ParseMemoryLimitSlurm(const std::string &arg);
-	static idx_t DefaultMaxMemory(FileSystem &fs);
+	static idx_t DefaultMaxMemory();
 	void SetDefaultTempDirectory();
 
 	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;

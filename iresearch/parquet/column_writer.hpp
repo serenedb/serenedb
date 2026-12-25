@@ -72,8 +72,7 @@ public:
 
 class ColumnWriterPageState {
 public:
-	virtual ~ColumnWriterPageState() {
-	}
+	virtual ~ColumnWriterPageState() = default;
 
 public:
 	template <class TARGET>
@@ -92,8 +91,7 @@ struct ParquetAnalyzeSchemaState {
 public:
 	ParquetAnalyzeSchemaState() {
 	}
-	virtual ~ParquetAnalyzeSchemaState() {
-	}
+	virtual ~ParquetAnalyzeSchemaState() = default;
 
 public:
 	template <class TARGET>

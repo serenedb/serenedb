@@ -1,0 +1,191 @@
+statement ok
+CREATE TABLE ucn_t (a INTEGER, "Mixed" INTEGER);
+
+statement ok
+INSERT INTO ucn_t VALUES (1, 2);
+
+statement ok
+CREATE VIEW ucn_v AS SELECT a AS "x" FROM ucn_t;
+
+statement ok
+CREATE TABLE ucn_l ("A" INTEGER, a INTEGER);
+
+statement ok
+INSERT INTO ucn_l VALUES (1, 2), (2, 1);
+
+statement ok
+CREATE TABLE ucn_r (a INTEGER, note TEXT);
+
+statement ok
+INSERT INTO ucn_r VALUES (2, 'two');
+
+statement ok
+CREATE TABLE ucn_k (k INTEGER PRIMARY KEY, "A" INTEGER, a INTEGER);
+
+statement ok
+INSERT INTO ucn_k VALUES (1, 1, 1);
+
+statement ok
+SET preserve_identifier_case = 'uppercase';
+
+statement error
+SELECT a FROM "ucn_t";
+----
+db error: ERROR: Referenced column "A" not found in FROM clause!
+Candidate bindings: "a"
+
+
+query
+SELECT "a", "Mixed" FROM "ucn_t";
+----
+a	Mixed
+1	2
+
+query
+SELECT x FROM "ucn_v";
+----
+x
+1
+
+query
+SELECT x FROM (SELECT 1 AS "x") s;
+----
+x
+1
+
+query
+WITH c AS (SELECT 1 AS "x") SELECT x FROM c;
+----
+x
+1
+
+query
+WITH RECURSIVE r AS (SELECT 1 AS "n" UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r ORDER BY n;
+----
+n
+1
+2
+3
+
+query
+SELECT x FROM (SELECT 1 AS "x") l JOIN (SELECT 1 AS "x") r USING (x);
+----
+x
+1
+
+query
+SELECT * FROM (SELECT 1 AS "x") l NATURAL JOIN (SELECT 1 AS "X") r;
+----
+x
+1
+
+query
+SELECT * FROM "ucn_l" NATURAL JOIN "ucn_r";
+----
+a	A	note
+2	1	two
+
+query
+SELECT * FROM "ucn_l" JOIN "ucn_r" USING ("a");
+----
+a	A	note
+2	1	two
+
+query
+SELECT * FROM "ucn_l" NATURAL JOIN (SELECT 2 AS "a") s;
+----
+a	A
+2	1
+
+query
+SELECT * FROM "ucn_l" JOIN (SELECT 2 AS "a", 1 AS A) s USING (A, "a");
+----
+A	a
+1	2
+
+query
+SELECT l."a", l.A FROM "ucn_l" l JOIN "ucn_r" USING ("a");
+----
+a	A
+2	1
+
+query
+SELECT "a", A FROM (SELECT * FROM "ucn_l") s ORDER BY 1;
+----
+a	A
+1	2
+2	1
+
+query
+SELECT * FROM (SELECT 1 AS "a") x JOIN (SELECT 1 AS A) y USING (A) JOIN "ucn_l" z USING (A);
+----
+a	a
+1	2
+
+query
+SELECT * FROM (SELECT 1 AS "a") x FULL JOIN (SELECT 5 AS A) y USING (A) ORDER BY 1;
+----
+a
+1
+5
+
+query
+SELECT A FROM (SELECT 1 AS "a") x FULL JOIN (SELECT 5 AS A) y USING (A) ORDER BY 1;
+----
+A
+1
+5
+
+query
+SELECT count(*) FROM (SELECT 1 AS "a") x JOIN (SELECT 1 AS "a") y USING (A, "a");
+----
+count
+1
+
+statement ok
+INSERT INTO "ucn_k" VALUES (1, 5, 6) ON CONFLICT ("k") DO UPDATE SET A = excluded.A, "a" = excluded."a";
+
+query
+SELECT * FROM "ucn_k";
+----
+k	A	a
+1	5	6
+
+query
+SELECT count(*) * 0 AS zero FROM sdb_logs(denormalized_table = true);
+----
+ZERO
+0
+
+statement ok
+CREATE TABLE ucn_g ("a" INTEGER, a INTEGER, g INTEGER GENERATED ALWAYS AS (a * 10) VIRTUAL);
+
+statement ok
+INSERT INTO ucn_g VALUES (1, 2);
+
+query
+SELECT * FROM ucn_g;
+----
+a	A	G
+1	2	20
+
+statement ok
+DROP TABLE ucn_g;
+
+statement ok
+RESET preserve_identifier_case;
+
+statement ok
+DROP TABLE ucn_l;
+
+statement ok
+DROP TABLE ucn_r;
+
+statement ok
+DROP TABLE ucn_k;
+
+statement ok
+DROP VIEW ucn_v;
+
+statement ok
+DROP TABLE ucn_t;

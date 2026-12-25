@@ -11,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Search with Joins and Analytics
 
-A `@@` search on an [inverted index](../../index.md) is just a predicate, so it composes with the rest of SQL. The rows a search matches are ordinary rows: you can join them to other tables and aggregate them in the same statement. There is no separate analytics store to feed and no export step to run. If you are coming from Elasticsearch this is the part that disappears, see [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch.md).
+A `@@` search on an [inverted index](../../index.md) is just a predicate, so it composes with the rest of SQL. The rows a search matches are ordinary rows: you can join them to other tables and aggregate them in the same statement. There is no separate analytics store to feed and no export step to run. If you are coming from Elasticsearch this is the part that disappears, see [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch/index.md).
 
 The queries below join two tables: `products` holds a full-text `title` and a keyword `category` while `orders` records `qty` and `amount` against each `product_id`.
 
@@ -44,4 +44,4 @@ An inner join drops matched products that have no orders, which hides part of th
 
 - [Faceted Search](../../facets.md): count and bucket the same search result without scanning the matched rows
 - [Ranking](../../bm25-vs-tf-idf.md): order matched rows by relevance before you aggregate them
-- [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch.md): how search and analytics collapse into one query engine
+- [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch/index.md): how search and analytics collapse into one query engine

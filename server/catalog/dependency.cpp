@@ -71,6 +71,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -300,6 +301,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             {&member, &subject, Part::Whole, {}, dependency.flags});
           continue;
         }
+        irs::containers::ReserveMore(direct, dependency.subdependencies.size());
         for (const auto& part : dependency.subdependencies) {
           direct.push_back({&member, &subject, PartOf(part.alter), part.name,
                             dependency.flags});
@@ -498,6 +500,7 @@ class Rewriter {
 
  private:
   void CollectCtes(duckdb::QueryNode& node) {
+    irs::containers::ReserveMore(_ctes, node.cte_map.map.size());
     for (const auto& [name, cte] : node.cte_map.map) {
       _ctes.push_back(name);
     }

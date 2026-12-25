@@ -122,6 +122,8 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionI
 	std::vector<idx_t> lens;
 	auto paths_val = input.GetConstant(1);
 
+	lens.reserve(ListValue::GetChildren(paths_val).size());
+	paths.reserve(ListValue::GetChildren(paths_val).size());
 	for (auto &path_val : ListValue::GetChildren(paths_val)) {
 		paths.emplace_back("");
 		lens.push_back(0);

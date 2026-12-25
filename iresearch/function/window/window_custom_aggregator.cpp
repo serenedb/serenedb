@@ -51,6 +51,7 @@ public:
 	Vector statef;
 	//! The frame boundaries, used for the window functions
 	SubFrames frames;
+	std::vector<SubFrames> batch_frames;
 };
 
 class WindowCustomAggregatorGlobalState : public WindowAggregatorGlobalState {
@@ -68,6 +69,7 @@ public:
 	std::unique_ptr<LocalSinkState> glstate;
 	//! The argument data
 	CollectionPtr collection;
+	std::vector<column_t> input_ids;
 	//! Column global validity flags
 	std::vector<bool> all_valids;
 	//! Frame statistics
@@ -111,6 +113,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 	WindowAggregator::Finalize(context, collection, stats, sink);
 
 	gcsink.collection = collection;
+	gcsink.input_ids = collection->InputIds(child_idx);
 	auto inputs = collection->inputs.get();
 	const auto count = collection->size();
 	auto &all_valids = gcsink.all_valids;
@@ -124,7 +127,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 
 	if (aggr.function.HasWindowInitCallback()) {
 		auto &gcstate = gcsink.glstate->Cast<WindowCustomAggregatorLocalState>();
-		WindowPartitionInput partition(context, inputs, count, child_idx, all_valids, filter_packed, stats,
+		WindowPartitionInput partition(context, inputs, count, gcsink.input_ids, all_valids, filter_packed, stats,
 		                               sink.interrupt_state);
 
 		AggregateInputData aggr_input_data(aggr, gcstate.allocator);
@@ -155,8 +158,8 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	auto &all_valids = gcsink.all_valids;
 	auto &filter_packed = gcsink.filter_packed;
 	auto &stats = gcsink.stats;
-	WindowPartitionInput partition(context, inputs, collection->size(), child_idx, all_valids, filter_packed, stats,
-	                               sink.interrupt_state);
+	WindowPartitionInput partition(context, inputs, collection->size(), gcsink.input_ids, all_valids, filter_packed,
+	                               stats, sink.interrupt_state);
 
 	// Batched window callback path: if the aggregate installs a batch callback,
 	// collect all `count` rows' subframes into a contiguous array and hand them
@@ -164,12 +167,14 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	// overhead (e.g., RPC extensions that would otherwise fire one call per
 	// output row).
 	if (aggr.function.HasWindowBatchCallback()) {
-		std::vector<SubFrames> all_frames;
-		all_frames.reserve(count);
-		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { all_frames.push_back(frames); });
+		auto &batch_frames = lcstate.batch_frames;
+		if (batch_frames.size() < count) {
+			batch_frames.resize(count);
+		}
+		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { batch_frames[i] = frames; });
 		AggregateInputData aggr_input_data(aggr, lcstate.allocator);
 		aggr.function.GetWindowBatchCallback()(aggr_input_data, partition, gstate_p, lcstate.state.data(),
-		                                       all_frames.data(), count, result, row_idx);
+		                                       batch_frames.data(), count, result, row_idx);
 		return;
 	}
 

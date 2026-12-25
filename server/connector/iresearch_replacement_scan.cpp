@@ -54,11 +54,13 @@ std::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
     return nullptr;
   }
   auto& index = found->Cast<duckdb::IndexCatalogEntry>();
+  const auto path =
+    index.ParentSchemaPath(index.catalog.GetCatalogTransaction(context));
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> arguments;
+  arguments.reserve(path.size() + 2);
   arguments.emplace_back(duckdb::ConstantExpression::String(
     index.ParentCatalog().GetName().GetIdentifierName()));
-  for (const auto& schema :
-       index.ParentSchemaPath(index.catalog.GetCatalogTransaction(context))) {
+  for (const auto& schema : path) {
     arguments.emplace_back(
       duckdb::ConstantExpression::String(schema.GetIdentifierName()));
   }

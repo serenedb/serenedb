@@ -9,6 +9,7 @@
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
@@ -46,7 +47,7 @@ static std::string SQLFunctionCallGuard(const LogicalGet &get, bool has_input) {
 		return "scan_partitions";
 	}
 	{
-		auto name = get.function.GetQualifiedName();
+		const auto &name = get.function.GetQualifiedName();
 		if (name.Catalog().empty()) {
 			return "catalog_identifier";
 		}
@@ -268,7 +269,9 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			                                                     std::make_unique<ColumnRefExpression>(parameter.first),
 			                                                     std::move(exported.GetValue())));
 		}
-		function->function = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		auto call = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		call->GetQualifiedNameMutable().StripCatalog();
+		function->function = std::move(call);
 		source = std::move(function);
 	}
 	if (get.at_clause) {
@@ -326,7 +329,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				return {nullptr, "to_sql_callback_declined_without_guard"};
 			}
 			select->where_clause =
-			    SQLExportHelpers::Conjoin(std::move(select->where_clause), std::move(exported.GetValue()));
+			    ConjunctionExpression::Conjoin(std::move(select->where_clause), std::move(exported.GetValue()));
 		}
 	}
 

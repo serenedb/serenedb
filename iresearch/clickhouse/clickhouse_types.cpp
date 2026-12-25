@@ -440,7 +440,7 @@ std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
 
 ClickHouseEnum::ClickHouseEnum(
   std::vector<std::pair<int16_t, std::string>> entries)
-  : labels{LogicalType::VARCHAR, MaxValue<idx_t>(entries.size(), 1)} {
+  : labels{LogicalType::VARCHAR, std::max<idx_t>(entries.size(), 1)} {
   absl::c_sort(entries);
   auto* names = FlatVector::GetDataMutable<string_t>(labels);
   values.reserve(entries.size());
@@ -543,6 +543,7 @@ LogicalType ClickHouseSendType(const LogicalType& type) {
                               ClickHouseSendType(MapType::ValueType(type)));
     case LogicalTypeId::STRUCT: {
       child_list_t<LogicalType> fields;
+      fields.reserve(StructType::GetChildTypes(type).size());
       for (const auto& [name, child] : StructType::GetChildTypes(type)) {
         fields.emplace_back(name, ClickHouseSendType(child));
       }

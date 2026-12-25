@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/exception.hpp"
@@ -440,6 +441,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 	} else if (res.iceberg_version == 1 && table_metadata.partition_spec) {
 		rest_api_objects::PartitionSpec spec;
 		spec.spec_id = 0;
+		irs::containers::ReserveMore(spec.fields, table_metadata.partition_spec->size());
 		for (auto &field : *table_metadata.partition_spec) {
 			spec.fields.emplace_back(field.Copy());
 		}
@@ -512,6 +514,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 	}
 
 	if (table_metadata.metadata_log) {
+		irs::containers::ReserveMore(res.metadata_log, table_metadata.metadata_log->value.size());
 		for (auto &item : table_metadata.metadata_log->value) {
 			res.metadata_log.emplace_back(item.metadata_file, timestamp_ms_t(item.timestamp_ms));
 		}
@@ -619,7 +622,7 @@ JSONMutableValue IcebergTableMetadata::SnapshotsToJSON(JSONWriter &writer) const
 	auto snapshots_array = writer.CreateArray();
 	for (auto &it : snapshots) {
 		auto &snapshot = it.second;
-		auto snapshot_rest_object = snapshot.ToRESTObject(*this);
+		auto snapshot_rest_object = snapshot.ToRESTObject();
 		snapshots_array.Append(snapshot_rest_object.ToJSON(writer));
 	}
 	return snapshots_array;

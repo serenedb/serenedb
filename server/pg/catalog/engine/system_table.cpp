@@ -33,6 +33,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "catalog/cluster.h"
 #include "connector/column_id.h"
@@ -148,6 +149,7 @@ std::strong_ordering operator<=>(const SystemConcatText& text,
 
 duckdb::LogicalType SystemRowType(const SystemSql& sql) {
   duckdb::child_list_t<duckdb::LogicalType> children;
+  children.reserve(sql.columns.size());
   for (const auto& column : sql.columns) {
     children.emplace_back(duckdb::Identifier{column.name},
                           SystemColumnType(column.type));
@@ -229,6 +231,7 @@ void SystemScan::Begin(duckdb::DataChunk& output) {
   _full = false;
   _vectors.clear();
   output.SetChildCardinality(STANDARD_VECTOR_SIZE);
+  irs::containers::ReserveMore(_vectors, output.data.size());
   for (auto& vector : output.data) {
     _vectors.emplace_back(&vector, duckdb::FlatVector::GetDataMutable(vector),
                           &duckdb::FlatVector::ValidityMutable(vector));

@@ -144,7 +144,7 @@ static std::unique_ptr<BaseStatistics> PropagateAbsStats(FunctionStatisticsInput
 		NumericStats::SetMax(stats, AbsOperator::Operation<T, T>(min));
 	} else {
 		NumericStats::SetMin(stats, T(0));
-		NumericStats::SetMax(stats, MaxValue(AbsOperator::Operation<T, T>(min), max));
+		NumericStats::SetMax(stats, std::max(max, AbsOperator::Operation<T, T>(min)));
 	}
 	expr.FunctionMutable().SetFunctionCallback(
 	    ScalarFunction::GetScalarUnaryFunction<AbsOperator>(expr.GetReturnType()));
@@ -1342,7 +1342,7 @@ std::unique_ptr<BaseStatistics> PropagatePowStats(ClientContext &context, Functi
 			result_max = power_max;
 		} else if (base_min <= 0 && base_max >= 0) {
 			result_min = 0;
-			result_max = MaxValue(power_min, power_max);
+			result_max = std::max(power_max, power_min);
 		} else if (base_max < 0) {
 			result_min = power_max;
 			result_max = power_min;

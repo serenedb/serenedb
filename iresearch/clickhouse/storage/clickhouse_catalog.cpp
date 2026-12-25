@@ -27,6 +27,7 @@
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/storage/database_size.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -119,6 +120,7 @@ void ClickHouseCatalog::ScanSchemas(
                  "SELECT name FROM system.databases", [&](DataChunk& chunk) {
                    const auto* values =
                      FlatVector::GetData<string_t>(chunk.data[0]);
+                   irs::containers::ReserveMore(names, chunk.size());
                    for (idx_t row = 0; row < chunk.size(); ++row) {
                      names.emplace_back(values[row].AsView());
                    }

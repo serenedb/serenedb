@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 
@@ -49,6 +50,7 @@ AvroScan::AvroScan(const std::string &path, ClientContext &context, std::shared_
 	                                  bound_table_function, empty);
 	bind_data = avro_scan->bind(context, bind_input, return_types, return_names);
 
+	irs::containers::ReserveMore(column_ids, return_types.size());
 	for (idx_t i = 0; i < return_types.size(); i++) {
 		column_ids.push_back(i);
 	}
@@ -59,13 +61,13 @@ AvroScan::AvroScan(const std::string &path, ClientContext &context, std::shared_
 
 std::unique_ptr<AvroScan> AvroScan::ScanManifest(const IcebergSnapshotScanInfo &snapshot_info,
                                             std::vector<IcebergManifestListEntry> &manifest_files,
-                                            const IcebergOptions &options, FileSystem &fs, const std::string &iceberg_path,
+                                            const IcebergOptions &options, const std::string &iceberg_path,
                                             const IcebergTableMetadata &metadata, ClientContext &context,
                                             optional_ptr<ManifestEntryReadState> read_state,
                                             std::vector<idx_t> manifest_indexes) {
 	D_ASSERT(!manifest_files.empty());
 	auto avro_scan_info = std::make_shared<IcebergManifestFileScanInfo>(
-	    metadata, snapshot_info, manifest_files, options, fs, iceberg_path, read_state, std::move(manifest_indexes));
+	    metadata, snapshot_info, manifest_files, options, iceberg_path, read_state, std::move(manifest_indexes));
 	return std::make_unique<AvroScan>("placeholder", context, std::move(avro_scan_info));
 }
 

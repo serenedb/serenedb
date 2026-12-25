@@ -103,7 +103,7 @@ NULL
 
 # changed default now
 statement ok
-PRAGMA default_null_order='NULLS LAST'
+SET default_null_order='NULLS LAST'
 
 query
 SELECT * FROM integers ORDER BY i
@@ -112,7 +112,7 @@ SELECT * FROM integers ORDER BY i
 NULL
 
 statement ok
-PRAGMA default_null_order='NULLS FIRST'
+SET default_null_order='NULLS FIRST'
 
 statement error
 PRAGMA default_null_order())
@@ -121,18 +121,18 @@ PRAGMA default_null_order())
 
 
 statement error
-PRAGMA default_null_order='UNKNOWN'
+SET default_null_order='UNKNOWN'
 ----
 <REGEX>:.*Unrecognized parameter for option.*
 
 
 statement error
-PRAGMA default_null_order=UNKNOWN)
+SET default_null_order=UNKNOWN)
 ----
 <REGEX>:.*syntax error.*
 
 
 statement error
-PRAGMA default_null_order=3)
+SET default_null_order=3)
 ----
 <REGEX>:.*syntax error.*

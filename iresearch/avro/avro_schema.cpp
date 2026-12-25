@@ -245,6 +245,7 @@ AvroType SchemaParser::Record(const JSONNode &object, std::string_view name, con
 		throw InvalidInputException("Recursive Avro types not supported: %s", name);
 	}
 	child_list_t<AvroType> children;
+	children.reserve(fields->size);
 	for (auto &field : fields->Elements()) {
 		if (field.type != JSONValueType::OBJECT) {
 			ThrowSchema(absl::StrCat("field ", children.size(), " of record ", name, " must be an object"));
@@ -352,6 +353,7 @@ AvroType SchemaParser::Union(const JSONNode &array, std::string_view space) {
 		ThrowSchema("union type must have at least one branch");
 	}
 	child_list_t<AvroType> children;
+	children.reserve(array.size);
 	irs::containers::NodeHashMap<idx_t, optional_idx> members;
 	idx_t member = 0;
 	for (auto &branch : array.Elements()) {

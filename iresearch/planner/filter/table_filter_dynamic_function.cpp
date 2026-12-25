@@ -52,6 +52,7 @@ bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
 struct DynamicFilterLocalState : public FunctionLocalState {
 	idx_t version = 0;
 	std::unique_ptr<Vector> constant;
+	SelectionVector result_sel;
 };
 
 static std::unique_ptr<FunctionLocalState>
@@ -96,7 +97,7 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	if (filter_data.version.load(std::memory_order_acquire) != local.version) {
 		Value constant;
 		{
-			absl::MutexLock lock(filter_data.lock);
+			absl::ReaderMutexLock lock(filter_data.lock);
 			constant = filter_data.constant;
 			local.version = filter_data.version.load(std::memory_order_relaxed);
 		}
@@ -110,11 +111,10 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	}
 	FlatVector::SetSize(*local.constant, count);
 
-	SelectionVector temp_true(count);
-	auto result_true_sel = (!true_sel || (sel && true_sel.get() == sel.get())) ? &temp_true : true_sel.get();
+	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, local.result_sel);
 	const auto approved_count =
-	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, *result_true_sel, count);
-	return TranslateSelection(count, sel, *result_true_sel, approved_count, true_sel, false_sel);
+	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, result_true_sel, count);
+	return TranslateSelection(count, sel, result_true_sel, approved_count, true_sel, false_sel);
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(const LogicalType &input_type) {
@@ -138,7 +138,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	absl::MutexLock lock(data.filter_data->lock);
+	absl::ReaderMutexLock lock(data.filter_data->lock);
 	if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}

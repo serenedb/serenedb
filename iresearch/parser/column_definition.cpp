@@ -2,6 +2,7 @@
 #include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
@@ -48,17 +49,30 @@ ParsedExpression &ColumnDefinition::DefaultValueMutable() {
 }
 
 bool ColumnDefinition::HasDefaultValue() const {
-	if (Generated()) {
-		return false;
+	return category == TableColumnType::STANDARD && expression;
+}
+
+void ColumnDefinition::SetRemoteDefault(std::string sql) {
+	expression = sql.empty() ? nullptr : ConstantExpression::String(std::move(sql));
+	category = TableColumnType::REMOTE_DEFAULT;
+}
+
+Value ColumnDefinition::DefaultSQL() const {
+	if (!expression) {
+		return Value();
 	}
-	return expression != nullptr;
+	if (category == TableColumnType::REMOTE_DEFAULT) {
+		return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
+	}
+	return Value(expression->ToString());
 }
 
 void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {
 	if (Generated()) {
 		throw InternalException("Calling SetDefaultValue() on a generated column");
 	}
-	this->expression = std::move(default_value);
+	category = TableColumnType::STANDARD;
+	expression = std::move(default_value);
 }
 
 const LogicalType &ColumnDefinition::Type() const {
@@ -173,7 +187,9 @@ std::string ColumnDefinition::ToSQLString() const {
 	const bool has_level = has_compression && compression_level != 0;
 	return absl::StrCat(
 	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
-	    collation.empty() ? "" : " COLLATE ", collation, generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
+	    collation.empty() ? "" : " COLLATE ",
+	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
+	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
 	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
 	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : std::string(), has_default ? ")" : "",
 	    has_compression ? " USING COMPRESSION " : "",

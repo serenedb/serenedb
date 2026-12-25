@@ -46,6 +46,7 @@
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -560,6 +561,8 @@ void RoleKeys(const duckdb::AlterRoleInfo& alter,
   if (alter.reset_all_config) {
     keys.emplace_back(kConfig);
   }
+  irs::containers::ReserveMore(
+    keys, alter.set_config.size() + alter.reset_config.size());
   for (const std::string_view setting : alter.set_config) {
     keys.push_back(absl::StrCat(
       kConfig, ":",
@@ -581,12 +584,16 @@ void TableKeys(const duckdb::AlterTableInfo& alter,
   };
   switch (alter.alter_table_type) {
     case duckdb::AlterTableType::SET_TABLE_OPTIONS:
+      irs::containers::ReserveMore(
+        keys, alter.Cast<duckdb::SetTableOptionsInfo>().table_options.size());
       for (const auto& [name, value] :
            alter.Cast<duckdb::SetTableOptionsInfo>().table_options) {
         keys.push_back(OptionKey(name));
       }
       break;
     case duckdb::AlterTableType::RESET_TABLE_OPTIONS:
+      irs::containers::ReserveMore(
+        keys, alter.Cast<duckdb::ResetTableOptionsInfo>().table_options.size());
       for (const auto& name :
            alter.Cast<duckdb::ResetTableOptionsInfo>().table_options) {
         keys.push_back(OptionKey(name.GetIdentifierName()));
@@ -661,12 +668,16 @@ std::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
     case duckdb::AlterType::ALTER_INDEX: {
       const auto& alter = info.Cast<duckdb::AlterIndexInfo>();
       if (alter.alter_index_type == duckdb::AlterIndexType::SET_INDEX_OPTIONS) {
+        irs::containers::ReserveMore(
+          keys, alter.Cast<duckdb::SetIndexOptionsInfo>().options.size());
         for (const auto& [name, value] :
              alter.Cast<duckdb::SetIndexOptionsInfo>().options) {
           keys.push_back(OptionKey(name));
         }
       } else if (alter.alter_index_type ==
                  duckdb::AlterIndexType::RESET_INDEX_OPTIONS) {
+        irs::containers::ReserveMore(
+          keys, alter.Cast<duckdb::ResetIndexOptionsInfo>().options.size());
         for (const auto& name :
              alter.Cast<duckdb::ResetIndexOptionsInfo>().options) {
           keys.push_back(OptionKey(name.GetIdentifierName()));
@@ -829,6 +840,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
       if (!content.constraints.empty()) {
         auto& oids = catalog.GetDatabase().GetDatabaseManager();
         std::vector<duckdb::idx_t> restored;
+        restored.reserve(content.constraints.size());
         auto& table = LoggedTable(catalog, transaction, oid);
         auto& made_constraints = table.GetConstraints();
         for (const auto& created : content.constraints) {
@@ -1082,6 +1094,8 @@ std::vector<std::vector<uint8_t>> CompactHistory(
 
   for (size_t r = 0; r < records.size(); ++r) {
     auto& record = records[r];
+    irs::containers::ReserveMore(changes, record.changes.size());
+    irs::containers::ReserveMore(folded, record.changes.size());
     for (const auto& change : record.changes) {
       const auto at = change_life.size();
       const Key key{change.catalog, change.oid};
@@ -1307,6 +1321,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
     return search::Empty(section.delta);
   });
   CatalogRecord record;
+  record.changes.reserve(changes.size());
   for (const auto* change : changes) {
     auto& subject = change->Subject();
     auto& written = record.changes.emplace_back(ChangeRecord{
@@ -1325,6 +1340,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         Supersedes(*DeserializeAlter(context, alter), subject);
     }
   }
+  record.lsns.reserve(transaction.LsnUpdates().size());
   for (const auto& update : transaction.LsnUpdates()) {
     record.lsns.push_back({
       .catalog = Owner(*update.entry).RecordId(),
@@ -1336,6 +1352,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .assign = update.assign,
     });
   }
+  irs::containers::ReserveMore(record.sequences, sequences.size());
   for (const auto& [oid, sequence] : sequences) {
     const auto data = sequence->GetData();
     record.sequences.push_back({
@@ -1346,6 +1363,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .last_value = data.last_value,
     });
   }
+  irs::containers::ReserveMore(record.secrets, secrets.size());
   for (const auto* change : secrets) {
     record.secrets.push_back({
       .kind = change->kind,

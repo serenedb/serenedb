@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test interactions of postgres_execute and transactions
@@ -26,6 +23,7 @@ BEGIN
 query
 CALL postgres_query('s', 'SELECT 42')
 ----
+?column?
 42
 
 statement ok
@@ -37,6 +35,7 @@ ROLLBACK
 query
 FROM s.postgres_execute_attempt
 ----
+i
 
 statement ok
 BEGIN
@@ -44,6 +43,7 @@ BEGIN
 query
 CALL postgres_query('s', 'SELECT 42')
 ----
+?column?
 42
 
 statement ok
@@ -55,22 +55,27 @@ COMMIT
 query rowsort
 FROM s.postgres_execute_attempt
 ----
+i
 42
 84
 
 statement ok
-CALL enable_logging('PostgresQueryLog');
+CALL enable_logging('PostgresQueryLog', storage='memory');
+
+statement ok
+CALL pg_clear_cache();
 
 statement ok
 DESCRIBE
 
-mode skip
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'
 ----
+count
 1
 
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query = 'COMMIT'
 ----
+count
 1

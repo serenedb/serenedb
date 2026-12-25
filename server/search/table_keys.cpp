@@ -28,6 +28,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -164,10 +165,15 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
     spec.referenced_table = parent->oid;
     spec.referenced_field = referenced->oid;
     const auto& parent_columns = parent->GetColumns();
+    const auto indexes =
+      referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
+        parent_columns);
+    spec.key.columns.reserve(indexes.size());
+    spec.names.reserve(indexes.size());
+    spec.types.reserve(indexes.size());
     std::vector<duckdb::LogicalType> own_types;
-    for (const auto index :
-         referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
-           parent_columns)) {
+    own_types.reserve(indexes.size());
+    for (const auto index : indexes) {
       const auto& parent_column = parent_columns.GetColumn(index);
       const auto at =
         absl::c_find_if(fk.pk_columns,
@@ -266,6 +272,7 @@ KeySpec UniqueIndexKey(const catalog::SearchTableEntry& table,
   if (absl::c_any_of(parts, [](const UniqueIndexPart& part) {
         return !part.expression.empty();
       })) {
+    irs::containers::ReserveMore(spec.key.expressions, parts.size());
     for (const auto& part : parts) {
       spec.key.expressions.push_back(part.expression);
     }
@@ -391,8 +398,7 @@ void KeyProbe::ForEach(std::string_view key,
   }
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      const auto row = doc - irs::doc_limits::min();
-      if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
+      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
       more = visit({.segment = hot.id, .doc = doc});
@@ -418,7 +424,8 @@ void KeyProbe::ForEachSorted(
     }
     source.field->LookupBatch(
       rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta) {
+      [&](size_t i, const irs::PostingMeta& meta,
+          irs::TermReader::PositionsOf) {
         source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
           if (source.masks.Contains(doc)) {
             return true;
@@ -508,7 +515,7 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings->Reset(cursor.terms->cookie());
+      cursor.postings->Reset(cursor.terms->cookie(), {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);
@@ -554,6 +561,7 @@ std::vector<std::string> SplitSegmentKeys(
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
     reader->SampleTerms(share * kSampleRunBytes,
                         [&](std::span<const irs::bytes_view> run) {
+                          irs::containers::ReserveMore(samples, run.size());
                           for (const auto term : run) {
                             samples.emplace_back(Chars(term));
                           }

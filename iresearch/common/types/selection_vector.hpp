@@ -9,8 +9,11 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include <optional>
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
 
@@ -38,7 +41,7 @@ struct SelectionVector {
 		Initialize(count);
 	}
 	SelectionVector(idx_t start, idx_t count) {
-		Initialize(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		Initialize(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			set_index(i, start + i);
 		}
@@ -64,7 +67,7 @@ struct SelectionVector {
 public:
 	//! Generate an incremental selection vector with start "start" going up to "count"
 	static SelectionVector Incremental(idx_t start, idx_t count) {
-		SelectionVector result(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		SelectionVector result(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			result.set_index(i, start + i);
 		}
@@ -125,6 +128,11 @@ public:
 		D_ASSERT(idx < capacity);
 		sel_vector[idx] = UnsafeNumericCast<sel_t>(loc);
 	}
+	//! Writes loc at position count and advances count only if keep is set, without a branch
+	inline void AppendIf(idx_t &count, idx_t loc, bool keep) {
+		set_index(count, loc);
+		count += keep;
+	}
 	inline void swap(idx_t i, idx_t j) { // NOLINT: allow casing for legacy reasons
 		D_ASSERT(i < capacity && j < capacity);
 		sel_t tmp = sel_vector[i];
@@ -168,6 +176,12 @@ public:
 	void Verify(idx_t count, idx_t vector_size) const;
 	void Sort(idx_t count);
 	idx_t GetAllocationSize() const;
+
+	//! Select stable i + offset positions from optionally mapped matches; return the true count.
+	//! Outputs need count entries, including scratch; all buffers must be disjoint.
+	DUCKDB_API static idx_t SelectFromBoolean(const bool *matches, optional_ptr<const SelectionVector> match_sel,
+	                                          idx_t count, std::optional<array_ptr<sel_t>> true_sel,
+	                                          std::optional<array_ptr<sel_t>> false_sel = {}, idx_t offset = 0);
 
 private:
 	sel_t *sel_vector;

@@ -1,5 +1,6 @@
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -170,7 +171,7 @@ void PostgresBindData::SetTablePages(idx_t approx_num_pages) {
 	if (!read_only || use_text_protocol) {
 		max_threads = 1;
 	} else {
-		max_threads = MaxValue<idx_t>(pages_approx / pages_per_task, 1);
+		max_threads = std::max<idx_t>(pages_approx / pages_per_task, 1);
 	}
 }
 
@@ -201,6 +202,8 @@ static std::unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableF
 	auto info = PostgresTableSet::GetTableInfo(context, con, bind_data->schema_name, bind_data->table_name);
 
 	bind_data->postgres_types = info->postgres_types;
+	irs::containers::ReserveMore(names, info->create_info->columns.LogicalColumnCount());
+	irs::containers::ReserveMore(return_types, info->create_info->columns.LogicalColumnCount());
 	for (auto &col : info->create_info->columns.Logical()) {
 		names.push_back(col.GetName());
 		return_types.push_back(col.GetType());
@@ -368,6 +371,7 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientC
 	if (bind_data.requires_materialization) {
 		// if requires_materialization is enabled we scan and materialize the table in its entirety up-front
 		std::vector<LogicalType> types;
+		types.reserve(input.column_ids.size());
 		for (auto column_id : input.column_ids) {
 			types.push_back(column_id == COLUMN_IDENTIFIER_ROW_ID ? LogicalType::BIGINT : bind_data.types[column_id]);
 		}
@@ -581,6 +585,7 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		    context, std::vector<LogicalType>(bind_data.types.begin() + 1, bind_data.types.begin() + nfields),
 		    irs::pg::VarFormat::Binary, bind_data.type_config);
 		std::vector<const PostgresType *> types;
+		types.reserve(nfields - 1);
 		for (idx_t c = 1; c < nfields; c++) {
 			types.push_back(c < bind_data.postgres_types.size() ? &bind_data.postgres_types[c] : nullptr);
 		}
@@ -659,6 +664,9 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(C
 	lookup.names.emplace_back("ord");
 	std::string columns;
 	const auto output_count = input.projection_ids.empty() ? input.column_ids.size() : input.projection_ids.size();
+	irs::containers::ReserveMore(lookup.names, output_count);
+	irs::containers::ReserveMore(lookup.postgres_types, output_count);
+	irs::containers::ReserveMore(lookup.types, output_count);
 	for (idx_t c = 0; c < output_count; c++) {
 		const auto column_id = input.column_ids[input.projection_ids.empty() ? c : input.projection_ids[c]];
 		auto &name = bind_data.names[column_id];
@@ -810,7 +818,7 @@ std::unique_ptr<NodeStatistics> PostgresScanCardinality(ClientContext &context, 
 	constexpr static idx_t ROW_META_DATA_SIZE = 23;
 	// for simplicity we assume every column is 8 bytes on average
 	auto row_size = ROW_META_DATA_SIZE + bind_data.types.size() * 8;
-	auto rows_per_page = MaxValue<idx_t>(1, POSTGRES_PAGE_SIZE / row_size);
+	auto rows_per_page = std::max<idx_t>(1, POSTGRES_PAGE_SIZE / row_size);
 	auto estimated_cardinality = bind_data.pages_approx * rows_per_page;
 	return std::make_unique<NodeStatistics>(estimated_cardinality);
 }
@@ -822,7 +830,7 @@ double PostgresScanProgress(ClientContext &context, const FunctionData *bind_dat
 
 	absl::MutexLock parallel_lock(gstate.lock);
 	double progress = 100 * double(gstate.page_idx) / double(bind_data.pages_approx);
-	return MinValue<double>(100, progress);
+	return std::min<double>(progress, 100);
 }
 
 static void PostgresScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,

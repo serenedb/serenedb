@@ -69,6 +69,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -1503,6 +1504,7 @@ std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWith(
 }
 
 void AppendEscapedLikePattern(std::string_view s, std::string& out) {
+  irs::containers::ReserveMore(out, s.size());
   for (char c : s) {
     if (c == '\\' || c == '%' || c == '_') {
       out.push_back('\\');
@@ -2964,13 +2966,14 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
-    if ((cast.outside > 0) != upper) {
+    const bool above = cast.outside > 0;
+    strict = above != upper;
+    if (strict && !type.IsTemporal()) {
       return {.kind = NumericBound::Kind::Empty};
     }
-    cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
+    cast = CastToColumn(above ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
                         type);
-    strict = false;
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }

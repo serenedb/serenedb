@@ -1,11 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test concurrent alter and rename of tables
 
-mode skip flaky
 statement ok
 CREATE DATABASE source;
 

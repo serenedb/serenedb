@@ -8,12 +8,12 @@
 
 #pragma once
 
+#include <langinfo.h>
+
 #include "iresearch/common/constants.hpp"
 
 // <langinfo.h>, pulled in by libc++ locale support, defines ERA as a macro
-#ifdef ERA
 #undef ERA
-#endif
 
 namespace duckdb {
 

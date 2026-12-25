@@ -85,6 +85,7 @@ std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
 
 duckdb::Value MapToStruct(const duckdb::Value& map) {
   duckdb::child_list_t<duckdb::Value> fields;
+  fields.reserve(duckdb::MapValue::GetChildren(map).size());
   for (const auto& child : duckdb::MapValue::GetChildren(map)) {
     const auto& pair = duckdb::StructValue::GetChildren(child);
     if (pair.size() != 2) {
@@ -98,6 +99,7 @@ duckdb::Value MapToStruct(const duckdb::Value& map) {
 
 duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
   duckdb::child_list_t<duckdb::Value> fields;
+  fields.reserve(input.options.size());
   for (const auto& [name, value] : input.options) {
     fields.emplace_back(absl::AsciiStrToLower(name), value);
   }

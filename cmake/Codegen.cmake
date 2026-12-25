@@ -152,15 +152,13 @@ function(sdb_add_codegen)
         OUTPUT
             ${SDB_GENERATED}/parser/peg/inlined_grammar.hpp
             ${SDB_GENERATED}/parser/peg/inlined_grammar.gram
-            ${SDB_GENERATED}/parser/peg/keyword_map.cpp
         DEPENDS ${grammar}
     )
     sdb_codegen(
-        parser/generate_transformer_trampoline.py
+        parser/generate_transformer.py
         OUTPUT
-            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_result_types.gen.inc
-            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_trampolines.gen.inc
-            ${SDB_GENERATED}/parser/peg/transformer/transform_generated_trampoline.cpp
+            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_declarations.gen.inc
+            ${SDB_GENERATED}/parser/peg/transformer/transform_generated.cpp
             ${SDB_GENERATED}/parser/peg/compiled_grammar_overrides.gen.inc
             ${SDB_GENERATED}/parser/peg/matcher_factory_packrat.gen.inc
         DEPENDS ${grammar} ${parser_scripts} ${transforms}
@@ -170,27 +168,29 @@ function(sdb_add_codegen)
         file(
             GLOB_RECURSE tpch_data
             CONFIGURE_DEPENDS
-            ${irs}/tpch/dbgen/queries/*
-            ${irs}/tpch/dbgen/answers/*
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen/queries/*
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen/answers/*
         )
         sdb_codegen(
             generate_csv_header.py
-            OUTPUT ${SDB_GENERATED}/tpch/dbgen/tpch_constants.hpp
+            OUTPUT ${CMAKE_BINARY_DIR}/third_party/dbgen/include/tpch_constants.hpp
             DEPENDS ${tpch_data}
             ARGS --tpch
         )
         file(
             GLOB_RECURSE tpcds_data
             CONFIGURE_DEPENDS
-            ${irs}/tpcds/dsdgen/queries/*
-            ${irs}/tpcds/dsdgen/answers/*
+            ${CMAKE_SOURCE_DIR}/third_party/dsdgen/queries/*
+            ${CMAKE_SOURCE_DIR}/third_party/dsdgen/answers/*
         )
         sdb_codegen(
             generate_csv_header.py
             OUTPUT
-                ${SDB_GENERATED}/tpcds/dsdgen/tpcds_constants.hpp
-                ${SDB_GENERATED}/tpcds/dsdgen/tpcds_idx.hpp
-            DEPENDS ${tpcds_data} ${irs}/tpcds/dsdgen/tpcds.idx
+                ${CMAKE_BINARY_DIR}/third_party/dsdgen/include/tpcds_constants.hpp
+                ${CMAKE_BINARY_DIR}/third_party/dsdgen/include/tpcds_idx.hpp
+            DEPENDS
+                ${tpcds_data}
+                ${CMAKE_SOURCE_DIR}/third_party/dsdgen/tpcds.idx
             ARGS --tpcds
         )
     endif()

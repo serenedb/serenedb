@@ -3,7 +3,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -36,7 +36,7 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(ClientContext &contex
 	AvroSource source(context, OpenFileInfo(bind_data.file_path));
 	result->metadata = std::move(source.header.metadata);
 	for (auto &entry : result->metadata) {
-		if (!Utf8Proc::IsValid(entry.key.data(), entry.key.size())) {
+		if (!irs::utf8_utils::IsValid(entry.key.data(), entry.key.size())) {
 			throw InvalidInputException("Avro file \"%s\" has a metadata key that is not valid UTF-8",
 			                            bind_data.file_path);
 		}
@@ -46,7 +46,7 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(ClientContext &contex
 
 void AvroMetadataFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &gstate = data_p.global_state->Cast<AvroMetadataGlobalState>();
-	const idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, gstate.metadata.size() - gstate.offset);
+	const idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, gstate.metadata.size() - gstate.offset);
 	auto keys = FlatVector::Writer<string_t>(output.data[0], count);
 	auto values = FlatVector::Writer<string_t>(output.data[1], count);
 	for (idx_t i = 0; i < count; i++) {

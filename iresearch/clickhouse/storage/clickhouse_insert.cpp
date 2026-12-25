@@ -46,25 +46,28 @@ bool HasTime(const ClickHouseType& type) {
 
 struct InsertState final : GlobalSinkState {
   InsertState(ClientContext& context, ClickHouseTableEntry& table,
-              std::vector<LogicalType> sent)
-    : table{table},
-      writer{context, sent, StringsToIdentifiers(table.Columns().names),
-             table.Params().compression} {
-    std::string columns;
-    for (const auto& name : table.Columns().names) {
-      absl::StrAppend(&columns, columns.empty() ? "" : ", ",
-                      ClickHouseQuoteIdentifier(name));
-    }
-    sql = absl::StrCat("INSERT INTO ", table.QualifiedName(), " (", columns,
-                       ") FORMAT ArrowStream");
-    for (const auto& parsed : table.Columns().parsed) {
+              std::span<const PhysicalIndex> columns,
+              std::vector<LogicalType> sent,
+              const std::vector<Identifier>& names)
+    : table{table}, writer{context, sent, names, table.Params().compression} {
+    std::string list;
+    targets.reserve(columns.size());
+    for (const auto column : columns) {
+      absl::StrAppend(
+        &list, list.empty() ? "" : ", ",
+        ClickHouseQuoteIdentifier(table.Columns().names[column.index]));
+      const auto& parsed = table.Columns().parsed[column.index];
       targets.push_back(parsed && HasTime(*parsed) ? &*parsed : nullptr);
     }
+    sql = columns.empty() ? absl::StrCat("INSERT INTO ", table.QualifiedName(),
+                                         " FORMAT JSONEachRow")
+                          : absl::StrCat("INSERT INTO ", table.QualifiedName(),
+                                         " (", list, ") FORMAT ArrowStream");
     cast.Initialize(context, sent);
   }
 
   void Flush(ClientContext& context) {
-    if (writer.Rows() == 0) {
+    if (writer.Rows() == 0 && default_rows.empty()) {
       return;
     }
     ClickHouseExecute(
@@ -72,8 +75,11 @@ struct InsertState final : GlobalSinkState {
       {.op = "inserting",
        .sql = sql,
        .params = absl::StrCat("&query=", StringUtil::URLEncode(sql)),
-       .body = writer.Body()});
+       .body = default_rows.empty()
+                 ? writer.Body()
+                 : std::vector<std::span<const char>>{default_rows}});
     writer.Clear();
+    default_rows.clear();
   }
 
   ClickHouseTableEntry& table;
@@ -81,6 +87,7 @@ struct InsertState final : GlobalSinkState {
   std::vector<const ClickHouseType*> targets;
   DataChunk cast;
   ClickHouseArrowWriter writer;
+  std::string default_rows;
   idx_t count = 0;
 };
 
@@ -88,10 +95,12 @@ struct InsertState final : GlobalSinkState {
 
 ClickHouseInsert::ClickHouseInsert(PhysicalPlan& physical_plan,
                                    LogicalOperator& op,
-                                   TableCatalogEntry& table)
+                                   TableCatalogEntry& table,
+                                   std::vector<PhysicalIndex> columns)
   : PhysicalOperator{physical_plan, PhysicalOperatorType::EXTENSION, op.types,
                      1},
-    _table{&table} {}
+    _table{&table},
+    _columns{std::move(columns)} {}
 
 ClickHouseInsert::ClickHouseInsert(PhysicalPlan& physical_plan,
                                    LogicalOperator& op,
@@ -100,7 +109,13 @@ ClickHouseInsert::ClickHouseInsert(PhysicalPlan& physical_plan,
   : PhysicalOperator{physical_plan, PhysicalOperatorType::EXTENSION, op.types,
                      1},
     _schema{&schema},
-    _info{std::move(info)} {}
+    _info{std::move(info)} {
+  const auto& created = _info->Base().columns;
+  _columns.reserve(created.PhysicalColumnCount());
+  for (const auto& column : created.Physical()) {
+    _columns.push_back(column.Physical());
+  }
+}
 
 std::unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
   ClientContext& context) const {
@@ -111,10 +126,15 @@ std::unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
   }
   auto& entry = table->Cast<ClickHouseTableEntry>();
   std::vector<LogicalType> sent;
-  for (const auto& type : entry.Columns().types) {
-    sent.push_back(ClickHouseSendType(type));
+  std::vector<Identifier> names;
+  sent.reserve(_columns.size());
+  names.reserve(_columns.size());
+  for (const auto column : _columns) {
+    sent.push_back(ClickHouseSendType(entry.Columns().types[column.index]));
+    names.emplace_back(entry.Columns().names[column.index]);
   }
-  return std::make_unique<InsertState>(context, entry, std::move(sent));
+  return std::make_unique<InsertState>(context, entry, _columns,
+                                       std::move(sent), names);
 }
 
 SinkResultType ClickHouseInsert::Sink(ExecutionContext& context,
@@ -125,17 +145,23 @@ SinkResultType ClickHouseInsert::Sink(ExecutionContext& context,
   if (count == 0) {
     return SinkResultType::NEED_MORE_INPUT;
   }
-  state.cast.Reset();
-  ClickHouseCast(context.client, chunk, state.cast, count);
-  for (idx_t i = 0; i < state.targets.size(); ++i) {
-    if (state.targets[i]) {
-      state.cast.data[i].Flatten();
-      CheckClickHouseRange(*state.targets[i], state.cast.data[i], count);
-    }
-  }
-  state.writer.Append(state.cast);
   state.count += count;
-  if (state.writer.Size() >= kRequestBytes) {
+  if (_columns.empty()) {
+    for (idx_t row = 0; row < count; ++row) {
+      state.default_rows += "{}";
+    }
+  } else {
+    state.cast.Reset();
+    ClickHouseCast(context.client, chunk, state.cast, count);
+    for (idx_t i = 0; i < state.targets.size(); ++i) {
+      if (state.targets[i]) {
+        state.cast.data[i].Flatten();
+        CheckClickHouseRange(*state.targets[i], state.cast.data[i], count);
+      }
+    }
+    state.writer.Append(state.cast);
+  }
+  if (state.writer.Size() + state.default_rows.size() >= kRequestBytes) {
     state.Flush(context.client);
   }
   return SinkResultType::NEED_MORE_INPUT;
@@ -177,7 +203,8 @@ PhysicalOperator& ClickHouseCatalog::PlanInsert(
     throw BinderException(
       "RETURNING clause not supported for insertion into ClickHouse table");
   }
-  auto& insert = planner.Make<ClickHouseInsert>(op, op.table);
+  auto& insert =
+    planner.Make<ClickHouseInsert>(op, op.table, std::move(op.columns));
   insert.children.push_back(*plan);
   return insert;
 }

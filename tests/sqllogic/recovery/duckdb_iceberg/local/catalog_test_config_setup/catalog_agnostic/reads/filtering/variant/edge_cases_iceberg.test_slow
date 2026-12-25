@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -33,8 +28,9 @@ insert into my_datalake.default_${__DATABASE__}.variant_edge_tbl values
 (NULL::VARIANT),
 (NULL::VARIANT);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 # filtering on 'age' must not crash even though files 2/3 have no usable 'age' bounds
 statement ok
@@ -44,6 +40,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -53,17 +50,20 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant_col.age > 5;
 ----
+count
 3
 
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant_col.age > 100;
 ----
+count
 0
 
 # every row is still readable (3 normal + 2 empty + 3 null)
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl;
 ----
+count
 6
 
 # a table made up entirely of empty/NULL variants must also scan and filter without crashing
@@ -80,4 +80,5 @@ select * from my_datalake.default_${__DATABASE__}.variant_empty_tbl where varian
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_empty_tbl where variant_col.age > 1;
 ----
+count
 0

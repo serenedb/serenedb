@@ -37,6 +37,7 @@
 #include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -872,6 +873,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
       if (alter.alter_subscription_type == SET_PUBLICATION) {
         current = publications;
       } else if (alter.alter_subscription_type == ADD_PUBLICATION) {
+        irs::containers::ReserveMore(current, publications.size());
         for (const auto& publication : publications) {
           if (absl::c_linear_search(current, publication)) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),

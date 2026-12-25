@@ -10,7 +10,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # basic DISTINCT with LIMIT
 query
@@ -66,7 +66,6 @@ SELECT COUNT(*) FROM (SELECT grouping(a), a FROM rollup_limit_t GROUP BY ROLLUP 
 ----
 4
 
-# DISTINCT with ORDER BY uses TOP_N, not PhysicalLimitedDistinct
 query
 SELECT DISTINCT i % 10 AS v FROM range(1000000) t(i) ORDER BY v LIMIT 5
 ----

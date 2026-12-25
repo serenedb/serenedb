@@ -1,3 +1,4 @@
+import io
 import json
 import math
 import os
@@ -5,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -288,7 +290,26 @@ def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_pa
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
     units = {u.id: u for u in sqllogic.sqllogic_units(ctx, args, [])}
     assert units["sqllogic:pg-wire-simple:sdb/a.test"].timeout == 180.0
-    assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
+    model = units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"]
+    assert model.timeout == sqllogic.INFERENCE_TIMEOUT
+    assert model.cpus == 1 + services.INFERENCE_CPUS
+
+
+@pytest.mark.parametrize(("service", "threads"), [("ollama", "LLAMA_ARG_THREADS"), ("kev", "OMP_NUM_THREADS")])
+def test_a_model_server_computes_on_its_reserved_cpus_ahead_of_the_tests(monkeypatch, service, threads):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(stdout=b"127.0.0.1:1\n", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setattr(services.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(b"{}"))
+    services.ServiceSet().start([service])
+    run = next(c for c in calls if c[0] == "run")
+    options = run[:next(i for i, a in enumerate(run) if a.startswith("serenedb/"))]
+    assert options[options.index("--cpu-shares") + 1] == "262144"
+    assert options[options.index("-e") + 1] == f"{threads}={services.INFERENCE_CPUS}"
 
 
 def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch, tmp_path):
@@ -484,32 +505,46 @@ def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch,
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=True)
     units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
              *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
-    assert {u.id: "svc:resources" in u.fixtures for u in units} == {
+    assert {u.id: "svc:resources/duckdb" in u.fixtures for u in units} == {
         "sqllogic:pg-wire-simple:sdb/a.test": True, "sqllogic:pg-wire-simple:sdb/b.test": False,
         "recovery:recovery/c.test": True, "duck:duckdb:duck/d.test": True, "postgres:pg-wire-simple:pg/e.test": True}
     calls = []
-    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
-    sqllogic.fixture_factories(ctx, args)["svc:resources"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
-    repo = sqllogic.services.REPO
-    assert calls == [["git", "-C", str(repo), "submodule", "update", "--init", "--checkout", "--depth=1",
-                      "tests/resources"],
-                     ["git", "-C", str(repo / "tests" / "resources"), "checkout-index", "--all", "--force",
-                      "--quiet"]]
+    monkeypatch.setattr(services, "check_out", lambda *args: calls.append(args))
+    sqllogic.fixture_factories(ctx, args)["svc:resources/duckdb"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
+    assert calls == [(services.REPO, "tests/resources", "duckdb")]
 
 
 def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "drivers" / "python"
     base.mkdir(parents=True)
-    (base / "test_reads.py").write_text("from shell_harness import TEST_RESOURCES\n")
-    (base / "test_plain.py").write_text("def test_x():\n    pass\n")
+    (base / "test_reads.py").write_text(
+        "f'{TEST_RESOURCES}/duckdb/a.csv {TEST_RESOURCES}/duckdb/b.csv {TEST_RESOURCES}/duckdb_spatial/c'\n")
+    (base / "test_plain.py").write_text("from shell_harness import TEST_RESOURCES  # noqa: F401\n")
     monkeypatch.setattr(drivers, "_python_files", lambda ctx: ["test_reads", "test_plain"])
     monkeypatch.setattr(drivers, "LANGS", ("python",))
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
                           config=SimpleNamespace(slowdown=1.0))
     units = drivers.driver_units(ctx, SimpleNamespace(), [])
     assert {u.id: u.fixtures for u in units if u.id.startswith("drivers:")} == {
-        "drivers:python:test_reads": ("driver-servers", "svc:resources"),
+        "drivers:python:test_reads": ("driver-servers", "svc:resources/duckdb", "svc:resources/duckdb_spatial"),
         "drivers:python:test_plain": ("driver-servers",)}
+
+
+@pytest.mark.parametrize("text", [
+    "SELECT * FROM '${TEST_RESOURCES}/duckdb/a.csv'", 'gzip -dc "$TEST_RESOURCES/duckdb/a.gz"',
+    "f'{TEST_RESOURCES}/duckdb/a.csv'", "'FROM ' + TEST_RESOURCES + \"/duckdb/a.csv'\"", "TEST_RESOURCES+f'/duckdb/{name}'",
+    "from shell_harness import ShellTest, TEST_RESOURCES, shell\nf'{TEST_RESOURCES}/duckdb/a.csv'"])
+def test_the_directory_a_test_reads_is_found_however_the_path_is_written(text):
+    assert services.resources_read_in("a.test", text) == ["resources/duckdb"]
+
+
+@pytest.mark.parametrize("text", [
+    "SET VARIABLE data = '${TEST_RESOURCES}'", 'cp -R "$TEST_RESOURCES" .', "f'{TEST_RESOURCES}/{name}'",
+    "TEST_RESOURCES + directory", "TEST_RESOURCES / 'duckdb'", "os.path.join(TEST_RESOURCES, 'duckdb')",
+    "f'{TEST_RESOURCES}/duckdb/a.csv' + TEST_RESOURCES + directory"])
+def test_a_path_that_hides_its_directory_is_refused(text):
+    with pytest.raises(ValueError, match="a.test: a test names the directory"):
+        services.resources_read_in("a.test", text)
 
 
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
@@ -652,7 +687,7 @@ def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_
     ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
     ("all", "changed", "--postgres all --duck changed --changed origin/main")])
 def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=True, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=False, postgres=postgres,
                                          duck=duck))
     assert capsys.readouterr().out.strip() == expected
@@ -660,7 +695,7 @@ def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, exp
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=croaring, sqlsmith=False, postgres=None,
                                          duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
@@ -668,7 +703,7 @@ def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
 
 @pytest.mark.parametrize("sqlsmith", [False, True])
 def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
     base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
     assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
@@ -699,11 +734,25 @@ def test_croaring_tests_run_in_the_croaring_checkout_where_their_data_paths_lead
         build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "build" / "bin" / name),
         timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
     [unit] = gtest.croaring_units(ctx, None, [])
+    assert unit.fixtures == ("svc:resources/croaring",)
     calls = []
     r = SimpleNamespace(tmp=tmp_path / "tmp", outcome=lambda res: res,
                         exec=lambda argv, cwd: calls.append((argv, cwd)) or "ran")
     assert unit.run(r) == "ran"
     assert calls == [([str(tests / "format_portability_unit")], tmp_path / "src" / "third_party" / "croaring")]
+
+
+def test_the_iresearch_gtests_read_the_test_resources_the_run_checks_out(monkeypatch, tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serenedb").write_text("")
+    ctx = SimpleNamespace(
+        root=tmp_path, build=SimpleNamespace(gtests=True, bin=lambda name: tmp_path / "bin" / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[], base_env={})
+    listed = []
+    monkeypatch.setattr(gtest, "list_tests", lambda command, args, env: listed.extend(args) or ["A.b"])
+    [unit] = gtest.iresearch_units(ctx, None, [])
+    assert listed[0] == f"--ires_resource_dir={tmp_path / 'tests' / 'resources' / 'iresearch'}"
+    assert unit.fixtures == ("svc:resources/iresearch",)
 
 
 def alive(pid):
@@ -732,7 +781,13 @@ def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_ses
     assert not alive(server)
 
 
-def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
+def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
+    count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
+    assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]
+    assert count(0.0) == 1 and count(1e9) == 64
+
+
+def test_a_single_shard_runs_in_the_build_job_unless_test_jobs_run_every_shard(capsys):
     def shards(count, check=""):
         prefix = f"{check}-" if check else ""
         return [{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": f"p{check}",
@@ -743,6 +798,10 @@ def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
     assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
     three = ci.plan_runs(shards(3))
     assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+    ci.main(["runs", json.dumps(shards(1))])
+    ci.main(["runs", json.dumps(shards(1)), "--remote"])
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("remote=")] == [
+        "remote=false", "remote=true"]
 
 
 def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():

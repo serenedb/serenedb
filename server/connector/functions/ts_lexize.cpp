@@ -33,6 +33,7 @@
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -196,6 +197,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
     duckdb::SelectionVector sel{total};
     for (const auto r : groups.rows[g]) {
       const auto& entry = entries[lists.sel->get_index(r)];
+      irs::containers::ReserveMore(owners, entry.length);
       for (duckdb::idx_t k = 0; k < entry.length; ++k) {
         sel.set_index(owners.size(), elements.sel->get_index(entry.offset + k));
         owners.push_back(r);

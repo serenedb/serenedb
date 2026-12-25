@@ -21,6 +21,7 @@
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <ranges>
 
 #include "pg/catalog/engine/builtin_functions.h"
@@ -49,7 +50,9 @@ constexpr SystemIndex kProcIndexes[] = {
 void FindNamed(const Builtins& rows, const SystemFilter& filter,
                std::vector<const BuiltinFunction*>& picked) {
   for (const auto& name : *filter.texts.keys) {
-    for (const auto i : rows.Owner().Named(name)) {
+    const auto named = rows.Owner().Named(name);
+    irs::containers::ReserveMore(picked, named.size());
+    for (const auto i : named) {
       picked.emplace_back(&rows.Rows()[i]);
     }
   }

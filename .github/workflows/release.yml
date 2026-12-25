@@ -78,6 +78,7 @@ on:
 permissions:
   statuses: write
   contents: write
+  id-token: write
 
 jobs:
   resolve-version:
@@ -147,10 +148,21 @@ jobs:
       - lan
     permissions:
       contents: write
+      id-token: write
     env:
       SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+      SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"

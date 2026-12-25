@@ -52,6 +52,7 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	}
 	std::vector<ArrowFieldMetadata> result;
 	auto &values = StructValue::GetChildren(columns);
+	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
 		const auto column_index = FindCopyColumn(names, column);
@@ -187,7 +188,7 @@ std::unique_ptr<LocalFunctionData> ArrowWriteInitializeLocal(ExecutionContext &c
 }
 
 idx_t ArrowWriteBatchRows(const ArrowWriteBindData &bind_data) {
-	return MaxValue<idx_t>(bind_data.row_group_size, 1);
+	return std::max<idx_t>(bind_data.row_group_size, 1);
 }
 
 void ArrowWriteFlushAppender(ArrowWriteGlobalState &global_state, ArrowWriteLocalState &local_state) {
@@ -204,7 +205,7 @@ void ArrowWriteAppend(ArrowWriteGlobalState &global_state, ArrowWriteLocalState 
 			local_state.appender = local_state.serializer->NewAppender(batch_rows);
 			local_state.appender->ReserveAux(local_state.aux_sizes);
 		}
-		const auto rows = MinValue<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
+		const auto rows = std::min<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
 		local_state.appender->Append(input, offset, offset + rows, input.size());
 		offset += rows;
 		if (local_state.appender->RowCount() == batch_rows) {
@@ -228,7 +229,7 @@ void ArrowWriteSink(ExecutionContext &context, FunctionData &bind_data_p, Global
 		return;
 	}
 	local_state.buffer->Append(local_state.append_state, input);
-	if (local_state.buffer->Count() < MaxValue<idx_t>(batch_rows / 8, 1)) {
+	if (local_state.buffer->Count() < std::max<idx_t>(batch_rows / 8, 1)) {
 		return;
 	}
 	local_state.append_state.current_chunk_state.handles.clear();

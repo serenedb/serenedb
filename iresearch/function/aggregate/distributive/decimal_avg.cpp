@@ -28,6 +28,8 @@ struct DecimalAvgState {
 
 template <class INPUT_TYPE>
 struct DecimalAvgOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	static bool IgnoreNull() {
 		return true;
 	}

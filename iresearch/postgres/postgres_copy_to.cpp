@@ -2,10 +2,10 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <cstring>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -42,8 +42,7 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 }
 
 void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-                                     const std::string &schema_name, const std::string &table_name,
-                                     const std::vector<std::string> &column_names) {
+                                     std::string_view quoted_target) {
 	state.Initialize(context);
 	state.format = format;
 	const auto format_options = [&]() -> std::string_view {
@@ -56,14 +55,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 			throw InternalException("Unsupported type for postgres copy format");
 		}
 	}();
-	const auto query = absl::StrCat(
-	    "COPY ", schema_name.empty() ? std::string() : PostgresUtils::WriteIdentifier(schema_name),
-	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
-	    absl::StrJoin(column_names, ", ",
-	                  [](std::string *out, const std::string &column_name) {
-		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
-	                  }),
-	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
+	const auto query = absl::StrCat("COPY ", quoted_target, " FROM STDIN (FORMAT ", format_options);
 	state.serializer.reset();
 	state.srids.clear();
 	state.wire.Destroy();
@@ -145,7 +137,7 @@ void GeometryToEwkb(Vector &input, Vector &result, idx_t count, int32_t srid) {
 	UnaryExecutor::Execute<string_t, string_t>(input, result, count, [&](string_t wkb) {
 		const auto size = wkb.GetSize();
 		if (size < 5) {
-			return StringVector::AddStringOrBlob(result, wkb);
+			return StringVector::CopyBlob(result, wkb);
 		}
 		const auto *data = wkb.GetData();
 		auto ewkb = StringVector::EmptyString(result, size + sizeof(int32_t));
@@ -174,6 +166,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		const bool binary = state.format == PostgresCopyFormat::BINARY;
 		auto types = chunk.GetTypes();
 		bool ewkb = false;
+		irs::containers::ReserveMore(state.srids, types.size());
 		for (auto &type : types) {
 			state.srids.push_back(binary ? GeometrySrid(type) : 0);
 			if (state.srids.back() != 0) {

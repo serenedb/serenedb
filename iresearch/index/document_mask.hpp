@@ -23,6 +23,7 @@
 #include <roaring/containers/bitset.h>
 #include <roaring/roaring.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/serializer/read_stream.hpp>
@@ -67,7 +68,8 @@ class DocumentMask final {
 
     size_t Read(std::span<doc_id_t> docs) noexcept {
       return roaring::api::roaring_uint32_iterator_read(
-        &_it, docs.data(), static_cast<uint32_t>(docs.size()));
+        &_it, reinterpret_cast<uint32_t*>(docs.data()),
+        static_cast<uint32_t>(docs.size()));
     }
 
     size_t ReadRuns(std::span<MaskRun> runs) noexcept {
@@ -117,13 +119,28 @@ class DocumentMask final {
   void Ranks(std::span<const doc_id_t> docs,
              std::span<uint64_t> ranks) const noexcept {
     SDB_ASSERT(docs.size() == ranks.size());
-    roaring::api::roaring_bitmap_rank_many(
-      &_set, docs.data(), docs.data() + docs.size(), ranks.data());
+    const auto* values = reinterpret_cast<const uint32_t*>(docs.data());
+    roaring::api::roaring_bitmap_rank_many(&_set, values, values + docs.size(),
+                                           ranks.data());
   }
 
   void Words(uint32_t first_word, std::span<uint64_t> words) const noexcept {
     roaring::api::roaring_bitmap_word_range_to_bitset(
       &_set, first_word, static_cast<uint32_t>(words.size()), words.data());
+  }
+
+  template<typename Visitor>
+  void ForEachRun(const Visitor& visitor) const {
+    Cursor cursor{*this};
+    std::array<MaskRun, 64> runs;
+    while (const auto count = cursor.ReadRuns(runs)) {
+      for (const auto& run : std::span{runs}.first(count)) {
+        if (!visitor(static_cast<doc_id_t>(run.min),
+                     static_cast<doc_id_t>(run.max + 1))) {
+          return;
+        }
+      }
+    }
   }
 
   size_t Count() const noexcept { return _count; }
@@ -210,8 +227,8 @@ class DocumentMaskBuilder final {
   bool Add(doc_id_t doc);
   void AddRange(doc_id_t first, doc_id_t last);
   void AddSorted(std::span<const doc_id_t> docs);
-  void AddShifted(const DocumentMask& mask, doc_id_t offset);
-  void AddShifted(const DocumentMaskBuilder& other, doc_id_t offset);
+  void AddShifted(const DocumentMask& mask, uint32_t offset);
+  void AddShifted(const DocumentMaskBuilder& other, uint32_t offset);
   void Merge(const DocumentMaskBuilder& other);
   void Merge(const DocumentMask& published);
   static std::vector<DocumentMaskBuilder> Union(
@@ -238,7 +255,7 @@ class DocumentMaskBuilder final {
  private:
   explicit DocumentMaskBuilder(const roaring::api::roaring_bitmap_t& set);
 
-  void AddShifted(const roaring::api::roaring_bitmap_t& set, doc_id_t offset);
+  void AddShifted(const roaring::api::roaring_bitmap_t& set, uint32_t offset);
 
   roaring::api::roaring_bitmap_t _set;
 };

@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_delete.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -79,11 +80,11 @@ SinkResultType ClickHouseMutation::Sink(ExecutionContext&, DataChunk& chunk,
   const auto count = chunk.size();
   for (idx_t i = 0; i < _expressions.size(); ++i) {
     if (_expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-      throw BinderException(
-        "SET DEFAULT is not supported for updates of a ClickHouse table");
+      continue;
     }
     auto& values =
       chunk.data[_expressions[i]->Cast<BoundReferenceExpression>().Index()];
+    irs::containers::ReserveMore(state.values[i], count);
     for (idx_t row = 0; row < count; ++row) {
       state.values[i].push_back(ClickHouseValueLiteral(values.GetValue(row)));
     }
@@ -92,6 +93,7 @@ SinkResultType ClickHouseMutation::Sink(ExecutionContext&, DataChunk& chunk,
   UnifiedVectorFormat format;
   ids.ToUnifiedFormat(format);
   const auto* data = UnifiedVectorFormat::GetData<int64_t>(format);
+  irs::containers::ReserveMore(state.ids, count);
   for (idx_t row = 0; row < count; ++row) {
     state.ids.push_back(data[format.sel->get_index(row)]);
   }
@@ -117,7 +119,7 @@ SinkFinalizeType ClickHouseMutation::Finalize(
       continue;
     }
     for (const auto& values : state.values) {
-      if (values[row] != values[it->second]) {
+      if (!values.empty() && values[row] != values[it->second]) {
         throw InvalidInputException(
           "Cannot UPDATE ClickHouse table \"%s\": the key \"%s\" used as the "
           "row identifier is not unique, and rows sharing key value %d would "
@@ -134,12 +136,20 @@ SinkFinalizeType ClickHouseMutation::Finalize(
   auto sql = absl::StrCat("ALTER TABLE ", table.QualifiedName(),
                           update ? " UPDATE " : " DELETE");
   for (size_t i = 0; i < _columns.size(); ++i) {
+    const auto& definition =
+      table.GetColumns().GetColumn(LogicalIndex{_columns[i].index});
     const auto column =
-      ClickHouseQuoteIdentifier(table.GetColumns()
-                                  .GetColumn(LogicalIndex{_columns[i].index})
-                                  .Name()
-                                  .GetIdentifierName());
-    absl::StrAppend(&sql, i == 0 ? "" : ", ", column, " = multiIf(");
+      ClickHouseQuoteIdentifier(definition.Name().GetIdentifierName());
+    absl::StrAppend(&sql, i == 0 ? "" : ", ", column, " = ");
+    if (state.values[i].empty()) {
+      const auto value = definition.DefaultSQL();
+      absl::StrAppend(
+        &sql, value.IsNull()
+                ? absl::StrCat("defaultValueOfArgumentType(", column, ")")
+                : StringValue::Get(value));
+      continue;
+    }
+    absl::StrAppend(&sql, "multiIf(");
     for (const auto row : rows) {
       absl::StrAppend(&sql, key, " = ", state.ids[row], ", ",
                       state.values[i][row], ", ");

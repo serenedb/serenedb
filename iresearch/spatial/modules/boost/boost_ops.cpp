@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -157,11 +158,13 @@ typename OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle &lhs, const B
 void AppendRings(const BoostPolygon &poly, BoostMultiLinestring &out) {
 	const auto ring_to_line = [](const auto &ring) {
 		BoostLinestring line;
+		line.reserve(ring.size());
 		for (const auto &vertex : ring) {
 			line.push_back(vertex);
 		}
 		return line;
 	};
+	irs::containers::ReserveMore(out, poly.inners().size() + 1);
 	if (!poly.outer().empty()) {
 		out.push_back(ring_to_line(poly.outer()));
 	}

@@ -1,0 +1,96 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Parallel direct lookup, external fallback and changing recursive domains
+
+# Keep the operator logs across statements.
+statement ok
+SET threads=4;
+
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown';
+
+statement ok
+CREATE TABLE p AS SELECT (i%128)::BIGINT k FROM range(10000) t(i);
+
+# Exceed the minimum external reservation even with narrowed key slots.
+statement ok
+CREATE TABLE b AS SELECT (i%64)::BIGINT k, i::BIGINT v FROM range(2000000) t(i);
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*) FROM p SEMI JOIN b USING(k);
+----
+5008
+
+query
+SELECT count(*),sum(b.v) FROM (VALUES (0::BIGINT),(63),(127)) p(k) LEFT JOIN b USING(k);
+----
+62501	62499968750
+
+# Keep the probe partition buffers smaller than the build.
+statement ok
+SET threads=1;
+
+# serened's default reservation keeps these joins in memory: an explicit limit makes them spill.
+statement ok
+SET memory_limit='24MB';
+
+query
+SELECT count(*) FROM p SEMI JOIN b USING(k);
+----
+5008
+
+query
+SELECT count(*),sum(b.v) FROM (VALUES (0::BIGINT),(63),(127)) p(k) LEFT JOIN b USING(k);
+----
+62501	62499968750
+
+statement ok
+RESET memory_limit;
+
+statement ok
+SET threads=4;
+
+statement ok
+CREATE TABLE keys(k BIGINT);
+
+statement ok
+INSERT INTO keys VALUES (0),(1),(100000000);
+
+query
+WITH RECURSIVE r(iter,k) AS (
+    SELECT 0,k FROM keys WHERE k<2
+    UNION ALL
+    SELECT b.iter+1,CASE WHEN p.k=0 THEN 0 WHEN b.iter%2=0 THEN 100000000 ELSE 1 END
+    FROM keys p JOIN r b ON p.k=b.k WHERE b.iter<3
+)
+SELECT * FROM r ORDER BY ALL;
+----
+0	0
+0	1
+1	0
+1	100000000
+2	0
+2	1
+3	0
+3	100000000
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT list_sort(list(info['backend'])) = ['bitmap','direct','direct','direct','hash','hash']
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup';
+----
+true
+
+query
+SELECT count(*)=2
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Finalize' AND info['external']::INTEGER=1;
+----
+true

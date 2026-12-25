@@ -15,7 +15,7 @@ R	 carefully
 # run a windowed mode
 query
 SELECT avg(strlen(padded_mode)) FROM
-(SELECT mode(l_comment) OVER (ORDER BY rowid ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING) AS padded_mode FROM lineitem)
+(SELECT mode(l_comment) OVER (ORDER BY l_orderkey, l_linenumber ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING) AS padded_mode FROM lineitem)
 ----
 26.49329644080407
 

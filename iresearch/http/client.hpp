@@ -207,10 +207,9 @@ class Exchange final : public duckdb::InterruptListener {
   int More();
   ptrdiff_t ReadBody(std::span<char> into);
 
-  bool Done();
+  bool Done(bool keep = true);
   void Fail();
   bool Failed();
-  void Abort() noexcept;
   Result Finish();
 
  private:
@@ -254,7 +253,7 @@ Result Send(const Request& request, const Options& options, Handler& handler) {
   detail::Exchange exchange{request, options};
   while (exchange.Next()) {
     if (!handler.OnHead(exchange.GetHead())) {
-      exchange.Abort();
+      exchange.Done(false);
       break;
     }
     bool ok = true;
@@ -357,6 +356,7 @@ class HeaderMap {
 
   auto begin() const noexcept { return _entries.begin(); }
   auto end() const noexcept { return _entries.end(); }
+  size_t size() const noexcept { return _entries.size(); }
 
  private:
   std::vector<std::pair<std::string, std::string>> _entries;

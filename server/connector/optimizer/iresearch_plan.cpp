@@ -61,6 +61,7 @@
 #include <iresearch/search/queries/hnsw_query.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -1365,6 +1366,7 @@ bool ClaimSearchConjuncts(
     return false;
   }
   if (deferring && !deferred.used_expr_getter) {
+    irs::containers::ReserveMore(deferred.claim.conjuncts, claimed.size());
     for (auto& c : claimed) {
       deferred.claim.conjuncts.push_back(std::move(c));
     }
@@ -1642,6 +1644,8 @@ bool TakeRowFilter(const PlannedScan& scan, const SearchGetters& getters,
         ref.GetAlias(), ref.GetReturnType(), index);
     });
   connector::RowFilter row;
+  irs::containers::ReserveMore(row.columns, columns.size());
+  irs::containers::ReserveMore(row.types, columns.size());
   for (const auto& binding : columns) {
     const auto col_idx =
       get.GetColumnIds()[binding.column_index].GetPrimaryIndex();
@@ -1860,6 +1864,7 @@ void SearchClaims::MarkAnswered() {
     }
     simulated.push_back(&asked);
     kept.clear();
+    irs::containers::ReserveMore(kept, asked.marks.size());
     for (const auto& mark : asked.marks) {
       kept.push_back(mark.node->GetRewriteGuard());
       if (guards(mark)) {

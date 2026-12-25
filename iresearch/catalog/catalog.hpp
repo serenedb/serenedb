@@ -29,7 +29,6 @@
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
@@ -113,11 +112,16 @@ class SQLStatement;
 //!    may push down non-query statements (DDL) to this catalog.
 //!  - CONNECT: `RemoteExecute(string)` is implemented; the CONNECT chokepoint may route raw SQL
 //!    to this catalog.
+//!  - APPLY_DEFAULTS: the server fills in the columns a write leaves out or gives as DEFAULT, so an
+//!    insert holds values for the others only and an update hands DEFAULT on.
+//!  - UNIQUE_KEYS: the server itself refuses a second row with the same primary or unique key.
 enum class RemoteCapability : uint8_t {
 	IS_REMOTE,
 	EXECUTE_QUERY_NODE,
 	EXECUTE_STATEMENT,
 	CONNECT,
+	APPLY_DEFAULTS,
+	UNIQUE_KEYS,
 };
 
 struct ConflictReplace {
@@ -289,11 +293,6 @@ public:
 	DUCKDB_API virtual optional_ptr<SchemaCatalogEntry> LookupSchema(CatalogTransaction transaction,
 	                                                                 const EntryLookupInfo &schema_lookup,
 	                                                                 OnEntryNotFound if_not_found) = 0;
-
-	//! Whether schema strings can denote nested paths as well as literal schema names.
-	virtual bool SupportsNestedSchemas() const {
-		return false;
-	}
 
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);
@@ -515,7 +514,7 @@ public:
 		return {};
 	}
 	virtual ErrorData SupportsCreateTable(BoundCreateTableInfo &info);
-	virtual ErrorData SupportsCreateSchema(CreateSchemaInfo &info);
+	ErrorData SupportsCreateSchema(CreateSchemaInfo &info);
 	//! Alter a schema of this catalog (e.g. ALTER SCHEMA ... SET/RESET (<options>))
 	virtual void AlterSchema(CatalogTransaction transaction, SchemaCatalogEntry &schema, AlterSchemaInfo &info);
 
@@ -526,10 +525,10 @@ public:
 	//! Execute a full (non-query) statement remotely - the returned table ref yields the statement's result
 	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, std::unique_ptr<SQLStatement> statement);
 	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql);
-	virtual bool SupportsPushdown(const ParsedExpression &expression);
-	virtual bool SupportsPushdown(const TableRef &ref);
-	virtual bool SupportsPushdown(const QueryNode &node);
-	virtual bool SupportsPushdown(const SQLStatement &statement);
+	bool SupportsPushdown(const ParsedExpression &expression);
+	bool SupportsPushdown(const TableRef &ref);
+	bool SupportsPushdown(const QueryNode &node);
+	bool SupportsPushdown(const SQLStatement &statement);
 	//! User-facing short identifier for this catalog (e.g. shown in the CLI prompt when CONNECT-ed).
 	//! Defaults to the AttachedDatabase name (the AS alias). Remote catalogs override to expose
 	//! backend-specific information — the URI for quack, host:port/dbname for postgres, etc.
@@ -650,8 +649,7 @@ private:
 	optional_ptr<CatalogEntry> GetEntryInCatalog(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,
 	                                             OnEntryNotFound if_not_found);
 	//! Lookup an entry in the schema (taken from the lookup_info), returning the entry and schema if they exist
-	virtual CatalogEntryLookup TryLookupEntryInternal(CatalogTransaction transaction,
-	                                                  const EntryLookupInfo &lookup_info);
+	CatalogEntryLookup TryLookupEntryInternal(CatalogTransaction transaction, const EntryLookupInfo &lookup_info);
 	//! Looks the entry up within this catalog only, using the schema carried in the lookup_info. Does not resolve the
 	//! catalog by name, so it is safe during WAL replay where the catalog may not yet be registered by name.
 	CatalogEntryLookup TryLookupEntry(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,

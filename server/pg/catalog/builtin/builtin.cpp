@@ -30,6 +30,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <vector>
 
 #include "pg/catalog/tables/tables.h"
@@ -162,6 +163,7 @@ const std::vector<BuiltinCollation>& Collations() {
     std::vector<BuiltinCollation> collations{std::begin(kCollations),
                                              std::end(kCollations)};
     auto next = static_cast<int32_t>(kFirstCollation);
+    irs::containers::ReserveMore(collations, entries.size());
     for (const auto* entry : entries) {
       const std::string_view name = entry->name.GetIdentifierName();
       const bool icu =

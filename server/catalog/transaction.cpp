@@ -29,15 +29,16 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/external_resources_manager.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <ranges>
 #include <string>
 
 #include "catalog/base_catalog.h"
@@ -182,9 +183,11 @@ uint64_t NextOid() {
 }  // namespace
 
 SessionTransaction::SessionTransaction(duckdb::transaction_t id,
-                                       SessionSlot& slot)
+                                       SessionSlot& slot,
+                                       duckdb::MetaTransaction& meta)
   : _id{id},
     _slot{&slot},
+    _meta{meta},
     _snapshot{Transactions::Get().Acquire(slot.snapshot)},
     _catalog_epoch{Transactions::Get().CatalogEpoch(Snapshot())},
     _search{id, _snapshot, slot.walks} {}
@@ -421,6 +424,7 @@ void Transactions::ReleaseVersions(
   duckdb::idx_t store, const SessionSlot& slot,
   std::span<const duckdb::transaction_t> snapshots) {
   absl::MutexLock lock{&_walk_mutex};
+  irs::containers::ReserveMore(_released, snapshots.size());
   for (const auto snapshot : snapshots) {
     _released.push_back({.store = store, .slot = &slot, .snapshot = snapshot});
   }
@@ -1018,21 +1022,34 @@ void SessionTransaction::Release() noexcept {
   _on_commit.clear();
 }
 
+void SessionTransaction::FinishAttachments(
+  duckdb::optional_ptr<duckdb::ClientContext> context) {
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
+  {
+    absl::MutexLock lock{&_mutex};
+    attached.swap(_attached);
+  }
+  const auto finish = [&](auto&& databases, auto finalize) {
+    for (duckdb::AttachedDatabase& db : databases) {
+      auto& manager = duckdb::DatabaseManager::Get(db.GetDatabase());
+      (manager.*finalize)(context, _meta, db);
+    }
+  };
+  if (_state == SessionState::Committed) {
+    finish(attached, &duckdb::DatabaseManager::CommitAttach);
+  } else {
+    finish(std::views::reverse(attached),
+           &duckdb::DatabaseManager::RollbackAttach);
+  }
+}
+
 void SessionTransaction::Commit(duckdb::ClientContext& context) {
   absl::Cleanup rollback = [this, &context] { Rollback(&context); };
   Transactions::Get().Commit(*this, context);
   std::move(rollback).Cancel();
   _state = SessionState::Committed;
   absl::Cleanup release = [this] { Release(); };
-  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
-  {
-    absl::MutexLock lock{&_mutex};
-    attached.swap(_attached);
-  }
-  for (auto& db : attached) {
-    duckdb::DatabaseManager::Get(db.get().GetDatabase())
-      .CommitAttach(&context, db.get());
-  }
+  FinishAttachments(&context);
   for (auto& action : _on_commit) {
     action();
   }
@@ -1047,16 +1064,8 @@ void SessionTransaction::Rollback(
   _change_count.store(0, std::memory_order_release);
   _lsn_updates.clear();
   Release();
-  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
-  {
-    absl::MutexLock lock{&_mutex};
-    attached.swap(_attached);
-  }
-  for (auto& db : attached) {
-    duckdb::DatabaseManager::Get(db.get().GetDatabase())
-      .RollbackAttach(context, db.get());
-  }
   _state = SessionState::RolledBack;
+  FinishAttachments(context);
 }
 
 DatabaseTransaction::DatabaseTransaction(

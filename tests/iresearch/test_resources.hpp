@@ -46,4 +46,9 @@ duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
 
 duckdb::DuckDB NewInstance();
 
+void EvictFor(uint64_t bytes,
+              const duckdb::GlobalObjectCache::Handle& requester = {});
+
+void EvictEverything();
+
 }  // namespace tests

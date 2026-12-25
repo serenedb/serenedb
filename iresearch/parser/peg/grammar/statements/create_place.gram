@@ -1,0 +1,21 @@
+PlaceName <- CatalogQualification? CatalogName
+
+CreateDatabaseStmt <- 'DATABASE' IfNotExists? PlaceName DatabaseClauses? WithList? DatabaseTablespace?
+DatabaseClauses <- 'WITH'? DatabaseClause+
+DatabaseClause <- DatabaseOwner / DatabaseOption
+DatabaseOwner <- 'OWNER' '='? OwnerRoleSpec
+DatabaseOption <- DatabaseConnectionLimit / DatabaseAllowConnections
+DatabaseConnectionLimit <- 'CONNECTION' 'LIMIT' '='? ConnectionLimit
+DatabaseAllowConnections <- 'ALLOW_CONNECTIONS' '='? OptionBool
+ConnectionLimit <- '-'? NumberLiteral
+DatabaseTablespace <- 'WITH'? 'TABLESPACE' '='? ColId
+
+CreateServerStmt <- 'SERVER' IfNotExists? PlaceName ServerType? ServerVersion? 'FOREIGN' 'DATA' 'WRAPPER' Identifier ServerOptions?
+ServerType <- 'TYPE' StringLiteral
+ServerVersion <- 'VERSION' StringLiteral
+ServerOptions <- 'OPTIONS' Parens(List(ServerOption))
+ServerOption <- ColLabel StringLiteral
+
+CreateTablespaceStmt <- 'TABLESPACE' ColId TablespaceOwner? 'LOCATION' StringLiteral
+TablespaceOwner <- 'OWNER' OwnerRoleSpec
+TablespaceClause <- 'TABLESPACE' ColId

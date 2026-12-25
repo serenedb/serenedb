@@ -29,26 +29,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/main/valid_checker.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/parsed_data/copy_info.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/frame_reader.hpp>
@@ -57,8 +46,6 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -83,12 +70,11 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/util/helper.hpp>
 
-#include "catalog/catalog.h"
+#include "catalog/session.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
-#include "network/credentials.h"
 #include "network/io_resumer.h"
 #include "network/pg/hba.h"
 #include "network/pg/protocol_state.h"
@@ -107,7 +93,6 @@ namespace sdb::network::pg {
 // SSLRequest with 'S' + an in-band upgrade.
 struct PgServerContext {
   const ListenerTls* tls = nullptr;
-  const CredentialProvider* credentials = nullptr;
   bool allow_cleartext_without_tls = false;
   // sslmode=require/verify-ca/verify-full: reject a plaintext startup.
   bool require_tls = false;
@@ -164,7 +149,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
     : StreamTransport<PgWireSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
-      _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
       _max_message{ctx.max_message_bytes},
@@ -176,6 +160,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _frames{this->_recv} {}
 
   void OnDeadline() { Stop(); }
+  void Terminate() final { this->TerminateSoon(); }
 
   yaclib::Task<LoginStatus> Password(std::string& password);
   yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed);
@@ -225,12 +210,10 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // writer. Shared so the two sync points cannot drift apart.
   void CommitAndReportReady();
 
-  // Commit the implicit block if we own it (drops its portals); returns the
-  // commit error, if any, for the caller to order against the CommandComplete.
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
-  // After an explicit BEGIN/COMMIT/ROLLBACK ran: track ownership, and if it
-  // closed the transaction drop the portals it owned.
-  void AfterTxnStatement(std::optional<duckdb::transaction_t> block_before);
+  catalog::Session& Session() const noexcept;
+  void RequireNotAborted(const duckdb::SQLStatement* statement) const;
+  sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
   yaclib::Task<bool> Authenticate();
   bool AuthFailed(hba::Method method);
@@ -243,7 +226,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> Serve();
   // The post-bring-up command loop: assemble one frame, dispatch it, resolve
   // sync points. Runs until Terminate / EOF / a fatal frame.
-  yaclib::Task<> RunCommandLoop();
+  yaclib::Task<bool> RunCommandLoop();
   // Drives one query as inline ExecuteTask slices on the SessionTask's
   // worker: yields between productive slices, parks on NO_TASKS/BLOCKED until
   // the executor's on_reschedule wake. With a wire context, every wake also
@@ -272,7 +255,17 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                    CopyFormat format);
-  void HandleParse(std::string_view payload);
+  struct ParseRequest {
+    std::string_view name;
+    std::string_view query;
+    std::vector<uint64_t> param_oids;
+    std::unique_ptr<duckdb::SQLStatement> statement;
+  };
+  bool StartsAnother(char type, std::string_view payload);
+  yaclib::Task<> LeaveSuspended();
+  yaclib::Task<> SendKept(PortalExecution& exec);
+  ParseRequest ReadParse(std::string_view payload);
+  void HandleParse(ParseRequest request);
   void HandleBind(std::string_view payload);
   void HandleDescribe(std::string_view payload);
   yaclib::Task<> HandleExecute(std::string_view payload);
@@ -280,35 +273,18 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // Run a bound Prepared portal: arm the block, then plan/drive once and emit
   // rows (full-drain wire path or cursor paging), or resume a paged portal.
   yaclib::Task<> ExecutePrepared(Portal& portal, uint64_t max_rows);
-  // Run the leading statements of a command the parser expanded into several
-  // (TRUNCATE of several tables, ALTER ... ADD COLUMN ... DEFAULT <volatile>)
-  // in the session's implicit block, and plan the last one into the portal for
-  // ExecutePrepared, which reports the command's one CommandComplete.
-  yaclib::Task<> ExecuteCompound(Portal& portal);
   void HandleClose(std::string_view payload);
-  // Re-plan a cached statement whose catalog view has moved on (PG's
-  // RevalidateCachedQuery at Bind). A no-op -- one shared_ptr compare -- while
-  // the view is unchanged, which is every execution that is not racing DDL.
-  // Throws whatever a fresh Parse of the same text would throw, so a relation
-  // the session has since dropped surfaces as 42P01 instead of stale rows.
   void RevalidatePlan(Statement& stmt);
-  void DropDeallocated(std::string_view name);
-  void ReleaseDeallocated();
+  bool IsForgotten(std::string_view name, const Statement& stmt) const;
+  void DropForgotten(std::string_view name);
+  void ReleaseForgotten();
   StatementPtr& FindStatement(std::string_view name);
-  void RegisterUnprepared(
-    Statement& statement, std::string_view name, std::string_view query,
-    const std::vector<std::unique_ptr<duckdb::SQLStatement>>& body);
   void DescribeStatement(Statement& stmt);
   void DescribePortal(Portal& portal);
   PlanPtr ResolvePlan(Statement& stmt, const PlanPtr& plan,
                       std::span<const duckdb::Value> values);
   std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
-    std::unique_ptr<duckdb::SQLStatement> statement,
-    duckdb::optional_ptr<
-      const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
-      hints = nullptr,
-    const std::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
-    bool custom = false);
+    std::unique_ptr<duckdb::SQLStatement> statement);
   BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
                          std::string_view statement_name,
                          std::string_view portal_name);
@@ -317,15 +293,11 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   std::string_view UserName() const;
   bool SetupConnection();
   void SendStartupBurst();
-  std::unique_ptr<duckdb::QueryResult> PendingQueryEnsured(
-    duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
+  std::unique_ptr<duckdb::QueryResult> Submit(
+    duckdb::PreparedStatement& prepared,
+    const std::vector<duckdb::Value>& values,
     std::shared_ptr<WireSinkContext> wire);
-  // Single-lifecycle variant for the simple protocol: bind and execution share
-  // one duckdb query (and one transaction), so plan-held catalog references
-  // stay valid end-to-end. RowDescription is written by the collector hook
-  // (wire->announce_rowdesc), the only post-bind point that precedes task
-  // start.
-  std::unique_ptr<duckdb::QueryResult> PendingStatementEnsured(
+  std::unique_ptr<duckdb::QueryResult> Submit(
     std::unique_ptr<duckdb::SQLStatement> statement,
     const std::shared_ptr<WireSinkContext>& wire);
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> DriveStatementToResult(
@@ -355,11 +327,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // 25P02), returning the discard mode the command loop must enter.
   PostError FunnelError(const std::exception& exception, char type);
   void WriteCommandTag(const sdb::pg::CommandTag& tag,
-                       duckdb::QueryResult& result,
-                       duckdb::StatementReturnType return_type);
+                       duckdb::QueryResult& result);
 
   const ListenerTls* const _tls;
-  const CredentialProvider* _credentials = nullptr;
   bool _allow_cleartext = false;
   bool _require_tls = false;
   uint32_t _max_message = kDefaultMaxMessageBytes;
@@ -386,10 +356,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   uint64_t _reported_settings_version = 0;
   irs::pg::OutputSettings _output_settings;
   uint64_t _output_version = std::numeric_limits<uint64_t>::max();
-  uint64_t _output_epoch = 0;
-  std::unique_ptr<duckdb::Connection> _conn;
+  uint64_t _output_global_version = 0;
+  std::optional<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
-  sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
   std::shared_ptr<IoResumer> _feeder_task;
@@ -397,11 +366,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.
   ProtocolState _proto;
-  // Implicit-transaction state (see ImplicitTxnState): one deferred transaction
-  // per Sync-delimited batch, committed at Sync, rolled back inline on error.
-  // Optional because it borrows the connection's TransactionContext, which only
-  // exists after SetupConnection creates _conn; emplaced there.
-  std::optional<ImplicitTxnState> _txn_state;
 };
 
 }  // namespace sdb::network::pg

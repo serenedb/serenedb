@@ -87,3 +87,21 @@ SELECT * FROM person;
 ----
 name	age
 Ada	52
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED, READ ONLY;
+
+statement error
+DELETE FROM person;
+----
+db error: ERROR: cannot execute DELETE in a read-only transaction
+
+
+# DOCS_TEST_END
+
+statement ok
+ROLLBACK;

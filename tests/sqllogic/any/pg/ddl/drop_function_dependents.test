@@ -34,31 +34,31 @@ statement ok
 CREATE TABLE dfd_t (id int, a int);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 CREATE INDEX dfd_missing_idx ON dfd_t ((dfd_missing(a)));
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 CREATE INDEX dfd_missing_pidx ON dfd_t (a) WHERE dfd_missing(a) > 0;
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 ALTER TABLE dfd_t ADD COLUMN b int DEFAULT dfd_missing(1);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 ALTER TABLE dfd_t ALTER COLUMN a SET DEFAULT dfd_missing(1);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 ALTER TABLE dfd_t ADD CONSTRAINT dfd_missing_chk CHECK (dfd_missing(a) > 0);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 ALTER TABLE dfd_t ALTER COLUMN a TYPE bigint USING dfd_missing(a);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error function "?dfd_missing.* does not exist
 CREATE TABLE dfd_t2 (a int DEFAULT dfd_missing(1));
 
 

@@ -73,11 +73,16 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     return target < max ? SkipTo(target) : target;
   }
 
-  template<typename Visitor>
-  void ForEachDocs(doc_id_t max, Visitor&& visit) {
-    Base::ForEachBlock(max, [&](doc_id_t* docs, uint32_t len) IRS_FORCE_INLINE {
-      visit(docs, _freqs.data + (docs - std::begin(_docs)), len);
-    });
+  uint32_t CopyDocs(doc_id_t max, doc_id_t* IRS_RESTRICT docs,
+                    uint32_t* IRS_RESTRICT freqs) {
+    uint32_t n = 0;
+    Base::ForEachBlock(
+      max, [&](const doc_id_t* block, uint32_t len) IRS_FORCE_INLINE {
+        std::copy_n(block, len, docs + n);
+        std::copy_n(_freqs.data + (block - std::begin(_docs)), len, freqs + n);
+        n += len;
+      });
+    return n;
   }
 
   doc_id_t SpanLast(uint32_t blocks) {
@@ -115,14 +120,17 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     return _freqs.data[doc_limits::kBlockSize - _left_in_leaf - 1];
   }
 
-  template<typename Visitor>
-  void ForEachCompetitiveBlock(doc_id_t max, score_t required,
-                               Visitor&& visit) {
+  void ForEachCompetitiveBlock(
+    doc_id_t max, score_t required,
+    absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*, uint32_t)> visit) {
     const auto least = LeastFreq(required);
     if (least == 1) {
-      Base::ForEachScoredBlock(
-        max, [&](doc_id_t* docs, uint32_t len, score_t* scores)
-               IRS_FORCE_INLINE { visit(docs, len, scores, len); });
+      Base::ForEachBlock(max, [&](doc_id_t* docs,
+                                  uint32_t len) IRS_FORCE_INLINE {
+        this->Emit(docs, len,
+                   [&](doc_id_t* block, uint32_t count, score_t* scores)
+                     IRS_FORCE_INLINE { visit(block, count, scores, count); });
+      });
       return;
     }
     Base::ForEachBlock(max, [&](doc_id_t* docs, uint32_t len) IRS_FORCE_INLINE {
@@ -222,5 +230,8 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   uint32_t _least_freq = 1;
   uint32_t _most_freq = 0;
 };
+
+extern template class PostingPrunedLead<duckdb::MemoryReader>;
+extern template class PostingPrunedLead<duckdb::InputFileReader>;
 
 }  // namespace irs::top

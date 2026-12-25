@@ -13,6 +13,18 @@ statement ok
 ROLLBACK AND NO CHAIN;
 
 
+statement error
+COMMIT AND CHAIN;
+----
+db error: ERROR: COMMIT AND CHAIN can only be used in transaction blocks
+
+
+statement error
+ROLLBACK AND CHAIN;
+----
+db error: ERROR: ROLLBACK AND CHAIN can only be used in transaction blocks
+
+
 statement ok
 BEGIN;
 

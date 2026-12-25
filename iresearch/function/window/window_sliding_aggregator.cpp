@@ -219,7 +219,7 @@ void WindowFrameSlider::AddRows(idx_t begin, const idx_t end) {
 		SeekRest(begin);
 		const auto rows = gstate.Rows(*rest_cursor);
 		const auto stop = std::min(end, rows.end);
-		kernels.update(borrower, rows, begin, stop, NumericLimits<idx_t>::Maximum(), slide.rest);
+		kernels.update(borrower, rows, begin, stop, std::numeric_limits<idx_t>::max(), slide.rest);
 		begin = stop;
 	}
 }

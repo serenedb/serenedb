@@ -131,16 +131,6 @@
         "type": "std::vector<Identifier>"
       },
       {
-        "id": 206,
-        "name": "delim_flipped",
-        "type": "bool"
-      },
-      {
-        "id": 207,
-        "name": "duplicate_eliminated_columns",
-        "type": "std::vector<std::unique_ptr<ParsedExpression>>"
-      },
-      {
         "id": 208,
         "name": "is_implicit",
         "type": "bool",

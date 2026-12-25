@@ -3,7 +3,6 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/heap.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
@@ -184,7 +183,7 @@ BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_mem
 
 BlockAllocator &BlockAllocator::Get() {
 	static absl::NoDestructor<BlockAllocator> allocator(
-	    DEFAULT_BLOCK_ALLOC_SIZE, DBConfig::GetSystemAvailableMemory(*FileSystem::CreateLocal()) * 8 / 10);
+	    DEFAULT_BLOCK_ALLOC_SIZE, DBConfig::GetSystemAvailableMemory() * 8 / 10);
 	return *allocator;
 }
 

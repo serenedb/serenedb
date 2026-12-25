@@ -1,5 +1,5 @@
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
+#include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
@@ -19,11 +19,11 @@ bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
 } // namespace
 
 bool KeywordHelper::IsKeyword(std::string_view text, KeywordCategory category) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text) != category;
+	return KeywordCategoryType(text) != category;
 }
 
 KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
+	return CompiledGrammar::Base().GetKeywordHelper().GetKeywordCategory(text);
 }
 
 bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {

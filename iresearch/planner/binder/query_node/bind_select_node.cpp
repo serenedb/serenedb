@@ -42,7 +42,6 @@
 #include "iresearch/planner/expression_binder/where_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
@@ -189,25 +188,6 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
 					bound_modifier = std::move(bound_order);
 					break;
-				}
-			}
-			// Spark Compatibility Mode: when ALL is not reserved, ORDER BY ALL is parsed as a column reference.
-			// If no column named "all" exists, treat as ORDER BY ALL.
-			if (Settings::Get<DialectCompatibilityModeSetting>(context) == DialectCompatibilityMode::SPARK &&
-			    order.orders.size() == 1 &&
-			    order.orders[0].expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-				auto &colref = order.orders[0].expression->Cast<ColumnRefExpression>();
-				if (colref.ColumnNames().size() == 1 &&
-				    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
-					auto matching = bind_context.GetMatchingBindings("all");
-					if (matching.empty()) {
-						auto order_type = config.ResolveOrder(context, order.orders[0].type);
-						auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
-						auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
-						bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
-						bound_modifier = std::move(bound_order);
-						break;
-					}
 				}
 			}
 			if (ArmedDebugOrderVerification() == DebugOrderVerification::CREATE_SORT_KEY) {
@@ -627,23 +607,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	}
 
 	auto &group_expressions = statement.groups.group_expressions;
-
-	// Spark Compatibility Mode: when ALL is not a reserved keyword, GROUP BY ALL is parsed as a column reference
-	// instead of the special GROUP BY ALL syntax. Detect this and convert to FORCE_AGGREGATES
-	// if no column named "all" actually exists in scope.
-	if (Settings::Get<DialectCompatibilityModeSetting>(context) == DialectCompatibilityMode::SPARK &&
-	    group_expressions.size() == 1 && group_expressions[0]->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-		auto &colref = group_expressions[0]->Cast<ColumnRefExpression>();
-		if (colref.ColumnNames().size() == 1 &&
-		    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
-			auto matching = bind_context.GetMatchingBindings("all");
-			if (matching.empty()) {
-				statement.aggregate_handling = AggregateHandling::FORCE_AGGREGATES;
-				group_expressions.clear();
-				statement.groups.grouping_sets.clear();
-			}
-		}
-	}
 
 	if (!group_expressions.empty()) {
 		// the statement has a GROUP BY clause, bind it

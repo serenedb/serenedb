@@ -14,6 +14,7 @@
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 
 namespace duckdb {
@@ -192,9 +193,9 @@ private:
 	static optional_ptr<PhysicalTableScan> FindIcebergScan(PhysicalOperator &plan);
 	void WritePositionalDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
 	                               const std::string &filename, IcebergDeleteFileInfo delete_file,
-	                               std::set<idx_t> sorted_deletes) const;
+	                               const IcebergDeleteData &deletes) const;
 	void WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state, const std::string &filename,
-	                             IcebergDeleteFileInfo delete_file, const std::set<idx_t> &sorted_deletes) const;
+	                             IcebergDeleteFileInfo delete_file, IcebergDeleteData &deletes) const;
 	//! Writes the Iceberg equality-delete parquet file (one column per equality field, one row of
 	//! constants) and records it in `global_state.written_files`.
 	void WriteEqualityDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state) const;

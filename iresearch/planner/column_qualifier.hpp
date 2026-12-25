@@ -37,8 +37,6 @@ public:
 	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref, ErrorData &error);
 	//! Returns a qualified column reference from a column reference
 	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
-	//! Enables special-handling of lambda parameters by tracking them in the lambda_params vector
-	void QualifyColumnNamesInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params);
 	//! Recursively qualifies the column references in the (children) of the expression. Passes on the
 	//! within_function_expression state from outer expressions, or sets it
 	void QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
@@ -55,8 +53,9 @@ private:
 private:
 	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref, ErrorData &error,
 	                                                                   idx_t &struct_extract_start);
-	//! Whether the given (possibly nested) table qualification matches a binding in the current bind context
-	bool TableBindingExists(const BindingAlias &alias);
+	//! Whether the names up to table_index, a (possibly nested) table qualification that starts with a catalog or a
+	//! schema, match a binding in the current bind context
+	bool TableBindingExists(const std::vector<Identifier> &names, idx_t table_index, bool has_catalog);
 	//! Whether any binding in the current bind context has the given table name (ignoring catalog/schema)
 	bool TableNameExists(const Identifier &table_name);
 

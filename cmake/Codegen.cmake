@@ -166,15 +166,13 @@ function(sdb_add_codegen)
         OUTPUT
             ${SDB_GENERATED}/parser/peg/inlined_grammar.hpp
             ${SDB_GENERATED}/parser/peg/inlined_grammar.gram
-            ${SDB_GENERATED}/parser/peg/keyword_map.cpp
         DEPENDS ${grammar}
     )
     sdb_codegen(
-        parser/generate_transformer_trampoline.py
+        parser/generate_transformer.py
         OUTPUT
-            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_result_types.gen.inc
-            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_trampolines.gen.inc
-            ${SDB_GENERATED}/parser/peg/transformer/transform_generated_trampoline.cpp
+            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_declarations.gen.inc
+            ${SDB_GENERATED}/parser/peg/transformer/transform_generated.cpp
             ${SDB_GENERATED}/parser/peg/compiled_grammar_overrides.gen.inc
             ${SDB_GENERATED}/parser/peg/matcher_factory_packrat.gen.inc
         DEPENDS ${grammar} ${parser_scripts} ${transforms}

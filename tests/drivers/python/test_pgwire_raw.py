@@ -41,12 +41,23 @@ class WireConn:
             + b"\0"
         )
         self.sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+        self.cancel_key = b""
         while True:
             t, p = self.read_msg()
             if t == "Z":
                 break
+            if t == "K":
+                self.cancel_key = p
             if t == "E":
                 raise RuntimeError(f"startup error: {p!r}")
+
+    def cancel(self):
+        """CancelRequest on a connection of its own; returns once the server took it."""
+        kw = conn_kwargs()
+        with socket.create_connection((kw["host"], kw["port"])) as sock:
+            sock.sendall(struct.pack("!II", 8 + len(self.cancel_key), 80877102)
+                         + self.cancel_key)
+            assert sock.recv(1) == b""
 
     def close(self):
         try:
@@ -2515,7 +2526,7 @@ def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format)
         assert payload == expected[key], key
 
 
-def _soak(conn, query, others, seconds=15):
+def _soak(conn, query, others, seconds=15, clients=()):
     references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
     stop = threading.Event()
     failures = []
@@ -2567,7 +2578,7 @@ def _soak(conn, query, others, seconds=15):
         return True
 
     works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
-    works += [other] * 3
+    works += [other] * 3 + [client(check) for client in clients]
     threads = [threading.Thread(target=session, args=(w,)) for w in works]
     for t in threads:
         t.start()
@@ -5582,6 +5593,17 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
         ("SELECT '\u00e9', nocol", "13"),
         ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
         ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
+        ("SELECT a.b 1", "12"),
+        ("SELECT a.b.c 1", "14"),
+        ("SELECT a.select 1", "17"),
+        ("SELECT a.left 1", "15"),
+        ("SELECT left.x 1", "12"),
+        ("SELECT * FROM left.x 1", "19"),
+        ("SELECT a.b.c(1) 2", "17"),
+        ("SELECT a.b[1 2]", "14"),
+        ("SELECT a.b FROM t.u.v 1", "23"),
+        ("CREATE TABLE a.b c.d", "18"),
+        ("SELECT 1::float(0)", "17"),
     ],
 )
 def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
@@ -5592,6 +5614,18 @@ def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, 
 def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn):
     msgs = _simple(conn, "SELECT '\u00e9'; SELECT nocol")
     assert [error.get("P") for error in errors(msgs)] == ["20"]
+
+
+def test_unicode_spaces_around_a_statement_belong_neither_to_it_nor_to_its_names(conn):
+    msgs = _simple(conn, "SELECT 1;\u00a0\u2003SELECT current_query();")
+    assert not errors(msgs), errors(msgs)
+    assert [first_field([("D", row)]) for row in rows(msgs)] == [b"1", b"SELECT current_query();"]
+    conn.parse("", "SELECT 42\u00a0")
+    conn.describe("S", "")
+    conn.sync()
+    for msgs in (conn.drain_to_ready(), _simple(conn, "SELECT 42\u00a0")):
+        assert not errors(msgs), errors(msgs)
+        assert [name for name, *_ in row_description(msgs)] == ["?column?"]
 
 
 def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):

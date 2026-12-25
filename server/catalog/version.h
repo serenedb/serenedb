@@ -177,11 +177,12 @@ class CatalogVersion final {
     });
   }
 
-  std::shared_ptr<const CatalogVersion> With(
+  std::shared_ptr<CatalogVersion> With(
     std::span<const Operation> operations) const;
   std::shared_ptr<const CatalogVersion> WithHashedNames() const;
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations, const CatalogVersion& base) const;
+  void SetRunning(const ObjectPtr& object);
 
  private:
   struct Empty {};
@@ -195,8 +196,7 @@ class CatalogVersion final {
   };
 
   static std::vector<Change> LastOf(std::span<const Operation> operations);
-  std::shared_ptr<const CatalogVersion> Changed(
-    std::vector<Change> changes) const;
+  std::shared_ptr<CatalogVersion> Changed(std::vector<Change> changes) const;
 
   uint64_t _number = 0;
   SharedArray<ObjectPtr> _objects;

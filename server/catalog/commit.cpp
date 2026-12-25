@@ -243,9 +243,13 @@ void Transaction::Commitment::Merge(const Changes& changes, VersionPtr now,
     return;
   }
   auto merged = now;
-  if (!changes.operations.empty()) {
-    merged = now->With(changes.operations, *changes.base);
-    CheckObjects(changes, *now, *merged);
+  if (changes.own) {
+    if (now->Number() == changes.base->Number()) {
+      merged = changes.own;
+    } else {
+      merged = now->With(changes.operations, *changes.base);
+      CheckObjects(changes, *now, *merged);
+    }
   }
   if (installed) {
     irs::containers::ReserveMore(_transaction._kept, 2);
@@ -360,7 +364,7 @@ search::NextLayouts Transaction::Commitment::Layouts() const {
       auto& store = relation->RunningAs<search::Store>();
       const auto& current = *store.LockedLayout();
       auto next = search::MakeLayout(after, *relation, &current);
-      if (!_transaction.HasClaim(store)) {
+      if (store.Claimed().transaction != _transaction._id) {
         next = search::WithAddedOf(std::move(next), current);
       }
       layouts.try_emplace(oid, &store, std::move(next));
@@ -476,9 +480,6 @@ void Transaction::Commitment::CheckPlacement(const CatalogVersion& after,
 void Transaction::Commitment::CheckObjects(const Changes& changes,
                                            const CatalogVersion& installed,
                                            const CatalogVersion& after) const {
-  if (installed.Number() == changes.base->Number()) {
-    return;
-  }
   for (const auto oid : _transaction._computed_from) {
     if (IsSession(oid)) {
       continue;

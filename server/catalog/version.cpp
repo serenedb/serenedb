@@ -290,9 +290,14 @@ Oid CatalogVersion::SchemaOf(const Object& object) const noexcept {
   }
 }
 
-std::shared_ptr<const CatalogVersion> CatalogVersion::With(
+std::shared_ptr<CatalogVersion> CatalogVersion::With(
   std::span<const Operation> operations) const {
   return Changed(LastOf(operations));
+}
+
+void CatalogVersion::SetRunning(const ObjectPtr& object) {
+  SDB_ASSERT(Find(object->header.oid)->definition == object->definition);
+  _objects.Put(object->header.oid, object);
 }
 
 std::shared_ptr<const CatalogVersion> CatalogVersion::With(
@@ -341,7 +346,7 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
   return last;
 }
 
-std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
+std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
   std::vector<Change> changes) const {
   std::erase_if(changes, [&](const Change& change) {
     return change.after == Find(change.oid);

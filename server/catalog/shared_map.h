@@ -75,10 +75,9 @@ class SharedMap final {
   }
 
   bool Erase(const auto& key) {
-    if (!Find(key)) {
+    if (!_root || !EraseFrom(_root, key)) {
       return false;
     }
-    EraseFrom(_root, key);
     while (_root->children.size() == 1) {
       auto child = _root->children.front();
       _root = std::move(child);
@@ -172,8 +171,8 @@ class SharedMap final {
       return Split(node);
     }
     const auto i = ChildOf(node, key);
-    if (Less{}(key, node.keys[i])) {
-      node.keys[i] = key;
+    if (i == 0 && Less{}(key, node.keys[0])) {
+      node.keys[0] = key;
     }
     auto right = PutInto(node.children[i], std::move(key), std::move(value));
     if (!right) {
@@ -184,24 +183,28 @@ class SharedMap final {
     return Split(node);
   }
 
-  static void EraseFrom(NodePtr& shared, const auto& key) {
+  static bool EraseFrom(NodePtr& shared, const auto& key) {
     Own(shared);
     auto& node = *shared;
     if (node.children.empty()) {
-      node.entries.erase(EntryFrom(node.entries, key));
-      return;
+      const auto it = EntryFrom(node.entries, key);
+      if (it == node.entries.end() || Less{}(key, it->key)) {
+        return false;
+      }
+      node.entries.erase(it);
+      return true;
     }
     const auto i = ChildOf(node, key);
-    EraseFrom(node.children[i], key);
+    if (!EraseFrom(node.children[i], key)) {
+      return false;
+    }
     if (node.children[i]->Size() == 0) {
       node.keys.erase(node.keys.begin() + i);
       node.children.erase(node.children.begin() + i);
-      return;
-    }
-    node.keys[i] = Smallest(*node.children[i]);
-    if (node.children[i]->Size() < kMin && node.children.size() > 1) {
+    } else if (node.children[i]->Size() < kMin && node.children.size() > 1) {
       Merge(node, i + 1 < node.children.size() ? i : i - 1);
     }
+    return true;
   }
 
   static void Merge(Node& node, size_t left) {

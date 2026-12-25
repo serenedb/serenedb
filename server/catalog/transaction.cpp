@@ -241,18 +241,14 @@ void Transaction::Apply(duckdb::ClientContext& context, Changes& changes,
   }
   const auto before = changes.own ? changes.own : changes.base;
   auto after = before->With(operations);
-  if (GiveRunning(context, *before, *after, operations)) {
-    after = before->With(operations);
-  }
+  GiveRunning(context, *before, *after, operations);
   Relayout(*before, *after, operations);
   changes.Add(std::move(operations), std::move(after));
 }
 
-bool Transaction::GiveRunning(duckdb::ClientContext& context,
+void Transaction::GiveRunning(duckdb::ClientContext& context,
                               const CatalogVersion& before,
-                              const CatalogVersion& after,
-                              Operations& operations) {
-  bool given = false;
+                              CatalogVersion& after, Operations& operations) {
   for (auto& operation : operations) {
     auto* put = std::get_if<Put>(&operation);
     if (!put) {
@@ -266,7 +262,7 @@ bool Transaction::GiveRunning(duckdb::ClientContext& context,
       auto object = std::make_shared<Object>(*put->object);
       object->running = std::move(running);
       put->object = std::move(object);
-      given = true;
+      after.SetRunning(put->object);
     }
     const auto& object = *put->object;
     const auto& was = before.Find(object.header.oid);
@@ -281,7 +277,6 @@ bool Transaction::GiveRunning(duckdb::ClientContext& context,
       _replacing.back()->Replacing();
     }
   }
-  return given;
 }
 
 void Transaction::Relayout(const CatalogVersion& before,
@@ -323,14 +318,11 @@ void Transaction::ClaimLayout(const Object& relation,
   const auto& changes = temporary ? _temporary : _stored;
   const auto& started =
     (changes.base ? changes.base : SeenVersion(temporary))->Find(oid);
-  const bool again = HasClaim(store);
-  if (!again) {
-    irs::containers::ReserveMore(_claims, 1);
-  }
+  irs::containers::ReserveMore(_claims, 1);
   {
     absl::MutexLock lock{&store.CommitMutex()};
-    if (const auto claimed = store.Claimed();
-        claimed.transaction != 0 && claimed.transaction != _id) {
+    const auto claimed = store.Claimed();
+    if (claimed.transaction != 0 && claimed.transaction != _id) {
       ThrowClaimed(relation, claimed.process);
     }
     if (started) {
@@ -348,15 +340,16 @@ void Transaction::ClaimLayout(const Object& relation,
         ? search::WithAdded(store.LockedLayout(), View().VersionOf(oid),
                             relation, change)
         : store.LockedLayout());
-  }
-  if (!again) {
-    _claims.push_back(&store);
+    if (claimed.transaction == 0) {
+      _claims.push_back(&store);
+    }
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_after_layout_claim");
 }
 
-bool Transaction::HasClaim(const search::Store& store) const noexcept {
-  return absl::c_linear_search(_claims, &store);
+bool Transaction::HasClaim(const search::Store& store) const {
+  absl::MutexLock lock{&store.CommitMutex()};
+  return store.Claimed().transaction == _id;
 }
 
 void Transaction::ClaimReindex(duckdb::ClientContext& context,

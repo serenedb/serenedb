@@ -99,7 +99,7 @@ class Transaction final {
 
   void Apply(duckdb::ClientContext& context, Operations operations);
   void ClaimLayout(const Object& relation, const search::LayoutChange& change);
-  bool HasClaim(const search::Store& store) const noexcept;
+  bool HasClaim(const search::Store& store) const;
   void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
   void ComputedFrom(const Object& object);
@@ -186,8 +186,8 @@ class Transaction final {
   }
   void Apply(duckdb::ClientContext& context, Changes& changes,
              Operations operations);
-  bool GiveRunning(duckdb::ClientContext& context, const CatalogVersion& before,
-                   const CatalogVersion& after, Operations& operations);
+  void GiveRunning(duckdb::ClientContext& context, const CatalogVersion& before,
+                   CatalogVersion& after, Operations& operations);
   void Relayout(const CatalogVersion& before, const CatalogVersion& after,
                 const Operations& operations);
   [[noreturn]] void Lose(std::string_view name);

@@ -590,10 +590,8 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
         return true;
       case ObjectType::Procedure:
         return own && own->type == Type::Procedure;
-      case ObjectType::Macro:
-        return own && own->type != Type::Procedure;
       case ObjectType::TableMacro:
-        return own && own->type == Type::TableMacro;
+        return !own || own->type == Type::TableMacro;
       default:
         return !own || own->type != Type::Procedure;
     }
@@ -608,10 +606,13 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
     const auto* own = function->If<sdb::catalog::FunctionDefinition>();
     return own && sdb::catalog::FunctionName({}, own->parameters) != key;
   });
-  if (is_macro && !found.empty()) {
-    absl::erase_if(found, [first = found.front()->header.parent](
+  const auto own = absl::c_find_if(found, [](const Object* function) {
+    return !sdb::catalog::IsBuiltin(function->header.oid);
+  });
+  if (is_macro && own != found.end()) {
+    absl::erase_if(found, [schema = (*own)->header.parent](
                             const Object* function) {
-      return function->header.parent != first;
+      return function->header.parent != schema;
     });
   }
   const auto noun =

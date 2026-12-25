@@ -9,11 +9,17 @@ DROP TRIGGER my_trigger ON my_table;
 <REGEX>:.*my_table.*
 
 
-# DROP TRIGGER IF EXISTS - table does not exist, still errors (IF EXISTS only guards the trigger)
+# DROP TRIGGER IF EXISTS - table does not exist, still errors (IF EXISTS only guards the trigger); serened skips it, as PostgreSQL
+onlyif duckdb
 statement error
 DROP TRIGGER IF EXISTS my_trigger ON my_table;
 ----
 <REGEX>:.*my_table.*
+
+
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table;
 
 
 # Schema-qualified trigger name is not allowed (triggers inherit schema from the table)

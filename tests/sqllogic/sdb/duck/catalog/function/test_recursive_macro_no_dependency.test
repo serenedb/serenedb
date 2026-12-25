@@ -16,7 +16,7 @@ SELECT sum(1) WHERE 42=0
 statement ok
 DROP MACRO sum
 
-statement error could not find a macro named "sum"
+statement error cannot drop function sum because it is required by the database system
 DROP MACRO sum
 
 # recursive macro with explicit qualification

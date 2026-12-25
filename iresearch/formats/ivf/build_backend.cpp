@@ -21,6 +21,7 @@
 #include "iresearch/formats/ivf/build_backend.hpp"
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
+#include "iresearch/utils/log.hpp"
 
 #ifdef SDB_IVF_BUILD_CUDA
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
@@ -38,6 +39,18 @@ std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(
   }
 #endif
   return std::make_unique<CpuIvfBuildBackend>();
+}
+
+void RunWithCpuFallback(std::unique_ptr<IvfBuildBackend>& backend,
+                        absl::FunctionRef<void(IvfBuildBackend&)> work) {
+  try {
+    work(*backend);
+    return;
+  } catch (const IvfBackendException& e) {
+    SDB_WARN(IRESEARCH, "IVF build continues on the CPU: ", e.what());
+  }
+  backend = std::make_unique<CpuIvfBuildBackend>();
+  work(*backend);
 }
 
 }  // namespace irs

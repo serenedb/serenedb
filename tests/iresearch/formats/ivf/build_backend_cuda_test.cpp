@@ -31,6 +31,7 @@
 #include <limits>
 #include <random>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -198,6 +199,33 @@ TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
                             got);
   EXPECT_EQ(want, lowest);
   EXPECT_EQ(got, lowest);
+}
+
+TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
+  constexpr uint32_t d = 8;
+  constexpr size_t n = 1000;
+  constexpr size_t k = 100;
+  constexpr size_t kTooManyFloats = size_t{1} << 43;
+  const auto rows = MakeRows(d, n, 11);
+  const auto centroids = MakeRows(d, k, 12);
+  CudaIvfBuildBackend cuda{d};
+  std::vector<uint32_t> want;
+  std::vector<uint32_t> got;
+  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
+                            want);
+  try {
+    cuda.FindNearestCentroids(VectorMetric::InnerProduct,
+                              std::span{centroids.data(), kTooManyFloats}, d,
+                              rows, got);
+    FAIL() << "the allocation succeeded";
+  } catch (const IvfBackendException& e) {
+    EXPECT_TRUE(
+      std::string_view{e.what()}.starts_with("allocating centroids: "))
+      << e.what();
+  }
+  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
+                            got);
+  EXPECT_EQ(want, got);
 }
 
 TEST_F(ivf_cuda_build_backend_test, kmeans_assignment_matches_nearest_ip) {

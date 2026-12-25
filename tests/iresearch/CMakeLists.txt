@@ -159,6 +159,7 @@ add_library(
     formats/formats_15_tests.cpp
     formats/formats_test_case_base.cpp
     formats/hnsw/hnsw_test.cpp
+    formats/ivf/build_backend_test.cpp
     formats/ivf/centroids_test.cpp
     formats/ivf/fast_scan_test.cpp
     formats/ivf/kmeans_test.cpp

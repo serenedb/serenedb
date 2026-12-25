@@ -21,6 +21,7 @@
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 
 #include "iresearch/formats/ivf/cuda/kernels/select_best.hpp"
 
@@ -80,6 +81,9 @@ void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
 
 void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
                             const float* rows, std::vector<uint32_t>& out) {
+  SDB_IF_FAILURE("irs::cuda::FlatSearch::AssignRows") {
+    throw CudaException{"assigning vectors: intentional debug error"};
+  }
   UploadCentroids(centroids, k);
   Search(rows, nullptr, n, k);
   out.resize(n);

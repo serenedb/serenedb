@@ -79,7 +79,7 @@ class IvfBuilder {
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
   IvfTermReader(
-    IvfBuildBackend& backend, field_id postings_id,
+    std::unique_ptr<IvfBuildBackend>& backend, field_id postings_id,
     std::span<const doc_id_t> cluster_docs,
     std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
     const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
@@ -112,7 +112,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   }
 
  private:
-  IvfBuildBackend& _backend;
+  std::unique_ptr<IvfBuildBackend>& _backend;
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   QuantizerWriter* _qw;

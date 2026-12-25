@@ -20,21 +20,23 @@
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
 
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include <absl/strings/str_cat.h>
 
 namespace irs::cuda {
 
 void CheckCuda(cudaError_t status, std::string_view operation) {
   if (status != cudaSuccess) {
-    THROW_SQL_ERROR(ERR_MSG("CUDA IVF build failed while ", operation, ": ",
-                            cudaGetErrorString(status)));
+    cudaGetLastError();
+    throw CudaException{
+      absl::StrCat(operation, ": ", cudaGetErrorString(status))};
   }
 }
 
 void CheckBlas(cublasStatus_t status, std::string_view operation) {
   if (status != CUBLAS_STATUS_SUCCESS) {
-    THROW_SQL_ERROR(ERR_MSG("CUDA IVF build failed while ", operation, ": ",
-                            cublasGetStatusString(status)));
+    cudaGetLastError();
+    throw CudaException{
+      absl::StrCat(operation, ": ", cublasGetStatusString(status))};
   }
 }
 

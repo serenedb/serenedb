@@ -115,6 +115,9 @@ public:
 		return capability == RemoteCapability::IS_REMOTE || capability == RemoteCapability::CONNECT ||
 		       capability == RemoteCapability::APPLY_DEFAULTS || capability == RemoteCapability::UNIQUE_KEYS;
 	}
+	bool EnforcesUniqueConstraints() const override {
+		return false;
+	}
 	std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql) override;
 	std::string GetConnectDisplay() override;
 

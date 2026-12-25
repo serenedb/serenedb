@@ -54,16 +54,13 @@ std::unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillP
 	}
 	auto plan = std::make_unique<AggregateStateSpillPlan>();
 	plan->state_layouts.reserve(aggregates.size());
-	for (auto &aggr : aggregates) {
-		plan->state_layouts.push_back(aggr.function.GetStateType(aggr.GetFunctionData()));
-	}
 	// only layouts whose states can reference the arena benefit from spilling
 	bool arena_backed = false;
-	for (auto &state_layout : plan->state_layouts) {
-		if (FieldHasArenaReferences(state_layout.type, state_layout.field)) {
-			arena_backed = true;
-			break;
-		}
+	for (auto &aggr : aggregates) {
+		auto state_layout = aggr.function.GetStateType(aggr.GetFunctionData());
+		arena_backed |= aggr.function.HasExportAggregateStateCallback() ||
+		                FieldHasArenaReferences(state_layout.type, state_layout.field);
+		plan->state_layouts.push_back(std::move(state_layout));
 	}
 	if (!arena_backed) {
 		return nullptr;

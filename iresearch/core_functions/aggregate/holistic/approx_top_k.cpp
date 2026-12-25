@@ -1,393 +1,330 @@
+#include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
+#include "iresearch/utils/frequent_items.hpp"
 
 #include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <concepts>
+#include <limits>
+#include <optional>
 #include <span>
+#include <type_traits>
+#include <vector>
 
 namespace duckdb {
 
 namespace {
 
-static constexpr int64_t MAX_APPROX_K = 1000000;
+using irs::FrequentItems;
 
-struct ApproxTopKString {
-	ApproxTopKString() : str(UINT32_C(0)), hash(0) {
-	}
-	ApproxTopKString(string_t str_p, hash_t hash_p) : str(str_p), hash(hash_p) {
-	}
+constexpr int64_t MAX_APPROX_K = FrequentItems::kMaxLimit;
 
-	string_t str;
-	hash_t hash;
-};
+template <class T>
+struct ApproxTopKNumber {
+	static constexpr bool HAS_TEXT = false;
+	using Type = T;
+	using Bits = std::conditional_t<
+	    sizeof(T) == 1, uint8_t,
+	    std::conditional_t<sizeof(T) == 2, uint16_t, std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
 
-struct ApproxTopKHash {
-	std::size_t operator()(const ApproxTopKString &k) const {
-		return k.hash;
-	}
-};
-
-struct ApproxTopKEquality {
-	bool operator()(const ApproxTopKString &a, const ApproxTopKString &b) const {
-		return Equals::Operation(a.str, b.str);
-	}
-};
-
-template <typename T>
-using approx_topk_map_t = irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
-
-// approx top k algorithm based on "A parallel space saving algorithm for frequent items and the Hurwitz zeta
-// distribution" arxiv link -  https://arxiv.org/pdf/1401.0702
-// together with the filter extension (Filtered Space-Saving) from "Estimating Top-k Destinations in Data Streams"
-struct ApproxTopKValue {
-	//! The counter
-	idx_t count = 0;
-	//! Index in the values array
-	idx_t index = 0;
-	//! The string value
-	ApproxTopKString str_val;
-	//! Allocated data
-	char *dataptr = nullptr;
-	uint32_t size = 0;
-	idx_t capacity = 0;
-};
-
-struct InternalApproxTopKState {
-	// the top-k data structure has two components
-	// a list of k values sorted on "count" (i.e. values[0] has the lowest count)
-	// a lookup map: string_t -> idx in "values" array
-	std::unique_ptr<ApproxTopKValue[]> stored_values;
-	std::vector<std::reference_wrapper<ApproxTopKValue>> values;
-	approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
-	std::vector<idx_t> filter;
-	idx_t k = 0;
-	idx_t capacity = 0;
-	idx_t filter_mask;
-
-	void Initialize(idx_t kval) {
-		static constexpr idx_t MONITORED_VALUES_RATIO = 3;
-		static constexpr idx_t FILTER_RATIO = 8;
-
-		D_ASSERT(values.empty());
-		D_ASSERT(lookup_map.empty());
-		k = kval;
-		if (k > MAX_APPROX_K) {
-			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", kval, MAX_APPROX_K);
+	struct Texts {
+		explicit Texts(const Vector &) {
 		}
-		capacity = kval * MONITORED_VALUES_RATIO;
-		stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
-		values.reserve(capacity);
+		string_t operator()(idx_t) const {
+			return string_t(uint32_t(0));
+		}
+	};
 
-		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = NextPowerOfTwo(capacity * FILTER_RATIO);
-		filter_mask = filter_size - 1;
-		filter.resize(filter_size);
+	static uint64_t Encode(T value) {
+		if constexpr (std::floating_point<T>) {
+			const auto bits = std::bit_cast<Bits>(value + T(0));
+			const auto is_nan = static_cast<Bits>(Bits(0) - static_cast<Bits>(std::isnan(value)));
+			return (bits & ~is_nan) | (std::bit_cast<Bits>(std::numeric_limits<T>::quiet_NaN()) & is_nan);
+		} else {
+			return static_cast<Bits>(value);
+		}
+	}
+	static T Decode(uint64_t value) {
+		return std::bit_cast<T>(static_cast<Bits>(value));
 	}
 
-	static void CopyValue(ApproxTopKValue &value, const ApproxTopKString &input, ArenaAllocator &allocator) {
-		value.str_val.hash = input.hash;
-		if (input.str.IsInlined()) {
-			// no need to copy
-			value.str_val = input;
-			return;
-		}
-		value.size = UnsafeNumericCast<uint32_t>(input.str.GetSize());
-		if (value.size > value.capacity) {
-			// need to re-allocate for this value
-			value.capacity = NextPowerOfTwo(value.size);
-			value.dataptr = char_ptr_cast(allocator.Allocate(value.capacity));
-		}
-		// copy over the data
-		memcpy(value.dataptr, input.str.GetData(), value.size);
-		value.str_val.str = string_t(value.dataptr, value.size);
-	}
-
-	void InsertOrReplaceEntry(const ApproxTopKString &input, AggregateInputData &aggr_input, idx_t increment = 1) {
-		if (values.size() < capacity) {
-			D_ASSERT(increment > 0);
-			// we can always add this entry
-			auto &val = stored_values[values.size()];
-			val.index = values.size();
-			values.push_back(val);
-		}
-		auto &value = values.back().get();
-		if (value.count > 0) {
-			// the capacity is reached - we need to replace an entry
-
-			// we use the filter as an early out
-			// based on the hash - we find a slot in the filter
-			// instead of monitoring the value immediately, we add to the slot in the filter
-			// ONLY when the value in the filter exceeds the current min value, we start monitoring the value
-			// this speeds up the algorithm as switching monitor values means we need to erase/insert in the hash table
-			auto &filter_value = filter[input.hash & filter_mask];
-			if (filter_value + increment < value.count) {
-				// if the filter has a lower count than the current min count
-				// we can skip adding this entry (for now)
-				filter_value += increment;
-				return;
+	static void Ids(const Vector &input, Vector &ids, idx_t count) {
+		UnifiedVectorFormat format;
+		input.ToUnifiedFormat(format);
+		const auto values = UnifiedVectorFormat::GetData<T>(format);
+		const auto result = FlatVector::GetDataMutable<hash_t>(ids);
+		if (format.sel->IsSet()) {
+			for (idx_t i = 0; i < count; i++) {
+				result[i] = FrequentItems::IdOf(Encode(values[format.sel->get_index(i)]));
 			}
-			// the filter exceeds the min value - start monitoring this value
-			// erase the existing entry from the map
-			// and set the filter for the minimum value back to the current minimum value
-			filter[value.str_val.hash & filter_mask] = value.count;
-			lookup_map.erase(value.str_val);
-		}
-		CopyValue(value, input, aggr_input.allocator);
-		lookup_map.insert(std::make_pair(value.str_val, std::reference_wrapper<ApproxTopKValue>(value)));
-		IncrementCount(value, increment);
-	}
-
-	void IncrementCount(ApproxTopKValue &value, idx_t increment = 1) {
-		value.count += increment;
-		// maintain sortedness of "values"
-		// swap while we have a higher count than the next entry
-		while (value.index > 0 && values[value.index].get().count > values[value.index - 1].get().count) {
-			// swap the elements around
-			auto &left = values[value.index];
-			auto &right = values[value.index - 1];
-			std::swap(left.get().index, right.get().index);
-			std::swap(left, right);
-		}
-	}
-
-	void Verify() const {
-#ifdef DEBUG
-		if (values.empty()) {
-			D_ASSERT(lookup_map.empty());
-			return;
-		}
-		D_ASSERT(values.size() <= capacity);
-		for (idx_t k = 0; k < values.size(); k++) {
-			auto &val = values[k].get();
-			D_ASSERT(val.count > 0);
-			// verify map exists
-			auto entry = lookup_map.find(val.str_val);
-			D_ASSERT(entry != lookup_map.end());
-			// verify the index is correct
-			D_ASSERT(val.index == k);
-			if (k > 0) {
-				// sortedness
-				D_ASSERT(val.count <= values[k - 1].get().count);
+		} else {
+			for (idx_t i = 0; i < count; i++) {
+				result[i] = FrequentItems::IdOf(Encode(values[i]));
 			}
 		}
-		D_ASSERT(lookup_map.size() == values.size());
-#endif
+	}
+
+	static T Get(const FrequentItems &items, uint32_t at) {
+		return Decode(FrequentItems::ValueOf(items.Id(at)));
+	}
+	static void Store(T value, Vector &result, idx_t row) {
+		FlatVector::GetDataMutable<T>(result)[row] = value;
 	}
 };
 
-struct ApproxTopKState {
-	InternalApproxTopKState *state;
+template <class FUNCTOR>
+struct ApproxTopKText {
+	static constexpr bool HAS_TEXT = true;
+	using Type = string_t;
 
-	InternalApproxTopKState &GetState() {
-		if (!state) {
-			state = new InternalApproxTopKState();
+	class Texts {
+	public:
+		explicit Texts(const Vector &input_p) : input(input_p), encoded(FUNCTOR::CreateExtraState()) {
 		}
-		return *state;
+		string_t operator()(idx_t row) {
+			if (!prepared) {
+				prepared.emplace(Vector::Ref(input));
+				FUNCTOR::PrepareData(*prepared, encoded, format);
+			}
+			return UnifiedVectorFormat::GetData<string_t>(format)[format.sel->get_index(row)];
+		}
+
+	private:
+		const Vector &input;
+		decltype(FUNCTOR::CreateExtraState()) encoded;
+		std::optional<Vector> prepared;
+		UnifiedVectorFormat format;
+	};
+
+	static void Ids(const Vector &input, Vector &ids, idx_t count) {
+		VectorOperations::Hash(input, ids, count);
 	}
 
-	const InternalApproxTopKState &GetState() const {
-		if (!state) {
-			throw InternalException("No state available");
-		}
-		return *state;
+	static string_t Get(const FrequentItems &items, uint32_t at) {
+		return items.Text(at);
+	}
+	static void Store(string_t value, Vector &result, idx_t row) {
+		FUNCTOR::template HistogramFinalize<string_t>(value, result, row);
 	}
 };
+
+struct ApproxTopKCodes {
+	explicit ApproxTopKCodes(const Vector &input) {
+		if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+			return;
+		}
+		const auto dictionary_size = DictionaryVector::DictionarySize(input);
+		if (dictionary_size.IsValid()) {
+			codes = &DictionaryVector::SelVector(input);
+			size = dictionary_size.GetIndex();
+		}
+	}
+
+	bool FitIn(idx_t row_count) const {
+		return codes && size <= row_count;
+	}
+
+	template <class ADD>
+	void Visit(const sel_t *rows, idx_t row_count, ADD &&add) const {
+		std::array<uint32_t, STANDARD_VECTOR_SIZE> counts;
+		std::array<sel_t, STANDARD_VECTOR_SIZE> row_of;
+		std::fill_n(counts.begin(), size, 0);
+		for (idx_t i = 0; i < row_count; i++) {
+			const auto row = rows ? rows[i] : UnsafeNumericCast<sel_t>(i);
+			const auto code = codes->get_index(row);
+			counts[code]++;
+			row_of[code] = row;
+		}
+		for (idx_t code = 0; code < size; code++) {
+			if (counts[code] != 0) {
+				add(row_of[code], counts[code]);
+			}
+		}
+	}
+
+	const SelectionVector *codes = nullptr;
+	idx_t size = 0;
+};
+
+uint32_t ApproxTopKLimit(const VectorIterator<int64_t> &limits, idx_t row) {
+	const auto entry = limits[row];
+	if (!entry.IsValid()) {
+		throw InvalidInputException("Invalid input for approx_top_k: k value cannot be NULL");
+	}
+	const auto limit = entry.GetValue();
+	if (limit <= 0) {
+		throw InvalidInputException("Invalid input for approx_top_k: k value must be > 0");
+	}
+	if (limit >= MAX_APPROX_K) {
+		throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
+	}
+	return UnsafeNumericCast<uint32_t>(limit);
+}
 
 struct ApproxTopKOperation {
-	template <class TYPE, class STATE>
-	static void Operation(STATE &aggr_state, const TYPE &input, AggregateInputData &aggr_input,
-	                      const Vector &top_k_vector, idx_t offset, idx_t count) {
-		auto &state = aggr_state.GetState();
-		if (state.values.empty()) {
-			static constexpr int64_t MAX_APPROX_K = 1000000;
-			// not initialized yet - initialize the K value and set all counters to 0
-			auto top_k_format = top_k_vector.Values<int64_t>();
-			auto top_k_entry = top_k_format[offset];
-			if (!top_k_entry.IsValid()) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value cannot be NULL");
-			}
-			auto kval = top_k_entry.GetValue();
-			if (kval <= 0) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be > 0");
-			}
-			if (kval >= MAX_APPROX_K) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
-			}
-			state.Initialize(UnsafeNumericCast<idx_t>(kval));
-		}
-		ApproxTopKString topk_string(input, Hash(input));
-		auto entry = state.lookup_map.find(topk_string);
-		if (entry != state.lookup_map.end()) {
-			// the input is monitored - increment the count
-			state.IncrementCount(entry->second.get());
-		} else {
-			// the input is not monitored - replace the first entry with the current entry and increment
-			state.InsertOrReplaceEntry(topk_string, aggr_input);
-		}
-	}
-
 	template <class STATE, class OP>
-	static void Combine(const STATE &aggr_source, STATE &aggr_target, AggregateInputData &aggr_input) {
-		if (!aggr_source.state) {
-			// source state is empty
+	static void Combine(const STATE &source, STATE &target, AggregateInputData &input) {
+		if (source.Empty()) {
 			return;
 		}
-		auto &source = aggr_source.GetState();
-		auto &target = aggr_target.GetState();
-		if (source.values.empty()) {
-			// source is empty
-			return;
+		if (!target.Empty() && source.Limit() != target.Limit()) {
+			throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
+			                              "K values must be the same for all entries within the same group");
 		}
-		source.Verify();
-		auto min_source = source.values.size() < source.capacity ? 0 : source.values.back().get().count;
-		idx_t min_target;
-		if (target.values.empty()) {
-			min_target = 0;
-			target.Initialize(source.k);
-		} else {
-			if (source.k != target.k) {
-				throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
-				                              "K values must be the same for all entries within the same group");
-			}
-			min_target = target.values.size() < target.capacity ? 0 : target.values.back().get().count;
-		}
-		// for all entries in target
-		// check if they are tracked in source
-		//     if they do - add the tracked count
-		//     if they do not - add the minimum count
-		for (idx_t target_idx = 0; target_idx < target.values.size(); target_idx++) {
-			auto &val = target.values[target_idx].get();
-			auto source_entry = source.lookup_map.find(val.str_val);
-			idx_t increment = min_source;
-			if (source_entry != source.lookup_map.end()) {
-				increment = source_entry->second.get().count;
-			}
-			if (increment == 0) {
-				continue;
-			}
-			target.IncrementCount(val, increment);
-		}
-		// now for each entry in source, if it is not tracked by the target, at the target minimum
-		for (auto &source_entry : source.values) {
-			auto &source_val = source_entry.get();
-			auto target_entry = target.lookup_map.find(source_val.str_val);
-			if (target_entry != target.lookup_map.end()) {
-				// already tracked - no need to add anything
-				continue;
-			}
-			auto new_count = source_val.count + min_target;
-			idx_t increment;
-			if (target.values.size() >= target.capacity) {
-				idx_t current_min = target.values.empty() ? 0 : target.values.back().get().count;
-				D_ASSERT(target.values.size() == target.capacity);
-				// target already has capacity values
-				// check if we should insert this entry
-				if (new_count <= current_min) {
-					// if we do not we can skip this entry
-					continue;
-				}
-				increment = new_count - current_min;
-			} else {
-				// target does not have capacity entries yet
-				// just add this entry with the full count
-				increment = new_count;
-			}
-			target.InsertOrReplaceEntry(source_val.str_val, aggr_input, increment);
-		}
-		// copy over the filter
-		D_ASSERT(source.filter.size() == target.filter.size());
-		for (idx_t filter_idx = 0; filter_idx < source.filter.size(); filter_idx++) {
-			target.filter[filter_idx] += source.filter[filter_idx];
-		}
-		target.Verify();
-	}
-
-	template <class STATE>
-	static void Destroy(STATE &state, AggregateInputData &aggr_input_data) {
-		delete state.state;
-	}
-
-	static bool IgnoreNull() {
-		return true;
+		target.Merge(source, input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE, input.allocator);
 	}
 };
 
-template <class T = string_t, class OP = HistogramGenericFunctor>
+template <class VALUES>
 void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
                       idx_t count) {
-	using STATE = ApproxTopKState;
-	auto &input = inputs[0];
+	static constexpr idx_t PREFETCH_ROWS = 32;
+	D_ASSERT(input_count == 2 && count <= STANDARD_VECTOR_SIZE);
+	const auto &input = inputs[0];
+	std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
+	const auto valid = input.Validity().ValidRows(nullptr, count, rows.data());
+	Vector id_vector(LogicalType::HASH, count);
+	VALUES::Ids(input, id_vector, count);
+	typename VALUES::Texts texts(input);
 
-	const auto &top_k_vector = inputs[1];
-
-	auto extra_state = OP::CreateExtraState();
-	UnifiedVectorFormat input_data;
-	OP::PrepareData(input, extra_state, input_data);
-
-	auto states = state_vector.Values<STATE *>();
-	auto data = UnifiedVectorFormat::GetData<T>(input_data);
-	for (idx_t i = 0; i < count; i++) {
-		auto idx = input_data.sel->get_index(i);
-		if (!input_data.validity.RowIsValid(idx)) {
-			continue;
+	const auto ids = id_vector.Values<hash_t>();
+	const auto limits = inputs[1].Values<int64_t>();
+	const auto states = state_vector.Values<FrequentItems *>();
+	for (idx_t first = 0; first < valid; first += PREFETCH_ROWS) {
+		const auto block = std::span(rows).subspan(first, std::min(PREFETCH_ROWS, valid - first));
+		for (const auto row : block) {
+			states[row].GetValue()->Prefetch(ids[row].GetValue());
 		}
-		auto &state = *states[i].GetValue();
-		ApproxTopKOperation::Operation<T, STATE>(state, data[idx], aggr_input, top_k_vector, i, count);
+		for (const auto row : block) {
+			auto &state = *states[row].GetValue();
+			if (state.Empty()) {
+				state.Initialize(ApproxTopKLimit(limits, row), VALUES::HAS_TEXT);
+			}
+			const auto id = ids[row].GetValue();
+			if (!state.TryAdd(id, 1)) {
+				state.Admit(id, 1, texts(row), aggr_input.allocator);
+			}
+		}
 	}
 }
 
-template <class OP = HistogramGenericFunctor>
-void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count, idx_t offset) {
-	auto states = state_vector.Values<ApproxTopKState *>();
+template <class VALUES>
+void ApproxTopKClusterUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count,
+                             const ClusteredAggr &clustered, idx_t count) {
+	D_ASSERT(input_count == 2 && count <= STANDARD_VECTOR_SIZE);
+	const auto &input = inputs[0];
+	auto &arena = aggr_input.allocator;
+	const auto constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+	const auto validity = input.Validity();
+	const ApproxTopKCodes codes(input);
+	Vector id_vector(LogicalType::HASH, count);
+	VALUES::Ids(input, id_vector, count);
+	const auto ids = FlatVector::GetData<hash_t>(id_vector);
+	const auto limits = inputs[1].Values<int64_t>();
+	typename VALUES::Texts texts(input);
 
-	auto old_len = ListVector::GetListSize(result);
-	idx_t new_entries = 0;
-	// figure out how much space we need
-	for (idx_t i = 0; i < count; i++) {
-		auto &state = states[i].GetValue()->GetState();
-		if (state.values.empty()) {
+	std::array<sel_t, STANDARD_VECTOR_SIZE> valid_rows;
+	for (const auto &run : clustered.runs()) {
+		auto rows = run.sel;
+		auto row_count = run.count;
+		if (validity.CanHaveNull()) {
+			row_count = validity.ValidRows(rows, row_count, valid_rows.data());
+			rows = valid_rows.data();
+		}
+		if (row_count == 0) {
 			continue;
 		}
-		// get up to k values for each state
-		// this can be less of fewer unique values were found
-		new_entries += std::min<idx_t>(state.values.size(), state.k);
+		auto &state = *reinterpret_cast<FrequentItems *>(run.state);
+		if (state.Empty()) {
+			state.Initialize(ApproxTopKLimit(limits, rows ? rows[0] : 0), VALUES::HAS_TEXT);
+		}
+		const auto add = [&](idx_t row, uint64_t weight) {
+			if (!state.TryAdd(ids[row], weight)) {
+				state.Admit(ids[row], weight, texts(row), arena);
+			}
+		};
+		if (constant) {
+			add(0, row_count);
+		} else if (codes.FitIn(row_count)) {
+			codes.Visit(rows, row_count, add);
+		} else {
+			state.Add(ids, rows, row_count, texts, arena);
+		}
 	}
-	// reserve space in the list vector
-	ListVector::Reserve(result, old_len + new_entries);
-	auto list_entries = FlatVector::Writer<list_entry_t>(result, count, offset);
-	auto &child_data = ListVector::GetChildMutable(result);
+}
 
-	idx_t current_offset = old_len;
+template <class VALUES>
+class ApproxTopKOrder {
+public:
+	struct Entry {
+		uint64_t count;
+		typename VALUES::Type value;
+	};
+
+	std::span<const Entry> First(const FrequentItems &items, idx_t limit) {
+		entries.clear();
+		entries.reserve(items.Size());
+		for (uint32_t at = 0; at < items.Size(); at++) {
+			entries.push_back({items.Count(at), VALUES::Get(items, at)});
+		}
+		if (limit < entries.size()) {
+			absl::c_nth_element(entries, entries.begin() + UnsafeNumericCast<ptrdiff_t>(limit), Before);
+			entries.resize(limit);
+		}
+		absl::c_sort(entries, Before);
+		return entries;
+	}
+
+private:
+	static bool Before(const Entry &left, const Entry &right) {
+		if (left.count != right.count) {
+			return left.count > right.count;
+		}
+		return LessThan::Operation(left.value, right.value);
+	}
+
+	std::vector<Entry> entries;
+};
+
+template <class VALUES>
+void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count, idx_t offset) {
+	const auto states = state_vector.Values<FrequentItems *>();
+	auto list_entries = FlatVector::Writer<list_entry_t>(result, count, offset);
+	auto &child = ListVector::GetChildMutable(result);
+	auto child_offset = ListVector::GetListSize(result);
+	ApproxTopKOrder<VALUES> order;
 	for (idx_t i = 0; i < count; i++) {
-		auto &state = states[i].GetValue()->GetState();
-		if (state.values.empty()) {
+		const auto &state = *states[i].GetValue();
+		if (state.Empty()) {
 			list_entries.WriteNull();
 			continue;
 		}
-		list_entry_t list_entry;
-		list_entry.offset = current_offset;
-		for (idx_t val_idx = 0; val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
-			auto &val = state.values[val_idx].get();
-			D_ASSERT(val.count > 0);
-			OP::template HistogramFinalize<string_t>(val.str_val.str, child_data, current_offset);
-			current_offset++;
+		const auto entries = order.First(state, state.Limit());
+		list_entries.WriteValue(list_entry_t(child_offset, entries.size()));
+		ListVector::Reserve(result, child_offset + entries.size());
+		for (const auto &entry : entries) {
+			VALUES::Store(entry.value, child, child_offset++);
 		}
-		list_entry.length = current_offset - list_entry.offset;
-		list_entries.WriteValue(list_entry);
 	}
-	D_ASSERT(current_offset == old_len + new_entries);
-	ListVector::SetListSize(result, current_offset);
+	ListVector::SetListSize(result, child_offset);
 	result.Verify();
 }
 
 //===--------------------------------------------------------------------===//
 // State Export
 //===--------------------------------------------------------------------===//
-//! Exported state: STRUCT(k, values LIST(STRUCT(value, count)), filter) - the monitored values (descending count)
-//! and the Filtered Space-Saving counters. Values are decoded to the input type on export, re-encoded on import.
 AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput &input) {
 	child_list_t<LogicalType> value_children;
 	value_children.emplace_back("value", input.function.GetArguments()[0]);
@@ -400,163 +337,241 @@ AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput &input) {
 
 	AggregateStateLayout layout;
 	layout.type = LogicalType::STRUCT(std::move(children));
-	layout.total_state_size = AlignValue<idx_t>(sizeof(ApproxTopKState));
+	layout.total_state_size = AlignValue<idx_t>(sizeof(FrequentItems));
 	return layout;
 }
 
-template <class OP = HistogramGenericFunctor>
-void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &aggr_input_data, Vector &result,
-                           idx_t count, idx_t offset) {
-	auto states = state_vector.Values<ApproxTopKState *>();
-
-	auto &mask = FlatVector::ValidityMutable(result);
+template <class VALUES>
+void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count,
+                           idx_t offset) {
+	const auto states = state_vector.Values<FrequentItems *>();
 	auto &fields = StructVector::GetEntries(result);
-	auto k_data = FlatVector::GetDataMutable<uint64_t>(fields[0]);
 	auto &value_lists = fields[1];
-	auto &filter_lists = fields[2];
-	auto &k_validity = FlatVector::ValidityMutable(fields[0]);
-	auto &value_validity = FlatVector::ValidityMutable(value_lists);
-	auto &filter_validity = FlatVector::ValidityMutable(filter_lists);
-	auto value_entries = FlatVector::ScatterWriter<list_entry_t>(value_lists);
-	auto filter_entries = FlatVector::ScatterWriter<list_entry_t>(filter_lists);
-	idx_t total_values = ListVector::GetListSize(value_lists);
-	idx_t total_filters = ListVector::GetListSize(filter_lists);
-	for (idx_t i = 0; i < count; i++) {
-		const idx_t row = offset + i;
-		auto state_ptr = states[i].GetValue()->state;
-		value_entries[row].offset = total_values;
-		filter_entries[row].offset = total_filters;
-		if (!state_ptr || state_ptr->values.empty()) {
-			// no values have been added to this state - export NULL (children of a NULL struct must also be NULL)
-			mask.SetInvalid(row);
-			k_validity.SetInvalid(row);
-			value_validity.SetInvalid(row);
-			filter_validity.SetInvalid(row);
-			value_entries[row].length = 0;
-			filter_entries[row].length = 0;
-			k_data[row] = 0;
-			continue;
+	auto &tail_lists = fields[2];
+	auto value_offset = ListVector::GetListSize(value_lists);
+	auto tail_offset = ListVector::GetListSize(tail_lists);
+	auto value_end = value_offset;
+	auto tail_end = tail_offset;
+	{
+		auto &validity = FlatVector::ValidityMutable(result);
+		auto limits = FlatVector::Writer<uint64_t>(fields[0], count, offset);
+		auto value_entries = FlatVector::Writer<list_entry_t>(value_lists, count, offset);
+		auto tail_entries = FlatVector::Writer<list_entry_t>(tail_lists, count, offset);
+		for (idx_t i = 0; i < count; i++) {
+			const auto &state = *states[i].GetValue();
+			if (state.Empty()) {
+				validity.SetInvalid(offset + i);
+				limits.WriteNull();
+				value_entries.WriteNull(list_entry_t(value_end, 0));
+				tail_entries.WriteNull(list_entry_t(tail_end, 0));
+				continue;
+			}
+			limits.WriteValue(state.Limit());
+			value_entries.WriteValue(list_entry_t(value_end, state.Size()));
+			tail_entries.WriteValue(list_entry_t(tail_end, state.TailSize()));
+			value_end += state.Size();
+			tail_end += state.TailSize();
 		}
-		k_data[row] = state_ptr->k;
-		value_entries[row].length = state_ptr->values.size();
-		filter_entries[row].length = state_ptr->filter.size();
-		total_values += state_ptr->values.size();
-		total_filters += state_ptr->filter.size();
 	}
 
-	ListVector::Reserve(value_lists, total_values);
-	ListVector::Reserve(filter_lists, total_filters);
-	auto &value_structs = ListVector::GetChildMutable(value_lists);
-	auto &value_fields = StructVector::GetEntries(value_structs);
-	auto &value_child = value_fields[0];
-	auto count_data = FlatVector::GetDataMutable<uint64_t>(value_fields[1]);
-	auto filter_data = FlatVector::GetDataMutable<uint64_t>(ListVector::GetChildMutable(filter_lists));
+	ListVector::Reserve(value_lists, value_end);
+	ListVector::Reserve(tail_lists, tail_end);
+	auto &value_fields = StructVector::GetEntries(ListVector::GetChildMutable(value_lists));
+	const auto counts = FlatVector::GetDataMutable<uint64_t>(value_fields[1]);
+	const auto tail = FlatVector::GetDataMutable<uint64_t>(ListVector::GetChildMutable(tail_lists));
+	ApproxTopKOrder<VALUES> order;
 	for (idx_t i = 0; i < count; i++) {
-		const idx_t row = offset + i;
-		auto state_ptr = states[i].GetValue()->state;
-		if (!state_ptr || state_ptr->values.empty()) {
+		const auto &state = *states[i].GetValue();
+		if (state.Empty()) {
 			continue;
 		}
-		auto &state = *state_ptr;
-		// write the values (in descending count order) - decoding them back to the input type
-		idx_t value_offset = value_entries[row].offset;
-		for (auto &val_ref : state.values) {
-			auto &val = val_ref.get();
-			OP::template HistogramFinalize<string_t>(val.str_val.str, value_child, value_offset);
-			count_data[value_offset] = val.count;
+		for (const auto &entry : order.First(state, state.Size())) {
+			VALUES::Store(entry.value, value_fields[0], value_offset);
+			counts[value_offset] = entry.count;
 			value_offset++;
 		}
-		for (idx_t filter_idx = 0; filter_idx < state.filter.size(); filter_idx++) {
-			filter_data[filter_entries[row].offset + filter_idx] = state.filter[filter_idx];
+		for (uint32_t cell = 0; cell < state.TailSize(); cell++) {
+			tail[tail_offset++] = state.TailCount(cell);
 		}
 	}
-	ListVector::SetListSize(value_lists, total_values);
-	ListVector::SetListSize(filter_lists, total_filters);
-	FlatVector::SetSize(fields[0], offset + count);
-	FlatVector::SetSize(value_lists, offset + count);
-	FlatVector::SetSize(filter_lists, offset + count);
+	D_ASSERT(value_offset == value_end && tail_offset == tail_end);
+	ListVector::SetListSize(value_lists, value_end);
+	ListVector::SetListSize(tail_lists, tail_end);
+	for (auto &field : fields) {
+		FlatVector::SetSize(field, offset + count);
+	}
 	FlatVector::SetSize(result, offset + count);
 }
 
-template <class OP = HistogramGenericFunctor>
+template <class VALUES>
+class ApproxTopKImport {
+public:
+	ApproxTopKImport(const Vector &values_p, const Vector &counts_p, const Vector &tail_p)
+	    : id_vector(LogicalType::HASH, std::max<idx_t>(values_p.size(), 1)), texts(values_p),
+	      validity(values_p.Validity()), counts(counts_p.Values<uint64_t>()), tail(tail_p.Values<uint64_t>()) {
+		VALUES::Ids(values_p, id_vector, values_p.size());
+		id_vector.ToUnifiedFormat(ids);
+	}
+
+	void Read(uint64_t limit, const list_entry_t &value_entry, const list_entry_t &tail_entry, FrequentItems &state,
+	          ArenaAllocator &arena) {
+		if (limit > FrequentItems::kMaxLimit) {
+			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", limit, MAX_APPROX_K);
+		}
+		if (limit == 0) {
+			throw InvalidInputException("Invalid approx_top_k state - k must be > 0");
+		}
+		state.Initialize(UnsafeNumericCast<uint32_t>(limit), VALUES::HAS_TEXT);
+		const auto counters = FrequentItems::CountersFor(state.Limit());
+		if (HasTail(tail_entry)) {
+			if (value_entry.length < counters / 2) {
+				throw InvalidInputException("Invalid approx_top_k state - the filter must be empty unless the state "
+				                            "holds at least %d values",
+				                            counters / 2);
+			}
+			if (tail_counts.size() != FrequentItems::CellsFor(state.Limit())) {
+				ThrowSizeMismatch();
+			}
+			state.RestoreTail(tail_counts, arena);
+		}
+		if (value_entry.length > counters) {
+			ThrowSizeMismatch();
+		}
+		auto previous = std::numeric_limits<uint64_t>::max();
+		for (idx_t i = 0; i < value_entry.length; i++) {
+			const auto at = value_entry.offset + i;
+			const auto count_entry = counts[at];
+			if (!validity.IsValid(at) || !count_entry.IsValid()) {
+				throw InvalidInputException("Invalid approx_top_k state - the state values cannot be NULL");
+			}
+			const auto count = count_entry.GetValue();
+			if (count == 0) {
+				throw InvalidInputException("Invalid approx_top_k state - the state values must have a count > 0");
+			}
+			if (count > previous) {
+				throw InvalidInputException(
+				    "Invalid approx_top_k state - the state values must be ordered by descending count");
+			}
+			previous = count;
+			const auto id = UnifiedVectorFormat::GetData<hash_t>(ids)[ids.sel->get_index(at)];
+			if (state.Contains(id)) {
+				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
+			}
+			state.Restore(id, count, texts(at), arena);
+		}
+	}
+
+private:
+	[[noreturn]] static void ThrowSizeMismatch() {
+		throw InvalidInputException("Invalid approx_top_k state - "
+		                            "the values/filter sizes do not match the k value");
+	}
+
+	bool HasTail(const list_entry_t &entry) {
+		tail_counts.clear();
+		tail_counts.reserve(entry.length);
+		bool used = false;
+		for (idx_t i = 0; i < entry.length; i++) {
+			const auto count = tail[entry.offset + i];
+			if (!count.IsValid()) {
+				throw InvalidInputException("Invalid approx_top_k state - the filter cannot hold NULL");
+			}
+			tail_counts.push_back(count.GetValue());
+			used |= count.GetValue() != 0;
+		}
+		return used;
+	}
+
+	Vector id_vector;
+	UnifiedVectorFormat ids;
+	typename VALUES::Texts texts;
+	VectorValidityIterator validity;
+	VectorIterator<uint64_t> counts;
+	VectorIterator<uint64_t> tail;
+	std::vector<uint64_t> tail_counts;
+};
+
+template <class VALUES>
 void ApproxTopKImportState(AggregateImportInputData &input) {
-	const auto &layout = input.layout;
 	const auto count = input.input_vec.size();
 	// the input can be any vector type (e.g. dictionary-encoded from a compressed scan) - flatten it so the
 	// struct/list children can be read by position
 	Vector input_vec(input.input_vec, 0, count);
 	input_vec.Flatten();
-	const auto dest_buffer = input.dest_buffer;
-	auto &allocator = input.allocator;
 	const auto validity = input_vec.Validity();
 	const auto &fields = StructVector::GetEntries(input_vec);
-	auto k_data = FlatVector::GetData<uint64_t>(fields[0]);
-	auto &value_lists = fields[1];
-	auto &filter_lists = fields[2];
-	auto value_entries = FlatVector::GetData<list_entry_t>(value_lists);
-	auto filter_entries = FlatVector::GetData<list_entry_t>(filter_lists);
-	auto &value_structs = ListVector::GetChild(value_lists);
-	const auto &value_fields = StructVector::GetEntries(value_structs);
-
-	// encode the values - this maps them to the same representation the state stores (e.g. as sort keys)
-	auto extra_state = OP::CreateExtraState();
-	UnifiedVectorFormat value_data;
-	OP::PrepareData(value_fields[0], extra_state, value_data);
-	auto value_strings = UnifiedVectorFormat::GetData<string_t>(value_data);
-	auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
-	auto filter_data = FlatVector::GetData<uint64_t>(ListVector::GetChild(filter_lists));
-
+	const auto limits = fields[0].Values<uint64_t>();
+	const auto value_entries = fields[1].Values<list_entry_t>();
+	const auto tail_entries = fields[2].Values<list_entry_t>();
+	const auto &value_fields = StructVector::GetEntries(ListVector::GetChild(fields[1]));
+	ApproxTopKImport<VALUES> import(value_fields[0], value_fields[1], ListVector::GetChild(fields[2]));
 	for (idx_t i = 0; i < count; i++) {
-		auto &state = *reinterpret_cast<ApproxTopKState *>(dest_buffer + i * layout.total_state_size);
-		state.state = nullptr;
+		auto &state = *new (input.dest_buffer + i * input.layout.total_state_size) FrequentItems();
 		if (!validity.IsValid(i)) {
-			// NULL input - leave the state empty
 			continue;
 		}
-		auto internal_state = std::make_unique<InternalApproxTopKState>();
-		auto &target = *internal_state;
-		target.Initialize(k_data[i]);
-		if (value_entries[i].length > target.capacity || filter_entries[i].length != target.filter.size()) {
-			throw InvalidInputException("Invalid approx_top_k state - "
-			                            "the values/filter sizes do not match the k value");
+		const auto limit = limits[i];
+		const auto value_entry = value_entries[i];
+		const auto tail_entry = tail_entries[i];
+		if (!limit.IsValid() || !value_entry.IsValid() || !tail_entry.IsValid()) {
+			throw InvalidInputException("Invalid approx_top_k state - the state fields cannot be NULL");
 		}
-		// insert the values - these are ordered by descending count, keeping "values" sorted
-		for (idx_t value_idx = 0; value_idx < value_entries[i].length; value_idx++) {
-			const auto idx = value_entries[i].offset + value_idx;
-			const auto sel_idx = value_data.sel->get_index(idx);
-			if (!value_data.validity.RowIsValid(sel_idx)) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values cannot be NULL");
-			}
+		import.Read(limit.GetValue(), value_entry.GetValue(), tail_entry.GetValue(), state, input.allocator);
+	}
+}
 
-			auto &val = target.stored_values[target.values.size()];
-			val.index = target.values.size();
-			target.values.push_back(val);
+//===--------------------------------------------------------------------===//
+// Function
+//===--------------------------------------------------------------------===//
+template <class VALUES>
+void SetApproxTopKValues(BoundAggregateFunction &function) {
+	function.SetStateUpdateCallback(ApproxTopKUpdate<VALUES>);
+	function.SetStateClusterUpdateCallback(ApproxTopKClusterUpdate<VALUES>);
+	function.SetStateFinalizeCallback(ApproxTopKFinalize<VALUES>);
+	function.SetExportAggregateStateCallback(ApproxTopKExportState<VALUES>);
+	function.SetImportAggregateStateCallback(ApproxTopKImportState<VALUES>);
+}
 
-			const auto &str_val = value_strings[sel_idx];
-			ApproxTopKString topk_string(str_val, Hash(str_val));
-			InternalApproxTopKState::CopyValue(val, topk_string, allocator);
-			const bool inserted =
-			    target.lookup_map.insert(std::make_pair(val.str_val, std::reference_wrapper<ApproxTopKValue>(val))).second;
-			if (!inserted) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
-			}
-			val.count = count_data[idx];
-			if (val.count == 0) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must have a count > 0");
-			}
-			if (value_idx > 0 && val.count > target.values[value_idx - 1].get().count) {
-				throw InvalidInputException(
-				    "Invalid approx_top_k state - the state values must be ordered by descending count");
-			}
-		}
-		const std::span filter(filter_data + filter_entries[i].offset, filter_entries[i].length);
-		if (target.values.size() < target.capacity && absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
-			throw InvalidInputException(
-			    "Invalid approx_top_k state - the filter must be empty unless the state holds 3 * k values");
-		}
-		absl::c_copy(filter, target.filter.begin());
-		target.Verify();
-		state.state = internal_state.release();
+void SetApproxTopKType(BoundAggregateFunction &function, const LogicalType &type) {
+	if (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::BLOB) {
+		SetApproxTopKValues<ApproxTopKText<HistogramStringFunctor>>(function);
+		return;
+	}
+	switch (type.InternalType()) {
+	case PhysicalType::BOOL:
+	case PhysicalType::INT8:
+		SetApproxTopKValues<ApproxTopKNumber<int8_t>>(function);
+		break;
+	case PhysicalType::INT16:
+		SetApproxTopKValues<ApproxTopKNumber<int16_t>>(function);
+		break;
+	case PhysicalType::INT32:
+		SetApproxTopKValues<ApproxTopKNumber<int32_t>>(function);
+		break;
+	case PhysicalType::INT64:
+		SetApproxTopKValues<ApproxTopKNumber<int64_t>>(function);
+		break;
+	case PhysicalType::UINT8:
+		SetApproxTopKValues<ApproxTopKNumber<uint8_t>>(function);
+		break;
+	case PhysicalType::UINT16:
+		SetApproxTopKValues<ApproxTopKNumber<uint16_t>>(function);
+		break;
+	case PhysicalType::UINT32:
+		SetApproxTopKValues<ApproxTopKNumber<uint32_t>>(function);
+		break;
+	case PhysicalType::UINT64:
+		SetApproxTopKValues<ApproxTopKNumber<uint64_t>>(function);
+		break;
+	case PhysicalType::FLOAT:
+		SetApproxTopKValues<ApproxTopKNumber<float>>(function);
+		break;
+	case PhysicalType::DOUBLE:
+		SetApproxTopKValues<ApproxTopKNumber<double>>(function);
+		break;
+	default:
+		SetApproxTopKValues<ApproxTopKText<HistogramGenericFunctor>>(function);
+		break;
 	}
 }
 
@@ -570,30 +585,26 @@ std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) 
 	}
 	//	k must be constant
 	auto k = input.GetConstant(1);
-	if (arguments[0]->GetReturnType().id() == LogicalTypeId::VARCHAR) {
-		function.SetStateUpdateCallback(ApproxTopKUpdate<string_t, HistogramStringFunctor>);
-		function.SetStateFinalizeCallback(ApproxTopKFinalize<HistogramStringFunctor>);
-		function.SetExportAggregateStateCallback(ApproxTopKExportState<HistogramStringFunctor>);
-		function.SetImportAggregateStateCallback(ApproxTopKImportState<HistogramStringFunctor>);
-	}
+	const auto type = arguments[0]->GetReturnType();
+	SetApproxTopKType(function, type);
 	// resolve the (originally ANY) value argument type so the exported state layout uses the actual input type
-	function.GetArguments()[0] = arguments[0]->GetReturnType();
-	function.SetReturnType(LogicalType::LIST(arguments[0]->GetReturnType()));
+	function.GetArguments()[0] = type;
+	function.SetReturnType(LogicalType::LIST(type));
 	return nullptr;
 }
 
 } // namespace
 
 AggregateFunction ApproxTopKFun::GetFunction() {
-	using STATE = ApproxTopKState;
 	using OP = ApproxTopKOperation;
-	auto fun = AggregateFunction("approx_top_k", {}, LogicalType::LIST(LogicalType::ANY),
-	                             AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
-	                             ApproxTopKUpdate, AggregateFunction::StateCombine<STATE, OP>, ApproxTopKFinalize,
-	                             nullptr, ApproxTopKBind, AggregateFunction::StateDestroy<STATE, OP>);
+	using VALUES = ApproxTopKText<HistogramGenericFunctor>;
+	AggregateFunction fun("approx_top_k", {}, LogicalType::LIST(LogicalType::ANY),
+	                      AggregateFunction::StateSize<FrequentItems>,
+	                      AggregateFunction::StateInitialize<FrequentItems, OP>, ApproxTopKUpdate<VALUES>,
+	                      AggregateFunction::StateCombine<FrequentItems, OP>, ApproxTopKFinalize<VALUES>,
+	                      ApproxTopKClusterUpdate<VALUES>, ApproxTopKBind);
 	fun.GetSignature().AddParameter("val", LogicalTypeId::ANY).AddParameter("k", LogicalType::BIGINT);
-	fun.SetStateExportCallbacks(ApproxTopKGetStateType, ApproxTopKExportState<HistogramGenericFunctor>,
-	                            ApproxTopKImportState<HistogramGenericFunctor>);
+	fun.SetStateExportCallbacks(ApproxTopKGetStateType, ApproxTopKExportState<VALUES>, ApproxTopKImportState<VALUES>);
 	return fun;
 }
 

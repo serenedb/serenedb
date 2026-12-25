@@ -302,6 +302,7 @@ add_library(
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
     utils/distinct_sketch_test.cpp
+    utils/frequent_items_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp

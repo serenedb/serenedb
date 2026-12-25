@@ -11,6 +11,7 @@ target_sources(
         crash_handler.cpp
         crypto_hash.cpp
         distinct_sketch.cpp
+        frequent_items.cpp
         fsst.cpp
         fsst12.cpp
         huge_page_allocator.cpp

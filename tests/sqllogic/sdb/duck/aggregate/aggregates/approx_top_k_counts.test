@@ -1,0 +1,175 @@
+show-column-names false
+
+# description: approx_top_k returns the most frequent values first and equally frequent ones in ascending order
+
+query
+SELECT approx_top_k(i % 7, 3), approx_top_k(-(i % 7), 3), approx_top_k('v' || (i % 7), 3) FROM range(70) r(i);
+----
+{0,1,2}	{-6,-5,-4}	{v0,v1,v2}
+
+query
+SELECT approx_top_k(i % 7, 100) FROM range(1000) r(i);
+----
+{0,1,2,3,4,5,6}
+
+# up to 256 different values are counted exactly
+query
+SELECT approx_top_k(v, 3), approx_top_k('a value longer than twelve bytes ' || v, 2)
+FROM range(256) a(v), range(256) b(n) WHERE n <= v;
+----
+{255,254,253}	{"a value longer than twelve bytes 255","a value longer than twelve bytes 254"}
+
+# frequent values are found among values that occur once
+query
+SELECT list_sort(approx_top_k(CASE WHEN i % 10 < 3 THEN i % 10 ELSE i END, 3)),
+       list_sort(approx_top_k('a value longer than twelve bytes ' || CASE WHEN i % 10 < 3 THEN i % 10 ELSE i END, 3))
+FROM range(1000000) r(i);
+----
+{0,1,2}	{"a value longer than twelve bytes 0","a value longer than twelve bytes 1","a value longer than twelve bytes 2"}
+
+# k different values are returned however rare each is
+query
+SELECT len(approx_top_k(i, 10)), len(list_distinct(approx_top_k(i, 10))), len(approx_top_k(i, 1000)) FROM range(1000000) r(i);
+----
+10	10	1000
+
+# NULL is not counted
+query
+SELECT approx_top_k(CASE WHEN i % 3 = 0 THEN i % 2 END, 5), approx_top_k(NULL::INTEGER, 5), approx_top_k(NULL::VARCHAR, 5) FROM range(100) r(i);
+----
+{0,1}	NULL	NULL
+
+# every type
+query
+SELECT approx_top_k(v::TINYINT, 2), approx_top_k(v::SMALLINT, 2), approx_top_k(v::INTEGER, 2), approx_top_k(v::BIGINT, 2), approx_top_k(v::HUGEINT, 2)
+FROM (VALUES (-5), (-5), (7), (7), (7), (0)) t(v);
+----
+{7,-5}	{7,-5}	{7,-5}	{7,-5}	{7,-5}
+
+query
+SELECT approx_top_k(v::UTINYINT, 2), approx_top_k(v::USMALLINT, 2), approx_top_k(v::UINTEGER, 2), approx_top_k(v::UBIGINT, 2), approx_top_k(v::UHUGEINT, 2)
+FROM (VALUES (200), (200), (7), (7), (7), (0)) t(v);
+----
+{7,200}	{7,200}	{7,200}	{7,200}	{7,200}
+
+query
+SELECT approx_top_k(v = 7, 2), approx_top_k(v::DECIMAL(4, 1), 2), approx_top_k(v::DECIMAL(9, 1), 2), approx_top_k(v::DECIMAL(18, 1), 2), approx_top_k(v::DECIMAL(38, 1), 2)
+FROM (VALUES (-5), (-5), (7), (7), (7), (7), (0)) t(v);
+----
+{t,f}	{7.0,-5.0}	{7.0,-5.0}	{7.0,-5.0}	{7.0,-5.0}
+
+query
+SELECT approx_top_k(DATE '2000-01-01' + v, 2), approx_top_k(TIMESTAMP '2000-01-01' + INTERVAL (v) DAY, 1), approx_top_k(INTERVAL (v) DAY, 1), approx_top_k([v, NULL], 1)::TEXT, approx_top_k({'a': v, 'b': 'x'}, 1)::TEXT
+FROM (VALUES (5), (5), (7), (7), (7), (0)) t(v);
+----
+{2000-01-08,2000-01-06}	{"2000-01-08 00:00:00"}	{"7 days"}	[[7, NULL]]	[{'a': 7, 'b': x}]
+
+query
+SELECT approx_top_k(('00000000-0000-0000-0000-00000000000' || v)::UUID, 1), approx_top_k(('blob' || v)::BLOB, 1)::TEXT
+FROM (VALUES (5), (7), (7)) t(v);
+----
+{00000000-0000-0000-0000-000000000007}	[blob7]
+
+# both zeros are one value, and so are all NaN
+query
+SELECT approx_top_k(v, 3), approx_top_k(v::FLOAT, 3) FROM (VALUES (0.0::DOUBLE), (-0.0::DOUBLE), ('NaN'::DOUBLE), (-('NaN'::DOUBLE)), ('NaN'::DOUBLE), (1.5::DOUBLE)) t(v);
+----
+{NaN,0,1.5}	{NaN,0,1.5}
+
+# long values from a stored column with few different ones
+statement ok
+CREATE TABLE pages AS SELECT i % 3 AS g, 'https://example.com/a/long/address/' || (i * i % 10) AS url FROM range(30000) r(i);
+
+query
+SELECT approx_top_k(url, 2) FROM pages;
+----
+{https://example.com/a/long/address/1,https://example.com/a/long/address/4}
+
+query
+SELECT g, approx_top_k(url, 2) FROM pages GROUP BY g ORDER BY g;
+----
+0	{https://example.com/a/long/address/1,https://example.com/a/long/address/4}
+1	{https://example.com/a/long/address/1,https://example.com/a/long/address/4}
+2	{https://example.com/a/long/address/1,https://example.com/a/long/address/4}
+
+# many groups with few values each
+query
+SELECT count(*), count(DISTINCT top) FROM (
+    SELECT i % 50000 AS g, approx_top_k(CASE WHEN i < 100000 THEN 1 ELSE i END, 1) AS top FROM range(300000) r(i) GROUP BY g
+);
+----
+50000	1
+
+# an exported state lists the values with their counts
+query
+SELECT s."values"::TEXT, len(s."filter")
+FROM (SELECT (approx_top_k(i % 3, 2) EXPORT_STATE)::STRUCT(k UBIGINT, "values" STRUCT("value" BIGINT, "count" UBIGINT)[], "filter" UBIGINT[]) AS s FROM range(10) r(i));
+----
+[{'value': 0, 'count': 4}, {'value': 1, 'count': 3}, {'value': 2, 'count': 3}]	0
+
+query
+SELECT len(s."values") BETWEEN 128 AND 256, len(s."filter")
+FROM (SELECT (approx_top_k(i, 2) EXPORT_STATE)::STRUCT(k UBIGINT, "values" STRUCT("value" BIGINT, "count" UBIGINT)[], "filter" UBIGINT[]) AS s FROM range(100000) r(i));
+----
+t	2048
+
+query
+SELECT finalize(approx_top_k(i, 20) EXPORT_STATE) = approx_top_k(i, 20), finalize(approx_top_k('value ' || i, 20) EXPORT_STATE) = approx_top_k('value ' || i, 20) FROM range(100000) r(i);
+----
+t	t
+
+query
+SELECT list_sort(finalize(combine_aggr(s))) FROM (
+    SELECT approx_top_k(CASE WHEN i % 10 < 3 THEN i % 10 ELSE i END, 3) EXPORT_STATE AS s FROM range(400000) r(i) GROUP BY i // 100000
+);
+----
+{0,1,2}
+
+statement error the filter must be empty unless the state holds at least 128 values
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': 1::BIGINT, 'count': 5::UBIGINT}]::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': list_transform(range(2048), lambda x: 1::UBIGINT)
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error the values/filter sizes do not match the k value
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': list_transform(range(200), lambda x: {'value': x, 'count': 5::UBIGINT})::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': list_transform(range(64), lambda x: 1::UBIGINT)
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error the values/filter sizes do not match the k value
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': list_transform(range(257), lambda x: {'value': x, 'count': 5::UBIGINT})::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': []::UBIGINT[]
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error k must be > 0
+SELECT finalize(to_aggregate_state({
+	'k': 0::UBIGINT,
+	'values': []::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': []::UBIGINT[]
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error the state fields cannot be NULL
+SELECT finalize(to_aggregate_state({
+	'k': NULL::UBIGINT,
+	'values': []::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': []::UBIGINT[]
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error the state values cannot be NULL
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': NULL, 'count': 5::UBIGINT}]::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': []::UBIGINT[]
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));
+
+statement error the filter cannot hold NULL
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': 1::BIGINT, 'count': 5::UBIGINT}]::STRUCT("value" BIGINT, "count" UBIGINT)[],
+	'filter': [NULL]::UBIGINT[]
+}, 'approx_top_k', ['BIGINT', 'BIGINT']));

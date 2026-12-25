@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstring>
+
 #include "iresearch/common/enums/file_compression_type.hpp"
 
 namespace duckdb {
@@ -33,5 +36,22 @@ DUCKDB_API std::string_view FilePathWithoutQuery(std::string_view path);
 DUCKDB_API std::string_view FilePathWithoutCompression(std::string_view path);
 DUCKDB_API FileNameExtensions ParseFileNameExtensions(std::string_view path);
 DUCKDB_API FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof = true);
+
+struct CompressionProbe {
+	FileCompressionType Feed(std::string_view &bytes, bool eof = false) {
+		const auto n = std::min(bytes.size(), sizeof(prefix) - size);
+		if (n) {
+			memcpy(prefix + size, bytes.data(), n);
+			bytes.remove_prefix(n);
+			size += n;
+		}
+		return DetectFileCompression(Bytes(), eof);
+	}
+	std::string_view Bytes() const {
+		return {prefix, size};
+	}
+	char prefix[4];
+	size_t size = 0;
+};
 
 } // namespace duckdb

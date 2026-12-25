@@ -21,6 +21,10 @@ public:
 	void Close() override {
 	}
 
+	bool IsAnonymousInput() const override {
+		return input;
+	}
+
 	bool input;
 };
 

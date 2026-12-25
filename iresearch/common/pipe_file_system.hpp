@@ -14,7 +14,8 @@ namespace duckdb {
 
 class PipeFileSystem : public FileSystem {
 public:
-	static std::unique_ptr<FileHandle> OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle, std::string prefix = {});
+	static std::unique_ptr<FileHandle> OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle, optional_ptr<FileSystem> codecs = nullptr,
+	                                            FileCompressionType candidate = FileCompressionType::UNCOMPRESSED);
 
 	int64_t Read(FileHandle &handle, void *buffer, int64_t nr_bytes) override;
 	int64_t Write(FileHandle &handle, void *buffer, int64_t nr_bytes) override;

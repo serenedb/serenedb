@@ -129,30 +129,28 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 	try {
 		// Evaluate and apply compression option then.
 		const auto context = !flags.MultiClientAccess() ? FileOpener::TryGetClientContext(opener) : QueryContext();
-		if (file_handle->GetType() == FileType::FILE_TYPE_FIFO) {
-			file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
-		}
+		const bool fifo = file_handle->GetType() == FileType::FILE_TYPE_FIFO;
 		if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
-			const bool anonymous = file.path == "/dev/stdin";
-			auto candidate = ParseFileNameExtensions(file.path).compression;
-			if (anonymous || candidate.IsCompressed()) {
-				char prefix[4];
-				idx_t size = 0;
-				do {
-					auto read = file_handle->Read(context, prefix + size, sizeof(prefix) - size);
-					size += NumericCast<idx_t>(read);
-					compression = DetectFileCompression(std::string_view(prefix, size), !read);
-				} while (compression.IsAutoDetect());
-				std::string_view bytes(prefix, size);
-				if (!anonymous && compression != candidate) {
-					compression = FileCompressionType::UNCOMPRESSED;
+			auto candidate = file_handle->IsAnonymousInput() ? FileCompressionType::AUTO_DETECT
+			                                                : ParseFileNameExtensions(file.path).compression;
+			compression = FileCompressionType::UNCOMPRESSED;
+			if (!candidate.IsUncompressed()) {
+				if (fifo || !file_handle->CanSeek()) {
+					return PipeFileSystem::OpenPipe(context, std::move(file_handle), this, std::move(candidate));
 				}
-				if (file_handle->CanSeek()) {
-					file_handle->Seek(0);
-				} else if (size) {
-					file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle), std::string(bytes));
+				char prefix[4];
+				const auto size = std::min<idx_t>(sizeof(prefix), file_handle->GetFileSize());
+				if (size) {
+					file_handle->Read(context, prefix, size, 0);
+				}
+				auto detected = DetectFileCompression({prefix, size});
+				if (candidate.IsAutoDetect() || candidate == detected) {
+					compression = std::move(detected);
 				}
 			}
+		}
+		if (fifo) {
+			file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
 		}
 		auto compression_filesystem = FindCompressionFileSystem(compression, file.path, flags.OpenForWriting());
 		if (compression_filesystem) {

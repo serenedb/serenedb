@@ -277,6 +277,13 @@ bool CompressedFile::IsPipe() {
 	return child_handle->IsPipe();
 }
 
+void CompressedFile::Prime(std::string_view bytes) {
+	D_ASSERT(bytes.size() <= stream_data.in_buf_size);
+	memcpy(stream_data.in_buff_start, bytes.data(), bytes.size());
+	stream_data.in_buff_end += bytes.size();
+	compressed_bytes_read += bytes.size();
+}
+
 int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 	idx_t total_read = 0;
 	const bool direct = UnsafeNumericCast<idx_t>(remaining) >= DIRECT_READ_BYTES;

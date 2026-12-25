@@ -275,6 +275,10 @@ public:
 			DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
 		}
 	};
+	bool IsAnonymousInput() const override {
+		return path == "/dev/stdin" || path == "/dev/fd/0";
+	}
+
 	bool IsPipe() override {
 		const auto file_type = Type();
 		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;

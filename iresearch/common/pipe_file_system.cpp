@@ -1,5 +1,7 @@
 #include "iresearch/common/pipe_file_system.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/compressed_file_system.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/local_file_system.hpp"
@@ -15,9 +17,10 @@ struct PipeFileSystemHolder {
 
 class PipeFile : private PipeFileSystemHolder, public FileHandle {
 public:
-	explicit PipeFile(QueryContext context_p, std::unique_ptr<FileHandle> child_handle_p, std::string prefix_p)
+	explicit PipeFile(QueryContext context_p, std::unique_ptr<FileHandle> child_handle_p, optional_ptr<FileSystem> codecs_p,
+	                  FileCompressionType candidate_p)
 	    : FileHandle(pipe_fs, child_handle_p->path, child_handle_p->GetFlags()),
-	      child_handle(std::move(child_handle_p)), context(context_p), prefix(std::move(prefix_p)) {
+	      child_handle(std::move(child_handle_p)), context(context_p), codecs(codecs_p), candidate(std::move(candidate_p)) {
 	}
 
 	std::unique_ptr<FileHandle> child_handle;
@@ -31,14 +34,37 @@ public:
 
 private:
 	QueryContext context;
-	std::string prefix;
+	optional_ptr<FileSystem> codecs;
+	FileCompressionType candidate;
+	CompressionProbe probe;
+	std::string_view pending;
 };
 
 int64_t PipeFile::ReadChunk(void *buffer, int64_t nr_bytes) {
-	if (!prefix.empty()) {
-		auto count = std::min<idx_t>(prefix.size(), NumericCast<idx_t>(nr_bytes));
-		memcpy(buffer, prefix.data(), count);
-		prefix.erase(0, count);
+	if (!nr_bytes) {
+		return 0;
+	}
+	if (codecs) {
+		FileCompressionType detected;
+		do {
+			char bytes[4];
+			const auto n = child_handle->Read(context, bytes, sizeof(bytes) - probe.size);
+			std::string_view input(bytes, NumericCast<idx_t>(n));
+			detected = probe.Feed(input, !n);
+		} while (detected.IsAutoDetect());
+		auto registry = std::exchange(codecs, nullptr);
+		if (detected.IsCompressed() && (candidate.IsAutoDetect() || candidate == detected)) {
+			auto fs = registry->GetCompressedFileSystem(detected, path);
+			child_handle = fs->OpenCompressedFile(context, std::move(child_handle), false);
+			child_handle->Cast<CompressedFile>().Prime(probe.Bytes());
+		} else {
+			pending = probe.Bytes();
+		}
+	}
+	if (!pending.empty()) {
+		auto count = std::min<idx_t>(pending.size(), NumericCast<idx_t>(nr_bytes));
+		memcpy(buffer, pending.data(), count);
+		pending.remove_prefix(count);
 		return NumericCast<int64_t>(count);
 	}
 	return child_handle->Read(context, buffer, UnsafeNumericCast<idx_t>(nr_bytes));
@@ -78,8 +104,9 @@ bool PipeFileSystem::WritesMayBlock(FileHandle &handle) {
 void PipeFileSystem::FileSync(FileHandle &handle) {
 }
 
-std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle, std::string prefix) {
-	return std::make_unique<PipeFile>(context, std::move(handle), std::move(prefix));
+std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle, optional_ptr<FileSystem> codecs,
+                                                      FileCompressionType candidate) {
+	return std::make_unique<PipeFile>(context, std::move(handle), codecs, std::move(candidate));
 }
 
 } // namespace duckdb

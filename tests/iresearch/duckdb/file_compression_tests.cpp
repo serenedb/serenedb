@@ -56,15 +56,21 @@ TEST(FileCompression, LastPathComponent) {
 TEST_F(FileCompressionTest, ShortSequentialReads) {
   class ShortReads : public LocalFileSystem {
    public:
+    int reads = 0;
     bool CanSeek(FileHandle&) override { return false; }
     int64_t Read(FileHandle& handle, void* buffer, int64_t count) override {
+      ++reads;
       return LocalFileSystem::Read(handle, buffer, std::min<int64_t>(1, count));
     }
   };
-  VirtualFileSystem fs(std::make_unique<ShortReads>());
+  auto source = std::make_unique<ShortReads>();
+  auto& observed = *source;
+  VirtualFileSystem fs(std::move(source));
   auto path = (test_dir() / "short.gz").string();
   auto read = [&](FileOpenFlags flags) {
+    observed.reads = 0;
     auto file = fs.OpenFile(path, flags);
+    EXPECT_EQ(observed.reads, 0);
     EXPECT_FALSE(file->CanSeek());
     EXPECT_ANY_THROW(file->Seek(0));
     EXPECT_ANY_THROW(file->SeekPosition());

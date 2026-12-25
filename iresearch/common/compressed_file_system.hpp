@@ -142,6 +142,9 @@ public:
 
 	DUCKDB_API idx_t GetProgress() override;
 	DUCKDB_API bool IsPipe() override;
+	bool IsAnonymousInput() const override {
+		return child_handle->IsAnonymousInput();
+	}
 
 	CompressedFileSystem &compressed_fs;
 	std::unique_ptr<FileHandle> child_handle;
@@ -154,6 +157,7 @@ public:
 
 public:
 	DUCKDB_API void Initialize(QueryContext context, bool write);
+	void Prime(std::string_view bytes);
 	DUCKDB_API int64_t ReadData(void *buffer, int64_t nr_bytes);
 	DUCKDB_API int64_t WriteData(data_ptr_t buffer, int64_t nr_bytes);
 	DUCKDB_API void Close() override;

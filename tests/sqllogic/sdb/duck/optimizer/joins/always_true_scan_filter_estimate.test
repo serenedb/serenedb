@@ -13,7 +13,7 @@ statement ok
 SET disabled_optimizers='statistics_propagation';
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
 SET explain_output_format = 'CLI'

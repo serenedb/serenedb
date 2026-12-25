@@ -639,3 +639,39 @@ a	x-y
 
 statement ok
 DROP TABLE value_rules;
+
+
+# A LIMIT that ends the probe of a join early doesn't turn the rows that were not reached into rows without a match.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE probed_ids AS SELECT i AS id FROM generate_series(0, 28571) g(i);
+
+
+statement ok
+CREATE TABLE probing_rows AS SELECT (i % 200000 / 7)::INT AS id, (i % 200000)::INT AS x, CASE WHEN i % 100 = 0 THEN (i / 100 % 50)::INT ELSE 0 END AS status FROM generate_series(0, 1999999) g(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT d.x FROM probed_ids s LEFT JOIN (SELECT * FROM probing_rows WHERE status = 0) d ON d.id = s.id LIMIT 100000) q WHERE x IS NULL;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT d.x FROM probed_ids s LEFT JOIN (SELECT * FROM probing_rows WHERE status = 0) d ON d.id = s.id GROUP BY d.x LIMIT 100000) q WHERE x IS NULL;
+----
+n
+0
+
+
+statement ok
+DROP TABLE probed_ids, probing_rows;
+
+
+statement ok
+RESET threads;

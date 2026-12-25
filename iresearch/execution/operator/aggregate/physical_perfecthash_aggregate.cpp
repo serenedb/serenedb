@@ -109,6 +109,7 @@ public:
 	//! The global aggregate hash table
 	std::unique_ptr<PerfectAggregateHashTable> ht;
 	optional_idx bound;
+	std::atomic<bool> has_enough_groups {false};
 
 	void PublishBound(const PhysicalPerfectHashAggregate &op, idx_t new_bound) {
 		absl::MutexLock l(lock);
@@ -147,6 +148,10 @@ std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
 
 SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, DataChunk &chunk,
                                                   OperatorSinkInput &input) const {
+	auto &gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+	if (gstate.has_enough_groups.load(std::memory_order_relaxed)) {
+		return SinkResultType::FINISHED;
+	}
 	auto &lstate = input.local_state.Cast<PerfectHashAggregateLocalState>();
 	DataChunk &group_chunk = lstate.group_chunk;
 	DataChunk &aggregate_input_chunk = lstate.aggregate_input_chunk;
@@ -184,9 +189,10 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, Dat
 	}
 	lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
 	if (const auto bound = lstate.ht->TakeNewBound(); bound.IsValid()) {
-		input.global_state.Cast<PerfectHashAggregateGlobalState>().PublishBound(*this, bound.GetIndex());
+		gstate.PublishBound(*this, bound.GetIndex());
 	}
 	if (stop_after_groups > 0 && lstate.ht->GroupCount() >= stop_after_groups) {
+		gstate.has_enough_groups.store(true, std::memory_order_relaxed);
 		return SinkResultType::FINISHED;
 	}
 	return SinkResultType::NEED_MORE_INPUT;

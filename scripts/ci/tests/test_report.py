@@ -1,7 +1,6 @@
 import json
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "scripts" / "ci")]
@@ -163,30 +162,18 @@ def test_a_change_with_few_uncovered_files_lists_them_all():
     assert f"```\n{summary}\n```" in body
 
 
-def test_the_comment_of_a_pr_counts_its_code_tests_and_docs_apart(tmp_path, monkeypatch):
-    files = [["iresearch/a.cpp", 1200, 2], ["server/b.h", 1, 0], ["tests/sqllogic/x.test", 300, 5],
-             ["scripts/ci/tests/test_report.py", 20, 0], ["docs/y.md", 3, 1], ["CLAUDE.md", 1, 1]]
-    posted = []
-
-    def gh(command, **options):
-        if "input" in options:
-            posted.append(options["input"])
-        listed = files if any("/pulls/7/files" in arg for arg in command) else []
-        return SimpleNamespace(stdout="".join(json.dumps(file) + "\n" for file in listed))
-
-    (tmp_path / "results").mkdir()
-    monkeypatch.setattr(report.subprocess, "run", gh)
-    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}}')
-    monkeypatch.setenv("PR_NUMBER", "7")
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"),
-                                      "--out", str(tmp_path / "report.md")])
-    report.main()
-    assert "| code | 2 | 1,201 | 2 |\n| tests | 2 | 320 | 5 |\n| docs | 2 | 4 | 2 |\n" in posted[0]
-    assert json.loads((tmp_path / "report.json").read_text())["size"]["code"] == (
-        {"files": 2, "added": 1201, "removed": 2})
+def size_report(outputs):
+    needs = {"prepare": {"result": "success", "outputs": outputs}}
+    return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
 
 
-def test_the_size_says_when_github_lists_only_a_part_of_the_files():
-    size = report.change_size(["a.cpp", 1, 0] for _ in range(report.GITHUB_FILE_LIMIT))
-    assert report.size_section(size)[-1] == "\nGitHub lists only the first 3,000 files."
+def test_the_size_of_the_change_is_a_table():
+    size = {"code": {"files": 2, "added": 1201, "removed": 2}, "tests": {"files": 0, "added": 0, "removed": 0}}
+    body, data = size_report({"size": json.dumps(size)})
+    assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
+
+
+def test_a_run_of_main_has_no_size():
+    unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
+    for outputs in ({}, {"size": unchanged}):
+        assert "Size of the change" not in size_report(outputs)[0]

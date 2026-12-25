@@ -19,8 +19,6 @@ CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
-GITHUB_FILE_LIMIT = 3000
-REPO = os.environ.get("GITHUB_REPOSITORY", "serenedb/serenedb")
 
 
 def job_keys(job, keys):
@@ -79,35 +77,14 @@ def load_bench(*dirs):
     return [json.loads(p.read_text()) for d in dirs if d for p in sorted(Path(d).glob("**/bench/summary.json"))]
 
 
-def kind_of(path):
-    if re.search(r"(^|/)tests?/", path):
-        return "tests"
-    return "docs" if path.startswith("docs/") or path.endswith(".md") else "code"
-
-
-def change_size(files):
-    size = {kind: {"files": 0, "added": 0, "removed": 0} for kind in ("code", "tests", "docs")}
-    for path, added, removed in files:
-        row = size[kind_of(path)]
-        row["files"] += 1
-        row["added"] += added
-        row["removed"] += removed
-    return size
-
-
-def load_size(pr):
-    out = subprocess.run(["gh", "api", "--paginate", f"repos/{REPO}/pulls/{pr}/files?per_page=100",
-                          "--jq", ".[] | [.filename, .additions, .deletions]"],
-                         stdout=subprocess.PIPE, text=True, check=True)
-    return change_size(json.loads(line) for line in out.stdout.splitlines())
+def load_size(needs):
+    return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
 
 
 def size_section(size):
-    lines = ["**Size of the change**", "", "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
-             *(f"| {kind} | {n['files']:,} | {n['added']:,} | {n['removed']:,} |" for kind, n in size.items())]
-    if sum(n["files"] for n in size.values()) >= GITHUB_FILE_LIMIT:
-        lines.append(f"\nGitHub lists only the first {GITHUB_FILE_LIMIT:,} files.")
-    return lines
+    return ["**Size of the change**, without comments and blank lines", "",
+            "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
+            *(f"| {kind} | {n['files']:,} | {n['added']:,} | {n['removed']:,} |" for kind, n in size.items())]
 
 
 def bench_warnings(benches, needs=None, limit=5):
@@ -161,7 +138,7 @@ def uncovered_row(d):
     return f"| `{d['file']}:{d['line']}` | {what} | {_code(code or '')} |"
 
 
-def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_coverage="", bench=(), size=None):
+def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_coverage="", bench=()):
     by_config = defaultdict(lambda: defaultdict(int))
     longest = defaultdict(float)
     shards = defaultdict(int)
@@ -223,7 +200,8 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                if red.intersection(tested) or failed.keys() - {BENCH} else "✅")
     if BENCH in failed or any(k[0] == BENCH for k in red):
         verdict += " · benchmarks ❌"
-    if size:
+    size = load_size(needs)
+    if any(n["files"] for n in size.values()):
         lines += ["", *size_section(size)]
     if coverage:
         lines += ["", "**Coverage of the change**", "", "```", *(budgeted_summary(c["summary"]) for c in coverage),
@@ -317,16 +295,17 @@ def render_comment(report_body, history):
 
 
 def post_comment(pr, report_body, entry):
-    out = subprocess.run(["gh", "api", "--paginate", f"repos/{REPO}/issues/{pr}/comments",
+    repo = os.environ.get("GITHUB_REPOSITORY", "serenedb/serenedb")
+    out = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments",
                           "--jq", f'.[] | select(.body | startswith("{MARKER}")) | {{id, body}}'],
                          stdout=subprocess.PIPE, text=True, check=True)
     found = [json.loads(line) for line in out.stdout.splitlines() if line.strip()]
     body = render_comment(report_body, updated_history(found[0]["body"] if found else "", entry))
     if found:
-        subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/issues/comments/{found[0]['id']}",
+        subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/comments/{found[0]['id']}",
                         "-F", "body=@-"], input=body, text=True, check=True, stdout=subprocess.DEVNULL)
     else:
-        subprocess.run(["gh", "api", f"repos/{REPO}/issues/{pr}/comments", "-F", "body=@-"],
+        subprocess.run(["gh", "api", f"repos/{repo}/issues/{pr}/comments", "-F", "body=@-"],
                        input=body, text=True, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -350,12 +329,10 @@ def main():
     options = run_options(json.loads(os.environ.get("REPORT_INPUTS", "{}") or "{}"))
     whole = Path(args.whole_coverage) if args.whole_coverage else None
     bench = load_bench(args.results)
-    pr = os.environ.get("PR_NUMBER")
     body, summary = build_report(metas, rows, needs, run_url,
                                  load_coverage(args.coverage),
                                  " · ".join(s for s in (sha and f"`{sha}`", options) if s),
-                                 whole.read_text() if whole and whole.is_file() else "", bench,
-                                 load_size(pr) if pr else None)
+                                 whole.read_text() if whole and whole.is_file() else "", bench)
     if args.bench_warnings:
         Path(args.bench_warnings).write_text("".join(f"{line}\n" for line in bench_warnings(bench, needs)))
     if args.status:
@@ -367,8 +344,8 @@ def main():
     if step:
         with open(step, "a") as fh:
             fh.write(body)
-    if pr:
-        post_comment(pr, body, {
+    if os.environ.get("PR_NUMBER"):
+        post_comment(os.environ["PR_NUMBER"], body, {
             "run": run_url.rsplit("/", 1)[-1], "url": run_url, "sha": sha, "options": options,
             "verdict": summary["verdict"], "time": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())})
     print(body)

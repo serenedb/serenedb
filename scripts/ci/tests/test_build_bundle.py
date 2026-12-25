@@ -63,3 +63,8 @@ def test_an_aws_vm_makes_the_compiler_cache_dir_for_builds_of_branches_whose_scr
     made = re.search(r"^install -d -o \$user_name -g \$user_name (.+)$",
                      (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text(), re.M).group(1).split()
     assert ccache in made
+
+
+def test_an_aws_vm_runs_sanitized_binaries_in_docker_seccomp_which_keeps_them_from_disabling_aslr():
+    assert re.search(r"^sysctl -w kernel\.randomize_va_space=0$",
+                     (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text(), re.M)

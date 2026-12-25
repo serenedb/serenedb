@@ -469,8 +469,7 @@ struct DictionaryScan final : SegmentScanState {
       std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
       view, std::make_unique<ImmutablePayloads>());
-    entries.dictionary =
-      irs::MakeRef<duckdb::DictionaryEntry>(std::move(view));
+    entries.dictionary = irs::MakeRef<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);

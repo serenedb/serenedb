@@ -35,7 +35,7 @@ create table table_with_null_reqs (
 statement error
 insert into table_with_null_reqs values ('value', NULL);
 ----
-<REGEX>:.*NOT NULL constraint failed.*table_with_null_reqs.b.*
+db error: ERROR: null value in column "b" of relation "table_with_null_reqs" violates not-null constraint
 
 
 statement ok

@@ -23,9 +23,9 @@ SELECT COUNT(*) FROM sdb_databases() WHERE database_name IN ('s1', 's2');
 count
 1
 
-# The catalog stores the entire connection string, including the port and database allocated for this test.
+# Every part of the connection string is an option, including the port and database allocated for this test.
 query
-SELECT database_name, path = 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS path_matches FROM sdb_databases() WHERE NOT internal AND database_name IN ('s1', 's2') ORDER BY database_name;
+SELECT database_name, type, temporary, options['port'] = '${PGPORT}' AS port_matches, options['dbname'] = '${__DATABASE__}' AS dbname_matches FROM sdb_databases() WHERE NOT internal AND database_name IN ('s1', 's2') ORDER BY database_name;
 ----
-database_name	path_matches
-s1	t
+database_name	type	temporary	port_matches	dbname_matches
+s1	postgres	t	t	t

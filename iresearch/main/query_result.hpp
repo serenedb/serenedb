@@ -16,10 +16,11 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -27,6 +28,7 @@
 #include <type_traits>
 
 namespace duckdb {
+
 class BoxRendererContext;
 struct BoxRendererConfig;
 class BufferedData;
@@ -91,22 +93,18 @@ class QueryResult : public BaseQueryResult {
 public:
 	//! Creates the handle of a freshly submitted query
 	DUCKDB_API QueryResult(std::shared_ptr<ClientContext> context, PreparedStatementData &statement,
-	                       std::vector<LogicalType> types, ClientProperties client_properties,
-	                       std::shared_ptr<BufferedData> buffer);
+	                       std::vector<LogicalType> types, std::shared_ptr<BufferedData> buffer);
 	//! Creates a detached result over an existing, finalized collection
 	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<Identifier> names,
-	                       std::unique_ptr<ColumnDataCollection> collection, ClientProperties client_properties);
+	                       std::unique_ptr<ColumnDataCollection> collection);
 	//! Creates a detached result over an existing, finalized retained collection of any format
 	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types,
 	                       std::vector<Identifier> names, std::unique_ptr<RetainedResultCollection> collection,
-	                       std::shared_ptr<ResultFormat> format, std::shared_ptr<ResultFormatGlobalState> format_state,
-	                       ClientProperties client_properties);
+	                       std::shared_ptr<ResultFormat> format, std::shared_ptr<ResultFormatGlobalState> format_state);
 	//! Creates an unsuccessful query result with error condition
 	DUCKDB_API explicit QueryResult(ErrorData error);
 	DUCKDB_API ~QueryResult() override;
 
-	//! Properties from the client context
-	ClientProperties client_properties;
 	//! The next result (if any)
 	std::unique_ptr<QueryResult> next;
 
@@ -114,33 +112,38 @@ public:
 	//! Deduplicate column names for interop with external libraries: a repeated name becomes the name, `separator`
 	//! and the lowest repetition number no column has. `can_rename` restricts which repeated names may be renamed -
 	//! a repeated name it rejects is left alone
-	static void DeduplicateColumns(std::vector<Identifier> &names,
+	static bool DeduplicateColumns(std::vector<Identifier> &names,
 	                               const std::function<bool(const Identifier &)> &can_rename = nullptr,
 	                               const std::string &separator = ":");
-	static void DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
+	static bool DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
 	template <class NAME_OF, class RENAME, class CAN_RENAME>
-	static void DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
+	static bool DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
 	                             const std::string &separator) {
-		case_insensitive_set_t taken;
+		irs::containers::FlatHashSet<std::string> taken;
 		taken.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
 			taken.insert(name_of(i));
 		}
-		case_insensitive_set_t seen;
-		seen.reserve(count);
+		if (taken.size() == count) {
+			return false;
+		}
+		irs::containers::FlatHashMap<std::string, idx_t> numbers;
+		numbers.reserve(count);
+		bool any_renamed = false;
 		for (idx_t i = 0; i < count; i++) {
 			const std::string &name = name_of(i);
-			if (seen.insert(name).second || !can_rename(i)) {
+			const auto [number, is_first] = numbers.try_emplace(name, 0);
+			if (is_first || !can_rename(i)) {
 				continue;
 			}
-			idx_t index = 1;
-			auto renamed = absl::StrCat(name, separator, index);
-			while (!taken.insert(renamed).second) {
-				renamed = absl::StrCat(name, separator, ++index);
-			}
-			seen.insert(renamed);
+			std::string renamed;
+			do {
+				renamed = absl::StrCat(name, separator, ++number->second);
+			} while (!taken.insert(renamed).second);
 			rename(i, std::move(renamed));
+			any_renamed = true;
 		}
+		return any_renamed;
 	}
 
 public:
@@ -221,7 +224,7 @@ public:
 	}
 
 private:
-	std::unique_ptr<ClientContextLock> LockContext();
+	ClientContextLock LockContext();
 	void CheckExecutableInternal(ClientContextLock &lock);
 	bool IsOpenInternal(ClientContextLock &lock);
 	//! Records that this result is no longer the connection's active query, the way an interrupt is
@@ -230,13 +233,11 @@ private:
 	void CompleteInternal(ClientContextLock &lock);
 	void HandleFetchFailure(ClientContextLock &lock, ErrorData error);
 	//! Ends the query and records a commit failure on this result without throwing
-	void EndQuery(ClientContextLock &lock, bool invalidate_transaction = false);
+	void EndQuery(ClientContextLock &lock);
 	[[noreturn]] void ThrowNoCollection() const;
 	bool IsCollected() const {
 		return collection != nullptr;
 	}
-	//! A result without a buffer is in the chunk format, with a state built from its own metadata
-	void InitializeChunkFormatState();
 	//! Takes the rows only: the handle already holds the format and state its buffer settled at submission
 	void AdoptCollected(QueryResult &produced);
 	DUCKDB_API void PrepareCollected(const char *expected);

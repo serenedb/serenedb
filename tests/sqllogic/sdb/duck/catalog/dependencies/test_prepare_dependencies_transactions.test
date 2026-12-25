@@ -32,8 +32,7 @@ connection con2
 statement error
 EXECUTE v
 ----
-db error: ERROR: Table with name integers does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: relation "integers" does not exist<slt:ignore>
 
 
 # if we try to drop integers we get a conflict though

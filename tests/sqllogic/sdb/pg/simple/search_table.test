@@ -180,16 +180,35 @@ statement ok
 DROP INDEX search_dml_inv_idx;
 
 
-statement error
+statement ok
+BEGIN;
+
+
+statement ok
 ALTER TABLE search_dml DROP COLUMN a;
+
+
+query
+SELECT count(*) AS keys FROM pg_constraint
+WHERE conrelid = 'search_dml'::regclass AND contype = 'p';
 ----
-db error: ERROR: Cannot drop column a because there is a PRIMARY KEY constraint that depends on it
+keys
+0
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+ALTER TABLE search_dml ALTER COLUMN a TYPE BIGINT;
 
 
 statement error
-ALTER TABLE search_dml ALTER COLUMN a TYPE BIGINT;
+INSERT INTO search_dml VALUES (9, 'again');
 ----
-db error: ERROR: Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified
+db error: ERROR: duplicate key value violates unique constraint "search_dml_pkey"
+DETAIL: Key (a)=(9) already exists.
 
 
 statement ok
@@ -897,7 +916,7 @@ DROP SCHEMA drop_mix CASCADE;
 statement error
 SELECT * FROM drop_mix.t_search;
 ----
-db error: ERROR: Table with name "drop_mix.t_search" does not exist because schema "drop_mix" does not exist.
+db error: ERROR: relation "drop_mix.t_search" does not exist<slt:ignore>
 
 
 # The schema name is free again -- cascade removed both tables cleanly.

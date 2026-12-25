@@ -8,7 +8,7 @@ EXPLAIN (FORMAT compact) SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELEC
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-  UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
     PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
       CTE (est=1) CTE Name: __common_subplan_1; Table Index: 143; Execution Mode: PIPELINE_DEPENDENT
         UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
@@ -16,7 +16,7 @@ PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_su
         CROSS_PRODUCT
           CTE_SCAN (est=1) CTE Index: 143
           PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-            UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+            UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
               PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                 CTE (est=1) CTE Name: __common_subplan_2; Table Index: 147; Execution Mode: PIPELINE_DEPENDENT
                   UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
@@ -24,7 +24,7 @@ PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_su
                   CROSS_PRODUCT
                     CTE_SCAN (est=1) CTE Index: 147
                     PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                      UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                      UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                         PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                           CTE (est=1) CTE Name: __common_subplan_3; Table Index: 151; Execution Mode: PIPELINE_DEPENDENT
                             UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
@@ -32,29 +32,29 @@ PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_su
                             CROSS_PRODUCT
                               CTE_SCAN (est=1) CTE Index: 151
                               PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                                UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                                UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                                   PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                                     CROSS_PRODUCT
                                       UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
                                         IRESEARCH_SCAN (est=20) Table: csn_t; Projections: a; Column Filter: (b = 4)
                                       PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                                        UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                                        UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                                           PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                                             CROSS_PRODUCT
                                               UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
                                                 IRESEARCH_SCAN (est=20) Table: csn_t; Projections: a; Column Filter: (b = 3)
                                               PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                                                UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                                                UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                                                   PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                                                     CROSS_PRODUCT
                                                       CTE_SCAN (est=1) CTE Index: 143
                                                       PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                                                        UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                                                        UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                                                           PROJECTION (est=1) Projections: (max(a) + SUBQUERY)
                                                             CROSS_PRODUCT
                                                               CTE_SCAN (est=1) CTE Index: 147
                                                               PROJECTION (est=1) Projections: CASE  WHEN ((#1 > 1)) THEN (__internal_second_subquery_row()) ELSE #0 END
-                                                                UNGROUPED_AGGREGATE (est=1) Aggregates: "\\"first\\"(#0), count_star()"
+                                                                UNGROUPED_AGGREGATE (est=1) Aggregates: first(#0), count_star()
                                                                   PROJECTION (est=1) Projections: (max(a) + CAST(SUBQUERY AS BIGINT))
                                                                     CROSS_PRODUCT
                                                                       CTE_SCAN (est=1) CTE Index: 151

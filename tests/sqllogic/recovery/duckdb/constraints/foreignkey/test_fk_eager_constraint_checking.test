@@ -50,4 +50,4 @@ SELECT 1;
 # The over-eager constraint checking fix is not yet supported for FKs, thus, we throw a constraint violation.
 # serened checks a foreign key only when a key changes, as PostgreSQL does, so the payload update passes
 statement ok
-UPDATE fk_db.tbl_pk SET payload = {'v': 'new hello', 'i': [7]} WHERE i = 1;
+UPDATE fk_db.public.tbl_pk SET payload = {'v': 'new hello', 'i': [7]} WHERE i = 1;

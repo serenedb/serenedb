@@ -384,7 +384,8 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
     Fail(_reader.Finish());
   }
   if (const auto status = _reader.GetHead().status; status != 200) {
-    std::string text(kErrorLimit, '\0');
+    std::string text;
+    text.resize_and_overwrite(kErrorLimit, [](char*, size_t n) { return n; });
     text.resize(ReadUpTo(text));
     Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }

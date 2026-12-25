@@ -228,14 +228,6 @@ void IcebergTableSet::Scan(ClientContext &context, const std::function<void(Cata
 	}
 }
 
-void IcebergTableSet::ScanTables(ClientContext &context, const std::function<void(IcebergTable &)> &callback) {
-	absl::MutexLock lock(entry_lock);
-	LoadEntriesInternal(context);
-	for (auto &entry : entries) {
-		callback(*entry.second);
-	}
-}
-
 void IcebergTableSet::DropEntry(ClientContext &context, DropInfo &info, bool delete_entry) {
 	absl::MutexLock lock(entry_lock);
 	auto table_name = info.GetQualifiedName().Name();

@@ -439,7 +439,7 @@ struct StringData {
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
 			auto next_capacity = NextPowerOfTwo(value.GetSize());
-			data = std::make_unique<data_t[]>(next_capacity);
+			data = std::make_unique_for_overwrite<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
 		memcpy(data.get(), value.GetData(), value.GetSize());

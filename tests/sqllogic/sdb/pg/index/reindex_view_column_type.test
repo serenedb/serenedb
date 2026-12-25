@@ -1,0 +1,103 @@
+control substitution on
+
+# A view over files keeps the types of its columns. REINDEX fills the index with
+# the values converted to them, and leaves it as it was when one doesn't convert.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY rvct_dict AS split_text()
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT 1::INT AS id, 7 AS code, 'first' AS body) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement ok
+CREATE VIEW rvct_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/rvct.parquet');
+
+
+statement ok
+CREATE INDEX rvct_idx ON rvct_v USING inverted (id, (id + 1), code, body rvct_dict);
+
+
+query
+SELECT id, code, body FROM rvct_idx WHERE id = 1;
+----
+id	code	body
+1	7	first
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (3::BIGINT, '77', 'second'), (2, '8', 'third')) t(id, code, body)) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement ok
+REINDEX INDEX rvct_idx;
+
+
+query
+SELECT id, code, body, pg_typeof(id) AS of_id, pg_typeof(code) AS of_code FROM rvct_idx WHERE id = 3;
+----
+id	code	body	of_id	of_code
+3	77	second	integer	integer
+
+
+query
+SELECT id FROM rvct_idx WHERE id + 1 = 4;
+----
+id
+3
+
+
+query
+SELECT id FROM rvct_idx WHERE code < 10;
+----
+id
+2
+
+
+query
+SELECT id FROM rvct_idx WHERE body @@ 'second';
+----
+id
+3
+
+
+# A second REINDEX has nothing to do.
+statement ok
+REINDEX INDEX rvct_idx;
+
+
+query
+SELECT id, code, body FROM rvct_idx ORDER BY id;
+----
+id	code	body
+2	8	third
+3	77	second
+
+
+statement ok
+COPY (SELECT 5000000000 AS id, '9' AS code, 'fourth' AS body) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement error
+REINDEX INDEX rvct_idx;
+----
+db error: ERROR: Type INT64 with value 5000000000 can't be cast because the value is out of range for the destination type INT32<slt:ignore>
+
+
+statement ok
+COPY (SELECT 4 AS id, 'x9' AS code, 'fourth' AS body) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement error
+REINDEX INDEX rvct_idx;
+----
+db error: ERROR: Could not convert string 'x9' to INT32<slt:ignore>
+
+
+query
+SELECT count(*) AS n FROM rvct_idx;
+----
+n
+2

@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: DDL from a separate ClientContext must become visible without an explicit pg_clear_cache() call
+# description: DDL from a separate ClientContext must become visible without an explicit sdb_clear_server_cache() call
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -18,9 +18,6 @@ DETACH pg_admin_${__DATABASE__};
 connection con1
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
-
-statement ok
-SET GLOBAL pg_staleness_query_enabled = TRUE
 
 connection con1
 statement ok
@@ -49,7 +46,7 @@ connection con2
 statement ok
 CREATE TABLE ext_ddl_visibility_tbl AS SELECT 1 AS x
 
-# con1: re-query without any pg_clear_cache() call from either connection
+# con1: re-query without any sdb_clear_server_cache() call from either connection
 connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 's' AND table_name = 'ext_ddl_visibility_tbl'
@@ -73,6 +70,3 @@ USE ${__DATABASE__}
 connection con2
 statement ok
 DETACH s2
-
-statement ok
-RESET GLOBAL pg_staleness_query_enabled

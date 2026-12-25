@@ -105,7 +105,7 @@ uint32_t HashGrouping::PartitionTable::Find(const hash_t hash) {
 HashGrouping::HashGrouping(ClientContext &client, const HashedSort &hashed_sort, TupleDataCollection &rows,
                            std::vector<Batch> batches_p, const idx_t max_sort_rows, const bool has_single_hash)
     : client(client), hashed_sort(hashed_sort), rows(rows), batches(std::move(batches_p)),
-      max_sort_rows(std::min<idx_t>(max_sort_rows, NumericLimits<int32_t>::Maximum())),
+      max_sort_rows(std::min<idx_t>(max_sort_rows, std::numeric_limits<int32_t>::max())),
       has_single_hash(has_single_hash), count(rows.Count()),
       unit_rows(count <= SINGLE_UNIT_ROWS ? SINGLE_UNIT_ROWS : SHARED_UNIT_ROWS),
       units((count + unit_rows - 1) / unit_rows),

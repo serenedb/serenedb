@@ -47,14 +47,15 @@ statement ok
 REVOKE CONNECT ON DATABASE ${__DATABASE__} FROM efw_carol;
 
 
+# The wrappers are the server's: grants that other files make at the same time
+# stand beside the ones made here.
 query
-SELECT fdwname, fdwacl FROM pg_foreign_data_wrapper ORDER BY fdwname;
+SELECT fdwname, item
+FROM pg_foreign_data_wrapper, unnest(fdwacl::text[]) AS item
+WHERE item LIKE '%efw\_%'
+ORDER BY fdwname, item;
 ----
-fdwname	fdwacl
-clickhouse_fdw	NULL
-iceberg_fdw	NULL
-postgres_fdw	NULL
-serenedb_fdw	NULL
+fdwname	item
 
 
 connection c_alice user=efw_alice password=efw_pw
@@ -82,10 +83,14 @@ GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_alice WITH GRANT OPTION;
 
 
 query
-SELECT fdwacl FROM pg_foreign_data_wrapper WHERE fdwname = 'postgres_fdw';
+SELECT item
+FROM pg_foreign_data_wrapper, unnest(fdwacl::text[]) AS item
+WHERE fdwname = 'postgres_fdw' AND (item LIKE '%efw\_%' OR item LIKE 'postgres=%')
+ORDER BY item;
 ----
-fdwacl
-{postgres=U/postgres,efw_alice=U*/postgres}
+item
+efw_alice=U*/postgres
+postgres=U/postgres
 
 
 query
@@ -112,10 +117,14 @@ GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
 
 
 query
-SELECT fdwacl FROM pg_foreign_data_wrapper WHERE fdwname = 'postgres_fdw';
+SELECT item
+FROM pg_foreign_data_wrapper, unnest(fdwacl::text[]) AS item
+WHERE fdwname = 'postgres_fdw' AND item LIKE '%efw\_%'
+ORDER BY item;
 ----
-fdwacl
-{postgres=U/postgres,efw_alice=U*/postgres,efw_bob=U/efw_alice}
+item
+efw_alice=U*/postgres
+efw_bob=U/efw_alice
 
 
 query
@@ -165,11 +174,14 @@ REVOKE ALL ON FOREIGN DATA WRAPPER clickhouse_fdw FROM efw_carol;
 
 
 query
-SELECT fdwname, fdwacl FROM pg_foreign_data_wrapper WHERE fdwacl IS NOT NULL ORDER BY fdwname;
+SELECT fdwname, item
+FROM pg_foreign_data_wrapper, unnest(fdwacl::text[]) AS item
+WHERE fdwname IN ('clickhouse_fdw', 'postgres_fdw') AND (item LIKE '%efw\_%' OR item LIKE 'postgres=%')
+ORDER BY fdwname, item;
 ----
-fdwname	fdwacl
-clickhouse_fdw	{postgres=U/postgres}
-postgres_fdw	{postgres=U/postgres}
+fdwname	item
+clickhouse_fdw	postgres=U/postgres
+postgres_fdw	postgres=U/postgres
 
 
 statement error

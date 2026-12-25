@@ -75,12 +75,16 @@ A `DROP` statement may name several objects of one kind, separated by commas. Th
 
 <SqlLogicTest id="reference/sql/statements/drop/example_016" />
 
+An argument list after the name of a function or macro, scalar or table, drops one of its [overloads](./create-macro.md#overloading).
+
 The following dependencies are tracked and thus will raise an error if the user tries to drop the object in the first column without the `CASCADE` modifier:
 
 | Dropped object | What depends on it | What `CASCADE` drops with it |
 | --- | --- | --- |
-| `SCHEMA` | Every object in the schema, nested schemas included | The objects |
-| Any other object | A view, function or macro that uses it | The view, function or macro |
+| `SCHEMA` | Every object in the schema | The objects |
+| `SERVER` | A view, function or trigger that reads through it | The view, function or trigger |
+| Any other object | A view or function that uses it | The view or function |
+| `TYPE`, `SEQUENCE`, `FUNCTION`, `MACRO` | A macro that uses it as the type or in the default of a parameter | The macro |
 | `TABLE` | A foreign key that references it | The foreign key |
 | `TABLE` | A trigger on another table that uses it | The trigger |
 | `SEQUENCE` | A column default that uses it | The default |
@@ -90,11 +94,16 @@ The following dependencies are tracked and thus will raise an error if the user 
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |
 
+Temporary objects of the session count too: a table can't be dropped while a temporary view reads it. Those of other sessions don't, they fail once the object is gone.
+
 These uses are not tracked. The object is dropped, and what uses it fails afterwards:
 
-- A view or function that reads through a [foreign server](./create-server.md).
+- A [macro](./create-macro.md#text-of-a-macro) that names the object in its text.
+- A function or procedure whose body is a string that names the object.
 - A [job](./create-job.md) that names the object in its body.
-- An index on a [temporary table](./create-table.md#temporary-tables) that uses the text search dictionary.
+- A view, function or trigger that reads a table of a [foreign server](./create-server.md), when the table goes on that server.
+
+A [secret](./create-secret.md) that a server uses can't be dropped, with `CASCADE` neither: give the server another one with `ALTER SERVER`, or replace the secret.
 
 ### Dependencies on Views
 
@@ -104,7 +113,7 @@ Views that reference a table are tracked as dependents of that table. If a view 
 
 ### Dependencies across Databases
 
-A view or macro may read objects of another database, and a table may take a column default (`nextval`) or a column type from one. Those references are tracked the same way: dropping the referenced object with `RESTRICT` is rejected, and so is `DROP DATABASE` while an object of another database depends on one of its objects. `CASCADE` also drops a dependent view or macro in the other database; a dependent table stays, and a column default that used a dropped sequence is removed:
+A view or function may read objects of another database, and a table may take a column default (`nextval`) or a column type from one. Those references are tracked the same way: dropping the referenced object with `RESTRICT` is rejected, and so is `DROP DATABASE` while an object of another database depends on one of its objects. `CASCADE` also drops a dependent view or function in the other database; a dependent table stays, and a column default that used a dropped sequence is removed:
 
 <SqlLogicTest id="sql/statements/drop/cross_database_dependency/example_013" />
 

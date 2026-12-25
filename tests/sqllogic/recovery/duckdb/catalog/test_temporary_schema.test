@@ -30,7 +30,7 @@ CREATE OR REPLACE TEMPORARY SCHEMA zzz
 
 
 statement error
-CREATE TEMPORARY SCHEMA temp.zzz
+CREATE TEMPORARY SCHEMA pg_temp.zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*
 

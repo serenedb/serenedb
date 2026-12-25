@@ -80,7 +80,7 @@ BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
 		}
 	};
 
-	auto result = BindExpression(expr.RightMutable(), depth, false);
+	auto result = Bind(expr.RightMutable(), depth);
 	std::move(pop_lambda_binding).Invoke();
 
 	if (result.HasError()) {

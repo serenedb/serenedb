@@ -41,7 +41,7 @@ A query in parentheses can have an `ORDER BY` of its own. The result then has th
 
 ### `UNION [ALL] BY NAME`
 
-The `UNION [ALL] BY NAME` clause can be used to combine rows from different tables by name, instead of by position. `UNION BY NAME` does not require both queries to have the same number of columns. Any columns that are only found in one of the queries are filled with `NULL` values for the other query.
+The `UNION [ALL] BY NAME` clause can be used to combine rows from different tables by name, instead of by position. `UNION BY NAME` does not require both queries to have the same number of columns. Any columns that are only found in one of the queries are filled with `NULL` values for the other query. Names that differ only in [letter case](../identifiers-and-keywords.md#columns-in-queries) name one column, which keeps the spelling of the first query.
 
 Take the following tables for example:
 

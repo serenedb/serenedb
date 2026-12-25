@@ -13,7 +13,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # internal issue 1576
 statement ok
@@ -132,7 +132,7 @@ true	false	true	false
 
 # this should lead to a plan where both all-NULL columns (varchar j and bigint k) are compressed
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 query
 explain select * from read_parquet('${__TEST_DIR__}/cm*.parquet', union_by_name=true) order by i
@@ -145,7 +145,7 @@ statement ok
 call dbgen(sf=0.01)
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 # tpch q1 should use perfect hash aggregate
 query
@@ -175,7 +175,7 @@ ORDER BY
 physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # test that we're compressing lineitem
 query

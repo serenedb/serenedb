@@ -20,8 +20,11 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <chrono>
 #include <cstdint>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -150,10 +153,21 @@ struct ConnInfo {
   bool operator==(const ConnInfo&) const = default;
 };
 
+struct ConnInfoValue {
+  std::string_view name;
+  std::string value;
+};
+
 std::string HomeFile(std::string_view name);
 bool FileExists(const std::string& path);
 
+void ParseKeywordValues(
+  std::string_view text,
+  absl::FunctionRef<void(std::string_view name, std::string value)> store);
+std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo);
+std::string WithoutSecrets(std::string_view conninfo);
 ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults);
+ConnInfo ParseConnInfo(std::span<const ConnInfoValue> given, bool use_defaults);
 
 bool NamesServerFiles(std::string_view conninfo);
 
@@ -161,9 +175,28 @@ std::string PasswordFromFile(const ConnInfo& conninfo, const ConnHost& host);
 
 void ArrangeHosts(ConnInfo& conninfo, uint64_t seed, bool any_session);
 
-std::string_view SslModeName(SslMode mode);
-
 std::span<const Encryption> EncryptionOrder(const ConnInfo& conninfo,
                                             const ConnHost& host);
 
 }  // namespace irs::pg
+
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<irs::pg::SslMode>(
+  irs::pg::SslMode mode) noexcept {
+  switch (mode) {
+    case irs::pg::SslMode::Disable:
+      return "disable";
+    case irs::pg::SslMode::Allow:
+      return "allow";
+    case irs::pg::SslMode::Prefer:
+      return "prefer";
+    case irs::pg::SslMode::Require:
+      return "require";
+    case irs::pg::SslMode::VerifyCa:
+      return "verify-ca";
+    case irs::pg::SslMode::VerifyFull:
+      return "verify-full";
+  }
+  return default_tag;
+}

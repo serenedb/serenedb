@@ -37,7 +37,7 @@ statement ok
 CALL dsdgen(sf=0.01, catalog='db1');
 
 statement ok
-SELECT COUNT(*) FROM db1.call_center
+SELECT COUNT(*) FROM db1.public.call_center
 
 statement ok
 CREATE SCHEMA db1.test_schema

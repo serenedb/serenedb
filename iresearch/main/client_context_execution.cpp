@@ -24,7 +24,6 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/plan_uses.h"
 #include "catalog/session.h"
 #include "catalog/source.h"
 #include "catalog/transaction.h"
@@ -506,9 +505,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
     prepared->physical_plan =
       PhysicalPlanGenerator{*this}.Plan(std::move(planner.plan));
   }
-  if (uses) {
-    uses->Finish(*this);
-  }
+  uses = nullptr;
   ReleaseShellResult(*this);
   return prepared;
 }

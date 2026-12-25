@@ -5118,6 +5118,33 @@ def test_the_time_between_two_pages_does_not_count(conn):
         conn.run_ok("RESET max_execution_time")
 
 
+def test_a_prepare_sent_over_the_extended_protocol_follows_its_table(conn):
+    _drop(conn, "ps_followed")
+    try:
+        conn.run_ok("CREATE TABLE ps_followed(a int4)")
+        conn.run_ok("INSERT INTO ps_followed VALUES (1)")
+        conn.run_ok("PREPARE ps_follows AS SELECT * FROM ps_followed")
+        assert first_field(conn.run_ok("EXECUTE ps_follows")) == b"1"
+        conn.run_ok("DROP TABLE ps_followed")
+        conn.run_ok("CREATE TABLE ps_followed(a int4)")
+        conn.run_ok("INSERT INTO ps_followed VALUES (2)")
+        assert first_field(conn.run_ok("EXECUTE ps_follows")) == b"2"
+    finally:
+        conn.run("DEALLOCATE ALL")
+        _drop(conn, "ps_followed")
+
+
+def test_a_prepare_planned_at_every_execution_is_sent_over_the_extended_protocol(conn):
+    try:
+        conn.run_ok("PREPARE ps_planned AS SELECT count(*) FROM (SELECT unnest($1::int4[]) AS x) t WHERE x > 1")
+        for _ in range(2):
+            assert first_field(conn.run_ok("EXECUTE ps_planned('{1,2,3}')")) == b"2"
+        conn.run_ok("PREPARE ps_wrapped AS EXECUTE ps_planned('{4,5}')")
+        assert first_field(conn.run_ok("EXECUTE ps_wrapped")) == b"2"
+    finally:
+        conn.run("DEALLOCATE ALL")
+
+
 def test_a_cancel_between_two_pages_does_nothing(conn):
     other = WireConn()
     try:

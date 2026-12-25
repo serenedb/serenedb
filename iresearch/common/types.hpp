@@ -400,9 +400,10 @@ struct LogicalType {
 
 	// copy assignment
 	inline LogicalType &operator=(const LogicalType &other) {
-		other.type_info_.get().AddRef();
+		const auto info = other.type_info_;
+		info.get().AddRef();
 		type_info_.get().Release();
-		type_info_ = other.type_info_;
+		type_info_ = info;
 		return *this;
 	}
 	// move assignment

@@ -91,6 +91,7 @@ class ClickHouseExchange final {
   [[noreturn]] void ThrowFrom(std::string_view read);
 
  private:
+  std::string Rest(std::string_view read);
   void Cancel() const;
   [[noreturn]] void ThrowRemote(std::string_view message) const;
   [[noreturn]] void ThrowUnanswered();

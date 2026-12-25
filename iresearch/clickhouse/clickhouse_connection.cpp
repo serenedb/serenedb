@@ -326,8 +326,7 @@ ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
     ThrowUnanswered();
   }
   if (const auto status = _reader.GetHead().status; status != 200) {
-    std::string text(kErrorBytes, '\0');
-    text.resize(ReadUpTo(text));
+    const auto text = Rest({});
     ThrowRemote(text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }
 }
@@ -424,11 +423,16 @@ void ClickHouseExchange::ThrowBroken(std::string_view reason) const {
                   ERR_CONTEXT("remote SQL command: ", _sql));
 }
 
-void ClickHouseExchange::ThrowFrom(std::string_view read) {
+std::string ClickHouseExchange::Rest(std::string_view read) {
   std::string text{read};
-  const auto size = text.size();
-  text.resize(size + kErrorBytes);
-  text.resize(size + ReadUpTo(std::span{text}.subspan(size)));
+  text.resize_and_overwrite(read.size() + kErrorBytes,
+                            [](char*, size_t size) { return size; });
+  text.resize(read.size() + ReadUpTo(std::span{text}.subspan(read.size())));
+  return text;
+}
+
+void ClickHouseExchange::ThrowFrom(std::string_view read) {
+  const auto text = Rest(read);
   if (!text.contains(kCode)) {
     ThrowBroken("the answer ends too early");
   }

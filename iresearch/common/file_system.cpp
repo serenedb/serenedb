@@ -170,7 +170,7 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string &path) {
 }
 
 std::string FileSystem::GetWorkingDirectory() {
-	auto buffer = std::make_unique<char[]>(PATH_MAX);
+	auto buffer = std::make_unique_for_overwrite<char[]>(PATH_MAX);
 	char *ret = getcwd(buffer.get(), PATH_MAX);
 	if (!ret) {
 		throw IOException("Could not get working directory!");

@@ -40,4 +40,6 @@ struct DuckDBArrowSchemaHolder {
 	std::vector<std::unique_ptr<char[]>> extension_format;
 };
 
+std::unique_ptr<char[]> AddName(std::string_view name);
+
 } // namespace duckdb

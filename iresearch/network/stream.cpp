@@ -438,7 +438,9 @@ std::string EndPointBinding(X509* certificate) {
   if (der_size <= 0) {
     return {};
   }
-  std::string binding(EVP_MAX_MD_SIZE, '\0');
+  std::string binding;
+  binding.resize_and_overwrite(EVP_MAX_MD_SIZE,
+                               [](char*, size_t n) { return n; });
   unsigned int size = 0;
   const int ok = EVP_Digest(der, static_cast<size_t>(der_size),
                             reinterpret_cast<unsigned char*>(binding.data()),

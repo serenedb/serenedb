@@ -106,8 +106,8 @@ struct CombineState : public FunctionLocalState {
 
 	explicit CombineState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-	      state_buffer0(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      state_buffer1(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer0(std::make_unique_for_overwrite<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer1(std::make_unique_for_overwrite<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
 	}
 };
@@ -129,7 +129,7 @@ struct FinalizeState : public FunctionLocalState {
 
 	explicit FinalizeState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-	      state_buffer(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer(std::make_unique_for_overwrite<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      addresses(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
 	}
 };
@@ -483,7 +483,7 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx
 	auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
 
 	auto aligned_size = layout.total_state_size;
-	std::unique_ptr<data_t[]> temp_state_buf = std::make_unique<data_t[]>(count * aligned_size);
+	std::unique_ptr<data_t[]> temp_state_buf = std::make_unique_for_overwrite<data_t[]>(count * aligned_size);
 
 	auto state_values = states.Values<data_ptr_t>();
 

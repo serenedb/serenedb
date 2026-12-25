@@ -672,7 +672,8 @@ std::string ToJson(std::string_view text) {
 }
 
 std::string MinifyJson(std::string_view json) {
-  std::string out(json.size(), '\0');
+  std::string out;
+  out.resize_and_overwrite(json.size(), [](char*, size_t n) { return n; });
   size_t size = 0;
   if (simdjson::minify(json.data(), json.size(), out.data(), size) !=
       simdjson::SUCCESS) {

@@ -128,14 +128,8 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 		return;
 	}
 
-	auto format = std::make_unique<char[]>(extension.extension_metadata.GetArrowFormat().size() + 1);
-	idx_t i = 0;
-	for (const auto &c : extension.extension_metadata.GetArrowFormat()) {
-		format[i++] = c;
-	}
-	format[i++] = '\0';
 	// We do the default way of populating the schema
-	root_holder.extension_format.emplace_back(std::move(format));
+	root_holder.extension_format.push_back(AddName(extension.extension_metadata.GetArrowFormat()));
 
 	child.format = root_holder.extension_format.back().get();
 	ArrowSchemaMetadata schema_metadata;

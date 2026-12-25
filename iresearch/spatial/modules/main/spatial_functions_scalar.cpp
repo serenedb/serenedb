@@ -3862,9 +3862,7 @@ struct ST_Hilbert {
 			    if (Geometry::GetExtent(geom.val, extent, NanOrdinate::MISSING) == 0) {
 				    throw InvalidInputException("ST_Hilbert(geom, bounds) does not support empty geometries");
 			    }
-			    const auto x = extent.HasX() ? GetCenter(extent.x_min, extent.x_max) : bounds.a_val;
-			    const auto y = extent.HasY() ? GetCenter(extent.y_min, extent.y_max) : bounds.b_val;
-			    return Encode(x, y, bounds);
+			    return Encode(GetCenter(extent.x_min, extent.x_max), GetCenter(extent.y_min, extent.y_max), bounds);
 		    });
 	}
 

@@ -183,7 +183,7 @@ no_x	no_y	no_ordinate
 
 query
 SELECT id, ST_Hilbert(outside::GEOMETRY, box) = ST_Hilbert(edge::GEOMETRY, box) AS like_the_edge
-FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)')) v(id, outside, edge)
+FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)'), (6, 'POINT(5 inf)', 'POINT(5 10)')) v(id, outside, edge)
 ORDER BY id;
 ----
 id	like_the_edge
@@ -192,6 +192,7 @@ id	like_the_edge
 3	t
 4	t
 5	t
+6	t
 
 query
 SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative;

@@ -35,9 +35,9 @@ std::unique_ptr<GlobalSinkState> PhysicalCreateType::GetGlobalSinkState(ClientCo
 SinkResultType PhysicalCreateType::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &gstate = input.global_state.Cast<CreateTypeGlobalState>();
 	idx_t total_row_count = gstate.size + chunk.size();
-	if (total_row_count > NumericLimits<uint32_t>::Maximum()) {
+	if (total_row_count > std::numeric_limits<uint32_t>::max()) {
 		throw InvalidInputException("Attempted to create ENUM of size %llu, which exceeds the maximum size of %llu",
-		                            total_row_count, NumericLimits<uint32_t>::Maximum());
+		                            total_row_count, std::numeric_limits<uint32_t>::max());
 	}
 	if (total_row_count > gstate.capacity) {
 		// We must resize our result vector

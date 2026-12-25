@@ -138,8 +138,7 @@ CachedGlobalSettings::CachedGlobalSettings(const GlobalUserSettings &global_user
 //===--------------------------------------------------------------------===//
 // LocalUserSettings
 //===--------------------------------------------------------------------===//
-LocalUserSettings::~LocalUserSettings() {
-}
+LocalUserSettings::~LocalUserSettings() = default;
 
 void LocalUserSettings::SetUserSetting(idx_t setting_index, Value target_value) {
 	settings_map.SetUserSetting(setting_index, std::move(target_value));

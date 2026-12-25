@@ -25,19 +25,10 @@ struct DependencyFlags {
 public:
 	DependencyFlags() : value(0) {
 	}
-	DependencyFlags(const DependencyFlags &other) : value(other.value) {
-	}
+	DependencyFlags(const DependencyFlags &other) = default;
 	virtual ~DependencyFlags() = default;
-	DependencyFlags &operator=(const DependencyFlags &other) {
-		value = other.value;
-		return *this;
-	}
-	bool operator==(const DependencyFlags &other) const {
-		return other.value == value;
-	}
-	bool operator!=(const DependencyFlags &other) const {
-		return !(*this == other);
-	}
+	DependencyFlags &operator=(const DependencyFlags &other) = default;
+	bool operator==(const DependencyFlags &other) const = default;
 
 public:
 	virtual std::string ToString() const = 0;
@@ -159,9 +150,7 @@ public:
 	Identifier name;
 
 public:
-	bool operator==(const SubDependency &other) const {
-		return other.alter == alter && other.name == name;
-	}
+	bool operator==(const SubDependency &other) const = default;
 
 public:
 	void Serialize(Serializer &serializer) const;

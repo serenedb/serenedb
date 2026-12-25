@@ -29,8 +29,7 @@ LogicalOperator::LogicalOperator(LogicalOperatorType type, std::vector<std::uniq
     : type(type), expressions(std::move(expressions)), estimated_cardinality(0), has_estimated_cardinality(false) {
 }
 
-LogicalOperator::~LogicalOperator() {
-}
+LogicalOperator::~LogicalOperator() = default;
 
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
 	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};

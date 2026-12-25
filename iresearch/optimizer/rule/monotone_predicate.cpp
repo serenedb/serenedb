@@ -64,11 +64,11 @@ struct Domain {
 	static int64_t DoubleKey(double value) {
 		int64_t bits;
 		memcpy(&bits, &value, sizeof(bits));
-		return bits < 0 ? bits ^ NumericLimits<int64_t>::Maximum() : bits;
+		return bits < 0 ? bits ^ std::numeric_limits<int64_t>::max() : bits;
 	}
 
 	static double KeyDouble(int64_t key) {
-		const int64_t bits = key < 0 ? key ^ NumericLimits<int64_t>::Maximum() : key;
+		const int64_t bits = key < 0 ? key ^ std::numeric_limits<int64_t>::max() : key;
 		double value;
 		memcpy(&value, &bits, sizeof(value));
 		return value;
@@ -146,9 +146,9 @@ bool KeepsOrder(const BoundFunctionExpression &func, idx_t argument) {
 }
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
-    {"date_trunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
-    {"datetrunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
-    {"date_bin", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
+    {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
+    {"datetrunc", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
+    {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(), InfinityRule::PRESERVED},
     {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED, false, true},
     {"last_day", 0, 1, 1, InfinityRule::NULLED},
     {"epoch", 0, 1, 1, InfinityRule::NULLED},
@@ -510,8 +510,8 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 	if (!MonotonePredicateRule::zone_transitions) {
 		return false;
 	}
-	int64_t from = NumericLimits<int64_t>::Maximum();
-	int64_t to = NumericLimits<int64_t>::Minimum();
+	int64_t from = std::numeric_limits<int64_t>::max();
+	int64_t to = std::numeric_limits<int64_t>::min();
 	for (auto boundary : {bounds.lower, bounds.upper}) {
 		if (!boundary.found) {
 			continue;

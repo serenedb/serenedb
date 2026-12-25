@@ -11,8 +11,7 @@ namespace duckdb {
 Constraint::Constraint(ConstraintType type) : type(type) {
 }
 
-Constraint::~Constraint() {
-}
+Constraint::~Constraint() = default;
 
 std::string Constraint::NameToString() const {
 	return constraint_name.empty() ? std::string()

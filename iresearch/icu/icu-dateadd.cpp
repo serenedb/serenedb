@@ -47,17 +47,17 @@ struct ICUCalendarAge : public ICUDateFunc {
 static inline void CalendarAddHour(Calendar *calendar, int64_t interval_hour) {
 	if (interval_hour >= 0) {
 		while (interval_hour > 0) {
-			calendar->Add(CAL_HOUR, interval_hour > NumericLimits<int32_t>::Maximum()
-			                            ? NumericLimits<int32_t>::Maximum()
+			calendar->Add(CAL_HOUR, interval_hour > std::numeric_limits<int32_t>::max()
+			                            ? std::numeric_limits<int32_t>::max()
 			                            : static_cast<int32_t>(interval_hour));
-			interval_hour -= NumericLimits<int32_t>::Maximum();
+			interval_hour -= std::numeric_limits<int32_t>::max();
 		}
 	} else {
 		while (interval_hour < 0) {
-			calendar->Add(CAL_HOUR, interval_hour < NumericLimits<int32_t>::Minimum()
-			                            ? NumericLimits<int32_t>::Minimum()
+			calendar->Add(CAL_HOUR, interval_hour < std::numeric_limits<int32_t>::min()
+			                            ? std::numeric_limits<int32_t>::min()
 			                            : static_cast<int32_t>(interval_hour));
-			interval_hour -= NumericLimits<int32_t>::Minimum();
+			interval_hour -= std::numeric_limits<int32_t>::min();
 		}
 	}
 }

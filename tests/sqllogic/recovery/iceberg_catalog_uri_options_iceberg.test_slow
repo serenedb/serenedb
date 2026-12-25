@@ -28,11 +28,19 @@ ATTACH '' AS my_datalake (
 	SECRET iceberg_secret
 );
 
-statement error
+statement ok
 use my_datalake
-----
-<REGEX>:.*No catalog.*
 
+# Without DEFAULT_SCHEMA a name has to say its schema.
+statement error
+select * from catalog_uri_test
+----
+db error: ERROR: relation "catalog_uri_test" does not exist
+DETAIL: Server "my_datalake" has no default schema, so the name needs its schema.
+
+
+statement ok
+use ${__DATABASE__}
 
 # Each recovery database needs its own namespace in the empty REST catalog.
 statement ok
@@ -147,7 +155,7 @@ DETACH my_datalake
 statement ok
 DROP SECRET uri_iceberg_secret
 
-# Direct ATTACH also requires URI. ENDPOINT cannot supply the OAuth2 fallback.
+# Direct ATTACH also requires URI.
 statement ok
 CALL truncate_sdb_logs()
 
@@ -156,7 +164,6 @@ ATTACH '' AS my_datalake (
 	TYPE ICEBERG,
 	CLIENT_ID 'admin',
 	CLIENT_SECRET 'password',
-	ENDPOINT '${ICEBERG_REST_URL}',
 	DEFAULT_SCHEMA 'default_${__DATABASE__}'
 )
 ----
@@ -191,7 +198,7 @@ ATTACH '' AS invalid_aliases (
 	AUTHORIZATION_TYPE 'none'
 )
 ----
-db error: ERROR: Unhandled options found: endpoint
+db error: ERROR: invalid option "endpoint"<slt:ignore>
 
 
 statement error
@@ -202,7 +209,7 @@ ATTACH OR REPLACE '' AS my_datalake (
 	AUTHORIZATION_TYPE 'none'
 )
 ----
-<REGEX>:.*Unhandled options found: endpoint.*
+db error: ERROR: invalid option "endpoint"<slt:ignore>
 
 
 statement error

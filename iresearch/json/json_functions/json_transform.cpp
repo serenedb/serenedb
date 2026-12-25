@@ -54,16 +54,16 @@ JSONTransformOptions &JSONTransformOptions::operator=(const JSONTransformOptions
 }
 
 //! Forward declaration for recursion
-static LogicalType StructureStringToType(const JSONNode &val, ClientContext &context);
+static LogicalType StructureStringToType(const JSONNode &val, BindScalarFunctionInput &input);
 
-static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext &context) {
+static LogicalType StructureStringToTypeArray(const JSONNode &arr, BindScalarFunctionInput &input) {
 	if (arr.size != 1) {
 		throw BinderException("Too many values in array of JSON structure");
 	}
-	return LogicalType::LIST(StructureStringToType(*arr.First(), context));
+	return LogicalType::LIST(StructureStringToType(*arr.First(), input));
 }
 
-static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
+static LogicalType StructureToTypeObject(const JSONNode &obj, BindScalarFunctionInput &input) {
 	irs::containers::FlatHashSet<std::string_view> names;
 	names.reserve(obj.size);
 	child_list_t<LogicalType> child_types;
@@ -77,7 +77,7 @@ static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &con
 		if (!names.insert(key_str).second) {
 			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: ", val);
 		}
-		child_types.emplace_back(key_str, StructureStringToType(val, context));
+		child_types.emplace_back(key_str, StructureStringToType(val, input));
 	}
 	D_ASSERT(obj.size == names.size());
 	if (child_types.empty()) {
@@ -86,22 +86,21 @@ static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &con
 	return LogicalType::STRUCT(std::move(child_types));
 }
 
-static LogicalType StructureStringToType(const JSONNode &val, ClientContext &context) {
+static LogicalType StructureStringToType(const JSONNode &val, BindScalarFunctionInput &input) {
 	StackDepth::Check();
 	switch (val.type) {
 	case JSONValueType::ARRAY:
-		return StructureStringToTypeArray(val, context);
+		return StructureStringToTypeArray(val, input);
 	case JSONValueType::OBJECT:
-		return StructureToTypeObject(val, context);
+		return StructureToTypeObject(val, input);
 	case JSONValueType::STRING:
-		return TransformStringToLogicalType(val.GetString(), context);
+		return input.GetNamedType(val.GetString());
 	default:
 		throw BinderException("invalid JSON structure");
 	}
 }
 
 static std::unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(bound_function.GetArguments().size() == 2);
@@ -116,7 +115,7 @@ static std::unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &
 		auto structure_string = json_structure_val->GetValueUnsafe<string_t>();
 		JSONTreeParser parser(JSONCommon::READ_FLAG);
 		auto &root = JSONCommon::ReadDocument(parser, structure_string);
-		bound_function.SetReturnType(StructureStringToType(root, context));
+		bound_function.SetReturnType(StructureStringToType(root, input));
 	}
 	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
@@ -538,8 +537,7 @@ void JSONFunctions::RegisterJSONTransformCastFunctions(BuiltinFunctions &loader)
 			}
 		}();
 		// Going from JSON to another type has the same cost as going from VARCHAR to that type
-		const auto json_to_target_cost =
-		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), LogicalType::VARCHAR, target_type);
+		const auto json_to_target_cost = loader.Casts().ImplicitCastCost(LogicalType::VARCHAR, target_type);
 		loader.AddCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind, json_to_target_cost);
 	}
 }

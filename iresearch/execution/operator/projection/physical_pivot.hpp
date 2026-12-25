@@ -10,7 +10,6 @@
 
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/planner/tableref/bound_pivotref.hpp"
 
 namespace duckdb {
@@ -22,8 +21,6 @@ public:
 	              BoundPivotInfo bound_pivot);
 
 	BoundPivotInfo bound_pivot;
-	//! The map for pivot value -> column index
-	string_map_t<idx_t> pivot_map;
 	//! The empty aggregate values
 	std::vector<Value> empty_aggregates;
 

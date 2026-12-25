@@ -6,7 +6,7 @@ statement ok
 CREATE SCHEMA db0;
 
 statement ok
-USE db0;
+SET search_path = db0;
 
 statement ok
 CREATE TABLE t0 (a BIGINT PRIMARY KEY, b INT, c INT);

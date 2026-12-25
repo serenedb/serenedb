@@ -8,35 +8,53 @@
 
 #pragma once
 
-#include <array>
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_buffer.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/storage/object_cache.hpp"
+
+#include <absl/base/no_destructor.h>
+#include <absl/base/optimization.h>
+#include <absl/functional/function_ref.h>
+
+#include <array>
+#include <exception>
+#include <vector>
 
 namespace duckdb {
 
 class TemporaryMemoryManager;
-class ObjectCache;
 struct EvictionQueue;
 
-//! The BufferPool is in charge of handling memory management for one or more databases. It defines memory limits
-//! and implements priority eviction among all users of the pool.
+//! The BufferPool is in charge of handling memory management for every database of the process. It defines the memory
+//! limit and implements priority eviction among all users of the pool.
 class BufferPool {
+	friend class absl::NoDestructor<BufferPool>;
+	friend class Allocator;
 	friend class BlockMemory;
 	friend class BlockHandle;
 	friend class BlockManager;
+	friend class BlockCopyStore;
 	friend class BufferManager;
 	friend class StandardBufferManager;
 
+	BufferPool();
+
 public:
-	BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory, idx_t allocator_bulk_deallocation_flush_threshold,
-	           idx_t external_file_cache_min_memory);
-	virtual ~BufferPool();
+	static BufferPool &Get();
+
+	void OpenDatabase(DBConfig &config);
+	void CloseDatabase();
 
 	//! Set a new memory limit to the buffer pool, throws an exception if the new limit is too low and not enough
 	//! blocks can be evicted
@@ -44,55 +62,91 @@ public:
 
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	void SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold);
+	idx_t GetAllocatorBulkDeallocationFlushThreshold() const;
 
 	void SetExternalFileCacheMinMemory(idx_t size);
 	idx_t GetExternalFileCacheMinMemory() const;
 
-	void UpdateUsedMemory(MemoryTag tag, int64_t size);
+	SharedBudget &Root() {
+		return root;
+	}
+	[[nodiscard]] SharedBudget::Failure TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
+	void Charge(SharedBudget &account, MemoryTag tag, idx_t bytes);
+	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
+	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {});
+	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
+	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
+	idx_t GetTagMemory(MemoryTag tag) const noexcept;
+	Allocator &GetBufferAllocator() {
+		return buffer_allocator;
+	}
+
+	class ABSL_CACHELINE_ALIGNED EvictionProgress {
+	public:
+		class Scope {
+		public:
+			explicit Scope(EvictionProgress &progress_p) : progress(progress_p) {
+				progress.state.fetch_add(1, std::memory_order_relaxed);
+			}
+			~Scope();
+			Scope(const Scope &) = delete;
+			Scope &operator=(const Scope &) = delete;
+
+			bool reclaimed = false;
+
+		private:
+			EvictionProgress &progress;
+		};
+
+		uint64_t Generation() const;
+		bool Await(uint64_t generation) const;
+
+	private:
+		static constexpr uint64_t kGeneration = uint64_t(1) << 32;
+		std::atomic<uint64_t> state {0};
+	};
+	EvictionProgress &GetCacheProgress() {
+		return cache_progress;
+	}
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
 	idx_t GetMaxMemory() const;
 
-	virtual idx_t GetOperatorMemoryLimit() const;
+	idx_t GetOperatorMemoryLimit() const;
 
 	TemporaryMemoryManager &GetTemporaryMemoryManager();
 
 	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
-	//! Take per-database ObjectCache under buffer pool's memory management.
-	//! Notice, object cache should be registered for at most once, otherwise InvalidInput exception is thrown.
-	void SetObjectCache(ObjectCache *object_cache_p) {
-		if (object_cache != nullptr) {
-			throw InvalidInputException("Object cache has already been registered in buffer pool, cannot re-register!");
-		}
-		object_cache = object_cache_p;
-	}
-
-protected:
-	//! Evict blocks until the currently used memory + extra_memory fit, returns false if this was not possible
-	//! (i.e. not enough blocks could be evicted)
-	//! If the "buffer" argument is specified AND the system can find a buffer to re-use for the given allocation size
-	//! "buffer" will be made to point to the re-usable memory. Note that this is not guaranteed.
-	//! Returns a pair. result.first indicates if eviction was successful. result.second contains the
-	//! reservation handle, which can be moved to the BlockHandle that will own the reservation.
-	struct EvictionResult {
-		bool success;
-		TempBufferPoolReservation reservation;
+private:
+	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
+	                                                MemoryTag tag, idx_t extra_memory,
+	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
+	struct EvictionGenerations {
+		uint64_t blocks;
+		uint64_t cache;
 	};
-	EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
-	                                   std::unique_ptr<FileBuffer> *buffer = nullptr);
-	EvictionResult EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
-	                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
-	                                           std::unique_ptr<FileBuffer> *buffer);
-
-	//! Evict object cache entries if needed.
-	EvictionResult EvictObjectCacheEntries(MemoryTag tag, idx_t extra_memory, idx_t memory_limit);
+	SharedBudget::Failure EvictUntil(TryChargeFunction charge,
+	                                 absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
+	bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+	              const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
+	              std::unique_ptr<FileBuffer> *buffer = nullptr);
+	struct EvictionRequest {
+		QueryContext context;
+		idx_t reuse_size;
+		std::unique_ptr<FileBuffer> *buffer;
+		std::exception_ptr spill_error;
+	};
+	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
+	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
+	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);
 
 	//! Return freed memory to the OS, optionally releasing up to extra_memory from the block allocator's pool
 	void FlushAllocator(optional_idx extra_memory = optional_idx());
 	//! Flush the allocator if the memory freed since the last flush could push resident memory past the limit
 	void FlushOnBulkDeallocation();
+	void FlushAfterAllocation(idx_t bytes);
 	//! Freed memory that has to accumulate before the allocator is flushed
 	idx_t GetBulkDeallocationFlushThreshold() const;
 
@@ -103,68 +157,25 @@ protected:
 	//! The blocks of [tag] evicted since start
 	idx_t GetEvictions(MemoryTag tag) const;
 	void CountEviction(const BlockMemory &memory);
+	void SubtractEvictedData(MemoryTag tag, idx_t size) {
+		const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size, std::memory_order_relaxed);
+		if (evicted < size) [[unlikely]] {
+			ThrowEvictedDataUnderflow(size, evicted);
+		}
+	}
+	[[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(idx_t size, idx_t evicted);
 	//! Gets the eviction queue for the specified type
 	EvictionQueue &GetEvictionQueueForBlockMemory(const BlockMemory &memory);
 
-	//! How many eviction queue types we have (BLOCK and EXTERNAL_FILE go into same queue, except EXTERNAL_FILE blocks
-	//! that keep a copy, the blocks of remote files)
-	static constexpr idx_t EVICTION_QUEUE_TYPES = 4;
-	//! How many eviction queues we have for the different FileBufferTypes
-	static constexpr idx_t BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE = 1;
-	static constexpr idx_t REMOTE_FILE_QUEUE_SIZE = 1;
-	static constexpr idx_t MANAGED_BUFFER_QUEUE_SIZE = 6;
-	static constexpr idx_t TINY_BUFFER_QUEUE_SIZE = 1;
-	//! Mapping and priority order for the eviction queues
-	const std::array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
-
-protected:
-	enum class MemoryUsageCaches {
-		FLUSH,
-		NO_FLUSH,
-	};
-
-	struct MemoryUsage {
-		//! The maximum difference between memory statistics and actual usage is 2MB (64 * 32k)
-		static constexpr idx_t MEMORY_USAGE_CACHE_COUNT = 64;
-		static constexpr idx_t MEMORY_USAGE_CACHE_THRESHOLD = 32 << 10;
-		static constexpr idx_t TOTAL_MEMORY_USAGE_INDEX = MEMORY_TAG_COUNT;
-		using MemoryUsageCounters = std::array<std::atomic<int64_t>, MEMORY_TAG_COUNT + 1>;
-
-		//! global memory usage counters
-		MemoryUsageCounters memory_usage;
-		//! cache memory usage to improve performance
-		std::array<MemoryUsageCounters, MEMORY_USAGE_CACHE_COUNT> memory_usage_caches;
-
-		MemoryUsage();
-
-		idx_t GetUsedMemory(MemoryUsageCaches cache) {
-			return GetUsedMemory(TOTAL_MEMORY_USAGE_INDEX, cache);
-		}
-
-		idx_t GetUsedMemory(MemoryTag tag, MemoryUsageCaches cache) {
-			return GetUsedMemory((idx_t)tag, cache);
-		}
-
-		idx_t GetUsedMemory(idx_t index, MemoryUsageCaches cache) {
-			if (cache == MemoryUsageCaches::NO_FLUSH) {
-				auto used_memory = memory_usage[index].load(std::memory_order_relaxed);
-				return used_memory > 0 ? static_cast<idx_t>(used_memory) : 0;
-			}
-			int64_t cached = 0;
-			for (auto &cache : memory_usage_caches) {
-				cached += cache[index].exchange(0, std::memory_order_relaxed);
-			}
-			auto used_memory = memory_usage[index].fetch_add(cached, std::memory_order_relaxed) + cached;
-			return used_memory > 0 ? static_cast<idx_t>(used_memory) : 0;
-		}
-
-		void UpdateUsedMemory(MemoryTag tag, int64_t size);
-	};
-
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
-	//! The maximum amount of memory that the buffer manager can keep (in bytes)
-	std::atomic<idx_t> maximum_memory;
+	idx_t open_databases ABSL_GUARDED_BY(limit_lock) = 0;
+	struct alignas(128) TagUsage {
+		std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> bytes {};
+	};
+	std::array<TagUsage, SharedCounter::kSlots> tag_usage;
+	SharedBudget root;
+	Allocator buffer_allocator;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit
@@ -175,15 +186,14 @@ protected:
 	std::vector<std::unique_ptr<EvictionQueue>> queues;
 	//! Memory manager for concurrently used temporary memory, e.g., for physical operators
 	std::unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
-	//! To improve performance, MemoryUsage maintains counter caches based on current cpu or thread id,
-	//! and only updates the global counter when the cache value exceeds a threshold.
-	//! Therefore, the statistics may have slight differences from the actual memory usage.
-	mutable MemoryUsage memory_usage;
 	//! The block allocator
 	BlockAllocator &block_allocator;
-	//! Per-database singleton object cache managed by buffer pool.
-	optional_ptr<ObjectCache> object_cache = nullptr;
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evicted_data_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
+	EvictionProgress block_progress;
+	EvictionProgress cache_progress;
 };
 
 } // namespace duckdb

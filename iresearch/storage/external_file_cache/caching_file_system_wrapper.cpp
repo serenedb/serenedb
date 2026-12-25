@@ -200,7 +200,7 @@ int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t
 		auto &wrapper = handle.Cast<CachingFileHandleWrapper>();
 		if (!wrapper.ahead) {
 			auto &db = caching_handle->GetDatabase();
-			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::Get(db),
+			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
 			                                                  TaskScheduler::GetScheduler(db));
 			wrapper.ahead = wrapper.ahead_source->Cursor();
 		}
@@ -437,18 +437,6 @@ std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryCo
 optional_ptr<CompressedFileSystem>
 CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path) {
 	return underlying_file_system.GetCompressedFileSystem(compression, path);
-}
-
-void CachingFileSystemWrapper::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	underlying_file_system.SetDisabledFileSystems(names);
-}
-
-bool CachingFileSystemWrapper::SubSystemIsDisabled(const std::string &name) {
-	return underlying_file_system.SubSystemIsDisabled(name);
-}
-
-bool CachingFileSystemWrapper::IsDisabledForPath(const std::string &path) {
-	return underlying_file_system.IsDisabledForPath(path);
 }
 
 } // namespace duckdb

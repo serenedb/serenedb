@@ -89,7 +89,7 @@ public:
 		return category != TableColumnType::GENERATED_VIRTUAL;
 	}
 	bool IsComputed() const {
-		return category != TableColumnType::STANDARD;
+		return category == TableColumnType::GENERATED_VIRTUAL || category == TableColumnType::GENERATED_STORED;
 	}
 	DUCKDB_API ColumnDefinition Copy() const;
 

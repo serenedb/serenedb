@@ -43,9 +43,6 @@
 
 namespace duckdb {
 
-// Defined in binder.cpp — rejects 'excluded'-qualified columns in RETURNING, matching the no-trigger path.
-void VerifyNotExcluded(const ParsedExpression &root_expr);
-
 std::vector<std::reference_wrapper<const TriggerCatalogEntry>> Binder::FiringTriggers(TableCatalogEntry &table, TriggerTiming timing,
                                                                     TriggerEventType event_type,
                                                                     TriggerForEach for_each) {
@@ -82,7 +79,7 @@ std::unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, Table
 	// Triggers without an OF list are unrestricted and always fire.
 	if (event_type == TriggerEventType::UPDATE_EVENT && node.type == QueryNodeType::UPDATE_QUERY_NODE) {
 		auto &update_node = node.Cast<UpdateQueryNode>();
-		identifier_set_t updated_columns;
+		identifier_set_t updated_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 		if (update_node.set_info) {
 			updated_columns.insert(update_node.set_info->columns.begin(), update_node.set_info->columns.end());
 		}
@@ -496,7 +493,6 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	BoundStatement result;
 	std::vector<std::unique_ptr<Expression>> proj_exprs;
 	for (auto &returning_expr : expanded_returning) {
-		VerifyNotExcluded(*returning_expr);
 		LogicalType result_type;
 		auto bound_expr = returning_binder.Bind(returning_expr, &result_type);
 		result.names.push_back(bound_expr->GetName());

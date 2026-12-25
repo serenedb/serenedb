@@ -59,7 +59,7 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 		}
 	}
 
-	identifier_set_t column_name_set;
+	identifier_set_t column_name_set(0, IdentifierHashFunction(true), IdentifierEquality(true));
 	std::vector<Identifier> non_generated_column_names;
 	for (auto &col_name : columns) {
 		if (column_name_set.count(col_name) > 0) {

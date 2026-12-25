@@ -38,8 +38,24 @@ namespace irs {
 namespace string_distance {
 namespace {
 
+constexpr auto kNoPath = std::numeric_limits<uint64_t>::max();
+
+constexpr uint64_t CostOf(int64_t cost) noexcept {
+  return cost == kNotAllowed ? kNoPath : static_cast<uint64_t>(cost);
+}
+
+IRS_FORCE_INLINE uint64_t Plus(uint64_t total, uint64_t cost) noexcept {
+  const uint64_t sum = total + cost;
+  return sum < total ? kNoPath : sum;
+}
+
+IRS_FORCE_INLINE uint64_t Times(size_t count, uint64_t cost) noexcept {
+  uint64_t total = 0;
+  return __builtin_mul_overflow(count, cost, &total) ? kNoPath : total;
+}
+
 struct LastSeen {
-  int64_t* before;
+  uint64_t* before;
   size_t row;
 };
 
@@ -79,8 +95,10 @@ class GenericPair {
                          std::span<uint64_t>) {
         return Resolve(_costs.swap != kNotAllowed, [&]<bool kSwaps> {
           return y.size() <= x.size()
-                   ? Fill<kSwaps>(x, y, _costs.deletion, _costs.insertion)
-                   : Fill<kSwaps>(y, x, _costs.insertion, _costs.deletion);
+                   ? Fill<kSwaps>(x, y, CostOf(_costs.deletion),
+                                  CostOf(_costs.insertion))
+                   : Fill<kSwaps>(y, x, CostOf(_costs.insertion),
+                                  CostOf(_costs.deletion));
         });
       });
   }
@@ -88,7 +106,9 @@ class GenericPair {
  private:
   template<bool kSwaps, typename Unit>
   int64_t Fill(std::span<const Unit> rows, std::span<const Unit> columns,
-               int64_t row_cost, int64_t column_cost) {
+               uint64_t row_cost, uint64_t column_cost) {
+    const uint64_t substitution = CostOf(_costs.substitution);
+    const auto swap = static_cast<uint64_t>(_costs.swap);
     const size_t width = columns.size() + 1;
     uint64_t* const table =
       _table.Reserve(TableWords<Unit>(columns.size())).data();
@@ -105,33 +125,33 @@ class GenericPair {
     uint64_t* const memory =
       _cells.Reserve(CellWords(distinct, columns.size())).data();
     auto* const last_seen = reinterpret_cast<LastSeen*>(memory);
-    auto* cells =
-      reinterpret_cast<int64_t*>(memory + WordsFor<LastSeen>(distinct + 1));
+    uint64_t* cells = memory + WordsFor<LastSeen>(distinct + 1);
     for (size_t id = 0; id <= distinct; ++id, cells += width) {
       last_seen[id] = {.before = cells, .row = 0};
     }
-    int64_t* above = cells + width;
+    uint64_t* above = cells + width;
     above[0] = 0;
     for (size_t column = 1; column < width; ++column) {
-      above[column] = std::min(above[column - 1] + column_cost, kNotAllowed);
+      above[column] = Plus(above[column - 1], column_cost);
     }
     for (size_t row = 1; row <= rows.size(); ++row) {
       const Unit unit = rows[row - 1];
-      cells[0] = std::min(above[0] + row_cost, kNotAllowed);
+      cells[0] = Plus(above[0], row_cost);
       size_t matched = 0;
       for (size_t column = 1; column < width; ++column) {
         const bool equal = columns[column - 1] == unit;
-        int64_t cost =
-          std::min({above[column - 1] + (equal ? 0 : _costs.substitution),
-                    above[column] + row_cost, cells[column - 1] + column_cost,
-                    kNotAllowed});
+        uint64_t cost =
+          std::min({Plus(above[column - 1], equal ? 0 : substitution),
+                    Plus(above[column], row_cost),
+                    Plus(cells[column - 1], column_cost)});
         if constexpr (kSwaps) {
           const auto& seen = last_seen[column_ids[column - 1]];
           if (matched != 0 && seen.row != 0) {
+            const uint64_t between =
+              Plus(Times(row - seen.row - 1, row_cost),
+                   Times(column - matched - 1, column_cost));
             cost = std::min(
-              cost, seen.before[matched - 1] + _costs.swap +
-                      static_cast<int64_t>(row - seen.row - 1) * row_cost +
-                      static_cast<int64_t>(column - matched - 1) * column_cost);
+              cost, Plus(Plus(seen.before[matched - 1], swap), between));
           }
           matched = equal ? column : matched;
         }
@@ -145,8 +165,8 @@ class GenericPair {
         seen.row = ids.Find(unit) == 0 ? 0 : row;
       }
     }
-    return above[columns.size()] >= kNotAllowed ? kImpossible
-                                                : above[columns.size()];
+    const uint64_t distance = above[columns.size()];
+    return distance == kNoPath ? kImpossible : static_cast<int64_t>(distance);
   }
 
   EditCosts _costs;

@@ -22,18 +22,31 @@
 
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
 struct ICUZoneTransitions {
-	static bool Collect(ClientContext &context, int64_t from, int64_t to, std::vector<int64_t> &transitions) {
-		Value tz_value;
-		if (!context.TryGetCurrentSetting("TimeZone", tz_value) || tz_value.IsNull()) {
+	static bool Collect(ClientContext &context, const std::vector<std::string> &zones, int64_t from, int64_t to,
+	                    std::vector<int64_t> &transitions) {
+		Value session_zone;
+		if (!context.TryGetCurrentSetting("TimeZone", session_zone) || session_zone.IsNull()) {
 			return false;
 		}
-		std::string tz_name = tz_value.ToString();
-		auto lut = ZoneLUT::Get(tz_name);
+		std::string session_name = session_zone.ToString();
+		return Collect(ZoneLUT::Get(session_name), from, to, transitions) &&
+		       absl::c_all_of(zones, [&](const std::string &name) {
+			       const auto zone = ICUHelpers::TryGetInputTimeZone(name);
+			       return zone && Collect(ZoneLUT::Get(*zone), from, to, transitions);
+		       });
+	}
+
+private:
+	static bool Collect(const std::shared_ptr<const ZoneLUT> &lut, int64_t from, int64_t to,
+	                    std::vector<int64_t> &transitions) {
 		if (!lut) {
 			return false;
 		}

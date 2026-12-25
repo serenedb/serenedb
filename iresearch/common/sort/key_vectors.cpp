@@ -37,7 +37,7 @@ std::vector<KeyVectors::Column> ColumnsOf(
     SDB_ASSERT(!IsEncodedKey(types[i]));
     auto& column = columns[i];
     column.type = types[i].InternalType();
-    column.flip = FlipOf(modifiers[i]);
+    column.flip = FlipOf(modifiers[i], column.type);
     column.null_words = {ranges[i].words[0].least, ranges[i].words[1].least};
     column.nulls_first = NullsFirst(modifiers[i]);
   }

@@ -70,9 +70,6 @@ std::unique_ptr<LocalSinkState> PhysicalTopN::GetLocalSinkState(ExecutionContext
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(ClientContext &) const {
-	if (dynamic_filter) {
-		dynamic_filter->Reset();
-	}
 	return std::make_unique<TopNGlobalSinkState>(*this);
 }
 

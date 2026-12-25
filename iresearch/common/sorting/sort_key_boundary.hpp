@@ -13,12 +13,15 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/utils/published.hpp"
 
+#include <atomic>
+
 namespace duckdb {
 
 class SortKeyBoundary {
 public:
 	SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers,
 	                std::shared_ptr<DynamicFilterData> dynamic_filter);
+	~SortKeyBoundary();
 
 	const irs::Published<std::string> &Key() const {
 		return key;
@@ -27,17 +30,17 @@ public:
 	void Reset();
 
 private:
-	void UpdateFilter() ABSL_NO_THREAD_SAFETY_ANALYSIS;
-	void SetFilter() ABSL_EXCLUSIVE_LOCKS_REQUIRED(filter_lock);
+	void UpdateFilter();
+	void SetFilter();
 
 	irs::Published<std::string> key;
 	absl::Mutex lock;
 	std::string tightest ABSL_GUARDED_BY(lock);
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
-	absl::Mutex filter_lock;
-	irs::Published<std::string>::Reader filter_key ABSL_GUARDED_BY(filter_lock);
-	Vector first_value ABSL_GUARDED_BY(filter_lock);
+	std::atomic<uint32_t> filter_updates {0};
+	irs::Published<std::string>::Reader filter_key;
+	Vector first_value;
 };
 
 class SortKeyBoundaryFilter {

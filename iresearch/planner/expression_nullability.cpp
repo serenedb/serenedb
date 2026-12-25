@@ -74,8 +74,7 @@ static bool FilterRejectsNull(const Expression &filter, const Expression &expr) 
 		return !op.GetChildren().empty() && Expression::Equals(*op.GetChildren()[0], expr);
 	}
 	if (!BoundComparisonExpression::IsComparison(filter) ||
-	    filter.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-	    filter.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+	    ComparisonAcceptsNulls(filter.GetExpressionType())) {
 		return false;
 	}
 	auto &comparison = filter.Cast<BoundFunctionExpression>();

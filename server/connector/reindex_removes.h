@@ -34,6 +34,6 @@ namespace sdb::connector {
 irs::DocRemovalBuilder ResolveRemoves(
   const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<std::pair<uint64_t, int64_t>> eq_rows);
+  std::vector<RemovedRow> eq_rows);
 
 }  // namespace sdb::connector

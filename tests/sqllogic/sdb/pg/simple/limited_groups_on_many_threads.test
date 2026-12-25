@@ -1,4 +1,4 @@
-# description: The groups of a LIMIT hold all their rows on more threads than have room for their groups in the caches, where some of them stop reading early
+# description: The groups of a LIMIT hold all their rows on more threads than have room for their groups in the caches, where threads share them
 
 statement ok
 SET threads = 64;
@@ -48,3 +48,24 @@ FROM (SELECT k, count(*) AS c FROM (SELECT k, i FROM visits WHERE v >= 0 AND i %
 ----
 groups	incomplete
 59000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s OR f.x <> t.c) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 50000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s, sum(one) AS x FROM visits JOIN (SELECT i AS id, 1 AS one FROM range(7) d(i)) w ON v = id GROUP BY k ORDER BY k LIMIT 50000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	smallest
+50000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.l <> t.c * length(t.page)) AS incomplete
+FROM (SELECT page, count(*) AS c, sum(length(regexp_replace(page, '[a-z]', 'x'))) AS l, max(page) AS largest, min(page) AS least FROM visits GROUP BY page ORDER BY page LIMIT 50000) f JOIN by_page t ON f.page = t.page;
+----
+groups	incomplete
+50000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR len(f.l) <> t.c) AS incomplete
+FROM (SELECT k, count(*) AS c, list(i) AS l FROM visits GROUP BY k ORDER BY k LIMIT 50000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete
+50000	0

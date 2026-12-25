@@ -27,6 +27,7 @@
 
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/rearrange.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
 #include <absl/algorithm/container.h>
@@ -97,8 +98,8 @@ class FlatRTree {
 public:
 	using Box = Box2D<float>;
 
-	FlatRTree(Allocator &alloc, uint32_t item_count_p, uint32_t node_size_p)
-	    : item_count(item_count_p), node_size(node_size_p) {
+	FlatRTree(Allocator &allocator_p, uint32_t item_count_p, uint32_t node_size_p)
+	    : allocator(allocator_p), item_count(item_count_p), node_size(node_size_p) {
 
 		ComputeLayerBounds();
 
@@ -107,23 +108,15 @@ public:
 		}
 
 		const auto nodes = layer_bounds.back();
+		const auto inner_nodes = nodes - item_count;
 
-		box_array_mem = alloc.Allocate(sizeof(Box) * nodes);
-		idx_array_mem = alloc.Allocate(sizeof(uint32_t) * nodes);
-		row_array_mem = alloc.Allocate(sizeof(data_ptr_t) * item_count);
+		box_array_mem = allocator.Allocate(sizeof(Box) * nodes);
+		child_array_mem = allocator.Allocate(sizeof(uint32_t) * inner_nodes);
+		row_array_mem = allocator.Allocate(sizeof(data_ptr_t) * item_count);
 
 		box_array.set(reinterpret_cast<Box *>(box_array_mem.get()), nodes);
-		idx_array.set(reinterpret_cast<uint32_t *>(idx_array_mem.get()), nodes);
+		child_array.set(reinterpret_cast<uint32_t *>(child_array_mem.get()), inner_nodes);
 		row_array.set(reinterpret_cast<data_ptr_t *>(row_array_mem.get()), item_count);
-
-		// Make sure that memory is initialized
-		for (size_t i = 0; i < nodes; i++) {
-			box_array[i] = Box();
-			idx_array[i] = 0;
-		}
-		for (size_t i = 0; i < item_count; i++) {
-			row_array[i] = nullptr;
-		}
 	}
 
 	uint32_t Count() const {
@@ -136,19 +129,13 @@ public:
 		return tree_box;
 	}
 
-	// Return insertion index
-	uint32_t Push(const Box &box, data_ptr_t row) {
-		// Push the index and the box
-		idx_array[current_position] = current_position;
+	void Push(const Box &box, data_ptr_t row) {
 		box_array[current_position] = box;
+		row_array[current_position] = row;
+		current_position++;
 
 		// Update the bounds
 		tree_box.Union(box);
-
-		// Store the row pointer
-		row_array[current_position] = row;
-
-		return current_position++;
 	}
 
 	void Build() {
@@ -166,7 +153,7 @@ public:
 		}
 
 		if (item_count <= node_size) {
-			box_array[current_position++] = tree_box;
+			AddNode(tree_box, 0);
 			return;
 		}
 
@@ -178,7 +165,8 @@ public:
 		const auto hh = max_hilbert / (tree_box.max.y - tree_box.min.y);
 
 		static constexpr uint32_t ITEM_BITS = 32;
-		std::vector<uint64_t> curve(item_count);
+		auto curve_mem = allocator.Allocate(sizeof(uint64_t) * item_count);
+		const std::span curve(reinterpret_cast<uint64_t *>(curve_mem.get()), item_count);
 		for (idx_t i = 0; i < item_count; i++) {
 			const auto &node_box = box_array[i];
 
@@ -191,13 +179,8 @@ public:
 		const auto code = [](uint64_t item) {
 			return item >> ITEM_BITS;
 		};
-		irs::ordering::RadixSortInPlace(std::span(curve), irs::ordering::OneWord(code));
-		const std::vector<Box> boxes(&box_array[0], &box_array[0] + item_count);
-		for (idx_t i = 0; i < item_count; i++) {
-			const auto item = uint32_t(curve[i]);
-			idx_array[i] = item;
-			box_array[i] = boxes[item];
-		}
+		irs::ordering::RadixSortInPlace(curve, irs::ordering::OneWord(code));
+		irs::ordering::RearrangeInPlace(curve, Leaves {box_array.data(), row_array.data()});
 
 		size_t layer_idx = 0;
 		size_t entry_idx = 0;
@@ -219,9 +202,7 @@ public:
 				}
 
 				// Add a new parent node
-				idx_array[current_position] = node_idx;
-				box_array[current_position] = node_box;
-				current_position++;
+				AddNode(node_box, NumericCast<uint32_t>(node_idx));
 			}
 
 			// Go to the next layer
@@ -287,10 +268,10 @@ public:
 
 				if (state.entry_beg >= item_count) {
 					// Internal node
-					state.search_queue.push(idx_array[state.entry_pos]);
+					state.search_queue.push(child_array[state.entry_pos - item_count]);
 				} else {
 					// Leaf node
-					yield = callback(row_array[idx_array[state.entry_pos]]);
+					yield = callback(row_array[state.entry_pos]);
 				}
 
 				state.entry_pos++;
@@ -314,6 +295,34 @@ public:
 	}
 
 private:
+	struct Leaves {
+		struct Item {
+			Box box;
+			data_ptr_t row;
+		};
+
+		Item Get(const size_t at) const {
+			return {boxes[at], rows[at]};
+		}
+		void Set(const size_t at, const Item &item) const {
+			boxes[at] = item.box;
+			rows[at] = item.row;
+		}
+		void Prefetch(const size_t at) const {
+			__builtin_prefetch(boxes + at, 1);
+			__builtin_prefetch(rows + at, 1);
+		}
+
+		Box *boxes;
+		data_ptr_t *rows;
+	};
+
+	void AddNode(const Box &box, const uint32_t first_child) {
+		child_array[current_position - item_count] = first_child;
+		box_array[current_position] = box;
+		current_position++;
+	}
+
 	//! (Re)compute the cumulative per-layer node counts for the current item_count
 	void ComputeLayerBounds() {
 		layer_bounds.clear();
@@ -333,15 +342,16 @@ private:
 	std::vector<uint32_t> layer_bounds;
 
 	AllocatedData box_array_mem;
-	AllocatedData idx_array_mem;
+	AllocatedData child_array_mem;
 	AllocatedData row_array_mem;
 
-	typed_view<uint32_t> idx_array;
+	typed_view<uint32_t> child_array;
 	typed_view<Box> box_array;
 	typed_view<data_ptr_t> row_array;
 
 	Box tree_box;
 
+	Allocator &allocator;
 	uint32_t item_count = 0;
 	uint32_t node_size = 0;
 	uint32_t current_position = 0;

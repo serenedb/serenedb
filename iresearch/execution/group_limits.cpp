@@ -241,6 +241,12 @@ SlotLimit::SlotLimit(size_t slots, size_t limit, Key key,
   SDB_ASSERT(limit != 0);
 }
 
+SlotLimit::~SlotLimit() {
+  if (_filter) {
+    _filter->Reset();
+  }
+}
+
 size_t SlotLimit::RankOf(size_t slot) const {
   const size_t key = (slot >> _key.shift) & _values;
   if (key == 0) {
@@ -1127,73 +1133,78 @@ FirstGroups::FirstGroups(SharedGroups& first, size_t threads,
             static_cast<double>(expected_rows)},
     _steps{first.Most(), threads} {
   constexpr double kNoticedPart = 1.0 / 16;
-  if (_least_new_part > kNoticedPart) {
-    _lookup = std::make_unique<duckdb::AggregateHTLookupState>();
-  } else {
-    first.Prepare();
+  if (_least_new_part <= kNoticedPart) {
+    Start(Phase::Shares);
   }
 }
 
-void FirstGroups::AddAndLook(duckdb::GroupedAggregateHashTable& table,
-                             duckdb::DataChunk& groups,
-                             duckdb::DataChunk& payload,
-                             const std::vector<duckdb::idx_t>& filter) {
-  constexpr size_t kLookedAt = STANDARD_VECTOR_SIZE / 2;
-  if (_offered >= kLookedAt) {
-    _looked_at += groups.size();
-    _new += groups.size() - table.LookupGroups(groups, *_lookup, _sel);
+void FirstGroups::Start(Phase phase) {
+  constexpr size_t kShortestRest = 4 * STANDARD_VECTOR_SIZE;
+  constexpr size_t kLongestRest = 256 * STANDARD_VECTOR_SIZE;
+  if (phase == Phase::Shares) {
+    _first.Prepare();
+    _shared_before = _first.Size();
+  } else if (phase == Phase::Rests) {
+    _rest_rows = std::clamp(2 * _rest_rows, kShortestRest, kLongestRest);
   }
-  table.KeepNewRows(true);
-  table.AddChunk(groups, payload, filter);
-  if (_looked_at < kLookedAt) {
-    return;
-  }
-  _lookup.reset();
-  if (static_cast<double>(_new) <
-      _least_new_part * static_cast<double>(_looked_at)) {
-    _first.StayUnused();
-    return;
-  }
-  _first.Prepare();
-  ShareNewGroups(table, _first);
+  _phase = phase;
+  _phase_began = _offered;
+  _created = 0;
 }
 
-void FirstGroups::LookAtGrowth() {
-  constexpr size_t kRowsPerLook = 4 * STANDARD_VECTOR_SIZE;
+void FirstGroups::Look(size_t created) {
+  constexpr size_t kRowsPerLook = STANDARD_VECTOR_SIZE / 2;
+  const size_t rows = _offered - _phase_began;
+  if (_phase_began == 0) {
+    _phase_began = _offered >= kRowsPerLook ? _offered : 0;
+    return;
+  }
+  _created += created;
+  if (rows >= kRowsPerLook) {
+    const bool pays = static_cast<double>(_created) >=
+                      _least_new_part * static_cast<double>(rows);
+    Start(pays ? Phase::Shares : Phase::Rests);
+  }
+}
+
+bool FirstGroups::StillPays() {
   constexpr double kDoubt = 8;
-  if (_expected_rows == 0 || _offered - _offered_before < kRowsPerLook) {
-    return;
-  }
-  const size_t offered = _threads * (_offered - _offered_before);
+  const size_t offered = _threads * (_offered - _phase_began);
   const size_t shared = _first.Size();
   const auto growth = static_cast<double>(shared - _shared_before) /
                       static_cast<double>(offered);
-  _offered_before = _offered;
+  _phase_began = _offered;
   _shared_before = shared;
-  if (shared < _first.Most() &&
-      kDoubt * growth * static_cast<double>(_expected_rows) <
-        static_cast<double>(_first.Most() - shared)) {
-    _first.StayUnused();
-  }
+  return shared >= _first.Most() ||
+         kDoubt * growth * static_cast<double>(_expected_rows) >=
+           static_cast<double>(_first.Most() - shared);
 }
 
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                         const std::vector<duckdb::idx_t>& filter) {
+  constexpr size_t kRowsPerShare = 4 * STANDARD_VECTOR_SIZE;
   const size_t count = groups.size();
-  if (_first.IsUnused()) {
-    table.KeepNewRows(false);
-    table.ForgetNewRows();
-    table.AddChunk(groups, payload, filter);
-    return true;
+  if (_phase != Phase::Shares && _first.IsFinal()) {
+    Start(Phase::Shares);
   }
-  if (_lookup) {
-    AddAndLook(table, groups, payload, filter);
-    _offered += count;
-    return true;
+  const size_t rows = _offered - _phase_began;
+  if (_phase == Phase::Shares && _expected_rows != 0 &&
+      rows >= kRowsPerShare && !StillPays()) {
+    Start(Phase::Rests);
+  } else if (_phase == Phase::Rests && rows >= _rest_rows) {
+    Start(Phase::Looks);
   }
   _offered += count;
-  LookAtGrowth();
+  if (_phase != Phase::Shares) {
+    table.KeepNewRows(false);
+    table.ForgetNewRows();
+    const size_t created = table.AddChunk(groups, payload, filter);
+    if (_phase == Phase::Looks) {
+      Look(created);
+    }
+    return true;
+  }
   const size_t begin = _steps.Add(
     count, [&] { return !_first.IsFinal(); },
     [&](size_t begin, size_t end) {

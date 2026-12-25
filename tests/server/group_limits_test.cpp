@@ -580,7 +580,6 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
       const size_t occurring = distinct - absl::c_count(sizes, 0);
       const size_t groups = distinct - absl::c_count(found, 0);
       EXPECT_GE(groups, std::min(limit, occurring));
-      EXPECT_TRUE(!shared.IsUnused() || occurring < limit);
       EXPECT_LE(groups, limit + limit / 100 + 1000);
       for (size_t key = 0; key != distinct; ++key) {
         if (found[key] != 0) {
@@ -591,7 +590,7 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
   }
 }
 
-TEST(FirstGroupsTest, SharedGroupsStayUnusedWhereFewRowsAreOfNewGroups) {
+TEST(FirstGroupsTest, GroupsAreNotSharedWhereFewRowsAreOfNewGroups) {
   constexpr size_t kLimit = 1500;
   const std::vector<LogicalType> types{LogicalType::BIGINT};
   auto& context = sdb::test::EngineContext();
@@ -599,11 +598,11 @@ TEST(FirstGroupsTest, SharedGroupsStayUnusedWhereFewRowsAreOfNewGroups) {
   struct Case {
     size_t distinct;
     size_t expected_rows;
-    bool is_unused;
+    bool shares;
   };
-  for (const auto& [distinct, expected_rows, is_unused] :
-       {Case{700, 0, false}, Case{700, 200000, false}, Case{700, 20000, true},
-        Case{20000, 20000, false}, Case{20000, 5000, true}}) {
+  for (const auto& [distinct, expected_rows, shares] :
+       {Case{700, 0, true}, Case{700, 200000, true}, Case{700, 20000, false},
+        Case{20000, 20000, true}, Case{20000, 5000, false}}) {
     SCOPED_TRACE(
       absl::StrCat("groups ", distinct, ", expected rows ", expected_rows));
     irs::SharedGroups shared{allocator, kLimit, 1};
@@ -620,10 +619,38 @@ TEST(FirstGroupsTest, SharedGroupsStayUnusedWhereFewRowsAreOfNewGroups) {
       SetKeys(chunk, rows);
       groups.AddTo(table, chunk, payload, {});
     });
-    EXPECT_EQ(is_unused, shared.IsUnused());
+    EXPECT_EQ(shares, groups.Shares());
     EXPECT_GE(table.Count(), std::min(kLimit, Distinct(keys).size()));
-    if (is_unused) {
+    if (!shares) {
       EXPECT_EQ(Distinct(keys).size(), table.Count());
+    }
+  }
+}
+
+TEST(FirstGroupsTest, ManyGroupsBehindRowsOfOneGroupAreLimited) {
+  constexpr size_t kLimit = 3000;
+  constexpr size_t kRowsOfOne = 100000;
+  constexpr size_t kRows = 1000000;
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  std::vector<int64_t> keys(kRows);
+  std::iota(keys.begin() + kRowsOfOne, keys.end(), int64_t{1});
+  for (const size_t expected_rows : {20000, 200000, 1000000, 10000000}) {
+    SCOPED_TRACE(expected_rows);
+    irs::SharedGroups shared{allocator, kLimit, 1};
+    duckdb::GroupedAggregateHashTable table{context, allocator, types};
+    irs::FirstGroups groups{shared, 1, expected_rows};
+    duckdb::DataChunk chunk;
+    chunk.Initialize(allocator, types);
+    duckdb::DataChunk payload;
+    VisitChunks(keys, 0, 1, [&](auto rows) {
+      SetKeys(chunk, rows);
+      groups.AddTo(table, chunk, payload, {});
+    });
+    EXPECT_GE(table.Count(), kLimit);
+    if (expected_rows >= kRows) {
+      EXPECT_LE(table.Count(), 2 * kRowsOfOne);
     }
   }
 }

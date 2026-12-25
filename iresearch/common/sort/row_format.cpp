@@ -178,7 +178,7 @@ RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {
         .is_text_word = keys[i].is_text_word,
         .has_null = range.has_null,
         .nulls_first = NullsFirst(modifiers),
-        .flip = FlipOf(modifiers),
+        .flip = FlipOf(modifiers, type),
         .null_word = part == kNullRank ? 0 : range.words[part].least,
       };
     };

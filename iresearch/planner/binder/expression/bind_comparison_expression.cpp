@@ -183,8 +183,7 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 		return false;
 	}
 	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type != right_sql_type &&
-	    (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+	    ComparisonAcceptsNulls(comparison_type)) {
 		input_type = LogicalType::VARCHAR;
 	}
 	// add casts (if necessary)

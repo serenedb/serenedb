@@ -232,6 +232,21 @@ TEST(KeyColumnsTest, NullsOfDifferentChunksAreEqual) {
   ExpectOrdered(order, rows, shape);
 }
 
+TEST(KeyColumnsTest, AKeyTakesOneByteMoreThanItsValue) {
+  for (const auto id :
+       {duckdb::LogicalTypeId::BOOLEAN, duckdb::LogicalTypeId::TINYINT,
+        duckdb::LogicalTypeId::USMALLINT, duckdb::LogicalTypeId::SMALLINT,
+        duckdb::LogicalTypeId::DATE, duckdb::LogicalTypeId::FLOAT,
+        duckdb::LogicalTypeId::BIGINT, duckdb::LogicalTypeId::TIMESTAMP,
+        duckdb::LogicalTypeId::HUGEINT, duckdb::LogicalTypeId::INTERVAL,
+        duckdb::LogicalTypeId::VARCHAR}) {
+    const duckdb::LogicalType type{id};
+    EXPECT_EQ(duckdb::GetTypeIdSize(type.InternalType()) + 1,
+              irs::KeyColumns::ColumnBytes(type))
+      << type.ToString();
+  }
+}
+
 TEST(KeyColumnsTest, RoomForKeysGrowsRarely) {
   constexpr size_t kChunks = 100;
   constexpr size_t kMostPlaces = 16;
@@ -241,7 +256,7 @@ TEST(KeyColumnsTest, RoomForKeysGrowsRarely) {
     rows.push_back({duckdb::Value::BIGINT(i)});
   }
   irs::KeyColumns keys{shape.types, shape.modifiers, 0, kOwnsText};
-  absl::flat_hash_set<const uint64_t*> places;
+  absl::flat_hash_set<const void*> places;
   for (size_t i = 0; i != kChunks; ++i) {
     keys.MakeRoom(keys.Rows() + rows.size());
     places.insert(keys.KeyParts()[0].source.words);

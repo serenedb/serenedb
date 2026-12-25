@@ -133,9 +133,6 @@ public:
 	explicit PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op) {
 		const auto &group_limit = op.group_limit;
 		const auto slots = idx_t(1) << absl::c_accumulate(op.required_bits, idx_t(0));
-		if (group_limit.filter) {
-			group_limit.filter->Reset();
-		}
 		if (op.StopsAtLimit()) {
 			most_groups = group_limit.limit.GetIndex();
 			is_found = std::make_unique<std::atomic<bool>[]>(slots);

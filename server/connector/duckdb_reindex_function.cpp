@@ -296,7 +296,7 @@ class PassConnection {
 
   void Commit(const ReindexTarget& target, std::vector<uint64_t> files,
               std::vector<IcebergObserve::DeleteMask> masks,
-              std::vector<std::pair<uint64_t, int64_t>> rows,
+              std::vector<RemovedRow> rows,
               std::shared_ptr<const search::FileManifest> manifest) {
     auto& context = *_system.conn->context;
     context.RunFunctionInTransaction([&] {
@@ -322,7 +322,7 @@ class PassConnection {
 bool CollectDeadRows(duckdb::ClientContext& context,
                      ConnectionContext& conn_ctx, const ReindexTarget& target,
                      std::unique_ptr<duckdb::ParsedExpression> condition,
-                     std::vector<std::pair<uint64_t, int64_t>>& rows) {
+                     std::vector<RemovedRow>& rows) {
   // Statement object, no SQL text: values travel verbatim.
   auto select = std::make_unique<duckdb::SelectNode>();
   select->select_list.emplace_back(
@@ -667,7 +667,7 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
                         ConnectionContext& conn_ctx,
                         const ReindexTarget& target, const Source& src,
                         IcebergObserve& observe,
-                        std::vector<std::pair<uint64_t, int64_t>>& dead_rows) {
+                        std::vector<RemovedRow>& dead_rows) {
   const auto& view_info = *target.view_info;
   if (absl::c_any_of(view_info.names, [](const duckdb::Identifier& name) {
         return name == "file_index";
@@ -757,7 +757,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
               const ReindexTarget& target, const Source& src, FileDiff& files,
               Observe& observe, const search::FileManifest& manifest) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
-  std::vector<std::pair<uint64_t, int64_t>> eq_rows;
+  std::vector<RemovedRow> eq_rows;
   if constexpr (kIceberg) {
     // Kind 3 first: a group with no road demotes its covered files into
     // kind 1's input.

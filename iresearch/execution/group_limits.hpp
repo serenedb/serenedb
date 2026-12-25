@@ -66,6 +66,7 @@ class SlotLimit {
 
   SlotLimit(size_t slots, size_t limit, Key key,
             std::shared_ptr<duckdb::DynamicFilterData> filter);
+  ~SlotLimit();
 
   void Add(std::span<const duckdb::sel_t> slots);
   void Tighten();
@@ -205,8 +206,6 @@ class SharedGroups : public LimitedGroups {
   static size_t MostGroups(size_t most, size_t threads);
 
   void Prepare() { _tags.ClearTogether(); }
-  bool IsUnused() const { return _is_unused.load(std::memory_order_relaxed); }
-  void StayUnused() { _is_unused.store(true, std::memory_order_relaxed); }
   void Expect(duckdb::hash_t hash) const;
   void ExpectNew(duckdb::hash_t hash) const;
   bool Knows(duckdb::hash_t hash) const;
@@ -224,7 +223,6 @@ class SharedGroups : public LimitedGroups {
   static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
 
   SharedSlots<uint16_t> _tags;
-  std::atomic<bool> _is_unused{false};
 };
 
 class CountingRound {
@@ -513,12 +511,18 @@ class FirstGroups {
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
   size_t OfferedRows() const { return _offered; }
+  bool Shares() const { return _phase == Phase::Shares; }
 
  private:
-  void AddAndLook(duckdb::GroupedAggregateHashTable& table,
-                  duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-                  const std::vector<duckdb::idx_t>& filter);
-  void LookAtGrowth();
+  enum class Phase : uint8_t {
+    Looks,
+    Shares,
+    Rests,
+  };
+
+  void Start(Phase phase);
+  void Look(size_t created);
+  bool StillPays();
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
                 duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                 const std::vector<duckdb::idx_t>& filter);
@@ -527,11 +531,11 @@ class FirstGroups {
   const size_t _threads;
   const size_t _expected_rows;
   const double _least_new_part;
-  std::unique_ptr<duckdb::AggregateHTLookupState> _lookup;
-  size_t _looked_at = 0;
-  size_t _new = 0;
+  Phase _phase = Phase::Looks;
+  size_t _rest_rows = 0;
   size_t _offered = 0;
-  size_t _offered_before = 0;
+  size_t _phase_began = 0;
+  size_t _created = 0;
   size_t _shared_before = 0;
   size_t _unchecked_chunks = 0;
   GrowingSteps _steps;

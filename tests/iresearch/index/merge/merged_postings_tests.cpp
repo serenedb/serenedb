@@ -28,6 +28,7 @@
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
 #include <iresearch/utils/memory.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 #include <random>
@@ -369,6 +370,32 @@ TEST_F(SortedPostingsTest, AStoppedMergeYieldsNoDocs) {
   irs::doc_id_t docs[irs::doc_limits::kBlockSize];
   uint32_t freqs[irs::doc_limits::kBlockSize];
   EXPECT_EQ(0, postings.NextDocs(docs, freqs));
+}
+
+TEST_F(SortedPostingsTest, AListOfAnotherLengthThanItsTermEndsWithAnError) {
+  const std::vector<size_t> group{0, 1, 2};
+  for (const int difference : {-1, 1}) {
+    SCOPED_TRACE(difference);
+    Make({3, 3000, 1, 1, 0, 256}, 1);
+    _terms[1].meta.docs_count += difference;
+    irs::SortedPostings postings{_progress};
+    EXPECT_THROW(
+      {
+        postings.Reset(_inputs, group, irs::IndexFeatures::Freq);
+        Drain(postings, irs::IndexFeatures::Freq);
+      },
+      irs::SqlException);
+  }
+}
+
+TEST_F(ReorderedPostingsTest, MoreDocsThanTheTermsHoldEndWithAnError) {
+  const std::vector<size_t> group{0, 1, 2};
+  for (auto& terms : _terms) {
+    terms.meta.docs_count = 1;
+  }
+  irs::ReorderedPostings postings{_progress};
+  EXPECT_THROW(postings.Reset(_inputs, group, irs::IndexFeatures::Freq),
+               irs::SqlException);
 }
 
 TEST_F(ReorderedPostingsTest, DocsComeInTargetOrderWithPositionsAndOffsets) {

@@ -125,6 +125,7 @@ class RowSorter {
     SortedPieces pieces;
     SpilledRuns runs;
     size_t bytes = 0;
+    bool disk_is_full = false;
   };
 
   size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
@@ -185,6 +186,7 @@ class RowSorter {
   SortedPieces TakeSmallPieces() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinPieces(Local& local, SortedPieces pieces);
   SpillPlan PlanSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  SpillPlan TakePieces(size_t count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   SpillPlan PlanJoin() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SpillPlan plan) ABSL_LOCKS_EXCLUDED(_mutex);
   size_t NotFreed(size_t bytes) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

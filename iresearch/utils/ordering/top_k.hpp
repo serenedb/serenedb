@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <utility>
@@ -35,14 +36,20 @@
 
 namespace irs::ordering {
 
-template<typename T, typename Better>
+enum class AmongEqual : uint8_t {
+  First,
+  Last,
+};
+
+template<AmongEqual Place = AmongEqual::First, typename T, typename Better>
 void ReplaceWorst(std::span<T> worst_first, const T& item, Better better) {
   const size_t k = worst_first.size();
   size_t at = 0;
   for (size_t child = 1; child < k; child = 2 * at + 1) {
     child +=
       child + 1 < k && better(worst_first[child], worst_first[child + 1]);
-    if (better(worst_first[child], item)) {
+    if (Place == AmongEqual::Last ? better(worst_first[child], item)
+                                  : !better(item, worst_first[child])) {
       break;
     }
     worst_first[at] = worst_first[child];

@@ -34,6 +34,7 @@
 #include <iresearch/utils/ordering/key_plan.hpp>
 #include <iresearch/utils/ordering/key_sorter.hpp>
 #include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/rearrange.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>
 #include <iresearch/utils/ordering/sorted_merge.hpp>
@@ -1146,6 +1147,82 @@ TEST(OrderingTest, TopValuesKnowTheWorstKeptValueAfterEveryValue) {
     ASSERT_TRUE(absl::c_equal(top.Finish(), best));
     top.Restart(1);
     ASSERT_EQ(top.Size(), 0);
+  }
+}
+
+TEST(OrderingTest, AnItemTakesItsPlaceBeforeOrBehindEqualOnes) {
+  struct Item {
+    int key;
+    int id;
+  };
+  const auto better = [](const Item& lhs, const Item& rhs) {
+    return lhs.key < rhs.key;
+  };
+  const std::vector<Item> kept{{9, 0}, {5, 1}, {5, 2}, {5, 3}, {5, 4}};
+  const Item added{5, 5};
+  auto first = kept;
+  irs::ordering::ReplaceWorst(std::span{first}, added, better);
+  EXPECT_EQ(added.id, first.front().id);
+  auto last = kept;
+  irs::ordering::ReplaceWorst<irs::ordering::AmongEqual::Last>(std::span{last},
+                                                               added, better);
+  EXPECT_EQ(added.key, last.front().key);
+  for (const Item& before : std::span{last}.first(last.size() / 2)) {
+    EXPECT_NE(added.id, before.id);
+  }
+}
+
+TEST(OrderingTest, ItemsMoveInPlaceIntoAnyOrder) {
+  struct Texts {
+    using Item = std::string;
+
+    Item Get(size_t at) const { return items[at]; }
+    void Set(size_t at, const Item& item) const { items[at] = item; }
+    void Prefetch(size_t) const {}
+
+    std::string* items;
+  };
+  const auto check = [](std::string_view kind, std::vector<uint64_t> sources) {
+    SCOPED_TRACE(absl::StrCat(kind, " of ", sources.size()));
+    std::vector<std::string> items(sources.size());
+    for (size_t i = 0; i != items.size(); ++i) {
+      items[i] = absl::StrCat("item ", i);
+    }
+    std::vector<std::string> expected;
+    expected.reserve(sources.size());
+    for (auto& source : sources) {
+      expected.push_back(items[static_cast<uint32_t>(source)]);
+    }
+    irs::ordering::RearrangeInPlace(std::span{sources}, Texts{items.data()});
+    ASSERT_EQ(expected, items);
+  };
+  Rng rng{31};
+  for (const size_t size : {0, 1, 2, 3, 15, 16, 17, 18, 100, 1000, 20000}) {
+    std::vector<uint64_t> same(size);
+    absl::c_iota(same, uint64_t{0});
+    check("the same order", same);
+    auto turned = same;
+    absl::c_reverse(turned);
+    check("the opposite order", turned);
+    auto next = same;
+    if (size != 0) {
+      absl::c_rotate(next, next.begin() + 1);
+    }
+    check("one long chain", next);
+    for (auto& source : next) {
+      source |= rng() << 32;
+    }
+    check("one long chain with keys above", next);
+    auto swapped = same;
+    for (size_t i = 0; i + 1 < size; i += 2) {
+      std::swap(swapped[i], swapped[i + 1]);
+    }
+    check("neighbours swapped", swapped);
+    for (size_t round = 0; round != 20; ++round) {
+      auto random = same;
+      absl::c_shuffle(random, rng);
+      check("any order", random);
+    }
   }
 }
 

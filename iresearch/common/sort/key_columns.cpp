@@ -41,12 +41,12 @@
 namespace irs {
 namespace {
 
-template<size_t Part, typename T>
+template<size_t Part, typename T, typename Word>
 void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
-               uint64_t flip, uint64_t null_word, uint64_t* IRS_RESTRICT to) {
+               uint64_t flip, uint64_t null_word, Word* IRS_RESTRICT to) {
   WithOrderedWords<Part, T>(format, flip, null_word, [&](auto word_of) {
     for (size_t i = 0; i < count; ++i) {
-      to[i] = word_of(i);
+      to[i] = static_cast<Word>(word_of(i));
     }
   });
 }
@@ -136,7 +136,8 @@ KeyColumns::Column::Column(const duckdb::LogicalType& type,
     key_modifiers{IsEncodedKey(type) ? duckdb::OrderModifiers{} : modifiers},
     is_text{OrderedWordsOf(this->type) == 0},
     is_encoded{IsEncodedKey(type)},
-    words_per_row{OrderedWordsOf(this->type)} {}
+    words_per_row{OrderedWordsOf(this->type)},
+    word_bytes{OrderedWordBytes(this->type)} {}
 
 KeyArrays::Source KeyColumns::Column::SourceOf(uint32_t part) const {
   if (is_text) {
@@ -144,9 +145,9 @@ KeyArrays::Source KeyColumns::Column::SourceOf(uint32_t part) const {
             .nulls = range.has_null ? nulls.data() : nullptr};
   }
   if (part == kNullRank) {
-    return {.nulls = null_ranks.data()};
+    return {.words = null_ranks.data(), .word_bytes = sizeof(uint8_t)};
   }
-  return {.words = words[part].data()};
+  return {.words = words[part].data(), .word_bytes = word_bytes};
 }
 
 KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
@@ -171,9 +172,10 @@ KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
 }
 
 uint64_t KeyColumns::ColumnBytes(const duckdb::LogicalType& type) {
-  const size_t words = OrderedWordsOf(type.InternalType());
-  return sizeof(uint8_t) +
-         (words == 0 ? sizeof(duckdb::string_t) : words * sizeof(uint64_t));
+  const auto physical = type.InternalType();
+  const size_t words = OrderedWordsOf(physical);
+  return sizeof(uint8_t) + (words == 0 ? sizeof(duckdb::string_t)
+                                       : words * OrderedWordBytes(physical));
 }
 
 void KeyFootprint::AddColumn(const duckdb::LogicalType& type, uint64_t bytes) {
@@ -204,16 +206,16 @@ void KeyColumns::Reserve(size_t rows) {
     return;
   }
   _capacity = rows;
-  const auto grow = [&](auto& values) {
-    values.reserve(rows);
-    values.resize(rows);
+  const auto grow = [&](auto& values, size_t per_row = 1) {
+    values.reserve(rows * per_row);
+    values.resize(rows * per_row);
   };
   for (Column& column : _columns) {
     if (column.is_text) {
       grow(column.texts);
     }
     for (size_t part = 0; part < column.words_per_row; ++part) {
-      grow(column.words[part]);
+      grow(column.words[part], column.word_bytes);
     }
     if (column.range.has_null) {
       if (column.is_text) {
@@ -232,28 +234,30 @@ void KeyColumns::MakeRoom(size_t rows) {
 }
 
 void KeyColumns::Reorder(size_t begin, std::span<const uint32_t> order) {
-  const auto reorder = [&]<typename T>(ScratchVector<T>& values,
-                                       ScratchVector<T>& ordered) {
-    if (values.empty()) {
-      return;
-    }
-    T* const from = values.data() + begin;
-    T* const to = RoomFor(ordered, order.size());
+  ScratchVector<uint8_t> room;
+  const auto reorder = [&]<typename T>(T* values) {
+    T* const from = values + begin;
+    T* const to =
+      reinterpret_cast<T*>(RoomFor(room, order.size() * sizeof(T)));
     for (size_t i = 0; i < order.size(); ++i) {
       to[i] = from[order[i]];
     }
     std::copy_n(to, order.size(), from);
   };
-  ScratchVector<uint64_t> words;
-  ScratchVector<uint8_t> nulls;
-  ScratchVector<duckdb::string_t> texts;
   for (Column& column : _columns) {
-    for (auto& values : column.words) {
-      reorder(values, words);
+    for (size_t part = 0; part < column.words_per_row; ++part) {
+      VisitOrderedWord(column.word_bytes, [&]<typename Word>() {
+        reorder(column.Words<Word>(part));
+      });
     }
-    reorder(column.null_ranks, nulls);
-    reorder(column.nulls, nulls);
-    reorder(column.texts, texts);
+    for (auto* const nulls : {&column.null_ranks, &column.nulls}) {
+      if (!nulls->empty()) {
+        reorder(nulls->data());
+      }
+    }
+    if (column.is_text) {
+      reorder(column.texts.data());
+    }
   }
 }
 
@@ -286,7 +290,7 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   duckdb::UnifiedVectorFormat format;
   values.ToUnifiedFormat(format);
   const auto& sel = *format.sel;
-  const uint64_t flip = FlipOf(column.modifiers);
+  const uint64_t flip = FlipOf(column.modifiers, column.type);
   const bool nulls_first = NullsFirst(column.modifiers);
   const auto is_valid = [&](size_t i) {
     return format.validity.RowIsValid(sel.get_index(i));
@@ -315,8 +319,9 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   }
   const bool starts = valid != 0 && column.range.words[0].Empty();
   duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
+    using Word = OrderedWordOf<T>;
     const auto add = [&]<size_t Part>() {
-      uint64_t* const words = column.words[Part].data();
+      Word* const words = column.Words<Word>(Part);
       ordering::WordRange& range = column.range.words[Part];
       if (starts) {
         const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
@@ -324,7 +329,7 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
           OrderedWord<Part>(data[sel.get_index(first)]) ^ flip;
         range = {word, word, 0};
         column.null_words[Part] = word;
-        std::fill_n(words, _rows, word);
+        std::fill_n(words, _rows, static_cast<Word>(word));
       }
       FillWords<Part, T>(format, count, flip, column.null_words[Part],
                          words + _rows);
@@ -443,12 +448,12 @@ void KeyColumns::Expect(size_t i, const KeyRange& range) {
 KeyRange KeyRange::Of(const duckdb::LogicalType& type,
                       const duckdb::OrderModifiers& modifiers,
                       const duckdb::BaseStatistics* statistics) {
-  const auto between = [flip = FlipOf(modifiers)](uint64_t one,
-                                                  uint64_t other) {
+  const auto between = [flip = FlipOf(modifiers, type.InternalType())](
+                         uint64_t one, uint64_t other) {
     const auto [least, most] = std::minmax({one ^ flip, other ^ flip});
     return ordering::WordRange{least, most, least == most ? 0 : ~uint64_t{0}};
   };
-  const auto whole = between(0, ~uint64_t{0});
+  constexpr ordering::WordRange whole{0, ~uint64_t{0}, ~uint64_t{0}};
   KeyRange range{
     .words = {whole, whole},
     .has_null = !statistics || statistics->CanHaveNull(),

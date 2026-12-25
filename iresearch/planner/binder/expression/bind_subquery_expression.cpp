@@ -53,8 +53,7 @@ static void ExtractSubqueryChildren(std::unique_ptr<Expression> &child, std::vec
 	// Only comparisons whose row semantics are element-wise can be safely split.
 	// Row-valued <> is not element-wise under SQL three-valued logic:
 	// e.g. (1, 2) <> (1, NULL) yields NULL, not FALSE.
-	if (comparison_type != ExpressionType::COMPARE_EQUAL && comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-	    comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+	if (comparison_type != ExpressionType::COMPARE_EQUAL && !ComparisonAcceptsNulls(comparison_type)) {
 		// Keep the struct intact for row-valued comparisons with non-element-wise semantics.
 		return;
 	}

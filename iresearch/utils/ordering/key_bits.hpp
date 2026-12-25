@@ -24,6 +24,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -34,14 +35,17 @@ struct WordRange {
   uint64_t most = 0;
   uint64_t varying = 0;
 
-  static WordRange Of(const uint64_t* words, size_t n) {
-    WordRange range;
+  template<typename Word>
+  static WordRange Of(const Word* words, size_t n) {
+    Word least = std::numeric_limits<Word>::max();
+    Word most = 0;
+    Word varying = 0;
     for (size_t i = 0; i < n; ++i) {
-      range.least = std::min(range.least, words[i]);
-      range.most = std::max(range.most, words[i]);
-      range.varying |= words[i] ^ words[0];
+      least = std::min(least, words[i]);
+      most = std::max(most, words[i]);
+      varying |= words[i] ^ words[0];
     }
-    return range;
+    return {least, most, varying};
   }
 
   bool operator==(const WordRange&) const = default;

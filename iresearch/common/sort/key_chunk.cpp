@@ -40,7 +40,7 @@ KeyLayout::Plan MakePlan(std::span<const duckdb::LogicalType> types,
   for (const auto& part : columns.KeyParts()) {
     parts.push_back({
       .source = {.part = static_cast<uint32_t>(parts.size()),
-                 .is_null_rank = !part.is_text && !part.source.words},
+                 .word_bytes = static_cast<uint32_t>(part.source.word_bytes)},
       .range = part.range,
       .flip = part.flip,
       .is_text = part.is_text,

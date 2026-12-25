@@ -157,8 +157,7 @@ void OuterJoinSimplification::InitializeRequiredColumns(LogicalOperator &op) {
 }
 
 bool OuterJoinSimplification::FiltersNulls(ExpressionType comparison_type) {
-	return comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-	       comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+	return !ComparisonAcceptsNulls(comparison_type);
 }
 
 //===--------------------------------------------------------------------===//

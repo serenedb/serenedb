@@ -139,8 +139,7 @@ bool CollectRawPredicates(const Expression &expr, bool string_column, std::vecto
 		if (type == ExpressionType::BOUND_FUNCTION) {
 			return CollectRawPattern(function, false, out);
 		}
-		if (!BoundComparisonExpression::IsComparison(type) || type == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (!BoundComparisonExpression::IsComparison(type) || ComparisonAcceptsNulls(type)) {
 			return false;
 		}
 		auto constant = ExpressionFilter::TryGetColumnConstantComparison(function, type);

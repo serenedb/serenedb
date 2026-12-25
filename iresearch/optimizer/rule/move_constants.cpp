@@ -60,8 +60,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 	D_ASSERT(arithmetic.GetReturnType().IsIntegral());
 	D_ASSERT(arithmetic.GetChildren()[0]->GetReturnType().IsIntegral());
 	if (inner_constant.GetValue().IsNull() || outer_constant.GetValue().IsNull()) {
-		if (comparison.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    comparison.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (ComparisonAcceptsNulls(comparison.GetExpressionType())) {
 			return nullptr;
 		}
 		return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
@@ -263,8 +262,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::
 
 	// Handle NULL values
 	if (outer_constant.GetValue().IsNull()) {
-		if (comparison.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    comparison.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (ComparisonAcceptsNulls(comparison.GetExpressionType())) {
 			return nullptr;
 		}
 		return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));

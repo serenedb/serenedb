@@ -93,9 +93,6 @@ public:
 std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context, const idx_t expected_rows) const {
 	std::unique_ptr<SortGlobalSinkState::Bound> bound;
 	if (top) {
-		if (top->filter) {
-			top->filter->Reset();
-		}
 		bound = std::make_unique<SortGlobalSinkState::Bound>(rows, *top);
 	}
 	return std::make_unique<SortGlobalSinkState>(context, format, std::move(bound), expected_rows);

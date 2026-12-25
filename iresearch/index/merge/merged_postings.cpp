@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
 namespace irs {
 namespace {
 
@@ -35,6 +37,12 @@ void Fit(ScratchVector<T>& values, uint64_t size) {
     values = ScratchVector<T>{};
     values.reserve(size);
   }
+}
+
+[[noreturn]] void ThrowOtherNumberOfDocs() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                  ERR_MSG("merge: the posting list of a term holds another "
+                          "number of documents than its dictionary says"));
 }
 
 }  // namespace
@@ -102,7 +110,9 @@ void SortedPostings::Fill(size_t input) {
   block.size = 0;
   while (block.size == 0 && block.left != 0) {
     const auto n = it->NextDocs(block.docs, block.freqs);
-    SDB_ASSERT(n != 0 && n <= block.left);
+    if (n == 0 || n > block.left) {
+      ThrowOtherNumberOfDocs();
+    }
     block.left -= n;
     for (uint32_t i = 0; i != n; ++i) {
       const auto doc = remap->Remap(block.docs[i]);
@@ -278,7 +288,9 @@ void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
         if (skip != 0) {
           it->SkipPositions(std::exchange(skip, 0));
         }
-        SDB_ASSERT(size < term_docs);
+        if (size == term_docs) {
+          ThrowOtherNumberOfDocs();
+        }
         entries[size++] = {
           .doc = doc, .freq = freq, .first = _pos.size() + take};
         if (_has_pos) {

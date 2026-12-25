@@ -13,10 +13,6 @@
 
 namespace duckdb {
 
-static bool IsCompareDistinct(ExpressionType type) {
-	return type == ExpressionType::COMPARE_DISTINCT_FROM || type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-}
-
 bool StatisticsPropagator::ExpressionIsConstant(Expression &expr, const Value &val) {
 	Value expr_value;
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
@@ -51,7 +47,7 @@ void StatisticsPropagator::SetStatisticsNotNull(ColumnBinding binding) {
 void StatisticsPropagator::UpdateFilterStatistics(BaseStatistics &stats, ExpressionType comparison_type,
                                                   const Value &constant) {
 	// regular comparisons removes all null values
-	if (!IsCompareDistinct(comparison_type)) {
+	if (!ComparisonAcceptsNulls(comparison_type)) {
 		stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 	}
 	if (!stats.GetType().IsNumeric()) {
@@ -89,7 +85,7 @@ void StatisticsPropagator::UpdateFilterStatistics(BaseStatistics &stats, Express
 void StatisticsPropagator::UpdateFilterStatistics(BaseStatistics &lstats, BaseStatistics &rstats,
                                                   ExpressionType comparison_type) {
 	// regular comparisons removes all null values
-	if (!IsCompareDistinct(comparison_type)) {
+	if (!ComparisonAcceptsNulls(comparison_type)) {
 		lstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 		rstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 	}
@@ -149,7 +145,7 @@ void StatisticsPropagator::UpdateFilterStatistics(const Expression &left, const 
                                                   ExpressionType comparison_type) {
 	// first check if either side is a bound column ref
 	// any column ref involved in a comparison will not be null after the comparison
-	bool compare_distinct = IsCompareDistinct(comparison_type);
+	bool compare_distinct = ComparisonAcceptsNulls(comparison_type);
 	if (!compare_distinct && left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		SetStatisticsNotNull((left.Cast<BoundColumnRefExpression>()).Binding());
 	}

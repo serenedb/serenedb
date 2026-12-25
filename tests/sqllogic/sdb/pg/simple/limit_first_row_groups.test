@@ -264,6 +264,61 @@ after_start	c
 t	2
 
 
+# Also where the table is read before the rows reach the limit
+
+
+statement ok
+CREATE TABLE names AS SELECT i AS id, 'name ' || i AS name FROM range(200000) t(i);
+
+
+statement ok
+PREPARE joined_rows AS SELECT m.k, n.name FROM names n JOIN moving m ON m.id = n.id ORDER BY m.k, n.name LIMIT 2;
+
+
+statement ok
+PREPARE joined_groups AS SELECT m.k, count(n.name) AS c FROM names n JOIN moving m ON m.id = n.id GROUP BY m.k ORDER BY m.k LIMIT 2;
+
+
+query
+EXECUTE joined_rows;
+----
+k	name
+-10	name 0
+-9	name 1
+
+
+query
+EXECUTE joined_groups;
+----
+k	c
+-10	1
+-9	1
+
+
+statement ok
+DELETE FROM moving WHERE k < 35000;
+
+
+query
+EXECUTE joined_rows;
+----
+k	name
+35000	name 20851
+35000	name 2867
+
+
+query
+EXECUTE joined_groups;
+----
+k	c
+35000	7
+35001	2
+
+
+statement ok
+DROP TABLE names;
+
+
 statement ok
 DROP TABLE moving;
 
@@ -356,6 +411,30 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+# Rows of another branch can give the bound before the scan of a table begins
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) FROM (SELECT -i::BIGINT AS k FROM range(5) t(i) UNION ALL SELECT u.k FROM unordered u JOIN (SELECT i AS x FROM range(1000) r(i)) s ON u.id % 1000 = s.x) q GROUP BY k LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=5, time=0.000000s) Limit: 5
+      HASH_GROUP_BY (est=5, rows=5, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        UNION (rows=0, time=0.000000s)
+          PROJECTION (est=5, rows=5, time=0.000000s) Projections: k
+            TABLE_SCAN (est=5, rows=5, time=0.000000s) Function: RANGE
+          PROJECTION (est=1000, rows=1, time=0.000000s) Projections: k
+            HASH_JOIN (est=1000, rows=1, time=0.000000s) Join Type: INNER; Conditions: (id % 1000) = x
+              TABLE_SCAN (est=131072, rows=1, time=0.000000s) Table: unordered; Projections: id, k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+              TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Function: RANGE
 
 
 statement ok

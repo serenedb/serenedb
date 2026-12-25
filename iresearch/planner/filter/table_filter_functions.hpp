@@ -277,22 +277,8 @@ public:
 	void SetValue(Value val);
 	void Reset();
 
-	idx_t MostReaders() const {
-		return most_readers.load(std::memory_order_relaxed);
-	}
-	void LimitReaders(idx_t count);
-
-	idx_t UsedRows() const {
-		return used_rows.load(std::memory_order_relaxed);
-	}
-	void AddUsedRows(idx_t count) {
-		used_rows.fetch_add(count, std::memory_order_relaxed);
-	}
-
 private:
 	irs::Published<Value> constant;
-	std::atomic<idx_t> most_readers {std::numeric_limits<idx_t>::max()};
-	std::atomic<idx_t> used_rows {0};
 };
 
 //! FunctionData for dynamic filter internal function

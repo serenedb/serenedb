@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -42,6 +43,27 @@ struct StoredTextWord {
 
 template<typename T>
 inline constexpr size_t kOrderedWords = sizeof(T) > sizeof(uint64_t) ? 2 : 1;
+
+template<typename T>
+using OrderedWordOf = std::conditional_t<
+  sizeof(T) == sizeof(uint8_t), uint8_t,
+  std::conditional_t<sizeof(T) == sizeof(uint16_t), uint16_t,
+                     std::conditional_t<sizeof(T) == sizeof(uint32_t), uint32_t,
+                                        uint64_t>>>;
+
+template<typename Visit>
+void VisitOrderedWord(size_t bytes, const Visit& visit) {
+  switch (bytes) {
+    case sizeof(uint8_t):
+      return visit.template operator()<uint8_t>();
+    case sizeof(uint16_t):
+      return visit.template operator()<uint16_t>();
+    case sizeof(uint32_t):
+      return visit.template operator()<uint32_t>();
+    default:
+      return visit.template operator()<uint64_t>();
+  }
+}
 
 template<size_t Part, typename T>
 IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
@@ -66,7 +88,9 @@ IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
   } else if constexpr (std::is_same_v<T, double>) {
     return duckdb::Radix::EncodeDouble(value);
   } else if constexpr (std::is_signed_v<T>) {
-    return static_cast<uint64_t>(static_cast<int64_t>(value)) ^ kSign;
+    using Word = OrderedWordOf<T>;
+    constexpr auto kSignOfValue = static_cast<Word>(Word{1} << (8 * sizeof(T) - 1));
+    return static_cast<Word>(static_cast<Word>(value) ^ kSignOfValue);
   } else {
     return value;
   }
@@ -98,6 +122,12 @@ inline size_t OrderedWordsOf(duckdb::PhysicalType type) {
     return 0;
   }
   return duckdb::GetTypeIdSize(type) > sizeof(uint64_t) ? 2 : 1;
+}
+
+inline size_t OrderedWordBytes(duckdb::PhysicalType type) {
+  return duckdb::TypeIsConstantSize(type)
+           ? std::min<size_t>(duckdb::GetTypeIdSize(type), sizeof(uint64_t))
+           : sizeof(uint64_t);
 }
 
 inline bool IsEncodedKey(const duckdb::LogicalType& type) {

@@ -6,13 +6,18 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 #include <algorithm>
-#include <mutex>
 
 namespace duckdb {
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
                                  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
+}
+
+SortKeyBoundary::~SortKeyBoundary() {
+	if (dynamic_filter) {
+		dynamic_filter->Reset();
+	}
 }
 
 void SortKeyBoundary::Update(string_t new_key) {
@@ -30,15 +35,13 @@ void SortKeyBoundary::Update(string_t new_key) {
 }
 
 void SortKeyBoundary::UpdateFilter() {
-	uint64_t version = 0;
+	if (filter_updates.fetch_add(1, std::memory_order_acq_rel) != 0) {
+		return;
+	}
+	uint32_t updates = 1;
 	do {
-		const std::unique_lock guard {filter_lock, std::try_to_lock};
-		if (!guard) {
-			return;
-		}
 		SetFilter();
-		version = filter_key.Version();
-	} while (version != key.Version());
+	} while (!filter_updates.compare_exchange_strong(updates, 0, std::memory_order_acq_rel));
 }
 
 void SortKeyBoundary::SetFilter() {

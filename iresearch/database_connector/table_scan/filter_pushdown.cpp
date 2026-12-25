@@ -176,8 +176,7 @@ static std::string WriteComparison(const FilterPushdown::Config &config, std::st
 	const bool collates = Collates(config, constant);
 	const auto collated = collates ? WriteCollated(config, constant_string) : std::string();
 	const auto &compared = collates ? collated : constant_string;
-	if ((comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
+	if (ComparisonAcceptsNulls(comparison_type) &&
 	    config.write_distinct_from) {
 		return config.write_distinct_from(comparison_type, column_name, compared);
 	}

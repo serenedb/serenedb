@@ -109,8 +109,7 @@ static bool ExpressionRejectsNulls(const Expression &expression,
 		return !op.GetChildren().empty() && ExpressionBecomesNull(*op.GetChildren()[0], column_becomes_null);
 	}
 	if (BoundComparisonExpression::IsComparison(expression)) {
-		if (expression.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    expression.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (ComparisonAcceptsNulls(expression.GetExpressionType())) {
 			return false;
 		}
 		auto &comparison = expression.Cast<BoundFunctionExpression>();
@@ -128,8 +127,7 @@ static bool PredicateRejectsNulls(const std::vector<JoinCondition> &conditions, 
 	};
 	for (auto &condition : conditions) {
 		if (condition.IsComparison()) {
-			if (condition.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-			    condition.GetComparisonType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+			if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
 				continue;
 			}
 			if (ExpressionBecomesNull(condition.GetLHS(), column_becomes_null) ||

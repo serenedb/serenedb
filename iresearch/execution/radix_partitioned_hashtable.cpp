@@ -713,9 +713,6 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 }
 
 std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context) const {
-	if (op.group_limit.filter) {
-		op.group_limit.filter->Reset();
-	}
 	return std::make_unique<RadixHTGlobalSinkState>(context, *this);
 }
 
@@ -826,7 +823,7 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 
 static bool GrowForLimit(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
 	static constexpr double LEAST_ROWS_PER_GROUP = 4;
-	if (!lstate.first_groups || gstate.first_groups->IsUnused() || lstate.table_count != 1) {
+	if (!lstate.first_groups || !lstate.first_groups->Shares() || lstate.table_count != 1) {
 		return false;
 	}
 	auto &ht = *lstate.ht;

@@ -53,19 +53,19 @@ namespace irs {
 class KeyArrays {
  public:
   struct Source {
-    const uint64_t* words = nullptr;
+    const void* words = nullptr;
+    size_t word_bytes = 0;
     const duckdb::string_t* texts = nullptr;
     const uint8_t* nulls = nullptr;
   };
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    if (source.words) {
-      use([words = source.words](uint64_t row) { return words[row]; });
-    } else {
-      use(
-        [ranks = source.nulls](uint64_t row) { return uint64_t{ranks[row]}; });
-    }
+    VisitOrderedWord(source.word_bytes, [&]<typename Word>() {
+      use([words = static_cast<const Word*>(source.words)](uint64_t row) {
+        return uint64_t{words[row]};
+      });
+    });
   }
 
   const duckdb::string_t* Text(const Source& source, uint64_t row) const {
@@ -83,9 +83,12 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts);
 
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to);
 
-inline uint64_t FlipOf(const duckdb::OrderModifiers& modifiers) {
-  return modifiers.order_type == duckdb::OrderType::DESCENDING ? ~uint64_t{0}
-                                                               : 0;
+inline uint64_t FlipOf(const duckdb::OrderModifiers& modifiers,
+                       duckdb::PhysicalType type) {
+  const size_t unused_bits = 64 - 8 * OrderedWordBytes(type);
+  return modifiers.order_type == duckdb::OrderType::DESCENDING
+           ? ~uint64_t{0} >> unused_bits
+           : 0;
 }
 
 inline bool NullsFirst(const duckdb::OrderModifiers& modifiers) {
@@ -154,7 +157,7 @@ void VisitKeyParts(duckdb::PhysicalType type,
   if (words == 0) {
     visit(Part{
       .source = source_of(0),
-      .flip = FlipOf(modifiers),
+      .flip = FlipOf(modifiers, type),
       .shared = range.shared.bytes.size(),
       .is_text = true,
       .nulls_first = NullsFirst(modifiers),
@@ -245,6 +248,10 @@ class KeyColumns {
     Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers);
 
     KeyArrays::Source SourceOf(uint32_t part) const;
+    template<typename Word>
+    Word* Words(size_t part) {
+      return reinterpret_cast<Word*>(words[part].data());
+    }
     void Clear();
 
     duckdb::PhysicalType type;
@@ -253,9 +260,10 @@ class KeyColumns {
     bool is_text;
     bool is_encoded;
     size_t words_per_row;
+    size_t word_bytes;
     KeyRange range;
     KeyRange expected;
-    std::array<ScratchVector<uint64_t>, 2> words;
+    std::array<ScratchVector<uint8_t>, 2> words;
     std::array<uint64_t, 2> null_words{};
     ScratchVector<uint8_t> null_ranks;
     ScratchVector<duckdb::string_t> texts;

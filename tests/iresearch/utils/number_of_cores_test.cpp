@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -113,6 +114,35 @@ TEST(PhysicalCoresTest, LiveIsSane) {
   std::cerr << "[ INFO ] irs::CountPhysicalCores() = " << physical
             << ", irs::CountLogicalCores() = " << irs::CountLogicalCores()
             << "\n";
+}
+
+TEST(PhysicalCoresTest, AQuotaDoesNotCountForWhereThreadsRun) {
+  EXPECT_GE(irs::CountCoresOfAffinity(), irs::CountPhysicalCores());
+  EXPECT_LE(irs::CountCoresOfAffinity(),
+            std::max<int64_t>(std::thread::hardware_concurrency(), 1));
+}
+
+TEST(CpuRanksTest, HyperThreadsAndCoresOfASocketAreNeighbours) {
+  const irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>
+    cores{{0, {0, 0}}, {1, {1, 0}}, {2, {0, 4}}, {3, {1, 4}},
+          {4, {0, 0}}, {5, {1, 0}}, {6, {0, 4}}, {7, {1, 4}}};
+  const auto all = irs::RankCpusByCore(cores, {});
+  ASSERT_EQ(8, all.size());
+  size_t rank = 0;
+  for (const int64_t cpu : {0, 4, 2, 6, 1, 5, 3, 7}) {
+    EXPECT_EQ(rank++, all.at(cpu)) << cpu;
+  }
+  const auto some = irs::RankCpusByCore(cores, {7, 1, 5, 99});
+  ASSERT_EQ(3, some.size());
+  EXPECT_EQ(0, some.at(1));
+  EXPECT_EQ(1, some.at(5));
+  EXPECT_EQ(2, some.at(7));
+  EXPECT_TRUE(irs::RankCpusByCore({}, {0, 1}).empty());
+}
+
+TEST(CpuRanksTest, TheCallingThreadHasARankAmongAll) {
+  EXPECT_LT(irs::CurrentCpuRank(),
+            std::max(std::thread::hardware_concurrency(), 1U));
 }
 
 TEST(NumberOfCores, GetValueIsSane) {

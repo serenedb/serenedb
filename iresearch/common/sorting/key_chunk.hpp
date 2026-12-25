@@ -83,20 +83,17 @@ class ChunkValues {
  public:
   struct Source {
     uint32_t part = 0;
-    bool is_null_rank = false;
+    uint32_t word_bytes = 0;
   };
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    if (source.is_null_rank) {
+    VisitOrderedWord(source.word_bytes, [&]<typename Word>() {
       use([part = source.part](uint64_t handle) {
-        const KeyChunk& chunk = KeyChunk::Of(handle);
-        return uint64_t{chunk.Source(part).nulls[KeyChunk::At(handle)]};
+        const void* const words = KeyChunk::Of(handle).Source(part).words;
+        return uint64_t{
+          static_cast<const Word*>(words)[KeyChunk::At(handle)]};
       });
-      return;
-    }
-    use([part = source.part](uint64_t handle) {
-      return KeyChunk::Of(handle).Source(part).words[KeyChunk::At(handle)];
     });
   }
 

@@ -304,6 +304,9 @@ class RankSelection {
   std::vector<size_t> SizesOf(std::span<Share> shares) const {
     constexpr size_t kPartsTogether = size_t{1} << 12;
     std::vector<size_t> sizes = std::move(shares.front().sizes);
+    if (shares.size() == 1) {
+      return sizes;
+    }
     ParallelFor(_context, math::DivCeil64(sizes.size(), kPartsTogether),
                 [&](size_t i) {
                   const size_t begin = i * kPartsTogether;

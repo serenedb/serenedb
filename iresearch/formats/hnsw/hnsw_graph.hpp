@@ -617,7 +617,8 @@ inline IRS_FORCE_INLINE void HnswKeepNearest(
     nearest.push_back(cand);
     absl::c_push_heap(nearest, kNearer);
   } else if (kNearer(cand, nearest.front())) {
-    ordering::ReplaceWorst(std::span{nearest}, cand, kNearer);
+    ordering::ReplaceWorst<ordering::AmongEqual::Last>(std::span{nearest}, cand,
+                                                       kNearer);
   }
 }
 

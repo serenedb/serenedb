@@ -221,14 +221,9 @@ struct SortKeyConstantOperator {
 };
 
 struct SortKeyIntervalOperator : SortKeyConstantOperator<interval_t> {
-	static bool IsNormalized(const TYPE &input) {
-		return static_cast<uint64_t>(input.micros) < Interval::MICROS_PER_DAY &&
-		       static_cast<uint32_t>(input.days) < Interval::DAYS_PER_MONTH;
-	}
-
 	template <bool FLIP_BYTES>
 	static idx_t Encode(data_ptr_t result, TYPE input) {
-		return SortKeyConstantOperator::Encode<FLIP_BYTES>(result, IsNormalized(input) ? input : input.Normalize());
+		return SortKeyConstantOperator::Encode<FLIP_BYTES>(result, input.Normalize());
 	}
 };
 

@@ -84,8 +84,7 @@ static bool MatchBoundsConstantTemplated(const Value &constant, ExpressionType c
 		return false;
 	}
 
-	if (!stats.has_not_null && comparison_type != ExpressionType::COMPARE_DISTINCT_FROM &&
-	    comparison_type != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+	if (!stats.has_not_null && !ComparisonAcceptsNulls(comparison_type)) {
 		// has_not_null is false when every row of this column is NULL. Ordinary comparisons
 		// against a constant cannot match NULL so the file can be pruned. IS [NOT] DISTINCT FROM
 		// must consider NULL so cannot be pruned.

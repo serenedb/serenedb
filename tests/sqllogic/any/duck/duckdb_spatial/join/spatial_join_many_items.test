@@ -1,0 +1,39 @@
+show-column-names false
+
+# A spatial join finds the same pairs as comparisons of the coordinates, on build sides from one item to many levels of the index
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement ok
+CREATE TABLE boxes AS SELECT i AS id, (hash(i, 1) % 990)::INTEGER AS x, (hash(i, 2) % 990)::INTEGER AS y FROM range(1500) t(i);
+
+control substitution on
+
+foreach items 0 1 31 32 33 1024 1025 60000
+
+statement ok
+CREATE OR REPLACE TABLE points AS SELECT i AS id, (hash(i, 3) % 1000)::INTEGER AS x, (hash(i, 4) % 1000)::INTEGER AS y FROM range(${items}) t(i);
+
+query
+SELECT count(*) AS other_pairs FROM (
+  (SELECT b.id AS box, p.id AS point FROM boxes b JOIN points p ON ST_Intersects(ST_MakeEnvelope(b.x, b.y, b.x + 10, b.y + 10), ST_Point(p.x, p.y))
+   EXCEPT ALL
+   SELECT b.id, p.id FROM boxes b JOIN points p ON p.x BETWEEN b.x AND b.x + 10 AND p.y BETWEEN b.y AND b.y + 10)
+  UNION ALL
+  (SELECT b.id, p.id FROM boxes b JOIN points p ON p.x BETWEEN b.x AND b.x + 10 AND p.y BETWEEN b.y AND b.y + 10
+   EXCEPT ALL
+   SELECT b.id AS box, p.id AS point FROM boxes b JOIN points p ON ST_Intersects(ST_MakeEnvelope(b.x, b.y, b.x + 10, b.y + 10), ST_Point(p.x, p.y)))
+) q;
+----
+0
+
+endloop
+
+control substitution off
+
+query
+SELECT count(*) AS pairs, count(DISTINCT p.id) AS points FROM boxes b JOIN points p ON ST_Intersects(ST_MakeEnvelope(b.x, b.y, b.x + 10, b.y + 10), ST_Point(p.x, p.y));
+----
+10849	9975

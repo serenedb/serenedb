@@ -79,8 +79,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(std::unique_pt
 						if (!cond.IsComparison()) {
 							continue;
 						}
-						if (cond.GetComparisonType() != ExpressionType::COMPARE_DISTINCT_FROM &&
-						    cond.GetComparisonType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+						if (!ComparisonAcceptsNulls(cond.GetComparisonType())) {
 							all_null_values_are_equal = false;
 							break;
 						}

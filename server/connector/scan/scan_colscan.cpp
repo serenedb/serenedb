@@ -149,10 +149,8 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
   }
   for (;;) {
     if (l.has_unit) {
-      const auto begin = l.doc_cursor;
       const auto added = EmitFromUnit(g, l, output);
       if (added != 0) {
-        l.keeps_many_rows = kFewOfRows * added >= l.doc_cursor - begin;
         output.SetChildCardinality(added);
         return;
       }

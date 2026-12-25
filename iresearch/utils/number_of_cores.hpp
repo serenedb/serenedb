@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -56,5 +57,21 @@ int64_t CountPhysicalCores(const irs::containers::FlatHashMap<
                              int64_t, std::pair<int64_t, int64_t>>& cpu_to_core,
                            const irs::containers::FlatHashSet<int64_t>& allowed,
                            int64_t cfs_quota_cores) noexcept;
+
+/// Distinct physical cores among the CPUs of the affinity, whatever a quota
+/// allows: a quota limits the time of the threads, not where they run.
+int64_t CountCoresOfAffinity();
+
+/// The rank of the CPU that the calling thread runs on, among the CPUs of its
+/// affinity: hyper-threads of a core are neighbours, and so are the cores of a
+/// socket. 0 where the topology is unknown.
+size_t CurrentCpuRank();
+
+/// Pure: the rank of every logical cpu among `allowed` (all of `cpu_to_core`
+/// when `allowed` is empty) by its core.
+irs::containers::FlatHashMap<int64_t, size_t> RankCpusByCore(
+  const irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>&
+    cpu_to_core,
+  const irs::containers::FlatHashSet<int64_t>& allowed);
 
 }  // namespace irs

@@ -343,21 +343,21 @@ TEST(DynamicFilterTest, OnlyATighterValueReplacesTheLast) {
   }
 }
 
-TEST(DynamicFilterTest, TheSmallestNumberOfReadersCounts) {
-  duckdb::DynamicFilterData filter{duckdb::ExpressionType::COMPARE_LESSTHAN,
-                                   LogicalType::BIGINT};
-  const auto unlimited = filter.MostReaders();
-  for (const duckdb::idx_t readers : {20, 7, 12}) {
-    filter.LimitReaders(readers);
+TEST(SortKeyBoundaryTest, TheBoundOfAnEndedRunIsGone) {
+  const auto filter = std::make_shared<duckdb::DynamicFilterData>(
+    duckdb::ExpressionType::COMPARE_LESSTHAN, LogicalType::BIGINT);
+  const duckdb::OrderModifiers modifiers{duckdb::OrderType::ASCENDING,
+                                         duckdb::OrderByNullType::NULLS_LAST};
+  for (const int64_t found : {5, 7}) {
+    duckdb::SortKeyBoundary boundary{LogicalType::BIGINT, modifiers, filter};
+    EXPECT_FALSE(filter->Constant().HasValue());
+    duckdb::Vector value{Value::BIGINT(found), duckdb::count_t{1}};
+    duckdb::Vector key{LogicalType::BLOB, 1};
+    duckdb::CreateSortKeyHelpers::CreateSortKey(value, 1, modifiers, key);
+    boundary.Update(duckdb::FlatVector::GetData<duckdb::string_t>(key)[0]);
+    EXPECT_EQ(Value::BIGINT(found), filter->Constant().Newest());
   }
-  EXPECT_EQ(7, filter.MostReaders());
-  filter.AddUsedRows(100);
-  filter.AddUsedRows(20);
-  EXPECT_EQ(120, filter.UsedRows());
-  filter.Reset();
-  EXPECT_EQ(unlimited, filter.MostReaders());
-  EXPECT_LT(7, unlimited);
-  EXPECT_EQ(0, filter.UsedRows());
+  EXPECT_FALSE(filter->Constant().HasValue());
 }
 
 TEST(SortKeyBoundaryTest, TheFilterEndsWithTheTightestBound) {

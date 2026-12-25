@@ -214,8 +214,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(LogicalOperator 
 			                                 column_ref_left ? std::move(left) : std::move(right));
 		}
 	}
-	if (constant_value.IsNull() && !(expr.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
-	                                 expr.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM)) {
+	if (constant_value.IsNull() && !ComparisonAcceptsNulls(expr.GetExpressionType())) {
 		// comparison with constant NULL, return NULL
 		return std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
 	}

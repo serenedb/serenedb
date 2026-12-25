@@ -414,7 +414,7 @@ void RowSorter::AddPieces(Local& local) {
     } else {
       small = TakeSmallPieces();
     }
-    may_wait = _spilling != 0 || !_jobs.empty();
+    may_wait = _spilling != 0 || !_jobs.empty() || plan.disk_is_full;
   }
   StartJob(std::move(plan));
   while (!small.empty()) {
@@ -508,11 +508,13 @@ RowSorter::SpillPlan RowSorter::PlanSpill(size_t wanted) {
     bytes -= _pieces[--count].Bytes();
   }
   if (count == 0) {
-    if (duckdb::BufferPool::Get().MissingFor(2 * CollectingBytes()) == 0) {
-      return {};
-    }
-    bytes = _pieces[count++].Bytes();
+    return {.pieces = {}, .runs = {}, .bytes = 0, .disk_is_full = true};
   }
+  return TakePieces(count);
+}
+
+RowSorter::SpillPlan RowSorter::TakePieces(size_t count) {
+  const size_t bytes = BytesOf(std::span{_pieces}.first(count));
   const auto end = _pieces.begin() + static_cast<ptrdiff_t>(count);
   SortedPieces pieces{std::make_move_iterator(_pieces.begin()),
                       std::make_move_iterator(end)};
@@ -544,7 +546,12 @@ RowSorter::SpillPlan RowSorter::PlanJoin() {
 }
 
 void RowSorter::StartJob(SpillPlan plan) {
-  auto& [pieces, runs, bytes] = plan;
+  if (plan.disk_is_full &&
+      duckdb::BufferPool::Get().MissingFor(2 * CollectingBytes()) != 0) {
+    const absl::MutexLock lock{&_mutex};
+    plan = TakePieces(std::min<size_t>(_pieces.size(), 1));
+  }
+  auto& [pieces, runs, bytes, disk_is_full] = plan;
   if (pieces.empty() && runs.empty()) {
     return;
   }

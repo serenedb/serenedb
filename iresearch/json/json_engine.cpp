@@ -325,8 +325,7 @@ bool CollectWalk(const Expression &expr, idx_t column, std::vector<JsonPathPredi
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &function = expr.Cast<BoundFunctionExpression>();
 		auto type = function.GetExpressionType();
-		if (!BoundComparisonExpression::IsComparison(type) || type == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (!BoundComparisonExpression::IsComparison(type) || ComparisonAcceptsNulls(type)) {
 			return false;
 		}
 		auto &children = function.GetChildren();

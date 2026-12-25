@@ -15,7 +15,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 statement ok
 USE s;
@@ -37,7 +37,7 @@ statement ok
 CALL postgres_execute('s', 'CREATE VIEW row_types.widget_row AS SELECT w FROM row_types.widget AS w');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s');
 
 query
 SELECT w.id, w.label FROM row_types.widget_row
@@ -52,7 +52,7 @@ statement ok
 CALL postgres_execute('s', 'INSERT INTO row_types.wrapper VALUES (1, ROW(2, ''nested''))');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s');
 
 query
 SELECT id, payload.id, payload.label FROM row_types.wrapper
@@ -61,10 +61,10 @@ SELECT id, payload.id, payload.label FROM row_types.wrapper
 
 # text protocol
 statement ok
-SET pg_use_text_protocol=true;
+ALTER SERVER s OPTIONS (SET use_text_protocol 'true');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s');
 
 query
 SELECT w.id, w.label FROM row_types.widget_row
@@ -72,7 +72,7 @@ SELECT w.id, w.label FROM row_types.widget_row
 1	hello
 
 statement ok
-SET pg_use_text_protocol=false;
+ALTER SERVER s OPTIONS (SET use_text_protocol 'false');
 
 statement ok
 DROP SCHEMA IF EXISTS row_types CASCADE;
@@ -107,7 +107,7 @@ statement ok
 CALL postgres_execute('s', 'INSERT INTO row_types_b.wrapper VALUES (1, ROW(2, ''nested''))');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s');
 
 query
 SELECT w.id, w.label FROM row_types_b.widget_view
@@ -120,10 +120,10 @@ SELECT id, payload.id, payload.label FROM row_types_b.wrapper
 1	2	nested
 
 statement ok
-SET pg_use_text_protocol=true;
+ALTER SERVER s OPTIONS (SET use_text_protocol 'true');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache('s');
 
 query
 SELECT w.id, w.label FROM row_types_b.widget_view
@@ -131,7 +131,7 @@ SELECT w.id, w.label FROM row_types_b.widget_view
 1	hello
 
 statement ok
-SET pg_use_text_protocol=false;
+ALTER SERVER s OPTIONS (SET use_text_protocol 'false');
 
 statement ok
 DROP SCHEMA IF EXISTS row_types_a CASCADE;

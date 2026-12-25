@@ -7,9 +7,6 @@ control substitution on
 
 # Exact adaptive scan counts below assume 2048-row batches.
 statement ok
-SET VARIABLE initial_database = current_database();
-
-statement ok
 SET threads=1;
 
 statement ok
@@ -52,9 +49,6 @@ statement ok
 CHECKPOINT;
 
 statement ok
-SET schema = getvariable('initial_database');
-
-statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
@@ -64,9 +58,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-SET VARIABLE initial_database = current_database();
-
-statement ok
 SET threads=1;
 
 statement ok
@@ -74,9 +65,6 @@ SET disabled_optimizers='statistics_propagation,join_order,build_side_probe_side
 
 statement ok
 SET dynamic_or_filter_threshold=0;
-
-statement ok
-SET schema = getvariable('initial_database');
 
 statement ok
 USE native_cache;
@@ -140,7 +128,7 @@ EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_recovery p JOIN
 analyzed_plan	<REGEX>:(?s).*dict_recovery[^}]*},\s*"intermediate_rows": 12288,.*
 
 statement ok
-SET schema = getvariable('initial_database');
+USE ${__DATABASE__};
 
 statement ok
 DROP DATABASE native_cache;
@@ -150,6 +138,3 @@ RESET disabled_optimizers;
 
 statement ok
 RESET dynamic_or_filter_threshold;
-
-statement ok
-RESET VARIABLE initial_database;

@@ -23,7 +23,6 @@
 
 namespace duckdb {
 
-class Identifier;
 struct string_t;
 
 /**
@@ -127,8 +126,6 @@ public:
 	//! Case insensitive compare
 	DUCKDB_API static bool CILessThan(std::string_view l1, std::string_view l2);
 
-	DUCKDB_API static idx_t CIFind(const std::vector<Identifier> &vec, const Identifier &str);
-
 	//! Format a string using printf semantics
 	template <typename... ARGS>
 	static std::string Format(std::string_view fmt_str, const ARGS &...params) {
@@ -160,8 +157,6 @@ public:
 	//! Computes the jaro winkler distance of each string in strings, and compares it to target, then returns
 	//! TopNStrings with the given params.
 	DUCKDB_API static std::vector<std::string> TopNJaroWinkler(const std::vector<std::string> &strings, std::string_view target,
-	                                                 idx_t n = 5, double threshold = kSimilarityThreshold);
-	DUCKDB_API static std::vector<std::string> TopNJaroWinkler(const std::vector<std::string> &strings, const Identifier &target,
 	                                                 idx_t n = 5, double threshold = kSimilarityThreshold);
 	DUCKDB_API static std::string CandidatesMessage(const std::vector<std::string> &candidates,
 	                                           std::string_view candidate = "Candidate bindings");

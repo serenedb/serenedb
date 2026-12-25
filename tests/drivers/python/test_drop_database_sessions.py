@@ -59,3 +59,25 @@ def test_drop_database_refuses_a_session_that_stays():
     finally:
         admin.execute(f"DROP DATABASE IF EXISTS {database}")
         admin.close()
+
+
+@pytest.mark.parametrize("statement", ["DROP DATABASE {} WITH (FORCE)",
+                                       "DROP DATABASE IF EXISTS {} (FORCE)"])
+def test_drop_database_with_force_ends_its_sessions(statement: str):
+    database = f"dds_forced_{os.getpid()}"
+    admin = _connect()
+    try:
+        admin.execute(f"CREATE DATABASE {database}")
+        other = _connect(database)
+        try:
+            other.execute("SELECT 1")
+            admin.execute(statement.format(database))
+            with pytest.raises(psycopg.errors.AdminShutdown):
+                other.execute("SELECT 1")
+        finally:
+            other.close()
+        with pytest.raises(psycopg.errors.InvalidCatalogName):
+            admin.execute(f"DROP DATABASE {database}")
+    finally:
+        admin.execute(f"DROP DATABASE IF EXISTS {database}")
+        admin.close()

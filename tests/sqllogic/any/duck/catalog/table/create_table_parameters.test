@@ -16,16 +16,15 @@ CREATE TABLE t0 ( c1 INT DEFAULT ? );
 
 
 # error messages for `enable_verification`=(false|true)
-# over the extended protocol the client must bind the ? parameter, and the runner binds none
 statement error
 CREATE TABLE t0 ( c1 INT CHECK (?) );
 ----
-<REGEX>:.*( were not provided|expected 1 parameters but got 0).*
+<REGEX>:.*( were not provided|there is no parameter \$1).*
 
 
 statement ok
 set variable x = 5; 
 
 # Default values can still not contain parameters
-statement error DEFAULT values cannot contain parameters
-CREATE TABLE t0 (c1 BIGINT DEFAULT $x); 
+statement error (DEFAULT values cannot contain parameters|there is no parameter \$x)
+CREATE TABLE t0 (c1 BIGINT DEFAULT $x);

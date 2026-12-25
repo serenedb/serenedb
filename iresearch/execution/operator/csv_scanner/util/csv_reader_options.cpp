@@ -1,3 +1,4 @@
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/vector_size.hpp"
@@ -37,17 +38,6 @@ void VerifyTypeListsMatch(const std::vector<LogicalType> &columns_types, const s
 
 } // namespace
 
-CSVReaderOptions::CSVReaderOptions(const CSVOption<char> single_byte_delimiter,
-                                   const CSVOption<std::string> &multi_byte_delimiter) {
-	if (multi_byte_delimiter.GetValue().empty()) {
-		const char single_byte_value = single_byte_delimiter.GetValue();
-		const std::string value(1, single_byte_value);
-		dialect_options.state_machine_options.delimiter = value;
-	} else {
-		dialect_options.state_machine_options.delimiter = multi_byte_delimiter;
-	}
-}
-
 void CSVReaderOptions::SetHeader(bool input) {
 	this->dialect_options.header.Set(input);
 }
@@ -80,15 +70,6 @@ idx_t CSVReaderOptions::RejectTolerance() const {
 		return 0;
 	}
 	return rejects_limit;
-}
-
-CSVOption<char> CSVReaderOptions::GetSingleByteDelimiter() const {
-	auto &delim = dialect_options.state_machine_options.delimiter;
-	return CSVOption<char>(delim.GetValue()[0], delim.IsSetByUser());
-}
-
-CSVOption<std::string> CSVReaderOptions::GetMultiByteDelimiter() const {
-	return dialect_options.state_machine_options.delimiter;
 }
 
 void CSVReaderOptions::SetDateFormat(LogicalTypeId type, const std::string &format, bool read_format) {
@@ -273,6 +254,26 @@ bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	return was_type_manually_set[i];
 }
 
+std::vector<optional_idx> CSVReaderOptions::TypesByName(
+  const std::vector<Identifier>& names) const {
+  std::vector<optional_idx> types(names.size());
+  if (sql_types_per_column.empty()) {
+    return types;
+  }
+  const NameIndex known{names};
+  for (const auto& [written, type] : sql_types_per_column) {
+    const auto column = known.FindListed(written);
+    if (!column) {
+      continue;
+    }
+    if (types[column.position].IsValid()) {
+      ThrowListedTwice(column.name, "COLUMN_TYPES");
+    }
+    types[column.position] = type;
+  }
+  return types;
+}
+
 std::string CSVReaderOptions::ToString(std::string_view current_file_path) const {
 	auto &delimiter = dialect_options.state_machine_options.delimiter;
 	auto &quote = dialect_options.state_machine_options.quote;
@@ -410,9 +411,7 @@ void CSVReaderOptions::FromNamedParameters(const named_argument_map_t &in, Clien
 void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key, const Value &val) {
 	// skip variables that are specific to auto-detection
 	if (StoreUserDefinedParameter(key)) {
-		// the parameter list is rendered back into a SQL prompt by GetUserDefinedParameters, so it is stored
-		// normalized to lowercase rather than echoing back whatever casing the user wrote
-		user_defined_parameters[Identifier(absl::AsciiStrToLower(key.GetIdentifierName()))] = val.ToSQLString();
+		user_defined_parameters[key] = val.ToSQLString();
 	}
 	if (key == "columns") {
 		if (!name_list.empty()) {
@@ -450,11 +449,11 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 			throw BinderException("auto_type_candidates requires at least one type");
 		}
 		for (auto &child : list_children) {
-			if (child.type().id() != LogicalTypeId::VARCHAR) {
+			const auto candidate_type = TypeOfOption(context, child);
+			if (!candidate_type) {
 				throw BinderException("auto_type_candidates requires a type specification as string");
 			}
-			auto candidate_type = TransformStringToLogicalType(StringValue::Get(child), context);
-			candidate_types[GetCandidateSpecificity(candidate_type)] = candidate_type;
+			candidate_types[GetCandidateSpecificity(*candidate_type)] = *candidate_type;
 		}
 		for (auto &candidate_type : candidate_types) {
 			auto_type_candidates.emplace_back(candidate_type.second);
@@ -500,38 +499,25 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		}
 
 		// Parse into temporary lists first
-		std::vector<std::string> sql_type_names;
-		identifier_map_t<idx_t> parsed_types_per_column;
-		if (child_type.id() == LogicalTypeId::STRUCT) {
-			auto &struct_children = StructValue::GetChildren(val);
-			D_ASSERT(StructType::GetChildCount(child_type) == struct_children.size());
-			for (idx_t i = 0; i < struct_children.size(); i++) {
-				auto &name = StructType::GetChildName(child_type, i);
-				auto &val = struct_children[i];
-				if (val.type().id() != LogicalTypeId::VARCHAR) {
-					throw BinderException("read_csv %s requires a type specification as string", key);
-				}
-				sql_type_names.push_back(StringValue::Get(val));
-				parsed_types_per_column[name] = i;
-			}
-		} else {
-			auto &list_child = ListType::GetChildType(child_type);
-			if (list_child.id() != LogicalTypeId::VARCHAR) {
-				throw BinderException("read_csv %s requires a list of types (varchar) as input", key);
-			}
-			auto &children = ListValue::GetChildren(val);
-			for (auto &child : children) {
-				sql_type_names.push_back(StringValue::Get(child));
-			}
-		}
 		std::vector<LogicalType> parsed_types;
-		parsed_types.reserve(sql_type_names.size());
-		for (auto &sql_type : sql_type_names) {
-			auto def_type = TransformStringToLogicalType(sql_type, context);
-			if (def_type.id() == LogicalTypeId::UNBOUND) {
-				throw BinderException("Unrecognized type \"%s\" for read_csv %s definition", sql_type, key);
+		identifier_map_t<idx_t> parsed_types_per_column;
+		const bool by_name = child_type.id() == LogicalTypeId::STRUCT;
+		const auto &children = by_name ? StructValue::GetChildren(val) : ListValue::GetChildren(val);
+		parsed_types.reserve(children.size());
+		for (idx_t i = 0; i < children.size(); i++) {
+			auto type = TypeOfOption(context, children[i]);
+			if (!type) {
+				throw BinderException(by_name ? "read_csv %s requires a type specification as string"
+				                              : "read_csv %s requires a list of types (varchar) as input",
+				                      key);
 			}
-			parsed_types.push_back(std::move(def_type));
+			if (type->id() == LogicalTypeId::UNBOUND) {
+				throw BinderException("Unrecognized type \"%s\" for read_csv %s definition", children[i].ToString(), key);
+			}
+			parsed_types.push_back(*std::move(type));
+			if (by_name) {
+				parsed_types_per_column[StructType::GetChildName(child_type, i)] = i;
+			}
 		}
 
 		// If columns already set sql_type_list, verify they match but keep columns' mappings

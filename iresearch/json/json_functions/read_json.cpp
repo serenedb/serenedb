@@ -9,36 +9,9 @@
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
-namespace duckdb {
+#include <absl/algorithm/container.h>
 
-static inline LogicalType RemoveDuplicateStructKeys(const LogicalType &type, const bool ignore_errors) {
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT: {
-		case_insensitive_set_t child_names;
-		child_list_t<LogicalType> child_types;
-		for (auto &child_type : StructType::GetChildTypes(type)) {
-			auto insert_success = child_names.insert(child_type.first.GetIdentifierName()).second;
-			if (!insert_success) {
-				if (ignore_errors) {
-					continue;
-				}
-				throw NotImplementedException(
-				    "Duplicate name %s in struct auto-detected in JSON, try ignore_errors=true", child_type.first);
-			} else {
-				child_types.emplace_back(child_type.first, RemoveDuplicateStructKeys(child_type.second, ignore_errors));
-			}
-		}
-		return LogicalType::STRUCT(child_types);
-	}
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(RemoveDuplicateStructKeys(MapType::KeyType(type), ignore_errors),
-		                        RemoveDuplicateStructKeys(MapType::ValueType(type), ignore_errors));
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(RemoveDuplicateStructKeys(ListType::GetChildType(type), ignore_errors));
-	default:
-		return type;
-	}
-}
+namespace duckdb {
 
 struct AutoDetectState {
 	AutoDetectState(ClientContext &context_p, JSONScanData &json_data_p, const std::vector<OpenFileInfo> &files,
@@ -171,12 +144,12 @@ static bool IsGeoJSONFeatureType(const LogicalType &type) {
 //! every member of "properties" becomes a column of its own.
 //! The Feature's own members are emitted first, so that a property of the same name is the one that gets
 //! deduplicated by the usual column name collision handling.
-static void UnnestGeoJSONFeature(const LogicalType &type, const bool ignore_errors, std::vector<LogicalType> &return_types,
+static void UnnestGeoJSONFeature(const LogicalType &type, std::vector<LogicalType> &return_types,
                                  std::vector<Identifier> &names, std::vector<JSONFeatureColumn> &feature_columns) {
 	const auto add_column = [&](const Identifier &name, const LogicalType &column_type, const bool from_properties,
 	                            std::string key) {
 		names.emplace_back(name);
-		return_types.emplace_back(RemoveDuplicateStructKeys(column_type, ignore_errors));
+		return_types.push_back(column_type);
 		feature_columns.push_back(JSONFeatureColumn {from_properties, std::move(key)});
 	};
 
@@ -221,16 +194,13 @@ static void UnnestGeoJSONFeature(const LogicalType &type, const bool ignore_erro
 //! where auto-detection would have found it too.
 static void BindGeoJSONFeatureColumns(const LogicalType &type, const std::vector<Identifier> &names,
                                       std::vector<JSONFeatureColumn> &feature_columns) {
-	case_insensitive_set_t feature_members;
-	for (const auto &child : StructType::GetChildTypes(type)) {
-		if (child.first == "geometry" || child.first == "id" || child.first == "bbox") {
-			feature_members.insert(child.first.GetIdentifierName());
-		}
-	}
+	const auto is_member = [&](const Identifier &name) {
+		return (name == "geometry" || name == "id" || name == "bbox") &&
+		       absl::c_any_of(StructType::GetChildTypes(type), [&](const auto &child) { return child.first == name; });
+	};
 	irs::containers::ReserveMore(feature_columns, names.size());
 	for (const auto &name : names) {
-		const auto from_properties = feature_members.find(name.GetIdentifierName()) == feature_members.end();
-		feature_columns.push_back(JSONFeatureColumn {from_properties, name.GetIdentifierName()});
+		feature_columns.push_back(JSONFeatureColumn {!is_member(name), name.GetIdentifierName()});
 	}
 }
 
@@ -298,7 +268,7 @@ void JSONScan::StructureToColumns(ClientContext &context, JSONReaderOptions &opt
 
 	if (options.record_type == JSONRecordType::FEATURES) {
 		if (names.empty()) {
-			UnnestGeoJSONFeature(type, options.ignore_errors, return_types, names, feature_columns);
+			UnnestGeoJSONFeature(type, return_types, names, feature_columns);
 		} else {
 			// COPY - we already have names/types, but we still need to know where each of them is read from
 			BindGeoJSONFeatureColumns(type, names, feature_columns);
@@ -318,7 +288,7 @@ void JSONScan::StructureToColumns(ClientContext &context, JSONReaderOptions &opt
 			return_types.reserve(child_types.size());
 			names.reserve(child_types.size());
 			for (auto &child_type : child_types) {
-				return_types.emplace_back(RemoveDuplicateStructKeys(child_type.second, options.ignore_errors));
+				return_types.push_back(child_type.second);
 				names.emplace_back(child_type.first);
 			}
 		} else {
@@ -327,7 +297,7 @@ void JSONScan::StructureToColumns(ClientContext &context, JSONReaderOptions &opt
 		}
 	} else {
 		D_ASSERT(options.record_type == JSONRecordType::VALUES);
-		return_types.emplace_back(RemoveDuplicateStructKeys(type, options.ignore_errors));
+		return_types.push_back(type);
 		// Newline-delimited bare geometries produce a single GEOMETRY column, which "json" would be a poor name for
 		names.emplace_back(type.id() == LogicalTypeId::GEOMETRY ? "geometry" : "json");
 	}

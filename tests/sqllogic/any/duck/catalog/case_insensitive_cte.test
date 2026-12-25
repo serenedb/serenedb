@@ -2,21 +2,11 @@ show-column-names false
 
 # description: Test case insensitive CTE
 
-onlyif duckdb
 query
 with cte AS (SELECT 42 "A")
 select a from cte
 ----
 42
-
-skipif duckdb
-statement error
-with cte AS (SELECT 42 "A")
-select a from cte
-----
-db error: ERROR: Referenced column "a" not found in FROM clause!
-Candidate bindings: "A"
-
 
 query
 with "CTE" AS (SELECT 42)

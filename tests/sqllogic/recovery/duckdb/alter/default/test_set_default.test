@@ -47,7 +47,7 @@ CREATE TEMPORARY TABLE temp_default_test(x INTEGER DEFAULT 1)
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_default_test'
 ----
-temp_default_test	temp	t
+temp_default_test	pg_temp	t
 
 statement ok
 ALTER TABLE temp_default_test ALTER x SET DEFAULT 5
@@ -55,4 +55,4 @@ ALTER TABLE temp_default_test ALTER x SET DEFAULT 5
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_default_test'
 ----
-temp_default_test	temp	t
+temp_default_test	pg_temp	t

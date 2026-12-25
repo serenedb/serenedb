@@ -1,0 +1,205 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/str_cat.h>
+
+#include <string_view>
+
+#include "iresearch/function/built_in_functions.hpp"
+
+namespace duckdb {
+namespace {
+
+constexpr BuiltinMacro kMacros[] = {
+  {"current_catalog", {}, "current_database()"},
+  {"user", {}, "current_user"},
+  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
+  {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
+  {"assert_true",
+   {{"condition"}},
+   "CASE WHEN condition THEN NULL ELSE error('Assertion failed') END"},
+  {"assert_true",
+   {{"condition"}, {"message"}},
+   "CASE WHEN condition THEN NULL ELSE "
+   "error(COALESCE('Assertion: ' || message, 'Assertion failed')) END"},
+
+  {"list_append", {{"l"}, {"e"}}, "list_concat(l, list_value(e))"},
+  {"array_append", {{"arr"}, {"el"}}, "list_append(arr, el)"},
+  {"list_prepend", {{"e"}, {"l"}}, "list_concat(list_value(e), l)"},
+  {"array_prepend", {{"el"}, {"arr"}}, "list_prepend(el, arr)"},
+  {"array_pop_back", {{"arr"}}, "arr[:LEN(arr)-1]"},
+  {"array_pop_front", {{"arr"}}, "arr[2:]"},
+  {"array_push_back", {{"arr"}, {"e"}}, "list_concat(arr, list_value(e))"},
+  {"array_push_front", {{"arr"}, {"e"}}, "list_concat(list_value(e), arr)"},
+  {"array_to_string_comma_default",
+   {{"arr"}, {.name = "sep", .default_value = "','"}},
+   "case len(arr::varchar[]) when 0 then '' "
+   "else list_aggr(arr::varchar[], 'string_agg', sep) end"},
+  {"generate_subscripts",
+   {{"arr"},
+    {.name = "dim", .default_value = "1"},
+    {.name = "reverse", .default_value = "false"}},
+   "unnest(CASE WHEN reverse "
+   "THEN generate_series(array_length(arr, dim), 1, -1) "
+   "ELSE generate_series(1, array_length(arr, dim)) END)"},
+  {"list_reverse", {{"l"}}, "l[:-:-1]"},
+  {"array_reverse", {{"l"}}, "list_reverse(l)"},
+
+  {"fdiv", {{"x"}, {"y"}}, "floor(x/y)"},
+  {"fmod", {{"x"}, {"y"}}, "(x-y*floor(x/y))"},
+  {"geomean", {{"x"}}, "exp(avg(ln(x)))"},
+  {"geometric_mean", {{"x"}}, "geomean(x)"},
+  {"weighted_avg",
+   {{"value"}, {"weight"}},
+   "SUM(value * weight) / "
+   "SUM(CASE WHEN value IS NOT NULL THEN weight ELSE 0 END)"},
+  {"wavg", {{"value"}, {"weight"}}, "weighted_avg(value, weight)"},
+  {"variant_group_array", {{"x"}}, "list(x)::VARIANT"},
+
+  {"map_contains_entry",
+   {{"map"}, {"key"}, {"value"}},
+   "contains(map_entries(map), {'key': key, 'value': value})"},
+  {"map_contains_value",
+   {{"map"}, {"value"}},
+   "contains(map_values(map), value)"},
+
+  {"date_add", {{"date"}, {"interval"}}, "date + interval"},
+  {"days_in_month", {{"date"}}, "day(last_day(date))"},
+  {"ago", {{"i"}}, "current_timestamp - i::interval"},
+
+  {"regexp_split_to_table",
+   {{"text"}, {"pattern"}},
+   "unnest(string_split_regex(text, pattern))"},
+  {"md5_number_upper",
+   {{"param"}},
+   "((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
+  {"md5_number_lower",
+   {{"param"}},
+   "((md5_number(param)::bit::varchar)[:64])::bit::uint64"},
+
+  {"get_block_size",
+   {{"db_name"}},
+   "(SELECT block_size FROM pragma_database_size() "
+   "WHERE database_name = db_name)"},
+
+  {.name = "histogram_values",
+   .parameters = {{"source"},
+                  {"col_name"},
+                  {.name = "bin_count", .default_value = "10"},
+                  {.name = "technique", .default_value = "'auto'"}},
+   .query = R"(WITH bins AS (
+  SELECT
+    CASE
+    WHEN (NOT (can_cast_implicitly(MIN(col_name), NULL::BIGINT) OR
+               can_cast_implicitly(MIN(col_name), NULL::DOUBLE) OR
+               can_cast_implicitly(MIN(col_name), NULL::TIMESTAMP))
+          AND technique = 'auto') OR technique = 'sample'
+    THEN approx_top_k(col_name, bin_count)
+    WHEN technique = 'equi-height'
+    THEN quantile(col_name,
+                  [x / bin_count::DOUBLE for x in generate_series(1, bin_count)])
+    WHEN technique = 'equi-width'
+    THEN equi_width_bins(MIN(col_name), MAX(col_name), bin_count, false)
+    WHEN technique = 'equi-width-nice' OR technique = 'auto'
+    THEN equi_width_bins(MIN(col_name), MAX(col_name), bin_count, true)
+    ELSE error(concat('Unrecognized technique ', technique))
+    END AS bins
+  FROM query_table(source::VARCHAR)
+)
+SELECT UNNEST(map_keys(histogram)) AS bin,
+       UNNEST(map_values(histogram)) AS count
+FROM (
+  SELECT CASE
+    WHEN (NOT (can_cast_implicitly(MIN(col_name), NULL::BIGINT) OR
+               can_cast_implicitly(MIN(col_name), NULL::DOUBLE) OR
+               can_cast_implicitly(MIN(col_name), NULL::TIMESTAMP))
+          AND technique = 'auto') OR technique = 'sample'
+    THEN histogram_exact(col_name, bins)
+    ELSE histogram(col_name, bins)
+    END AS histogram
+  FROM query_table(source::VARCHAR), bins
+))"},
+  {.name = "histogram",
+   .parameters = {{"source"},
+                  {"col_name"},
+                  {.name = "bin_count", .default_value = "10"},
+                  {.name = "technique", .default_value = "'auto'"}},
+   .query = R"(SELECT
+  CASE
+  WHEN is_histogram_other_bin(bin)
+  THEN '(other values)'
+  WHEN (NOT (can_cast_implicitly(bin, NULL::BIGINT) OR
+             can_cast_implicitly(bin, NULL::DOUBLE) OR
+             can_cast_implicitly(bin, NULL::TIMESTAMP))
+        AND technique = 'auto') OR technique = 'sample'
+  THEN bin::VARCHAR
+  WHEN row_number() over () = 1
+  THEN concat('x <= ', bin::VARCHAR)
+  ELSE concat(lag(bin::VARCHAR) over (), ' < x <= ', bin::VARCHAR)
+  END AS bin,
+  count,
+  bar(count, 0, max(count) over ()) AS bar
+FROM histogram_values(source, col_name, bin_count := bin_count,
+                      technique := technique))"},
+  {.name = "sdb_logs_parsed",
+   .parameters = {{"log_type"}},
+   .query = "SELECT * EXCLUDE (message), "
+            "UNNEST(parse_sdb_log_message(log_type, message)) "
+            "FROM sdb_logs(denormalized_table = 1) WHERE type ILIKE log_type"},
+  {.name = "sdb_profiling_settings",
+   .query = "SELECT name, value, description FROM sdb_settings() "
+            "WHERE name IN ('enable_profiling', 'profiling_coverage', "
+            "'profiling_output', 'tracked_metrics')"},
+};
+
+constexpr std::string_view kListAggregates[] = {
+  "any_value",   "approx_count_distinct",
+  "avg",         "bit_and",
+  "bit_or",      "bit_xor",
+  "bool_and",    "bool_or",
+  "count",       "entropy",
+  "first",       "histogram",
+  "kurtosis",    "kurtosis_pop",
+  "last",        "mad",
+  "max",         "median",
+  "min",         "mode",
+  "product",     "sem",
+  "skewness",    "stddev_pop",
+  "stddev_samp", "string_agg",
+  "sum",         "var_pop",
+  "var_samp",
+};
+
+}  // namespace
+
+void RegisterDefaultMacros(BuiltinFunctions& builtins) {
+  for (const auto& macro : kMacros) {
+    builtins.AddMacro(macro);
+  }
+  for (const auto aggregate : kListAggregates) {
+    builtins.AddMacro({
+      .name = absl::StrCat("list_", aggregate),
+      .parameters = {{"l"}},
+      .expression = absl::StrCat("list_aggr(l, '", aggregate, "')"),
+    });
+  }
+}
+
+}  // namespace duckdb

@@ -33,7 +33,7 @@ connection con1
 statement error
 delete from original_table where rowid % 2 = 0
 ----
-db error: ERROR: Attempting to write to table original_table but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "original_table"
 
 
 # the failed transaction ends with a rollback, as in PostgreSQL
@@ -76,4 +76,4 @@ connection con1
 statement error
 COMMIT
 ----
-db error: ERROR: Attempting to write to table original_table but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "original_table"

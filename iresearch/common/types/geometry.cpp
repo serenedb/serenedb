@@ -1167,7 +1167,7 @@ template <class VERTEX_TYPE>
 IRS_NO_INLINE static void MergeAxesOfNan(const_data_ptr_t ptr, uint32_t vert_count, GeometryExtent &extent) {
 	auto part = GeometryExtent::Empty();
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-		part.Extend(LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE)));
+		part.Extend(Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE)));
 	}
 	UnknownIfOnlyNan(part.x_min, part.x_max);
 	UnknownIfOnlyNan(part.y_min, part.y_max);
@@ -1196,7 +1196,7 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 		count++;
 	}
 	if (count != 0) {
-		const auto first = LoadLE<VERTEX_TYPE>(ptr);
+		const auto first = Load<VERTEX_TYPE>(ptr);
 		bool nan = std::isunordered(first.x, first.y);
 		if constexpr (VERTEX_TYPE::HAS_Z) {
 			nan |= std::isnan(first.z);

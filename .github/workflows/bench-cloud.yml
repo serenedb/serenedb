@@ -195,13 +195,12 @@ jobs:
           path: results
 
       - name: Table of the run
-        id: tldr
         run: |
-          python3 scripts/ci/bench_report.py table --dir results >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/ci/bench_report.py slower --dir results >> "$GITHUB_STEP_SUMMARY"
-          { echo 'text<<EOF'; python3 scripts/ci/bench_report.py slower --dir results --format text; echo EOF; } >> "$GITHUB_OUTPUT"
+          { python3 scripts/ci/bench_report.py table --dir results; echo; python3 scripts/ci/bench_report.py slower --dir results; } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Send notification
+        if: ${{ !cancelled() }}
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -214,5 +213,5 @@ jobs:
           RUN_NAME: "serenedb | benchmarks on AWS"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BENCH_WARNINGS: ${{ steps.tldr.outputs.text }}
+          BENCH_MARKDOWN_FILE: report.md
         run: ./scripts/send_notification.bash

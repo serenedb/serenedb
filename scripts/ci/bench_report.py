@@ -309,33 +309,11 @@ def table(args):
     print("\n".join(lines))
 
 
-def headline(c):
-    if c.get("previous"):
-        return f"{number(c['ours'], 'x')} of the previous run of main"
-    rival = "next" if c["place"] == 1 else "leader"
-    return (f"{place(c)}, {number(c['ours'], c['unit'])} ({rival} {c['leader']} "
-            f"{number(c['leader_score'], c['unit'])})")
-
-
 def slower(args):
     found = jobs(args.dir)
     bar = number(args.threshold, "x")
-    slow = {key: sorted((q for q in job["comparison"].get("queries", []) if q["ratio"] >= args.threshold),
-                        key=lambda q: -q["ratio"]) for key, job in found.items() if "comparison" in job}
-    if args.format == "text":
-        for key, job in found.items():
-            c = job.get("comparison", {})
-            if not (c.get("previous") or c.get("place")):
-                print(f"{' '.join(key)}: {c.get('note', 'no result')}")
-                continue
-            worst = slow[key]
-            tail = (f"{len(worst)} slower than {bar}: " + ", ".join(
-                f"{q['query']} {q['part']} {number(q['ratio'], 'x')}" for q in worst[:3])) if worst else (
-                f"none slower than {bar}")
-            print(f"{' '.join(key)}: {headline(c)}; {tail}")
-        if spent(found):
-            print(f"Cost: {spent(found)}.")
-        return
+    slow = {key: [q for q in job["comparison"].get("queries", []) if q["ratio"] >= args.threshold]
+            for key, job in found.items() if "comparison" in job}
     machines = sorted({machine for _, _, machine in slow})
     cells = {}
     for (benchmark, label, machine), worst in slow.items():
@@ -343,11 +321,13 @@ def slower(args):
             cells.setdefault((f"{benchmark} {label}", q["query"], q["part"]), {})[machine] = q["ratio"]
     if not cells:
         return
-    lines = [f"Queries slower than {bar} against the best other system or the previous run:\n",
+    shown = f", the {SLOWER_ROWS} slowest below" if len(cells) > SLOWER_ROWS else ""
+    lines = [f"<details><summary>{len(cells)} queries slower than {bar} against the best other system or the "
+             f"previous run{shown}</summary>\n",
              "| benchmark | query | | " + " | ".join(machines) + " |", "| --- | --- | --- |" + " ---: |" * len(machines)]
     for (bench, q, part), by in sorted(cells.items(), key=lambda kv: -max(kv[1].values()))[:SLOWER_ROWS]:
         lines.append(md_row(bench, q, part, *(number(by[m], "x") if m in by else "" for m in machines)))
-    print("\n".join(lines))
+    print("\n".join(lines) + "\n\n</details>")
 
 
 def main(argv=None):
@@ -383,12 +363,10 @@ def main(argv=None):
                                      "directory")
     p.add_argument("--dir", required=True)
     p.set_defaults(func=table)
-    p = sub.add_parser("slower", help="print the queries of every comparison.json under a directory that are "
-                                      "slower than the threshold: a table of them by machine, or a line per job and "
-                                      "the cost of the jobs")
+    p = sub.add_parser("slower", help="print a collapsed markdown table, by machine, of the queries of every "
+                                      "comparison.json under a directory that are slower than the threshold")
     p.add_argument("--dir", required=True)
     p.add_argument("--threshold", type=float, default=SLOWER)
-    p.add_argument("--format", choices=("markdown", "text"), default="markdown")
     p.set_defaults(func=slower)
     args = ap.parse_args(argv)
     args.func(args)

@@ -335,7 +335,7 @@ def slow(query, part, ratio):
     return {"query": query, "part": part, "ours": ratio, "best": 1.0, "best_system": "Fast", "ratio": ratio}
 
 
-def test_the_short_report_has_only_the_queries_slower_than_the_threshold_on_every_machine(tmp_path, capsys):
+def test_the_queries_slower_than_the_threshold_are_one_collapsed_table_by_machine(tmp_path, capsys, monkeypatch):
     found = [{"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
               "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0,
               "queries": [slow("Q33", "hot", 75.0), slow("Q1", "hot", 1.1), slow("Q5", "cold", 2.0),
@@ -348,31 +348,20 @@ def test_the_short_report_has_only_the_queries_slower_than_the_threshold_on_ever
     for i, c in enumerate(found):
         (tmp_path / str(i)).mkdir()
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
+    table = ["| benchmark | query | | c7i.24xlarge | m.large | m.small |", "| --- | --- | --- | ---: | ---: | ---: |",
+             "| clickbench serenedb | Q33 | hot | | x75 | x60 |", "| clickbench serenedb | Q5 | cold | | x2.00 | |",
+             "| clickbench serenedb | Q2 | hot | | x1.30 | |", "| clickbench serenedb | Q9 | hot | | x1.20 | |"]
+    summary = "<details><summary>4 queries slower than x1.15 against the best other system or the previous run"
     assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "Queries slower than x1.15 against the best other system or the previous run:", "",
-        "| benchmark | query | | c7i.24xlarge | m.large | m.small |", "| --- | --- | --- | ---: | ---: | ---: |",
-        "| clickbench serenedb | Q33 | hot | | x75 | x60 |", "| clickbench serenedb | Q5 | cold | | x2.00 | |",
-        "| clickbench serenedb | Q2 | hot | | x1.30 | |", "| clickbench serenedb | Q9 | hot | | x1.20 | |"]
-    assert bench_report.main(["slower", "--dir", str(tmp_path), "--format", "text"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "clickbench serenedb m.large: 2 of 3, x1.50 (leader Fast x1.00); 4 slower than x1.15: Q33 hot x75, "
-        "Q5 cold x2.00, Q2 hot x1.30",
-        "clickbench serenedb m.small: 1 of 3, x1.20 (next Slow x1.40); 1 slower than x1.15: Q33 hot x60",
-        "tpch 10 m.large: x0.97 of the previous run of main; none slower than x1.15",
-        "vectorbench ci c7i.24xlarge: No published results."]
-    assert bench_report.main(["slower", "--dir", str(tmp_path), "--threshold", "100"]) == 0
-    assert capsys.readouterr().out == ""
+    assert capsys.readouterr().out.splitlines() == [summary + "</summary>", "", *table, "", "</details>"]
     (tmp_path / "4").mkdir()
     (tmp_path / "4" / "cost.json").write_text(json.dumps(job_cost("searchbench", "ci", "m7i.8xlarge", 0.5)))
-    (tmp_path / "0" / "cost.json").write_text(json.dumps(job_cost("clickbench", "serenedb", "m.large", 0.25)))
+    monkeypatch.setattr(bench_report, "SLOWER_ROWS", 2)
+    assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [summary + ", the 2 slowest below</summary>", "", *table[:4], "",
+                                                    "</details>"]
     assert bench_report.main(["slower", "--dir", str(tmp_path), "--threshold", "100"]) == 0
     assert capsys.readouterr().out == ""
-    assert bench_report.main(["slower", "--dir", str(tmp_path), "--format", "text"]) == 0
-    assert capsys.readouterr().out.splitlines()[2:] == [
-        "searchbench ci m7i.8xlarge: no result",
-        "tpch 10 m.large: x0.97 of the previous run of main; none slower than x1.15",
-        "vectorbench ci c7i.24xlarge: No published results.", "Cost: $0.75 for the VMs of 2 jobs."]
 
 
 def product(service, family, unit, usd, **attributes):

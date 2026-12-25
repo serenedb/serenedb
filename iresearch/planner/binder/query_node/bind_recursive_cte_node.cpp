@@ -18,7 +18,6 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
-#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 

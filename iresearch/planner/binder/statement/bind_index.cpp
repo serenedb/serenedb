@@ -83,6 +83,7 @@ using sdb::catalog::Oid;
 using sdb::catalog::RunScope;
 using sdb::catalog::StoredExpression;
 using sdb::catalog::TableDefinition;
+using sdb::catalog::ViewDefinition;
 using sdb::pg::ProgressMetrics;
 using CreatePhase = sdb::pg::progress_phase::CreateIndex;
 
@@ -284,11 +285,6 @@ class IndexBuilder final {
                              const ParsedExpression& parsed) {
     auto stored = StoreTree(_binder, {.place = place, .holder = _index},
                             parsed, _session_object);
-    if (!AsColumn(*stored.tree)) {
-      static_cast<void>(RowBinder::BindOfRow(
-        _binder.context, _owner.get(), _relation, *stored.tree,
-        LogicalType::ANY, RowBinder::kIndex));
-    }
     auto& seen = _definition.seen;
     if (seen.name.empty()) {
       seen.place = std::move(stored.seen.place);
@@ -308,6 +304,11 @@ class IndexBuilder final {
         column.type = *own->type;
         seen.columns.push_back(std::move(column));
       }
+    }
+    if (!AsColumn(*stored.tree)) {
+      static_cast<void>(RowBinder::BindOfRow(
+        _binder.context, _owner.get(), _relation, *stored.tree,
+        LogicalType::ANY, RowBinder::kIndex));
     }
     _definition.used.append_range(stored.used);
     return stored;

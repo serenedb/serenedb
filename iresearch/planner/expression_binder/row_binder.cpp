@@ -33,6 +33,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -53,6 +55,12 @@ std::unique_ptr<Expression> BindWith(Binder& binder,
 }
 
 }  // namespace
+
+void RowBinder::ThrowSystemColumn(std::string_view column, Clause clause) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+    ERR_MSG("cannot use system column \"", column, "\" in ", clause.one));
+}
 
 BindResult RowBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expression, idx_t depth,
@@ -83,22 +91,25 @@ std::unique_ptr<Expression> RowBinder::BindOverRow(
     return result;
   }
   const auto& table = *tables.front();
-  const auto position = [&](const ColumnBinding& column) {
-    SDB_ASSERT(column.table_index == table.GetIndex());
-    const auto index = column.column_index.GetIndex();
+  const auto position = [&](const BoundColumnRefExpression& column) {
+    const auto& binding = column.Binding();
+    SDB_ASSERT(binding.table_index == table.GetIndex());
+    const auto index = binding.column_index.GetIndex();
     if (table.GetBindingType() != BindingType::TABLE) {
       return index;
     }
     const auto& relation = table.Cast<TableBinding>();
-    return static_cast<idx_t>(
-      relation.columns[relation.bound_column_ids[index].GetPrimaryIndex()]
-        .in_row);
+    const auto place = relation.bound_column_ids[index].GetPrimaryIndex();
+    if (place >= VIRTUAL_COLUMN_START) {
+      ThrowSystemColumn(column.GetName(), _clause);
+    }
+    return static_cast<idx_t>(relation.columns[place].in_row);
   };
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     result, [&](BoundColumnRefExpression& column,
                 std::unique_ptr<Expression>& reference) {
       reference = std::make_unique<BoundReferenceExpression>(
-        column.GetAlias(), column.GetReturnType(), position(column.Binding()));
+        column.GetAlias(), column.GetReturnType(), position(column));
     });
   return result;
 }

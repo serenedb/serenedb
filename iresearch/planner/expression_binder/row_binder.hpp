@@ -64,6 +64,9 @@ class RowBinder final : public ExpressionBinder {
     .stored = false,
   };
 
+  [[noreturn]] static void ThrowSystemColumn(std::string_view column,
+                                             Clause clause);
+
   RowBinder(Binder& binder, ClientContext& context, Clause clause)
     : ExpressionBinder{binder, context}, _clause{clause} {}
 

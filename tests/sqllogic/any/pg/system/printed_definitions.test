@@ -245,3 +245,34 @@ ORDER BY attname;
 attname	type
 latest_end_lsn	pg_lsn
 received_lsn	pg_lsn
+
+
+# A printed body names every column of a system table, the tenth one too
+statement ok
+CREATE SCHEMA pdf_system;
+
+
+statement ok
+CREATE VIEW pdf_system.pages AS SELECT relpages FROM pg_class;
+
+
+statement ok
+CREATE VIEW pdf_system.everything AS SELECT * FROM pg_class;
+
+
+query
+SELECT btrim(regexp_replace(pg_get_viewdef('pdf_system.pages'::regclass), '\s+', ' ', 'g')) AS definition;
+----
+definition
+SELECT relpages FROM pg_class;
+
+
+query
+SELECT pg_get_viewdef('pdf_system.everything'::regclass) LIKE '%relpages%' AS names_it, pg_get_viewdef('pdf_system.everything'::regclass) LIKE '%""%' AS has_empty_name;
+----
+names_it	has_empty_name
+t	f
+
+
+statement ok
+DROP SCHEMA pdf_system CASCADE;

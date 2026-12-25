@@ -478,9 +478,7 @@ class Creation final {
     auto bound = BindRow(in.holder, clause, tree);
     for (const auto& column : recorder.SeenOf(rows).columns) {
       if (column.is_virtual) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-                        ERR_MSG("cannot use system column \"", column.name,
-                                "\" in ", clause.one));
+        RowBinder::ThrowSystemColumn(column.name, clause);
       }
     }
     return bound;

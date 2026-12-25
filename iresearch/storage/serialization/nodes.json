@@ -887,12 +887,6 @@
         "name": "allow_duplicate_names",
         "type": "bool",
         "version": "sdb_v1"
-      },
-      {
-        "id": 16485,
-        "name": "case_sensitive",
-        "type": "bool",
-        "status": "deleted"
       }
     ],
     "constructor": [

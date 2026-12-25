@@ -310,8 +310,13 @@ void RequireDistinct(const std::vector<std::string>& publications) {
 
 PublisherResult Call(ClientContext& context, const Object& subscription,
                      absl::FunctionRef<bool(irs::pg::Connection&)> body) {
-  const auto publisher =
-    sdb::replication::PublisherOf(context.View().Stored(), subscription);
+  sdb::replication::Publisher publisher;
+  try {
+    publisher =
+      sdb::replication::PublisherOf(context.View().Stored(), subscription);
+  } catch (const irs::SqlException& ex) {
+    return {.error = ex.error()};
+  }
   return sdb::replication::CallPublisher(
     publisher.connection, subscription.header.name, publisher.require_password,
     body);

@@ -237,6 +237,10 @@ struct DummyBinding final : public Binding {
   BindResult Bind(ColumnRefExpression& col_ref, idx_t depth) final;
   BindResult Bind(LambdaRefExpression& lambda_ref, idx_t depth);
 
+  const Identifier* FindParameter(const Identifier& name,
+                                  NameCase name_case) const;
+  const Identifier* FindParameter(const ColumnRefExpression& written,
+                                  size_t part) const;
   std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression& col_ref);
 
   std::vector<std::unique_ptr<ParsedExpression>>* arguments = nullptr;

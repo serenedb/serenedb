@@ -502,9 +502,21 @@ BindResult DummyBinding::Bind(LambdaRefExpression& lambdaref, idx_t depth) {
     lambdaref.LambdaIndex(), depth));
 }
 
+const Identifier* DummyBinding::FindParameter(const Identifier& name,
+                                              NameCase name_case) const {
+  const auto known = name_index.Find(name, name_case);
+  return known ? &names.bound[known.position] : nullptr;
+}
+
+const Identifier* DummyBinding::FindParameter(
+  const ColumnRefExpression& written, size_t part) const {
+  return FindParameter(written.ColumnNames()[part], written.CaseOfPart(part));
+}
+
 std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(
   ColumnRefExpression& colref) {
-  auto argument = (*arguments)[GetBindingIndex(colref.GetColumnName())]->Copy();
+  const auto& name = *FindParameter(colref, colref.ColumnNames().size() - 1);
+  auto argument = (*arguments)[GetBindingIndex(name)]->Copy();
   argument->SetAlias(colref.GetAlias());
   return argument;
 }

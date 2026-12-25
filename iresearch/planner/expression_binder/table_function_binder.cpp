@@ -34,12 +34,9 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	if (auto parameter = ColumnQualifier(binder, lambda_bindings).LambdaParameter(col_ref)) {
 		return BindExpression(parameter, depth, root_expression);
 	}
-	if (!col_ref.IsQualified()) {
-		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
-			throw ParameterNotResolvedException();
-		}
-	} else if (col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && binder.macro_binding &&
-	           binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
+	if (binder.macro_binding &&
+	    (!col_ref.IsQualified() || col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME)) &&
+	    binder.macro_binding->FindParameter(col_ref, col_ref.ColumnNames().size() - 1)) {
 		throw ParameterNotResolvedException();
 	}
 

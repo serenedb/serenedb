@@ -1,0 +1,133 @@
+# A parameter written without quotes is found in any case, one with quotes only by its exact name.
+statement ok
+CREATE FUNCTION pac_return("X" INT) RETURNS INT LANGUAGE sql RETURN x + 1;
+
+
+statement ok
+CREATE FUNCTION pac_text("X" INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE MACRO pac_macro("X") AS x + 1;
+
+
+statement ok
+CREATE MACRO pac_rows("X") AS TABLE SELECT x + 1 AS y;
+
+
+statement ok
+CREATE FUNCTION pac_named("X" INT) RETURNS INT LANGUAGE sql AS 'SELECT pac_named.x + 1';
+
+
+statement ok
+CREATE FUNCTION pac_method("X" TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x.upper()';
+
+
+statement ok
+CREATE MACRO pac_aggregate("X") AS sum(x) + max(X);
+
+
+query
+SELECT pac_return(1) AS a, pac_text(1) AS b, pac_macro(1) AS c, (SELECT y FROM pac_rows(1)) AS d, pac_named(1) AS e, pac_method('q') AS f, pac_aggregate(v) AS g FROM (VALUES (1), (2)) t(v);
+----
+a	b	c	d	e	f	g
+2	2	2	2	2	Q	5
+
+
+# The body prints as it was written.
+query
+SELECT prosrc FROM pg_proc WHERE proname = 'pac_text';
+----
+prosrc
+SELECT x + 1
+
+
+statement error
+CREATE FUNCTION pac_quoted(x INT) RETURNS INT LANGUAGE sql RETURN "X" + 1;
+----
+db error: ERROR: Referenced column "X" was not found because the FROM clause is missing
+
+
+# A column goes before a parameter, and the exact name before one in another case.
+statement ok
+CREATE TABLE pac_t (x INT, "Y" INT);
+
+
+statement ok
+INSERT INTO pac_t VALUES (100, 200);
+
+
+statement ok
+CREATE FUNCTION pac_column("X" INT, y INT) RETURNS INT LANGUAGE sql AS 'SELECT x + y FROM pac_t';
+
+
+query
+SELECT pac_column(1, 2) AS a;
+----
+a
+102
+
+
+# Of two parameters the lower case one is meant.
+statement ok
+CREATE FUNCTION pac_both("X" INT, x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 10 + "X"';
+
+
+query
+SELECT pac_both(1, 2) AS a;
+----
+a
+21
+
+
+query
+SELECT list_transform([1, 2], lambda "X": x + 1) AS plain,
+       list_transform(['a', 'b'], lambda "X": x.upper()) AS method,
+       list_transform([{'a': 1}, {'a': 2}], lambda "X": x.a + 1) AS field,
+       list_transform([1, 2], lambda "X": list_transform([10], lambda x: x + "X")) AS nested,
+       list_transform([1, 2], lambda "X": list_transform([10], lambda y: x + y)) AS outer_one;
+----
+plain	method	field	nested	outer_one
+{2,3}	{A,B}	{2,3}	{{11},{12}}	{{11},{12}}
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: "X" + 1);
+----
+db error: ERROR: Referenced column "X" was not found because the FROM clause is missing
+
+
+# The argument keeps meaning the caller's column.
+statement ok
+CREATE MACRO pac_lambda(l, y) AS list_transform(l, lambda "X": x * y);
+
+
+query
+SELECT pac_lambda([1, 2], x) AS a FROM pac_t;
+----
+a
+{100,200}
+
+
+statement ok
+DROP FUNCTION pac_return, pac_text, pac_named, pac_method, pac_column, pac_both;
+
+
+statement ok
+DROP MACRO pac_macro;
+
+
+statement ok
+DROP MACRO pac_aggregate;
+
+
+statement ok
+DROP MACRO pac_lambda;
+
+
+statement ok
+DROP MACRO TABLE pac_rows;
+
+
+statement ok
+DROP TABLE pac_t;

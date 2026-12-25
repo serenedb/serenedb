@@ -320,12 +320,23 @@ void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
   RequireOneOf(std::string_view{Name}, magic_enum::enum_names<E>(), value);
 }
 
-void ClientMinMessages(duckdb::ClientContext& context, duckdb::SetScope scope,
+void ClientMinMessages(duckdb::ClientContext&, duckdb::SetScope,
                        duckdb::Value& value) {
-  if (absl::EqualsIgnoreCase(value.ToString(), "debug")) {
+  static constexpr auto kListed = [] {
+    constexpr auto kLevels = magic_enum::enum_names<MessageLevel>();
+    std::array<std::string_view, kLevels.size() - 1> listed;
+    absl::c_copy_if(kLevels, listed.begin(),
+                    [](std::string_view level) { return level != "Info"; });
+    return listed;
+  }();
+  const auto text = value.ToString();
+  if (absl::EqualsIgnoreCase(text, "debug")) {
     value = duckdb::Value{"debug2"};
+  } else if (absl::EqualsIgnoreCase(text, "info")) {
+    value = duckdb::Value{"info"};
+  } else {
+    RequireOneOf("client_min_messages", kListed, value);
   }
-  OneOfEnum<MessageLevel, "client_min_messages">(context, scope, value);
 }
 
 template<irs::utils::detail::FixedString Name>

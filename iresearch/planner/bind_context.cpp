@@ -187,7 +187,6 @@ class StarList final {
         }
         expression = entry->second->Copy();
         expression->SetAlias(source.name);
-        source.column = 0;
         source.node = 0;
       }
     }

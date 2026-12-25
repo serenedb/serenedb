@@ -292,8 +292,9 @@ UnfoldedQuery Binder::UnfoldRoutine(
     } else {
       if (body.from_query) {
         binder.ExpandSubqueryArguments(
-          *parameters, arguments, std::vector<bool>(arguments.size(), true),
-          value, true, caller);
+          *parameters, arguments,
+          std::vector<bool>(arguments.size(), !result.values), value, true,
+          caller);
       }
       const bool is_named =
         !definition.result.empty() && !definition.result.front().name.empty();

@@ -323,14 +323,20 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   }
   const auto other =
     _binder.bind_context.OtherSpelling(sought, column.GetQueryLocation());
-  if (other.empty()) {
-    return {};
+  if (!other.empty()) {
+    auto merged = ResolveMerged(column, other);
+    return merged ? std::move(merged)
+                  : ResolveInTables(column, {.name = other,
+                                             .oid = sought.oid,
+                                             .by_caller = sought.by_caller});
   }
-  auto merged = ResolveMerged(column, other);
-  return merged ? std::move(merged)
-                : ResolveInTables(column, {.name = other,
-                                           .oid = sought.oid,
-                                           .by_caller = sought.by_caller});
+  const auto* parameter =
+    !column.MacroParameter().IsValid() && _binder.macro_binding
+      ? _binder.macro_binding->FindParameter(column, 0)
+      : nullptr;
+  return parameter ? ReferenceTo(column, *_binder.macro_binding,
+                                 {.name = *parameter}, 0)
+                   : Resolved{};
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveParameter(
@@ -338,15 +344,18 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveParameter(
   const auto& parts = column.ColumnNames();
   if (column.MacroParameter().IsValid() ||
       !(parts[0] == parameters.dummy_name ||
-        (column.column != 0 && column.column == parameters.function)) ||
-      !parameters.HasMatchingBinding(parts[1])) {
+        (column.column != 0 && column.column == parameters.function))) {
+    return {};
+  }
+  const auto* name = parameters.FindParameter(column, 1);
+  if (!name) {
     return {};
   }
   if (auto recorder = _binder.GetRecorder()) {
     recorder->Column(column.node, parameters.function,
                      static_cast<uint32_t>(parts.size() - 2));
   }
-  return ReferenceTo(column, parameters, {.name = parts[1]}, 1);
+  return ReferenceTo(column, parameters, {.name = *name}, 1);
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveInBody(
@@ -356,10 +365,9 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveInBody(
       return parameter;
     }
   }
-  const auto& name = column.ColumnNames().front();
-  return body_parameters->HasMatchingBinding(name)
-           ? ReferenceTo(column, *body_parameters, {.name = name}, 0)
-           : Resolved{};
+  const auto* name = body_parameters->FindParameter(column, 0);
+  return name ? ReferenceTo(column, *body_parameters, {.name = *name}, 0)
+              : Resolved{};
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(

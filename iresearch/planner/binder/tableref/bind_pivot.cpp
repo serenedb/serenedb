@@ -99,7 +99,7 @@ static void ExtractPivotExpressions(BindContext &source, ParsedExpression &root_
 		    }
 		    if (child_colref.IsQualified()) {
 			    if (child_colref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && macro_binding &&
-			        macro_binding->HasMatchingBinding(Identifier(child_colref.GetName()))) {
+			        macro_binding->FindParameter(child_colref, child_colref.ColumnNames().size() - 1)) {
 				    throw ParameterNotResolvedException();
 			    }
 			    throw BinderException(child_colref, "PIVOT expression cannot contain qualified columns");

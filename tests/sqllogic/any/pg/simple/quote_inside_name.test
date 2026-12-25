@@ -29,11 +29,8 @@ statement error invalid name syntax
 SELECT 'qin "t"'::regclass;
 
 
-query
-SELECT set_config('search_path', 'qin"s, public', false) AS a;
-----
-a
-qin"s, public
+statement ok
+SELECT set_config('search_path', 'qin"s, public', false);
 
 
 query

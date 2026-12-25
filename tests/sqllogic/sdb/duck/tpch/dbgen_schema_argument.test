@@ -34,8 +34,12 @@ n
 0
 
 
-statement error
+statement ok
 CALL dbgen(sf=0, schema='dbgen_a"b"')
+
+
+statement error
+CALL dbgen(sf=0, schema='"dbgen_a"b')
 ----
 db error: ERROR: invalid name syntax
 

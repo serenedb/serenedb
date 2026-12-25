@@ -34,10 +34,18 @@ a1	a2	a3	a4
 1	1	1	1
 
 query
-SELECT qcn_db.s1.t.r.y.z AS z1, s1.t.r.y.z AS z2, t.r.y.z AS z3, r.y.z AS z4, qcn_db.t.r.x AS x1 FROM qcn_db.s1.t;
+SELECT qcn_db.s1.t.r.y.z AS z1, s1.t.r.y.z AS z2, t.r.y.z AS z3, r.y.z AS z4 FROM qcn_db.s1.t;
 ----
-z1	z2	z3	z4	x1
-3	3	3	3	2
+z1	z2	z3	z4
+3	3	3	3
+
+# two names are a schema and a table, a database needs both
+statement error
+SELECT qcn_db.t.r.x FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "qcn_db.t" not found!
+Candidate tables: "qcn_db.s1.t"
+
 
 query
 SELECT s1.t.a AS a1, qcn_db.s2.t.a AS a2, s2.t.b AS b FROM qcn_db.s1.t, qcn_db.s2.t;

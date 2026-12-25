@@ -291,10 +291,12 @@ struct WKBTypeCode {
 		return static_cast<uint32_t>(type) + 1000 * static_cast<uint32_t>(vertex_type);
 	}
 
-	explicit constexpr WKBTypeCode(uint32_t code)
-	    : type_id((code & 0xFFFF) % 1000),
-	      vertex_type_id((code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0)),
-	      has_srid(code & EXTENDED_SRID) {
+	explicit constexpr WKBTypeCode(uint32_t code) : type_id(code), vertex_type_id(0), has_srid(false) {
+		if (code >= 1000) {
+			type_id = (code & 0xFFFF) % 1000;
+			vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0);
+			has_srid = (code & EXTENDED_SRID) != 0;
+		}
 	}
 
 	constexpr bool HasValidType() const {

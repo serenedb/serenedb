@@ -287,7 +287,9 @@ inline double vertex_segment_distance_sq(const vertex_xy &point, const vertex_xy
 enum class raycast_result { NONE, UP, DOWN, BOUNDARY };
 
 inline raycast_result raycast(const vertex_xy &prev, const vertex_xy &next, const vertex_xy &vertex) {
-	if (prev.x < vertex.x && next.x < vertex.x) {
+	const auto is_below = prev.y < vertex.y && next.y < vertex.y;
+	const auto is_above = prev.y > vertex.y && next.y > vertex.y;
+	if (is_below || is_above || (prev.x < vertex.x && next.x < vertex.x)) {
 		return raycast_result::NONE;
 	}
 	if (next.x == vertex.x && next.y == vertex.y) {

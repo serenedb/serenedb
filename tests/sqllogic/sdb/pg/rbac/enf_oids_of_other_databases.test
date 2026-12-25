@@ -51,7 +51,7 @@ SET VARIABLE s = 'oid_vault.public.s'::regclass::oid;
 query
 SELECT getvariable('t')::oid::regclass, getvariable('f')::oid::regprocedure, getvariable('m')::oid::regtype, pg_type_is_visible(getvariable('m')::oid);
 ----
-CAST	CAST	CAST	pg_type_is_visible
+getvariable	getvariable	getvariable	pg_type_is_visible
 oid_vault.public.t	oid_vault.public.f(integer)	oid_vault.public.mood	f
 
 statement ok
@@ -60,8 +60,8 @@ SET ROLE oid_guest;
 query
 SELECT getvariable('t')::oid::regclass, getvariable('f')::oid::regprocedure, pg_get_viewdef(getvariable('v')::oid), pg_get_functiondef(getvariable('f')::oid) LIKE '%41%', has_table_privilege(getvariable('t')::oid, 'SELECT');
 ----
-t	f	v	g	h
-oid_vault.public.t	oid_vault.public.f(integer)	 SELECT t	t	t
+getvariable	getvariable	pg_get_viewdef	?column?	has_table_privilege
+oid_vault.public.t	oid_vault.public.f(integer)	SELECT id FROM oid_vault.public.t;	t	t
 
 statement ok
 RESET ROLE;
@@ -75,13 +75,13 @@ SET ROLE oid_guest;
 query
 SELECT getvariable('t')::oid::regclass::text = getvariable('t')::text, getvariable('f')::oid::regprocedure::text = getvariable('f')::text, format_type(getvariable('m')::oid, NULL), pg_type_is_visible(getvariable('m')::oid);
 ----
-t	f	m	v
+?column?	?column?	format_type	pg_type_is_visible
 t	t	???	NULL
 
 query
 SELECT pg_get_viewdef(getvariable('v')::oid), pg_get_functiondef(getvariable('f')::oid), has_table_privilege(getvariable('t')::oid, 'SELECT'), has_function_privilege(getvariable('f')::oid, 'EXECUTE');
 ----
-v	f	t	e
+pg_get_viewdef	pg_get_functiondef	has_table_privilege	has_function_privilege
 NULL	NULL	NULL	NULL
 
 statement error could not open relation with OID
@@ -99,7 +99,7 @@ SET ROLE oid_guest;
 query
 SELECT getvariable('t')::oid::regclass, nextval(getvariable('s')::oid::regclass);
 ----
-t	n
+getvariable	nextval
 oid_vault.public.t	1
 
 statement ok

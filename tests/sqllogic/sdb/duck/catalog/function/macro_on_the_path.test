@@ -32,7 +32,7 @@ statement ok
 SET search_path = mp_1, mp_2;
 
 query
-SELECT f(1), f('a'), g(1), g(1::bigint), h(1), h('a');
+SELECT f(1), f('a'::text), g(1), g(1::bigint), h(1), h('a'::text);
 ----
 macro	macro	int	bigint	typed	any
 
@@ -41,7 +41,7 @@ statement ok
 SET search_path = mp_2, mp_1;
 
 query
-SELECT f(1), f('a'), g(1), g(1::bigint);
+SELECT f(1), f('a'::text), g(1), g(1::bigint);
 ----
 function	macro	int	bigint
 

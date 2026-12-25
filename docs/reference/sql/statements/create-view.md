@@ -150,9 +150,9 @@ A view with `SELECT *` returns the columns that the table had when the view was 
 
 <SqlLogicTest id="reference/sql/statements/create-view/star" />
 
-The name of a table as a value, as in `to_json(orders)`, is its whole row. In a view it has the columns that the table has now, and it doesn't keep a column from being dropped.
-
 The same holds for a view over a [file](../../../data/index.md) or a table of another server. Its columns are found by their names, in any order and [letter case](../identifiers-and-keywords.md#columns-in-queries), and a column that the file gets later isn't in the view. There is no `ALTER TABLE` for them, so when a column has another type than at the time of `CREATE VIEW`, its values are converted to the type that the view has. A value that can't be converted is an error, and so is a column that is gone.
+
+The name of a table as a value, as in `to_json(orders)`, is its whole row. In a view it has the columns that the table has now, and it doesn't keep a column from being dropped.
 
 ## Rename or drop a view
 

@@ -48,6 +48,26 @@ db error: ERROR: Invalid OSM BlobHeader length
 
 
 statement ok
+COPY (SELECT unhex('000000110a094f534d48656164657218ffffffff07')) TO '${__TEST_DIR__}/oversize.pbf.gz' (FORMAT blob, COMPRESSION gzip)
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/oversize.pbf.gz')
+----
+db error: ERROR: Invalid OSM Blob length
+
+
+statement ok
+COPY (SELECT unhex('0000000d0a094f534d4865616465721801000000000b0a074f534d4461746118051080808010')) TO '${__TEST_DIR__}/raw_size.pbf' (FORMAT blob, COMPRESSION none)
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/raw_size.pbf')
+----
+db error: ERROR: Invalid uncompressed size 33554432 in Blob
+
+
+statement ok
 COPY (SELECT unhex('0000')) TO '${__TEST_DIR__}/short.pbf.gz' (FORMAT blob, COMPRESSION gzip)
 
 

@@ -35,10 +35,12 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 	}
 
 	// Zero-initialized so a short read at EOF still yields a well-defined (non-matching) classification.
-	const bool seekable = handle->CanSeek();
+	if (handle->IsPipe() || handle->IsAnonymousInput()) {
+		return DataFileType::UNKNOWN_FILE;
+	}
 	char buffer[MAGIC_BYTES_READ_SIZE] = {};
 	idx_t to_read = 0;
-	if (seekable) {
+	if (handle->CanSeek()) {
 		to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
 		if (to_read) {
 			handle->Read(context, buffer, to_read, 0);
@@ -53,12 +55,7 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 		}
 	}
 
-	auto file_type = ClassifyMagicBytes(buffer);
-	if (!seekable && (file_type == DataFileType::DUCKDB_FILE || file_type == DataFileType::SQLITE_FILE)) {
-		throw IOException("Attaching a database requires a seekable file: %s", path);
-	}
-
-	return file_type;
+	return ClassifyMagicBytes(buffer);
 }
 
 } // namespace duckdb

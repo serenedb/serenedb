@@ -96,9 +96,7 @@ std::string_view BasePath(std::string_view path) noexcept;
 
 class ShpReader {
  public:
-  ShpReader(duckdb::FileSystem& fs, std::string_view path,
-            const duckdb::FileCompressionType& compression =
-              duckdb::FileCompressionType::AUTO_DETECT);
+  ShpReader(duckdb::FileSystem& fs, std::string_view path);
 
   ShapeType Type() const noexcept { return _type; }
   uint32_t Count() const noexcept { return _count; }

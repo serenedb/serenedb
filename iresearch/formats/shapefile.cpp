@@ -171,13 +171,12 @@ std::string_view BasePath(std::string_view path) noexcept {
   return path;
 }
 
-ShpReader::ShpReader(duckdb::FileSystem& fs, std::string_view path,
-                     const duckdb::FileCompressionType& compression) {
+ShpReader::ShpReader(duckdb::FileSystem& fs, std::string_view path) {
   std::string shx_path;
-  if (duckdb::FilePathWithoutCompression(path) != path ||
-      compression.IsCompressed()) {
+  if (duckdb::FilePathWithoutCompression(path) != path) {
     _path = path;
-    _shp = fs.OpenFile(_path, duckdb::FileFlags::FILE_FLAGS_READ | compression);
+    _shp = fs.OpenFile(_path, duckdb::FileFlags::FILE_FLAGS_READ |
+                                duckdb::FileCompressionType::AUTO_DETECT);
   } else {
     _shp = OpenSibling(fs, path, ".shp", ".SHP", _path);
   }

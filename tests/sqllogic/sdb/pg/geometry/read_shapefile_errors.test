@@ -132,7 +132,7 @@ files
 
 
 query
-SELECT count(*) AS n FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp', file_compression='none')
+SELECT count(*) AS n FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp')
 ----
 n
 2
@@ -159,7 +159,7 @@ db error: ERROR: Reading a Shapefile requires a seekable file
 
 
 statement error
-SELECT * FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp', file_compression='gzip')
+SELECT * FROM shapefile_meta('${__TEST_DIR__}/shp_ok.shp.gz')
 ----
 db error: ERROR: Reading a Shapefile requires a seekable file
 
@@ -176,10 +176,11 @@ id	geom
 2	POINT (3 4)
 
 
-statement error
-SELECT * FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp', file_compression=NULL)
+query
+SELECT count(*) AS files FROM shapefile_meta('${__TEST_DIR__}/shp_short_shp.shp.gz')
 ----
-db error: ERROR: file_compression requires a non-NULL codec
+files
+1
 
 
 statement error

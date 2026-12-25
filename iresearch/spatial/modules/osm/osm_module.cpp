@@ -132,7 +132,7 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob,
 	// TODO: For now we assume they are all zlib compressed
 	reader.Next(2);
 	auto blob_uncompressed_size = reader.ReadInt32();
-	if (blob_uncompressed_size < 0) {
+	if (blob_uncompressed_size < 0 || blob_uncompressed_size >= 32 * 1024 * 1024) {
 		throw ParserException("Invalid uncompressed size %d in Blob", blob_uncompressed_size);
 	}
 	reader.Next(3);
@@ -234,7 +234,8 @@ public:
 		auto blob_length = reader.ReadInt32(); // size of the next blob
 
 		// Sanity check
-		if (blob_length <= 0) {
+		constexpr int32_t max_serialized_blob = 64 * 1024 * 1024;
+		if (blob_length <= 0 || blob_length > max_serialized_blob) {
 			throw ParserException("Invalid OSM Blob length");
 		}
 
@@ -243,15 +244,8 @@ public:
 		if (file_size && size > file_size - bytes_read.load()) {
 			throw ParserException("Unexpected end of file when reading Blob");
 		}
-		auto capacity = file_size ? size : std::min<idx_t>(size, 1024 * 1024);
-		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(capacity);
-		ReadPart(blob_buffer.get(), capacity, "Blob");
-		while (capacity < size) {
-			auto next = std::min(size, capacity * 2);
-			blob_buffer.Reallocate(next);
-			ReadPart(blob_buffer.get() + capacity, next - capacity, "Blob");
-			capacity = next;
-		}
+		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(size);
+		ReadPart(blob_buffer.get(), size, "Blob");
 
 		return std::make_unique<OsmBlob>(type, std::move(blob_buffer), blob_length, blob_index++);
 	}
@@ -869,7 +863,7 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 
 std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
 	const auto &table_name = input.name.Name().GetIdentifierName();
-	if (!absl::EndsWithIgnoreCase(FilePathWithoutCompression(table_name), ".osm.pbf")) {
+	if (!absl::EndsWithIgnoreCase(FilePathWithoutCompression(FileNameForRead(table_name, context)), ".osm.pbf")) {
 		return nullptr;
 	}
 

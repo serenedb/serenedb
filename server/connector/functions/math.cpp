@@ -348,45 +348,44 @@ constexpr double kTan45 = 0.9999999999999999;
 
 struct FoldedAngle {
   double angle;
-  double half_turns;
+  double periods;
 };
 
+template<int Period>
 FoldedAngle FoldAngle(double x) {
-  const auto half_turns = std::rint(x * (1.0 / 180));
-  const auto angle = std::fma(half_turns, -180, x);
-  if (std::abs(angle) <= 90) [[likely]] {
-    return {.angle = angle, .half_turns = half_turns};
+  const auto periods = std::rint(x * (1.0 / Period));
+  const auto angle = std::fma(periods, -Period, x);
+  if (std::abs(angle) <= Period / 2) [[likely]] {
+    return {.angle = angle, .periods = periods};
   }
   if (std::isnan(x)) {
-    return {.angle = x, .half_turns = 0};
+    return {.angle = x, .periods = 0};
   }
   if (std::isinf(x)) {
     ThrowInputOutOfRange();
   }
   const auto turn = std::remainder(x, 360);
-  return {.angle = std::remainder(turn, 180),
-          .half_turns = std::rint(turn / 180)};
+  return {.angle = std::remainder(turn, Period),
+          .periods = std::rint(turn / Period)};
 }
 
-double FoldedSine(double angle, double half_turns) {
+double SineOf(double angle) {
   const auto computed = std::sin(angle * kRadiansPerDegree);
-  const auto sine =
-    std::abs(computed) == kSin30 ? std::copysign(0.5, computed) : computed;
+  return std::abs(computed) == kSin30 ? std::copysign(0.5, computed) : computed;
+}
+
+double SinDegrees(double x) {
+  const auto [angle, half_turns] = FoldAngle<180>(x);
+  if (angle == 0) [[unlikely]] {
+    return std::copysign(0.0, x);
+  }
+  const auto sine = SineOf(angle);
   const bool is_turned = static_cast<int64_t>(half_turns) & 1;
   return is_turned ? -sine : sine;
 }
 
-double SinDegrees(double x) {
-  const auto [angle, half_turns] = FoldAngle(x);
-  if (angle == 0) [[unlikely]] {
-    return std::copysign(0.0, x);
-  }
-  return FoldedSine(angle, half_turns);
-}
-
 double CosDegrees(double x) {
-  const auto [angle, half_turns] = FoldAngle(x);
-  return FoldedSine(90 - std::abs(angle), half_turns) + 0.0;
+  return SineOf(90 - std::abs(FoldAngle<360>(x).angle));
 }
 
 double InfiniteCotangent(double x) {
@@ -397,16 +396,17 @@ double InfiniteCotangent(double x) {
 
 template<bool Cotangent>
 double TangentDegrees(double x) {
-  const auto angle = FoldAngle(x).angle;
+  const auto angle = FoldAngle<180>(x).angle;
   const auto size = std::abs(angle);
   if (Cotangent && size == 0) [[unlikely]] {
     return InfiniteCotangent(x);
   }
   const auto computed = std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
   const auto tangent = computed == kTan45 ? 1 : computed;
+  const auto inverse = 1 / tangent;
   const bool is_result = (size <= 45) != Cotangent;
-  const auto value = (is_result ? tangent : 1) / (is_result ? 1 : tangent);
-  return std::copysign(value, angle) + 0.0;
+  const auto value = std::copysign(is_result ? tangent : inverse, angle);
+  return Cotangent ? value + 0.0 : value;
 }
 
 double InverseInDegrees(double x, double radians) {

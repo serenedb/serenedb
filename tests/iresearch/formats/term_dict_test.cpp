@@ -20,7 +20,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 #include <concepts>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
@@ -605,6 +610,45 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     for (size_t i = 0; i != terms.size(); ++i) {
       SCOPED_TRACE(testing::Message("batch probe ") << i);
       AssertSameMeta(reader.Lookup(terms[i]), metas[i]);
+    }
+    const size_t stride = terms.size() / 3 + 1;
+    for (size_t from = 0; from != stride; ++from) {
+      std::vector<irs::bytes_view> sparse;
+      for (size_t i = from; i < terms.size(); i += stride) {
+        sparse.insert(sparse.end(), 2, terms[i]);
+      }
+      const auto found = BatchLookup(reader, sparse);
+      for (size_t i = 0; i != sparse.size(); ++i) {
+        SCOPED_TRACE(testing::Message("sparse probe ") << from << " " << i);
+        AssertSameMeta(metas[from + i / 2 * stride], found[i]);
+      }
+    }
+    const auto neighbours = [&](size_t from, size_t step, size_t count) {
+      std::vector<irs::bstring> keys;
+      for (size_t i = from; count != 0 && i < terms.size(); i += step) {
+        --count;
+        irs::bstring key{terms[i]};
+        for (const irs::byte_type last : {0x00, 0x01, 0x02, 0xFF}) {
+          keys.push_back(key + last);
+        }
+        keys.push_back(key);
+        for (size_t next = 0; next != 6 && !key.empty(); ++next) {
+          ++key.back();
+          keys.push_back(key);
+        }
+      }
+      absl::c_sort(keys);
+      const std::vector<irs::bytes_view> views{keys.begin(), keys.end()};
+      const auto found = BatchLookup(reader, views);
+      for (size_t i = 0; i != views.size(); ++i) {
+        SCOPED_TRACE(testing::Message("neighbour ") << from << " " << i);
+        AssertSameMeta(reader.Lookup(views[i]), found[i]);
+      }
+    };
+    neighbours(0, 1, 100);
+    neighbours(terms.size() / 2, 1, 100);
+    for (size_t from = 0; from < stride; from += stride / 8 + 1) {
+      neighbours(from, stride, 3);
     }
     auto shared = reader.iterator();
     for (const auto& probe : probes) {
@@ -4177,6 +4221,84 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
   }
 }
 
+#ifdef RUSAGE_THREAD
+TEST_P(TermDictTest, batches_go_on_after_a_page_fault) {
+  std::mt19937 rng{11};
+  auto keys = RandomTerms(rng, "0123456789abcdef", 200000, 16, 24);
+  absl::c_sort(keys);
+  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+  std::vector<Entry> entries;
+  entries.reserve(keys.size());
+  for (auto& key : keys) {
+    const auto i = static_cast<uint32_t>(entries.size());
+    entries.emplace_back(std::move(key), MakeDocs(1, i));
+  }
+  const Field fields[]{{.id = 1, .entries = std::move(entries)}};
+  Write(fields);
+  const auto* reader = Get(fields[0]);
+  ASSERT_NE(nullptr, reader);
+  const auto& impl = Blocks(*reader);
+  if (!impl.Store().Input().IsPaged()) {
+    GTEST_SKIP() << "only a paged mapping tracks which pages are in memory";
+  }
+  ASSERT_LT(300, impl.Blocks());
+  std::vector<irs::bytes_view> terms;
+  const auto& all = fields[0].entries;
+  for (size_t i = 0; i < all.size(); i += all.size() / impl.Blocks() / 2 + 1) {
+    terms.emplace_back(all[i].key);
+  }
+  ASSERT_GT(impl.Blocks(), terms.size() / 4);
+  const auto expected = BatchLookup(*reader, terms);
+
+  const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const std::vector<char> bytes(64 * page, 'x');
+  const auto path = test_dir() / "batch_page_fault.bin";
+  const auto fd = open(path.c_str(), O_CREAT | O_TRUNC | O_RDWR, 0644);
+  ASSERT_GE(fd, 0);
+  absl::Cleanup close_file = [&] { close(fd); };
+  ASSERT_EQ(static_cast<ssize_t>(bytes.size()),
+            write(fd, bytes.data(), bytes.size()));
+  ASSERT_EQ(0, fsync(fd));
+  ASSERT_EQ(0, posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED));
+  auto* const mapping =
+    mmap(nullptr, bytes.size(), PROT_READ, MAP_SHARED, fd, 0);
+  ASSERT_NE(MAP_FAILED, mapping);
+  absl::Cleanup unmap = [&] { munmap(mapping, bytes.size()); };
+  const auto* const mapped = static_cast<const volatile char*>(mapping);
+
+  const auto faults = [] {
+    rusage usage{};
+    EXPECT_EQ(0, getrusage(RUSAGE_THREAD, &usage));
+    return usage.ru_majflt;
+  };
+  std::vector<irs::PostingMeta> metas(terms.size());
+  size_t found = 0;
+  bool faulted = false;
+  uint32_t epoch = 0;
+  reader->LookupBatch(
+    terms.size(), [&](size_t i) { return terms[i]; },
+    [&](size_t i, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+      metas[i] = meta;
+      if (found++ != 0) {
+        return;
+      }
+      const auto before = faults();
+      for (size_t at = 0; at != bytes.size(); at += page) {
+        EXPECT_EQ('x', mapped[at]);
+      }
+      faulted = faults() != before;
+      epoch = duckdb::PageResidency::Epoch();
+    });
+  ASSERT_EQ(terms.size(), found);
+  if (faulted) {
+    EXPECT_NE(epoch, duckdb::PageResidency::Epoch());
+  }
+  for (size_t i = 0; i != terms.size(); ++i) {
+    AssertSameMeta(expected[i], metas[i]);
+  }
+}
+#endif
+
 TEST_P(TermDictTest, range_levels_oracle) { RangeLevelsOracle(false); }
 
 TEST_P(TermDictTest, range_levels_oracle_compaction) {
@@ -4582,21 +4704,25 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
       ASSERT_EQ(expected, index.FindFrom(last, padded.View()));
     }
     const irs::bytes_view key{probe};
+    const auto term = key.substr(prefix.size());
     const bool present =
-      key.starts_with(prefix) &&
-      absl::c_binary_search(dict->terms, key.substr(prefix.size()));
-    const auto holding = index.BlockHolding(padded.View());
+      key.starts_with(prefix) && absl::c_binary_search(dict->terms, term);
+    const auto holding = index.BlockHolding(term);
     if (present || holding != irs::term_dict::kNoBlock) {
       ASSERT_EQ(expected, holding);
     }
-    ASSERT_EQ(holding, index.BlockHolding(padded.View(), finger));
+    ASSERT_EQ(holding, index.BlockHolding(term, finger));
+  }
+  finger = {};
+  absl::c_sort(probes);
+  for (const auto& probe : probes) {
+    const auto term = irs::bytes_view{probe}.substr(prefix.size());
+    ASSERT_EQ(index.BlockHolding(term), index.BlockHolding(term, finger));
   }
   finger = {};
   for (size_t i = 0; i != dict->terms.size(); ++i) {
-    const irs::term_dict::PaddedKey padded{irs::bstring{prefix} +
-                                           dict->terms[i]};
-    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View()));
-    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View(), finger));
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(dict->terms[i]));
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(dict->terms[i], finger));
   }
 }
 
@@ -4806,6 +4932,16 @@ TEST(TermDictPrefixTrieTest, routing_matches_upper_bound) {
   AssertRouting(RandomTerms(rng, "ab", 20000, 10, 20), 2);
   AssertRouting(RandomTerms(rng, bytes, 3000, 1, 8), 4, "\x01k");
   AssertRouting({Bytes("a"), Bytes("b")}, 1);
+  std::vector<irs::bstring> hosts;
+  for (const std::string_view host :
+       {"alpha.a-long-host.example/", "beta.another-long-host.example/",
+        "gamma.the-longest-host-of-them.example/"}) {
+    for (auto& term : RandomTerms(rng, "0123456789", 400, 2, 12, host)) {
+      hosts.push_back(std::move(term));
+    }
+  }
+  AssertRouting(hosts, 3);
+  AssertRouting(std::move(hosts), 3, "\x01k");
 }
 
 void AssertSeparatorRouting(std::vector<irs::bstring> separators,
@@ -4875,7 +5011,7 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
         static_cast<uint32_t>(absl::c_upper_bound(views, key) - views.begin());
       ASSERT_EQ(expected, index->BlockOf(view));
       ASSERT_EQ(key.starts_with(chain) ? expected : irs::term_dict::kNoBlock,
-                index->BlockHolding(view));
+                index->BlockHolding(key));
       ASSERT_EQ(expected, index->FindFrom(expected / 2, view));
     }
   }

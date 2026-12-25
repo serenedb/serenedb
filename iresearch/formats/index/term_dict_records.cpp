@@ -80,7 +80,7 @@ uint64_t FreqSum(const RunView& view, RunRanks from, RunRanks to) noexcept {
 }
 
 RunView ParseRun(const byte_type* p, IndexFeatures features) {
-  RunView view;
+  RunView view{};
   view.count = vread<uint32_t>(p);
   const byte_type shape = *p++;
   const bool singles = (shape & kRunSingles) != 0;

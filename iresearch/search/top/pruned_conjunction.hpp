@@ -33,6 +33,7 @@
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/top/admit.hpp"
+#include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/pruned_clause.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
 #include "iresearch/search/top/root.hpp"
@@ -40,12 +41,6 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
-
-enum class Walks : uint8_t {
-  Never,
-  Learned,
-  Always,
-};
 
 template<typename Lead, typename Others, typename Joined, typename Excludes,
          typename Table>
@@ -59,8 +54,7 @@ class PrunedConjunction : public Root {
   PrunedConjunction(Table table, Walks walks, ColumnArgsFetcher& fetcher,
                     size_t size, Init&& init, JoinedArgs&& joined,
                     ExcludesArgs&& excludes)
-    : _others{fetcher, size - 1,
-              [&](auto& leaf, size_t i) { init(leaf, i + 1); }},
+    : _others{fetcher, size - 1, RestInit{init}},
       _joined{std::make_from_tuple<Joined>(std::forward<JoinedArgs>(joined))},
       _excludes{
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
@@ -294,13 +288,7 @@ class PrunedConjunction : public Root {
     const auto max = last - min < irs::detail::kWindowDocs
                        ? last + 1
                        : min + irs::detail::kWindowDocs;
-    uint32_t n = 0;
-    _lead.ForEachDocs(max, [&](const doc_id_t* docs, const uint32_t* freqs,
-                               uint32_t len) IRS_FORCE_INLINE {
-      std::copy_n(docs, len, _window_docs + n);
-      std::copy_n(freqs, len, _window_freqs + n);
-      n += len;
-    });
+    const auto n = _lead.CopyDocs(max, _window_docs, _window_freqs);
     const auto keep = [&](auto&& admits) IRS_FORCE_INLINE {
       uint32_t members = 0;
       for (uint32_t i = 0; i != n; ++i) {

@@ -1,6 +1,6 @@
 #include "iresearch/common/sorting/hashed_sort.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/sorting/hash_grouping.hpp"
 #include "iresearch/common/sorting/partition_key_tracker.hpp"
@@ -13,6 +13,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
 #include <algorithm>
+#include <bit>
 
 namespace duckdb {
 
@@ -187,7 +188,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 	}
 
 	const auto memory_per_thread = PhysicalOperator::GetMaxThreadMemory(client);
-	const auto thread_pages = PreviousPowerOfTwo(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
+	const auto thread_pages = std::bit_floor(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
 	while (max_bits < 8 && (thread_pages >> max_bits) > 1) {
 		++max_bits;
 	}
@@ -388,7 +389,7 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 		return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
 	}
 
-	const auto group_in_memory = group_partitions && !Settings::Get<DebugForceExternalSetting>(client);
+	const auto group_in_memory = group_partitions && !SDB_FAILURE_ARMED("force_external");
 	const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
 	const auto max_sort_rows =
 	    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));

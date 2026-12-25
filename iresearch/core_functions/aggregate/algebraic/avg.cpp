@@ -200,23 +200,9 @@ struct IntervalAverageOperation : public BaseSumOperation<AverageSetOperation, I
 		if (state.count == 0) {
 			finalize_data.ReturnNull();
 		} else {
-			const auto &value = state.value;
-			const auto count = UnsafeNumericCast<int64_t>(state.count);
-
-			target.months = value.months / count;
-			const auto month_days = value.months % count * Interval::DAYS_PER_MONTH;
-			const auto days_remainder = value.days % count + month_days % count;
-			target.days = value.days / count + month_days / count + days_remainder / count;
-
-			const auto micros =
-			    value.micros + static_cast<__int128>(days_remainder % count) * Interval::MICROS_PER_DAY;
-			auto quotient = static_cast<int64_t>(micros / count);
-			const auto twice_remainder = 2 * (micros % count);
-			const auto distance = twice_remainder < 0 ? -twice_remainder : twice_remainder;
-			if (distance > count || (distance == count && quotient % 2 != 0)) {
-				quotient += micros < 0 ? -1 : 1;
+			if (!TryDivideInterval(state.value, static_cast<double>(state.count), target)) {
+				throw OutOfRangeException("interval out of range");
 			}
-			target.micros = quotient;
 		}
 	}
 };

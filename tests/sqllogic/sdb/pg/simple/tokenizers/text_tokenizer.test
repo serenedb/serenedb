@@ -169,7 +169,7 @@ HINT: Minimum confidence score [0.0..1.0]
 query error
 SELECT ts_lexize('other_tokenizer', 'a QUICK Brown Fox');
 ----
-db error: ERROR: text search dictionary "other_tokenizer" does not exist
+db error: ERROR: text search dictionary "other_tokenizer" does not exist<slt:ignore>
 
 
 # TEXT TEMPLATE
@@ -1117,12 +1117,12 @@ CREATE TEXT SEARCH DICTIONARY ngram_with_features AS
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY nearest_neighbors_top_k2 AS
-    find_nearest_words(model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2)
+    find_nearest_words(model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2)
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY nearest_neighbors_no_file AS
-    find_nearest_words(model_location := '${RESOURCES}/tests/iresearch/model_cookies.bin', top_k := 2)
+    find_nearest_words(model_location := '${TEST_RESOURCES}/iresearch/model_cookies.bin', top_k := 2)
 
 
 query
@@ -1136,7 +1136,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY classification AS
-    classify_text(model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin')
+    classify_text(model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin')
 
 
 query

@@ -64,6 +64,10 @@ describe("object catalog extraction", () => {
         expect(objectFromTitle("CREATE INDEX")).toMatchObject({ kind: "statement", names: ["create index"] });
         expect(objectFromTitle("SET / RESET")?.names).toEqual(["set / reset", "set", "reset"]);
         expect(objectFromTitle("split_text")?.names).toEqual(["split_text"]);
+        expect(objectFromTitle("COPY: load and export CSV")).toMatchObject({ kind: "statement", names: ["copy"] });
+        expect(objectFromTitle("split_text: split text into words")?.names).toEqual(["split_text"]);
+        expect(objectFromTitle("Indexes: types, CREATE INDEX")).toBeNull();
+        expect(objectFromTitle("COPY: load and export CSV", 2)).toBeNull();
         // a dot command keeps its bare name only when that can't be a word
         expect(objectFromTitle(".timer")).toMatchObject({ kind: "command", names: [".timer"] });
         expect(objectFromTitle(".auto_format")?.names).toEqual([".auto_format", "auto_format"]);

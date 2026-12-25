@@ -11,10 +11,10 @@ statement ok
 CREATE DATABASE attach_no_wal;
 
 statement ok
-CREATE TABLE attach_no_wal.integers(i INTEGER);
+CREATE TABLE attach_no_wal.public.integers(i INTEGER);
 
 statement ok
-INSERT INTO attach_no_wal.integers FROM range(10000);
+INSERT INTO attach_no_wal.public.integers FROM range(10000);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -27,6 +27,6 @@ SELECT 1;
 
 # Verify that we checkpointed the WAL.
 query
-SELECT COUNT(*) FROM attach_no_wal.integers;
+SELECT COUNT(*) FROM attach_no_wal.public.integers;
 ----
 10000

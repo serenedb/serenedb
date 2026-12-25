@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test self-referential inserts (inserting from the same table)
@@ -21,38 +16,41 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # create a table
 statement ok
-CREATE OR REPLACE TABLE s.tbl(i INT);
+CREATE OR REPLACE TABLE s.public.tbl(i INT);
 
 statement count 100000
-INSERT INTO s.tbl FROM range(100000)
+INSERT INTO s.public.tbl FROM range(100000)
 
 statement count 100000
-INSERT INTO s.tbl FROM s.tbl
+INSERT INTO s.public.tbl FROM s.public.tbl
 
 query
-SELECT COUNT(*) FROM s.tbl
+SELECT COUNT(*) FROM s.public.tbl
 ----
+count
 200000
 
 statement count 200000
-INSERT INTO s.tbl FROM postgres_query('s', 'SELECT * FROM tbl')
+INSERT INTO s.public.tbl FROM postgres_query('s', 'SELECT * FROM tbl')
 
 query
-SELECT COUNT(*) FROM s.tbl
+SELECT COUNT(*) FROM s.public.tbl
 ----
+count
 400000
 
-query
-CREATE TABLE duck_tbl AS FROM s.tbl
-----
-400000
+# CREATE TABLE AS reports its row count in the command tag. Check the named aggregates on both tables too.
+statement count 400000
+CREATE TABLE duck_tbl AS FROM s.public.tbl
 
 query
 SELECT COUNT(*), SUM(i) FROM duck_tbl
 ----
+count	sum
 400000	19999800000
 
 query
-SELECT COUNT(*), SUM(i) FROM s.tbl
+SELECT COUNT(*), SUM(i) FROM s.public.tbl
 ----
+count	sum
 400000	19999800000

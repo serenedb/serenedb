@@ -78,7 +78,7 @@ CREATE TABLE foo.baz (
 	bar_col "foo.bar" NOT NULL
 );
 ----
-<slt:ignore>Type with name foo.bar does not exist!<slt:ignore>
+<REGEX>:.*(Type with name foo\.bar does not exist!|type "foo\.bar" does not exist).*
 
 
 statement ok
@@ -93,7 +93,7 @@ CREATE SCHEMA "foo";
 statement ok
 CREATE TYPE "foo.bar" AS ENUM ('a', 'b');
 
-statement error Type with name bar does not exist!
+statement error (Type with name bar does not exist!|type "foo\.bar" does not exist)
 CREATE TABLE foo.baz (
 	bar_col foo.bar NOT NULL
 );

@@ -43,9 +43,7 @@
 
 namespace {
 
-duckdb::FileSystem& Vfs() {
-  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
-}
+duckdb::FileSystem& Vfs() { return irs::Runtime::Get().Files(); }
 
 std::string Root() {
   static std::atomic<uint64_t> count{0};
@@ -200,7 +198,7 @@ TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
 
 TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
   auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
+  tests::IndexDir files{Root()};
   ASSERT_EQ(tests::StorageKind::Remote, files.Kind());
   {
     auto out = files.Create("segment");
@@ -235,7 +233,7 @@ TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
 
 TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
   auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
+  tests::IndexDir files{Root()};
   {
     auto out = files.Create("written");
     for (uint32_t i = 0; i != 100000; ++i) {
@@ -257,8 +255,7 @@ TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
 TEST(SimulatedObjectStoreTest,
      files_opened_without_requests_refuse_an_object_replaced_since) {
   auto& store = tests::ObjectStore();
-  auto& db = irs::Runtime::Get().Db();
-  tests::IndexDir files{db, Root()};
+  tests::IndexDir files{Root()};
   {
     auto out = files.Create("written");
     for (uint32_t i = 0; i != 100000; ++i) {
@@ -272,8 +269,8 @@ TEST(SimulatedObjectStoreTest,
   EXPECT_EQ(0, store.Requests().head);
   store.Publish(files.Fs().JoinPath(files.Root(), "written"),
                 std::string(400000, '\0'));
-  duckdb::ExternalFileCache::Get(db).SetEnabled(false);
-  duckdb::ExternalFileCache::Get(db).SetEnabled(true);
+  irs::Runtime::Get().FileCache().SetEnabled(false);
+  irs::Runtime::Get().FileCache().SetEnabled(true);
 
   duckdb::InputFileReader in{*in_file};
   const auto error = Error([&] { in.Read<uint32_t>(); });
@@ -284,7 +281,7 @@ TEST(SimulatedObjectStoreTest,
 
 TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
   ASSERT_SQL_ERROR(
-    irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), 4,
+    irs::ParallelFor(irs::IoWorkers(), 4,
                      [](size_t i) {
                        if (i == 2) {
                          THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),

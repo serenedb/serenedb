@@ -43,7 +43,7 @@ def test_failed_checkpoint_marker_survives_second_crash(tmp_path: Path) -> None:
         with _connect(server) as pudge:
             pudge.execute("CREATE TABLE donsimon_runs (id INTEGER, note TEXT)")
             pudge.execute("INSERT INTO donsimon_runs SELECT i, 'first' FROM range(0, 500) r(i)")
-            pudge.execute("SET debug_checkpoint_abort = 'before_header'")
+            pudge.execute("SET sdb_faults = 'checkpoint_abort_before_header'")
             with pytest.raises(psycopg.Error, match="aborted before header write"):
                 pudge.execute("CHECKPOINT")
         server.restart()

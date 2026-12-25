@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/delete
-title: DELETE
+title: "DELETE: remove rows, or TRUNCATE a table"
+sidebar_label: DELETE
 description: "Remove rows from a table with DELETE and a WHERE clause, return the deleted rows with RETURNING, or empty whole tables with TRUNCATE."
 split: headings
 sidebar_position: 24

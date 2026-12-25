@@ -38,8 +38,6 @@ public:
 	JoinType type;
 	//! Join condition type
 	JoinRefType ref_type;
-	//! If we have duplicate eliminated columns if the delim is flipped
-	bool delim_flipped = false;
 	//! Whether or not this is an implicit cross join
 	bool is_implicit = false;
 	//! ASCENDING for BY DISTANCE, DESCENDING for BY SIMILARITY (NEAREST only)
@@ -48,8 +46,6 @@ public:
 	bool nearest_approx = false;
 	//! The set of USING columns (if any)
 	std::vector<Identifier> using_columns;
-	//! Duplicate eliminated columns (if any)
-	std::vector<std::unique_ptr<ParsedExpression>> duplicate_eliminated_columns;
 	//! The ranking expression (NEAREST only)
 	std::unique_ptr<ParsedExpression> ranking_expression;
 	//! How many nearest rows to return per left row (NEAREST only)

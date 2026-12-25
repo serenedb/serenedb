@@ -288,7 +288,7 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		if (!state.is_set || !state.value_is_valid) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 };

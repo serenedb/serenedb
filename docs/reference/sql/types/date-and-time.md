@@ -7,7 +7,8 @@ redirect_from:
     - /docs/sql/data_types/timezones
     - /docs/preview/sql/data_types/timestamp
     - /docs/stable/sql/data_types/timestamp
-title: Date and time types
+title: "Date, time, timestamp and interval types"
+sidebar_label: Date and time types
 description: "Store days, times of day, timestamps and intervals, write them as text, set the session time zone and do arithmetic with dates and intervals."
 sidebar_position: 5
 split: headings
@@ -245,7 +246,7 @@ When daylight saving time ends, one hour occurs twice. In Berlin, the clocks wen
 
 <SqlLogicTest id="reference/sql/types/date-and-time/repeated_hour" />
 
-To count rows by hour, group by `time_bucket(INTERVAL '1 hour', moment)`. It gives each of the two hours a group of its own.
+To count rows by hour, group by `date_trunc('hour', moment)` or `time_bucket(INTERVAL '1 hour', moment)`. Both give each of the two hours a group of its own.
 
 ## Calendars {#calendar-support}
 

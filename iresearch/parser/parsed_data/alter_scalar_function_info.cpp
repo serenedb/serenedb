@@ -37,7 +37,7 @@ std::string RenameScalarFunctionInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " RENAME TO ",
 	                    SQLIdentifier::ToString(new_name), ";");
 }
@@ -84,7 +84,7 @@ std::string AlterFunctionAttributesInfo::ToString() const {
 		absl::StrAppend(out, " SET ", Settings::ConfigToSQL(entry));
 	});
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", security, volatility, null_input,
 	                    replace_config && config.empty() ? " RESET ALL" : "", settings, ";");
 }

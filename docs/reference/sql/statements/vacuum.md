@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/statements/vacuum
-title: VACUUM
-description: "Use VACUUM options to flush recent writes, or compact tables and their inverted indexes to reclaim space. Plain VACUUM is accepted for PostgreSQL compatibility."
+title: "VACUUM: flush writes and reclaim space"
+sidebar_label: VACUUM
+description: "Use VACUUM options to flush recent writes or compact tables and inverted indexes to reclaim space. Plain VACUUM is accepted for PostgreSQL compatibility."
 split: headings
 sidebar_position: 45
 ---

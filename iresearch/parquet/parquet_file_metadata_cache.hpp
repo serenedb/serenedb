@@ -75,9 +75,8 @@ public:
 	idx_t footer_size;
 
 public:
-	static std::string ObjectType();
-	std::string GetObjectType() override;
-	optional_idx GetEstimatedCacheMemory() const override;
+	idx_t GetEstimatedCacheMemory() const override;
+	idx_t UnaccountedMemory() const override;
 
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,

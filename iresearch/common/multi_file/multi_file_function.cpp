@@ -385,6 +385,7 @@ public:
 			current_reader_data.file_state = MultiFileFileState::OPEN;
 			return true;
 		} catch (...) {
+			SDB_PARK_ONCE_ON_FAILURE("pause_failed_file_open");
 			parallel_lock.lock();
 			global_state.error_opening_file = true;
 			throw;
@@ -564,6 +565,7 @@ public:
 		};
 		while (still_opening()) {
 			parallel_lock.unlock();
+			SDB_PARK_ONCE_ON_FAILURE("pause_async_open_wait");
 			// the open may be queued behind other async work or the async pool may be gone, so run tasks inline
 			const bool ran_task = read_ahead.TryRunPendingTask();
 			parallel_lock.lock();

@@ -624,7 +624,7 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 	if (temporary_directory.path.empty()) {
 		throw InvalidInputException(
 		    "Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
-		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'");
+		    "temporary buffer eviction set a temporary directory using SET temp_directory='/path/to/tmp.tmp'");
 	}
 	if (!temporary_directory.handle) {
 		// temp directory has not been created yet: initialize it

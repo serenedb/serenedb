@@ -3,7 +3,7 @@ control substitution on
 # description: Test statistic propagation for parquet reader
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 # empty reference result
 statement ok

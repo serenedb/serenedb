@@ -552,8 +552,6 @@ bool ConnectionContext::EmitWarning(const char* message,
     code = ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED;
   } else if (subtype == "PRIVILEGE_NOT_REVOKED") {
     code = ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED;
-  } else if (subtype == "DEPRECATED_FEATURE") {
-    code = ERRCODE_WARNING_DEPRECATED_FEATURE;
   }
   AddNotice(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
   return true;

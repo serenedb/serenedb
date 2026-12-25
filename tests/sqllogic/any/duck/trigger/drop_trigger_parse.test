@@ -64,18 +64,30 @@ DROP TRIGGER my_trigger ON my_table RESTRICT;
 <REGEX>:.*my_table.*
 
 
-# IF EXISTS with CASCADE - table does not exist, still errors (IF EXISTS only guards the trigger)
+# IF EXISTS with CASCADE - table does not exist, still errors (IF EXISTS only guards the trigger); serened skips it, as PostgreSQL
+onlyif duckdb
 statement error
 DROP TRIGGER IF EXISTS my_trigger ON my_table CASCADE;
 ----
 <REGEX>:.*my_table.*
 
 
-# IF EXISTS with RESTRICT - table does not exist, still errors (IF EXISTS only guards the trigger)
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table CASCADE;
+
+
+# IF EXISTS with RESTRICT - table does not exist, still errors (IF EXISTS only guards the trigger); serened skips it, as PostgreSQL
+onlyif duckdb
 statement error
 DROP TRIGGER IF EXISTS my_trigger ON my_table RESTRICT;
 ----
 <REGEX>:.*my_table.*
+
+
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table RESTRICT;
 
 
 # Syntax errors - missing ON keyword

@@ -78,7 +78,7 @@ FROM (SELECT g, approx_count_distinct(i) AS estimate, count(DISTINCT i) AS exact
 1000	0
 
 query
-SELECT approx_count_distinct(i) BETWEEN 890000 AND 1110000, approx_count_distinct('v' || i) BETWEEN 890000 AND 1110000 FROM range(1000000) r(i);
+SELECT approx_count_distinct(i) BETWEEN 890000 AND 1110000, approx_count_distinct('v' || i::VARCHAR) BETWEEN 890000 AND 1110000 FROM range(1000000) r(i);
 ----
 t	t
 

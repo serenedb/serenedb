@@ -82,7 +82,7 @@ SELECT finalize(to_aggregate_state(12::HUGEINT, 'sum', ['INTEGER']));
 query rowsort
 SELECT finalize(combine_aggr(s)) FROM (SELECT approx_quantile(i, 0.5) EXPORT_STATE s FROM range(10) t(i) UNION ALL SELECT approx_quantile(NULL, 0.5) EXPORT_STATE s WHERE false);
 ----
-4
+5
 
 query rowsort
 SELECT finalize(s) FROM (SELECT string_agg(s, '|' ORDER BY i DESC) EXPORT_STATE s FROM (VALUES (1, 'a'), (2, NULL), (3, 'a'), (4, 'b')) t(i,s));

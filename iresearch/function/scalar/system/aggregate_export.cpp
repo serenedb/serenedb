@@ -74,7 +74,7 @@ static AggregateStateLayout GetLayout(const BoundAggregateFunction &aggr, option
 
 // destroys the temporary underlying-aggregate states referenced by `states` (no-op if the aggregate has no
 // destructor). the combine/finalize paths below initialize underlying states into scratch buffers - without this
-// their owned heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak.
+// their owned heap would leak.
 static void DestroyExportStates(const BoundAggregateFunction &aggr, optional_ptr<FunctionData> bind_data,
                                 Vector &states, idx_t count, ArenaAllocator &allocator) {
 	if (count == 0 || !aggr.HasStateDestructorCallback()) {
@@ -450,7 +450,7 @@ void CombineAggrStateCombine(Vector &source, Vector &target, AggregateInputData 
 }
 
 // destroys combine_aggr's accumulator states by forwarding to the underlying aggregate's destructor (with its own bind
-// data) - otherwise states that own heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak
+// data) - otherwise states that own heap would leak
 void CombineAggrStateDestroy(Vector &state, AggregateInputData &aggr_input_data, idx_t count) {
 	auto &bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
 	AggregateInputData destroy_input(bind_data.aggr, bind_data.bind_data.get(), aggr_input_data.allocator);

@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: approx_quantile over hundreds of thousands of groups must not reserve the full t-digest buffers per group
+# description: approx_quantile over hundreds of thousands of groups must not reserve the full buffers per group
 
 statement ok
 CALL dsdgen(sf=0.1)
@@ -12,7 +12,7 @@ SET memory_limit='2GB'
 statement ok
 SET threads=2
 
-# ~263k groups with two t-digests each: with the buffers reserved eagerly (~20 KB per state) this ran out of memory
+# ~263k groups with two states each: with the buffers reserved eagerly (~20 KB per state) this ran out of memory
 query
 SELECT count(*), max(perc95) BETWEEN 8000 AND 9000, max(perc99) BETWEEN 8000 AND 9000 FROM (
     SELECT 

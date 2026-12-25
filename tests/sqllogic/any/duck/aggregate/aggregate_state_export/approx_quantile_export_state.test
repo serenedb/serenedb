@@ -1,6 +1,8 @@
+control substitution on
+
 show-column-names false
 
-# description: Test EXPORT_STATE for approx_quantile - the t-digest state is explicitly (de)serialized
+# description: Test EXPORT_STATE for approx_quantile
 
 # empty input exports a NULL state
 query
@@ -39,14 +41,30 @@ SELECT finalize(approx_quantile(d, 0.5) EXPORT_STATE) = approx_quantile(d, 0.5) 
 ----
 t
 
-# the state stores the value count, the exact min/max and the t-digest centroids
+foreach sketch approx_quantile approx_quantile_kll approx_quantile_dd approx_quantile_tdigest
+
 query
-SELECT s."count", s."min", s."max" FROM (
-    SELECT (approx_quantile(i, 0.5) EXPORT_STATE)::STRUCT("count" UBIGINT, "min" DOUBLE, "max" DOUBLE, centroids STRUCT(mean DOUBLE, weight DOUBLE)[]) s
-    FROM range(1, 101) t(i)
-) t;
+SELECT finalize(${sketch}(i, [0, 0.1, 0.5, 0.99, 1]) EXPORT_STATE) = ${sketch}(i, [0, 0.1, 0.5, 0.99, 1]) FROM range(-20000, 50000) t(i);
 ----
-100	1	100
+t
+
+query
+SELECT finalize(${sketch}(d, [0, 0.1, 0.5, 0.99, 1]) EXPORT_STATE) = ${sketch}(d, [0, 0.1, 0.5, 0.99, 1]) FROM (SELECT (i * i) / 7.0::DOUBLE AS d FROM range(30000) t(i));
+----
+t
+
+endloop
+
+# a state of few values keeps the values, a state of many stays small
+query
+SELECT octet_length((approx_quantile(i::INTEGER, 0.5) EXPORT_STATE)::BLOB) FROM range(100) t(i);
+----
+402
+
+query
+SELECT octet_length((approx_quantile(i, 0.5) EXPORT_STATE)::BLOB) < 2000 FROM range(1000000) t(i);
+----
+t
 
 # grouped aggregation matches the regular aggregate
 statement ok
@@ -70,7 +88,7 @@ SELECT g, finalize(s) FROM approx_state ORDER BY g;
 
 # combine_aggr across groups, including a NULL state
 query
-SELECT finalize(combine_aggr(s)) FROM (
+SELECT finalize(combine_aggr(s)) BETWEEN 490 AND 511 FROM (
     SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM range(1, 500) t(i)
     UNION ALL
     SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM range(500, 1001) t(i)
@@ -78,18 +96,37 @@ SELECT finalize(combine_aggr(s)) FROM (
     SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM (SELECT 1 AS i WHERE false) t
 ) t;
 ----
-500
+t
 
 # combine two states
 query
-SELECT finalize(combine(approx_quantile(i, 0.5) EXPORT_STATE, (SELECT approx_quantile(j, 0.5) EXPORT_STATE FROM range(500, 1001) s(j)))) FROM range(1, 500) t(i);
+SELECT finalize(combine(approx_quantile(i, 0.5) EXPORT_STATE, (SELECT approx_quantile(j, 0.5) EXPORT_STATE FROM range(50, 101) s(j)))) FROM range(1, 50) t(i);
 ----
-500
+51
 
-# a non-empty state must contain at least one centroid
-statement error Invalid approx_quantile state - non-zero count requires at least one centroid
-SELECT finalize(to_aggregate_state(
-    {'count': 1::UBIGINT, 'min': 0.0::DOUBLE, 'max': 0.0::DOUBLE,
-     'centroids': []::STRUCT(mean DOUBLE, weight DOUBLE)[]},
-    'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
-));
+# malformed states are rejected
+statement error a value runs past the end of its bytes
+SELECT finalize(to_aggregate_state(from_hex('')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error unknown format
+SELECT finalize(to_aggregate_state(from_hex('0101000000')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error a value is longer than the bytes left
+SELECT finalize(to_aggregate_state(from_hex('0501000000')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error a value is not finite
+SELECT finalize(to_aggregate_state(from_hex('0501000000000000f07f')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error unexpected bytes at the end
+SELECT finalize(to_aggregate_state(from_hex('0501000000000000f03f00')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error unexpected number of buckets
+SELECT finalize(to_aggregate_state(from_hex('050000')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+statement error the buckets are not in ascending order
+SELECT finalize(to_aggregate_state(from_hex('010002' || '05000000' || '04000000' || '0202')::BLOB, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5::FLOAT]));
+
+query
+SELECT finalize(to_aggregate_state(from_hex('0501000000000000f03f')::BLOB, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT])), finalize(to_aggregate_state(from_hex('010002' || '04000000' || '05000000' || '0402')::BLOB, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5::FLOAT]));
+----
+1	4

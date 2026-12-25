@@ -2,8 +2,29 @@
     {
         "name": "approx_quantile",
         "parameters": "x,pos",
-        "description": "Computes the approximate quantile using T-Digest.",
+        "description": "Computes the approximate quantile.",
         "example": "approx_quantile(x, 0.5)",
+        "type": "aggregate_function_set"
+    },
+    {
+        "name": "approx_quantile_dd",
+        "parameters": "x,pos",
+        "description": "Computes the approximate quantile with an error relative to its value.",
+        "example": "approx_quantile_dd(x, 0.5)",
+        "type": "aggregate_function_set"
+    },
+    {
+        "name": "approx_quantile_kll",
+        "parameters": "x,pos",
+        "description": "Computes the approximate quantile and returns one of the values.",
+        "example": "approx_quantile_kll(x, 0.5)",
+        "type": "aggregate_function_set"
+    },
+    {
+        "name": "approx_quantile_tdigest",
+        "parameters": "x,pos",
+        "description": "Computes the approximate quantile, most precisely for the smallest and largest values.",
+        "example": "approx_quantile_tdigest(x, 0.5)",
         "type": "aggregate_function_set"
     },
     {

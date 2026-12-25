@@ -31,14 +31,16 @@ static std::unique_ptr<ParsedExpression> SummarizeCreateAggregate(const std::str
 	return std::move(cast_function);
 }
 
-static std::unique_ptr<ParsedExpression> SummarizeCreateAggregate(const std::string &aggregate, Identifier column_name,
-                                                             const Value &modifier) {
+static std::unique_ptr<ParsedExpression> SummarizeCreateQuartile(Identifier column_name, int64_t quartile) {
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::make_unique<ColumnRefExpression>(std::move(column_name)));
-	children.push_back(ConstantExpression::FromValue(modifier));
-	auto aggregate_function = std::make_unique<FunctionExpression>(Identifier(aggregate), std::move(children));
-	auto cast_function = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(aggregate_function));
-	return std::move(cast_function);
+	children.push_back(ConstantExpression::FromValue(
+	    Value::LIST(LogicalType::FLOAT, {Value::FLOAT(0.25), Value::FLOAT(0.5), Value::FLOAT(0.75)})));
+	std::vector<std::unique_ptr<ParsedExpression>> extract_children;
+	extract_children.push_back(std::make_unique<FunctionExpression>("approx_quantile", std::move(children)));
+	extract_children.push_back(ConstantExpression::FromValue(Value::BIGINT(quartile)));
+	auto extract = std::make_unique<FunctionExpression>("list_extract", std::move(extract_children));
+	return std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(extract));
 }
 
 static std::unique_ptr<ParsedExpression> SummarizeCreateCountStar() {
@@ -135,9 +137,9 @@ BoundStatement Binder::BindSummarize(ShowRef &ref) {
 			std_children.push_back(ConstantExpression::Null());
 		}
 		if (plan.types[i].IsNumeric() || plan.types[i].IsTemporal()) {
-			q25_children.push_back(SummarizeCreateAggregate("approx_quantile", keys[i], Value::FLOAT(0.25)));
-			q50_children.push_back(SummarizeCreateAggregate("approx_quantile", keys[i], Value::FLOAT(0.50)));
-			q75_children.push_back(SummarizeCreateAggregate("approx_quantile", keys[i], Value::FLOAT(0.75)));
+			q25_children.push_back(SummarizeCreateQuartile(keys[i], 1));
+			q50_children.push_back(SummarizeCreateQuartile(keys[i], 2));
+			q75_children.push_back(SummarizeCreateQuartile(keys[i], 3));
 		} else {
 			q25_children.push_back(ConstantExpression::Null());
 			q50_children.push_back(ConstantExpression::Null());

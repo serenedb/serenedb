@@ -32,8 +32,8 @@ query
 SUMMARIZE smz_idx;
 ----
 column_name	column_type	min	max	approx_unique	avg	std	q25	q50	q75	count	null_percentage
-id	INTEGER	1	3	3	2	1	1	2	3	3	0.00
-v	BIGINT	-7	10	2	1.5	12.020815280171307	-7	2	10	3	33.33
+id	INTEGER	1	3	3	2	1	2	2	3	3	0.00
+v	BIGINT	-7	10	2	1.5	12.020815280171307	-3	2	6	3	33.33
 s	VARCHAR	aa	zz	3	NULL	NULL	NULL	NULL	NULL	3	0.00
 
 

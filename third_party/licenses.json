@@ -493,13 +493,6 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "t-digest",
-      "url": "https://github.com/duckdb/duckdb/tree/main/third_party/tdigest",
-      "license": "Apache-2.0",
-      "files": ["third_party/tdigest/LICENSE"],
-      "paths": ["third_party/tdigest"]
-    },
-    {
       "name": "TPC-DS dsdgen",
       "url": "https://www.tpc.org/tpcds",
       "license": "LicenseRef-TPC-EULA",

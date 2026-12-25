@@ -1,10 +1,8 @@
 # avg and approx_quantile resolve to native per-type overloads for the
 # extended-precision temporal types (TIMESTAMP_S/MS/NS) and, for quantiles,
 # FLOAT: the result keeps the input type instead of being cast to
-# TIMESTAMP / DOUBLE. avg is exact (hugeint accumulation); approx_quantile is
-# a t-digest over doubles, so its sub-microsecond ns digits are approximate --
-# pinned by type + second bucket there, by exact value where the double is
-# exact (s/ms/float).
+# TIMESTAMP / DOUBLE. avg is exact (hugeint accumulation), and approx_quantile
+# of a few values is exact to the last nanosecond digit.
 
 statement ok
 SET TIME ZONE 'UTC';
@@ -48,7 +46,6 @@ avg_s	avg_ms	avg_ns
 2024-01-01 00:00:02	2024-01-01 00:00:00.3	2024-01-01 00:00:00.300000003
 
 
-# approx_quantile median: exact where the double representation is exact.
 query
 SELECT approx_quantile(ts_s,  0.5)::VARCHAR AS q_s,
        approx_quantile(ts_ms, 0.5)::VARCHAR AS q_ms,
@@ -59,15 +56,13 @@ q_s	q_ms	q_f
 2024-01-01 00:00:02	2024-01-01 00:00:00.3	2.5
 
 
-# ns quantile keeps the native type; the sub-us value is approximate, so pin
-# only the type and the second bucket.
 query
-SELECT typeof(approx_quantile(ts_ns, 0.5))                    AS ty,
-       date_trunc('second', approx_quantile(ts_ns, 0.5))::VARCHAR AS q_ns_sec
+SELECT typeof(approx_quantile(ts_ns, 0.5))   AS ty,
+       approx_quantile(ts_ns, 0.5)::VARCHAR AS q_ns
 FROM agg;
 ----
-ty	q_ns_sec
-TIMESTAMP_NS	2024-01-01 00:00:00
+ty	q_ns
+TIMESTAMP_NS	2024-01-01 00:00:00.300000003
 
 
 # The list (multi-quantile) variant also binds natively.

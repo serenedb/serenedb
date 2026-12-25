@@ -105,11 +105,21 @@ SELECT CASE
 ----
 1
 
-# TIMETZ Support. Note this is not exact because we use DOUBLEs internally.
+# A TIMETZ quantile is one of the values, with its own offset
 query
 SELECT approx_quantile('1:02:03.000000+05:30'::TIMETZ, 0.5);
 ----
-01:02:42+05:30:39
+01:02:03+05:30
+
+query
+SELECT approx_quantile(t, [0, 0.5, 1]) FROM (VALUES ('10:00:00+02'::TIMETZ), ('10:00:00+00'::TIMETZ), ('10:00:00-03'::TIMETZ)) v(t);
+----
+{10:00:00+02,10:00:00+00,10:00:00-03}
+
+query
+SELECT count(*) FROM (SELECT approx_quantile(t, 0.3) AS q FROM (SELECT ('1' || (i % 10)::VARCHAR || ':00:00+0' || (i % 7)::VARCHAR)::TIMETZ AS t FROM range(20000) r(i))) WHERE q IN (SELECT ('1' || (i % 10)::VARCHAR || ':00:00+0' || (i % 7)::VARCHAR)::TIMETZ FROM range(70) r(i));
+----
+1
 
 # TIME test, fixes issue 19874
 query
@@ -297,30 +307,32 @@ SELECT RESERVOIR_QUANTILE(0., 0.9, 1000);
 ----
 0
 
-# Test fix for APPROX_QUANTILE memory not being tracked
-# serened's query needs less memory than DuckDB's and fits in 80MB on some CPU counts: 20MB runs out on 1, 16 and 64 CPUs
+# The memory of approx_quantile counts towards the limit, and its states spill
 statement ok
-SET memory_limit='20MB';
+CREATE OR REPLACE TABLE quantile_memory_test AS
+    SELECT i AS grp, random() AS r
+    FROM range(100000) g(i)
+    CROSS JOIN range(64) h(j);
 
 statement ok
 SET threads=4;
 
 statement ok
-CREATE OR REPLACE TABLE tdigest_memory_test AS
-    SELECT i AS grp, random() AS r
-    FROM range(100000) g(i)
-    CROSS JOIN range(4) h(j);
+SET memory_limit='50MB';
+
+query
+SELECT count(*), count(*) FILTER (WHERE q BETWEEN 0 AND 1) FROM (SELECT grp, APPROX_QUANTILE(r, 0.5) AS q FROM quantile_memory_test GROUP BY grp);
+----
+100000	100000
+
+statement ok
+SET max_temp_directory_size='0B';
 
 statement error
-SELECT grp, APPROX_QUANTILE(r, 0.5) FROM tdigest_memory_test GROUP BY grp;
-----
-db error: ERROR: <slt:ignore> of size <slt:ignore> used)
+SELECT count(*) FROM (SELECT grp, APPROX_QUANTILE(r, 0.5) AS q FROM quantile_memory_test GROUP BY grp);
 
-Possible solutions:
-* Reducing the number of threads (SET threads=X)
-* Disabling insertion-order preservation (SET preserve_insertion_order=false)
-* Increasing the memory limit (SET memory_limit='...GB')
-
+statement ok
+RESET max_temp_directory_size;
 
 statement ok
 RESET memory_limit;

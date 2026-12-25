@@ -15,7 +15,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
 * [SereneDB](https://github.com/serenedb/serenedb): `LICENSE`, `NOTICE.md`
-* [t-digest](https://github.com/duckdb/duckdb/tree/main/third_party/tdigest): `third_party/tdigest/LICENSE`
 
 ### Apache-2.0 OR BSL-1.0 OR MIT
 

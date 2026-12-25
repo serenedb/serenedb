@@ -13,6 +13,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/types/sel_cache.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -250,6 +251,9 @@ void Vector::Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict, const Se
 void Vector::Initialize(VectorDataInitialization data_initialize, idx_t capacity_p) {
 	auto internal_type = type.InternalType();
 	auto capacity = capacity_t(capacity_p);
+	if (type.IsNested()) {
+		StackDepth::Check();
+	}
 	if (internal_type == PhysicalType::STRUCT) {
 		buffer = std::make_shared<VectorStructBuffer>(type, capacity);
 	} else if (internal_type == PhysicalType::LIST) {

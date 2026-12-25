@@ -64,9 +64,6 @@ public:
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
-
-private:
-	ListTypeInfo();
 };
 
 struct StructTypeInfo : public LogicalTypeInfo {
@@ -81,9 +78,6 @@ public:
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
-
-private:
-	StructTypeInfo();
 };
 
 // If this type is primarily stored in the catalog or not. Enums from Pandas/Factors are not in the catalog.

@@ -288,6 +288,7 @@ private:
 	bool immortal = false;
 	//! Atomic intrusive ref-count. This comes after the other members to avoid extra padding.
 	mutable std::atomic<uint32_t> ref_count {0};
+	uint32_t nested_levels = 0;
 
 public:
 	std::string alias;
@@ -296,6 +297,7 @@ public:
 protected:
 	// copy	constructor (protected)
 	LogicalTypeInfo(const LogicalTypeInfo &other);
+	void NestAbove(const LogicalType &child);
 
 public:
 	LogicalTypeInfo &operator=(const LogicalTypeInfo &other) = delete;

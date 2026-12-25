@@ -103,6 +103,9 @@
         "name": "child_type",
         "type": "LogicalType"
       }
+    ],
+    "constructor": [
+      "child_type"
     ]
   },
   {
@@ -115,6 +118,9 @@
         "name": "child_types",
         "type": "child_list_t<LogicalType>"
       }
+    ],
+    "constructor": [
+      "child_types"
     ]
   },
   {

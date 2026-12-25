@@ -1038,6 +1038,9 @@ def test_char_oid18_text_param(conn, param, text):
         (3802, 1, b"\x01[1 2]", "22P02"),
         (1700, 1, b"\x00", "08P01"),
         (1231, 0, b"{1,2", "22P02"),
+        (1231, 0, b"{" * 100000 + b"1" + b"}" * 100000, "54001"),
+        (1231, 1, struct.pack("!iiI", 100000, 0, 1700) +
+         struct.pack("!ii", 1, 1) * 100000 + struct.pack("!i", -1), "54001"),
     ],
 )
 def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):

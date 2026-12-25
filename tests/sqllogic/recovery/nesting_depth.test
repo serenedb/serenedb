@@ -1,8 +1,16 @@
+control substitution on
+
+
 query
 SELECT * FROM query('SELECT ' || repeat('abs(', 200) || '-67' || repeat(')', 200) || ' AS v')
 ----
 v
 67
+
+
+statement ok
+COPY (SELECT from_hex('504152311502' || '19FCA28D06' || '480172150200' || repeat('3500180161150200', 100000) || '1502250018016100' || '1600190C00' || '1A350C0050415231') AS file)
+TO '${__TEST_DIR__}/deep_groups.parquet' (FORMAT blob);
 
 
 statement ok
@@ -52,6 +60,24 @@ db error: ERROR: stack depth limit exceeded
 
 statement error
 SELECT json_structure(repeat('{"a":', 100000) || '1' || repeat('}', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INT"' || repeat(']', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('1', repeat('{"a":', 100000) || '"INT"' || repeat('}', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/deep_groups.parquet')
 ----
 db error: ERROR: stack depth limit exceeded
 
@@ -149,14 +175,38 @@ count
 1
 
 
+control substitution off
+
+
 statement error
 SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true, $1, $a')
 ----
 db error: ERROR: Mixing named and positional parameters is not supported yet
 
 
+control substitution on
+
+
 statement ok
 SET sdb_faults = '-small_stack';
+
+
+statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INT"' || repeat(']', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/deep_groups.parquet')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('[', 200) || 'x' || repeat(']', 200) || ' FROM (SELECT json_transform(''1'', repeat(''['', 9900) || ''"INT"'' || repeat('']'', 9900)) AS x) t')
+----
+db error: ERROR: stack depth limit exceeded
 
 
 query

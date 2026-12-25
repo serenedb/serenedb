@@ -77,3 +77,9 @@ DROP SCHEMA mp_1 CASCADE;
 
 statement ok
 DROP SCHEMA mp_2 CASCADE;
+
+# histogram is a built-in aggregate and a built-in table macro of the same schema
+query
+SELECT map_values(histogram(n, [1, 2])) FROM range(3) t(n);
+----
+{2,1}

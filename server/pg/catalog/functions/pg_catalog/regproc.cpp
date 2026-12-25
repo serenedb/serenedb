@@ -960,13 +960,12 @@ struct NamedProcs {
 NamedProcs FindProcs(const Session& session,
                      const duckdb::QualifiedName& name) {
   NamedProcs procs;
-  const auto second =
-    FindProcIf(session, name, nullptr, [&](const Proc& proc) {
-      if (!procs.first) {
-        procs.first = proc;
-      }
-      return !absl::c_equal(procs.first->Types(), proc.Types());
-    });
+  const auto second = FindProcIf(session, name, nullptr, [&](const Proc& proc) {
+    if (!procs.first) {
+      procs.first = proc;
+    }
+    return !absl::c_equal(procs.first->Types(), proc.Types());
+  });
   procs.several = static_cast<bool>(second);
   return procs;
 }

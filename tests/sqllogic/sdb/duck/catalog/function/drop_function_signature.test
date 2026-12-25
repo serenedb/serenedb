@@ -604,11 +604,14 @@ DROP DATABASE drop_signature_a CASCADE;
 statement ok
 DROP DATABASE drop_signature_b;
 
-# IF EXISTS on a missing entry succeeds, and the signature types still bind like any alter's types
+# IF EXISTS on a missing entry succeeds, also when a type of the signature is missing, as in PostgreSQL
 statement ok
 DROP MACRO IF EXISTS missing_entry(INTEGER);
 
-statement error
+statement ok
 DROP MACRO IF EXISTS missing_entry(nonexistent_type);
+
+statement error
+DROP MACRO missing_entry(nonexistent_type);
 ----
 db error: ERROR: type "nonexistent_type" does not exist<slt:ignore>

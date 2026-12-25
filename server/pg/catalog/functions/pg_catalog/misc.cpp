@@ -210,9 +210,8 @@ std::unique_ptr<duckdb::Expression> BindCollationFor(
                       ERR_MSG("collations are not supported by type ",
                               pg::AsView(FormatTypeOut(session, type))));
     }
-    collation = duckdb::Value{
-      pg::AsView(
-        RegOut(session, RegKind::Collation, static_cast<uint64_t>(oid)))};
+    collation = duckdb::Value{pg::AsView(
+      RegOut(session, RegKind::Collation, static_cast<uint64_t>(oid)))};
   }
   return std::make_unique<duckdb::BoundConstantExpression>(
     std::move(collation));

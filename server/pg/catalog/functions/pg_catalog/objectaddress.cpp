@@ -142,8 +142,7 @@ ObjectIdentity IdentifyFunction(const Session& session, uint64_t oid) {
     return Missing("routine");
   }
   identity.description =
-    absl::StrCat("function ",
-                 AsView(RegOut(session, RegKind::Procedure, oid)));
+    absl::StrCat("function ", AsView(RegOut(session, RegKind::Procedure, oid)));
   identity.identity = ProcIdentity(session, oid);
   return identity;
 }

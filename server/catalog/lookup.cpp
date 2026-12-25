@@ -689,9 +689,9 @@ NamedType Search::TypeIn(const SchemaPlace& in) {
     const bool spelled =
       !_any_case || SpellRemote(_context, *in.server, NameSet::Types, path);
     return {
-      .object = spelled ? FindRemoteObject(_context, *in.server, path,
-                                           NameSet::Types)
-                        : nullptr,
+      .object = spelled
+                  ? FindRemoteObject(_context, *in.server, path, NameSet::Types)
+                  : nullptr,
     };
   }
   const auto found = ProbeType(*in.version, in.schema->header.oid, name);

@@ -295,6 +295,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
 	plan = ExtractAggregateExpressions(plan, op.expressions, op.groups, op.grouping_sets);
 	SetGroupReads(plan, op);
+	SkipRepeats(plan, op.expressions);
 
 	bool can_use_simple_aggregation = true;
 	for (auto &expression : op.expressions) {

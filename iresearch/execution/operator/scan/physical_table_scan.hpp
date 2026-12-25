@@ -56,6 +56,7 @@ public:
 	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	std::shared_ptr<const sdb::catalog::RunScope> scope;
 	optional_idx row_limit;
+	bool repeats_matter = true;
 	//! Virtual columns
 	virtual_column_map_t virtual_columns;
 

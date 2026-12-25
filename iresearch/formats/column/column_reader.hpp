@@ -274,6 +274,14 @@ class ColumnReader {
 
   virtual void Skip(ScanState& s, duckdb::idx_t count) const;
 
+  codecs::FrameRuns Runs(ScanState& s, uint64_t row) const;
+
+  void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,
+                 duckdb::idx_t count, duckdb::Vector& result) const;
+
+  void ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
+                 duckdb::validity_t* valid) const;
+
   virtual void GatherScatter(ScanState& s, uint64_t anchor,
                              const duckdb::SelectionVector& sel,
                              duckdb::idx_t hits, duckdb::Vector& out,

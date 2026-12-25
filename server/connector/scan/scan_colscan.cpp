@@ -89,6 +89,18 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
+    if (l.skips_repeats) {
+      if (l.doc_cursor >= l.projected_until) [[unlikely]] {
+        DeclareProjected(g, l, l.doc_cursor);
+      }
+      if (const auto different =
+            scanner.ScanDifferent(l.doc_cursor, l.doc_end, output)) {
+        l.doc_cursor += different->scanned;
+        l.produced_rows += different->scanned - different->count;
+        WriteVirtualColumns(g, different->count, nullptr, output);
+        return different->count;
+      }
+    }
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.doc_end - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
@@ -168,6 +180,8 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
+    l.skips_repeats = g.skips_repeats && l.scanner->CanSkipRepeats() &&
+                      DeletedRows(sub, rows.begin, rows.end) == 0;
   }
   output.SetChildCardinality(0);
 }

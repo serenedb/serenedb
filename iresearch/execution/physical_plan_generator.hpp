@@ -120,6 +120,8 @@ public:
 	//! Determine whether a child has a single value partitioning for the given expressions.
 	static bool HasSingleValuePartitions(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partitions,
 	                                     PhysicalOperator &child, std::vector<column_t> &partition_columns);
+	static void SkipRepeats(PhysicalOperator &input, bool drops_rows = false, bool can_fail = false);
+	static void SkipRepeats(PhysicalOperator &input, const std::vector<std::unique_ptr<Expression>> &aggregates);
 	//! Make a physical operator in the physical plan.
 	template <class T, class... ARGS>
 	PhysicalOperator &Make(ARGS &&... args) {

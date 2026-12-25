@@ -115,6 +115,7 @@ static PhysicalOperator &CreateLimitedDistinct(PhysicalPlanGenerator &generator,
 	    hash_aggregate.types, std::move(hash_aggregate.grouped_aggregate_data.groups),
 	    std::move(hash_aggregate.grouped_aggregate_data.aggregates), limit, hash_aggregate.estimated_cardinality);
 	limited.children.push_back(hash_aggregate.children[0]);
+	PhysicalPlanGenerator::SkipRepeats(limited.children[0], true);
 	return limited;
 }
 

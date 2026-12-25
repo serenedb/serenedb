@@ -86,6 +86,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 	}
 
 	child = ExtractAggregateExpressions(child, aggregates, groups, nullptr);
+	SkipRepeats(child, aggregates);
 
 	// we add a physical hash aggregation in the plan to select the distinct groups
 	auto &group_by = Make<PhysicalHashAggregate>(context, aggregate_types, std::move(aggregates), std::move(groups),

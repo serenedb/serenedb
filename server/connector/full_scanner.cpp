@@ -24,6 +24,7 @@
 
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
@@ -31,6 +32,7 @@
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/simd.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
 
@@ -191,6 +193,276 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           out);
   }
   FillAbsent(output);
+}
+
+bool FullScanner::CanSkipRepeats() {
+  if (!_different.empty()) {
+    return true;
+  }
+  const bool can =
+    _filters.Empty() && absl::c_all_of(_bound, [&](const Binding& b) {
+      const auto type = b.reader->Type().InternalType();
+      if (b.extract || b.reader->DataBlocks().empty() || b.reader->Patched() ||
+          (!duckdb::TypeIsConstantSize(type) &&
+           type != duckdb::PhysicalType::VARCHAR)) {
+        return false;
+      }
+      _different.push_back({.reader = b.reader,
+                            .state = b.state.get(),
+                            .output_slot = b.output_slot});
+      return true;
+    });
+  if (!can) {
+    _different.clear();
+  }
+  return can;
+}
+
+std::optional<FullScanner::DifferentRows> FullScanner::ScanDifferent(
+  uint64_t start_row, uint64_t end_row, duckdb::DataChunk& output) {
+  if (start_row < _repeats_until) {
+    return std::nullopt;
+  }
+  const auto rows = _different.size() == 1
+                      ? ScanColumn(start_row, end_row, output)
+                      : ScanColumns(start_row, end_row, output);
+  if (!rows) {
+    return std::nullopt;
+  }
+  _scanned_end = std::max(_scanned_end, start_row + rows->scanned);
+  FillAbsent(output);
+  return rows;
+}
+
+std::optional<FullScanner::DifferentRows> FullScanner::ScanColumn(
+  uint64_t start_row, uint64_t end_row, duckdb::DataChunk& output) {
+  const auto& column = _different.front();
+  const auto& reader = *column.reader;
+  auto& state = *column.state;
+  auto& out = output.data[column.output_slot];
+  const auto block = reader.Locate(start_row, state.window);
+  if (start_row == block.begin && block.end <= end_row) {
+    _whole_block = block.block;
+  }
+  const auto& stats = reader.DataBlocks()[block.block].statistics;
+  const auto runs = stats.CanHaveNull() && _whole_block != block.block
+                      ? irs::codecs::FrameRuns{}
+                      : reader.Runs(state, start_row);
+  if (runs.ends.empty()) {
+    _repeats_until = block.end;
+    return std::nullopt;
+  }
+  const bool null_row = stats.CanHaveNull() && start_row == block.begin;
+  const uint32_t room = STANDARD_VECTOR_SIZE - null_row;
+  const auto shift = static_cast<uint32_t>(runs.begin - start_row);
+  const auto left =
+    static_cast<uint32_t>(std::min(end_row, runs.end) - start_row);
+  const auto* ends = runs.ends.data();
+  const auto* last = std::partition_point(
+    ends, ends + std::min<size_t>(runs.ends.size(), room) - 1,
+    [&](uint32_t end) { return end + shift < left; });
+  DifferentRows rows{
+    .scanned = std::min(*last + shift, left),
+    .count = static_cast<duckdb::idx_t>(last - ends) + 1,
+  };
+  reader.RunValues(state, runs.first, {}, rows.count, out);
+  if (!stats.CanHaveNoNull()) {
+    rows.count = 0;
+  }
+  if (null_row) {
+    out.Flatten();
+    duckdb::FlatVector::SetNull(out, rows.count++, true);
+  }
+  return rows;
+}
+
+std::optional<FullScanner::DifferentRows> FullScanner::ScanColumns(
+  uint64_t start_row, uint64_t end_row, duckdb::DataChunk& output) {
+  if (_different.empty()) {
+    return DifferentRows{.scanned = end_row - start_row, .count = 1};
+  }
+  if (start_row != _merged.next && !MergeRuns(start_row, end_row)) {
+    return std::nullopt;
+  }
+  const auto begin = static_cast<uint32_t>(start_row - _merged.begin);
+  const auto& before = _merged.before;
+  const auto fits =
+    std::upper_bound(before.begin() + begin / kBits + 1, before.end(),
+                     _merged.returned + STANDARD_VECTOR_SIZE) -
+    before.begin() - 1;
+  const auto count = before[fits] - _merged.returned;
+  auto words = static_cast<uint32_t>(fits);
+  while (_merged.ends[words - 1] == 0) {
+    --words;
+  }
+  for (auto& column : _different) {
+    auto& out = output.data[column.output_slot];
+    if (!column.runs.values) {
+      duckdb::ConstantVector::SetNull(out, duckdb::count_t(count));
+      continue;
+    }
+    PickedBits ended{};
+    const auto runs = _merged.Pick(column.ends, begin, words, ended);
+    const auto last = count - 1;
+    const auto inside = runs - (ended[last / kBits] >> (last % kBits) & 1);
+    const bool one_value = inside == 0 && column.nulls.empty();
+    const bool every_run_once = inside == last;
+    column.reader->RunValues(
+      *column.state, column.runs.first,
+      one_value || every_run_once ? std::span<const uint64_t>{} : ended,
+      one_value ? 1 : count, out);
+    column.runs.first += runs;
+    if (one_value) {
+      out.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+    }
+    if (!column.nulls.empty()) {
+      PickedBits nulls{};
+      _merged.Pick(column.nulls, begin, words, nulls);
+      out.Flatten();
+      auto& validity = duckdb::FlatVector::ValidityMutable(out);
+      validity.EnsureWritable();
+      for (size_t word = 0; word * kBits < count; ++word) {
+        validity.GetData()[word] = ~nulls[word];
+      }
+    }
+  }
+  _merged.returned += count;
+  const auto end = words * kBits - std::countl_zero(_merged.ends[words - 1]);
+  _merged.next = fits + 1 == static_cast<ptrdiff_t>(before.size())
+                   ? kNoRow
+                   : _merged.begin + end;
+  return DifferentRows{.scanned = end - begin, .count = count};
+}
+
+uint32_t FullScanner::MergedRuns::Pick(std::span<const uint64_t> rows,
+                                       uint32_t begin, uint32_t words,
+                                       PickedBits& picked) const {
+  if (rows.empty()) {
+    return 0;
+  }
+  uint32_t bits = 0;
+  uint32_t filled = 0;
+  uint64_t filling = 0;
+  for (auto word = begin / kBits; word != words; ++word) {
+    const auto mask =
+      word == begin / kBits ? ends[word] & irs::HeadMask(begin) : ends[word];
+    if ((rows[word] & mask) == 0) {
+      continue;
+    }
+    const auto found = irs::CompressBits(rows[word], mask);
+    bits += std::popcount(found);
+    const auto at = std::max(before[word], returned) - returned;
+    const auto shift = at % kBits;
+    picked[filled] = filling;
+    filling = (filled == at / kBits ? filling : 0) | found << shift;
+    filled = at / kBits;
+    picked[filled] = filling;
+    if (shift + std::popcount(mask) > kBits) {
+      filling = found >> 1 >> (kBits - 1 - shift);
+      ++filled;
+    }
+  }
+  picked[filled] = filling;
+  return bits;
+}
+
+bool FullScanner::MergeRuns(uint64_t begin, uint64_t end) {
+  _merged.next = kNoRow;
+  const auto block =
+    _different.front().reader->Locate(begin, _different.front().state->window);
+  for (auto& column : _different) {
+    auto& runs = column.runs;
+    runs = column.reader->Runs(*column.state, begin);
+    if (runs.ends.empty() || 2 * runs.count > runs.end - runs.begin) {
+      _repeats_until = runs.end;
+      return false;
+    }
+    end = std::min(end, runs.end);
+  }
+  const auto rows = static_cast<uint32_t>(end - begin);
+  const auto words = irs::bitset::bits_to_words(rows);
+  _merged.ends.assign(words, 0);
+  for (auto& column : _different) {
+    MarkRuns(column, begin, rows);
+    MarkNulls(column, begin, rows);
+  }
+  _merged.ends.back() |= uint64_t{1} << ((rows - 1) % kBits);
+  _merged.before.resize(words + 1);
+  uint32_t total = 0;
+  for (size_t word = 0; word != words; ++word) {
+    _merged.before[word] = total;
+    total += std::popcount(_merged.ends[word]);
+  }
+  _merged.before.back() = total;
+  if (2 * (total - 1) > rows) {
+    _repeats_until = std::max<uint64_t>(block.end, end + _merged.pause);
+    _merged.pause = std::min(2 * _merged.pause, kMostPause);
+    return false;
+  }
+  _merged.begin = begin;
+  _merged.returned = 0;
+  _merged.pause = STANDARD_VECTOR_SIZE;
+  return true;
+}
+
+void FullScanner::MarkRuns(DifferentColumn& column, uint64_t begin,
+                           uint32_t rows) {
+  const auto shift = static_cast<uint32_t>(column.runs.begin - begin) - 1;
+  const auto run_ends = column.runs.ends;
+  auto& ends = column.ends;
+  ends.clear();
+  if (run_ends.front() + shift >= rows) {
+    return;
+  }
+  ends.assign(_merged.ends.size(), 0);
+  constexpr size_t kMarks = 4;
+  std::array<uint8_t, STANDARD_VECTOR_SIZE> marks;
+  size_t run = 0;
+  for (uint32_t row = 0; row < rows; row += STANDARD_VECTOR_SIZE) {
+    const auto stop = std::min<uint32_t>(row + STANDARD_VECTOR_SIZE, rows);
+    if (run == run_ends.size() || run_ends[run] + shift >= stop) {
+      continue;
+    }
+    marks.fill(0);
+    for (; run + kMarks <= run_ends.size() &&
+           run_ends[run + kMarks - 1] + shift < stop;
+         run += kMarks) {
+      for (size_t i = 0; i < kMarks; ++i) {
+        marks[run_ends[run + i] + shift - row] = 0xFF;
+      }
+    }
+    for (; run < run_ends.size() && run_ends[run] + shift < stop; ++run) {
+      marks[run_ends[run] + shift - row] = 0xFF;
+    }
+    for (uint32_t at = 0; at < stop - row; at += kBits) {
+      const uint64_t bits = irs::simd::MoveMask(
+        irs::simd::Load<irs::simd::I8x64>(marks.data() + at) < 0);
+      ends[(row + at) / kBits] = bits;
+      _merged.ends[(row + at) / kBits] |= bits;
+    }
+  }
+}
+
+void FullScanner::MarkNulls(DifferentColumn& column, uint64_t begin,
+                            uint32_t rows) {
+  auto& nulls = column.nulls;
+  nulls.clear();
+  if (!column.runs.nulls || !column.runs.values) {
+    return;
+  }
+  const auto& validity = *column.reader->Validity();
+  if (!column.null_state.ctx) {
+    column.null_state = validity.InitScan(*_ctx);
+  }
+  nulls.assign(_merged.ends.size(), ~uint64_t{0});
+  validity.ValidRows(column.null_state, begin, rows, nulls.data());
+  uint64_t next = 0;
+  for (auto word = nulls.size(); word-- != 0;) {
+    const auto null = ~nulls[word];
+    _merged.ends[word] |= null ^ (null >> 1 | next << 63);
+    nulls[word] = null;
+    next = null;
+  }
 }
 
 uint64_t FullScanner::MultiDeadUntil(uint64_t row) {

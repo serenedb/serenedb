@@ -48,12 +48,14 @@ inline constexpr bool kStored = std::is_same_v<T, duckdb::string_t>;
 
 struct Scanned final : SegmentScanState {
   duckdb::BufferHandle bytes;
+  uint32_t rows = 0;
   bool filtered = false;
   bool accepted = false;
 };
 
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   auto scanned = std::make_unique<Scanned>();
+  scanned->rows = static_cast<uint32_t>(segment.count);
   if (segment.size != 0) {
     scanned->bytes = segment.Pin();
   }
@@ -220,6 +222,18 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
 }
 
+FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
+  const auto& rows = state.scan_state->Cast<Scanned>().rows;
+  return {.ends = {&rows, 1}, .count = 1, .end = rows};
+}
+
+template<typename T>
+void RunValues(const ColumnSegment& segment, ColumnScanState& state, uint32_t,
+               std::span<const uint64_t>, idx_t count, duckdb::Vector& result) {
+  Scan<T>(segment, state, count, result, 0,
+          duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
+}
+
 template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = InitScan,
@@ -227,6 +241,8 @@ constexpr DecompressionFunction kDecompression{
   .select = Select<T>,
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
+  .runs = RunsAt,
+  .run_values = RunValues<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
 };

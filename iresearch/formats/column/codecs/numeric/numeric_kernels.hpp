@@ -514,6 +514,17 @@ void ExpandMarkedRuns(const uint8_t* ended, const U* runs, size_t rows,
 }
 
 template<typename U, typename T>
+void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
+                T* out) noexcept {
+  const auto* masks = reinterpret_cast<const uint8_t*>(ended);
+  for (size_t i = 0; i < rows; i += 8) {
+    const uint32_t mask = masks[i / 8];
+    ExpandRunRows(runs, mask, out + i);
+    runs += std::popcount(mask);
+  }
+}
+
+template<typename U, typename T>
 uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
                     uint32_t run, uint32_t row, uint64_t count,
                     T* out) noexcept {

@@ -664,6 +664,43 @@ duckdb::idx_t ColumnReader::Scan(ScanState& s, duckdb::Vector& result,
   return ScanValues(s, result, count, GetVectorScanType(s, count, result), 0);
 }
 
+codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
+  const auto window = Locate(row, s.window);
+  const auto& block = _segments[window.block];
+  const auto runs = block.codec->decompression.runs;
+  if (!runs) {
+    return {.begin = row, .end = window.end};
+  }
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  auto result = runs(*s.segments.back(), s.st);
+  result.nulls = block.statistics.CanHaveNull();
+  result.values = block.statistics.CanHaveNoNull();
+  result.begin += window.begin;
+  result.end += window.begin;
+  return result;
+}
+
+void ColumnReader::RunValues(ScanState& s, uint32_t first,
+                             std::span<const uint64_t> ended,
+                             duckdb::idx_t count,
+                             duckdb::Vector& result) const {
+  const auto& segment = *s.segments.back();
+  segment.function.run_values(segment, s.st, first, ended, count, result);
+}
+
+void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
+                             duckdb::validity_t* valid) const {
+  duckdb::Vector result{duckdb::LogicalType::BOOLEAN,
+                        duckdb::data_ptr_cast(valid), count};
+  duckdb::FlatVector::ValidityMutable(result) =
+    duckdb::ValidityMask{valid, count};
+  NewOutputVector(s);
+  SkipTo(s, row);
+  ScanVector(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, 0);
+}
+
 duckdb::idx_t ColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                       duckdb::idx_t count,
                                       duckdb::idx_t result_offset) const {

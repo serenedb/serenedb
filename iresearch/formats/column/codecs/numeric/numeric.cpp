@@ -1291,14 +1291,46 @@ inline duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
 }
 
 template<typename R>
-inline constexpr DecompressionFunction kDecompression{
-  .init_scan = InitScan<R>,
-  .scan = Scan<R>,
-  .select = Select<R>,
-  .filter = Filter<R>,
-  .fetch_rows = FetchRows<R>,
-  .get_segment_info = SegmentInfo,
-};
+FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
+  auto& frames = state.scan_state->Cast<ScanState<R>>().frames;
+  const auto row = state.GetPositionInSegment();
+  frames.Seek(row);
+  const auto first = frames.RunAt(row);
+  const auto count = frames.RunCount();
+  return {
+    .ends = {frames.RunEnds() + first, count - first},
+    .first = first,
+    .count = count,
+    .begin = frames.FrameBegin(),
+    .end = frames.FrameEnd(),
+  };
+}
+
+template<typename R>
+void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+               std::span<const uint64_t> ended, idx_t count,
+               duckdb::Vector& result) {
+  state.scan_state->Cast<ScanState<R>>().frames.RunValues(
+    first, ended, count,
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+}
+
+template<typename R>
+inline constexpr DecompressionFunction kDecompression = [] {
+  DecompressionFunction function{
+    .init_scan = InitScan<R>,
+    .scan = Scan<R>,
+    .select = Select<R>,
+    .filter = Filter<R>,
+    .fetch_rows = FetchRows<R>,
+    .get_segment_info = SegmentInfo,
+  };
+  if constexpr (R::kHasRuns) {
+    function.runs = RunsAt<R>;
+    function.run_values = RunValues<R>;
+  }
+  return function;
+}();
 
 constexpr bool StoresHalves(duckdb::CompressionType codec) noexcept {
   using enum duckdb::CompressionType;

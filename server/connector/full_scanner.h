@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <array>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -35,7 +36,11 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/utils/bit_utils.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -89,9 +94,55 @@ class FullScanner {
     return _selection;
   }
 
+  struct DifferentRows {
+    uint64_t scanned = 0;
+    duckdb::idx_t count = 0;
+  };
+
+  bool CanSkipRepeats();
+  std::optional<DifferentRows> ScanDifferent(uint64_t start_row,
+                                             uint64_t end_row,
+                                             duckdb::DataChunk& output);
+
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
+
+  static constexpr uint64_t kNoRow = std::numeric_limits<uint64_t>::max();
+  static constexpr uint64_t kMostPause = 64 * STANDARD_VECTOR_SIZE;
+  static constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
+
+  struct DifferentColumn {
+    const irs::ColumnReader* reader;
+    irs::ColumnReader::ScanState* state;
+    duckdb::idx_t output_slot;
+    irs::codecs::FrameRuns runs;
+    irs::ScratchVector<uint64_t> ends;
+    irs::ScratchVector<uint64_t> nulls;
+    irs::ColumnReader::ScanState null_state;
+  };
+
+  using PickedBits = std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1>;
+
+  struct MergedRuns {
+    uint32_t Pick(std::span<const uint64_t> rows, uint32_t begin,
+                  uint32_t words, PickedBits& picked) const;
+
+    irs::ScratchVector<uint64_t> ends;
+    irs::ScratchVector<uint32_t> before;
+    uint64_t begin = 0;
+    uint64_t next = kNoRow;
+    uint32_t returned = 0;
+    uint64_t pause = STANDARD_VECTOR_SIZE;
+  };
+
+  std::optional<DifferentRows> ScanColumn(uint64_t start_row, uint64_t end_row,
+                                          duckdb::DataChunk& output);
+  std::optional<DifferentRows> ScanColumns(uint64_t start_row, uint64_t end_row,
+                                           duckdb::DataChunk& output);
+  bool MergeRuns(uint64_t begin, uint64_t end);
+  void MarkRuns(DifferentColumn& column, uint64_t begin, uint32_t rows);
+  void MarkNulls(DifferentColumn& column, uint64_t begin, uint32_t rows);
 
   struct MultiFilter {
     const duckdb::ExpressionFilter* filter;
@@ -121,6 +172,10 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  uint64_t _repeats_until = 0;
+  size_t _whole_block = kNoRow;
+  std::vector<DifferentColumn> _different;
+  MergedRuns _merged;
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

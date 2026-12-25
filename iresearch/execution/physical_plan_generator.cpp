@@ -3,6 +3,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/function/scalar/lower_equality_to_ilike.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
@@ -10,11 +11,18 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
+#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -234,6 +242,63 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 	}
 	}
 	throw InternalException("Physical plan generator - no plan generated");
+}
+
+static bool CanFail(const Expression &expression) {
+	const auto compressed = CMUtils::GetWrappedInput(expression);
+	return compressed ? CanFail(*compressed) : expression.CanThrow();
+}
+
+void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input, bool drops_rows, bool can_fail) {
+	StackDepth::Check();
+	bool counts_rows = false;
+	const auto look_at = [&](const Expression &expression) {
+		counts_rows |= expression.IsVolatile();
+		can_fail |= CanFail(expression);
+	};
+	switch (input.type) {
+	case PhysicalOperatorType::TABLE_SCAN: {
+		auto &scan = input.Cast<PhysicalTableScan>();
+		drops_rows = drops_rows || scan.dynamic_filters;
+		if (scan.table_filters) {
+			for (const auto &entry : *scan.table_filters) {
+				const auto &filter = *ExpressionFilter::GetExpressionFilter(entry.Filter(), "SkipRepeats").expr;
+				drops_rows |= ExpressionFilter::ContainsInternalFunction(filter, DynamicFilterScalarFun::NAME);
+				can_fail |= filter.CanThrow();
+			}
+		}
+		scan.repeats_matter = drops_rows && can_fail;
+		return;
+	}
+	case PhysicalOperatorType::PROJECTION:
+		absl::c_for_each(input.Cast<PhysicalProjection>().select_list,
+		                 [&](const auto &expression) { look_at(*expression); });
+		break;
+	case PhysicalOperatorType::FILTER:
+		look_at(*input.Cast<PhysicalFilter>().expression);
+		break;
+	default:
+		return;
+	}
+	if (counts_rows) {
+		return;
+	}
+	for (auto &child : input.children) {
+		SkipRepeats(child, drops_rows, can_fail);
+	}
+}
+
+void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input,
+                                        const std::vector<std::unique_ptr<Expression>> &aggregates) {
+	if (absl::c_all_of(aggregates, [](const std::unique_ptr<Expression> &expression) {
+		    const auto &aggregate = expression->Cast<BoundAggregateExpression>();
+		    const auto &function = aggregate.Function();
+		    return aggregate.IsDistinct() ||
+		           (function.GetDistinctDependent() == AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
+		            function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	    })) {
+		SkipRepeats(input);
+	}
 }
 
 } // namespace duckdb

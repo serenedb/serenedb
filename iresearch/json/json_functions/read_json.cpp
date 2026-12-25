@@ -75,7 +75,7 @@ public:
 		if (auto_detect_state.sampled_sources[file_idx]) {
 			throw InternalException("Source for file %llu was already created", file_idx);
 		}
-		auto source = std::make_shared<JsonSource>(context, files[file_idx], json_data.options.compression);
+		auto source = std::make_shared<JsonSource>(context, files[file_idx]);
 		auto_detect_state.sampled_sources[file_idx] = source;
 		auto &options = json_data.options;
 		idx_t total_tuple_count = 0;

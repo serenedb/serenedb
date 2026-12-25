@@ -206,7 +206,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
                                                               const MarkdownReadOptions &options) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | options.compression;
+	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
 	auto file_handle = fs.OpenFile(file, flags);
 	auto source = ReadWholeFile(context, *file_handle, file.path);

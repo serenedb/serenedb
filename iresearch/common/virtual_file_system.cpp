@@ -84,6 +84,9 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
                                                            optional_ptr<FileOpener> opener) {
 	auto compression = flags.Compression();
+	if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
+		compression = file.ReadCompression();
+	}
 	// open the base file handle in UNCOMPRESSED mode
 	flags.SetCompression(FileCompressionType::UNCOMPRESSED);
 
@@ -110,8 +113,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 		const auto context = !flags.MultiClientAccess() ? FileOpener::TryGetClientContext(opener) : QueryContext();
 		const bool fifo = file_handle->GetType() == FileType::FILE_TYPE_FIFO;
 		if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
-			auto candidate = file_handle->IsAnonymousInput() ? FileCompressionType::AUTO_DETECT
-			                                                : ParseFileNameExtensions(FileNameForRead(file.path, context)).compression;
+			auto candidate = CompressionCandidate(file.path, compression, context, file_handle->IsAnonymousInput());
 			compression = FileCompressionType::UNCOMPRESSED;
 			if (!candidate.IsUncompressed()) {
 				if (fifo || !file_handle->CanSeek()) {

@@ -26,8 +26,7 @@ namespace duckdb {
 
 class AvroSource : public ScanFile {
 public:
-	AvroSource(ClientContext &context, OpenFileInfo file,
-	           FileCompressionType compression = FileCompressionType::AUTO_DETECT);
+	AvroSource(ClientContext &context, OpenFileInfo file);
 
 public:
 	AvroHeader header;

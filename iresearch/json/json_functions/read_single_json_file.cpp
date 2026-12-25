@@ -75,6 +75,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
                                                        std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadSingleJSONFileData>();
+	result->file = TableFunctionFileBindInput::GetFile(context, input, true);
 	auto &options = result->options;
 	const bool scan_bound = file_input.expected_bind_data;
 	D_ASSERT(!scan_bound || file_input.HasExpectedSchema());
@@ -109,7 +110,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 		// the schema of the scan was already determined - read this file exactly the way it was determined, so that
 		// every file of the scan produces the same columns from the same JSON keys
 		auto &source = file_input.expected_bind_data->Cast<ReadSingleJSONFileData>();
-		result->file = TableFunctionFileBindInput::GetFile(context, input);
+
 		result->options.record_type = source.options.record_type;
 		result->options.geojson = source.options.geojson;
 		result->options.auto_detect = false;
@@ -127,7 +128,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 		                        ? file_input.file_bind_data->Cast<ReadSingleJSONFileData>().TakeBindSource()
 		                        : nullptr;
 		result->SetBindSource(bound_source ? std::move(bound_source)
-		                                   : std::make_shared<JsonSource>(context, result->file, options.compression));
+		                                   : std::make_shared<JsonSource>(context, result->file));
 		return std::move(result);
 	}
 	if (file_input.HasExpectedSchema()) {
@@ -136,7 +137,6 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 		options.name_list = *file_input.expected_names;
 		options.sql_type_list = *file_input.expected_types;
 	}
-	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
 	// keep the detected structure around - it is used to combine the schema of this file with that of other files
 	// when this function is wrapped into a multi-file function. This is only needed when the columns are not known
@@ -212,7 +212,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(Cl
 	}
 	auto source = json_data.TakeBindSource();
 	if (!source) {
-		source = std::make_shared<JsonSource>(context, json_data.file, json_data.options.compression);
+		source = std::make_shared<JsonSource>(context, json_data.file);
 	}
 	const bool parallel = TaskScheduler::QueryThreads(context) > 1;
 	result->global = std::make_unique<JsonScanGlobal>(context, json_data, source, std::move(gstate), parallel);
@@ -404,6 +404,7 @@ TableFunction JSONFunctions::GetJSONTableFunction(Identifier name, std::shared_p
 	TableFunctionMultiFileSettings settings;
 	settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "json");
 	settings.reader_type = "JSON";
+	settings.compression_is_file_compression = true;
 	// the schema is determined by combining the schemas of up to 32 files - the keys of the files are unified, so a
 	// file does not need to have every column of the combined schema
 	settings.maximum_sample_files = 32;

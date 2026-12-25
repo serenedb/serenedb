@@ -120,10 +120,6 @@ void JSONScan::AddAutoDetectParameters(TableFunction &table_function) {
 
 bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const Value &value,
                            JSONReaderOptions &options) {
-	if (key == "compression" || key == "file_compression") {
-		options.compression.SetReadOption(ParseFileCompressionOption(value, key), options.compression_specified);
-		return true;
-	}
 	if (value.IsNull()) {
 		throw BinderException("Cannot use NULL as argument to key %s", key);
 	}
@@ -327,7 +323,7 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 
 	// Reading GeoJSON is opt-in, but a .geojson / .geojsonl file name is opt-in enough
 	if (!options.geojson.has_value()) {
-		const auto format = ParseFileNameExtensions(files.GetFirstFile().path).format;
+		const auto format = ParseFileNameExtensions(FileNameForRead(files.GetFirstFile().path, context)).format;
 		options.geojson = format == "geojson" || format == "geojsonl";
 	}
 	// COPY ... FROM hardcodes RECORDS because it takes its columns from the target table. For GeoJSON we still

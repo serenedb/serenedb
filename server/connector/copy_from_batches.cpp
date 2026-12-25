@@ -509,11 +509,8 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
 }  // namespace
 
 std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
-  duckdb::ClientContext& context, const std::string& path,
-  duckdb::FileCompressionType compression) {
+  duckdb::ClientContext& context, const duckdb::OpenFileInfo& info) {
   duckdb::CSVReaderOptions options;
-  options.compression = std::move(compression);
-  const duckdb::OpenFileInfo info{path};
   auto manager = duckdb::CSVBufferManager::Open(context, options, info, false);
   return std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
 }

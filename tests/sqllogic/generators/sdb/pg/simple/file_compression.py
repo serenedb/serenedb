@@ -11,12 +11,19 @@ for fmt, reader in (("csv", "read_csv"), ("json", "read_json"),
     raw = f"{root}.{fmt}"
     encoding = {"parquet": ", COMPRESSION zstd", "avro": ", COMPRESSION deflate"}.get(fmt, "")
     t.statement(f"COPY (SELECT 42 AS id) TO '{raw}' (FORMAT {fmt}{encoding})")
+    if fmt == "parquet":
+        t.expect(f"SELECT sum(id) AS total FROM read_parquet('{raw}', compression='zstd', "
+                 "file_compression='none')", ["total"], [[42]])
     for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
         packed = f"{raw}.{suffix}"
         forced = f"{raw}.{codec}.data"
         for path in (packed, forced):
             t.statement(f"COPY (SELECT content FROM read_blob('{raw}')) TO '{path}' "
                         f"(FORMAT blob, COMPRESSION {codec})")
+        if fmt != "parquet":
+            single = f"read_single_{reader.removeprefix('read_')}_file"
+            t.expect(f"SELECT sum(id) AS total FROM {single}('{forced}', file_compression='{codec}') AS r(id)",
+                     ["total"], [[42]])
         for path, mode in ((packed, "auto"), (forced, codec), (raw, "none")):
             scan = f"{reader}('{path}', file_compression='{mode}')"
             copy = f"COPY imported FROM '{path}' (FORMAT {fmt}, FILE_COMPRESSION '{mode}')"
@@ -106,6 +113,8 @@ for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
     forced = f"{root}.{codec}.md"
     for path in (packed, forced):
         t.statement(f"COPY (SELECT '# Heading'::BLOB) TO '{path}' (FORMAT blob, COMPRESSION {codec})")
+    t.expect(f"SELECT content::VARCHAR AS v FROM read_single_markdown_file('{forced}', "
+             f"file_compression='{codec}')", ["v"], [["# Heading"]])
     for reader, column, expected in (("read_markdown", "content::VARCHAR", "# Heading"),
                                      ("read_markdown_sections", "section_id", "heading"),
                                      ("read_markdown_blocks", "element_type", "heading")):

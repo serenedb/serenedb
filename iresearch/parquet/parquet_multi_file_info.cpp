@@ -388,10 +388,6 @@ TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
 
 void ParquetScanFunction::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
                                       ParquetOptions &options) {
-	if (key == "file_compression") {
-		options.file_compression = ParseFileCompressionOption(val, key).ToString();
-		return;
-	}
 	if (val.IsNull()) {
 		throw BinderException("Cannot use NULL as argument to %s", key);
 	}

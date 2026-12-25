@@ -212,7 +212,7 @@ public:
 			if (multi_file_reader->ParseOption(kv.first, kv.second, file_options, context)) {
 				continue;
 			}
-			if (interface->ParseOption(kv.first, kv.second, file_options, *options)) {
+			if (interface->ParseOption(context, kv.first, kv.second, file_options, *options)) {
 				continue;
 			}
 			throw NotImplementedException("Unimplemented option %s", kv.first);
@@ -2250,6 +2250,14 @@ static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &c
 	}
 	return MultiFileFunction::MultiFileBindInterface(context, input, return_types, names,
 	                                                 WrapAs(input.table_function.function_info));
+}
+
+bool TableFunctionMultiFileWrapper::UsesFileCompressionAlias(const CopyFunction &function) {
+	if (function.copy_from_bind != MultiFileBindCopy) {
+		return false;
+	}
+	auto &info = function.copy_from_function.function_info->Cast<TableFunctionMultiFileInfo>();
+	return info.settings.compression_is_file_compression;
 }
 
 std::unique_ptr<FunctionData>

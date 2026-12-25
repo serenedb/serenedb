@@ -23,6 +23,7 @@
 #include "iresearch/utils/posix.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/call_once.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -253,15 +254,15 @@ static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
 struct UnixFileHandle : public FileHandle {
 public:
 	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), seekable(lseek(fd, 0, SEEK_CUR) != -1),
-	      db(db) {
+	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), db(db) {
 	}
 	~UnixFileHandle() override {
 		UnixFileHandle::Close();
 	}
 
 	int fd;
-	const bool seekable;
+	absl::once_flag check_seek;
+	bool seekable = false;
 	optional_ptr<DatabaseInstance> db;
 
 	// Kept for logging purposes
@@ -1533,8 +1534,7 @@ struct WindowsFileHandle : public FileHandle {
 public:
 	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags,
 	                  optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, path, flags), position(0), fd(fd), seekable(::GetFileType(fd) == FILE_TYPE_DISK),
-	      db(db) {
+	    : FileHandle(file_system, path, flags), position(0), fd(fd), db(db) {
 	}
 	~WindowsFileHandle() override {
 		Close();
@@ -1542,7 +1542,6 @@ public:
 
 	idx_t position;
 	HANDLE fd;
-	const bool seekable;
 	optional_ptr<DatabaseInstance> db;
 
 public:
@@ -2415,9 +2414,11 @@ void LocalFileSystem::AbortFileWrite(FileHandle &handle) {
 
 bool LocalFileSystem::CanSeek(FileHandle &handle) {
 #ifdef _WIN32
-	return handle.Cast<WindowsFileHandle>().seekable;
+	return ::GetFileType(handle.Cast<WindowsFileHandle>().fd) == FILE_TYPE_DISK;
 #else
-	return handle.Cast<UnixFileHandle>().seekable;
+	auto &file = handle.Cast<UnixFileHandle>();
+	absl::call_once(file.check_seek, [&] { file.seekable = lseek(file.fd, 0, SEEK_CUR) != -1; });
+	return file.seekable;
 #endif
 }
 

@@ -39,6 +39,14 @@ DUCKDB_API std::string_view FileNameForRead(std::string_view path, QueryContext 
 DUCKDB_API FileNameExtensions ParseFileNameExtensions(std::string_view path);
 DUCKDB_API FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof = true);
 
+inline FileCompressionType CompressionCandidate(std::string_view path, const FileCompressionType &mode,
+                                                QueryContext context, bool anonymous = false) {
+	if (!mode.IsAutoDetect() || anonymous) {
+		return mode;
+	}
+	return ParseFileNameExtensions(FileNameForRead(path, context)).compression;
+}
+
 struct CompressionProbe {
 	FileCompressionType Feed(std::string_view &bytes, bool eof = false) {
 		const auto n = std::min(bytes.size(), sizeof(prefix) - size);

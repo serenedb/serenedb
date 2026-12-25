@@ -20,7 +20,6 @@ namespace {
 
 struct ReadSingleAvroFileData : public TableFunctionData {
 	OpenFileInfo file;
-	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	AvroSchema schema;
 	bool seekable = false;
 	idx_t file_size = 0;
@@ -63,10 +62,6 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadSingleAvroFileData>();
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
-	auto compression = input.named_parameters.find("file_compression");
-	if (compression != input.named_parameters.end()) {
-		result->compression = ParseFileCompressionOption(compression->second);
-	}
 	auto utf8_validation = input.named_parameters.find("utf8_validation");
 	if (utf8_validation != input.named_parameters.end() && !utf8_validation->second.IsNull()) {
 		result->utf8_validation = ParseUtf8Validation(StringValue::Get(utf8_validation->second));
@@ -76,7 +71,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 		source = file_input.file_bind_data->Cast<ReadSingleAvroFileData>().TakeSource();
 	}
 	if (!source) {
-		source = std::make_shared<AvroSource>(context, result->file, result->compression);
+		source = std::make_shared<AvroSource>(context, result->file);
 	}
 	result->schema = ParseAvroSchema(source->header.schema);
 	auto root = AvroType::TransformAvroType(result->schema.root_name, result->schema.type);
@@ -128,7 +123,7 @@ std::unique_ptr<GlobalTableFunctionState> ReadSingleAvroFileInitGlobal(ClientCon
 	columns.utf8_validation = data.utf8_validation;
 	auto source = data.TakeSource();
 	if (!source) {
-		source = std::make_shared<AvroSource>(context, data.file, data.compression);
+		source = std::make_shared<AvroSource>(context, data.file);
 	}
 	result->global = std::make_unique<AvroReaderGlobal>(context, source, data.schema.type, std::move(columns));
 	source->ReadInOrder();

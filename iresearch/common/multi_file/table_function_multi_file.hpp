@@ -63,7 +63,8 @@ struct TableFunctionFileBindInput {
 	}
 	//! The file a single-file function reads - the file of the multi-file scan when it is part of one, the path it
 	//! was given otherwise
-	static OpenFileInfo GetFile(ClientContext &context, const TableFunctionBindInput &input);
+	static OpenFileInfo GetFile(ClientContext &context, const TableFunctionBindInput &input,
+	                            bool compression_alias = false);
 };
 
 //! What the multi-file scan tells the initialization of the single-file function that reads one of its files - see
@@ -164,9 +165,11 @@ typedef std::vector<MultiFileColumnDefinition> (*table_function_get_file_columns
                                                                                const FunctionData &bind_data);
 
 //! The options of a wrapped single-file table function - the named parameters that are forwarded to it as-is
+//! and the separately parsed file compression option
 class TableFunctionFileReaderOptions {
 public:
 	named_argument_map_t named_parameters;
+	std::optional<FileCompressionType> read_compression;
 	//! The schema the files are expected to produce - set by COPY, which takes its columns from the target table
 	std::vector<Identifier> expected_names;
 	std::vector<LogicalType> expected_types;
@@ -208,6 +211,7 @@ struct TableFunctionMultiFileData : public TableFunctionData {
 
 //! Settings of a multi-file wrapper - how the wrapped single-file function is exposed as a multi-file function
 struct TableFunctionMultiFileSettings {
+	bool compression_is_file_compression = false;
 	//! How the file paths passed to the function are globbed
 	FileGlobInput glob_input = FileGlobOptions::DISALLOW_EMPTY;
 	MultiFileReader::MultiFileParameters parameters = MultiFileReader::MultiFileParameters::ALL;
@@ -461,6 +465,8 @@ public:
 	                                                  TableFunctionMultiFileSettings settings,
 	                                                  std::vector<OpenFileInfo> expanded);
 
+	static bool UsesFileCompressionAlias(const CopyFunction &function);
+
 	//! Binds a COPY ... FROM over the wrapped function - assign this to CopyFunction::copy_from_bind, together with
 	//! the wrapped multi-file function as CopyFunction::copy_from_function
 	static std::unique_ptr<FunctionData> MultiFileBindCopy(ClientContext &context, CopyFromFunctionBindInput &input,
@@ -488,7 +494,7 @@ public:
 	void InitializeFileOptions(MultiFileOptions &file_options) const;
 	bool ParseCopyOption(const Identifier &key, const std::vector<Value> &values,
 	                     TableFunctionFileReaderOptions &options) const;
-	bool ParseOption(const Identifier &key, const Value &val, MultiFileOptions &file_options,
+	bool ParseOption(ClientContext &context, const Identifier &key, const Value &val, MultiFileOptions &file_options,
 	                 TableFunctionFileReaderOptions &options) const;
 	void FinalizeCopyBind(TableFunctionFileReaderOptions &options, const std::vector<Identifier> &expected_names,
 	                      const std::vector<LogicalType> &expected_types) const;
@@ -531,7 +537,8 @@ public:
 
 private:
 	//! Parse a named parameter of the wrapped function - returns false if the function has no such parameter
-	bool ParseNamedParameter(const Identifier &key, const Value &val, TableFunctionFileReaderOptions &options) const;
+	bool ParseNamedParameter(const Identifier &key, const Value &val, TableFunctionFileReaderOptions &options,
+	                         optional_ptr<FileSystem> codecs = nullptr) const;
 	//! Release the per-file bind data that is only needed while combining schemas
 	static void ReleaseBindData(const std::vector<std::shared_ptr<BaseUnionData>> &union_data);
 

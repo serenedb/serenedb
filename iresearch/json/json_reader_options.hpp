@@ -10,7 +10,6 @@
 
 #include "iresearch/json/json_common.hpp"
 #include <optional>
-#include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/json/json_enums.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
@@ -99,9 +98,6 @@ struct JSONReaderOptions {
 	JSONFormat format = JSONFormat::AUTO_DETECT;
 	//! Whether record types in the JSON
 	JSONRecordType record_type = JSONRecordType::AUTO_DETECT;
-	//! Whether file is compressed or not, and if so which compression type
-	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-	bool compression_specified = false;
 	//! Whether or not we should ignore malformed JSON (default to NULL)
 	bool ignore_errors = false;
 	bool strict = false;

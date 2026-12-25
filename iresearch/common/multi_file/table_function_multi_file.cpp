@@ -1,4 +1,5 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/multi_file/union_by_name.hpp"
@@ -49,7 +50,17 @@ public:
 	idx_t filter_file = DConstants::INVALID_INDEX;
 };
 
-OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const TableFunctionBindInput &input) {
+static void BindReadCompression(std::optional<FileCompressionType> &mode, const Identifier &key, const Value &value,
+                                optional_ptr<FileSystem> codecs) {
+	auto parsed = ParseFileCompressionOption(value, key, codecs);
+	if (mode) {
+		mode->CheckReadOption(parsed);
+	}
+	mode = std::move(parsed);
+}
+
+OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const TableFunctionBindInput &input,
+                                                 bool compression_alias) {
 	auto &file_input = Get(input);
 	if (file_input.file) {
 		return *file_input.file;
@@ -58,6 +69,21 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const T
 		throw BinderException("%s requires a non-NULL file name", input.table_function.GetName().GetIdentifierName());
 	}
 	OpenFileInfo file(StringValue::Get(input.inputs[0]));
+	std::optional<FileCompressionType> mode;
+	auto take = [&](const Identifier &key) {
+		auto it = input.named_parameters.find(key);
+		if (it != input.named_parameters.end()) {
+			BindReadCompression(mode, key, it->second, FileSystem::GetFileSystem(context));
+			input.named_parameters.erase(it);
+		}
+	};
+	take("file_compression");
+	if (compression_alias) {
+		take("compression");
+	}
+	if (mode) {
+		file.SetReadCompression(*mode);
+	}
 	context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
 	return file;
 }
@@ -85,6 +111,7 @@ bool TableFunctionFileReader::UseCastMap() const {
 
 void TableFunctionFileReader::Reopen(ClientContext &context, OpenFileInfo next, idx_t file_idx) {
 	D_ASSERT(global_state);
+	next.SetReadCompression(file.ReadCompression());
 	file = std::move(next);
 	file_list_idx = file_idx;
 	file_input.file_index = file_idx;
@@ -110,6 +137,11 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 	TableFunctionBindInput bind_input(inputs, parameters, input_table_types, input_table_names,
 	                                  function.function_info.get(), nullptr, info->bound, info->ref);
 	TableFunctionFileBindInput file_input;
+	if (options.copy_rules) {
+		file.SetReadCompression(options.copy_rules->options.compression);
+	} else if (options.read_compression) {
+		file.SetReadCompression(*options.read_compression);
+	}
 	file_input.file = file;
 	file_input.multi_file_options = file_options;
 	file_input.multi_file_scan = options.multi_file_scan;
@@ -556,19 +588,25 @@ std::optional<std::pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper:
 }
 
 bool TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, const Value &val,
-                                                        TableFunctionFileReaderOptions &options) const {
+                                                        TableFunctionFileReaderOptions &options,
+                                                        optional_ptr<FileSystem> codecs) const {
 	auto declared_option = GetDeclaredOption(function, key);
 	if (!declared_option) {
 		return false;
+	}
+	if (key == "file_compression" || (key == "compression" && settings.compression_is_file_compression)) {
+		BindReadCompression(options.read_compression, key, val, codecs);
+		return true;
 	}
 	// under the name of the option, whichever alias was used
 	options.named_parameters[declared_option->first] = val;
 	return true;
 }
 
-bool TableFunctionMultiFileWrapper::ParseOption(const Identifier &key, const Value &val, MultiFileOptions &file_options,
+bool TableFunctionMultiFileWrapper::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
+                                                MultiFileOptions &file_options,
                                                 TableFunctionFileReaderOptions &options) const {
-	if (!ParseNamedParameter(key, val, options)) {
+	if (!ParseNamedParameter(key, val, options, FileSystem::GetFileSystem(context))) {
 		return false;
 	}
 	if (!settings.sample_files_parameter.empty() && key == settings.sample_files_parameter) {

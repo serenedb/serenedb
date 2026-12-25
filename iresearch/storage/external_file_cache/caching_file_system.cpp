@@ -64,9 +64,9 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
                                      const OpenFileInfo &path_p, FileOpenFlags flags_p,
                                      optional_ptr<FileOpener> opener_p)
     : context(context), file_system(caching_file_system_p.file_system), db(caching_file_system_p.db), path(path_p),
-      flags(std::move(flags_p)), cache_raw_bytes(flags.Compression().IsUncompressed() ||
-                                                 (flags.Compression().IsAutoDetect() &&
-                                                  ParseFileNameExtensions(path.path).compression.IsUncompressed())),
+      flags(std::move(flags_p)), cache_raw_bytes(CompressionCandidate(path.path, flags.Compression().IsAutoDetect() ? path.ReadCompression()
+                                                                                                    : flags.Compression(),
+                                                      context).IsUncompressed()),
       opener(opener_p), validate(ExternalFileCacheUtil::GetCacheValidationMode(path_p, context.GetClientContext(),
                                                                                caching_file_system_p.db)),
       position(0) {
@@ -114,7 +114,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 }
 
 bool CachingFileHandle::CacheAllowed() const {
-	return cache_raw_bytes && CachingFileSystem::ShouldCacheFile(db, path.path) &&
+	return cache_raw_bytes && info.can_seek && CachingFileSystem::ShouldCacheFile(db, path.path) &&
 	       ExternalFileCache::Get(db).IsEnabled();
 }
 

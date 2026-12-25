@@ -24,9 +24,11 @@
 #include <iresearch/common/local_file_system.hpp>
 #include <iresearch/common/pipe_file_system.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -96,6 +98,17 @@ TEST_F(FileCompressionTest, ShortSequentialReads) {
   EXPECT_ANY_THROW(read(detect));
 }
 
+TEST(FileCompression, IndependentFileOptions) {
+  OpenFileInfo first("one");
+  first.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+  first.extended_info->file_size = 42;
+  auto second = first;
+  second.SetReadCompression(FileCompressionType::GZIP);
+  EXPECT_TRUE(first.ReadCompression().IsAutoDetect());
+  EXPECT_EQ(second.ReadCompression(), FileCompressionType::GZIP);
+  EXPECT_EQ(second.extended_info->file_size.GetIndex(), 42);
+}
+
 TEST_F(FileCompressionTest, RegisteredCodec) {
   class RegisteredGzip : public GZipFileSystem {
    public:
@@ -103,7 +116,8 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
       return FileCompressionType("registered_gzip");
     }
   };
-  VirtualFileSystem fs;
+  auto db = tests::NewInstance();
+  auto& fs = db.instance->GetFileSystem();
   fs.RegisterCompressionFilesystem(std::make_unique<RegisteredGzip>());
   auto path = (test_dir() / "data.bin").string();
   auto writer = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
@@ -117,6 +131,23 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   std::string result(input.size(), '\0');
   ASSERT_EQ(reader->Read(result.data(), result.size()), 6);
   EXPECT_EQ(result, input);
+
+  Connection connection{db};
+  for (std::string option : {"compression", "file_compression"}) {
+    for (std::string function : {"read_csv", "read_json"}) {
+      auto name = (test_dir() / (function + option + ".data")).string();
+      auto output = fs.OpenFile(name, FileFlags::FILE_FLAGS_WRITE |
+                                        FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                        FileCompressionType::GZIP);
+      std::string rows = function == "read_csv" ? "id\n42\n" : "{\"id\":42}\n";
+      output->Write(rows.data(), rows.size());
+      output->Close();
+      auto query = connection.Query("SELECT id FROM " + function + "('" + name +
+                                    "', " + option + "='registered_gzip')");
+      ASSERT_FALSE(query->HasError()) << query->GetError();
+      EXPECT_EQ(query->Collection().GetValue(0, 0).GetValue<int64_t>(), 42);
+    }
+  }
 }
 
 TEST_F(FileCompressionTest, SeekabilityThroughCache) {

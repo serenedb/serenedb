@@ -177,7 +177,7 @@ void CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr
 	}
 	if (!caching_handle->CacheAllowed()) {
 		auto file_handle = caching_handle->GetFileHandle();
-		return underlying_file_system.Read(*file_handle, buffer, nr_bytes, location);
+		return file_handle->Read(buffer, NumericCast<idx_t>(nr_bytes), location);
 	}
 
 	auto group = caching_handle->Read(NumericCast<idx_t>(nr_bytes), location);
@@ -252,8 +252,7 @@ FileType CachingFileSystemWrapper::GetFileType(FileHandle &handle) {
 		return underlying_file_system.GetFileType(handle);
 	}
 
-	auto file_handle = caching_handle->GetFileHandle();
-	return underlying_file_system.GetFileType(*file_handle);
+	return caching_handle->GetFileHandle()->GetType();
 }
 
 FileMetadata CachingFileSystemWrapper::Stats(FileHandle &handle) {
@@ -262,8 +261,7 @@ FileMetadata CachingFileSystemWrapper::Stats(FileHandle &handle) {
 		return underlying_file_system.Stats(handle);
 	}
 
-	auto file_handle = caching_handle->GetFileHandle();
-	return underlying_file_system.Stats(*file_handle);
+	return caching_handle->GetFileHandle()->Stats();
 }
 
 std::optional<FileMetadata> CachingFileSystemWrapper::GetStatsIfExists(const OpenFileInfo &file,

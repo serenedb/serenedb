@@ -59,7 +59,6 @@ struct ReadFileBindData final : public TableFunctionData {
 
 	const OpenFileInfo file;
 	const LogicalType content_type;
-	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	const bool remote;
 	const bool listed;
 };
@@ -97,7 +96,6 @@ struct ReadFileGlobalState final : public GlobalTableFunctionState {
 
 	const OpenFileInfo &file;
 	const LogicalType &content_type;
-	FileCompressionType compression;
 	bool remote;
 	bool listed;
 	std::vector<FileColumn> columns;
@@ -238,7 +236,7 @@ bool OpenHandle(ClientContext &context, const ReadFileGlobalState &state, Opened
 			flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
 		}
 		if (state.reads_content) {
-			flags.SetCompression(state.compression);
+			flags.SetCompression(FileCompressionType::AUTO_DETECT);
 		}
 		opened.handle = fs.OpenFile(state.file, flags);
 		return true;
@@ -336,10 +334,6 @@ std::unique_ptr<FunctionData> ReadFileBind(ClientContext &context, TableFunction
 	auto result = std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
 	                                                LogicalType(CONTENT),
 	                                                static_cast<bool>(TableFunctionFileBindInput::Get(input).file));
-	auto compression = input.named_parameters.find("file_compression");
-	if (compression != input.named_parameters.end()) {
-		result->compression = ParseFileCompressionOption(compression->second);
-	}
 	return result;
 }
 
@@ -349,7 +343,6 @@ std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, Ta
 	auto result =
 	    std::make_unique<ReadFileGlobalState>(file_input.file ? *file_input.file : bind.file, bind.content_type,
 	                                          file_input.file || bind.listed);
-	result->compression = bind.compression;
 	result->columns.reserve(input.column_ids.size());
 	for (const auto column_id : input.column_ids) {
 		const auto virtual_column = file_input.VirtualColumn(column_id);

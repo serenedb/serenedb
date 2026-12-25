@@ -1,6 +1,7 @@
 #include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -820,11 +821,24 @@ bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key) {
 	return CopyOptionBool(values[0], key);
 }
 
-FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key) {
+FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key,
+                                               optional_ptr<FileSystem> codecs) {
 	if (value.IsNull()) {
 		throw InvalidInputException("%s requires a non-NULL codec", key);
 	}
-	return FileCompressionType::ParseReadOption(CopyOptionString(value, key), key.GetIdentifierName());
+	FileCompressionType type(CopyOptionString(value, key));
+	if (!type.IsCompressed() || type == FileCompressionType::GZIP || type == FileCompressionType::ZSTD) {
+		return type;
+	}
+	if (codecs) {
+		try {
+			if (codecs->GetCompressedFileSystem(type, {})) {
+				return type;
+			}
+		} catch (const NotImplementedException &) {
+		}
+	}
+	throw InvalidInputException("Unknown %s '%s'. Expected auto, none, gzip or zstd", key.GetIdentifierName(), type.ToString());
 }
 
 FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key) {

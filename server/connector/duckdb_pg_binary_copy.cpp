@@ -117,9 +117,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
 }
 
 struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
-  duckdb::FileCompressionType compression =
-    duckdb::FileCompressionType::AUTO_DETECT;
-  std::string path;
+  duckdb::OpenFileInfo path;
   std::string source;
   std::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
@@ -136,7 +134,6 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
     result->path = path;
     result->source = source;
     result->types = types;
-    result->compression = compression;
     result->names = names;
     result->file_size = file_size;
     result->seekable = seekable;
@@ -145,8 +142,8 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
 
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& o = other.Cast<ReadPgBinaryBindData>();
-    return path == o.path && source == o.source && types == o.types &&
-           names == o.names && compression == o.compression;
+    return path.path == o.path.path && source == o.source && types == o.types &&
+           names == o.names && path.ReadCompression() == o.path.ReadCompression();
   }
 
   mutable std::mutex file_lock;
@@ -159,14 +156,8 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   std::vector<duckdb::Identifier>& names) {
   auto result = std::make_unique<ReadPgBinaryBindData>();
   result->path =
-    duckdb::TableFunctionFileBindInput::GetFile(context, input).path;
+    duckdb::TableFunctionFileBindInput::GetFile(context, input);
   const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
-  if (file_input.copy_rules) {
-    result->compression = file_input.copy_rules->options.compression;
-  } else if (auto it = input.named_parameters.find("file_compression");
-             it != input.named_parameters.end()) {
-    result->compression = duckdb::ParseFileCompressionOption(it->second);
-  }
   if (file_input.HasExpectedSchema()) {
     names = *file_input.expected_names;
     return_types = *file_input.expected_types;
@@ -188,8 +179,8 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   result->names = CopyNames(names);
   result->source = file_input.copy_rules
                      ? absl::StrCat("COPY ", file_input.copy_rules->table)
-                     : absl::StrCat("read_binary '", result->path, "'");
-  auto file = OpenCopyFromFile(context, result->path, result->compression);
+                     : absl::StrCat("read_binary '", result->path.path, "'");
+  auto file = OpenCopyFromFile(context, result->path);
   result->file_size = file->FileSize();
   result->seekable = !file->Stream();
   if (!file_input.schema_only || file->Stream()) {
@@ -203,7 +194,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
   auto file = bind.TakeFile();
   if (!file) {
-    file = OpenCopyFromFile(context, bind.path, bind.compression);
+    file = OpenCopyFromFile(context, bind.path);
   }
   return InitCopyFromGlobal(context, input, std::move(file),
                             irs::pg::CopyInTarget{

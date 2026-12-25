@@ -61,8 +61,7 @@ public:
 class FileIPCStreamFactory final : public ArrowIPCStreamFactory {
 public:
 	//! The file info from the glob keeps its size, so opening it needs no request
-	FileIPCStreamFactory(ClientContext &context, OpenFileInfo file,
-	                     FileCompressionType compression = FileCompressionType::AUTO_DETECT);
+	FileIPCStreamFactory(ClientContext &context, OpenFileInfo file);
 	void InitReader() override;
 	//! Opens another reader with its own handle, for a scan that keeps its own position
 	std::unique_ptr<IPCFileStreamReader> OpenReader() const;
@@ -71,7 +70,6 @@ public:
 	TaskScheduler &scheduler;
 	QueryContext context;
 	OpenFileInfo file;
-	FileCompressionType compression;
 	std::shared_ptr<MappedRowSource> rows;
 	std::shared_ptr<RowSource> host;
 };

@@ -31,8 +31,7 @@
 namespace sdb::connector {
 
 std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
-  duckdb::ClientContext& context, const std::string& path,
-  duckdb::FileCompressionType compression);
+  duckdb::ClientContext& context, const duckdb::OpenFileInfo& info);
 
 double CopyFromProgress(const duckdb::GlobalTableFunctionState& state);
 

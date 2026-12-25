@@ -133,6 +133,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadSingleCSVFileData>();
+	result->file = TableFunctionFileBindInput::GetFile(context, input, true);
 	auto &options = result->options;
 	optional_ptr<const ReadSingleCSVFileData> schema_source;
 	if (file_input.HasExpectedSchema() && file_input.expected_bind_data) {
@@ -149,7 +150,6 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
 			ApplyCopyRules(options, file_input.copy_rules);
 		}
 	}
-	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
 	// the options of the scan this file is part of steer the sniffer - the file list is this single file
 	MultiFileOptions file_options;
@@ -616,6 +616,7 @@ TableFunction ReadCSVTableFunction::GetMultiFileFunction(Identifier name) {
 	TableFunctionMultiFileSettings settings;
 	settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "csv");
 	settings.reader_type = "CSV";
+	settings.compression_is_file_compression = true;
 	// like read_csv, the schema is determined by combining the schemas of up to "files_to_sniff" files
 	settings.maximum_sample_files = 10;
 	settings.sample_files_parameter = "files_to_sniff";

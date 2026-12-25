@@ -273,7 +273,7 @@ struct ParquetOptions {
 	explicit ParquetOptions(ClientContext &context);
 
 	bool binary_as_string = false;
-	std::string file_compression = FileCompressionType::AUTO_DETECT.ToString();
+	FileCompressionType file_compression = FileCompressionType::AUTO_DETECT;
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
 	idx_t explicit_cardinality = 0;
@@ -467,6 +467,7 @@ private:
 	MultiFileColumnDefinition ParseColumnDefinition(const duckdb_parquet::FileMetaData &file_meta_data,
 	                                                ParquetColumnSchema &element);
 	optional_ptr<const BaseStatistics> GetVariantStats(const ParquetColumnSchema &schema) const;
+	std::shared_ptr<CachingFileHandle> OpenSeekable(ClientContext &context, FileOpenFlags flags) const;
 	std::shared_ptr<CachingFileHandle> OpenScanHandle(ClientContext &context) const;
 
 private:

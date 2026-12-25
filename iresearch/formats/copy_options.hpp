@@ -24,6 +24,8 @@
 
 namespace duckdb {
 
+class FileSystem;
+
 enum class CopyFormat : uint8_t { TEXT, CSV, BINARY };
 
 enum class CopyLogVerbosity : uint8_t { DEFAULT, VERBOSE, SILENT };
@@ -175,7 +177,8 @@ std::string ParseDateFormatOption(LogicalTypeId type, const std::string &text);
 bool CopyOptionBool(const Value &value, const Identifier &key);
 bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key);
 std::string CopyOptionString(const Value &value, const Identifier &key);
-DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key = "file_compression");
+DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key = "file_compression",
+                                                         optional_ptr<FileSystem> codecs = nullptr);
 DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key);
 struct CopyCompression {
 	FileCompressionType file = FileCompressionType::AUTO_DETECT;

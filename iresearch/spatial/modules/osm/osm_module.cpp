@@ -36,8 +36,7 @@ int32_t ReadInt32BigEndian(data_ptr_t ptr) {
 //------------------------------------------------------------------------------
 
 struct BindData final : TableFunctionData {
-	std::string file_name;
-	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
+	OpenFileInfo file_name;
 
 	explicit BindData(std::string file_name) : file_name(std::move(file_name)) {
 	}
@@ -96,7 +95,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto result = std::make_unique<BindData>(file_name);
 	auto compression = input.named_parameters.find("file_compression");
 	if (compression != input.named_parameters.end()) {
-		result->compression = ParseFileCompressionOption(compression->second);
+		result->file_name.SetReadCompression(ParseFileCompressionOption(compression->second));
 	}
 	return std::move(result);
 }
@@ -262,9 +261,9 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, Tab
 	auto &bind_data = input.bind_data->Cast<BindData>();
 
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto file_name = bind_data.file_name;
+	const auto &file_name = bind_data.file_name;
 
-	auto handle = fs.OpenFile(file_name, FileFlags::FILE_FLAGS_READ | FileLockType::READ_LOCK | bind_data.compression);
+	auto handle = fs.OpenFile(file_name, FileFlags::FILE_FLAGS_READ | FileLockType::READ_LOCK | FileCompressionType::AUTO_DETECT);
 	auto file_size = handle->CanSeek() ? handle->GetFileSize() : 0;
 
 	auto max_threads = TaskScheduler::QueryThreads(context);

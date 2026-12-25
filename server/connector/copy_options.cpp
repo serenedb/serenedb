@@ -22,7 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/multi_file/table_function_multi_file.hpp>
 #include <iresearch/formats/copy_options.hpp>
+#include <iresearch/function/copy_function.hpp>
 #include <iresearch/planner/binder.hpp>
 
 namespace sdb::connector {
@@ -35,24 +37,25 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   return bound;
 }
 
-duckdb::FileCompressionType TakeStreamCompression(duckdb::ClientContext& context,
-                                                  duckdb::CopyInfo& info) {
+duckdb::FileCompressionType TakeStreamCompression(
+  duckdb::ClientContext& context, duckdb::CopyInfo& info) {
   auto codec = duckdb::FileCompressionType::AUTO_DETECT;
   bool specified = false;
   const auto take = [&](const duckdb::Identifier& key) {
     auto entry = info.options.find(key);
     if (entry != info.options.end()) {
-      codec.SetReadOption(duckdb::ParseFileCompressionOption(entry->second, key),
-                          specified);
+      codec.SetReadOption(
+        duckdb::ParseFileCompressionOption(entry->second, key), specified);
       info.options.erase(entry);
     }
   };
   take("file_compression");
   if (info.options.contains("compression")) {
     context.RunFunctionInTransaction([&] {
-      const auto& function = duckdb::Binder::CreateBinder(context)->ResolveCopyFunction(info);
-      const auto& reader = function.copy_from_function.GetName();
-      if (reader == "read_json" || reader == "read_csv") {
+      const auto& function =
+        duckdb::Binder::CreateBinder(context)->ResolveCopyFunction(info);
+      if (duckdb::TableFunctionMultiFileWrapper::UsesFileCompressionAlias(
+            function)) {
         take("compression");
       }
     });

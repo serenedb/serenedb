@@ -1170,16 +1170,11 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
-	flags.SetCompression(parquet_options.file_compression);
+	file.SetReadCompression(parquet_options.file_compression);
 	if (!FileSystem::IsRemoteFile(file.path)) {
 		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
 	}
-	file_handle = fs.OpenFile(context_p, file, flags);
-	if (!file_handle->CanSeek()) {
-		throw NotImplementedException(
-		    "Reading Parquet requires a seekable file because metadata is located at the end of the file: %s",
-		    file.path);
-	}
+	file_handle = OpenSeekable(context_p, flags);
 	// read the extended file open info (if any)
 	optional_idx footer_size;
 	if (file.extended_info) {
@@ -1704,7 +1699,11 @@ std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &
 	if (ShouldAndCanPrefetch(context, *file_handle)) {
 		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS | FileFlags::FILE_FLAGS_DIRECT_IO;
 	}
-	flags.SetCompression(parquet_options.file_compression);
+	return OpenSeekable(context, flags);
+}
+
+std::shared_ptr<CachingFileHandle> ParquetReader::OpenSeekable(ClientContext &context, FileOpenFlags flags) const {
+	flags.SetCompression(FileCompressionType::AUTO_DETECT);
 	auto handle = fs.OpenFile(context, file, flags);
 	if (!handle->CanSeek()) {
 		throw NotImplementedException(

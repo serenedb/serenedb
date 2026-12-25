@@ -23,7 +23,7 @@ struct ArrowFileLocalState;
 
 class ArrowFile {
 public:
-	ArrowFile(ClientContext &context, const OpenFileInfo &file, FileCompressionType compression);
+	ArrowFile(ClientContext &context, const OpenFileInfo &file);
 
 	std::shared_ptr<FileIPCStreamFactory> factory;
 	ArrowSchemaWrapper schema_root;

@@ -472,15 +472,13 @@ bool JsonDetectFormat(const char *data, idx_t size, bool complete, JSONTreeParse
 	return complete;
 }
 
-static std::shared_ptr<CSVBufferManager> OpenJsonFile(ClientContext &context, const OpenFileInfo &file,
-                                                 FileCompressionType compression) {
+static std::shared_ptr<CSVBufferManager> OpenJsonFile(ClientContext &context, const OpenFileInfo &file) {
 	CSVReaderOptions options;
-	options.compression = compression;
 	return CSVBufferManager::Open(context, options, file);
 }
 
-JsonSource::JsonSource(ClientContext &context, OpenFileInfo file_p, FileCompressionType compression)
-    : ScanFile(context, file_p, OpenJsonFile(context, file_p, compression)) {
+JsonSource::JsonSource(ClientContext &context, OpenFileInfo file_p)
+    : ScanFile(context, file_p, OpenJsonFile(context, file_p)) {
 }
 
 JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bind_p, std::shared_ptr<JsonSource> source_p,

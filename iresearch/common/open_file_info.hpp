@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/enums/file_compression_type.hpp"
 #include <memory>
 #include <optional>
 #include "iresearch/common/types/value.hpp"
@@ -21,6 +22,7 @@ struct ExtendedOpenFileInfo {
 	std::optional<timestamp_t> last_modified;
 	std::optional<std::string> etag;
 	std::optional<bool> directory;
+	std::optional<FileCompressionType> read_compression;
 
 public:
 	//! Read an option as a T - returns false when the option is not set, throws when it is set to a value
@@ -54,6 +56,12 @@ struct OpenFileInfo {
 	optional_idx file_index;
 
 public:
+	void SetReadCompression(const FileCompressionType &compression);
+	const FileCompressionType &ReadCompression() const {
+		return extended_info && extended_info->read_compression ? *extended_info->read_compression
+		                                                       : FileCompressionType::AUTO_DETECT;
+	}
+
 	bool operator<(const OpenFileInfo &rhs) const {
 		return path < rhs.path;
 	}

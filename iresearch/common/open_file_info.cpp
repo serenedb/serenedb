@@ -4,6 +4,18 @@
 
 namespace duckdb {
 
+void OpenFileInfo::SetReadCompression(const FileCompressionType &compression) {
+	if (compression == ReadCompression()) {
+		return;
+	}
+	if (!extended_info) {
+		extended_info = std::make_shared<ExtendedOpenFileInfo>();
+	} else if (extended_info.use_count() > 1) {
+		extended_info = std::make_shared<ExtendedOpenFileInfo>(*extended_info);
+	}
+	extended_info->read_compression = compression;
+}
+
 static bool OptionAsBoolean(const std::string &name, const Value &value) {
 	std::string error_message;
 	auto bool_value = value.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);

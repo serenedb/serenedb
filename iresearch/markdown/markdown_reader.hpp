@@ -3,7 +3,6 @@
 #include <vector>
 #include "iresearch/duckdb.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -39,7 +38,6 @@ public:
 		bool normalize_content = true; // Whether to normalize Markdown content
 		bool include_stats = false;    // Whether to calculate document statistics
 		bool ignore_errors = false;
-		FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 
 		// Column inclusion options
 		bool include_filepath = false;   // Whether to include file_path column

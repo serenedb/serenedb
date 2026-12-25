@@ -362,7 +362,6 @@ void Store::Renumber(absl::FunctionRef<catalog::Oid(catalog::Oid)> number) {
   next->layout = LockedLayout();
   next->SealView();
   _versions->ReplaceInitial(std::move(next));
-  _outdated->store(true, std::memory_order_release);
 }
 
 LayoutPtr Store::CurrentLayout() const {

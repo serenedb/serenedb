@@ -60,7 +60,7 @@ void VersionChain<State>::Publish(std::shared_ptr<const State> state,
   auto* version = new Version<State>{std::move(state), tick, head};
   head->next = version;
   _head.store(version, std::memory_order_release);
-  _older.fetch_add(1, std::memory_order_relaxed);
+  _older.fetch_add(1, std::memory_order_seq_cst);
   const auto oldest = catalog::Transactions::Get().Oldest();
   while (_tail != version && _tail->next->tick <= oldest) {
     Unlink(_tail);
@@ -82,6 +82,9 @@ void VersionChain<State>::ReplaceInitial(std::shared_ptr<const State> state) {
 
 template<typename State>
 void VersionChain<State>::AddGarbage(const Version<State>& version) {
+  if (!AnyGarbage()) {
+    SetAnyGarbage(true);
+  }
   _garbage_bytes += Bytes(version);
   if (_garbage_bytes > _garbage_trigger) {
     _garbage_trigger = std::numeric_limits<size_t>::max();

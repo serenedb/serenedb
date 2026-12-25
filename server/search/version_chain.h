@@ -98,7 +98,13 @@ class VersionChain final {
     return *_head.load(std::memory_order_acquire);
   }
   bool HasOlder() const noexcept {
-    return _older.load(std::memory_order_relaxed) != 0;
+    return _older.load(std::memory_order_seq_cst) != 0;
+  }
+  static bool AnyGarbage() noexcept {
+    return gAnyGarbage.load(std::memory_order_seq_cst);
+  }
+  static void SetAnyGarbage(bool any) noexcept {
+    gAnyGarbage.store(any, std::memory_order_seq_cst);
   }
 
   void Publish(std::shared_ptr<const State> state, Tick tick)
@@ -116,6 +122,7 @@ class VersionChain final {
   };
 
   static constexpr size_t kMinGarbageBytes = size_t{1} << 20;
+  static inline constinit std::atomic<bool> gAnyGarbage{false};
 
   const Version<State>& Seen(Tick snapshot) const noexcept {
     const auto* version = _head.load(std::memory_order_acquire);

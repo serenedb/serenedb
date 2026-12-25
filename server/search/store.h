@@ -144,9 +144,6 @@ class Store final : public catalog::Running,
 
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();
-  const std::shared_ptr<std::atomic<bool>>& Outdated() const noexcept {
-    return _outdated;
-  }
 
   std::shared_ptr<const StoreVersion> State() const;
   const search::Version<StoreVersion>& VersionAt(
@@ -382,8 +379,6 @@ class Store final : public catalog::Running,
   std::atomic<Tick> _last_write{0};
   mutable absl::Mutex _state_mutex;
   std::optional<VersionChain<StoreVersion>> _versions;
-  const std::shared_ptr<std::atomic<bool>> _outdated =
-    std::make_shared<std::atomic<bool>>(false);
   mutable absl::Mutex _commit_mutex;
   LayoutClaim _claimed ABSL_GUARDED_BY(_commit_mutex);
   mutable absl::Mutex _layout_mutex;

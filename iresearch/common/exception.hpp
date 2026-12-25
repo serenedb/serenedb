@@ -16,6 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdio>
+#include <span>
 #include <vector>
 #include <stdexcept>
 #include <exception>
@@ -104,13 +105,14 @@ public:
 
 	template <typename... ARGS>
 	static std::string ConstructMessage(std::string_view msg, ARGS const &...params) {
-		const std::size_t num_args = sizeof...(ARGS);
-		if (num_args == 0) {
+		if constexpr (sizeof...(ARGS) == 0) {
 			return std::string(msg);
+		} else {
+			const ExceptionFormatValue values[] {ExceptionFormatValue::CreateFormatValue(params)...};
+			return FormatMessage(msg, values);
 		}
-		std::vector<ExceptionFormatValue> values;
-		return ConstructMessageRecursive(msg, values, params...);
 	}
+	DUCKDB_API static std::string FormatMessage(std::string_view msg, std::span<const ExceptionFormatValue> values);
 
 	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const Expression &expr);
 	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const ParsedExpression &expr);
@@ -126,15 +128,6 @@ public:
 
 	DUCKDB_API static std::string ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
 	                                std::string_view message);
-
-	DUCKDB_API static std::string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
-
-	template <class T, typename... ARGS>
-	static std::string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values,
-	                                        const T &param, ARGS &&...params) {
-		values.push_back(ExceptionFormatValue::CreateFormatValue(param));
-		return ConstructMessageRecursive(msg, values, params...);
-	}
 
 	DUCKDB_API static bool UncaughtException();
 

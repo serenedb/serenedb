@@ -28,6 +28,7 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/exclude_block.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
 #include <iresearch/utils/string.hpp>
@@ -178,36 +179,31 @@ struct RunnerOf final : Runner {
   Exclude exclude;
 };
 
-using Window = irs::probe::BooleanWindow<
-  irs::detail::OrGroup<irs::fill::SetLeaves<irs::fill::Erased>>>;
-
 std::unique_ptr<Runner> Build(ExcludeForm form,
                               std::span<const PostingClause> metas,
-                              const irs::SegmentView& segment,
-                              uint64_t candidates) {
+                              const irs::SegmentView& segment) {
   using Result = std::unique_ptr<Runner>;
-  const auto make = [&]<typename Exclude>(auto&& args) -> Result {
-    return std::make_unique<RunnerOf<Exclude>>(
-      std::forward<decltype(args)>(args));
-  };
+  irs::detail::Exclusion exclusion;
   switch (form) {
     case ExcludeForm::Probes:
-      return irs::detail::BuildExcludeProbes<Result, void>(
-        metas, {}, nullptr, segment, candidates, make);
-    case ExcludeForm::Bitset:
-      return irs::detail::BuildExcludeBitset<Result>(
-        metas, {}, nullptr, segment, irs::detail::SegmentDoc(segment),
-        [&](auto&& set) -> Result {
-          return make.template operator()<irs::probe::BitsetDocs>(
-            std::forward_as_tuple(std::forward<decltype(set)>(set)));
-        });
+      exclusion.terms = metas;
+      break;
+    case ExcludeForm::Bitset: {
+      irs::detail::BitsetBuckets buckets;
+      buckets.must.emplace_back(metas.begin(), metas.end());
+      exclusion.kind = irs::detail::ExcludeKind::Folded;
+      exclusion.set =
+        irs::detail::BuildBitset(buckets, irs::detail::SegmentDoc(segment),
+                                 static_cast<irs::doc_id_t>(segment.Docs()));
+    } break;
     case ExcludeForm::Window:
+      irs::detail::CollectFills(metas, {}, segment, exclusion.fills);
       break;
   }
-  return irs::detail::BuildExcludeFills<Result>(
-    metas, {}, nullptr, segment, [&](auto&& leaves) -> Result {
-      return make.template operator()<Window>(std::forward_as_tuple(
-        std::piecewise_construct, std::forward<decltype(leaves)>(leaves)));
+  return irs::detail::BuildExclusion<Result>(
+    exclusion, segment, [&]<typename Exclude>(auto&& args) -> Result {
+      return std::make_unique<RunnerOf<Exclude>>(
+        std::forward<decltype(args)>(args));
     });
 }
 
@@ -238,7 +234,7 @@ Setup SetupOf(const Point& p) {
 }
 
 ExcludeForm PickOf(const Point& p, const Setup& s) {
-  const irs::detail::ExcludeCosts<PostingClause> costs{
+  const irs::detail::ExcludeCosts costs{
     std::span{&s.clause, 1},
     {},
     s.candidates.size(),
@@ -260,8 +256,7 @@ void BmExclude(benchmark::State& state) {
   const auto s = SetupOf(p);
   uint64_t kept = 0;
   for (auto _ : state) {
-    auto runner =
-      Build(form, std::span{&s.clause, 1}, s.segment, s.candidates.size());
+    auto runner = Build(form, std::span{&s.clause, 1}, s.segment);
     kept += runner->Run(s.candidates, p.use, kBlock / p.ratio);
   }
   benchmark::DoNotOptimize(kept);
@@ -282,9 +277,8 @@ void BmCheck(benchmark::State& state) {
         uint64_t expected = 0;
         for (const auto form :
              {ExcludeForm::Probes, ExcludeForm::Window, ExcludeForm::Bitset}) {
-          const auto kept =
-            Build(form, std::span{&s.clause, 1}, s.segment, s.candidates.size())
-              ->Run(s.candidates, use, kBlock);
+          const auto kept = Build(form, std::span{&s.clause, 1}, s.segment)
+                              ->Run(s.candidates, use, kBlock);
           if (form == ExcludeForm::Probes) {
             expected = kept;
           } else if (kept != expected) {

@@ -60,7 +60,7 @@ bool Exception::UncaughtException() {
 #endif
 }
 
-std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+std::string Exception::FormatMessage(std::string_view msg, std::span<const ExceptionFormatValue> values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
 	idx_t parameter_count = 0;
@@ -75,7 +75,7 @@ std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vect
 		parameter_count++;
 	}
 	if (parameter_count != values.size()) {
-		throw InternalException("Primary exception: %s\nSecondary exception in ConstructMessageRecursive: Expected %d "
+		throw InternalException("Primary exception: %s\nSecondary exception in FormatMessage: Expected %d "
 		                        "parameters, received %d",
 		                        msg, parameter_count, values.size());
 	}

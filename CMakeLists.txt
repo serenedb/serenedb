@@ -133,7 +133,7 @@ option(
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides core_functions and icu"
     OFF
 )
 if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))

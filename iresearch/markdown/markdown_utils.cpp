@@ -1461,25 +1461,24 @@ std::string CodeSpanToMarkdown(std::string_view code) {
 std::string CodeBlockToMarkdown(std::string_view info, std::string_view code) {
 	const bool tildes = info.contains('`');
 	const auto fence = MarkdownFence(code, tildes ? '~' : '`', 3);
-	std::string out = absl::StrCat(fence, tildes ? " " : "");
-	AppendEscaped(out, info, kAddressMarkup);
-	absl::StrAppend(&out, "\n", code, code.empty() ? "" : "\n", fence);
-	return out;
+	std::string escaped_info;
+	AppendEscaped(escaped_info, info, kAddressMarkup);
+	return absl::StrCat(fence, tildes ? " " : "", escaped_info, "\n", code, code.empty() ? "" : "\n", fence, "\n\n");
 }
 
 std::string HeadingToMarkdown(idx_t level, std::string_view content) {
 	content = absl::StripTrailingAsciiWhitespace(content);
-	std::string out(level, '#');
+	const auto marks = std::string_view("######").substr(0, level);
 	if (!kHeadingSpecials.In(content)) {
-		absl::StrAppend(&out, " ", content);
-		return out;
+		return absl::StrCat(marks, " ", content, "\n\n");
 	}
-	out += ' ';
+	std::string out = absl::StrCat(marks, " ");
 	AppendEscaped(out, content, kLineEnds);
 	const auto text_end = out.find_last_not_of('#');
 	if (text_end + 1 < out.size() && absl::ascii_isblank(out[text_end])) {
 		out.insert(out.size() - 1, 1, '\\');
 	}
+	out += "\n\n";
 	return out;
 }
 

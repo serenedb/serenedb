@@ -754,7 +754,6 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		result = absl::StrCat(fence, "\n", content, "\n", fence, "\n\n");
 	} else if (element_type == Vocab::TYPE_HEADING) {
 		result = markdown_utils::HeadingToMarkdown(NumericCast<idx_t>(HeadingLevel(attributes, level)), content);
-		result += "\n\n";
 	} else if (element_type == Vocab::TYPE_PLAIN) {
 		// Pandoc's Plain: a text run with NO paragraph semantics, so no blank line
 		// after it. That single newline is the entire difference between a tight
@@ -781,7 +780,6 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 			info = GetAttribute(attributes, "language");
 		}
 		result = markdown_utils::CodeBlockToMarkdown(info, content);
-		result += "\n\n";
 	} else if (element_type == Vocab::TYPE_BLOCKQUOTE) {
 		// Block quote - add > prefix to each line.
 		// Producers emit the quote's blocks as a Pandoc array rather than as text
@@ -1497,7 +1495,8 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 		                                   MdBlockLevel(list_children[i + 1]) > MdBlockLevel(list_children[i]);
 		bool is_inline = (kind == Vocab::KIND_INLINE);
 		const bool line_start = result.empty() ? place != MdBlockPlace::Line : result.back() == '\n';
-		const auto emphasis = is_inline ? EmphasisWidth(element_type) : 0;
+		const bool is_text = is_inline && element_type == Vocab::INLINE_TEXT;
+		const auto emphasis = is_inline && !is_text ? EmphasisWidth(element_type) : 0;
 		if ((content.empty() || heading_with_children) && scope_end > i + 1 && depth < MAX_DUCK_BLOCK_NESTING &&
 		    MdBlockKind(list_children[i + 1]) == Vocab::KIND_INLINE) {
 			const bool writes_marker = is_inline ? element_type != Vocab::INLINE_SPAN && element_type != Vocab::INLINE_GENERIC
@@ -1517,7 +1516,10 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 		if (last_was_inline && !is_inline) {
 			result += "\n\n";
 		}
-		if (element_type == Vocab::TYPE_HR && (result.empty() || place == MdBlockPlace::TightItem)) {
+		if (is_text) {
+			result += content;
+			after_asterisks = false;
+		} else if (element_type == Vocab::TYPE_HR && (result.empty() || place == MdBlockPlace::TightItem)) {
 			result += "***\n\n";
 		} else {
 			auto markdown = MdBlockFunctions::RenderMdBlockToMarkdown(parser, kind, element_type, content, level,

@@ -36,7 +36,7 @@ CREATE TABLE rle_src_ints AS SELECT
 
 
 statement ok
-CREATE TABLE rle_own.ints AS SELECT * FROM rle_src_ints;
+CREATE TABLE rle_own.public.ints AS SELECT * FROM rle_src_ints;
 
 
 statement ok
@@ -44,8 +44,8 @@ CHECKPOINT rle_own;
 
 
 query
-SELECT (SELECT count(*) FROM rle_own.ints) AS n,
-       (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_own.ints)
+SELECT (SELECT count(*) FROM rle_own.public.ints) AS n,
+       (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_own.public.ints)
          = (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_src_ints) AS owned_matches;
 ----
 n	owned_matches
@@ -54,7 +54,7 @@ n	owned_matches
 
 # the database really did use RLE, so the comparison above reads the packed layout
 query
-SELECT count(*) > 0 AS owned_rle FROM pragma_storage_info('rle_own.ints') WHERE compression='RLE';
+SELECT count(*) > 0 AS owned_rle FROM pragma_storage_info('rle_own.public.ints') WHERE compression='RLE';
 ----
 owned_rle
 t
@@ -69,7 +69,7 @@ CREATE TABLE rle_src_fp AS SELECT
 
 
 statement ok
-CREATE TABLE rle_own.fp AS SELECT * FROM rle_src_fp;
+CREATE TABLE rle_own.public.fp AS SELECT * FROM rle_src_fp;
 
 
 statement ok
@@ -78,9 +78,9 @@ CHECKPOINT rle_own;
 
 query
 SELECT count(*) AS n,
-       (SELECT bit_xor(hash(f32, f64)) FROM rle_own.fp)
+       (SELECT bit_xor(hash(f32, f64)) FROM rle_own.public.fp)
          = (SELECT bit_xor(hash(f32, f64)) FROM rle_src_fp) AS matches
-  FROM rle_own.fp;
+  FROM rle_own.public.fp;
 ----
 n	matches
 120000	t
@@ -89,35 +89,35 @@ n	matches
 # --- layout edges ----------------------------------------------------------------
 # runs longer than rle_count_t (65535) must be split into several runs
 statement ok
-CREATE TABLE rle_own.long_runs AS SELECT (i // 200000)::INTEGER AS v FROM range(600000) t(i);
+CREATE TABLE rle_own.public.long_runs AS SELECT (i // 200000)::INTEGER AS v FROM range(600000) t(i);
 
 
 # exactly one bitpacking group of runs, and one run past it
 statement ok
-CREATE TABLE rle_own.grp32 AS SELECT (i // 100)::INTEGER AS v FROM range(3200) t(i);
+CREATE TABLE rle_own.public.grp32 AS SELECT (i // 100)::INTEGER AS v FROM range(3200) t(i);
 
 
 statement ok
-CREATE TABLE rle_own.grp33 AS SELECT (i // 100)::INTEGER AS v FROM range(3300) t(i);
+CREATE TABLE rle_own.public.grp33 AS SELECT (i // 100)::INTEGER AS v FROM range(3300) t(i);
 
 
 # nulls inside runs, all-null, and a single row
 statement ok
-CREATE TABLE rle_own.nullruns AS
+CREATE TABLE rle_own.public.nullruns AS
   SELECT CASE WHEN (i // 50) % 7 = 3 THEN NULL ELSE (i // 50)::INTEGER END AS v FROM range(120000) t(i);
 
 
 statement ok
-CREATE TABLE rle_own.allnull AS SELECT NULL::INTEGER AS v FROM range(5000) t(i);
+CREATE TABLE rle_own.public.allnull AS SELECT NULL::INTEGER AS v FROM range(5000) t(i);
 
 
 statement ok
-CREATE TABLE rle_own.onerow AS SELECT 7::INTEGER AS v;
+CREATE TABLE rle_own.public.onerow AS SELECT 7::INTEGER AS v;
 
 
 # a range too wide for frame-of-reference to narrow the value width
 statement ok
-CREATE TABLE rle_own.wide AS
+CREATE TABLE rle_own.public.wide AS
   SELECT CASE WHEN i % 2 = 0 THEN (-9223372036854775808)::BIGINT ELSE 9223372036854775807::BIGINT END AS v
   FROM range(120000) t(i);
 
@@ -127,15 +127,15 @@ CHECKPOINT rle_own;
 
 
 query
-SELECT (SELECT count(*) FROM rle_own.long_runs) AS long_runs,
-       (SELECT count(DISTINCT v) FROM rle_own.long_runs) AS long_run_values,
-       (SELECT sum(v) FROM rle_own.grp32) AS grp32_sum,
-       (SELECT sum(v) FROM rle_own.grp33) AS grp33_sum,
-       (SELECT count(*) FROM rle_own.nullruns WHERE v IS NULL) AS nulls,
-       (SELECT sum(v) FROM rle_own.nullruns) AS notnull_sum,
-       (SELECT count(*) FROM rle_own.allnull WHERE v IS NULL) AS all_null,
-       (SELECT v FROM rle_own.onerow) AS one_row,
-       (SELECT sum(v::HUGEINT) FROM rle_own.wide) AS wide_sum;
+SELECT (SELECT count(*) FROM rle_own.public.long_runs) AS long_runs,
+       (SELECT count(DISTINCT v) FROM rle_own.public.long_runs) AS long_run_values,
+       (SELECT sum(v) FROM rle_own.public.grp32) AS grp32_sum,
+       (SELECT sum(v) FROM rle_own.public.grp33) AS grp33_sum,
+       (SELECT count(*) FROM rle_own.public.nullruns WHERE v IS NULL) AS nulls,
+       (SELECT sum(v) FROM rle_own.public.nullruns) AS notnull_sum,
+       (SELECT count(*) FROM rle_own.public.allnull WHERE v IS NULL) AS all_null,
+       (SELECT v FROM rle_own.public.onerow) AS one_row,
+       (SELECT sum(v::HUGEINT) FROM rle_own.public.wide) AS wide_sum;
 ----
 long_runs	long_run_values	grp32_sum	grp33_sum	nulls	notnull_sum	all_null	one_row	wide_sum
 600000	3	49600	52800	17150	123360000	5000	7	-60000
@@ -143,7 +143,7 @@ long_runs	long_run_values	grp32_sum	grp33_sum	nulls	notnull_sum	all_null	one_row
 
 # random access into the middle of a packed segment reconstructs the same values
 query
-SELECT coalesce(v::VARCHAR, 'NULL') AS v FROM rle_own.nullruns WHERE rowid IN (0, 150, 151, 119999)
+SELECT coalesce(v::VARCHAR, 'NULL') AS v FROM rle_own.public.nullruns WHERE rowid IN (0, 150, 151, 119999)
   ORDER BY v NULLS LAST;
 ----
 v
@@ -158,7 +158,7 @@ NULL
 # reports has to charge that padding once per segment rather than once per column. Runs of two rows
 # put more runs in a row group than fit in one RLE segment, which is what makes the two differ.
 statement ok
-CREATE TABLE rle_own.multiseg AS SELECT ((i // 2) % 100)::INTEGER AS v FROM range(2000000) t(i);
+CREATE TABLE rle_own.public.multiseg AS SELECT ((i // 2) % 100)::INTEGER AS v FROM range(2000000) t(i);
 
 
 statement ok
@@ -168,14 +168,14 @@ CHECKPOINT rle_own;
 query
 SELECT count(*) FILTER (WHERE compression='RLE') > count(DISTINCT row_group_id) AS spans_segments,
        count(*) FILTER (WHERE compression='RLE') > 0 AS still_rle
-  FROM pragma_storage_info('rle_own.multiseg');
+  FROM pragma_storage_info('rle_own.public.multiseg');
 ----
 spans_segments	still_rle
 t	t
 
 
 query
-SELECT count(*) AS n, sum(v::HUGEINT) AS checksum FROM rle_own.multiseg;
+SELECT count(*) AS n, sum(v::HUGEINT) AS checksum FROM rle_own.public.multiseg;
 ----
 n	checksum
 2000000	99000000
@@ -189,7 +189,7 @@ SET force_compression='auto';
 # RLE would only match a plain bitpack of the values there while fragmenting into far more segments.
 # That it also refuses when explicitly forced is covered in rle_forced_layout.test.
 statement ok
-CREATE TABLE rle_own.singleton AS SELECT (i * 100003 % 2000000000)::INTEGER AS v FROM range(300000) t(i);
+CREATE TABLE rle_own.public.singleton AS SELECT (i * 100003 % 2000000000)::INTEGER AS v FROM range(300000) t(i);
 
 
 statement ok
@@ -197,7 +197,7 @@ CHECKPOINT rle_own;
 
 
 query
-SELECT count(*) AS rle_segments FROM pragma_storage_info('rle_own.singleton') WHERE compression='RLE';
+SELECT count(*) AS rle_segments FROM pragma_storage_info('rle_own.public.singleton') WHERE compression='RLE';
 ----
 rle_segments
 0

@@ -32,9 +32,7 @@ public:
 	const std::vector<idx_t> &Indices() const {
 		return indices;
 	}
-	bool operator==(const RecursiveCTEPartialKeySpec &other) const {
-		return indices == other.indices;
-	}
+	bool operator==(const RecursiveCTEPartialKeySpec &other) const = default;
 
 private:
 	std::vector<idx_t> indices;

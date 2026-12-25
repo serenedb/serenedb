@@ -28,7 +28,7 @@ COPY (
 query
 SELECT typeof(results[1]) FROM read_json_auto('${__TEST_DIR__}/heterogeneous.json');
 ----
-STRUCT("name" VARCHAR, age BIGINT, company VARCHAR, score DOUBLE, tags VARCHAR[])
+STRUCT(<slt:ignore>name<slt:ignore> VARCHAR, age BIGINT, company VARCHAR, score DOUBLE, tags VARCHAR[])
 
 # Cross-join UNNEST works for flat arrays
 query

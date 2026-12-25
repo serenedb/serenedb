@@ -7,7 +7,7 @@ statement ok
 SET threads=4
 
 statement ok
-PRAGMA perfect_ht_threshold=20;
+SET perfect_ht_threshold=20;
 
 statement ok
 CREATE TABLE t AS SELECT i::INTEGER AS k, i::VARCHAR || '_long_string_payload' AS s FROM range(0, 200000) t(i)

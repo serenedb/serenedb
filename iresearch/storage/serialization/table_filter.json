@@ -2,6 +2,7 @@
   {
     "class": "TableFilter",
     "class_type": "filter_type",
+    "write_only": true,
     "includes": [
       "iresearch/planner/table_filter.hpp"
     ],
@@ -32,7 +33,6 @@
         "type": "std::vector<ProjectionIndex>",
         "default": "std::vector<ProjectionIndex>()"
       }
-    ],
-    "constructor": ["expr", "column_indexes"]
+    ]
   }
 ]

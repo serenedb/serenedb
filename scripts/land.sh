@@ -107,7 +107,7 @@ while read -r sha fork version; do
 	[[ -n "$sha" ]] || continue
 	existing=$(branch_sha "$fork" "$version")
 	if [[ -z "$existing" ]]; then
-		echo "land $fork $version-wip: new $version -> $sha"
+		echo "land $fork $version-wip: new $version -> $sha, the new default branch"
 		creations+=("$fork $version $sha")
 	elif [[ "$existing" == "$sha" ]]; then
 		echo "land $fork $version-wip: $version is at $sha already"
@@ -146,6 +146,16 @@ for creation in "${creations[@]}"; do
 	read -r fork version sha <<<"$creation"
 	gh api -X POST "repos/$fork/git/refs" -f ref="refs/heads/$version" -f sha="$sha" >/dev/null
 	echo "created $fork $version at $sha"
+done
+
+for wip in "${wips[@]}"; do
+	read -r fork branch _ <<<"$wip"
+	version=${branch%-wip}
+	if gh api -X PATCH "repos/$fork" -f default_branch="$version" >/dev/null; then
+		echo "$fork defaults to $version"
+	else
+		echo "$fork keeps its old default branch: make $version the default in its settings" >&2
+	fi
 done
 
 if [[ -n "$run" ]]; then

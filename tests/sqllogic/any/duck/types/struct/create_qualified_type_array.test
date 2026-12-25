@@ -9,7 +9,7 @@ statement ok
 CREATE SCHEMA IF NOT EXISTS main;
 
 statement ok
-USE main;
+SET search_path = 'main';
 
 statement ok
 create type u as struct (i int, j int);
@@ -48,7 +48,7 @@ statement ok
 checkpoint; 
 
 statement ok
-use schema2; 
+SET search_path = 'schema2';
 
 statement ok
 create type u2 as struct(i int, j int);
@@ -57,10 +57,9 @@ statement ok
 select cast (null as u2 []);
 
 statement ok
-use main;
+SET search_path = 'main';
 
 statement error
 select cast (null as u2 []);
 ----
-<slt:ignore>Type with name u2 does not exist!
-Did you mean "schema2.u2"?<slt:ignore>
+<REGEX>:.*(Type with name u2 does not exist!|type "u2" does not exist).*

@@ -10,9 +10,6 @@ statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 set enable_logging=true
 
 statement ok
@@ -57,7 +54,7 @@ abort
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 ----
-<slt:ignore>Table with name renamed_table does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -74,7 +71,7 @@ insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 ----
-<slt:ignore>Table with name renamed_table does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -95,7 +92,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table
 a	b
 test	t
 
-statement error Table with name rename_table does not exist!
+statement error relation ".*\.rename_table" does not exist
 select * from my_datalake.default_${__DATABASE__}.rename_table
 
 # A failed lookup aborts the transaction in SereneDB. Replay the rename to check both
@@ -118,7 +115,7 @@ test	t
 statement ok
 commit
 
-statement error Table with name rename_table does not exist!
+statement error relation ".*\.rename_table" does not exist
 select * from my_datalake.default_${__DATABASE__}.rename_table
 
 query

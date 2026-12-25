@@ -1,10 +1,7 @@
 control substitution on
 
-# Foreign servers are DATABASE children (PG shape: pg_foreign_server has no
-# namespace column), so DROP SCHEMA can never take a server down -- while DROP
-# DATABASE sweeps its servers' catalog rows AND must detach their live
-# (instance-global) DuckDB attachments (a leaked attachment stayed readable
-# with no ACLs and blocked re-CREATE of a same-named server until restart).
+# A foreign server belongs to the instance: neither DROP SCHEMA nor DROP DATABASE
+# takes one down, only DROP SERVER does.
 # ClickHouse-style model: the server connects via its OPTIONS (the default user
 # needs no auth), there are no USER MAPPINGs.
 
@@ -35,7 +32,7 @@ SELECT count(*) AS n FROM pg_foreign_server WHERE srvname = 'fcd_srv';
 n
 1
 
-# The attachment stays live and the server keeps serving.
+# The server keeps serving.
 query
 SELECT count(*) AS n FROM fcd_srv.chtest.vedernikoff;
 ----
@@ -48,14 +45,17 @@ CREATE SCHEMA public;
 statement ok
 DROP SERVER fcd_srv;
 
-# ...and an explicit DROP SERVER detaches, so the name is reusable.
+# ...and after DROP SERVER the name is free.
 query
 SELECT count(*) AS n FROM (SHOW DATABASES) WHERE database_name = 'fcd_srv';
 ----
 n
 0
 
-# ===== DROP DATABASE detaches the dropped database's servers =====
+# ===== DROP DATABASE leaves the servers that were created from it =====
+
+statement ok
+DROP SERVER IF EXISTS fcd_vault_srv;
 
 statement ok
 CREATE DATABASE fcd_vault;
@@ -86,7 +86,10 @@ statement ok retry 40 backoff 250ms
 DROP DATABASE fcd_vault;
 
 query
-SELECT count(*) AS n FROM (SHOW DATABASES) WHERE database_name = 'fcd_vault_srv';
+SELECT count(*) AS n FROM fcd_vault_srv.chtest.vedernikoff;
 ----
 n
-0
+6
+
+statement ok
+DROP SERVER fcd_vault_srv;

@@ -36,12 +36,7 @@ public:
 		return value;
 	}
 
-	constexpr bool operator==(keyword_categories_t other) const {
-		return value == other.value;
-	}
-	constexpr bool operator!=(keyword_categories_t other) const {
-		return value != other.value;
-	}
+	bool operator==(const keyword_categories_t &other) const = default;
 	constexpr keyword_categories_t operator|(keyword_categories_t other) const {
 		return keyword_categories_t(static_cast<UNDERLYING_TYPE>(value | other.value));
 	}

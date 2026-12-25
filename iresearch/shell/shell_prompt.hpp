@@ -41,7 +41,6 @@ protected:
 protected:
 	void AddLiteral(const std::string &str);
 	void AddComponent(const std::string &bracket_type, const std::string &value);
-	std::string EvaluateSQL(ShellState &state, const std::string &sql);
 	std::string HandleColor(const PromptComponent &component);
 	virtual bool ParseSetting(const std::string &bracket_type, const std::string &value);
 	virtual std::string HandleSetting(ShellState &state, const PromptComponent &component);

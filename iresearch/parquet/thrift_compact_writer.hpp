@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include <string>
 #include "iresearch/common/typedefs.hpp"
@@ -72,6 +73,7 @@ public:
 		Varint(EncodingUtil::ZigZagEncode(value));
 	}
 	void Double(double value) {
+		value = BSwapIfBE(value);
 		Append(&value, sizeof(value));
 	}
 	void Binary(std::string_view value) {

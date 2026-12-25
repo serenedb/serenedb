@@ -19,9 +19,16 @@ ColumnList::ColumnList(bool allow_duplicate_names, bool case_sensitive)
 
 ColumnList::ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names, bool case_sensitive)
     : ColumnList(allow_duplicate_names, case_sensitive) {
+	Reserve(columns.size());
 	for (auto &col : columns) {
 		AddColumn(std::move(col));
 	}
+}
+
+void ColumnList::Reserve(idx_t capacity) {
+	columns.reserve(capacity);
+	physical_columns.reserve(capacity);
+	name_map.reserve(capacity);
 }
 
 void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
@@ -30,6 +37,7 @@ void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
 	}
 	case_sensitive = case_sensitive_p;
 	identifier_map_t<column_t> rekeyed(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+	rekeyed.reserve(name_map.size());
 	for (auto &entry : name_map) {
 		if (!rekeyed.emplace(entry.first, entry.second).second && !allow_duplicate_names) {
 			throw CatalogException("Column with name %s already exists!", entry.first);
@@ -46,24 +54,23 @@ void ColumnList::AddColumn(ColumnDefinition column) {
 	} else {
 		column.SetStorageOid(DConstants::INVALID_INDEX);
 	}
-	column.SetOid(columns.size());
+	column.SetOid(oid);
 	AddToNameMap(column);
 	columns.push_back(std::move(column));
 }
 
 void ColumnList::AddToNameMap(ColumnDefinition &col) {
-	if (allow_duplicate_names) {
-		idx_t index = 1;
-		std::string base_name = col.Name().GetIdentifierName();
-		while (name_map.find(col.Name()) != name_map.end()) {
-			col.SetName(Identifier(absl::StrCat(base_name, "_", index++)));
-		}
-	} else {
-		if (name_map.find(col.Name()) != name_map.end()) {
-			throw CatalogException("Column with name %s already exists!", col.Name());
-		}
+	if (name_map.try_emplace(col.Name(), col.Oid()).second) {
+		return;
 	}
-	name_map[col.Name()] = col.Oid();
+	if (!allow_duplicate_names) {
+		throw CatalogException("Column with name %s already exists!", col.Name());
+	}
+	idx_t index = 1;
+	std::string base_name = col.Name().GetIdentifierName();
+	do {
+		col.SetName(Identifier(absl::StrCat(base_name, "_", index++)));
+	} while (!name_map.try_emplace(col.Name(), col.Oid()).second);
 }
 
 ColumnDefinition &ColumnList::GetColumnMutable(LogicalIndex logical) {
@@ -207,6 +214,7 @@ LogicalIndex ColumnList::GetColumnIndex(Identifier &column_name) const {
 
 ColumnList ColumnList::Copy() const {
 	ColumnList result(allow_duplicate_names, case_sensitive);
+	result.Reserve(columns.size());
 	for (auto &col : columns) {
 		result.AddColumn(col.Copy());
 	}

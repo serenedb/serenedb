@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/exception.hpp"
 #include <string>
+#include <string_view>
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
@@ -88,6 +89,7 @@ public:
 	                                           OnEntryNotFound on_entry_not_found);
 	CatalogEntryLookup FindSchema(AclMode use, const Identifier &catalog, const std::vector<Identifier> &schema_path,
 	                              OnEntryNotFound on_entry_not_found);
+	SchemaCatalogEntry &ResolveSchema(AclMode use, const Identifier &catalog, std::string_view name);
 
 	const CatalogSearchPath &GetSearchPath() const;
 	const std::shared_ptr<CatalogSearchPath> &FunctionSearchPath() const {

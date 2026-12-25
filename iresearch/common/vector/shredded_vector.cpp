@@ -64,7 +64,7 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deseria
 	if (shredded_type.id() != LogicalTypeId::STRUCT || StructType::GetChildCount(shredded_type) != 2) {
 		throw SerializationException("Shredded vector data must be a struct with two children");
 	}
-	Vector shredded_data(shredded_type, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+	Vector shredded_data(shredded_type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 	deserializer.ReadObject(92, "shredded_data", [&](Deserializer &obj) { shredded_data.Deserialize(obj, count); });
 	FlatVector::SetSize(shredded_data, count);
 	return make_buffer<ShreddedVectorBuffer>(shredded_data, count_t(count));
@@ -101,7 +101,7 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(const Logica
 		source = sliced.get();
 	}
 	// unshred the (optionally sliced) vector
-	Vector unshredded_vector(LogicalType::VARIANT(), MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+	Vector unshredded_vector(LogicalType::VARIANT(), std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 	FlatVector::SetSize(unshredded_vector, count);
 	VariantUtils::UnshredVariantData(*source, unshredded_vector, count);
 	// now flatten the unshredded vector

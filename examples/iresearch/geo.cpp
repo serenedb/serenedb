@@ -106,8 +106,7 @@ void AppendStoredShape(irs::ColumnWriter& cw, irs::doc_id_t doc,
   slots[0] =
     duckdb::StringVector::AddStringOrBlob(v, shape.data(), shape.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(static_cast<uint32_t>(doc), v, /*count=*/1);
 }
 
 // A single corpus entry: row name plus the GeoJSON geometry text.
@@ -218,13 +217,12 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
+    const irs::doc_id_t end = reader[seg].Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
       for (uint32_t i = 0; i != n; ++i) {
-        const auto idx = docs[i] - irs::doc_limits::min();
+        const uint32_t idx = docs[i];
         if (idx < names.size()) {
           hits.push_back(names[idx]);
         }

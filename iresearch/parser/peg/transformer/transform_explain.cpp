@@ -2,6 +2,7 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -13,6 +14,13 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 	}
 	// the format name is validated when the renderer is created (needs a ClientContext); only normalize it here
 	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<std::string>()));
+}
+
+static bool ParseExplainBoolean(const GenericCopyOption &option) {
+	if (option.expression) {
+		return ParsePostgresBoolOption({Value(option.expression->ToString())}, option.name.GetIdentifierName());
+	}
+	return ParsePostgresBoolOption(option.children, option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -47,7 +55,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 				}
 				sql_is_set = true;
 			} else if (option_name == "analyze") {
-				explain_type = ExplainType::EXPLAIN_ANALYZE;
+				explain_type =
+				    ParseExplainBoolean(option) ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
 			} else {
 				throw NotImplementedException("Unimplemented explain type: %s", option_name);
 			}
@@ -64,10 +73,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 	return std::make_unique<ExplainStatement>(std::move(statement), explain_type, format);
 }
 
-Identifier PEGTransformerFactory::TransformExplainOptionName(PEGTransformer &transformer, ParseResult &choice_result) {
-	return transformer.Transform<Identifier>(choice_result);
-}
-
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformExplainSelectStatement(PEGTransformer &transformer,
                                                        std::unique_ptr<SelectStatement> select_statement_internal) {
@@ -80,15 +85,19 @@ PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
 	return explain_option;
 }
 
-GenericCopyOption PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer,
-                                                                const Identifier &explain_option_name,
-                                                                std::optional<std::unique_ptr<ParsedExpression>> expression) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExplainBooleanKeyword(PEGTransformer &transformer) {
+	return ConstantExpression::String("on");
+}
+
+GenericCopyOption
+PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer, const Identifier &explain_option_name,
+                                              std::optional<std::unique_ptr<ParsedExpression>> explain_option_value) {
 	GenericCopyOption copy_option;
 	copy_option.name = Identifier(absl::AsciiStrToLower(explain_option_name.GetIdentifierName()));
-	if (!expression) {
+	if (!explain_option_value) {
 		return copy_option;
 	}
-	auto &expr = *expression;
+	auto &expr = *explain_option_value;
 	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		copy_option.children.push_back(expr->Cast<ConstantExpression>().GetLiteral().ToValue());
 	} else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {

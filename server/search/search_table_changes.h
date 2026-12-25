@@ -62,7 +62,7 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
     }
     const auto doc = connector::RowPositionDoc(first);
     positions.AddRange(connector::RowPositionIndex(first), doc,
-                       static_cast<irs::doc_id_t>(doc + (end - first)));
+                       doc + static_cast<irs::doc_id_t>(end - first));
   }
 }
 
@@ -98,8 +98,8 @@ void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
            connector::RowPositionIndex(order[i].first) == index;
          ++i) {
       sel.set_index(rows.size(), order[i].second);
-      rows.push_back(connector::RowPositionDoc(order[i].first) -
-                     irs::doc_limits::min());
+      rows.push_back(
+        static_cast<uint32_t>(connector::RowPositionDoc(order[i].first)));
     }
     patches->Add(reader[index].Id(), rows, [&](size_t c) {
       return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};

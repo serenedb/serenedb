@@ -3,15 +3,15 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/binder.hpp"
 
-#include "iresearch/tpch/dbgen/dbgen.hpp"
+#include "dbgen/dbgen.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/builtins.hpp"
 
 #include <atomic>
-#include <mutex>
 
 namespace duckdb {
 
@@ -21,7 +21,7 @@ struct DBGenFunctionData : public TableFunctionData {
 
 	double sf = 0;
 	Identifier catalog = INVALID_CATALOG;
-	Identifier schema = DEFAULT_SCHEMA;
+	std::vector<Identifier> schema;
 	std::string suffix;
 	bool overwrite = false;
 	uint32_t children = 1;
@@ -55,7 +55,8 @@ static std::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunc
 	const auto current_catalog = DatabaseManager::GetDefaultDatabase(context);
 	const auto current_schema = ClientData::Get(context).catalog_search_path->GetResolvedDefault().GetSchema();
 	result->catalog = current_catalog;
-	result->schema = current_schema;
+	result->schema = {current_schema};
+	const std::string *schema_arg = nullptr;
 
 	for (auto &kv : input.named_parameters) {
 		if (kv.second.IsNull()) {
@@ -66,7 +67,7 @@ static std::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunc
 		} else if (kv.first == "catalog") {
 			result->catalog = Identifier(StringValue::Get(kv.second));
 		} else if (kv.first == "schema") {
-			result->schema = Identifier(StringValue::Get(kv.second));
+			schema_arg = &StringValue::Get(kv.second);
 		} else if (kv.first == "suffix") {
 			result->suffix = StringValue::Get(kv.second);
 		} else if (kv.first == "overwrite") {
@@ -79,6 +80,11 @@ static std::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunc
 	}
 	if (result->children != 1 && result->step == -1) {
 		throw InvalidInputException("Step must be defined when children are defined");
+	}
+	if (schema_arg) {
+		CatalogEntryRetriever own_retriever(context);
+		auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
+		result->schema = retriever.ResolveSchema(AclMode::Create, result->catalog, *schema_arg).GetSchemaPath();
 	}
 	if (input.binder) {
 		auto &catalog = Catalog::GetCatalog(context, result->catalog);

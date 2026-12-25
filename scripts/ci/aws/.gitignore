@@ -1,0 +1,3 @@
+.terraform/
+lambdas/
+*.tfplan

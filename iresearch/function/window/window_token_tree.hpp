@@ -29,6 +29,10 @@ public:
 	//! Thread-safe post-sort cleanup
 	void Finished() override;
 
+	idx_t Token(const idx_t row_idx) const {
+		return mst64 ? std::as_const(*mst64).LowestLevel()[row_idx] : std::as_const(*mst32).LowestLevel()[row_idx];
+	}
+
 	//! Find the rank of the row within the range
 	idx_t Rank(const idx_t lower, const idx_t upper, const idx_t row_idx) const;
 

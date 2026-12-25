@@ -24,6 +24,7 @@ public:
 	                               bool case_sensitive = false);
 
 	DUCKDB_API void AddColumn(ColumnDefinition column);
+	DUCKDB_API void Reserve(idx_t capacity);
 
 	DUCKDB_API const ColumnDefinition &GetColumn(LogicalIndex index) const;
 	DUCKDB_API const ColumnDefinition &GetColumn(PhysicalIndex index) const;

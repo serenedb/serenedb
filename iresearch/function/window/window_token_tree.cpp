@@ -15,10 +15,11 @@ public:
 };
 
 void WindowTokenTreeLocalState::BuildLeaves() {
-	// Find our chunk range
 	auto &collection = *token_tree.sorted;
-	const auto block_begin = (build_task * collection.ChunkCount()) / token_tree.total_tasks;
-	const auto block_end = ((build_task + 1) * collection.ChunkCount()) / token_tree.total_tasks;
+	const auto [block_begin, block_end] = LeafBlocks();
+	if (block_begin == block_end) {
+		return;
+	}
 
 	auto &deltas = token_tree.deltas;
 	if (!block_begin) {
@@ -32,7 +33,7 @@ void WindowTokenTreeLocalState::BuildLeaves() {
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
 		                   //	Same as previous - token delta is 0
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 		                   const auto nmatch = count - ndistinct;
 		                   for (idx_t j = 0; j < nmatch; ++j) {
 			                   auto scan_idx = matching.get_index(j);

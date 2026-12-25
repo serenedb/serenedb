@@ -140,15 +140,17 @@ bool LogicalOperator::HasSideEffects() const {
 	return false;
 }
 
-bool LogicalOperator::HasVolatileExpressions() const {
-	StackDepth::Check();
+bool LogicalOperator::HasOwnVolatileExpressions() const {
 	bool is_volatile = false;
 	LogicalOperatorVisitor::EnumerateExpressions(*this, [&](const std::unique_ptr<Expression> *expression) {
-		if ((*expression)->IsVolatile()) {
-			is_volatile = true;
-		}
+		is_volatile |= (*expression)->IsVolatile();
 	});
-	if (is_volatile) {
+	return is_volatile;
+}
+
+bool LogicalOperator::HasVolatileExpressions() const {
+	StackDepth::Check();
+	if (HasOwnVolatileExpressions()) {
 		return true;
 	}
 	for (auto &child : children) {
@@ -295,7 +297,7 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
 	}
 	idx_t max_cardinality = 0;
 	for (auto &child : children) {
-		max_cardinality = MaxValue(child->EstimateCardinality(context), max_cardinality);
+		max_cardinality = std::max(child->EstimateCardinality(context), max_cardinality);
 	}
 	has_estimated_cardinality = true;
 	estimated_cardinality = max_cardinality;

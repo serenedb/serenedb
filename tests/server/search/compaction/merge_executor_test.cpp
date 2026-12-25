@@ -274,9 +274,7 @@ class EngineMergeExecutorTest : public ::testing::Test {
       EXPECT_EQ(segment.Docs(), rowids.size());
       const auto* mask = segment.Deleted();
       for (size_t row = 0; row < rowids.size(); ++row) {
-        const auto doc =
-          static_cast<irs::doc_id_t>(row) + irs::doc_limits::min();
-        if (!mask || !mask->Contains(doc)) {
+        if (!mask || !mask->Contains(row)) {
           out.push_back(rowids[row]);
         }
       }
@@ -298,15 +296,14 @@ class EngineMergeExecutorTest : public ::testing::Test {
             irs::OpenPostings(*field, irs::IndexFeatures::None);
           for (auto it = field->iterator(); it->next();) {
             const irs::bstring term{it->value()};
-            postings->Reset(it->cookie());
+            postings->Reset(it->cookie(), {});
             const auto* mask = segment.Deleted();
             irs::doc_id_t docs[irs::doc_limits::kBlockSize];
             uint32_t freqs[irs::doc_limits::kBlockSize];
             while (const auto count = postings->NextDocs(docs, freqs)) {
               for (uint32_t i = 0; i < count; ++i) {
                 if (!mask || !mask->Contains(docs[i])) {
-                  out.emplace_back(id, term,
-                                   rowids[docs[i] - irs::doc_limits::min()]);
+                  out.emplace_back(id, term, rowids[docs[i]]);
                 }
               }
             }

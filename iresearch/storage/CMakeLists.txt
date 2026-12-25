@@ -13,6 +13,7 @@ add_library_unity(
   block.cpp
   block_allocator.cpp
   block_copy_store.cpp
+  object_cache.cpp
   shared_object_cache.cpp
   magic_bytes.cpp
   standard_buffer_manager.cpp

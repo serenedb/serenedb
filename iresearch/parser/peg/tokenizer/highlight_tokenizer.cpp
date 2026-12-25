@@ -10,10 +10,11 @@ void HighlightTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType typ
 	if (start >= end) {
 		return;
 	}
-	tokens.emplace_back(sql.substr(start, end - start), start, type, unterminated);
+	const auto text = sql.substr(start, end - start);
+	AddToken(text, start, type, unterminated ? TokenClass::UNTERMINATED : Tokenizer::GetTokenClass(type, text));
 }
 
 void HighlightTokenizerBehavior::OnStatementEnd(idx_t pos) {
-	tokens.emplace_back(";", pos, TokenType::TERMINATOR);
+	AddToken(";", pos, TokenType::TERMINATOR, TokenClass::OTHER);
 }
 } // namespace duckdb

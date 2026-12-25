@@ -51,7 +51,7 @@ class UnionMember {
                                    uint32_t count, bool required) = 0;
 
  protected:
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Input>

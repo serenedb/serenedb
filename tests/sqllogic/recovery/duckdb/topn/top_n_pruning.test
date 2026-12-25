@@ -96,7 +96,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 4098
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,191 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 8192
@@ -121,12 +121,12 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 2050
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,143 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 4096
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,143 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 4097
@@ -141,7 +141,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 6144
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,191 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 8190
@@ -151,7 +151,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 8191
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*10,239 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*10,240 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 1 OFFSET 1

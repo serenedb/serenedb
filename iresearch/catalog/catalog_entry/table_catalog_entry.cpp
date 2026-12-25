@@ -12,7 +12,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -314,7 +314,7 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	physical_index_set_t bound_columns;
 	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
 	for (auto &col : table.GetColumns().Logical()) {
-		if (!col.Generated()) {
+		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
 		}
 		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);
@@ -453,8 +453,7 @@ void TableCatalogEntry::BindUpdateConstraints(Binder &binder, LogicalGet &get, L
 	}
 	// for index updates we always turn any update into an insert and a delete
 	// we thus need all the columns to be available, hence we check if the update touches any index columns
-	const bool force_del_and_insert = Settings::Get<ForceUpdateToDelAndInsertSetting>(context);
-	update.update_is_del_and_insert = force_del_and_insert;
+	update.update_is_del_and_insert = SDB_FAILURE_ARMED("force_update_to_del_and_insert");
 	TableStorageInfo table_storage_info = GetStorageInfo(context);
 	for (auto index : table_storage_info.index_info) {
 		for (auto &column : update.columns) {
@@ -641,6 +640,7 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
                                      const RenameColumnInfo &info) {
 	IdentifierEquality same(columns.IsCaseSensitive());
 	ColumnList renamed(false, columns.IsCaseSensitive());
+	renamed.Reserve(columns.LogicalColumnCount());
 	for (auto &col : columns.Logical()) {
 		auto copy = col.Copy();
 		if (same(col.Name(), info.old_name)) {

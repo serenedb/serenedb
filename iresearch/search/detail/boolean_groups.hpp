@@ -183,7 +183,7 @@ class ThresholdGroup {
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words) {
     std::fill(_planes.begin(), _planes.end(), uint64_t{0});
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     auto* const planes = _planes.data();
@@ -204,7 +204,7 @@ class ThresholdGroup {
     for (size_t w = 0; w != count; ++w) {
       words[w] |= answers[w];
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
@@ -218,7 +218,7 @@ class ThresholdGroup {
     }
     std::fill(_planes.begin(), _planes.end(), uint64_t{0});
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto top = size_t{_min_match} - 1;
@@ -238,7 +238,7 @@ class ThresholdGroup {
       }
       words[w] |= answer;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
  private:
@@ -277,17 +277,17 @@ class TallyGroup {
                        score_t* IRS_RESTRICT scores) {
     static_assert(!Lazy);
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
       return leaf.Count(min, max, _counts, words, scores);
     });
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words) {
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto min_match = _min_match;
@@ -303,7 +303,7 @@ class TallyGroup {
       std::fill_n(counts, kWindowBits, uint32_t{0});
       words[w] |= word;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
@@ -317,7 +317,7 @@ class TallyGroup {
       }
     }
     if (Exhausted()) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto count = WindowWords(min, max);
     const auto next = _leaves.Visit(max, [&](auto& leaf) IRS_FORCE_INLINE {
@@ -355,7 +355,7 @@ class TallyGroup {
       }
       words[w] |= answer;
     }
-    return Exhausted() ? doc_limits::eof() : next;
+    return Exhausted() ? doc_limits::kEOF : next;
   }
 
  private:

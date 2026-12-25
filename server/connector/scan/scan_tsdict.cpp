@@ -145,6 +145,8 @@ class MinMaxTermsIterator : public irs::TermIterator {
 
   const irs::PostingMeta& cookie() const noexcept final { SDB_UNREACHABLE(); }
 
+  irs::PostingPositions positions() const noexcept final { SDB_UNREACHABLE(); }
+
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -296,11 +298,10 @@ uint32_t TsDictLocalState::WalkLive(const irs::TermReader& reader,
   auto& live = Live();
   uint32_t total = 0;
   irs::SlackBuf<irs::doc_id_t, kPlanBatch, irs::doc_limits::kDocsSlack> docs;
-  const auto stop =
-    std::min<irs::doc_id_t>(_range.end, irs::doc_limits::min() + _seg->Docs());
+  const auto stop = std::min<irs::doc_id_t>(_range.end, _seg->Docs());
   for (auto at = _range.begin; at < stop;) {
-    const auto upto = static_cast<irs::doc_id_t>(
-      std::min<uint64_t>(uint64_t{at} + kPlanBatch, stop));
+    const irs::doc_id_t upto =
+      at + std::min<irs::doc_id_t>(kPlanBatch, stop - at);
     const auto read = postings->Run(at, upto, docs.data());
     at = upto;
     if (read == 0) {
@@ -337,7 +338,7 @@ uint32_t TsDictLocalState::NullDocs(const irs::TermReader& reader,
         return static_cast<uint32_t>(
           counts->Count(term, _range.begin, _range.end));
       }
-      if (_range.begin == irs::doc_limits::min() &&
+      if (_range.begin == irs::doc_limits::kMin &&
           irs::doc_limits::eof(_range.end)) {
         return static_cast<uint32_t>(counts->Any(term));
       }
@@ -465,7 +466,7 @@ uint32_t TsDictLocalState::LiveDocs(irs::TermIterator& it, bool count_all,
       return static_cast<uint32_t>(
         _term_counts->Count(term, _range.begin, _range.end));
     }
-    if (_range.begin == irs::doc_limits::min() &&
+    if (_range.begin == irs::doc_limits::kMin &&
         irs::doc_limits::eof(_range.end)) {
       return static_cast<uint32_t>(_term_counts->Any(term));
     }

@@ -6,10 +6,10 @@ control substitution on
 # description: Test list_grade_up function
 
 statement ok
-PRAGMA default_order='ASC';
+SET default_order='ASC';
 
 statement ok
-PRAGMA default_null_order='NULLS FIRST';
+SET default_null_order='NULLS FIRST';
 
 query
 SELECT list_grade_up(NULL::INT[]);

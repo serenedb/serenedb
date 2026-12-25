@@ -198,7 +198,7 @@ SELECT messageYear, isComment, lengthCategory
 
 # Q2. Top tags for country, age, gender, time
 # FIXME: date_part from interval
-mode skip unsupported
+
 statement ok
 SELECT co.pl_name AS "country.name"
      , extract(MONTH FROM p.m_creationdate) as messageMonth
@@ -255,8 +255,6 @@ SELECT t_name as "tag.name"
  ORDER BY diff desc, t_name
  LIMIT 100
 ;
-
-mode unskip
 
 # Q4. Popular topics in a country
 statement ok
@@ -516,9 +514,8 @@ SELECT p.personid AS "person.id"
  LIMIT 100
 ;
 
-mode skip unsupported
-#  Q11. Unrelated replies
 # not supported: several array/string array stuff
+#  Q11. Unrelated replies
 statement ok
 WITH replies_w_tags AS (
     SELECT p.p_personid AS creatorid
@@ -558,13 +555,13 @@ WITH replies_w_tags AS (
        -- exclude messages by the blacklist.
        -- Note: we use string_to_array(trim(regexp_replace(...))) instead regexp_split_to_array to avoid translating "Foo." into {Foo,""},
        -- i.e. remove possible empty firts/last elements
-       AND NOT string_to_array(trim(regexp_replace(content, E'[[:space:],.?!()\r\n]+', ' ', 'g')), ' ') && '\'{"also","Pope","that","James","Henry","one","Green"}\''::text[]
+       AND NOT string_to_array(trim(regexp_replace(content, E'[[:space:],.?!()\r\n]+', ' ', 'g')), ' ') && '{"also","Pope","that","James","Henry","one","Green"}'::text[]
 )
  -- second blacklisting option is done using pure string contains
    , replies_blacklist_excluded_2 AS (
     SELECT *
       FROM replies_w_tags r
-           LEFT JOIN unnest(:blacklist) AS bl(word) ON (r.content like '%'||bl.word||'%')
+           LEFT JOIN unnest('{"also","Pope","that","James","Henry","one","Green"}'::text[]) AS bl(word) ON (r.content like '%'||bl.word||'%')
      WHERE 1=1
        -- exclude messages by the blacklist.
        AND bl.word IS NULL
@@ -604,8 +601,6 @@ SELECT r.creatorid AS "person.id"
  LIMIT 100
 ;
 
-mode unskip
-
 # Q12. Trending Posts
 statement ok
 SELECT m.m_messageid AS "message.id"
@@ -631,7 +626,6 @@ HAVING count(*) > 400
  LIMIT 100
 ;
 
-mode skip unsupported
 # Q13. Popular Tags per month in a country
 # unsupported: ARRAY syntax
 statement ok
@@ -668,8 +662,6 @@ SELECT year, month
  ORDER BY year DESC, month
  LIMIT 100
 ;
-
-mode unskip
 
 #  Q14. Top thread initiators
 statement ok
@@ -755,18 +747,20 @@ SELECT personid AS "person.id"
  LIMIT 100
 ;
 
-mode skip unsupported
+statement ok
+CREATE TYPE ldbc_edge AS (p1 bigint, p2 bigint);
+
 # Q16. Experts in social circle
 # FIXME: array syntax, ROW syntax
 statement ok
 WITH RECURSIVE friends(startPerson, path, friend) AS (
-    SELECT p_personid, ARRAY[]::record[], p_personid
+    SELECT p_personid, ARRAY[]::ldbc_edge[], p_personid
       FROM person
      WHERE 1=1
-       AND p_personid = :personId
+       AND p_personid = 1
   UNION ALL
     SELECT f.startPerson
-         , f.path || ROW(k.k_person1id, k.k_person2id)
+         , f.path || ARRAY[ROW(k.k_person1id, k.k_person2id)::ldbc_edge]
          , CASE WHEN f.friend = k.k_person1id then k.k_person2id ELSE k.k_person1id END
       FROM friends f
          , knows k
@@ -775,7 +769,7 @@ WITH RECURSIVE friends(startPerson, path, friend) AS (
        AND f.friend = k.k_person1id -- note, that knows table have both (p1, p2) and (p2, p1)
         -- filter
        -- knows edge can't be traversed twice
-       AND NOT ARRAY[ROW(k.k_person1id, k.k_person2id), ROW(k.k_person2id, k.k_person1id)] && f.path
+       AND NOT ARRAY[ROW(k.k_person1id, k.k_person2id)::ldbc_edge, ROW(k.k_person2id, k.k_person1id)::ldbc_edge] && f.path
         -- stop condition
        AND coalesce(array_length(f.path, 1), 0) < 3
 )
@@ -825,8 +819,6 @@ SELECT m.friendid AS "person.id"
  ORDER BY messageCount DESC, t.t_name, m.friendid
  LIMIT 100
 ;
-
-mode unskip
 
 # Q17. Friend triangles
 statement ok

@@ -228,7 +228,7 @@ void FillBatches(std::vector<FilledBatch>& batches, bool offs = false,
 template<typename Sink>
 void DrainBatches(FieldInverter& field, std::vector<FilledBatch>& batches,
                   Sink&& sink) {
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (auto& [batch, ends] : batches) {
     sink(InvertTokens(field, doc, *batch, ends));
     doc += ends;
@@ -303,7 +303,7 @@ void BM_ColumnarOneToOne(benchmark::State& state) {
     std::vector<DocRun> runs;
   };
   std::vector<OneToOneBatch> batches;
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (size_t i = 0; i < kTokens;) {
     const auto n =
       static_cast<uint32_t>(std::min(TokenBatch::kCapacity, kTokens - i));
@@ -396,7 +396,7 @@ void FillTokenized(FieldInverter& field, bool offs) {
 template<typename C>
 void FillKeyword(FieldInverter& field, const C& corpus) {
   field.InvertKeywords([&](auto&& emit) {
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       emit(duckdb::string_t{reinterpret_cast<const char*>(t.data()),
@@ -484,7 +484,7 @@ void BM_ColumnarKeyword(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       const duckdb::string_t v{reinterpret_cast<const char*>(t.data()),
@@ -551,7 +551,7 @@ void BM_KeywordStagedPairs(benchmark::State& state) {
         terms.push_back(
           duckdb::string_t{reinterpret_cast<const char*>(t.data()),
                            static_cast<uint32_t>(t.size())});
-        docs.push_back(doc_limits::min() + static_cast<doc_id_t>(base + i));
+        docs.push_back(static_cast<doc_id_t>(base + i));
       }
       benchmark::DoNotOptimize(field->InvertKeywords([&](auto&& emit) {
         for (size_t i = 0; i < n; ++i) {
@@ -596,7 +596,7 @@ void BM_NumericPerValue(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::None);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (const auto v : vals) {
       batch->count = 0;
       AppendNumericTermsBlock(*batch, std::span<const int64_t>{&v, 1});
@@ -618,7 +618,7 @@ void RunNumericViaKeywords(benchmark::State& state,
     auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::None);
     benchmark::DoNotOptimize(field->InvertKeywords([&](auto&& emit) {
       duckdb::string_t terms[kMaxTerms];
-      doc_id_t doc = doc_limits::min();
+      doc_id_t doc = doc_limits::kMin;
       for (const auto v : vals) {
         AppendNumericTermsBlock(terms, std::span<const int64_t>{&v, 1});
         for (uint32_t t = 0; t < kMaxTerms; ++t) {
@@ -656,7 +656,7 @@ void RunNumericStagedPairs(benchmark::State& state,
       docs.clear();
       for (size_t i = 0; i < n; ++i) {
         staged.push_back(vals[base + i]);
-        docs.push_back(doc_limits::min() + static_cast<doc_id_t>(base + i));
+        docs.push_back(static_cast<doc_id_t>(base + i));
       }
       benchmark::DoNotOptimize(field->InvertNumerics<int64_t>([&](auto&& emit) {
         for (size_t i = 0; i < n; ++i) {
@@ -696,7 +696,7 @@ void RunNumericUvfFused(benchmark::State& state,
     FieldsInverter inv{mem};
     auto* field =
       inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::Ranges);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
@@ -737,7 +737,7 @@ void BM_NumericBlockRuns(benchmark::State& state) {
       docs.clear();
       for (size_t i = 0; i < n; ++i) {
         gathered.push_back(vals[base + i]);
-        docs.push_back(doc_limits::min() + static_cast<doc_id_t>(base + i));
+        docs.push_back(static_cast<doc_id_t>(base + i));
       }
       constexpr size_t kMaxValues = TokenBatch::kCapacity / kMaxTerms;
       for (size_t i = 0; i < n;) {
@@ -1349,7 +1349,7 @@ void RunInvertBlockKeyword(benchmark::State& state, const C& corpus,
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
@@ -1374,7 +1374,7 @@ void RunKeywordPerValue(benchmark::State& state, const C& corpus,
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       const duckdb::string_t v{reinterpret_cast<const char*>(t.data()),
@@ -1406,7 +1406,7 @@ void RunInvertBlockKeywordWarm(benchmark::State& state, const C& corpus,
   for (auto _ : state) {
     inv.Reset();
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
@@ -1433,7 +1433,7 @@ void RunUvfKeyword(benchmark::State& state, const C& corpus,
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
@@ -1477,7 +1477,7 @@ void BM_UvfKeywordDict(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
@@ -1550,7 +1550,7 @@ void RunTextDictionary(benchmark::State& state, bool by_entry) {
                      : field->InvertBlock(batch, runs);
     };
     ::tests::FnTokenSink sink{layout, invert};
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (const auto& chunk : input.chunks) {
       chunk.ToUnifiedFormat(fmt);
       if (!by_entry) {
@@ -1559,8 +1559,7 @@ void RunTextDictionary(benchmark::State& state, bool by_entry) {
       } else {
         if (!field->HasDictionary("bench", size)) {
           field->BeginDictionary("bench", size);
-          analyzer->Fill(values, size, doc_limits::min(), sink.writer,
-                         {layout});
+          analyzer->Fill(values, size, doc_limits::kMin, sink.writer, {layout});
           sink.writer.Finish();
         }
         ok &= field->InvertDictionaryRows(fmt, kChunk, doc);
@@ -1592,7 +1591,7 @@ void RunKeywordDictionary(benchmark::State& state, bool by_entry) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     bool ok = true;
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (const auto& chunk : input.chunks) {
       chunk.ToUnifiedFormat(fmt);
       if (!by_entry) {
@@ -1638,7 +1637,7 @@ void BM_UvfBool(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto docs = inv.Docs(1, DictLayout::Bool);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       docs.PushBools(fmt, kChunk, doc);
@@ -1657,7 +1656,7 @@ void BM_UvfNull(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto docs = inv.Docs(1, DictLayout::String);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       docs.PushNulls(fmt, kChunk, doc);
@@ -1675,7 +1674,7 @@ void RunKeywordsStream(benchmark::State& state, const C& corpus) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     benchmark::DoNotOptimize(field->InvertKeywords([&](auto&& emit) {
-      doc_id_t doc = doc_limits::min();
+      doc_id_t doc = doc_limits::kMin;
       for (size_t i = 0; i < kTokens; ++i, ++doc) {
         const auto t = corpus.Term(i);
         emit(duckdb::string_t{reinterpret_cast<const char*>(t.data()),
@@ -1700,7 +1699,7 @@ void BM_TermsMemoryHighCard(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{DefaultMemory()};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       const duckdb::string_t v{reinterpret_cast<const char*>(t.data()),
@@ -1723,7 +1722,7 @@ void BM_TermsMemoryUnique(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{DefaultMemory()};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       const duckdb::string_t v{reinterpret_cast<const char*>(t.data()),
@@ -1771,7 +1770,7 @@ std::vector<duckdb::Vector>& GetSparseChunks(uint32_t null_pct) {
 
 void FillSparseKeyword(FieldInverter& field, uint32_t null_pct) {
   duckdb::UnifiedVectorFormat fmt;
-  doc_id_t doc = doc_limits::min();
+  doc_id_t doc = doc_limits::kMin;
   for (auto& vec : GetSparseChunks(null_pct)) {
     vec.ToUnifiedFormat(fmt);
     benchmark::DoNotOptimize(field.InvertKeywordBlock(fmt, kChunk, doc));
@@ -1793,7 +1792,7 @@ void BM_TermsMemorySparse(benchmark::State& state) {
     FieldsInverter inv{DefaultMemory()};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     duckdb::UnifiedVectorFormat fmt;
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (auto& vec : chunks) {
       vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
@@ -1814,7 +1813,7 @@ void BM_ColumnarKeywordLowCard(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     auto* field = inv.Emplace(1, StringLayout::kStrings, kFeatures);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (size_t i = 0; i < kTokens; ++i, ++doc) {
       const auto t = corpus.Term(i);
       const duckdb::string_t v{reinterpret_cast<const char*>(t.data()),
@@ -1949,7 +1948,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   for (auto _ : state) {
     FieldsInverter inv{mem};
     field = inv.Emplace(1, StringLayout::kStrings, features);
-    doc_id_t doc = doc_limits::min();
+    doc_id_t doc = doc_limits::kMin;
     for (const auto& v : corpus.docs) {
       analyzer->Fill(v, doc, sink.writer, {sink.layout});
       sink.writer.Finish();
@@ -2082,6 +2081,7 @@ static int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

@@ -20,32 +20,42 @@
 
 #include "iresearch/pg/definition_text.hpp"
 
-#include <absl/strings/match.h>
-
+#include <cstring>
 #include <string_view>
 
 namespace irs::pg {
+namespace {
 
-std::string DefinitionText(std::string printed) {
-  if (!absl::StrContains(printed, "//")) {
-    return printed;
-  }
-  auto* const begin = printed.data();
-  auto* out = begin;
-  char last = '\0';
-  char quote = '\0';
-  for (const char c : std::string_view{printed}) {
-    if (quote != '\0') {
-      quote = c == quote ? '\0' : quote;
-    } else if (c == '\'' || c == '"') {
-      quote = c;
-    } else if (c == '/' && last == '/') {
-      continue;
+char OpenQuote(std::string_view text, char quote) {
+  if (text.contains('\'') || text.contains('"')) {
+    for (const char c : text) {
+      if (quote == '\0' ? c == '\'' || c == '"' : c == quote) {
+        quote = quote == '\0' ? c : '\0';
+      }
     }
-    *out++ = last = c;
   }
-  printed.resize(out - begin);
-  return printed;
+  return quote;
+}
+
+}  // namespace
+
+void DivideAsPostgres(std::string& printed) {
+  const std::string_view text{printed};
+  auto* out = printed.data();
+  size_t done = 0;
+  const auto keep_until = [&](size_t end) {
+    std::memmove(out, text.data() + done, end - done);
+    out += end - done;
+    done = end;
+  };
+  char quote = '\0';
+  for (auto at = text.find("//"); at != text.npos; at = text.find("//", done)) {
+    quote = OpenQuote(text.substr(done, at - done), quote);
+    keep_until(at + 1);
+    done += quote == '\0';
+  }
+  keep_until(text.size());
+  printed.resize(out - text.data());
 }
 
 }  // namespace irs::pg

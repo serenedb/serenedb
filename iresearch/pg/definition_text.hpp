@@ -24,6 +24,13 @@
 
 namespace irs::pg {
 
-std::string DefinitionText(std::string printed);
+void DivideAsPostgres(std::string& printed);
+
+inline std::string DefinitionText(std::string printed) {
+  if (printed.contains('/')) [[unlikely]] {
+    DivideAsPostgres(printed);
+  }
+  return printed;
+}
 
 }  // namespace irs::pg

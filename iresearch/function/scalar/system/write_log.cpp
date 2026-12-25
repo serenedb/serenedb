@@ -100,11 +100,11 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 }
 
 template <class T>
-void WriteLogValues(T &LogSource, LogLevel level, const string_t *data, const SelectionVector *sel, idx_t size,
-                    const std::string &type) {
-	for (idx_t i = 0; i < size; i++) {
-		auto &entry = data[sel->get_index(i)];
-		DUCKDB_LOG_INTERNAL(LogSource, type.c_str(), level, std::string_view(entry.GetData(), entry.GetSize()));
+void WriteLogValues(T &LogSource, const WriteLogBindData &info, const Vector &messages) {
+	for (auto message : messages.Values<string_t>()) {
+		if (message.IsValid()) {
+			DUCKDB_LOG_INTERNAL(LogSource, info.type.c_str(), info.level, message.GetValue().AsView());
+		}
 	}
 }
 
@@ -114,21 +114,13 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
 	const auto &info = func_expr.BindInfo()->Cast<WriteLogBindData>();
 
-	UnifiedVectorFormat idata;
-	args.data[0].ToUnifiedFormat(idata);
-
-	auto input_data = UnifiedVectorFormat::GetData<string_t>(idata);
-
 	if (!info.disable_logging) {
 		if (info.scope.empty() || info.scope == "connection") {
-			WriteLogValues<const ClientContext>(*info.context, info.level, input_data, idata.sel, args.size(),
-			                                    info.type);
+			WriteLogValues<const ClientContext>(*info.context, info, args.data[0]);
 		} else if (info.scope == "database") {
-			WriteLogValues<const DatabaseInstance>(*info.context->db, info.level, input_data, idata.sel, args.size(),
-			                                       info.type);
+			WriteLogValues<const DatabaseInstance>(*info.context->db, info, args.data[0]);
 		} else if (info.scope == "file_opener") {
-			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info.level, input_data, idata.sel,
-			                                 args.size(), info.type);
+			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info, args.data[0]);
 		} else {
 			throw InvalidInputException(
 			    "write_log: 'scope' argument unknown: '%s'. Valid values are [connection, database, file_opener]",

@@ -1,5 +1,6 @@
 #include "iresearch/execution/grouping_set_table.hpp"
 
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -23,13 +24,16 @@ GroupingSetTable::GroupingSetTable(GroupingSet &grouping_set_p, const GroupedAgg
 		group_types.push_back(op.group_types[entry]);
 	}
 	SetGroupingValues();
+	InitializeLayout();
+}
 
-	auto group_types_copy = group_types;
-	group_types_copy.emplace_back(LogicalType::HASH);
+void GroupingSetTable::InitializeLayout() {
+	auto types = StoredGroupTypes();
+	types.emplace_back(LogicalType::HASH);
 
 	auto layout = std::make_shared<TupleDataLayout>();
 	auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-	layout->Initialize(std::move(group_types_copy), std::move(aggregate_objects), group_validity);
+	layout->Initialize(std::move(types), std::move(aggregate_objects), group_validity);
 	layout_ptr = std::move(layout);
 }
 
@@ -72,6 +76,17 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
 	return columns;
 }
 
+bool GroupingSetTable::CountsGroups() const {
+	return grouping_set.size() == 1 && op.aggregates.empty() && !op.group_reads.empty() &&
+	       !op.group_limit.limit.IsValid() && op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
+	       HashIdentifiedTypes::Contains(group_types[0].InternalType());
+}
+
+std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
+	const bool stores_hash_only = CountsGroups() && group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+	return stores_hash_only ? std::vector<LogicalType>() : group_types;
+}
+
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
 	std::vector<LogicalType> types;
 	for (const auto column : ReadGroupColumns()) {
@@ -83,8 +98,8 @@ std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
 
 std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(ClientContext &context, const idx_t capacity,
                                                                  const idx_t radix_bits) const {
-	return std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), group_types, op.payload_types,
-	                                            op.bindings, capacity, radix_bits, group_validity);
+	return std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), StoredGroupTypes(),
+	                                            op.payload_types, op.bindings, capacity, radix_bits, group_validity);
 }
 
 void GroupingSetTable::PopulateGroupChunk(DataChunk &group_chunk, DataChunk &input_chunk) const {

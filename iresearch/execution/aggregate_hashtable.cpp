@@ -96,7 +96,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
 	const auto expr_type = (layout_ptr->CannotHaveNull() && !layout_ptr->HasNestedTypes())
 	                           ? ExpressionType::COMPARE_EQUAL
 	                           : ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-	predicates.resize(layout_ptr->ColumnCount() - 1, expr_type);
+	predicates.resize(std::max<idx_t>(layout_ptr->ColumnCount() - 1, 1), expr_type);
 	row_matcher.Initialize(true, *layout_ptr, predicates);
 }
 
@@ -1148,8 +1148,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, Vector &group_hashe
 	}
 
 #ifdef DEBUG
-	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
-	for (idx_t i = 0; i < groups.ColumnCount(); i++) {
+	for (idx_t i = 0; i + 1 < layout_ptr->ColumnCount(); i++) {
 		D_ASSERT(groups.data[i].GetType() == layout_ptr->GetTypes()[i]);
 	}
 #endif
@@ -1224,7 +1223,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
                                                             Vector &addresses_v, SelectionVector &new_groups_out,
                                                             const data_ptr_t *adopt_rows) {
 	D_ASSERT(state.initialized && state.owner.get() == this);
-	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
+	D_ASSERT(layout_ptr->ColumnCount() == 1 || groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
 	D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
 	state.created_from = &groups;
 	state.created = &new_groups_out;
@@ -1250,10 +1249,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		state.group_chunk.InitializeEmpty(layout_ptr->GetTypes());
 	}
 	D_ASSERT(state.group_chunk.ColumnCount() == layout_ptr->GetTypes().size());
-	for (idx_t grp_idx = 0; grp_idx < groups.ColumnCount(); grp_idx++) {
+	for (idx_t grp_idx = 0; grp_idx + 1 < layout_ptr->ColumnCount(); grp_idx++) {
 		state.group_chunk.data[grp_idx].Reference(groups.data[grp_idx]);
 	}
-	state.group_chunk.data[groups.ColumnCount()].Reference(group_hashes_v);
+	state.group_chunk.data.back().Reference(group_hashes_v);
 
 	// convert all vectors to unified format
 	auto &chunk_state = partitioned_append.chunk_state;

@@ -18,6 +18,7 @@ namespace duckdb {
 
 enum class GroupRead : uint8_t {
 	NONE,
+	VALIDITY,
 	VALUES,
 };
 

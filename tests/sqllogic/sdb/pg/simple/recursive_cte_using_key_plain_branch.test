@@ -100,7 +100,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0, count_star() FILTER (WHERE #1) Filter: #1, count_star() FILTER (WHERE #2) Filter: #2, count_star()
   PROJECTION (est=100000) Projections: (a = 5), (b = 1), (c = 'x,y')
     PROJECTION (est=100000) Projections: #1, #2, #3
-      HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: arg_max_null(#1, #2), arg_min_null(#3, #2), string_agg(#4, #5, #6)
+      HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: arg_max_null(#1, #2), arg_min_null(#3, #2), string_agg(#4, #5, #6); Unread Groups: #0
         PROJECTION (est=200000) Projections: k, a, #2, b, c, ',', #5
           PROJECTION (est=200000) Projections: k, a, create_sort_key(#4, 'ASC NULLS LAST'), b, c, CAST(#4 AS TINYINT)
             UNION

@@ -97,6 +97,7 @@ add_library(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/cast_operators_tests.cpp
     duckdb/common_tests.cpp
+    duckdb/hash_tests.cpp
     duckdb/hyperloglog_tests.cpp
     duckdb/memory_file_system_tests.cpp
     duckdb/memory_tests.cpp

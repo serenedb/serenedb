@@ -11,6 +11,7 @@
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -38,8 +39,11 @@ static void SetGroupReads(PhysicalOperator &input, const LogicalAggregate &op) {
 	for (const auto &group : op.groups) {
 		AddReads(reads, *group, GroupRead::VALUES);
 	}
-	for (const auto &aggregate : op.expressions) {
-		AddReads(reads, *aggregate, GroupRead::VALUES);
+	for (const auto &expression : op.expressions) {
+		const auto &aggregate = expression->Cast<BoundAggregateExpression>();
+		const auto counts = aggregate.Function().GetName() == CountFun::Name && !aggregate.IsDistinct() &&
+		                    !aggregate.GetFilter();
+		AddReads(reads, aggregate, counts ? GroupRead::VALIDITY : GroupRead::VALUES);
 	}
 	std::reference_wrapper<PhysicalOperator> source = input;
 	while (source.get().type == PhysicalOperatorType::PROJECTION) {
@@ -56,9 +60,12 @@ static void SetGroupReads(PhysicalOperator &input, const LogicalAggregate &op) {
 		reads = std::move(child_reads);
 	}
 	if (source.get().type == PhysicalOperatorType::HASH_GROUP_BY) {
-		auto &data = source.get().Cast<PhysicalHashAggregate>().grouped_aggregate_data;
-		reads.resize(data.GroupCount());
-		data.group_reads = std::move(reads);
+		auto &aggregate = source.get().Cast<PhysicalHashAggregate>();
+		reads.resize(aggregate.grouped_aggregate_data.GroupCount());
+		aggregate.grouped_aggregate_data.group_reads = std::move(reads);
+		for (auto &grouping : aggregate.groupings) {
+			std::visit([](GroupingSetTable &table) { table.InitializeLayout(); }, grouping.table_data);
+		}
 	}
 }
 

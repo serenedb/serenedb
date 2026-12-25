@@ -1,0 +1,248 @@
+control substitution on
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TYPE cdg_mood AS ENUM ('sad', 'ok', 'happy')
+
+statement ok
+CREATE TABLE cdg (
+  i INTEGER, bo BOOLEAN, i1 TINYINT, i2 SMALLINT, i4 INTEGER, i8 BIGINT,
+  u1 UTINYINT, u2 USMALLINT, u4 UINTEGER, u8 UBIGINT, f4 REAL, f8 DOUBLE PRECISION,
+  d DATE, tm TIME, ts TIMESTAMP, tz TIMESTAMPTZ, ttz TIMETZ, de4 DECIMAL(9, 2), de8 DECIMAL(18, 3),
+  en cdg_mood, de16 DECIMAL(38, 3), h HUGEINT, u UUID, iv INTERVAL, s TEXT, full8 BIGINT NOT NULL
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 200000
+INSERT INTO cdg
+SELECT i,
+  CASE WHEN i % 23 <> 0 THEN k % 3 = 0 END,
+  CASE WHEN i % 23 <> 0 THEN k % 256 - 128 END,
+  CASE WHEN i % 23 <> 0 THEN k % 65536 - 32768 END,
+  CASE WHEN i % 23 <> 0 THEN k * 42949 - 2147483648 END,
+  CASE WHEN i % 23 = 0 THEN NULL WHEN i % 19 = 0 THEN -2930909409056394622 WHEN i % 17 = 0 THEN 0 ELSE k * 1000003 - 25000 END,
+  CASE WHEN i % 23 <> 0 THEN k % 256 END,
+  CASE WHEN i % 23 <> 0 THEN k % 65536 END,
+  CASE WHEN i % 23 <> 0 THEN k * 85899 END,
+  CASE WHEN i % 23 = 0 THEN NULL WHEN i % 19 = 0 THEN 15515834664653156994 WHEN i % 17 = 0 THEN 0 ELSE k * 1000003 END,
+  CASE WHEN i % 23 = 0 THEN NULL WHEN i % 19 = 0 THEN 'NaN'::DOUBLE PRECISION WHEN i % 17 = 0 THEN '-0.0'::DOUBLE PRECISION WHEN i % 13 = 0 THEN 0.0 WHEN i % 11 = 0 THEN '-Infinity'::DOUBLE PRECISION ELSE k / 4.0 END,
+  CASE WHEN i % 23 = 0 THEN NULL WHEN i % 19 = 0 THEN 'NaN'::DOUBLE PRECISION WHEN i % 17 = 0 THEN '-0.0'::DOUBLE PRECISION WHEN i % 13 = 0 THEN 0.0 WHEN i % 11 = 0 THEN '-Infinity'::DOUBLE PRECISION ELSE k / 7.0 END,
+  CASE WHEN i % 23 <> 0 THEN DATE '1970-01-01' + (k % 30000 - 15000)::INTEGER END,
+  CASE WHEN i % 23 <> 0 THEN TIME '00:00:00' + to_seconds(k) END,
+  CASE WHEN i % 23 <> 0 THEN TIMESTAMP '1970-01-01' + to_seconds(k - 25000) END,
+  CASE WHEN i % 23 <> 0 THEN TIMESTAMPTZ '1970-01-01 00:00:00+00' + to_seconds(k - 25000) END,
+  CASE WHEN i % 23 <> 0 THEN (TIME '00:00:00' + to_seconds(k))::TIMETZ END,
+  CASE WHEN i % 23 <> 0 THEN (k - 25000) / 4.0 END,
+  CASE WHEN i % 23 <> 0 THEN (k - 25000) * 1000003 / 8.0 END,
+  CASE WHEN i % 23 <> 0 THEN (['sad', 'ok', 'happy'])[k % 3 + 1]::cdg_mood END,
+  CASE WHEN i % 23 <> 0 THEN (k - 25000) * 1000003 / 8.0 END,
+  CASE WHEN i % 23 <> 0 THEN k * 170141183460469231731687303::HUGEINT END,
+  CASE WHEN i % 23 <> 0 THEN md5(k::TEXT)::UUID END,
+  CASE WHEN i % 23 <> 0 THEN to_seconds(k) END,
+  CASE WHEN i % 23 <> 0 THEN 'value ' || k || ' of the text column' END,
+  k * 1000003
+FROM (SELECT i, i::BIGINT * 7919 % 50000 AS k FROM generate_series(0, 199999) t(i))
+
+statement ok
+VACUUM (FLUSH_TABLE) cdg
+
+statement count 191304
+CREATE TABLE cdg_full AS SELECT * FROM cdg WHERE i % 23 <> 0
+
+foreach table cdg cdg_full
+
+foreach column bo i1 i2 i4 i8 u1 u2 u4 u8 f4 f8 d tm ts tz ttz de4 de8 en de16 h u iv s full8
+
+query
+SELECT
+  (SELECT count(DISTINCT ${column}) FROM ${table})
+    = (SELECT count(*) FROM (SELECT ${column} AS v, count(*) AS c FROM ${table} GROUP BY v) WHERE c > 0 AND v IS NOT NULL) AS values_agree,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM ${table}))
+    = (SELECT count(*) FROM (SELECT ${column} AS v, count(*) AS c FROM ${table} GROUP BY v) WHERE c > 0) AS groups_agree
+----
+values_agree	groups_agree
+t	t
+
+endloop
+
+endloop
+
+query
+SELECT count(DISTINCT bo) AS bo, count(DISTINCT i1) AS i1, count(DISTINCT i2) AS i2, count(DISTINCT i8) AS i8,
+  count(DISTINCT u8) AS u8, count(DISTINCT f8) AS f8, count(DISTINCT en) AS en, count(DISTINCT full8) AS full8
+FROM cdg
+----
+bo	i1	i2	i8	u8	f8	en	full8
+2	256	50000	50002	50001	49922	3	50000
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT i8) FROM cdg
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=100000) Groups: #0; Counted Groups: #0
+    IRESEARCH_SCAN (est=200000) Table: cdg; Projections: i8
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT full8) FROM cdg
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_GROUP_BY (est=100000) Groups: #0; Counted Groups: #0
+    IRESEARCH_SCAN (est=200000) Table: cdg; Projections: full8
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT s) FROM cdg
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=100000) Groups: #0
+    IRESEARCH_SCAN (est=200000) Table: cdg; Projections: s
+
+query
+EXPLAIN (FORMAT compact) SELECT i1, count(DISTINCT full8) AS c FROM cdg GROUP BY i1
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=100000) Projections: #0
+    HASH_GROUP_BY (est=100000) Groups: #0, #1; Unread Groups: #1
+      IRESEARCH_SCAN (est=200000) Table: cdg; Projections: i1, full8
+
+query
+SELECT i1, count(DISTINCT full8) AS c, count(DISTINCT s) AS cs FROM cdg GROUP BY i1 ORDER BY i1 NULLS FIRST LIMIT 5
+----
+i1	c	cs
+NULL	8696	0
+-128	196	196
+-127	196	196
+-126	196	196
+-125	196	196
+
+query
+SELECT count(*) AS n, count(DISTINCT c) AS counts, min(c) AS fewest, max(c) AS most
+FROM (SELECT i1, i2, count(DISTINCT full8) AS c FROM cdg GROUP BY i1, i2)
+----
+n	counts	fewest	most
+50001	2	1	8696
+
+query
+SELECT count(DISTINCT i8) FILTER (WHERE i % 2 = 0) AS even, count(DISTINCT i8) AS every FROM cdg
+----
+even	every
+25002	50002
+
+query
+SELECT count(DISTINCT v) AS v FROM (SELECT NULL::BIGINT AS v FROM cdg)
+----
+v
+0
+
+query
+SELECT count(DISTINCT i8) AS i8, count(DISTINCT full8) AS full8 FROM cdg WHERE i < 0
+----
+i8	full8
+0	0
+
+statement ok
+CREATE TABLE cdg_same_slot AS
+SELECT i FROM (
+  SELECT i, count(*) OVER (PARTITION BY hash(i) >> 48, hash(i) & 262143) AS same FROM range(2000000) t(i)
+) WHERE same > 1
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(*) > 100 AS some, count(DISTINCT i) = count(*) AS apart FROM cdg_same_slot
+----
+some	apart
+t	t
+
+query
+SELECT count(DISTINCT i8) AS i8, count(DISTINCT f8) AS f8, count(DISTINCT full8) AS full8 FROM cdg
+----
+i8	f8	full8
+50002	49922	50000
+
+query
+SELECT count(DISTINCT i) AS i FROM cdg
+----
+i
+200000
+
+query
+SELECT count(DISTINCT CASE WHEN i % 23 <> 0 THEN (i - 100000)::BIGINT * 1000003 END) AS i FROM cdg
+----
+i
+191304
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT CASE WHEN i % 23 <> 0 THEN (i - 100000)::BIGINT * 1000003 END FROM cdg)
+----
+n
+191305
+
+query
+SELECT count(DISTINCT i // 3) AS i FROM (SELECT unnest(generate_series(0, 1499999)) AS i)
+----
+i
+500000
+
+endloop
+
+statement ok
+CREATE TABLE cdg_sets (x INTEGER NOT NULL, y BIGINT NOT NULL)
+
+statement count 10000
+INSERT INTO cdg_sets SELECT i % 5000, i % 7000 FROM generate_series(0, 9999) t(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (x, y)))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=9998) Projections: 42
+    HASH_GROUP_BY (est=9998) Groups: #0, #1; Unread Groups: #0, #1
+      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
+        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x, y), (x)))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=9998) Projections: 42
+    HASH_GROUP_BY (est=9998) Groups: #0, #1; Unread Groups: #0, #1
+      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
+        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x FROM cdg_sets GROUP BY ROLLUP (x))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=4323) Projections: 42
+    HASH_GROUP_BY (est=4323) Groups: #0; Unread Groups: #0
+      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT)
+        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (y)))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=4323) Projections: 42
+    HASH_GROUP_BY (est=4323) Groups: #0, #1; Counted Groups: #0, #1
+      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
+        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+
+query
+SELECT (SELECT count(*) FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (x, y)))) AS both,
+  (SELECT count(*) FROM (SELECT x FROM cdg_sets GROUP BY ROLLUP (x))) AS total,
+  (SELECT count(*) FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (y)))) AS each
+----
+both	total	each
+15000	5001	12000

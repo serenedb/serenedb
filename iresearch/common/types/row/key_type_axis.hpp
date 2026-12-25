@@ -48,4 +48,9 @@ using FixedKeyTypeAxis =
                 PhysicalType::INT128, PhysicalType::UINT8, PhysicalType::UINT16, PhysicalType::UINT32,
                 PhysicalType::UINT64, PhysicalType::UINT128, EXTRA...>;
 
+using HashIdentifiedTypes =
+    KeyTypeAxis<PhysicalType::BOOL, PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32, PhysicalType::INT64,
+                PhysicalType::UINT8, PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
+                PhysicalType::FLOAT, PhysicalType::DOUBLE>;
+
 } // namespace duckdb

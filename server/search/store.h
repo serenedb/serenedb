@@ -179,7 +179,9 @@ class Store final : public catalog::Running,
     const std::shared_ptr<const irs::DocRemoval>& removal) const;
   std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const;
   Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
-  Tick LastWrite() const { return State()->written; }
+  Tick LastWrite() const noexcept {
+    return _last_write.load(std::memory_order_acquire);
+  }
 
   StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
@@ -374,6 +376,7 @@ class Store final : public catalog::Running,
   CompactionClaims _claims;
   absl::Mutex _write_out_mutex;
   std::atomic<Tick> _storage_tick{0};
+  std::atomic<Tick> _last_write{0};
   mutable absl::Mutex _state_mutex;
   std::optional<VersionChain<StoreVersion>> _versions;
   mutable absl::Mutex _commit_mutex;

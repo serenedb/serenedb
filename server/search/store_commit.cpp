@@ -1122,6 +1122,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
       !commit.segments.empty() || !commit.removals.empty() ||
       !commit.patches.empty() || commit.replaces_rows) {
     next->written = tick;
+    _last_write.store(tick, std::memory_order_release);
   }
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);

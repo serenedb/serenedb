@@ -21,21 +21,18 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
-#include <limits>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/boolean_groups.hpp"
+#include "iresearch/search/detail/clause_rank.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/top/admit.hpp"
-#include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/search/top/pruned_union.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -43,7 +40,7 @@
 namespace irs::top {
 
 template<typename Leaf, typename Excludes, typename Table>
-class PrunedDisjunction : public Root {
+class PrunedDisjunction : public PrunedUnion {
  public:
   static constexpr doc_id_t kExhaustiveWindowsMin = 2;
   static constexpr doc_id_t kExhaustiveWindowsMax = 16;
@@ -56,45 +53,26 @@ class PrunedDisjunction : public Root {
   template<typename Init, typename ExcludesArgs>
   PrunedDisjunction(Table table, size_t size, doc_id_t docs, Init&& init,
                     ExcludesArgs&& excludes)
-    : _entries{size,
+    : PrunedUnion{size, docs},
+      _entries{size,
                [&](Entry& entry, size_t i) {
                  entry.cost = std::max<uint32_t>(1, init(entry.leaf, i));
+                 _postings += entry.cost;
+                 _sorted[i] = &entry;
                }},
-      _sorted{size, [this](Entry*& entry,
-                           size_t i) noexcept { entry = &_entries[i]; }},
       _excludes{
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
-      _admit{table},
-      _docs_count{static_cast<double>(std::max<doc_id_t>(1, docs))},
-      _docs_end{std::max<doc_id_t>(1, docs)} {
-    for (const auto& entry : _entries) {
-      _postings += entry.cost;
-    }
+      _admit{table} {
     if constexpr (kCoarse) {
-      struct EntryRoot {
-        score_t score;
-        size_t entry;
-
-        auto operator<=>(const EntryRoot&) const = default;
-      };
-      std::vector<EntryRoot> roots;
+      std::vector<irs::detail::LeafBound> roots;
       roots.reserve(size);
       for (size_t i = 0; i != size; ++i) {
-        roots.emplace_back(_entries[i].leaf.RootScore(), i);
+        roots.emplace_back(_entries[i].leaf.RootScore(),
+                           static_cast<uint32_t>(i));
       }
-      absl::c_sort(roots);
-      _coarse_sums.reserve(size);
-      double sum = 0;
-      for (size_t rank = 0; rank != size; ++rank) {
-        sum += roots[rank].score;
-        _coarse_sums.push_back(sum);
-        _entries[roots[rank].entry].coarse_rank = static_cast<uint32_t>(rank);
+      RankRoots(roots);
     }
   }
-}
-
-  PrunedDisjunction(PrunedDisjunction&&) = delete;
-  PrunedDisjunction& operator=(PrunedDisjunction&&) = delete;
 
   void Run(doc_id_t begin, doc_id_t max, LoserScoreCollector& collector) final {
     _collector = &collector;
@@ -131,7 +109,7 @@ class PrunedDisjunction : public Root {
         window_max = next;
       }
       if (_first_essential != 0 && ++_promote_ticks % kSampleEvery != 0 &&
-          Promote(window_max - window_min)) {
+          Promote(window_max - window_min, kExcludes)) {
         Finish(collector.ScoreThreshold());
         if (_first_essential == 0 && !doc_limits::eof(window_max)) {
           window_max =
@@ -169,40 +147,35 @@ class PrunedDisjunction : public Root {
   static constexpr uint32_t kRefineUseful = 8;
   static constexpr uint32_t kSampleEvery = 32;
 
-  struct Entry {
+  struct Entry : Clause {
     static constexpr bool kDefaultInit = true;
 
     Leaf leaf;
   };
 
-  template<typename T>
-  struct View {
-    T* data;
-    size_t count;
+  IRS_FORCE_INLINE static Leaf& LeafOf(Clause* clause) noexcept {
+    return static_cast<Entry*>(clause)->leaf;
+  }
 
-
-    size_t size() const noexcept { return count; }
-    bool empty() const noexcept { return count == 0; }
-    void resize(size_t n) noexcept { count = n; }
-    T& operator[](size_t i) const noexcept { return data[i]; }
-  };
-
+  IRS_FORCE_INLINE static doc_id_t ValueOf(const Clause* clause) noexcept {
+    return static_cast<const Entry*>(clause)->leaf.Value();
+  }
 
   IRS_FORCE_INLINE doc_id_t Top() const noexcept {
-    return _sorted[_first_essential]->leaf.Value();
+    return ValueOf(_sorted[_first_essential]);
   }
 
   IRS_FORCE_INLINE doc_id_t SecondEssentialDoc() const noexcept {
     SDB_ASSERT(_num_essential >= 2);
     const auto* const first = _sorted.data() + _first_essential;
     if (_num_essential == 2) {
-      return first[1]->leaf.Value();
+      return ValueOf(first[1]);
     }
-    return std::min(first[1]->leaf.Value(), first[2]->leaf.Value());
+    return std::min(ValueOf(first[1]), ValueOf(first[2]));
   }
 
-  static bool Ahead(const Entry* lhs, const Entry* rhs) noexcept {
-    return lhs->leaf.Value() > rhs->leaf.Value();
+  static bool Ahead(const Clause* lhs, const Clause* rhs) noexcept {
+    return ValueOf(lhs) > ValueOf(rhs);
   }
 
   void UpdateHeapTop() {
@@ -282,7 +255,7 @@ class PrunedDisjunction : public Root {
   doc_id_t ComputeOuterWindow(doc_id_t min) {
     doc_id_t max = doc_limits::kEOF;
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
-      auto& leaf = _sorted[i]->leaf;
+      auto& leaf = LeafOf(_sorted[i]);
       const doc_id_t block_max = leaf.AdvanceBlock(std::max(leaf.Value(), min));
       if (!doc_limits::eof(block_max)) {
         max = std::min(block_max + 1, max);
@@ -365,9 +338,9 @@ class PrunedDisjunction : public Root {
 
   doc_id_t CollectEssential(LoserScoreCollector& collector, doc_id_t min,
                             doc_id_t max) {
-    ProcessEssential([&](Entry* entry) {
-      if (entry->leaf.Value() < min) {
-        entry->leaf.Seek(min);
+    ProcessEssential([&](Clause* clause) {
+      if (auto& leaf = LeafOf(clause); leaf.Value() < min) {
+        leaf.Seek(min);
       }
     });
     for (auto doc = Top(); doc < max; doc = Top()) {
@@ -388,10 +361,7 @@ class PrunedDisjunction : public Root {
           len = irs::detail::ExcludeBlock(_excludes, docs, scores, len);
         }
         if (_has_non_essential) {
-          View<doc_id_t> cand_docs{docs, len};
-          View<score_t> cand_scores{scores, len};
-          ProcessNonEssential(cand_docs, cand_scores);
-          len = static_cast<uint32_t>(cand_docs.count);
+          len = ProcessNonEssential(docs, scores, len);
         } else {
           _num_candidates += len;
         }
@@ -404,7 +374,7 @@ class PrunedDisjunction : public Root {
   void ScoreAndCollectWindow(LoserScoreCollector& collector, doc_id_t min,
                              doc_id_t max) {
     SDB_ASSERT(_has_non_essential);
-    auto& top = _sorted[_first_essential]->leaf;
+    auto& top = LeafOf(_sorted[_first_essential]);
     if (_num_essential == 1) {
       ProcessSingleEssential(collector, top, max);
       return;
@@ -417,45 +387,25 @@ class PrunedDisjunction : public Root {
     }
 
     max = std::min(min + irs::detail::kWindowDocs, max);
-    ProcessEssential([&](Entry* entry) IRS_FORCE_INLINE {
-      entry->leaf.Fill(min, max, _mask, _scores);
+    ProcessEssential([&](Clause* clause) IRS_FORCE_INLINE {
+      LeafOf(clause).Fill(min, max, _mask, _scores);
     });
     if constexpr (kExcludes) {
       _excludes.Remove(min, max, _mask, _scores, score_t{0});
     }
 
-    const auto count = DrainCandidates(min);
-    View<doc_id_t> cand_docs{_cand_docs, count};
-    View<score_t> cand_scores{_cand_scores, count};
-    ProcessNonEssential(cand_docs, cand_scores);
-    if (cand_docs.count != 0) {
-      _admit.AddDocs(collector, _cand_docs, cand_docs.count, _cand_scores);
+    const auto count = ProcessNonEssential(
+      _cand_docs, _cand_scores, static_cast<uint32_t>(DrainCandidates(min)));
+    if (count != 0) {
+      _admit.AddDocs(collector, _cand_docs, count, _cand_scores);
     }
   }
-  static_assert(kDrainLanes >= kDrainBits);
 
-
-#ifdef __AVX2__
-
-#endif
-
-
-  template<typename Docs, typename Scores>
-  static void FilterCompetitive(Docs& docs, Scores& scores,
-                                score_t score_threshold) {
-    SDB_ASSERT(score_threshold > 0);
-    const auto out = irs::detail::FilterScores(
-      docs.data, scores.data, static_cast<uint32_t>(docs.size()),
-      score_threshold);
-    docs.resize(out);
-    scores.resize(out);
-  }
-
-  template<typename Docs, typename Scores>
-  void ProcessNonEssential(Docs& cand_docs, Scores& cand_scores) {
-    const auto candidates = static_cast<uint32_t>(cand_docs.size());
+  uint32_t ProcessNonEssential(doc_id_t* docs, score_t* scores,
+                               uint32_t count) {
+    const auto candidates = count;
     if (candidates == 0) {
-      return;
+      return 0;
     }
     _num_candidates += candidates;
     const score_t threshold = _collector->ScoreThreshold();
@@ -467,19 +417,21 @@ class PrunedDisjunction : public Root {
     };
 
     for (size_t i = _first_essential; i-- != 0;) {
-      auto& entry = *_sorted[i];
+      auto& clause = *_sorted[i];
       const auto score_threshold =
-        threshold - static_cast<score_t>(entry.prefix_score_sum);
+        threshold - static_cast<score_t>(clause.prefix_score_sum);
       if (score_threshold > 0) {
-        FilterCompetitive(cand_docs, cand_scores, score_threshold);
-        if (cand_docs.empty()) {
+        count = irs::detail::FilterScores(docs, scores, count, score_threshold);
+        if (count == 0) {
           give_up(i);
-          return;
+          return 0;
         }
       }
-      Observe(entry, candidates, cand_docs.size());
-      entry.leaf.ScoreCandidates(cand_docs, cand_scores, i >= _first_required);
+      Observe(clause, candidates, count);
+      count = LeafOf(&clause).ScoreCandidates(docs, scores, count,
+                                              i >= _first_required);
     }
+    return count;
   }
 
   LoserScoreCollector* _collector = nullptr;

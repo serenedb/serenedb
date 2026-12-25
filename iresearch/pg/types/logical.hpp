@@ -24,7 +24,6 @@
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/inet/inet_type.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <string_view>
 

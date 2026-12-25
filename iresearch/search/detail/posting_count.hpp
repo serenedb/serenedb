@@ -49,6 +49,14 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, bool has_score_bounds, bool has_freq);
+
+  doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts);
+};
+
+template<typename InputType>
+void PostingCount<InputType>::Prepare(const PostingMeta& meta,
+                                      const duckdb::InputFile* doc_in,
                                       IndexFeatures layout,
                                       bool has_score_bounds, bool has_freq) {
   this->SetFreqLen(has_freq);
@@ -57,7 +65,9 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
   }
 }
 
-doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts) {
+template<typename InputType>
+doc_id_t PostingCount<InputType>::Count(doc_id_t min, doc_id_t max,
+                                        uint32_t* IRS_RESTRICT counts) {
   SDB_ASSERT(min < max);
 
   if (!this->Start(min, max)) {
@@ -87,7 +97,8 @@ doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts) {
     }
   }
 }
-};
 
+extern template class PostingCount<duckdb::MemoryReader>;
+extern template class PostingCount<duckdb::InputFileReader>;
 
 }  // namespace irs::detail

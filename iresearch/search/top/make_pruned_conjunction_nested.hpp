@@ -19,30 +19,20 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include <algorithm>
-#include <cmath>
-#include <limits>
 
 #include <memory>
 #include <span>
 #include <tuple>
-#include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/probe/boolean_window.hpp"
 #include "iresearch/search/probe/leaves.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/search/top/disjunction_leaves.hpp"
 #include "iresearch/search/top/make.hpp"
@@ -51,32 +41,18 @@
 #include "iresearch/search/top/pruned_clause.hpp"
 #include "iresearch/search/top/pruned_conjunction.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::top {
 
 template<typename P>
 Root::ptr NestedPrunedConjunctionMaker<P>::Make(
-      phrase_clauses[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
-      if (!phrase_clauses[i]) {
-        return {};
-      }
-      continue;
-    }
-    if (clauses[i].constant == nullptr) {
-      continue;
-    }
-    fills[i] = clauses[i].constant->PlanFill(ScoredOf(ctx), merge);
-    if (!fills[i]) {
-      return {};
-    }
-  }
-  const auto* const doc = irs::detail::DocOf(
-    irs::detail::FieldOf(clauses.front().terms.front(), nullptr));
-  const bool posting_lead = clauses.front().terms.size() == 1;
+  NestedPlan& plan, irs::detail::Exclusion& exclusion,
+  const SegmentView& segment, const Context& ctx) {
+  const auto& clauses = plan.clauses;
   const auto size = clauses.size();
-  const auto walks = constants ? Walks::Never : Walks::Learned;
+  const auto& first = clauses.front();
+  const auto* const doc = irs::detail::DocOf(*first.terms.front().state.reader);
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedClause<Input>;
     using Group = probe::OrLeaves<Leaf, 0, true>;
@@ -98,16 +74,14 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     const auto erased = [&](size_t i) -> PrunedClause::ptr {
       const auto& clause = clauses[i];
       if (clause.phrase != nullptr) {
-        return std::move(phrase_clauses[i]);
+        return std::move(plan.phrases[i]);
       }
       if (clause.constant != nullptr) {
         return std::make_unique<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
           std::forward_as_tuple(size_t{1},
-                                [&](fill::Erased& leaf, size_t) {
-                                  leaf = fill::Erased{std::move(fills[i])};
-                                }),
-          irs::detail::Scored{merge, 0}, clause.bound);
+                                fill::TakeNodes{std::span{&plan.fills[i], 1}}),
+          irs::detail::Scored{ScoreMergeType::Sum, 0}, clause.bound);
       }
       if (clause.terms.size() == 1) {
         const auto& posting = clause.terms.front();
@@ -121,26 +95,24 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     };
     const auto build = [&]<typename Lead, typename Others>(
                          auto&& lead, auto&& others_args) -> Root::ptr {
-      if (excludes.empty() && exclude_filters.empty()) {
-        return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
-                         utils::Empty>(ctx, walks, ctx.fetcher, size,
-                                       std::piecewise_construct,
-                                       std::forward<decltype(lead)>(lead),
-                                       others_args, std::forward_as_tuple());
-      }
-      const uint64_t lead_docs = clauses.front().docs;
-      return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, lead_docs, lead_docs,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+      const auto shape = [&]<typename Exclude>(auto&& excluded) -> Root::ptr {
         return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
                          Exclude>(
-          ctx, walks, ctx.fetcher, size, std::piecewise_construct,
+          ctx, plan.walks, ctx.fetcher, size, std::piecewise_construct,
           std::forward<decltype(lead)>(lead), others_args,
-          std::forward<decltype(negated)>(negated));
-      });
+          std::forward<decltype(excluded)>(excluded));
+      };
+      if constexpr (irs::detail::kMayExcludeNothing<P>) {
+        if (exclusion.Empty()) {
+          return shape.template operator()<utils::Empty>(
+            std::forward_as_tuple());
+        }
+      }
+      return irs::detail::BuildExclusion<Root::ptr, P>(exclusion, segment,
+                                                       shape);
     };
     const auto make = [&]<typename Lead>(auto&& lead) -> Root::ptr {
-      if (constants || phrases) {
+      if (plan.erased) {
         return build.template operator()<Lead, PrunedLeaves<ErasedClause>>(
           std::forward<decltype(lead)>(lead),
           [&](size_t i) { return std::make_tuple(erased(i + 1)); });
@@ -152,11 +124,9 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
           return std::make_tuple(clause.terms.size(), each(clause));
         });
     };
-    const auto& first = clauses.front();
-    if (posting_lead) {
+    if (first.terms.size() == 1) {
       const auto& posting = first.terms.front();
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
       return make.template operator()<PostingPrunedLead<Input>>(
         std::forward_as_tuple(posting.state.cookie, doc,
                               irs::detail::LayoutOf(own), segment, own,

@@ -18,7 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-static constexpr uint32_t kWindow = 64;
+#include "iresearch/formats/posting/block_index.hpp"
+
+#include <algorithm>
+
+#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/simd.hpp"
+
+namespace irs {
+namespace {
+
+constexpr uint32_t kWindow = 64;
 
 template<size_t W>
 IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
@@ -28,7 +38,10 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
                          static_cast<uint16_t>(value));
 }
 
-           uint8_t flags) noexcept {
+}  // namespace
+
+void BlockIndex::Reset(const byte_type* data, uint32_t blocks,
+                       BlockIndexShape shape, uint8_t flags) noexcept {
   SDB_ASSERT(blocks != 0);
   SDB_ASSERT(reinterpret_cast<uintptr_t>(data) % sizeof(uint32_t) == 0);
   const uint64_t n = blocks;
@@ -61,8 +74,7 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
   }
 }
 
-IRS_NO_INLINE uint32_t FindAfter(uint32_t from,
-                                 doc_id_t target) const noexcept {
+uint32_t BlockIndex::FindAfter(uint32_t from, doc_id_t target) const noexcept {
   const auto n = _blocks;
   if (_narrow) {
     return FindNarrow(from, target);
@@ -104,7 +116,7 @@ IRS_NO_INLINE uint32_t FindAfter(uint32_t from,
   return b;
 }
 
-uint32_t FindNarrow(uint32_t from, doc_id_t target) const noexcept {
+uint32_t BlockIndex::FindNarrow(uint32_t from, doc_id_t target) const noexcept {
   const auto runs = Runs(_blocks);
   auto r = from / kRun;
   if (_run_last[r] < target) {
@@ -129,3 +141,4 @@ uint32_t FindNarrow(uint32_t from, doc_id_t target) const noexcept {
   return std::max(from, r * kRun + CountLess<kRun>(_last16 + r * kRun, rel));
 }
 
+}  // namespace irs

@@ -18,19 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-template<typename InputType, typename Prefix, typename Size>
-const byte_type* FetchStraddling(InputType& in, uint32_t* buf, Prefix&& prefix,
-                                 Size&& size) {
+#include "iresearch/formats/posting/block_io.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace irs::block_io {
+namespace {
+
+const byte_type* FetchStraddling(duckdb::InputFileReader& in, uint32_t* buf,
+                                 BlockShape shape) {
   SDB_ASSERT(buf != nullptr);
   auto* const data = reinterpret_cast<byte_type*>(buf);
-  data[0] = in.template Read<byte_type>();
+  data[0] = in.Read<byte_type>();
   data[1] = 0;
   data[2] = 0;
-  const uint32_t head = prefix(data[0]);
+  const uint32_t head = shape.Prefix(data[0]);
   if (head > 1) {
     in.ReadData(data + 1, head - 1);
   }
-  const uint32_t total = size(data);
+  const uint32_t total = shape.Size(data);
   SDB_ASSERT(head <= total && total <= block_codec::kMaxBlockBytes);
   if (total > head) {
     in.ReadData(data + head, total - head);
@@ -39,33 +46,34 @@ const byte_type* FetchStraddling(InputType& in, uint32_t* buf, Prefix&& prefix,
   return data;
 }
 
-template<typename InputType, typename Prefix>
-const byte_type* PeekHeader(InputType& in, Prefix& prefix) {
+const byte_type* PeekHeader(duckdb::InputFileReader& in, BlockShape shape) {
   const auto* const token = in.Peek(1);
-  return token ? in.Peek(std::max<uint32_t>(prefix(token[0]), 3)) : nullptr;
+  return token ? in.Peek(std::max<uint32_t>(shape.Prefix(token[0]), 3))
+               : nullptr;
 }
 
-template<typename InputType, typename Prefix, typename Size>
-IRS_NO_INLINE Encoded<InputType> BeginShort(InputType& in, uint32_t* buf,
-                                            Prefix prefix, Size size) {
-  if (const auto* const header = PeekHeader(in, prefix)) {
+}  // namespace
+
+Encoded<duckdb::InputFileReader> BeginShort(duckdb::InputFileReader& in,
+                                            uint32_t* buf, BlockShape shape) {
+  if (const auto* const header = PeekHeader(in, shape)) {
     if (const auto* const block =
-          in.Peek(size(header) + block_codec::kInSlack)) {
+          in.Peek(shape.Size(header) + block_codec::kInSlack)) {
       return {block, &in};
     }
   }
-  return {FetchStraddling(in, buf, prefix, size), nullptr};
+  return {FetchStraddling(in, buf, shape), nullptr};
 }
 
-template<typename InputType, typename Prefix, typename Size>
-IRS_NO_INLINE void PassShort(InputType& in, Prefix prefix, Size size) {
-  if (const auto* const header = PeekHeader(in, prefix)) {
-    if (const auto total = size(header); in.Peek(total)) {
+void PassShort(duckdb::InputFileReader& in, BlockShape shape) {
+  if (const auto* const header = PeekHeader(in, shape)) {
+    if (const auto total = shape.Size(header); in.Peek(total)) {
       in.Consume(total);
       return;
     }
   }
   uint32_t buf[kEncWords];
-  FetchStraddling(in, buf, prefix, size);
+  FetchStraddling(in, buf, shape);
 }
 
+}  // namespace irs::block_io

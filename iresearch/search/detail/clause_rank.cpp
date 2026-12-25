@@ -18,3 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/search/detail/clause_rank.hpp"
+
+#include <absl/algorithm/container.h>
+
+namespace irs::detail {
+
+void SortByCost(std::span<ClauseRank> ranks) noexcept {
+  absl::c_sort(ranks, [](const ClauseRank& lhs, const ClauseRank& rhs) {
+    return lhs.cost < rhs.cost;
+  });
+}
+
+void SortByBound(std::span<LeafBound> bounds) noexcept {
+  absl::c_sort(bounds, [](const LeafBound& lhs, const LeafBound& rhs) {
+    return lhs.max > rhs.max;
+  });
+}
+
+}  // namespace irs::detail

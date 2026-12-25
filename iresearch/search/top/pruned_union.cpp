@@ -18,24 +18,67 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-static constexpr double kDrainCost = 1.5;
-static constexpr double kAdmitCost = 0.3;
-static constexpr double kProbeCost = 6;
-static constexpr double kDecodeCost = 0.2;
-static constexpr double kCallCost = 15;
-static constexpr double kDenseSecond = 2;
-static constexpr double kDenseWindowPostings = 96;
-static constexpr double kDenseSinglePostings = 400;
-static constexpr double kSingleSurvival = 0.75;
-static constexpr double kPromoteGain = 0.75;
-static constexpr uint32_t kSingleSampleEvery = 4;
-static constexpr uint64_t kMinCandidates = doc_limits::kBlockSize;
-static constexpr uint32_t kDrainBits = 4;
-static bool DenseDrain(size_t count, uint64_t live) noexcept {
+#include "iresearch/search/top/pruned_union.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <bit>
+#include <tuple>
+#include <utility>
+
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
+
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+
+namespace irs::top {
+namespace {
+
+constexpr double kDrainCost = 1.5;
+constexpr double kAdmitCost = 0.3;
+constexpr double kProbeCost = 6;
+constexpr double kDecodeCost = 0.2;
+constexpr double kCallCost = 15;
+constexpr double kDenseSecond = 2;
+constexpr double kDenseWindowPostings = 96;
+constexpr double kDenseSinglePostings = 400;
+constexpr double kSingleSurvival = 0.75;
+constexpr double kPromoteGain = 0.75;
+constexpr uint32_t kSingleSampleEvery = 4;
+constexpr uint64_t kMinCandidates = doc_limits::kBlockSize;
+constexpr uint32_t kDrainBits = 4;
+
+#ifdef __AVX2__
+bool DenseDrain(size_t count, uint64_t live) noexcept {
   return count > kDrainBits * std::popcount(live);
 }
-bool Split(score_t score_threshold) {
-  absl::c_sort(_sorted, [](const Entry* lhs, const Entry* rhs) noexcept {
+#endif
+
+}  // namespace
+
+PrunedUnion::PrunedUnion(size_t size, doc_id_t docs)
+  : _sorted{size},
+    _docs_count{static_cast<double>(std::max<doc_id_t>(1, docs))},
+    _docs_end{std::max<doc_id_t>(1, docs)} {}
+
+void PrunedUnion::RankRoots(std::span<irs::detail::LeafBound> roots) {
+  absl::c_sort(roots, [](const auto& lhs, const auto& rhs) {
+    return std::tie(lhs.max, lhs.leaf) < std::tie(rhs.max, rhs.leaf);
+  });
+  _coarse_sums.reserve(roots.size());
+  double sum = 0;
+  for (uint32_t rank = 0; rank != roots.size(); ++rank) {
+    sum += roots[rank].max;
+    _coarse_sums.push_back(sum);
+    _sorted[roots[rank].leaf]->coarse_rank = rank;
+  }
+}
+
+bool PrunedUnion::Split(score_t score_threshold) {
+  absl::c_sort(_sorted, [](const Clause* lhs, const Clause* rhs) noexcept {
     return lhs->ratio < rhs->ratio;
   });
 
@@ -66,7 +109,7 @@ bool Split(score_t score_threshold) {
   return true;
 }
 
-void Finish(double threshold) noexcept {
+void PrunedUnion::Finish(double threshold) noexcept {
   _num_essential = _sorted.size() - _first_essential;
   _has_non_essential = _first_essential != 0;
 
@@ -87,15 +130,15 @@ void Finish(double threshold) noexcept {
   }
 }
 
-static double Survival(const Entry& entry) noexcept {
-  if (entry.candidates < kMinCandidates) {
+double PrunedUnion::Survival(const Clause& clause) noexcept {
+  if (clause.candidates < kMinCandidates) {
     return 0.0;
   }
-  return static_cast<double>(entry.probes) /
-         static_cast<double>(entry.candidates);
+  return static_cast<double>(clause.probes) /
+         static_cast<double>(clause.candidates);
 }
 
-bool WindowPath(size_t first) const noexcept {
+bool PrunedUnion::WindowPath(size_t first) const noexcept {
   if (_sorted.size() - first < 2) {
     return false;
   }
@@ -114,10 +157,7 @@ bool WindowPath(size_t first) const noexcept {
          kDenseSecond * _docs_count;
 }
 
-bool DensePromotion(size_t first, bool single) const noexcept {
-  if constexpr (kExcludes) {
-    return false;
-  }
+bool PrunedUnion::DensePromotion(size_t first, bool single) const noexcept {
   const double postings = _postings * irs::detail::kWindowDocs / _docs_count;
   if (!single) {
     return postings >= kDenseWindowPostings;
@@ -127,26 +167,26 @@ bool DensePromotion(size_t first, bool single) const noexcept {
          Survival(*_sorted[first - 1]) >= kSingleSurvival;
 }
 
-double Cost(double fill, size_t first, double scale, double windows,
-            bool single) const noexcept {
+double PrunedUnion::Cost(double fill, size_t first, double scale,
+                         double windows, bool single) const noexcept {
   if (first == 0) {
     return fill * (1 + kAdmitCost);
   }
   double cost = fill * (1 + (single ? kAdmitCost : kDrainCost));
   for (size_t i = 0; i != first; ++i) {
-    const auto& entry = *_sorted[i];
-    const double probes = fill * Survival(entry);
-    const double docs = entry.cost * scale;
+    const auto& clause = *_sorted[i];
+    const double probes = fill * Survival(clause);
+    const double docs = clause.cost * scale;
     cost += probes * kProbeCost + windows * kCallCost +
             std::min(docs, probes * doc_limits::kBlockSize) * kDecodeCost;
   }
   return cost;
 }
 
-bool Promote(doc_id_t span) noexcept {
+bool PrunedUnion::Promote(doc_id_t span, bool excludes) noexcept {
   const size_t scored = _first_essential;
   const bool single = _sorted.size() - scored == 1;
-  if (!WindowPath(scored) && !DensePromotion(scored, single)) {
+  if (!WindowPath(scored) && (excludes || !DensePromotion(scored, single))) {
     return false;
   }
   const double scale = static_cast<double>(span) / _docs_count;
@@ -171,7 +211,7 @@ bool Promote(doc_id_t span) noexcept {
   return _first_essential != scored;
 }
 
-bool Saturating() const noexcept {
+bool PrunedUnion::Saturating() const noexcept {
   uint64_t postings = 0;
   for (size_t i = _first_essential; i != _sorted.size(); ++i) {
     postings += _sorted[i]->cost;
@@ -179,7 +219,7 @@ bool Saturating() const noexcept {
   return postings >= static_cast<uint32_t>(_docs_end);
 }
 
-bool Refines(score_t threshold) const noexcept {
+bool PrunedUnion::Refines(score_t threshold) const noexcept {
   double exact = 0;
   for (size_t i = 0; i != _first_essential; ++i) {
     exact += _sorted[i]->coarse ? 0 : _sorted[i]->max_score;
@@ -189,7 +229,8 @@ bool Refines(score_t threshold) const noexcept {
          static_cast<double>(threshold);
 }
 
-size_t DrainCandidates(doc_id_t min) {
+size_t PrunedUnion::DrainCandidates(doc_id_t min) {
+  static_assert(kDrainLanes >= kDrainBits);
   constexpr auto kBits = irs::detail::kWindowBits;
   auto live = LiveWordMask(_mask, irs::detail::kWindowWords);
 #ifdef __AVX2__
@@ -228,7 +269,9 @@ size_t DrainCandidates(doc_id_t min) {
   return count;
 }
 
-IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live) {
+#ifdef __AVX2__
+IRS_TARGET_AVX512 size_t PrunedUnion::DrainCompress(doc_id_t min,
+                                                    uint64_t live) {
   constexpr auto kBits = irs::detail::kWindowBits;
   const __m512i lanes =
     _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
@@ -253,3 +296,6 @@ IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live) {
   }
   return count;
 }
+#endif
+
+}  // namespace irs::top

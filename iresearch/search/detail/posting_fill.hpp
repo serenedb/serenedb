@@ -65,23 +65,22 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               IndexFeatures layout, bool has_score_bounds, bool has_freq) {
+               IndexFeatures layout, bool has_score_bounds, bool has_freq);
+
+  doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask);
 
   uint64_t CountIn(doc_id_t min, doc_id_t max,
+                   const uint64_t* IRS_RESTRICT live);
+
+  doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask);
 
   template<ScoreMergeType M>
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
-                     score_t* IRS_RESTRICT scores, score_t constant) {
-    return FillScored(min, max, mask, [=](size_t offset) IRS_FORCE_INLINE {
-      Merge<M>(scores[offset], constant);
-    });
-  }
-  uint32_t Keep(const doc_id_t* in, uint32_t n, doc_id_t* out) {
-    return Sift<true>(in, n, out);
-  }
-  uint32_t Drop(const doc_id_t* in, uint32_t n, doc_id_t* out) {
-    return Sift<false>(in, n, out);
-  }
+                     score_t* IRS_RESTRICT scores, score_t constant);
+
+  uint32_t Keep(const doc_id_t* in, uint32_t n, doc_id_t* out);
+
+  uint32_t Drop(const doc_id_t* in, uint32_t n, doc_id_t* out);
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) {
     if (!Reach(target, target)) [[unlikely]] {
@@ -132,14 +131,10 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     if (target <= _last) [[likely]] {
       return true;
     }
-    return SeekToLeaf(target, [this, end](doc_id_t prev) IRS_FORCE_INLINE {
-      if (prev != _last) [[unlikely]] {
-        HintUntil(end);
+    return ReadTo(target, end);
   }
-    Load(prev);
-  });
-}
 
+  bool ReadTo(doc_id_t target, doc_id_t end);
 
   IRS_NO_INLINE void HintUntil(doc_id_t end) {
     SDB_ASSERT(_left_in_list != 0 && _walk.Armed() && !_walk.Pending());
@@ -450,6 +445,11 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   bool _batches = true;
 };
 
+template<typename InputType>
+void PostingFill<InputType>::Prepare(const PostingMeta& meta,
+                                     const duckdb::InputFile* doc_in,
+                                     IndexFeatures layout,
+                                     bool has_score_bounds, bool has_freq) {
   this->SetFreqLen(has_freq);
   if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
     this->SetInline(meta);
@@ -459,7 +459,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 }
 
-doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+template<typename InputType>
+doc_id_t PostingFill<InputType>::FillOr(doc_id_t min, doc_id_t max,
+                                        uint64_t* IRS_RESTRICT mask) {
   return Walk(
     min, max,
     [&](uint32_t offset)
@@ -477,6 +479,8 @@ doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     });
 }
 
+template<typename InputType>
+uint64_t PostingFill<InputType>::CountIn(doc_id_t min, doc_id_t max,
                                          const uint64_t* IRS_RESTRICT live) {
   const uint32_t from = min;
   uint64_t total = 0;
@@ -506,7 +510,9 @@ doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
   return total;
 }
 
-doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+template<typename InputType>
+doc_id_t PostingFill<InputType>::FillAndNot(doc_id_t min, doc_id_t max,
+                                            uint64_t* IRS_RESTRICT mask) {
   return Walk(
     min, max,
     [&](uint32_t offset)
@@ -524,5 +530,52 @@ doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     });
 }
 
+template<typename InputType>
+template<ScoreMergeType M>
+doc_id_t PostingFill<InputType>::FillMerge(doc_id_t min, doc_id_t max,
+                                           uint64_t* IRS_RESTRICT mask,
+                                           score_t* IRS_RESTRICT scores,
+                                           score_t constant) {
+  return FillScored(min, max, mask, [=](size_t offset) IRS_FORCE_INLINE {
+    Merge<M>(scores[offset], constant);
+  });
+}
+
+template<typename InputType>
+uint32_t PostingFill<InputType>::Keep(const doc_id_t* in, uint32_t n,
+                                      doc_id_t* out) {
+  return Sift<true>(in, n, out);
+}
+
+template<typename InputType>
+uint32_t PostingFill<InputType>::Drop(const doc_id_t* in, uint32_t n,
+                                      doc_id_t* out) {
+  return Sift<false>(in, n, out);
+}
+
+template<typename InputType>
+bool PostingFill<InputType>::ReadTo(doc_id_t target, doc_id_t end) {
+  return SeekToLeaf(target, [this, end](doc_id_t prev) IRS_FORCE_INLINE {
+    if (prev != _last) [[unlikely]] {
+      HintUntil(end);
+    }
+    Load(prev);
+  });
+}
+
+extern template class PostingFill<duckdb::MemoryReader>;
+extern template class PostingFill<duckdb::InputFileReader>;
+extern template doc_id_t
+PostingFill<duckdb::MemoryReader>::FillMerge<ScoreMergeType::Sum>(
+  doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
+extern template doc_id_t
+PostingFill<duckdb::MemoryReader>::FillMerge<ScoreMergeType::Max>(
+  doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
+extern template doc_id_t
+PostingFill<duckdb::InputFileReader>::FillMerge<ScoreMergeType::Sum>(
+  doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
+extern template doc_id_t
+PostingFill<duckdb::InputFileReader>::FillMerge<ScoreMergeType::Max>(
+  doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT, score_t* IRS_RESTRICT, score_t);
 
 }  // namespace irs::detail

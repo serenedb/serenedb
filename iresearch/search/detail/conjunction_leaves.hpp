@@ -19,12 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include <absl/algorithm/container.h>
 
 #include <bit>
+#include <cstdint>
 #include <span>
 #include <utility>
 
+#include "iresearch/search/detail/clause_rank.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
@@ -86,10 +87,12 @@ class ConjunctionLeaves {
   template<typename Index, typename Estimate, typename Make, typename Emit>
   ConjunctionLeaves(size_t size, Index&& index, Estimate&& estimate,
                     Make&& make, Emit&& emit)
-    : ConjunctionLeaves{
-        SortBy(
-          Order{size, [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
-          estimate),
+    : ConjunctionLeaves{Sorted(Order{size,
+                                     [&](ClauseRank& rank, size_t i) noexcept {
+                                       const uint32_t clause = index(i);
+                                       rank = {.cost = estimate(clause),
+                                               .clause = clause};
+                                     }}),
                         make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;
@@ -130,23 +133,20 @@ class ConjunctionLeaves {
   Leaf& Lead() noexcept { return _leaves.front(); }
 
  private:
+  using Order = containers::Fixed<ClauseRank, N>;
 
-  template<typename Estimate>
-  static const Order& SortBy(Order&& order, Estimate& estimate) {
-    absl::c_sort(order, [&](uint32_t lhs, uint32_t rhs) {
-      return estimate(lhs) < estimate(rhs);
-    });
+  static const Order& Sorted(Order&& order) noexcept {
+    SortByCost(order);
     return order;
   }
-  using Order = containers::Fixed<uint32_t, N>;
 
   template<typename Make, typename Emit>
   ConjunctionLeaves(const Order& order, Make& make, Emit& emit)
     : _leaves{order.size(), std::piecewise_construct,
-              [&](size_t i) { return make(order[i]); }} {
+              [&](size_t i) { return make(order[i].clause); }} {
     SDB_ASSERT(!_leaves.empty());
     for (size_t i = 0; i != _leaves.size(); ++i) {
-      emit(order[i], _leaves[i]);
+      emit(order[i].clause, _leaves[i]);
     }
     if constexpr (kMergeable) {
       if (_leaves.size() > 1) {

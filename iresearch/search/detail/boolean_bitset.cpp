@@ -18,8 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-inline bool ClauseTerms(const QueryBuilder& child,
-                        std::vector<PostingClause>& terms) {
+#include "iresearch/search/detail/boolean_bitset.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <vector>
+
+#include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/detail/exclusion_of.hpp"
+#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/utils/down_cast.hpp"
+
+namespace irs::detail {
+namespace {
+
+bool ClauseTerms(const QueryBuilder& child, std::vector<PostingClause>& terms) {
   if (child.Kind() != QueryKind::Terms) {
     return false;
   }
@@ -37,15 +50,14 @@ inline bool ClauseTerms(const QueryBuilder& child,
   return true;
 }
 
-template<typename Term>
-bool CollectConjunctionBuckets(std::span<const Term> terms,
+bool CollectConjunctionBuckets(std::span<const PostingClause> terms,
                                std::span<const QueryBuilder::ptr> filters,
-                               const TermReader* field, BitsetBuckets& out) {
+                               BitsetBuckets& out) {
   out.must.reserve(terms.size() + filters.size());
   return VisitOrderedOf(
     terms, filters, true, 0, std::numeric_limits<size_t>::max(),
-    [&](const Term& term) {
-      out.must.emplace_back().emplace_back(ClauseOf(term, field));
+    [&](const PostingClause& term) {
+      out.must.emplace_back().emplace_back(term);
       return true;
     },
     [&](const QueryBuilder& child) {
@@ -53,30 +65,23 @@ bool CollectConjunctionBuckets(std::span<const Term> terms,
     });
 }
 
-template<typename Term>
-void CollectExcludeBuckets(std::span<const Term> terms,
-                           std::span<const QueryBuilder::ptr> filters,
-                           const TermReader* field, doc_id_t docs_count,
-                           BitsetBuckets& out, ExcludeFills& fills) {
-  irs::containers::ReserveMore(out.must_not, terms.size());
-  for (size_t i = 0; i != terms.size(); ++i) {
-    out.must_not.emplace_back(ClauseOf(terms[i], field));
-  }
-  irs::containers::ReserveMore(fills.children, filters.size());
+double ExcludeFillsCost(std::span<const QueryBuilder::ptr> filters,
+                        doc_id_t docs_count) noexcept {
+  double cost = 0;
   for (const auto& child : filters) {
     SDB_ASSERT(child);
     const auto clause = ChildClauseCost(*child, docs_count);
-    fills.cost +=
-      clause.fill +
+    cost += clause.fill +
             static_cast<double>(SegmentWindows(docs_count)) *
               (clause.nested ? kEagerNestedWindowCost : kEagerChildWindowCost);
-          fills.children.emplace_back(child.get());
   }
+  return cost;
 }
 
-inline bool PlanExcludeFills(const ExcludeFills& fills, BitsetBuckets& out) {
-  out.exclude_fills.reserve(fills.children.size());
-  for (const auto* child : fills.children) {
+bool PlanExcludeFills(std::span<const QueryBuilder::ptr> filters,
+                      BitsetBuckets& out) {
+  out.exclude_fills.reserve(filters.size());
+  for (const auto& child : filters) {
     auto node = child->PlanFill({}, ScoreMergeType::Noop);
     if (!node) {
       return false;
@@ -86,13 +91,13 @@ inline bool PlanExcludeFills(const ExcludeFills& fills, BitsetBuckets& out) {
   return true;
 }
 
-inline bool TakeExclusionFold(const BitsetBuckets& buckets,
-                              const ExcludeFills& fills, const FoldEmit& emit,
-                              const ExcludeCosts<PostingClause>& exclusion,
+bool TakeExclusionFold(const BitsetBuckets& buckets, bool fills,
+                       double fills_cost, const FoldEmit& emit,
+                       const ExcludeCosts& exclusion,
                        const duckdb::InputFile* doc, doc_id_t docs_count,
                        uint64_t candidates) noexcept {
-if (fills.children.empty() && buckets.masked == nullptr &&
-    !buckets.NeedsSet() && !buckets.DenseLead(docs_count)) {
+  if (!fills && buckets.masked == nullptr && !buckets.NeedsSet() &&
+      !buckets.DenseLead(docs_count)) {
     return TakeTermsFold(buckets, doc, docs_count);
   }
   const auto words = static_cast<double>(SegmentWords(docs_count));
@@ -112,7 +117,7 @@ if (fills.children.empty() && buckets.masked == nullptr &&
     cost +=
       PostingBuildCost(clause.state.cookie.docs_count, docs_count, kClearCost);
   }
-  cost += fills.cost + emit.word * words +
+  cost += fills_cost + emit.word * words +
           (emit.docs ? DocsEmitCost(docs, words) : 0.0);
   double walk =
     static_cast<double>(WalkConjunctionCost(buckets.must, 0, candidates)) +
@@ -127,68 +132,71 @@ if (fills.children.empty() && buckets.masked == nullptr &&
   return TakeFold(cost < walk, terms, doc, docs_count);
 }
 
-template<typename Result, typename P = NoPins>
-Result MakeBooleanBitset(const BooleanGroups& groups,
-                         const SegmentView& segment, TableFilter* table,
-                         doc_id_t span) {
-  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  if (span < docs_count) {
-    return {};
+}  // namespace
+
+std::optional<BitsetBuckets> PlanConjunctionFold(
+  std::span<const PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment) {
+  SDB_ASSERT(terms.size() + filters.size() > 1);
+  BitsetBuckets buckets;
+  if (!CollectConjunctionBuckets(terms, filters, buckets) ||
+      !TakeConjunctionFold(buckets, SegmentDoc(segment),
+                           static_cast<doc_id_t>(segment.Docs()),
+                           HeadEstimate(terms, filters))) {
+    return std::nullopt;
   }
+  return buckets;
+}
+
+std::optional<BitsetBuckets> PlanBooleanFold(const BooleanGroups& groups,
+                                             const SegmentView& segment,
+                                             uint64_t fold_postings,
+                                             const FoldEmit& emit) {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  const auto* const doc = SegmentDoc(segment);
   if (groups.must.empty() && groups.must_filters.empty()) {
     if (groups.should.empty() || !groups.must_not.empty() ||
         !groups.must_not_filters.empty() ||
-        (!groups.should_filters.empty() && groups.should_fills == nullptr)) {
-      return {};
-    }
-    const auto* const doc = DocOf(FieldOf(groups.should.front(), nullptr));
-    if (!TakeBitset<Result>(groups.should, doc, docs_count)) {
-      return {};
+        (!groups.should_filters.empty() && groups.should_fills == nullptr) ||
+        !TakeBitset(groups.should, doc, docs_count, fold_postings)) {
+      return std::nullopt;
     }
     auto buckets = DisjunctionBuckets(groups.should, nullptr);
     if (groups.should_fills != nullptr) {
       buckets.fills = std::move(*groups.should_fills);
     }
-    return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count,
-                                     table);
+    return buckets;
   }
   if (!groups.should.empty() || !groups.should_filters.empty()) {
-    return {};
+    return std::nullopt;
   }
   SDB_ASSERT(groups.must.size() + groups.must_filters.size() > 1 ||
              !groups.must_not.empty() || !groups.must_not_filters.empty());
-  const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets;
-  if (!CollectConjunctionBuckets(groups.must, groups.must_filters, nullptr,
-                                 buckets)) {
-    return {};
-  }
   if (groups.must_not.empty() && groups.must_not_filters.empty()) {
-    if (!TakeConjunctionFold(buckets, doc, docs_count,
-                             HeadEstimate(groups.must, groups.must_filters))) {
-      return {};
-    }
-    return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count,
-                                     table);
+    return PlanConjunctionFold(groups.must, groups.must_filters, segment);
+  }
+  BitsetBuckets buckets;
+  if (!CollectConjunctionBuckets(groups.must, groups.must_filters, buckets)) {
+    return std::nullopt;
   }
   const auto candidates =
     IncludeCandidates(groups.must, groups.must_filters, segment);
   const auto split = SplitMask(groups.must_not_filters);
-  ExcludeFills fills;
-  CollectExcludeBuckets(groups.must_not, split.rest, nullptr, docs_count,
-                        buckets, fills);
+  buckets.must_not.assign(groups.must_not.begin(), groups.must_not.end());
+  auto fills_cost = ExcludeFillsCost(split.rest, docs_count);
   if (split.masked) {
     buckets.masked = &segment;
-    fills.cost += MaskClauseCost(segment, docs_count).fill;
+    fills_cost += MaskClauseCost(segment, docs_count).fill;
   }
-  const ExcludeCosts<PostingClause> exclusion{
-    groups.must_not, groups.must_not_filters, candidates, candidates,
+  const ExcludeCosts exclusion{groups.must_not, groups.must_not_filters,
+                               candidates,      candidates,
                                docs_count,      ExcludeUse::PerDoc};
-                             if (!TakeExclusionFold(buckets, fills, kFoldEmit<Result>, exclusion, doc,
-                                                    docs_count, candidates) ||
-                                 !PlanExcludeFills(fills, buckets)) {
-                               return {};
+  if (!TakeExclusionFold(buckets, !split.rest.empty(), fills_cost, emit,
+                         exclusion, doc, docs_count, candidates) ||
+      !PlanExcludeFills(split.rest, buckets)) {
+    return std::nullopt;
   }
-  return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count, table);
+  return buckets;
 }
 
+}  // namespace irs::detail

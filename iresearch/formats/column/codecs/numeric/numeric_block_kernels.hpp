@@ -18,6 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
+#include "iresearch/utils/bitpack.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
+
+namespace irs::codecs::numeric {
 
 template<typename U>
 using LaneRow = bitpack::Row<LaneWord<U>, kLanes<U>>;
@@ -200,6 +217,7 @@ IRS_TARGET_AVX512_VBMI2 void PackWideStacks(const U* IRS_RESTRICT in,
                                 [&]<unsigned J>(Stack& stack)
                                   IRS_FORCE_INLINE { stack = stacks[J]; });
 }
+#endif
 
 template<typename U, bool kAvx512, uint32_t W>
 consteval PackBlockKernel<U> PackBlockOf() noexcept {
@@ -226,7 +244,7 @@ bool PacksWithAvx512() noexcept {
 }
 
 template<typename U>
-inline const PackBlockKernel<U>* const kPackBlocks =
+const PackBlockKernel<U>* const kPackBlocks =
   PacksWithAvx512<U>() ? kPackBlocksOf<U, true>.data()
                        : kPackBlocksOf<U, false>.data();
 
@@ -308,6 +326,7 @@ IRS_TARGET_AVX512_VBMI2 void UnpackWideStacks(
     store.template operator()<1>();
   }
 }
+#endif
 
 template<typename U, bool kAvx512, uint32_t W>
 consteval UnpackBlockKernel<U> UnpackBlockOf() noexcept {
@@ -329,7 +348,8 @@ inline constexpr auto kUnpackBlocksOf =
   }(std::make_integer_sequence<uint32_t, kMaxBits<U> + 1>{});
 
 template<typename U>
-inline const UnpackBlockKernel<U>* const kUnpackBlocks =
+const UnpackBlockKernel<U>* const kUnpackBlocks =
   HasAvx512Vbmi2() ? kUnpackBlocksOf<U, true>.data()
                    : kUnpackBlocksOf<U, false>.data();
 
+}  // namespace irs::codecs::numeric

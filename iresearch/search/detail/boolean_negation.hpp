@@ -46,13 +46,13 @@ Result<Family> NegationMaker<Family, Ctx>::Make(
   }
 }
 
-template<typename Family, typename P, typename Ctx>
-Result<Family> MakeScoredNegation(
+template<typename Family, typename Ctx>
+Result<Family> ScoredNegationMaker<Family, Ctx>::Make(
   std::span<const PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, ScoreMergeType merge, score_t absorbed,
-  const Ctx& ctx) {
-  return BuildNegationWindow<Result<Family>, P>(
+  const SegmentView& segment, const Ctx& ctx, ScoreMergeType merge,
+  score_t absorbed) {
+  return BuildNegationWindow<Result<Family>>(
     excludes, exclude_filters, segment,
     [&]<typename Lead, typename Excludes>(auto&& lead,
                                           auto&& excluded) -> Result<Family> {

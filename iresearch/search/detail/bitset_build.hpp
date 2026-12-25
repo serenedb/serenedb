@@ -420,8 +420,7 @@ struct BitsetBuckets {
   }
 };
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
-                doc_id_t docs_count, BitsetStorage& bits);
-
+BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
+                          doc_id_t docs_count);
 
 }  // namespace irs::detail

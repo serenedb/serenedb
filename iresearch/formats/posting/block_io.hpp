@@ -63,27 +63,39 @@ struct Encoded {
   InputType* in;
 };
 
-template<typename InputType, typename Prefix, typename Size>
+struct BlockShape {
+  bool delta;
+  uint32_t len;
+
+  IRS_FORCE_INLINE uint32_t Prefix(uint32_t token) const noexcept {
+    return delta ? Codec::DeltaPrefix(token) : Codec::ValuesPrefix(token);
+  }
+
+  IRS_FORCE_INLINE uint32_t Size(const byte_type* p) const noexcept {
+    if (delta) {
+      return len == kBlock ? Codec::DeltaBlockSize(p)
+                           : Codec::DeltaTailSize(p, len);
+    }
+    return len == kBlock ? Codec::ValuesBlockSize(p)
+                         : Codec::ValuesTailSize(p, len);
+  }
+};
+
+Encoded<duckdb::InputFileReader> BeginShort(duckdb::InputFileReader& in,
+                                            uint32_t* buf, BlockShape shape);
+
+void PassShort(duckdb::InputFileReader& in, BlockShape shape);
+
+template<typename InputType>
 IRS_FORCE_INLINE Encoded<InputType> Begin(InputType& in, uint32_t* buf,
-                                          Prefix&& prefix, Size&& size) {
+                                          BlockShape shape) {
   if constexpr (InputType::CONTIGUOUS) {
     return {in.Current(), &in};
   } else if (const auto* const window = in.Peek(kEncBytes)) {
     return {window, &in};
   } else {
-    return BeginShort(in, buf, std::forward<Prefix>(prefix),
-                      std::forward<Size>(size));
+    return BeginShort(in, buf, shape);
   }
-}
-
-template<typename InputType>
-IRS_FORCE_INLINE Encoded<InputType> BeginDelta(InputType& in, uint32_t* buf,
-                                               bool full, uint32_t len) {
-  return Begin(
-    in, buf, [](uint32_t token) { return Codec::DeltaPrefix(token); },
-    [full, len](const byte_type* p) {
-      return full ? Codec::DeltaBlockSize(p) : Codec::DeltaTailSize(p, len);
-    });
 }
 
 template<typename InputType>
@@ -97,14 +109,14 @@ IRS_FORCE_INLINE void End(Encoded<InputType> encoded,
   }
 }
 
-template<typename InputType, typename Prefix, typename Size>
-IRS_FORCE_INLINE void Pass(InputType& in, Prefix&& prefix, Size&& size) {
+template<typename InputType>
+IRS_FORCE_INLINE void Pass(InputType& in, BlockShape shape) {
   if constexpr (InputType::CONTIGUOUS) {
-    in.Consume(size(in.Current()));
+    in.Consume(shape.Size(in.Current()));
   } else if (const auto* const window = in.Peek(kEncBytes)) {
-    in.Consume(size(window));
+    in.Consume(shape.Size(window));
   } else {
-    PassShort(in, std::forward<Prefix>(prefix), std::forward<Size>(size));
+    PassShort(in, shape);
   }
 }
 
@@ -266,7 +278,7 @@ IRS_FORCE_INLINE FillLeaf ReadTailForFill(
   uint32_t len, InputType& in, uint32_t* buf, uint64_t* holes, doc_id_t* out,
   doc_id_t prev, doc_id_t last = doc_limits::kInvalid) {
   SDB_ASSERT(1 <= len && len <= kBlock);
-  const auto encoded = BeginDelta(in, buf, len == kBlock, len);
+  const auto encoded = Begin(in, buf, {.delta = true, .len = len});
   const byte_type* end;
   const auto leaf = FillAt(len, encoded.begin, holes, out, prev, end, last);
   End(encoded, end);
@@ -291,9 +303,7 @@ IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
 template<typename InputType>
 IRS_FORCE_INLINE PostingBits ReadBlockDelta(InputType& in, uint32_t* buf,
                                             doc_id_t* out, doc_id_t prev) {
-  const auto encoded = Begin(
-    in, buf, [](uint32_t token) { return Codec::DeltaPrefix(token); },
-    [](const byte_type* p) { return Codec::DeltaBlockSize(p); });
+  const auto encoded = Begin(in, buf, {.delta = true, .len = kBlock});
   End(encoded, Codec::DecodeDeltaBlock(encoded.begin, prev, out));
   if constexpr (InputType::CONTIGUOUS) {
     if (block_codec::IsTokenBitset(encoded.begin[0])) {
@@ -314,7 +324,7 @@ IRS_FORCE_INLINE PostingBits ReadTailDeltaAt(uint32_t len, InputType& in,
   if (len == kBlock) {
     return ReadBlockDelta(in, buf, out, prev);
   }
-  const auto encoded = BeginDelta(in, buf, false, len);
+  const auto encoded = Begin(in, buf, {.delta = true, .len = len});
   End(encoded, Codec::DecodeDeltaTail(encoded.begin, len, prev, out));
   return {};
 }
@@ -328,9 +338,7 @@ IRS_FORCE_INLINE PostingBits ReadTailDelta(uint32_t len, InputType& in,
 
 template<uint32_t Add = 0, typename InputType>
 IRS_FORCE_INLINE void ReadBlock(InputType& in, uint32_t* buf, uint32_t* out) {
-  const auto encoded = Begin(
-    in, buf, [](uint32_t token) { return Codec::ValuesPrefix(token); },
-    [](const byte_type* p) { return Codec::ValuesBlockSize(p); });
+  const auto encoded = Begin(in, buf, {.delta = false, .len = kBlock});
   End(encoded, Codec::DecodeValuesBlock<Add>(encoded.begin, out));
 }
 
@@ -342,9 +350,7 @@ IRS_FORCE_INLINE void ReadTail(uint32_t len, InputType& in, uint32_t* buf,
     ReadBlock<Add>(in, buf, out);
     return;
   }
-  const auto encoded = Begin(
-    in, buf, [](uint32_t token) { return Codec::ValuesPrefix(token); },
-    [len](const byte_type* p) { return Codec::ValuesTailSize(p, len); });
+  const auto encoded = Begin(in, buf, {.delta = false, .len = len});
   End(encoded,
       Codec::DecodeValuesTail<Add>(encoded.begin, len, out + (kBlock - len)));
 }
@@ -362,21 +368,13 @@ IRS_FORCE_INLINE void DecodeTail(const byte_type* in, uint32_t len,
 
 template<typename InputType>
 IRS_FORCE_INLINE void SkipBlock(InputType& in) {
-  Pass(
-    in, [](uint32_t token) { return Codec::ValuesPrefix(token); },
-    [](const byte_type* p) { return Codec::ValuesBlockSize(p); });
+  Pass(in, {.delta = false, .len = kBlock});
 }
 
 template<typename InputType>
 IRS_FORCE_INLINE void SkipTail(uint32_t len, InputType& in) {
   SDB_ASSERT(1 <= len && len <= kBlock);
-  if (len == kBlock) {
-    SkipBlock(in);
-    return;
-}
-  Pass(
-    in, [](uint32_t token) { return Codec::ValuesPrefix(token); },
-    [len](const byte_type* p) { return Codec::ValuesTailSize(p, len); });
+  Pass(in, {.delta = false, .len = len});
 }
 
 }  // namespace irs::block_io

@@ -18,16 +18,45 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-inline constexpr double kNestedMatchesPerHit = 30.0;
-inline constexpr uint64_t kNestedOthersOverLead = 8;
-inline constexpr uint64_t kConstantLeadDensity = 16;
-inline bool BoundedPosting(const irs::detail::PostingClause& posting) noexcept {
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <iresearch/common/fault_points.hpp>
+#include <limits>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
+#include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/detail/exclusion_of.hpp"
+#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/top/make.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+namespace irs::top {
+namespace {
+
+constexpr double kNestedMatchesPerHit = 30.0;
+constexpr uint64_t kNestedOthersOverLead = 8;
+constexpr uint64_t kConstantLeadDensity = 16;
+
+bool BoundedPosting(const irs::detail::PostingClause& posting) noexcept {
   return irs::detail::ScoresOf(posting, nullptr) &&
          irs::detail::BoundsOf(*posting.state.reader);
 }
 
-inline bool BoundedDisjunction(const QueryBuilder& child,
-                               NestedClause& out) noexcept {
+bool BoundedDisjunction(const QueryBuilder& child, NestedClause& out) noexcept {
   if (child.Kind() != QueryKind::Boolean) {
     return false;
   }
@@ -48,7 +77,7 @@ inline bool BoundedDisjunction(const QueryBuilder& child,
   return true;
 }
 
-inline bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
+bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
                    const Context& ctx, NestedClause& out) {
   if (child.Kind() != QueryKind::Terms) {
     return false;
@@ -82,7 +111,7 @@ inline bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
   return true;
 }
 
-inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
+bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
   if (child.Kind() != QueryKind::Phrase) {
     return false;
   }
@@ -90,16 +119,16 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
   return true;
 }
 
+std::optional<NestedPlan> PlanNested(
   std::span<const irs::detail::PostingClause> terms,
-  std::span<const QueryBuilder::ptr> filters,
-  std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
+  const Context& ctx) {
   SDB_ASSERT(!filters.empty());
-  if (merge != ScoreMergeType::Sum || terms.size() + filters.size() < 2) {
-    return {};
+  if (terms.size() + filters.size() < 2) {
+    return std::nullopt;
   }
-  std::vector<NestedClause> clauses;
+  NestedPlan plan;
+  auto& clauses = plan.clauses;
   clauses.reserve(terms.size() + filters.size());
   if (!irs::detail::VisitOrderedOf(
         terms, filters, true, 0, std::numeric_limits<size_t>::max(),
@@ -117,7 +146,7 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
                  ConstantTerms(child, segment, ctx, clause) ||
                  PhraseOf(child, clause);
         })) {
-    return {};
+    return std::nullopt;
   }
   const auto lead = std::find_if(
     clauses.begin(), clauses.end(), [](const NestedClause& clause) {
@@ -127,7 +156,7 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
       std::any_of(clauses.begin(), lead, [](const NestedClause& clause) {
         return clause.phrase != nullptr;
       })) {
-    return {};
+    return std::nullopt;
   }
   std::rotate(clauses.begin(), lead, lead + 1);
   std::stable_partition(
@@ -146,58 +175,132 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
   }
   if (clauses.size() != 2 &&
       others < kNestedOthersOverLead * clauses.front().docs) {
-    return {};
+    return std::nullopt;
   }
   if (constants &&
       clauses.front().docs * kConstantLeadDensity < segment.Docs()) {
-    return {};
+    return std::nullopt;
   }
   const double matches =
     static_cast<double>(clauses.front().docs) * std::sqrt(share);
   if (matches < static_cast<double>(ctx.k) * kNestedMatchesPerHit) {
-    return {};
+    return std::nullopt;
   }
-  std::vector<fill::Node::ptr> fills(clauses.size());
-  std::vector<PrunedClause::ptr> phrase_clauses(clauses.size());
+  plan.walks = constants ? Walks::Never : Walks::Learned;
+  plan.erased = constants || phrases;
+  if (!plan.erased) {
+    return plan;
+  }
+  plan.fills.resize(clauses.size());
+  plan.phrases.resize(clauses.size());
   for (size_t i = 1; i != clauses.size(); ++i) {
     if (clauses[i].phrase != nullptr) {
-                          std::span<const QueryBuilder::ptr> exclude_filters,
-                          const SegmentView& segment, const Context& ctx, ScoreMergeType merge,
-                          uint32_t min_match) {
-  SDB_ASSERT(terms.size() + filters.size() > 1);
-  SDB_ASSERT(min_match != 0);
-  SDB_ASSERT(kExcludes || (excludes.empty() && exclude_filters.empty()));
-  if (merge != ScoreMergeType::Sum ||
-      uniformity != irs::detail::Terms::Bounded || min_match != 1) {
+      plan.phrases[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
+      if (!plan.phrases[i]) {
+        return std::nullopt;
+      }
+    } else if (clauses[i].constant != nullptr) {
+      plan.fills[i] =
+        clauses[i].constant->PlanFill(ScoredOf(ctx), ScoreMergeType::Sum);
+      if (!plan.fills[i]) {
+        return std::nullopt;
+      }
+    }
+  }
+  return plan;
+}
+
+ConjunctionPlan PlanConjunction(
+  std::span<const irs::detail::PostingClause> terms, const SegmentView& segment,
+  const Context& ctx) {
+  const uint32_t docs = segment.Docs();
+  const uint64_t lead_docs = terms.front().state.cookie.docs_count;
+  const bool dense = irs::detail::DenseConjunction(terms, docs);
+  ConjunctionPlan plan{.terms = terms};
+  plan.walks = !PruneByBounds(ctx) ? Walks::Always
+               : !dense && (terms.size() == 2 ||
+                            lead_docs * irs::detail::kScoreFirstInverse >= docs)
+                 ? Walks::Never
+                 : Walks::Learned;
+  if (dense) {
+    plan.joined.reserve(terms.size() - 1);
+    for (size_t i = 1; i != terms.size(); ++i) {
+      if (!irs::detail::DensePosting(terms[i].state.cookie.docs_count, docs)) {
+        plan.joined.push_back(i);
+      }
+    }
+    plan.windowed = !plan.joined.empty();
+  }
+  return plan;
+}
+
+}  // namespace
+
+Root::ptr MakePrunedConjunction(
+  std::span<const irs::detail::PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, irs::detail::Terms uniformity,
+  std::span<const irs::detail::PostingClause> excludes,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx) {
+  const auto excluded = [&](uint64_t lead_docs) {
+    return irs::detail::PlanExclusion(irs::detail::ExcludeUse::PerBlock,
+                                      excludes, exclude_filters, segment,
+                                      lead_docs, lead_docs);
+  };
+  if (!filters.empty()) {
+    auto plan = PlanNested(terms, filters, segment, ctx);
+    if (!plan) {
+      return {};
+    }
+    auto exclusion = excluded(plan->clauses.front().docs);
+    if (!exclusion) {
+      return {};
+    }
+    return irs::detail::ResolveExcludePins(
+      exclusion->kind, segment, [&]<typename P> -> Root::ptr {
+        return NestedPrunedConjunctionMaker<P>::Make(*plan, *exclusion, segment,
+                                                     ctx);
+      });
+  }
+  if (terms.size() < 2 || uniformity != irs::detail::Terms::Bounded) {
     return {};
   }
-  for (size_t i = 0; i != terms.size(); ++i) {
-    if (!irs::detail::ScoresOf(terms[i], scorer)) {
+  auto exclusion = excluded(terms.front().state.cookie.docs_count);
+  if (!exclusion) {
     return {};
-    }
+  }
+  const auto plan = PlanConjunction(terms, segment, ctx);
+  return irs::detail::ResolveExcludePins(
+    exclusion->kind, segment, [&]<typename P> -> Root::ptr {
+      return PrunedConjunctionMaker<P>::Make(plan, *exclusion, segment, ctx);
+    });
+}
+
+Root::ptr MakePrunedUnion(std::span<const irs::detail::PostingClause> terms,
+                          std::span<const QueryBuilder::ptr> filters,
+                          irs::detail::Terms uniformity,
+                          std::span<const irs::detail::PostingClause> excludes,
+                          std::span<const QueryBuilder::ptr> exclude_filters,
+                          const SegmentView& segment, const Context& ctx) {
+  SDB_ASSERT(terms.size() + filters.size() > 1);
+  if (uniformity != irs::detail::Terms::Bounded ||
+      !absl::c_all_of(terms, [](const irs::detail::PostingClause& term) {
+        return irs::detail::ScoresOf(term, nullptr);
+      })) {
+    return {};
   }
   SDB_IF_FAILURE("irs::PruningIterator") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  if (!filters.empty()) {
   std::vector<UnionMember::ptr> members;
   std::vector<uint32_t> costs;
+  auto postings = irs::detail::SumDocs(terms);
+  if (!filters.empty()) {
     members.reserve(terms.size() + filters.size());
     costs.reserve(terms.size() + filters.size());
-    uint64_t postings = 0;
-    for (size_t i = 0; i != terms.size(); ++i) {
-      const auto posting =
-        irs::detail::ClauseOf(terms[i], field, scorer, boost);
-      const auto& own = *posting.state.reader;
-      const auto* const doc = irs::detail::DocOf(own);
-      members.push_back(Resolve<P>(
-        irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
-          return std::make_unique<TermUnionMember<Input>>(
-            posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
-            posting.Args(&ctx.fetcher));
-        }));
-      costs.push_back(posting.state.cookie.docs_count);
-      postings += costs.back();
+    for (const auto& term : terms) {
+      members.push_back(MakeUnionMember(term, segment, ctx));
+      costs.push_back(term.state.cookie.docs_count);
     }
     for (const auto& filter : filters) {
       auto member = MakeUnionMember(*filter, ctx);
@@ -208,3 +311,25 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
       costs.push_back(filter->EstimateMax());
       postings += costs.back();
     }
+  }
+  const auto candidates = std::min<uint64_t>(postings, segment.Docs());
+  auto exclusion = irs::detail::PlanExclusion(irs::detail::ExcludeUse::PerBlock,
+                                              excludes, exclude_filters,
+                                              segment, candidates, candidates);
+  if (!exclusion) {
+    return {};
+  }
+  if (!members.empty()) {
+    return irs::detail::ResolveExcludeKind(
+      exclusion->kind, segment, [&]<typename P> -> Root::ptr {
+        return PrunedUnionMaker<P>::Make(members, costs, *exclusion, segment,
+                                         ctx);
+      });
+  }
+  return irs::detail::ResolveExcludePins(
+    exclusion->kind, segment, [&]<typename P> -> Root::ptr {
+      return PrunedDisjunctionMaker<P>::Make(terms, *exclusion, segment, ctx);
+    });
+}
+
+}  // namespace irs::top

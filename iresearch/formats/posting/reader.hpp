@@ -25,9 +25,10 @@
 
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/iterators.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
@@ -57,13 +58,6 @@ class PostingsReader final {
                          TermReader::Acceptor acceptor);
 
  private:
-  template<typename FieldTraits, typename Factory>
-  static auto IteratorImpl(IndexFeatures enabled, Factory&& factory);
-
-
-  template<typename Factory>
-  static auto IteratorImpl(IndexFeatures field_features,
-                           IndexFeatures required_features, Factory&& factory);
   std::shared_ptr<duckdb::InputFile> _doc_file;
   std::shared_ptr<duckdb::InputFile> _pos_file;
   std::shared_ptr<duckdb::InputFile> _pay_file;

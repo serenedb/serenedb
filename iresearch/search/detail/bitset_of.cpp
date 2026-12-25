@@ -18,17 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-template<typename Term>
-uint64_t FoldReadClause(std::span<const Term> terms, doc_id_t docs_count,
-                        uint64_t words) noexcept {
+#include "iresearch/search/detail/bitset_of.hpp"
+
+namespace irs::detail {
+namespace {
+
+uint64_t FoldReadClause(std::span<const PostingClause> terms,
+                        doc_id_t docs_count, uint64_t words) noexcept {
   uint64_t cost = 0;
-  for (size_t i = 0; i != terms.size(); ++i) {
-    cost += FoldRead(CookieOf(terms[i]).docs_count, docs_count, words);
+  for (const auto& term : terms) {
+    cost += FoldRead(CookieOf(term).docs_count, docs_count, words);
   }
   return cost;
 }
 
-inline ClauseCost MaskClauseCost(const SegmentView& segment,
+}  // namespace
+
+ClauseCost MaskClauseCost(const SegmentView& segment,
                           doc_id_t docs_count) noexcept {
   const auto* mask = segment.Deleted();
   double fill = 0;
@@ -75,7 +81,7 @@ inline ClauseCost MaskClauseCost(const SegmentView& segment,
   };
 }
 
-inline ClauseCost ChildClauseCost(const QueryBuilder& child,
+ClauseCost ChildClauseCost(const QueryBuilder& child,
                            doc_id_t docs_count) noexcept {
   const uint64_t docs = child.EstimateMax();
   const auto d = static_cast<double>(docs);
@@ -133,7 +139,7 @@ inline ClauseCost ChildClauseCost(const QueryBuilder& child,
   }
 }
 
-inline uint64_t FoldConjunctionCost(
+uint64_t FoldConjunctionCost(
   std::span<const std::vector<PostingClause>> clauses, size_t lead, size_t seed,
   doc_id_t docs_count) noexcept {
   const auto words = SegmentWords(docs_count);
@@ -150,7 +156,7 @@ inline uint64_t FoldConjunctionCost(
   return cost;
 }
 
-inline uint64_t WalkConjunctionCost(
+uint64_t WalkConjunctionCost(
   std::span<const std::vector<PostingClause>> clauses, size_t lead,
   uint64_t candidates) noexcept {
   uint64_t terms = 0;
@@ -162,8 +168,7 @@ inline uint64_t WalkConjunctionCost(
   return candidates * terms;
 }
 
-inline bool TakeTermsFold(const BitsetBuckets& buckets,
-                          const duckdb::InputFile* doc,
+bool TakeTermsFold(const BitsetBuckets& buckets, const duckdb::InputFile* doc,
                    doc_id_t docs_count) noexcept {
   SDB_ASSERT(!buckets.NeedsSet());
   const std::span clauses{buckets.must};
@@ -174,7 +179,7 @@ inline bool TakeTermsFold(const BitsetBuckets& buckets,
                   clauses.size() + buckets.must_not.size(), doc, docs_count);
 }
 
-inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
+bool TakeConjunctionFold(const BitsetBuckets& buckets,
                          const duckdb::InputFile* doc, doc_id_t docs_count,
                          uint64_t candidates) noexcept {
   const std::span clauses{buckets.must};
@@ -192,3 +197,4 @@ inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
                   doc, docs_count);
 }
 
+}  // namespace irs::detail

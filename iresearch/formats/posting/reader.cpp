@@ -18,10 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
+#include "iresearch/formats/posting/reader.hpp"
+
+#include <utility>
+
+#include "iresearch/formats/posting/stream.hpp"
+
+namespace irs {
+namespace {
+
+constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
 template<typename FieldTraits, typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
+auto ResolveIterator(IndexFeatures enabled, Factory&& factory) {
   switch (ToIndex(enabled)) {
     case kPosOffs: {
       using Traits = IteratorTraitsImpl<true, true, true>;
@@ -56,7 +65,7 @@ auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
 }
 
 template<typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures field_features,
+auto ResolveStream(IndexFeatures field_features,
                    IndexFeatures required_features, Factory&& factory) {
   // get enabled features as the intersection
   // between requested and available features
@@ -65,27 +74,33 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
   switch (ToIndex(field_features)) {
     case kPosOffs: {
       using FieldTraits = IteratorTraitsImpl<true, true, true>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
+      return ResolveIterator<FieldTraits>(enabled,
+                                          std::forward<Factory>(factory));
     }
     case kPos: {
       using FieldTraits = IteratorTraitsImpl<true, true, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
+      return ResolveIterator<FieldTraits>(enabled,
+                                          std::forward<Factory>(factory));
     }
     case IndexFeatures::Freq: {
       using FieldTraits = IteratorTraitsImpl<true, false, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
+      return ResolveIterator<FieldTraits>(enabled,
+                                          std::forward<Factory>(factory));
     }
     default: {
       using FieldTraits = IteratorTraitsImpl<false, false, false>;
-      return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
+      return ResolveIterator<FieldTraits>(enabled,
+                                          std::forward<Factory>(factory));
     }
   }
 }
 
-inline PostingsCursor::ptr PostingsReader::Open(
-  PostingsHandles handles, IndexFeatures field_features,
+}  // namespace
+
+PostingsCursor::ptr PostingsReader::Open(PostingsHandles handles,
+                                         IndexFeatures field_features,
                                          IndexFeatures required_features) {
-                                         return IteratorImpl(
+  return ResolveStream(
     field_features, required_features,
     [&]<typename IteratorTraits, typename FieldTraits> -> PostingsCursor::ptr {
       return Resolve(
@@ -97,11 +112,11 @@ inline PostingsCursor::ptr PostingsReader::Open(
     });
 }
 
-inline void PostingsReader::ForEachDoc(PostingsHandles handles,
+void PostingsReader::ForEachDoc(PostingsHandles handles,
                                 IndexFeatures field_features,
                                 const PostingMeta& meta,
                                 TermReader::Acceptor acceptor) {
-IteratorImpl(
+  ResolveStream(
     field_features, IndexFeatures::None,
     [&]<typename IteratorTraits, typename FieldTraits> {
       Resolve(handles.doc, [&]<typename InputType> {
@@ -121,3 +136,4 @@ IteratorImpl(
     });
 }
 
+}  // namespace irs

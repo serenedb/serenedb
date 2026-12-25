@@ -528,6 +528,7 @@ class PostingLeaf {
     }
   }
 
+  void ReadLeafDelta(doc_id_t prev);
 
   template<bool Score = true>
   bool ReadLeafBelow(uint32_t len, doc_id_t min) {
@@ -614,7 +615,7 @@ class PostingLeaf {
   }
 
   template<typename Read>
-  IRS_NO_INLINE bool SeekToLeaf(doc_id_t target, Read&& read) {
+  IRS_FORCE_INLINE bool SeekToLeaf(doc_id_t target, Read&& read) {
     static_assert(Shape.cursor);
     if (_walk.Armed() && !_walk.Pending()) {
       if (_left_in_list == 0) [[unlikely]] {
@@ -668,6 +669,7 @@ class PostingLeaf {
     read(landing.doc);
   }
 
+  bool ReadToDelta(doc_id_t target);
 
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     static_assert(Shape.cursor);
@@ -821,7 +823,8 @@ class PostingLeaf {
   [[no_unique_address]] utils::Need<kLandings, bool> _landed{};
 };
 
-void ReadLeafDelta(doc_id_t prev) {
+template<typename InputType, LeafShape Shape>
+void PostingLeaf<InputType, Shape>::ReadLeafDelta(doc_id_t prev) {
   static_assert(Shape.delta);
   prev = BaseOf(prev);
   if constexpr (Shape.cursor) {
@@ -853,7 +856,8 @@ void ReadLeafDelta(doc_id_t prev) {
   _last = *(std::end(_docs) - 1);
 }
 
-IRS_FORCE_INLINE bool ReadToDelta(doc_id_t target) {
+template<typename InputType, LeafShape Shape>
+bool PostingLeaf<InputType, Shape>::ReadToDelta(doc_id_t target) {
   return SeekToLeaf(target, [this](doc_id_t prev) IRS_FORCE_INLINE {
     if constexpr (InputType::CONTIGUOUS) {
       if (prev != _last) [[unlikely]] {

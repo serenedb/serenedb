@@ -72,12 +72,12 @@ consteval bool LazyGroups() {
   }
 }
 
-template<typename Family, typename P = NoPins, typename Ctx>
+template<typename Family, typename Ctx>
 Result<Family> MakeBitset(const BooleanGroups& groups,
                           const SegmentView& segment, const Ctx& ctx) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  return MakeBooleanBitset<Result<Family>, P>(
-    groups, segment, Family::BitsetTable(ctx),
+  return MakeBooleanBitset<Result<Family>>(groups, segment,
+                                           Family::BitsetTable(ctx),
                                            Family::BitsetSpan(ctx, docs_count));
 }
 
@@ -170,7 +170,7 @@ Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
     return merged;
   }
   if (Family::BitsetSpan(ctx, docs_count) >= docs_count) {
-    if (auto folded = MakeBitsetOf<Result<Family>, P>(
+    if (auto folded = MakeBitsetOf<Result<Family>>(
           terms, field, doc, docs_count, Family::BitsetTable(ctx))) {
       return folded;
     }
@@ -381,40 +381,39 @@ Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
     ctx);
 }
 
-template<typename Result, typename P = NoPins, typename Term, typename Make>
-Result BuildNegationWindow(std::span<const Term> terms,
+template<typename Result, typename Make>
+Result BuildNegationWindow(std::span<const PostingClause> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            const SegmentView& segment, Make&& make) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
-  using Excludes = fill::FilledAndNot<fill::SetLeaves<fill::Erased>>;
   const auto split = SplitMask(filters);
-  const auto with_lead = [&]<typename Lead>(auto&& lead) -> Result {
-    if (terms.empty() && split.rest.empty()) {
-      return make.template operator()<Lead, utils::Empty>(
-        std::forward<decltype(lead)>(lead), std::forward_as_tuple());
-    }
   std::vector<FillNode::ptr> nodes;
-  if (!CollectFills(terms, split.rest, nullptr, segment, nodes)) {
+  if (!CollectFills(terms, split.rest, segment, nodes)) {
     return {};
   }
+  const auto excluding = [&]<typename Lead>(auto&& lead) -> Result {
+    using Excludes = fill::FilledAndNot<fill::SetLeaves<fill::Erased>>;
     return make.template operator()<Lead, Excludes>(
       std::forward<decltype(lead)>(lead),
       std::forward_as_tuple(
         std::piecewise_construct,
-        std::forward_as_tuple(nodes.size(), [&](fill::Erased& leaf, size_t i) {
-          leaf = fill::Erased{std::move(nodes[i])};
-        })));
+        std::forward_as_tuple(nodes.size(), fill::TakeNodes{nodes})));
   };
-  return ResolveMask<P, Result>(
-    split.masked, segment,
-    [&] {
-      return with_lead.template operator()<fill::AllDocs>(
+  if (!split.masked) {
+    return excluding.template operator()<fill::AllDocs>(
       std::forward_as_tuple(segment));
-  },
-  [&]<DocsMaskType Mask>(Mask docs_mask) -> Result {
-    return with_lead.template operator()<fill::LiveDocs<Mask>>(
-      std::forward_as_tuple(std::move(docs_mask),
-                            static_cast<doc_id_t>(segment.Docs())));
+  }
+  return ResolveDocsMask(
+    segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Result {
+      using Lead = fill::LiveDocs<Mask>;
+      const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+      if (nodes.empty()) {
+        return make.template operator()<Lead, utils::Empty>(
+          std::forward_as_tuple(std::move(docs_mask), docs_count),
+          std::forward_as_tuple());
+      }
+      return excluding.template operator()<Lead>(
+        std::forward_as_tuple(std::move(docs_mask), docs_count));
     });
 }
 
@@ -432,63 +431,6 @@ Result<Family> MakeWindowNegation(
         ctx, ScoreMergeType::Noop, utils::Empty{},
         std::forward<decltype(lead)>(lead), std::forward_as_tuple(),
         std::forward_as_tuple(), std::forward<decltype(excludes)>(excludes));
-    });
-}
-
-template<typename Family, typename P, typename Ctx>
-Result<Family> MakeWindowExclusion(
-  std::span<const PostingClause> terms,
-  std::span<const QueryBuilder::ptr> filters,
-  std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
-  SDB_ASSERT(!terms.empty() || !filters.empty());
-
-      const auto& own = FieldOf(terms.front(), nullptr);
-      const auto* const doc = DocOf(own);
-      const auto& front = CookieOf(terms.front());
-      return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
-        return BuildWindowExcludes<Result<Family>, P>(
-          exclude_terms, exclude_filters, nullptr, segment, candidates,
-          [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
-            return Family::template MakeWindow<PostingFill<Input>, utils::Empty,
-                                               utils::Empty, Excludes>(
-              ctx, ScoreMergeType::Noop, utils::Empty{},
-              std::forward_as_tuple(front, doc, LayoutOf(own), BoundsOf(own),
-                                    FreqOf(own)),
-              std::forward_as_tuple(), std::forward_as_tuple(),
-              std::forward<decltype(excludes)>(excludes));
-          });
-      });
-    }
-    auto node = filters.front()->PlanFill({}, ScoreMergeType::Noop);
-    if (!node) {
-      return {};
-    }
-    return BuildWindowExcludes<Result<Family>, P>(
-      exclude_terms, exclude_filters, nullptr, segment, candidates,
-      [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
-        return Family::template MakeWindow<fill::Erased, utils::Empty,
-                                           utils::Empty, Excludes>(
-          ctx, ScoreMergeType::Noop, utils::Empty{},
-          std::forward_as_tuple(std::move(node)), std::forward_as_tuple(),
-          std::forward_as_tuple(), std::forward<decltype(excludes)>(excludes));
-      });
-  }
-  const duckdb::InputFile* doc = nullptr;
-  if (!WindowTerms(terms, filters, nullptr, doc)) {
-    return {};
-  }
-  if (kWindowBatches<Family> ? !BatchedConjunction(terms, docs_count)
-                             : !DenseConjunction(terms, docs_count)) {
-    return {};
-  }
-  return BuildWindowExcludes<Result<Family>, P>(
-    exclude_terms, exclude_filters, nullptr, segment, candidates,
-    [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
-      return MakeWindowOfTerms<Family, Excludes, P>(
-        terms, doc, !DenseConjunction(terms, docs_count),
-        std::forward<decltype(excludes)>(excludes), ctx);
     });
 }
 
@@ -584,82 +526,6 @@ Result<Family> MakeSparseConjunction(std::span<const PostingClause> terms,
     });
 }
 
-template<typename Family, typename P = NoPins, typename Score, typename Ctx>
-Result<Family> MakeSparseExclusionOf(
-  LeadNode::ptr include, std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, uint64_t candidates, const Ctx& ctx,
-  ScoreMergeType merge, Score score) {
-  SDB_ASSERT(include);
-  return BuildExcludeSide<Result<Family>, P>(
-    exclude_terms, exclude_filters, nullptr, segment, candidates,
-    [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
-      return Family::template MakeSparse<lead::Erased, utils::Empty,
-                                         utils::Empty, Exclude>(
-        ctx, merge, score, std::forward_as_tuple(std::move(include)),
-        std::forward_as_tuple(), std::forward_as_tuple(),
-        std::forward<decltype(exclude)>(exclude));
-    });
-}
-
-
-template<typename Family, typename P, typename Ctx>
-Result<Family> MakeSparseExclusion(
-  std::span<const PostingClause> terms,
-  std::span<const QueryBuilder::ptr> filters,
-  std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
-  SDB_ASSERT(!terms.empty() || !filters.empty());
-  if (terms.size() + filters.size() > 1) {
-    if (auto folded = MakeConjunctionBitset<LeadNode::ptr, P>(
-          terms, filters, nullptr, segment, nullptr)) {
-      return MakeSparseExclusionOf<Family, P>(
-        std::move(folded), exclude_terms, exclude_filters, segment, candidates,
-        ctx, ScoreMergeType::Noop, utils::Empty{});
-    }
-    return BuildSparseConjunction<Family, P>(
-      terms, filters, segment, ctx, NoScoring{},
-      [&]<typename Head, typename Tail>(auto&& head,
-                                        auto&& tail) -> Result<Family> {
-        return BuildExcludeSide<Result<Family>, P>(
-          exclude_terms, exclude_filters, nullptr, segment, candidates,
-          [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
-            return Family::template MakeSparse<Head, Tail, utils::Empty,
-                                               Exclude>(
-              ctx, ScoreMergeType::Noop, utils::Empty{},
-              std::forward<decltype(head)>(head),
-              std::forward<decltype(tail)>(tail), std::forward_as_tuple(),
-              std::forward<decltype(exclude)>(exclude));
-          });
-      });
-  }
-  if (!HeadIsTerm(terms, filters)) {
-    auto lead = filters.front()->PlanLead({});
-    if (!lead) {
-      return {};
-    }
-    return MakeSparseExclusionOf<Family, P>(
-      std::move(lead), exclude_terms, exclude_filters, segment, candidates, ctx,
-      ScoreMergeType::Noop, utils::Empty{});
-  }
-  const auto& own = *terms.front().state.reader;
-  const auto& meta = terms.front().state.cookie;
-  return Resolve<P>(DocOf(own), [&]<typename Input> -> Result<Family> {
-    using Include = PostingLead<Input>;
-    return BuildExcludeSideOf<Result<Family>, Input, P>(
-      exclude_terms, exclude_filters, nullptr, segment, candidates,
-      [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
-        return Family::template MakeSparse<Include, utils::Empty, utils::Empty,
-                                           Exclude>(
-          ctx, ScoreMergeType::Noop, utils::Empty{},
-          std::forward_as_tuple(meta, DocOf(own), LayoutOf(own), BoundsOf(own)),
-          std::forward_as_tuple(), std::forward_as_tuple(),
-          std::forward<decltype(exclude)>(exclude));
-      });
-  });
-}
-
 template<typename Family, typename P = NoPins, typename Term, typename Scoring,
          typename Ctx>
 Result<Family> MakeDisjunction(std::span<const Term> terms,
@@ -684,7 +550,7 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
         return merged;
       }
     }
-    if (auto folded = MakeBitset<Family, P>(
+    if (auto folded = MakeBitset<Family>(
           {.should = terms, .should_filters = filters, .should_fills = &rest},
           segment, ctx)) {
       return folded;

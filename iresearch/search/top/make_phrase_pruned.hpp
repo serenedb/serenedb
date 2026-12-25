@@ -34,10 +34,13 @@
 
 namespace irs::top {
 
-template<irs::detail::PhraseMatch M, typename Result, typename Query,
+template<typename Result, irs::detail::PhraseMatch M, typename Query,
          typename Make>
-Result BuildPrunedPhrase(const Query& query, const Context& ctx, Make&& make) {
-  static_assert(M != irs::detail::PhraseMatch::Slop);
+Result BuildPrunedPhrase(irs::detail::PhraseKind<M>, const Query& query,
+                         const Context& ctx, Make&& make) {
+  if constexpr (M == irs::detail::PhraseMatch::Slop) {
+    return {};
+  } else {
     if (!query.state.boosts.empty() || !query.state.reader) {
       return {};
     }
@@ -56,23 +59,29 @@ Result BuildPrunedPhrase(const Query& query, const Context& ctx, Make&& make) {
           std::forward<decltype(rest)>(rest)...);
       });
   }
+}
 
-template<irs::detail::PhraseMatch M, typename Query>
-Root::ptr PhraseMaker<M, Query>::Pruned(const Query& query,
-                                        const Context& ctx) {
-  return BuildPrunedPhrase<M, Root::ptr>(
-    query, ctx, [&]<typename Slots>(auto&&... args) -> Root::ptr {
-      return MakeShape<PrunedPhrase, Slots>(
+}  // namespace irs::top
+namespace irs::detail {
+
+template<typename Family, typename Kind, typename Query>
+typename Family::Result PrunedMaker<Family, Kind, Query>::Make(
+  const Query& query, const typename Family::ScoredContext& ctx) {
+  return top::BuildPrunedPhrase<typename Family::Result>(
+    Kind{}, query, ctx,
+    [&]<typename Slots>(auto&&... args) -> typename Family::Result {
+      return top::MakeShape<top::PrunedPhrase, Slots>(
         ctx, std::forward<decltype(args)>(args)...);
     });
 }
 
-template<irs::detail::PhraseMatch M, typename Query>
-UnionMember::ptr PhraseMaker<M, Query>::Member(const Query& query,
-                                               const Context& ctx) {
-  return BuildPrunedPhrase<M, UnionMember::ptr>(
-    query, ctx, []<typename Slots>(auto&&... args) -> UnionMember::ptr {
-      auto member = std::make_unique<PhraseUnionMember<Slots>>(
+template<typename Family, typename Kind, typename Query>
+typename Family::Member PrunedMaker<Family, Kind, Query>::MakeMember(
+  const Query& query, const typename Family::ScoredContext& ctx) {
+  return top::BuildPrunedPhrase<typename Family::Member>(
+    Kind{}, query, ctx,
+    []<typename Slots>(auto&&... args) -> typename Family::Member {
+      auto member = std::make_unique<top::PhraseUnionMember<Slots>>(
         std::forward<decltype(args)>(args)...);
       if (!member->Bounded()) {
         return {};
@@ -81,14 +90,16 @@ UnionMember::ptr PhraseMaker<M, Query>::Member(const Query& query,
     });
 }
 
-template<irs::detail::PhraseMatch M, typename Query>
-PrunedClause::ptr PhraseMaker<M, Query>::Clause(const Query& query,
-                                                const Context& ctx) {
-  return BuildPrunedPhrase<M, PrunedClause::ptr>(
-    query, ctx, []<typename Slots>(auto&&... args) -> PrunedClause::ptr {
-      return std::make_unique<PrunedClauseImpl<PhrasePrunedClause<Slots>>>(
+template<typename Family, typename Kind, typename Query>
+typename Family::Clause PrunedMaker<Family, Kind, Query>::MakeClause(
+  const Query& query, const typename Family::ScoredContext& ctx) {
+  return top::BuildPrunedPhrase<typename Family::Clause>(
+    Kind{}, query, ctx,
+    []<typename Slots>(auto&&... args) -> typename Family::Clause {
+      return std::make_unique<
+        top::PrunedClauseImpl<top::PhrasePrunedClause<Slots>>>(
         std::forward<decltype(args)>(args)...);
     });
 }
 
-}  // namespace irs::top
+}  // namespace irs::detail

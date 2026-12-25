@@ -35,7 +35,6 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bitpack.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/prefix_sum.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -569,16 +568,33 @@ constexpr size_t PackedBytes(unsigned bits, size_t values) noexcept {
   const size_t rows = (values + kLanes<U> - 1) / kLanes<U>;
   return (rows * bits + kWordBits - 1) / kWordBits * (kBlockValues / 8);
 }
-#endif
 
 template<typename U>
 using PackBlockKernel = void (*)(const U*, LaneWord<U>*, U) noexcept;
-#endif
 
+template<typename U>
+[[gnu::visibility(
+  "hidden")]] extern const PackBlockKernel<U>* const kPackBlocks;
+
+extern template const PackBlockKernel<uint8_t>* const kPackBlocks<uint8_t>;
+extern template const PackBlockKernel<uint16_t>* const kPackBlocks<uint16_t>;
+extern template const PackBlockKernel<uint32_t>* const kPackBlocks<uint32_t>;
+extern template const PackBlockKernel<uint64_t>* const kPackBlocks<uint64_t>;
 
 template<typename U>
 using UnpackBlockKernel = void (*)(const LaneWord<U>*, U*, U) noexcept;
 
+template<typename U>
+[[gnu::visibility(
+  "hidden")]] extern const UnpackBlockKernel<U>* const kUnpackBlocks;
+
+extern template const UnpackBlockKernel<uint8_t>* const kUnpackBlocks<uint8_t>;
+extern template const UnpackBlockKernel<uint16_t>* const
+  kUnpackBlocks<uint16_t>;
+extern template const UnpackBlockKernel<uint32_t>* const
+  kUnpackBlocks<uint32_t>;
+extern template const UnpackBlockKernel<uint64_t>* const
+  kUnpackBlocks<uint64_t>;
 
 template<typename U>
 IRS_FORCE_INLINE U UnpackValue(const uint8_t* packed, unsigned bits,

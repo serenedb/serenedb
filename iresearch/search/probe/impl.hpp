@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -97,5 +98,12 @@ class Erased {
   Node::ptr _node;
 };
 
+struct TakeLeaves {
+  void operator()(Erased& leaf, size_t i) const noexcept {
+    leaf = std::move(leaves[i]);
+  }
+
+  std::span<Erased> leaves;
+};
 
 }  // namespace irs::probe

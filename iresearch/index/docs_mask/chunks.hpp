@@ -549,8 +549,12 @@ class Chunked : public DocsMaskBase<Derived> {
                                           GappedLayout<Chunk>>>;
 
  public:
+  uint64_t CountIn(doc_id_t min, doc_id_t max) const noexcept;
 
   uint32_t FillLive(doc_id_t min, uint32_t count,
+                    uint32_t* IRS_RESTRICT out) noexcept;
+
+ protected:
   explicit Chunked(const DocumentMask* mask) noexcept : _layout{mask} {
     if constexpr (kSingle) {
       _cursor.index = 0;
@@ -558,14 +562,25 @@ class Chunked : public DocsMaskBase<Derived> {
     }
   }
 
+  MaskedSpan NextMasked(doc_id_t doc) noexcept;
+
+  void SetMasked(doc_id_t min, doc_id_t max,
+                 uint64_t* IRS_RESTRICT words) noexcept;
+
+  void ClearMasked(doc_id_t min, doc_id_t max,
+                   uint64_t* IRS_RESTRICT words) noexcept;
 
   Layout _layout;
 
+ private:
   struct Cursor {
     uint32_t index = std::numeric_limits<uint32_t>::max();
+    Chunk chunk{};
+    doc_id_t from = 0;
+  };
 
   template<bool kAndNot>
-  void Apply(doc_id_t min, doc_id_t max,
+  IRS_FORCE_INLINE void Apply(doc_id_t min, doc_id_t max,
                               uint64_t* IRS_RESTRICT words) noexcept {
     if (min >= max) {
       return;
@@ -616,7 +631,11 @@ class Chunked : public DocsMaskBase<Derived> {
   }
 
   Cursor _cursor;
-  uint64_t CountIn(doc_id_t min, doc_id_t max) const noexcept {
+};
+
+template<typename Derived, MaskKind K>
+uint64_t Chunked<Derived, K>::CountIn(doc_id_t min,
+                                      doc_id_t max) const noexcept {
   uint64_t total = 0;
   if (min >= max) {
     return total;
@@ -636,6 +655,8 @@ class Chunked : public DocsMaskBase<Derived> {
   return total;
 }
 
+template<typename Derived, MaskKind K>
+uint32_t Chunked<Derived, K>::FillLive(doc_id_t min, uint32_t count,
                                        uint32_t* IRS_RESTRICT out) noexcept {
   SDB_ASSERT(count != 0);
   SDB_ASSERT(count <= detail::kWindowDocs);
@@ -671,9 +692,8 @@ class Chunked : public DocsMaskBase<Derived> {
   return out - begin;
 }
 
- protected:
-
-MaskedSpan NextMasked(doc_id_t doc) noexcept {
+template<typename Derived, MaskKind K>
+MaskedSpan Chunked<Derived, K>::NextMasked(doc_id_t doc) noexcept {
   const auto count = _layout.Count();
   auto i = Locate(doc);
   if constexpr (!kSingle) {
@@ -694,13 +714,16 @@ MaskedSpan NextMasked(doc_id_t doc) noexcept {
   return {doc_limits::kEOF, doc_limits::kEOF};
 }
 
- private:
+template<typename Derived, MaskKind K>
+void Chunked<Derived, K>::SetMasked(doc_id_t min, doc_id_t max,
+                                    uint64_t* IRS_RESTRICT words) noexcept {
+  Apply<false>(min, max, words);
+}
 
-    Chunk chunk{};
-    doc_id_t from = 0;
-  };
-
-};
-
+template<typename Derived, MaskKind K>
+void Chunked<Derived, K>::ClearMasked(doc_id_t min, doc_id_t max,
+                                      uint64_t* IRS_RESTRICT words) noexcept {
+  Apply<true>(min, max, words);
+}
 
 }  // namespace irs::docs_mask

@@ -105,10 +105,6 @@ class PrunedPhrase : public Root {
   }
 
   doc_id_t SkipBlocks(doc_id_t doc, score_t threshold) {
-    if constexpr (!Slots::kBounds) {
-      _block_last = doc_limits::kEOF;
-      return doc;
-    } else {
     const auto* const index = _bound.Index(_slots);
     if (!index) {
       _block_last = doc_limits::kEOF;
@@ -130,11 +126,9 @@ class PrunedPhrase : public Root {
     }
     return _slots.Seek(index->Last(b - 1) + 1);
   }
-}
 
   IRS_NO_INLINE void HintCompetitive(const BlockIndex& index, uint32_t b,
                                      score_t threshold) {
-    static_assert(Slots::kBounds);
     uint32_t blocks[detail::kMostSpans];
     const auto count = CompetitiveBlocks(
       index, b, threshold, [&](uint32_t r) { return RunScore(index, r); },

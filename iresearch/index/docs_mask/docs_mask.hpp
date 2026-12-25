@@ -265,7 +265,7 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
   void Remove(doc_id_t min, doc_id_t max,
               uint64_t* IRS_RESTRICT words) noexcept {
-    this->template Apply<true>(min, max, words);
+    this->ClearMasked(min, max, words);
   }
 
  private:
@@ -304,6 +304,34 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   const uint64_t* _words = docs_mask::kNoWords;
 };
 
+extern template class DocsMaskBase<DocsMask<MaskKind::Bitsets>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Bitsets>,
+                                         MaskKind::Bitsets>;
+extern template class DocsMask<MaskKind::Bitsets>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Arrays>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Arrays>,
+                                         MaskKind::Arrays>;
+extern template class DocsMask<MaskKind::Arrays>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Runs>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Runs>,
+                                         MaskKind::Runs>;
+extern template class DocsMask<MaskKind::Runs>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Mixed>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Mixed>,
+                                         MaskKind::Mixed>;
+extern template class DocsMask<MaskKind::Mixed>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Bitset>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Bitset>,
+                                         MaskKind::Bitset>;
+extern template class DocsMask<MaskKind::Bitset>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Array>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Array>,
+                                         MaskKind::Array>;
+extern template class DocsMask<MaskKind::Array>;
+extern template class DocsMaskBase<DocsMask<MaskKind::Run>>;
+extern template class docs_mask::Chunked<DocsMask<MaskKind::Run>,
+                                         MaskKind::Run>;
+extern template class DocsMask<MaskKind::Run>;
 
 using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 

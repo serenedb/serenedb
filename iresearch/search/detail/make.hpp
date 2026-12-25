@@ -24,6 +24,7 @@
 #include <type_traits>
 
 #include "iresearch/search/detail/phrase_match.hpp"
+#include "iresearch/types.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 namespace irs::detail {
@@ -80,6 +81,12 @@ struct DocsMaker {
                                       const typename Family::DocsContext& ctx);
 };
 
+template<typename Family, typename Kind, typename Query>
+struct ConstantMaker {
+  static typename Family::Result Make(const Query& query,
+                                      const typename Family::ScoredContext& ctx,
+                                      score_t value);
+};
 
 template<typename Family, typename Kind, typename Query>
 struct ScoredMaker {
@@ -87,6 +94,15 @@ struct ScoredMaker {
     const Query& query, const typename Family::ScoredContext& ctx);
 };
 
+template<typename Family, typename Kind, typename Query>
+struct PrunedMaker {
+  static typename Family::Result Make(
+    const Query& query, const typename Family::ScoredContext& ctx);
+  static typename Family::Member MakeMember(
+    const Query& query, const typename Family::ScoredContext& ctx);
+  static typename Family::Clause MakeClause(
+    const Query& query, const typename Family::ScoredContext& ctx);
+};
 
 template<typename Family, typename Kind, typename Query, typename Ctx>
 typename Family::Result MakeKind(const Query& query, const Ctx& ctx) {

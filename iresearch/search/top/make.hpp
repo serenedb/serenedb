@@ -72,15 +72,11 @@ Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);
 
 Root::ptr MakeEmpty();
 
-template<irs::detail::PhraseMatch M, typename Query>
-struct PhraseMaker {
-  static Root::ptr Pruned(const Query& query, const Context& ctx);
-  static UnionMember::ptr Member(const Query& query, const Context& ctx);
-  static PrunedClause::ptr Clause(const Query& query, const Context& ctx);
-};
-
 UnionMember::ptr MakeUnionMember(const QueryBuilder& query, const Context& ctx);
 
+UnionMember::ptr MakeUnionMember(const irs::detail::PostingClause& posting,
+                                 const SegmentView& segment,
+                                 const Context& ctx);
 
 PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
                                         const Context& ctx);
@@ -111,13 +107,19 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            const SegmentView& segment, const Context& ctx,
                            ScoreMergeType merge);
 
-    static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
+Root::ptr MakePrunedUnion(std::span<const irs::detail::PostingClause> terms,
                           std::span<const QueryBuilder::ptr> filters,
                           irs::detail::Terms uniformity,
                           std::span<const irs::detail::PostingClause> excludes,
                           std::span<const QueryBuilder::ptr> exclude_filters,
-                          const SegmentView& segment, const Context& ctx,
-                          ScoreMergeType merge);
+                          const SegmentView& segment, const Context& ctx);
+
+Root::ptr MakePrunedConjunction(
+  std::span<const irs::detail::PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, irs::detail::Terms uniformity,
+  std::span<const irs::detail::PostingClause> excludes,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx);
 
 enum class Walks : uint8_t {
   Never,
@@ -125,29 +127,55 @@ enum class Walks : uint8_t {
   Always,
 };
 
+struct ConjunctionPlan {
   std::span<const irs::detail::PostingClause> terms;
+  std::vector<size_t> joined;
+  Walks walks = Walks::Never;
+  bool windowed = false;
 };
 
 template<typename P>
 struct PrunedConjunctionMaker {
+  static Root::ptr Make(const ConjunctionPlan& plan,
+                        irs::detail::Exclusion& exclusion,
+                        const SegmentView& segment, const Context& ctx);
+};
 
 struct NestedClause {
+  std::span<const irs::detail::PostingClause> terms;
   uint64_t docs = 0;
   const QueryBuilder* constant = nullptr;
   const QueryBuilder* phrase = nullptr;
   score_t bound = 0;
 };
 
-template<typename P>
-struct NestedPrunedConjunctionMaker {
-  static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
-                        std::span<const QueryBuilder::ptr> filters,
-                        std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SegmentView& segment, const Context& ctx,
-                        ScoreMergeType merge);
+struct NestedPlan {
+  std::vector<NestedClause> clauses;
+  std::vector<fill::Node::ptr> fills;
+  std::vector<PrunedClause::ptr> phrases;
+  Walks walks = Walks::Never;
+  bool erased = false;
 };
 
+template<typename P>
+struct NestedPrunedConjunctionMaker {
+  static Root::ptr Make(NestedPlan& plan, irs::detail::Exclusion& exclusion,
+                        const SegmentView& segment, const Context& ctx);
+};
+
+template<typename P>
+struct PrunedDisjunctionMaker {
+  static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
+                        irs::detail::Exclusion& exclusion,
+                        const SegmentView& segment, const Context& ctx);
+};
+
+template<typename P>
+struct PrunedUnionMaker {
+  static Root::ptr Make(std::span<UnionMember::ptr> members,
+                        std::span<const uint32_t> costs,
+                        irs::detail::Exclusion& exclusion,
+                        const SegmentView& segment, const Context& ctx);
 };
 
 }  // namespace irs::top

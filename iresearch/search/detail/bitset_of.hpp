@@ -178,6 +178,11 @@ inline ClauseCost TermClauseCost(uint64_t docs, doc_id_t docs_count) noexcept {
           .nested = false};
 }
 
+ClauseCost MaskClauseCost(const SegmentView& segment,
+                          doc_id_t docs_count) noexcept;
+
+ClauseCost ChildClauseCost(const QueryBuilder& child,
+                           doc_id_t docs_count) noexcept;
 
 struct FoldEmit {
   double word;
@@ -186,10 +191,12 @@ struct FoldEmit {
 };
 
 template<typename Result>
-inline constexpr uint64_t kFoldPostings = 0;
-
+inline constexpr uint64_t kFoldPostings = [] {
+  static_assert(false,
                 "this position has not said what a window costs it; a probed "
                 "one is decided by TakeProbeBitset");
+  return 0;
+}();
 
 template<>
 inline constexpr uint64_t kFoldPostings<FillNode::ptr> = 4;
@@ -239,16 +246,14 @@ inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
   return true;
 }
 
-template<typename Result, typename Terms>
-bool TakeBitset(Terms terms, const duckdb::InputFile* doc,
-                doc_id_t docs_count) {
-  static_assert(kFoldPostings<Result> != 0,
+template<typename Terms>
+bool TakeBitset(Terms terms, const duckdb::InputFile* doc, doc_id_t docs_count,
+                uint64_t fold_postings) noexcept {
   if (terms.size() < 2) {
     return false;
   }
-  const auto docs = SumDocs(terms);
   const auto faster =
-    FoldIsFaster(kFoldPostings<Result>, terms.size(), docs, docs_count);
+    FoldIsFaster(fold_postings, terms.size(), SumDocs(terms), docs_count);
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
@@ -268,6 +273,13 @@ bool TakeProbeBitset(Terms terms, const duckdb::InputFile* doc,
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
+uint64_t FoldConjunctionCost(
+  std::span<const std::vector<PostingClause>> clauses, size_t lead, size_t seed,
+  doc_id_t docs_count) noexcept;
+
+uint64_t WalkConjunctionCost(
+  std::span<const std::vector<PostingClause>> clauses, size_t lead,
+  uint64_t candidates) noexcept;
 
 template<typename DocsOf>
 bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
@@ -280,49 +292,45 @@ bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
   return pair * kWindowDocs >= docs;
 }
 
+bool TakeTermsFold(const BitsetBuckets& buckets, const duckdb::InputFile* doc,
+                   doc_id_t docs_count) noexcept;
+
+bool TakeConjunctionFold(const BitsetBuckets& buckets,
+                         const duckdb::InputFile* doc, doc_id_t docs_count,
+                         uint64_t candidates) noexcept;
 
 template<typename Result>
 struct BitsetNode;
 
 template<>
 struct BitsetNode<FillNode::ptr> {
-  template<typename P>
   static FillNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
     return std::make_unique<fill::Impl<fill::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+      BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<ProbeNode::ptr> {
-  template<typename P>
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              TableFilter*) {
     return std::make_unique<probe::Impl<probe::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+      BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<LeadNode::ptr> {
-  template<typename P>
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
     return std::make_unique<lead::Impl<lead::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+      BuildBitset(buckets, doc, docs_count));
   }
 };
-
-template<typename Result, typename P = NoPins>
-Result MakeBitsetNode(BitsetBuckets&& buckets, const duckdb::InputFile* doc,
-                      doc_id_t docs_count, TableFilter* table) {
-  return BitsetNode<Result>::template Make<P>(std::move(buckets), doc,
-                                              docs_count, table);
-}
 
 template<typename Term>
 BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
@@ -336,14 +344,14 @@ BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
   return buckets;
 }
 
-template<typename Result, typename P = NoPins, typename Term>
+template<typename Result, typename Term>
 Result MakeBitsetOf(std::span<const Term> terms, const TermReader* field,
                     const duckdb::InputFile* doc, doc_id_t docs_count,
                     TableFilter* table) {
-  if (!TakeBitset<Result>(terms, doc, docs_count)) {
+  if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return MakeBitsetNode<Result, P>(DisjunctionBuckets(terms, field), doc,
+  return BitsetNode<Result>::Make(DisjunctionBuckets(terms, field), doc,
                                   docs_count, table);
 }
 
@@ -352,32 +360,22 @@ struct ConstantBitsetNode;
 
 template<>
 struct ConstantBitsetNode<ProbeNode::ptr> {
-  template<typename P>
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              score_t value) {
     return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
-      value, BuildBitset<P>(buckets, doc, docs_count));
+      value, BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct ConstantBitsetNode<LeadNode::ptr> {
-  template<typename P>
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             score_t value) {
     return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
-      value, BuildBitset<P>(buckets, doc, docs_count));
+      value, BuildBitset(buckets, doc, docs_count));
   }
 };
-
-template<typename Result, typename P = NoPins>
-Result MakeConstantBitsetNode(BitsetBuckets&& buckets,
-                              const duckdb::InputFile* doc, doc_id_t docs_count,
-                              score_t value) {
-  return ConstantBitsetNode<Result>::template Make<P>(std::move(buckets), doc,
-                                                      docs_count, value);
-}
 
 }  // namespace irs::detail

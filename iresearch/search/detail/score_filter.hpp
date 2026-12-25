@@ -300,11 +300,11 @@ IRS_FORCE_INLINE uint32_t FilterSpread(
                                       kept_docs, kept_scores, kept_spread);
 }
 
-template<typename Docs, typename Scores>
-IRS_FORCE_INLINE void MergeHits(bool required, const doc_id_t* hit_docs,
+inline IRS_FORCE_INLINE void MergeHits(bool required, const doc_id_t* hit_docs,
                                        const uint32_t* slots,
                                        const score_t* hit_scores, uint32_t hits,
-                                       Docs& docs, Scores& scores, uint32_t& out) {
+                                       doc_id_t* docs, score_t* scores,
+                                       uint32_t& out) noexcept {
   if (required) {
     for (uint32_t j = 0; j != hits; ++j) {
       docs[out] = hit_docs[j];

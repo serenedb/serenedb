@@ -180,7 +180,6 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     };
 
   uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
-    static_assert(Standalone);
     const auto& index = _walk.Index();
     const auto n = index.Size();
     const auto b = _walk.Block();
@@ -189,8 +188,8 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       return 0;
     }
     const auto count = CompetitiveBlocks(
-      index, b, _threshold, [&](uint32_t r) { return RunScore(r); },
-      [&](uint32_t c) { return BlockScore(c); }, blocks);
+      index, b, _threshold, [&](uint32_t r) { return this->RunScore(r); },
+      [&](uint32_t c) { return this->BlockScore(c); }, blocks);
     if (this->InMemory(blocks[count - 1])) {
       _hint_at = 0;
       return 0;
@@ -210,7 +209,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
 
   IRS_FORCE_INLINE void Hint() {
     uint32_t blocks[detail::kMostSpans];
-    const auto count = this->HintCompetitive(blocks);
+    const auto count = HintCompetitive(blocks);
     if constexpr (kHintsExcluded) {
       if (count != 0) {
         HintExcluded({blocks, count});

@@ -61,33 +61,19 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                bool has_score_bounds, const SegmentView& segment,
-               const TermReader& field, const ScoreArgs& args) {
+               const TermReader& field, const ScoreArgs& args);
 
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window)
-    requires Counts
-  {
-    return Add(min, max, counts, mask, window);
-  }
+    requires Counts;
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                 score_t* IRS_RESTRICT window)
-    requires(!Counts)
-  {
-    return Add(min, max, nullptr, mask, window);
-  }
+    requires(!Counts);
 
   doc_id_t AddMasked(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT window)
-    requires(!Counts)
-  {
-    return WalkLeaves<false>(
-      min, max,
-      [&](const doc_id_t* begin, const doc_id_t* end, bool) IRS_FORCE_INLINE {
-        return this->template ScoreMasked<MergeType>(begin, end, min, max, mask,
-                                                     window);
-      });
-  }
+    requires(!Counts);
 
  private:
   IRS_FORCE_INLINE doc_id_t Add(doc_id_t min, doc_id_t max,
@@ -151,6 +137,11 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
   }
 };
 
+template<typename InputType, ScoreMergeType MergeType, bool Counts>
+void PostingWindowScored<InputType, MergeType, Counts>::Prepare(
+  const PostingMeta& meta, const duckdb::InputFile* doc_in,
+  bool has_score_bounds, const SegmentView& segment, const TermReader& field,
+  const ScoreArgs& args) {
   this->MakeScore(segment, field, args);
   if (!this->OpenList(meta, doc_in, field.meta().index_features,
                       has_score_bounds)) {
@@ -159,6 +150,54 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
   }
 }
 
+template<typename InputType, ScoreMergeType MergeType, bool Counts>
+doc_id_t PostingWindowScored<InputType, MergeType, Counts>::Count(
+  doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
+  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window)
+  requires Counts
+{
+  return Add(min, max, counts, mask, window);
+}
+
+template<typename InputType, ScoreMergeType MergeType, bool Counts>
+doc_id_t PostingWindowScored<InputType, MergeType, Counts>::Fill(
+  doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
+  score_t* IRS_RESTRICT window)
+  requires(!Counts)
+{
+  return Add(min, max, nullptr, mask, window);
+}
+
+template<typename InputType, ScoreMergeType MergeType, bool Counts>
+doc_id_t PostingWindowScored<InputType, MergeType, Counts>::AddMasked(
+  doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
+  score_t* IRS_RESTRICT window)
+  requires(!Counts)
+{
+  return WalkLeaves<false>(min, max,
+                           [&](const doc_id_t* begin, const doc_id_t* end, bool)
+                             IRS_FORCE_INLINE {
+                               return this->template ScoreMasked<MergeType>(
+                                 begin, end, min, max, mask, window);
+                             });
+}
+
+extern template class PostingWindowScored<duckdb::MemoryReader,
+                                          ScoreMergeType::Sum, true>;
+extern template class PostingWindowScored<duckdb::MemoryReader,
+                                          ScoreMergeType::Sum, false>;
+extern template class PostingWindowScored<duckdb::MemoryReader,
+                                          ScoreMergeType::Max, true>;
+extern template class PostingWindowScored<duckdb::MemoryReader,
+                                          ScoreMergeType::Max, false>;
+extern template class PostingWindowScored<duckdb::InputFileReader,
+                                          ScoreMergeType::Sum, true>;
+extern template class PostingWindowScored<duckdb::InputFileReader,
+                                          ScoreMergeType::Sum, false>;
+extern template class PostingWindowScored<duckdb::InputFileReader,
+                                          ScoreMergeType::Max, true>;
+extern template class PostingWindowScored<duckdb::InputFileReader,
+                                          ScoreMergeType::Max, false>;
 
 template<typename InputType, ScoreMergeType MergeType>
 using PostingCountScored = PostingWindowScored<InputType, MergeType, true>;

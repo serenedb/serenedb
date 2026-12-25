@@ -502,6 +502,18 @@ IRS_NO_INLINE uint32_t EncodeValues(const uint32_t* values, uint32_t len,
                                   out);
 }
 
+extern template uint32_t EncodeDelta<true>(const doc_id_t*, uint32_t, doc_id_t,
+                                           byte_type*,
+                                           const EncodeOptions&) noexcept;
+extern template uint32_t EncodeDelta<false>(const doc_id_t*, uint32_t, doc_id_t,
+                                            byte_type*,
+                                            const EncodeOptions&) noexcept;
+extern template uint32_t EncodeValues<true>(const uint32_t*, uint32_t,
+                                            byte_type*,
+                                            const EncodeOptions&) noexcept;
+extern template uint32_t EncodeValues<false>(const uint32_t*, uint32_t,
+                                             byte_type*,
+                                             const EncodeOptions&) noexcept;
 
 struct BlockEncoder {
   static uint32_t EncodeDeltaBlock(const doc_id_t* docs, doc_id_t prev,

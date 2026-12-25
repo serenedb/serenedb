@@ -6,6 +6,21 @@
 //
 //===----------------------------------------------------------------------===//
 
+#pragma once
+
+#include "iresearch/common/bitpacking.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+
+namespace duckdb {
+namespace bitpacking {
 
 template <bool FRAME, class T, uint32_t LANES, uint32_t COUNT>
 IRS_FORCE_INLINE void StoreLanes(const irs::simd::Vec<T, LANES> &lanes, T *IRS_RESTRICT out, T frame) {
@@ -199,6 +214,7 @@ IRS_TARGET_AVX512_VBMI2 void PackBufferWide(const T *IRS_RESTRICT in, data_ptr_t
 		}
 	}
 }
+#endif
 
 template <class T, bool AVX512, uint32_t WIDTH>
 consteval Kernels<T> KernelsOf() {
@@ -216,6 +232,8 @@ inline constexpr auto KERNELS_OF = []<uint32_t... WIDTH>(std::integer_sequence<u
 }(std::make_integer_sequence<uint32_t, 8 * sizeof(T) + 1> {});
 
 template <class T>
-inline const Kernels<T> *const KERNELS =
+const Kernels<T> *const KERNELS =
     irs::HasAvx512Vbmi2() ? KERNELS_OF<T, true>.data() : KERNELS_OF<T, false>.data();
 
+} // namespace bitpacking
+} // namespace duckdb

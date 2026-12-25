@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/fill/concept.hpp"
 #include "iresearch/search/probe/concept.hpp"
@@ -101,6 +102,8 @@ class AndLeaves {
   containers::Fixed<Leaf, N> _leaves;
 };
 
+extern template class AndLeaves<detail::PostingFill<duckdb::MemoryReader>>;
+extern template class AndLeaves<detail::PostingFill<duckdb::InputFileReader>>;
 
 template<probe::Type Leaf>
 class ProbedAndNot {

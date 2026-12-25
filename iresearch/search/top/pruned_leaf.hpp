@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <array>
@@ -53,6 +54,7 @@
 
 namespace irs::top {
 
+using BlockVisit = absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*)>;
 
 template<typename RunScore, typename BlockScore>
 IRS_FORCE_INLINE uint32_t FirstCompetitive(const BlockIndex& index, uint32_t b,
@@ -96,6 +98,16 @@ inline constexpr detail::LeafShape kPrunedShape{
   .delta = true,
 };
 
+}  // namespace irs::top
+namespace irs::detail {
+
+extern template void
+  PostingLeaf<duckdb::MemoryReader, top::kPrunedShape>::ReadLeafDelta(doc_id_t);
+extern template void PostingLeaf<duckdb::InputFileReader,
+                                 top::kPrunedShape>::ReadLeafDelta(doc_id_t);
+
+}  // namespace irs::detail
+namespace irs::top {
 
 template<typename InputType, bool Standalone>
 class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
@@ -155,7 +167,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _cached_runs.fill(kNoBlock);
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
-    _hint_at = 0;
     if (meta.best_freq != 0) {
       _root_score =
         BoundScore({.freq = meta.best_freq, .norm = meta.best_norm});
@@ -373,7 +384,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   template<typename Visitor>
-  void ForEachBlock(doc_id_t max, Visitor&& visit) {
+  IRS_FORCE_INLINE void ForEachBlock(doc_id_t max, Visitor&& visit) {
     if (_doc >= max) [[unlikely]] {
       return;
     }
@@ -426,8 +437,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
   }
 
-  template<typename Visitor>
-  void ForEachScoredBlock(doc_id_t max, Visitor&& visit) {
+  void ForEachScoredBlock(doc_id_t max, BlockVisit visit) {
     ForEachBlock(max, [&](doc_id_t* docs, uint32_t len)
                         IRS_FORCE_INLINE { Emit(docs, len, visit); });
   }
@@ -656,5 +666,9 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   uint32_t _reads = 0;
 };
 
+extern template class PrunedLeafBase<duckdb::MemoryReader, false>;
+extern template class PrunedProbeBase<duckdb::MemoryReader>;
+extern template class PrunedLeafBase<duckdb::InputFileReader, false>;
+extern template class PrunedProbeBase<duckdb::InputFileReader>;
 
 }  // namespace irs::top

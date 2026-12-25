@@ -20,48 +20,55 @@
 
 #pragma once
 
-#include <limits>
+#include <optional>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs::detail {
 
-template<typename Result, typename P = NoPins, typename Term>
-Result MakeConjunctionBitset(std::span<const Term> terms,
+std::optional<BitsetBuckets> PlanConjunctionFold(
+  std::span<const PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment);
+
+std::optional<BitsetBuckets> PlanBooleanFold(const BooleanGroups& groups,
+                                             const SegmentView& segment,
+                                             uint64_t fold_postings,
+                                             const FoldEmit& emit);
+
+template<typename Result>
+Result MakeConjunctionBitset(std::span<const PostingClause> terms,
                              std::span<const QueryBuilder::ptr> filters,
-                             const TermReader* field,
                              const SegmentView& segment, TableFilter* table) {
-  SDB_ASSERT(terms.size() + filters.size() > 1);
-  const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets;
-  if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
+  auto buckets = PlanConjunctionFold(terms, filters, segment);
+  if (!buckets) {
     return {};
   }
+  return BitsetNode<Result>::Make(std::move(*buckets), SegmentDoc(segment),
+                                  static_cast<doc_id_t>(segment.Docs()), table);
+}
+
+template<typename Result>
+Result MakeBooleanBitset(const BooleanGroups& groups,
+                         const SegmentView& segment, TableFilter* table,
+                         doc_id_t span) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  if (!TakeConjunctionFold(buckets, doc, docs_count,
-                           HeadEstimate(terms, filters))) {
+  if (span < docs_count) {
     return {};
+  }
+  auto buckets =
+    PlanBooleanFold(groups, segment, kFoldPostings<Result>, kFoldEmit<Result>);
+  if (!buckets) {
+    return {};
+  }
+  return BitsetNode<Result>::Make(std::move(*buckets), SegmentDoc(segment),
+                                  docs_count, table);
 }
-  return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count, table);
-}
-
-struct ExcludeFills {
-  std::vector<const QueryBuilder*> children;
-  double cost = 0;
-};
-
 
 }  // namespace irs::detail

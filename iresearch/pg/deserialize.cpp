@@ -76,6 +76,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/tid.hpp>
 #include <iresearch/pg/types/vector.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -2444,14 +2445,14 @@ struct TsqueryCore {
 // 32-bit OID-family types: backed by BIGINT in DuckDB for storage, but travel
 // as 4-byte unsigned OID on the PG wire (typsend = oidsend / typreceive =
 // oidrecv in pg_type.dat). `xid8` is NOT in this set -- it's an 8-byte xid.
-inline const irs::containers::FlatHashSet<std::string_view> kOidLikeAliases = {
+const irs::containers::FlatHashSet<std::string_view> kOidLikeAliases = {
   kOidAlias,          kRegprocAlias,   kRegprocedureAlias,  kRegoperAlias,
   kRegoperatorAlias,  kRegclassAlias,  kRegtypeAlias,       kRegroleAlias,
   kRegnamespaceAlias, kRegconfigAlias, kRegdictionaryAlias, kRegcollationAlias,
   kXidAlias,          kCidAlias,
 };
 
-inline bool IsOidLike(const duckdb::LogicalType& type) {
+bool IsOidLike(const duckdb::LogicalType& type) {
   SDB_ASSERT(type.id() == duckdb::LogicalTypeId::BIGINT);
   return kOidLikeAliases.contains(type.GetTypeInfo().alias);
 }

@@ -18,6 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
+#include <absl/base/optimization.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <span>
+#include <vector>
+
+#include "iresearch/search/detail/clause_rank.hpp"
+#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/type_limits.hpp"
+
+namespace irs::top {
+
+class PrunedUnion : public Root {
+ protected:
+  struct Clause {
     uint32_t cost = 1;
     score_t max_score = 0;
     double prefix_score_sum = 0;
@@ -26,13 +48,34 @@
     uint64_t probes = 0;
     uint32_t coarse_rank = 0;
     bool coarse = false;
-                   static void Observe(Entry& entry, uint32_t candidates,
+  };
+
+  PrunedUnion(size_t size, doc_id_t docs);
+
+  PrunedUnion(PrunedUnion&&) = delete;
+  PrunedUnion& operator=(PrunedUnion&&) = delete;
+
+  void RankRoots(std::span<irs::detail::LeafBound> roots);
+
+  bool Split(score_t score_threshold);
+
+  void Finish(double threshold) noexcept;
+
+  bool Promote(doc_id_t span, bool excludes) noexcept;
+
+  bool Saturating() const noexcept;
+
+  bool Refines(score_t threshold) const noexcept;
+
+  size_t DrainCandidates(doc_id_t min);
+
+  IRS_FORCE_INLINE static void Observe(Clause& clause, uint32_t candidates,
                                        size_t probed) noexcept {
-                     entry.candidates += candidates;
-                     entry.probes += probed;
-                     if (entry.candidates > kSurvivalWindow) {
-                       entry.candidates /= 2;
-                       entry.probes /= 2;
+    clause.candidates += candidates;
+    clause.probes += probed;
+    if (clause.candidates > kSurvivalWindow) {
+      clause.candidates /= 2;
+      clause.probes /= 2;
     }
   }
 
@@ -45,7 +88,7 @@
   ABSL_CACHELINE_ALIGNED score_t
     _cand_scores[irs::detail::kWindowDocs + kDrainLanes];
 
-  irs::containers::Fixed<Entry*> _sorted;
+  irs::containers::Fixed<Clause*> _sorted;
   size_t _first_essential = 0;
   size_t _first_required = 0;
   size_t _num_essential = 0;
@@ -58,5 +101,21 @@
   double _postings = 0;
   std::vector<double> _coarse_sums;
 
+ private:
   static constexpr uint64_t kSurvivalWindow = 16 * doc_limits::kBlockSize;
 
+  static double Survival(const Clause& clause) noexcept;
+
+  bool WindowPath(size_t first) const noexcept;
+
+  bool DensePromotion(size_t first, bool single) const noexcept;
+
+  double Cost(double fill, size_t first, double scale, double windows,
+              bool single) const noexcept;
+
+#ifdef __AVX2__
+  IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live);
+#endif
+};
+
+}  // namespace irs::top

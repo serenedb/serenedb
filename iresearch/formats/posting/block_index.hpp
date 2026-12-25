@@ -34,7 +34,6 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -125,6 +124,7 @@ class BlockIndex {
   }
 
   void Reset(const byte_type* data, uint32_t blocks, BlockIndexShape shape,
+             uint8_t flags) noexcept;
 
   uint32_t Size() const noexcept { return _blocks; }
 
@@ -180,11 +180,13 @@ class BlockIndex {
   }
 
  private:
+  uint32_t FindAfter(uint32_t from, doc_id_t target) const noexcept;
 
   doc_id_t RunBase(uint32_t r) const noexcept {
     return r == 0 ? _base : _run_last[r - 1];
   }
 
+  uint32_t FindNarrow(uint32_t from, doc_id_t target) const noexcept;
 
   const byte_type* Landing(uint32_t k) const noexcept {
     return _landing + size_t{_landing_bytes} * k;
@@ -251,6 +253,7 @@ class BlockCursor {
 
   bool Armed() const noexcept { return _docs_count != 0; }
 
+  bool Bounded() const noexcept { return Armed() && _shape.bounds; }
 
   doc_id_t UpperBound() const noexcept { return _upper; }
 
@@ -344,6 +347,9 @@ class BlockCursor {
     return _docs_count - b * doc_limits::kBlockSize;
   }
 
+  void Load(const InputType& in);
+
+ private:
   BlockIndex _index;
   [[no_unique_address]] utils::Need<!InputType::CONTIGUOUS, duckdb::FilePin>
     _pin;
@@ -357,7 +363,10 @@ class BlockCursor {
   doc_id_t _upper = doc_limits::kEOF;
   BlockIndexShape _shape;
   bool _pending = false;
-void Load(const InputType& in) {
+};
+
+template<typename InputType>
+void BlockCursor<InputType>::Load(const InputType& in) {
   _pending = false;
   const auto blocks = BlockIndex::Blocks(_docs_count);
   const auto data = _offs + 1 + BlockIndex::Pad(_offs + 1);
@@ -381,10 +390,10 @@ void Load(const InputType& in) {
   _index.Reset(index, blocks, _shape, flags);
 }
 
- private:
-
-};
-
+extern template void BlockCursor<duckdb::MemoryReader>::Load(
+  const duckdb::MemoryReader&);
+extern template void BlockCursor<duckdb::InputFileReader>::Load(
+  const duckdb::InputFileReader&);
 
 class BlockIndexWriter {
  public:

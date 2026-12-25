@@ -14,21 +14,16 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/utils/bitpack.hpp"
-#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
-#include <utility>
 
 namespace duckdb {
 namespace bitpacking {
-#endif
 
 template <class T>
 struct Kernels {
@@ -37,6 +32,13 @@ struct Kernels {
 	void (*pack)(const T *, data_ptr_t, idx_t);
 };
 
+template <class T>
+[[gnu::visibility("hidden")]] extern const Kernels<T> *const KERNELS;
+
+extern template const Kernels<uint8_t> *const KERNELS<uint8_t>;
+extern template const Kernels<uint16_t> *const KERNELS<uint16_t>;
+extern template const Kernels<uint32_t> *const KERNELS<uint32_t>;
+extern template const Kernels<uint64_t> *const KERNELS<uint64_t>;
 
 template <class T>
 void CheckWidth(uint32_t width) {

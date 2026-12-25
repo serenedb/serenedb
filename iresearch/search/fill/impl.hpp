@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <utility>
 
 #include "iresearch/search/detail/erasure.hpp"
@@ -161,5 +162,12 @@ class Erased {
   Node::ptr _node;
 };
 
+struct TakeNodes {
+  void operator()(Erased& leaf, size_t i) const noexcept {
+    leaf = Erased{std::move(nodes[i])};
+  }
+
+  std::span<Node::ptr> nodes;
+};
 
 }  // namespace irs::fill

@@ -56,6 +56,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, bool bounds);
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) {
     if (target <= _doc) [[unlikely]] {
@@ -87,9 +88,13 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
     return _doc = std::max(target, first);
   }
 
+  uint32_t CountMembers(const doc_id_t* docs, uint32_t n);
 
   uint32_t Drop(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
-  doc_id_t ProbeBitset(doc_id_t target) noexcept {
+                uint32_t n);
+
+ private:
+  IRS_FORCE_INLINE doc_id_t ProbeBitset(doc_id_t target) noexcept {
     SDB_ASSERT(target > _cursor.base);
     const auto origin = block_codec::BitsetBase(_cursor.base);
     const auto bit = target - origin;
@@ -107,9 +112,16 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
     _len = read.len;
   }
 
+  bool ReadTo(doc_id_t target);
 
   const UnalignedWord* _bitset = nullptr;
   Kind _kind = Kind::DocsTail;
+  uint32_t _len = 0;
+};
+
+template<typename InputType>
+void PostingProbe<InputType>::Prepare(const PostingMeta& meta,
+                                      const duckdb::InputFile* doc_in,
                                       IndexFeatures layout, bool bounds) {
   this->SetFreqLen(FeaturesHaveFreq(layout));
   if (!this->OpenList(meta, doc_in, layout, bounds)) {
@@ -119,7 +131,9 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
   }
 }
 
-uint32_t CountMembers(const doc_id_t* docs, uint32_t n) {
+template<typename InputType>
+uint32_t PostingProbe<InputType>::CountMembers(const doc_id_t* docs,
+                                               uint32_t n) {
   uint32_t blocks[kBlock];
   const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
   uint32_t landed = 0;
@@ -177,6 +191,9 @@ uint32_t CountMembers(const doc_id_t* docs, uint32_t n) {
   return hits;
 }
 
+template<typename InputType>
+uint32_t PostingProbe<InputType>::Drop(doc_id_t* IRS_RESTRICT docs,
+                                       score_t* IRS_RESTRICT scores,
                                        uint32_t n) {
   uint32_t blocks[kBlock];
   const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
@@ -215,14 +232,13 @@ uint32_t CountMembers(const doc_id_t* docs, uint32_t n) {
   return kept;
 }
 
- private:
-
-  IRS_FORCE_INLINE bool ReadTo(doc_id_t target) {
-    return SeekToLeaf(
-      target, [this](doc_id_t prev) IRS_FORCE_INLINE { ReadLeaf(prev); });
+template<typename InputType>
+bool PostingProbe<InputType>::ReadTo(doc_id_t target) {
+  return SeekToLeaf(target,
+                    [this](doc_id_t prev) IRS_FORCE_INLINE { ReadLeaf(prev); });
 }
-  uint32_t _len = 0;
-};
 
+extern template class PostingProbe<duckdb::MemoryReader>;
+extern template class PostingProbe<duckdb::InputFileReader>;
 
 }  // namespace irs::detail

@@ -18,6 +18,125 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/search/detail/exclusion_of.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "iresearch/search/detail/bitset_build.hpp"
+#include "iresearch/search/detail/collect.hpp"
+
+namespace irs::detail {
+namespace {
+
+enum class MaskRole : uint8_t {
+  Absent,
+  Excludes,
+  Leads,
+};
+
+bool TakeProbes(std::span<const PostingClause> terms,
+                std::span<const QueryBuilder::ptr> filters,
+                const SegmentView& segment, uint64_t candidates,
+                std::vector<probe::Erased>& probes) {
+  probes.reserve(terms.size() + filters.size());
+  const auto take = [&](ProbeNode::ptr node) {
+    if (!node) {
+      return false;
+    }
+    probes.emplace_back(std::move(node));
+    return true;
+  };
+  return VisitOrderedOf(
+    terms, filters, false, 0, std::numeric_limits<size_t>::max(),
+    [&](const PostingClause& term) {
+      return take(ProbeOf(term, nullptr, segment, candidates));
+    },
+    [&](const QueryBuilder& child) {
+      return take(ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}},
+                          &child, segment, candidates));
+    });
+}
+
+bool TakeSet(std::span<const PostingClause> terms,
+             std::span<const QueryBuilder::ptr> filters,
+             const SegmentView& segment, BitsetStorage& set) {
+  BitsetBuckets buckets;
+  if (!terms.empty()) {
+    buckets.must.emplace_back(terms.begin(), terms.end());
+  }
+  buckets.fills.reserve(filters.size());
+  for (const auto& child : filters) {
+    SDB_ASSERT(child);
+    auto node = child->PlanFill({}, ScoreMergeType::Noop);
+    if (!node) {
+      return false;
+    }
+    buckets.fills.emplace_back(std::move(node));
+  }
+  set = BuildBitset(buckets, SegmentDoc(segment),
+                    static_cast<doc_id_t>(segment.Docs()));
+  return true;
+}
+
+std::optional<Exclusion> PlanForm(ExcludeForm form,
+                                  std::span<const PostingClause> terms,
+                                  std::span<const QueryBuilder::ptr> filters,
+                                  const SegmentView& segment,
+                                  uint64_t candidates, MaskRole role) {
+  Exclusion out;
+  if (role == MaskRole::Excludes) {
+    out.kind = ExcludeKind::Masked;
+  }
+  switch (form) {
+    case ExcludeForm::Probes:
+      if (role == MaskRole::Absent && filters.empty()) {
+        out.terms = terms;
+      } else if (!TakeProbes(terms, filters, segment, candidates, out.probes)) {
+        return std::nullopt;
+      }
+      return out;
+    case ExcludeForm::Bitset:
+      if (!TakeSet(terms, filters, segment, out.set)) {
+        return std::nullopt;
+      }
+      if (role == MaskRole::Excludes) {
+        ResolveDocsMask(segment, [&]<DocsMaskType Mask>(Mask mask) {
+          mask.FillOr(doc_limits::kMin, out.set.End(), out.set.Words());
+        });
+      }
+      out.kind = ExcludeKind::Folded;
+      return out;
+    case ExcludeForm::Window:
+      break;
+  }
+  if (!CollectFills(terms, filters, segment, out.fills)) {
+    return std::nullopt;
+  }
+  return out;
+}
+
+template<typename Form>
+std::optional<Exclusion> PlanBy(std::span<const PostingClause> terms,
+                                std::span<const QueryBuilder::ptr> filters,
+                                const SegmentView& segment, uint64_t candidates,
+                                Form&& form) {
+  const auto split = SplitMask(filters);
+  if (terms.empty() && split.rest.empty()) {
+    Exclusion out;
+    if (split.masked) {
+      out.kind = ExcludeKind::Masked;
+    }
+    return out;
+  }
+  return PlanForm(form(), terms, split.rest, segment, candidates,
+                  split.masked ? MaskRole::Excludes : MaskRole::Absent);
+}
+
+}  // namespace
+
+struct ExcludeCosts::Reach {
   Reach(double candidates, double windows, uint64_t span, doc_id_t docs_count,
         ExcludeUse use, double sparse_docs) noexcept
     : c{candidates},
@@ -33,24 +152,18 @@
                                              static_cast<double>(kWindowDocs)));
     const double lead_blocks = std::max(1.0, s / kCostBlock);
     batches = per_doc ? c : lead_blocks * (1.0 - std::exp(-c / lead_blocks));
-    probed = per_doc ? c
-                     : batches + std::max(c - batches, 0.0) *
-                                   Dirty(*this, sparse_docs);
+    probed =
+      per_doc ? c : batches + std::max(c - batches, 0.0) * Dirty(sparse_docs);
     spread = windows * (1.0 - std::exp(-c / windows));
   }
 
-  double c;
-  double s;
-  double n;
-
-  static double Dirty(const Reach& reach, double docs) noexcept {
-    return 1.0 - std::exp(-kCostBlock * docs / reach.s);
+  double Dirty(double docs) const noexcept {
+    return 1.0 - std::exp(-kCostBlock * docs / s);
   }
 
-  static double ProbedTermCost(const Reach& reach, double d, double share,
-                               const ClauseCost& clause) noexcept {
+  double TermCost(double d, double share,
+                  const ClauseCost& clause) const noexcept {
     const double leaf = static_cast<double>(doc_limits::kBlockSize);
-    const double probed = reach.probed;
     const double advances =
       probed > 0 ? probed * (1.0 - std::exp(-d / probed)) : 0.0;
     return probed * kLeafProbeCost +
@@ -59,6 +172,9 @@
            clause.matches * share * clause.hit;
   }
 
+  double c;
+  double s;
+  double n;
   double blocks;
   bool per_doc;
   double sparse;
@@ -67,12 +183,15 @@
   double probed = 0;
   double spread = 0;
 };
+
+struct ExcludeCosts::Totals {
   double probed_lazy = 0;
   double eager = 0;
   double hits = 0;
   double exact = 0;
 };
-ExcludeCosts(std::span<const Term> terms,
+
+ExcludeCosts::ExcludeCosts(std::span<const PostingClause> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            uint64_t candidates, uint64_t span,
                            doc_id_t docs_count, ExcludeUse use) noexcept
@@ -86,9 +205,8 @@ ExcludeCosts(std::span<const Term> terms,
   }
   const Reach reach{_candidates, _windows, span, docs_count, use, sparse};
   Totals totals;
-  for (size_t i = 0; i != terms.size(); ++i) {
-    Add(reach, TermClauseCost(CookieOf(terms[i]).docs_count, docs_count),
-        totals);
+  for (const auto& term : terms) {
+    Add(reach, TermClauseCost(CookieOf(term).docs_count, docs_count), totals);
   }
   for (const auto& child : filters) {
     Add(reach, ChildClauseCost(*child, docs_count), totals);
@@ -102,16 +220,22 @@ ExcludeCosts(std::span<const Term> terms,
   }
 }
 
-              double WindowLead(double lead_docs, bool drains,
+double ExcludeCosts::Best() const noexcept {
+  return std::min({_probes, _window, _bitset});
+}
+
+double ExcludeCosts::WindowLead(double lead_docs, bool drains,
                                 bool refills) const noexcept {
   const double fill =
     std::min(kWindowLeadFillCost * lead_docs, kDenseBuildWordCost * _words);
   const double per_window = refills ? kWindowLeadCost : kWindowChildLeadCost;
   const double drain = drains ? DocsEmitCost(lead_docs, _words) : 0.0;
-  return fill + _windows * per_window + drain + WindowedCost();
+  return fill + _windows * per_window + drain +
+         std::min({_probes + ProbedLead(), _filled, _bitset_lead});
 }
 
-ExcludeForm Form(double window, double bitset, double probes) const noexcept {
+ExcludeForm ExcludeCosts::Form(double window, double bitset,
+                               double probes) noexcept {
   if (probes <= std::min(window, bitset)) {
     return ExcludeForm::Probes;
   }
@@ -121,7 +245,8 @@ ExcludeForm Form(double window, double bitset, double probes) const noexcept {
   return ExcludeForm::Window;
 }
 
-void Add(const Reach& reach, const ClauseCost& clause, Totals& totals) {
+void ExcludeCosts::Add(const Reach& reach, const ClauseCost& clause,
+                       Totals& totals) noexcept {
   if (clause.mask) {
     AddMask(reach, clause, totals);
     return;
@@ -140,7 +265,7 @@ void Add(const Reach& reach, const ClauseCost& clause, Totals& totals) {
   double probes = reach.per_doc
                     ? c * clause.probe
                     : reach.blocks * block_probe +
-                        c * Dirty(reach, clause.sparse) * clause.probe;
+                        c * reach.Dirty(clause.sparse) * clause.probe;
   probes += steps * step +
             kDecodeCost * std::min(reached, c * kCostBlock * leaves) +
             clause.matches * share * clause.hit;
@@ -154,7 +279,7 @@ void Add(const Reach& reach, const ClauseCost& clause, Totals& totals) {
   const double lazy = refill + clause.lazy_fill * (reach.touched / _windows);
   _lazy += lazy;
   if (clause.exact && clause.leaves == 1) {
-    _probed_probes += ProbedTermCost(reach, d, share, clause);
+    _probed_probes += reach.TermCost(d, share, clause);
     totals.probed_lazy += reach.spread * kWindowRefillCost +
                           clause.lazy_fill * (reach.spread / _windows);
   } else {
@@ -170,11 +295,12 @@ void Add(const Reach& reach, const ClauseCost& clause, Totals& totals) {
   totals.exact += clause.exact ? 1.0 : 0.0;
 }
 
+void ExcludeCosts::AddMask(const Reach& reach, const ClauseCost& clause,
                            Totals& totals) noexcept {
   const double probes =
     reach.per_doc ? reach.c * clause.probe
                   : reach.blocks * clause.block_probe +
-                      reach.c * Dirty(reach, clause.sparse) * clause.probe;
+                      reach.c * reach.Dirty(clause.sparse) * clause.probe;
   const double refill = reach.touched * kMaskWindowCost;
   const double lazy = refill + clause.lazy_fill * (reach.touched / _windows);
   _probes += probes;
@@ -185,21 +311,22 @@ void Add(const Reach& reach, const ClauseCost& clause, Totals& totals) {
   totals.eager += clause.fill;
 }
 
-void Finish(const Reach& reach, const Totals& totals) noexcept {
+void ExcludeCosts::Finish(const Reach& reach, const Totals& totals) noexcept {
   const double c = reach.c;
   if (totals.exact > 1.0) {
-    _probes += (reach.per_doc ? c : c * Dirty(reach, reach.sparse)) *
+    _probes += (reach.per_doc ? c : c * reach.Dirty(reach.sparse)) *
                kLeafProbeCost * totals.exact;
   }
   const double tests =
     reach.per_doc ? c * kWindowTestCost
                   : reach.blocks * kWindowBlockCost +
-                      c * Dirty(reach, reach.sparse) * kWindowDirtyTestCost;
+                      c * reach.Dirty(reach.sparse) * kWindowDirtyTestCost;
   _window = _lazy + tests;
   _probed_window = totals.probed_lazy + tests;
 }
 
-void FinishBitset(const Reach& reach, const Totals& totals) noexcept {
+void ExcludeCosts::FinishBitset(const Reach& reach,
+                                const Totals& totals) noexcept {
   const double c = reach.c;
   const double built = _words * kBitClearCost + totals.eager;
   _bitset = built + (reach.per_doc ? c * kBitTestCost + totals.hits * kHitCost
@@ -208,16 +335,11 @@ void FinishBitset(const Reach& reach, const Totals& totals) noexcept {
   _bitset_lead = built + c * kBitsetProbeCost;
 }
 
-template<typename Term>
-bool CollectFills(std::span<const Term> terms,
-
-double WindowedCost() const noexcept {
-  return std::min({_probes + ProbedLead(), _filled, _bitset_lead});
-}
+bool CollectFills(std::span<const PostingClause> terms,
                   std::span<const QueryBuilder::ptr> filters,
-                  const TermReader* field, const SegmentView& segment,
+                  const SegmentView& segment,
                   std::vector<FillNode::ptr>& nodes) {
-  irs::containers::ReserveMore(nodes, terms.size() + filters.size());
+  nodes.reserve(terms.size() + filters.size());
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;
@@ -227,11 +349,57 @@ double WindowedCost() const noexcept {
   };
   return VisitOrderedOf(
     terms, filters, false, 0, std::numeric_limits<size_t>::max(),
-    [&](const Term& term) {
-      return take(FillOf(ClauseOf(term, field), nullptr, segment));
+    [&](const PostingClause& term) {
+      return take(FillOf(term, nullptr, segment));
     },
     [&](const QueryBuilder& child) {
-      return take(child.PlanFill({}, ScoreMergeType::Noop));
+      return take(FillOf(PostingClause{TermState{nullptr, PostingMeta{}}},
+                         &child, segment));
     });
 }
 
+std::optional<Exclusion> PlanExclusion(
+  ExcludeUse use, std::span<const PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
+  uint64_t candidates, uint64_t span) {
+  return PlanBy(terms, filters, segment, candidates, [&] {
+    return ExcludeCosts{
+      terms, filters, candidates, span, static_cast<doc_id_t>(segment.Docs()),
+      use}
+      .Probed();
+  });
+}
+
+std::optional<Exclusion> PlanWindowExclusion(
+  std::span<const PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
+  uint64_t candidates) {
+  return PlanBy(terms, filters, segment, candidates, [&] {
+    return ExcludeCosts{terms,
+                        filters,
+                        candidates,
+                        candidates,
+                        static_cast<doc_id_t>(segment.Docs()),
+                        ExcludeUse::PerDoc}
+      .Windowed();
+  });
+}
+
+std::optional<Exclusion> PlanMaskLedExclusion(
+  std::span<const PostingClause> terms,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
+  uint64_t candidates) {
+  const auto split = SplitMask(filters);
+  SDB_ASSERT(split.masked);
+  SDB_ASSERT(!terms.empty() || !split.rest.empty());
+  const ExcludeCosts costs{terms,
+                           filters,
+                           candidates,
+                           candidates,
+                           static_cast<doc_id_t>(segment.Docs()),
+                           ExcludeUse::PerDoc};
+  return PlanForm(costs.Probed(), terms, split.rest, segment, candidates,
+                  MaskRole::Leads);
+}
+
+}  // namespace irs::detail

@@ -18,3 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "iresearch/types.hpp"
+
+namespace irs::detail {
+
+struct ClauseRank {
+  uint64_t cost;
+  uint32_t clause;
+};
+
+void SortByCost(std::span<ClauseRank> ranks) noexcept;
+
+struct LeafBound {
+  score_t max;
+  uint32_t leaf;
+};
+
+void SortByBound(std::span<LeafBound> bounds) noexcept;
+
+}  // namespace irs::detail

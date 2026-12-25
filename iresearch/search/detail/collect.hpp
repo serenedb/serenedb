@@ -23,11 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <limits>
 #include <span>
-#include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/posting_fill.hpp"
@@ -42,7 +39,6 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs::detail {
 

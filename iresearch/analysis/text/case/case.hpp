@@ -191,6 +191,25 @@ inline constexpr auto kThreeByteUnchanged = [] {
 }();
 
 template<bool ToLower>
+inline constexpr uint32_t kLastCased = [] {
+  uint32_t last = 0;
+  const auto add = [&](const auto& table) {
+    for (const auto& m : table) {
+      if (m.to != m.cp) {
+        last = std::max<uint32_t>(last, m.cp);
+      }
+    }
+  };
+  if constexpr (ToLower) {
+    add(utf8_utils::kSimpleLowerTable);
+  } else {
+    add(utf8_utils::kSimpleUpperTable);
+  }
+  return last;
+}();
+static_assert(kLastCased<true> > 0xFFFF && kLastCased<false> > 0xFFFF);
+
+template<bool ToLower>
 inline constexpr auto kCasedLeads = [] {
   uint64_t leads[4]{};
   const auto add = [&](const auto& table) {
@@ -627,6 +646,12 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
     if (size == 0) [[unlikely]] {
       *out++ = *it++;
       one_to_one = it;
+      continue;
+    }
+    if (cp > kLastCased<ToLower>) {
+      std::memcpy(out, it, 4);
+      it += 4;
+      out += 4;
       continue;
     }
     convert(cp, size);

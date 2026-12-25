@@ -932,12 +932,7 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     for (size_t j = begin; j <= i; ++j) {
       docs += pieces[j]->Docs();
     }
-    for (; docs > docs_max; ++begin) {
-      docs -= pieces[begin]->Docs();
-    }
-    if (begin == i) {
-      continue;
-    }
+    SDB_ASSERT(docs <= docs_max);
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
            Mergeable(*pieces[end], docs_max) &&

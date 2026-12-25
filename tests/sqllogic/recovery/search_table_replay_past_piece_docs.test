@@ -1,0 +1,57 @@
+# Replay regroups the in-memory rows of a table into pieces, and no piece holds
+# more rows than one piece may: a piece that would grow past the limit ends
+# before the next chunk of rows. An attach of a copied directory replays its log
+# in this server, where the fault point lowers the limit to 100 rows. The
+# checkpoint logs each 40-row piece as one chunk.
+
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET threads = 1;
+
+statement ok
+CREATE TABLE rpd (k INTEGER) WITH (compaction_interval = 0);
+
+loop i 0 5
+
+statement ok
+INSERT INTO rpd SELECT ${i} * 40 + n FROM range(40) t(n);
+
+endloop
+
+query
+SELECT min(k) AS first, count(*) AS rows FROM rpd GROUP BY rowid >> 32 ORDER BY first;
+----
+first	rows
+0	40
+40	40
+80	40
+120	40
+160	40
+
+statement ok
+CHECKPOINT;
+
+system ok
+rm -rf $__TEST_DIR__/rpd && mkdir -p $__TEST_DIR__/rpd && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/rpd/
+
+statement ok
+SET sdb_faults = 'piece_100_docs_max';
+
+statement ok
+CREATE SERVER rpd FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/rpd', database '${__DATABASE__}');
+
+query
+SELECT min(k) AS first, count(*) AS rows FROM rpd.public.rpd GROUP BY rowid >> 32 ORDER BY first;
+----
+first	rows
+0	80
+80	80
+160	40
+
+statement ok
+DROP SERVER rpd;
+
+statement ok
+RESET sdb_faults;

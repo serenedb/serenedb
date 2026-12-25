@@ -215,6 +215,17 @@ relname	origin	state
 mrg_held	background	waiting
 mrg_waits	background	waiting
 
+# a filter no relation index serves skips the relations it excludes
+query
+SELECT c.relname, m.origin, m.state
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.relation_id <> 'mrg_held'::regclass
+ORDER BY c.relname;
+----
+relname	origin	state
+mrg_vacuumed	vacuum	running
+mrg_waits	background	waiting
+
 # another database lists neither the running merge nor the waiting tables
 connection mrg_busy_conn database=mrg_other
 query

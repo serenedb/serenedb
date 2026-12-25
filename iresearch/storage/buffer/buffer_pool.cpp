@@ -3,7 +3,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/heap.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -187,7 +186,7 @@ Allocator &BufferAllocator::Get() {
 }
 
 BufferPool::BufferPool()
-    : root(RuntimeConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
+    : root(RuntimeConfig::DefaultMaxMemory()),
       buffer_allocator(&root),
       allocator_bulk_deallocation_flush_threshold(RuntimeOptions::kBulkDeallocationFlushThreshold),
       external_file_cache_min_memory(DConstants::INVALID_INDEX),
@@ -205,7 +204,7 @@ void BufferPool::Open(RuntimeConfig &config) {
 	auto &options = config.options;
 	block_allocator.ValidateSize(options.block_allocator_size);
 	if (options.maximum_memory == DConstants::INVALID_INDEX) {
-		options.maximum_memory = RuntimeConfig::DefaultMaxMemory(*config.file_system);
+		options.maximum_memory = RuntimeConfig::DefaultMaxMemory();
 	}
 	SetLimit(options.maximum_memory, "");
 	SetAllocatorBulkDeallocationFlushThreshold(options.allocator_bulk_deallocation_flush_threshold);

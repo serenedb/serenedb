@@ -135,11 +135,11 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
 
   const auto size = 3 * sizeof(duckdb::idx_t) +
                     duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE + data.size();
-  EXPECT_EQ(absl::c_count_if(
-              irs::Runtime::Get().Buffers().GetTemporaryFiles(),
-              [&](const duckdb::TemporaryFileInformation& file) {
-                return absl::EndsWith(file.path, ".block") && file.size == size;
-              }),
+  EXPECT_EQ(absl::c_count_if(irs::Runtime::Get().Buffers().GetTemporaryFiles(),
+                             [&](const duckdb::TemporaryFileInformation& file) {
+                               return absl::EndsWith(file.path, ".block") &&
+                                      file.size == size;
+                             }),
             1);
 
   auto handle = memory_files.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
@@ -207,6 +207,29 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   reject({size, header, header - 1});
   reject({size, header, allocation + 1});
   reject({size, header, allocation - 1});
+}
+
+TEST_F(TemporaryFilesTest, WriteWithoutADirectoryNamesTheSetting) {
+  duckdb::StandardBufferManager standard{(test_dir() / "temp").string()};
+  duckdb::BufferManager& buffer_manager = standard;
+  auto pinned =
+    buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
+  buffer_manager.SetTemporaryDirectory("");
+  try {
+    buffer_manager.WriteTemporaryBuffer(
+      duckdb::QueryContext{}, duckdb::MemoryTag::IN_MEMORY_TABLE,
+      pinned.GetBlockHandle()->BlockId(), pinned.GetFileBuffer(),
+      duckdb::optional_idx{});
+    FAIL() << "wrote a buffer without a temporary directory";
+  } catch (const duckdb::InvalidInputException& error) {
+    const std::string_view message = error.what();
+    EXPECT_TRUE(
+      absl::StrContains(message, "no temporary directory is specified"))
+      << message;
+    EXPECT_TRUE(absl::StrContains(message, "temp_directory='/path/to/tmp.tmp'"))
+      << message;
+  }
+  EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
 }
 
 TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {

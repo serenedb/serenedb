@@ -6,6 +6,7 @@ import http.server
 import io
 import json
 import os
+import platform
 import pty
 import select
 import struct
@@ -124,6 +125,43 @@ def test_one_thread_finishes_the_background_work() -> None:
         "SET GLOBAL threads = 1;\n"
         "CREATE TABLE t AS SELECT 1 AS i;\n"
         "SELECT count(*) AS n FROM t;\n") == [["n"], ["1"]]
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+@pytest.mark.parametrize("slurm, threads", [(None, "2"), ("1", "1"), ("9999", "2")])
+def test_threads_follow_the_cpus_the_shell_may_use(
+        monkeypatch: pytest.MonkeyPatch, slurm: str | None, threads: str) -> None:
+    allowed = os.sched_getaffinity(0)
+    if len(allowed) < 3:
+        pytest.skip("needs three CPUs")
+    if slurm is not None:
+        monkeypatch.setenv("SLURM_CPUS_ON_NODE", slurm)
+    os.sched_setaffinity(0, set(sorted(allowed)[:2]))
+    try:
+        assert _rows(
+            "SELECT current_setting('threads') AS n;\n"
+            "SET GLOBAL threads = 7;\n"
+            "RESET GLOBAL threads;\n"
+            "SELECT current_setting('threads') AS n;\n"
+        ) == [["n"], [threads], ["n"], [threads]]
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+@pytest.mark.parametrize("limit", ["slurm", "affinity"])
+def test_a_shell_with_one_thread_exits(monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    allowed = os.sched_getaffinity(0)
+    if limit == "slurm":
+        monkeypatch.setenv("SLURM_CPUS_ON_NODE", "1")
+    else:
+        os.sched_setaffinity(0, {min(allowed)})
+    try:
+        assert _rows("SELECT current_setting('threads') AS n;") == [["n"], ["1"]]
+    finally:
+        os.sched_setaffinity(0, allowed)
 
 
 def test_show_prints_a_setting() -> None:

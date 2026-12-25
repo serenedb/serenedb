@@ -38,18 +38,18 @@
 #include <limits>
 #include <optional>
 #include <system_error>
-#include <thread>
 #include <utility>
 
 #include "iresearch/common/build_info/build_info.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/http/client.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/cgroup.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -83,8 +83,8 @@ RuntimeConfig::RuntimeConfig(void (*configure)(RuntimeConfig&))
     options.temporary_directory = RuntimeOptions::kTemporaryDirectory;
   }
   if (options.maximum_threads == DConstants::INVALID_INDEX) {
-    options.maximum_threads = std::min<idx_t>(GetSystemMaxThreads(*file_system),
-                                              TaskScheduler::MAX_WORKERS);
+    options.maximum_threads =
+      std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
   }
   irs::http::SetPoolCapacity(
     GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(*this)));
@@ -348,25 +348,11 @@ optional_idx RuntimeConfig::ParseMemoryLimitSlurm(std::string_view text) {
   return static_cast<idx_t>(bytes);
 }
 
-idx_t RuntimeConfig::GetSystemMaxThreads(FileSystem& files) {
-  const idx_t cores = std::thread::hardware_concurrency();
-#ifdef __linux__
-  if (const char* slurm = std::getenv("SLURM_CPUS_ON_NODE")) {
-    if (idx_t threads = 0; absl::SimpleAtoi(slurm, &threads)) {
-      return std::max<idx_t>(threads, 1);
-    }
-  }
-  return std::max<idx_t>(CGroups::GetCPULimit(files, cores), 1);
-#else
-  return std::max<idx_t>(cores, 1);
-#endif
+idx_t RuntimeConfig::GetSystemMaxAsyncThreads() {
+  return std::min<idx_t>(4 * irs::CountLogicalCores(), 256);
 }
 
-idx_t RuntimeConfig::GetSystemMaxAsyncThreads(FileSystem& files) {
-  return std::min<idx_t>(4 * GetSystemMaxThreads(files), 256);
-}
-
-idx_t RuntimeConfig::GetSystemAvailableMemory(FileSystem& files) {
+idx_t RuntimeConfig::GetSystemAvailableMemory() {
   const auto memory = FileSystem::GetAvailableMemory();
   const auto available =
     memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
@@ -377,18 +363,18 @@ idx_t RuntimeConfig::GetSystemAvailableMemory(FileSystem& files) {
     }
   } else if (const char* per_cpu = std::getenv("SLURM_MEM_PER_CPU")) {
     if (const auto limit = ParseMemoryLimitSlurm(per_cpu); limit.IsValid()) {
-      return limit.GetIndex() * GetSystemMaxThreads(files);
+      return limit.GetIndex() * irs::CountLogicalCores();
     }
   }
-  if (const auto limit = CGroups::GetMemoryLimit(files); limit.IsValid()) {
-    return std::min(limit.GetIndex(), available);
+  if (const auto limit = irs::CgroupMemoryLimit()) {
+    return std::min<idx_t>(limit, available);
   }
 #endif
   return available;
 }
 
-idx_t RuntimeConfig::DefaultMaxMemory(FileSystem& files) {
-  const auto memory = GetSystemAvailableMemory(files);
+idx_t RuntimeConfig::DefaultMaxMemory() {
+  const auto memory = GetSystemAvailableMemory();
   return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
 }
 
@@ -397,11 +383,10 @@ idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
     return options.http_client_pool_capacity;
   }
   const auto requests = async_threads < 0
-                          ? GetSystemMaxAsyncThreads(*file_system)
+                          ? GetSystemMaxAsyncThreads()
                           : static_cast<idx_t>(async_threads);
   const auto capacity = std::max(
-    std::clamp<idx_t>(2 * GetSystemMaxThreads(*file_system), 16, 256),
-    requests);
+    std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256), requests);
   struct rlimit limit;
   if (getrlimit(RLIMIT_NOFILE, &limit) != 0 ||
       limit.rlim_cur == RLIM_INFINITY) {

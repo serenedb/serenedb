@@ -333,16 +333,21 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 
 bool LogicalGet::FiltersBeforeLimit() {
 	for (auto &entry : table_filters) {
-		if (!function.supports_pushdown_filter || !bind_data) {
-			return false;
+		auto pushdown = TableFilterPushdown::Reject;
+		if (function.supports_pushdown_filter && bind_data) {
+			const auto column = GetColumnIndex(entry.GetIndex()).GetPrimaryIndex();
+			pushdown = function.supports_pushdown_filter(*bind_data, column, entry.Filter());
 		}
-		const auto column = GetColumnIndex(entry.GetIndex()).GetPrimaryIndex();
-		switch (function.supports_pushdown_filter(*bind_data, column, entry.Filter())) {
+		switch (pushdown) {
 		case TableFilterPushdown::BeforeLimit:
 		case TableFilterPushdown::Drop:
 			break;
-		case TableFilterPushdown::AfterLimit:
 		case TableFilterPushdown::Reject:
+			if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+				return false;
+			}
+			break;
+		case TableFilterPushdown::AfterLimit:
 			return false;
 		}
 	}

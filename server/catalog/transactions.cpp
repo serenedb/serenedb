@@ -816,8 +816,7 @@ void Transactions::TruncateInBackground() {
     .Detach();
 }
 
-absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
-                                       duckdb::ClientContext* context) {
+absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {
   if (!_log) {
     return absl::OkStatus();
   }
@@ -826,26 +825,22 @@ absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
   if (!pass) {
     return absl::OkStatus();
   }
-  return Truncate(abort, context, nullptr);
+  return Truncate(context, nullptr);
 }
 
 absl::Status Transactions::TruncateLog(
   [[maybe_unused]] const utils::DrainGate::Closed& checkpoints, Pinned pinned) {
   SDB_ASSERT(checkpoints.get() == &_checkpoints);
   SDB_ASSERT(_log);
-  return Truncate(duckdb::CheckpointAbort::NO_ABORT, nullptr, &pinned);
+  return Truncate(nullptr, &pinned);
 }
 
-absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
-                                    duckdb::ClientContext* context,
+absl::Status Transactions::Truncate(duckdb::ClientContext* context,
                                     const Pinned* pinned) {
   absl::MutexLock round{&_truncate_mutex};
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER_NON_FATAL) {
-    return absl::AbortedError(
-      "Checkpoint aborted before header write because of "
-      "debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_header") {
+    return absl::AbortedError("Checkpoint aborted before header write");
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
   std::vector<search::TableSnapshot> tables;
@@ -858,10 +853,8 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
   if (!checkpoint) {
     return absl::OkStatus();
   }
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_WAL_FINISH) {
-    return absl::AbortedError(
-      "Checkpoint aborted before truncate because of debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_truncate") {
+    return absl::AbortedError("Checkpoint aborted before truncate");
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
                       checkpoint->file_ids, checkpoint->records, false);

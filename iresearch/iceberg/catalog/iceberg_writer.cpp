@@ -61,12 +61,6 @@ using duckdb::IcebergTableMetadata;
 using duckdb::Value;
 using Files = duckdb::MultiFileReader;
 
-struct IteratorFree {
-  void operator()(roaring::api::roaring64_iterator_t* iterator) const noexcept {
-    roaring::api::roaring64_iterator_free(iterator);
-  }
-};
-
 class DeletedRows final {
  public:
   using ByFile = irs::containers::NodeHashMap<std::string, IcebergRowSet>;
@@ -239,7 +233,8 @@ class IcebergSink final : public catalog::RemoteSink {
       return;
     }
     if (const auto deletes = _scan->GetExistingPositionalDeleteData(file)) {
-      deletes->AddTo(rows);
+      roaring::api::roaring64_bitmap_or_inplace(&rows,
+                                                deletes->invalid_rows.get());
       if (deletes->type == duckdb::IcebergDeleteType::DELETION_VECTOR) {
         absl::c_copy(deletes->source_files,
                      std::back_inserter(_files.replaced));
@@ -248,9 +243,9 @@ class IcebergSink final : public catalog::RemoteSink {
   }
 
   void WriteVector(std::string_view file,
-                   const roaring::api::roaring64_bitmap_t& rows,
+                   roaring::api::roaring64_bitmap_t& rows,
                    duckdb::IcebergDataFile& deletes) {
-    auto puffin = duckdb::IcebergDeletionVectorData::ToPuffinFile(rows, file);
+    auto puffin = duckdb::IcebergDeletionVector::ToPuffinFile(rows, file);
     const auto handle =
       duckdb::FileSystem::GetFileSystem(_context).OpenFile(
         deletes.file_path, duckdb::FileOpenFlags::FILE_FLAGS_WRITE |
@@ -286,8 +281,7 @@ class IcebergSink final : public catalog::RemoteSink {
     chunk.Initialize(_context, types);
     chunk.data[0].Reference(Value{std::string{file}},
                             duckdb::count_t{STANDARD_VECTOR_SIZE});
-    const std::unique_ptr<roaring::api::roaring64_iterator_t, IteratorFree>
-      iterator{roaring::api::roaring64_iterator_create(&rows)};
+    const auto iterator = duckdb::IterateRows(rows);
     auto* positions = reinterpret_cast<uint64_t*>(
       duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[1]));
     while (const auto count = roaring::api::roaring64_iterator_read(

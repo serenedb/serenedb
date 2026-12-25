@@ -37,6 +37,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -97,9 +98,8 @@ std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
     input.scope.empty() ? DefaultScope(input.type) : input.scope, input.type,
     input.provider, input.name);
-  secret->redact_keys = {"secret",       "session_token",
-                         "bearer_token", "sse_c_key",
-                         "refresh_info", "http_proxy_password"};
+  secret->redact_keys = {"secret",    "session_token", "bearer_token",
+                         "sse_c_key", "refresh_info",  "http_proxy_password"};
   for (const auto* option : kPlainOptions) {
     secret->TrySetValue(option, input);
   }
@@ -116,9 +116,8 @@ std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
   }
   if (const auto it = input.options.find("account_id");
       it != input.options.end()) {
-    values.try_emplace(
-      "endpoint",
-      absl::StrCat(it->second.ToString(), ".r2.cloudflarestorage.com"));
+    values.try_emplace("endpoint", absl::StrCat(it->second.ToString(),
+                                                ".r2.cloudflarestorage.com"));
     values.try_emplace("url_style", "path");
   }
   return secret;
@@ -246,9 +245,8 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
   };
   const auto validation = absl::AsciiStrToLower(Option(input, "validation"));
   if (!validation.empty() && validation != "exists" && validation != "none") {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Unknown AWS validation mode: `", validation, "`"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unknown AWS validation mode: `", validation, "`"));
   }
   if (!options.assume_role_arn.empty() && options.chain.empty()) {
     THROW_SQL_ERROR(
@@ -346,7 +344,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateHfFromConfig(
 }
 
 std::optional<std::string> FirstLine(const std::string& path) {
-  const auto content = cloud::ReadFile(path);
+  const auto content = ReadFile(path);
   if (!content) {
     return std::nullopt;
   }
@@ -400,10 +398,9 @@ duckdb::named_parameter_type_map_t RequestParameters(std::string_view type) {
     {"url_compatibility_mode", duckdb::LogicalType::BOOLEAN},
     {"requester_pays", duckdb::LogicalType::BOOLEAN},
   };
-  AddText(parameters,
-          {"key_id", "secret", "region", "session_token", "endpoint",
-           "url_style", "kms_key_id", "http_proxy", "http_proxy_password",
-           "http_proxy_username"});
+  AddText(parameters, {"key_id", "secret", "region", "session_token",
+                       "endpoint", "url_style", "kms_key_id", "http_proxy",
+                       "http_proxy_password", "http_proxy_username"});
   if (type == "s3") {
     AddText(parameters, {"sse_c_key"});
   } else if (type == "r2") {
@@ -429,9 +426,9 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
   if (google) {
     AddText(config, {"bearer_token"});
   } else {
-    AddText(chain, {"refresh", "chain", "profile", "validation",
-                    "assume_role_arn", "external_id", "web_identity_token_file",
-                    "session_name"});
+    AddText(chain,
+            {"refresh", "chain", "profile", "validation", "assume_role_arn",
+             "external_id", "web_identity_token_file", "session_name"});
   }
   return {
     {"config", &CreateFromConfig, std::move(config)},

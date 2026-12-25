@@ -394,14 +394,6 @@ void DisabledCompressionMethodsSetting::SetGlobal(RuntimeConfig& config,
   config.SetDisabledCompressionMethods(std::move(disabled));
 }
 
-Value DisabledFilesystemsSetting::GetGlobal(const RuntimeConfig&) {
-  return Value{""};
-}
-
-void DisabledFilesystemsSetting::SetGlobal(RuntimeConfig&, const Value& input) {
-  irs::Runtime::Get().Files().SetDisabledFileSystems(SplitList(input));
-}
-
 Value DisabledLogTypes::GetGlobal(const RuntimeConfig&) {
   return Value{absl::StrJoin(Logs().GetConfig().disabled_log_types, ",")};
 }
@@ -661,9 +653,8 @@ Value MaxMemorySetting::GetGlobal(const RuntimeConfig&) {
 }
 
 void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
-  const auto bytes = ParseSizeOrShare(input, [&] {
-    return RuntimeConfig::GetSystemAvailableMemory(*config.file_system);
-  });
+  const auto bytes =
+    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
   }

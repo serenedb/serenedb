@@ -60,6 +60,30 @@ CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',100
 <REGEX>:.*Failed to cast value.*
 
 
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: the properties must not be null
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', {'foo': NULL});
+----
+db error: ERROR: the value of a property must not be null
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: the properties must not be null
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo', NULL]);
+----
+db error: ERROR: the name of a property must not be null
+
+
 # test deleting table properties
 statement ok
 CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo']);

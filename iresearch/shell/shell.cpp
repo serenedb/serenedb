@@ -2678,13 +2678,19 @@ static bool _all_whitespace(const char *z) {
 		}
 		if (*z == '/' && z[1] == '*') {
 			z += 2;
-			while (*z && (*z != '*' || z[1] != '/')) {
-				z++;
+			for (idx_t depth = 1; depth != 0; z++) {
+				if (*z == 0) {
+					return false;
+				}
+				if (*z == '*' && z[1] == '/') {
+					depth--;
+					z++;
+				} else if (*z == '/' && z[1] == '*') {
+					depth++;
+					z++;
+				}
 			}
-			if (*z == 0) {
-				return false;
-			}
-			z++;
+			z--;
 			continue;
 		}
 		if (*z == '-' && z[1] == '-') {

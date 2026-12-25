@@ -361,11 +361,6 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
               "false."));
   }
   auto& files = irs::Runtime::Get().Files();
-  if (files.SubSystemIsDisabled("LocalFileSystem")) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("Can not enable file logging with the LocalFileSystem disabled"));
-  }
   if (!one_file) {
     files.CreateDirectoriesRecursive(path);
   } else if (const auto end = path.rfind('/'); end != std::string::npos) {

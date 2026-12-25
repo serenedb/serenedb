@@ -84,7 +84,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 		return false;
 	}
 
-	if (!logical_get->FiltersBeforeLimit()) {
+	if (logical_get->table_filters.HasFilters() &&
+	    (!logical_get->function.supports_pushdown_filter || !logical_get->FiltersBeforeLimit())) {
 		row_limit.SetInvalid();
 		row_offset.SetInvalid();
 		push_limit = false;

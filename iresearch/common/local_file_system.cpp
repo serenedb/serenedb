@@ -3,6 +3,7 @@
 #include "iresearch/common/checksum.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
@@ -229,17 +230,15 @@ bool LocalFileSystem::IsPipe(const std::string &filename, optional_ptr<FileOpene
 #define O_DIRECT 0
 #endif
 
-static idx_t GetLocalFileSystemDelay() {
-	auto *runtime = irs::Runtime::Find();
-	return runtime ? Settings::Get<DebugLocalFileSystemDelayMsSetting>(runtime->Config()) : 0;
-}
+namespace {
 
-static void ApplyLocalFileSystemDelay() {
-	const auto delay_ms = GetLocalFileSystemDelay();
-	if (delay_ms > 0) {
-		ThreadUtil::SleepMs(delay_ms);
+void DelayIfSlow() {
+	SDB_IF_FAILURE("slow_local_file_io") {
+		ThreadUtil::SleepMs(5);
 	}
 }
+
+} // namespace
 
 static FileSyncMode SyncMode() {
 	auto *runtime = irs::Runtime::Find();
@@ -485,7 +484,6 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 	}
 
 	// Open the file
-	ApplyLocalFileSystemDelay();
 	int fd = open(path.c_str(), open_flags, filesec);
 
 	if (fd == -1) {
@@ -546,10 +544,10 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 
 bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
 #if defined(__linux__) && defined(RWF_NOWAIT)
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (GetLocalFileSystemDelay() > 0) {
+	SDB_IF_FAILURE("slow_local_file_io") {
 		return false;
 	}
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
 	const auto bytes_to_read = nr_bytes;
 	const auto start = location;
 	auto read_buffer = char_ptr_cast(buffer);
@@ -571,9 +569,9 @@ bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, id
 }
 
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	DelayIfSlow();
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay();
 	int fd = unix_handle.fd;
 	auto read_buffer = char_ptr_cast(buffer);
 	while (nr_bytes > 0) {
@@ -597,8 +595,8 @@ void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, i
 }
 
 void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay();
 	iovec vectors[IOV_MAX];
 	for (idx_t next = 0; next < targets.size();) {
 		if (!targets[next].data || targets[next].size == 0) {
@@ -638,8 +636,8 @@ void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileRead
 }
 
 int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay();
 	int fd = unix_handle.fd;
 	int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
 	if (bytes_read == -1) {
@@ -654,8 +652,8 @@ int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes
 }
 
 void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay();
 	int fd = unix_handle.fd;
 	auto write_buffer = char_ptr_cast(buffer);
 
@@ -683,8 +681,8 @@ void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, 
 }
 
 int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay();
 	int fd = unix_handle.fd;
 
 	auto bytes_to_write = nr_bytes;
@@ -786,8 +784,6 @@ void LocalFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                   optional_ptr<ErrorData> error) {
-	ApplyLocalFileSystemDelay();
-
 	if (directory.empty()) {
 		return FileExistence::MISSING;
 	}
@@ -815,7 +811,6 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 	if (options.mode != CreateDirectoryMode::SINGLE) {
 		throw InternalException("Unknown CreateDirectoryMode");
 	}
-	ApplyLocalFileSystemDelay();
 	auto normalized_dir = ExpandPath(directory, opener);
 	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {

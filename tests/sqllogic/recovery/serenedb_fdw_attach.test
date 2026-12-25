@@ -245,16 +245,16 @@ statement ok
 INSERT INTO sfa_docs VALUES (4, 'delta', 9);
 
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 statement error
 CHECKPOINT;
 ----
-db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint aborted before header write because of debug_checkpoint_abort
+db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint aborted before header write
 
 
 statement ok
-RESET debug_checkpoint_abort;
+SET sdb_faults = '-checkpoint_abort_before_header';
 
 connection holder
 query

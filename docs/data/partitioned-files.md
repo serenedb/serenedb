@@ -128,7 +128,7 @@ A name in `hive_types` finds its partition key in any letter case, such as `year
 
 <a id="handling-slashes-in-columns"></a>
 
-A slash or another special character in the name of a partition column is percent-encoded in the folder name too. When SereneDB reads the folders back, the column keeps the encoded name, here `sales%2Fregion`. Rename such a column with `AS` before you write it:
+A slash or another special character in the name of a partition column is percent-encoded in the folder name too. When SereneDB reads the folders back, it decodes the name:
 
 <SqlLogicTest id="data/partitioned-files/column_name_slash" />
 

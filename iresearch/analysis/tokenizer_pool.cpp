@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <thread>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <utility>
 
 namespace irs::analysis {
@@ -55,9 +55,7 @@ void TokenizerPool::Deleter::operator()(Tokenizer* tokenizer) const noexcept {
 }
 
 size_t TokenizerPool::MaxIdle() noexcept {
-  static const size_t max_idle =
-    std::max<size_t>(4, std::thread::hardware_concurrency());
-  return max_idle;
+  return std::max<size_t>(4, CountLogicalCores());
 }
 
 TokenizerPool::TokenizerPool(BoundTokenizerOptions config, size_t max_idle)
@@ -83,7 +81,8 @@ TokenizerPool::Lease TokenizerPool::Acquire(
     }
   }
   if (!tokenizer) {
-    tokenizer = CreateTokenizer(pool->_config, irs::Runtime::Get().SharedObjects());
+    tokenizer =
+      CreateTokenizer(pool->_config, irs::Runtime::Get().SharedObjects());
   }
   Lease lease{tokenizer.release(), Deleter{pool}};
   if (context) {

@@ -29,8 +29,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/runtime/async_runtime.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <memory>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -38,7 +38,7 @@ namespace sdb::remote {
 
 struct PoolLimits {
   uint64_t max_connections =
-    std::clamp<uint64_t>(std::thread::hardware_concurrency() * 3 / 2, 4, 32);
+    std::clamp<uint64_t>(irs::CountLogicalCores() * 3 / 2, 4, 32);
   absl::Duration idle_timeout = absl::Minutes(1);
   absl::Duration max_lifetime = absl::InfiniteDuration();
 };

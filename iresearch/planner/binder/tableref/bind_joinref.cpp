@@ -324,21 +324,12 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   right_binder.allow_procedure_call = allow_procedure_call;
 
   join.type = ref.type;
-  join.delim_flipped = ref.delim_flipped;
   join.left_per_outer_row = ref.left_per_outer_row;
   join.left = left_binder.BindJoin(*this, *ref.left);
   {
     LateralBinder lateral_binder{left_binder, context};
     right_binder.BeginSubqueryBind(left_binder, lateral_binder);
     join.right = right_binder.BindJoin(*this, *ref.right);
-    if (!ref.duplicate_eliminated_columns.empty()) {
-      ExpressionBinder expression_binder{
-        ref.delim_flipped ? right_binder : left_binder, context};
-      for (auto& column : ref.duplicate_eliminated_columns) {
-        join.duplicate_eliminated_columns.push_back(
-          expression_binder.Bind(column));
-      }
-    }
     right_binder.FinishSubqueryBind();
     join.correlated_columns = right_binder.correlated_columns;
     join.lateral =

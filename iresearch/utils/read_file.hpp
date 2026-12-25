@@ -18,27 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <benchmark/benchmark.h>
+#pragma once
 
-#include <iresearch/common/virtual_file_system.hpp>
+#include <optional>
 #include <string>
 
-namespace {
+namespace irs {
 
-duckdb::VirtualFileSystem& Vfs() {
-  static duckdb::VirtualFileSystem vfs;
-  return vfs;
-}
+std::optional<std::string> ReadFile(const std::string& path);
 
-void BmIsDisabledForPath(benchmark::State& state) {
-  auto& vfs = Vfs();
-  const std::string path = "/tmp/vfs_path_calls";
-  for (auto _ : state) {
-    benchmark::DoNotOptimize(vfs.IsDisabledForPath(path));
-  }
-  state.SetItemsProcessed(static_cast<int64_t>(state.iterations()));
-}
-
-BENCHMARK(BmIsDisabledForPath)->ThreadRange(1, 32)->UseRealTime();
-
-}  // namespace
+}  // namespace irs

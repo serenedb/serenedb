@@ -166,8 +166,7 @@ class BucketRewrite {
     return false;
   }
   virtual bool TryBucketRange(const BaseStatistics& input_stats,
-                              int64_t& min_bucket,
-                              int64_t& max_bucket) const = 0;
+                              int64_t& min_bucket, int64_t& max_bucket) = 0;
   virtual std::unique_ptr<Expression> Bucket(
     std::unique_ptr<Expression> input) const = 0;
   virtual std::unique_ptr<Expression> Unbucket(
@@ -180,6 +179,9 @@ class BucketRewrite {
   virtual bool Contains(const BucketGrid& finer) const { return false; }
   virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext& context,
                                                       Expression& input) const {
+    return nullptr;
+  }
+  virtual std::unique_ptr<BucketRewrite> TryLocalTime() const {
     return nullptr;
   }
 };

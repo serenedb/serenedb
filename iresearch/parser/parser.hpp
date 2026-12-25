@@ -23,13 +23,6 @@ class ClientContext;
 struct MatcherToken;
 class TokenIterator;
 class GroupByNode;
-struct UnicodeSpace {
-	UnicodeSpace(idx_t pos, idx_t bytes) : pos(pos), bytes(bytes) {
-	}
-
-	idx_t pos;
-	idx_t bytes;
-};
 
 enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
 
@@ -82,11 +75,7 @@ public:
 	std::vector<OrderByNode> ParseOrderList(std::string_view select_list);
 	LogicalType ParseType(std::string_view type);
 
-	static std::string_view StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query);
-
-	//! Normalize a query string before parsing: validate UTF-8 (throws on invalid), then strip
-	//! non-ASCII Unicode spaces
-	static std::string_view NormalizeSQLString(std::string_view query, std::vector<char> &stripped);
+	static void VerifyUTF8(std::string_view query);
 
 private:
 	static constexpr idx_t SHALLOW_STATEMENT_HEIGHT = 64;

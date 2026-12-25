@@ -23,6 +23,17 @@ content
 
 
 statement ok
+COPY cou TO '${__TEST_DIR__}/cou_bare.csv' (FORMAT csv, FORCE_QUOTE (id, user));
+
+
+query
+SELECT trim(content, chr(10)) AS content FROM read_text('${__TEST_DIR__}/cou_bare.csv');
+----
+content
+"1","x",y
+
+
+statement ok
 COPY (SELECT 2 AS id, NULL AS a, NULL AS b) TO '${__TEST_DIR__}/cou_null.csv' (FORMAT csv, HEADER false);
 
 
@@ -34,6 +45,22 @@ query
 SELECT id, "user" = '' AS is_empty, "current_date" = '' AS other_is_empty FROM cou ORDER BY id;
 ----
 id	is_empty	other_is_empty
+1	f	f
+2	t	t
+
+
+statement ok
+DELETE FROM cou WHERE id = 2;
+
+
+statement ok
+COPY cou FROM '${__TEST_DIR__}/cou_null.csv' (FORMAT csv, FORCE_NOT_NULL (id, user));
+
+
+query
+SELECT id, "user" = '' AS is_empty, "current_date" IS NULL AS other_is_null FROM cou ORDER BY id;
+----
+id	is_empty	other_is_null
 1	f	f
 2	t	t
 

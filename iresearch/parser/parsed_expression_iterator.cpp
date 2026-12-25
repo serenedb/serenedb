@@ -98,9 +98,6 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		if (j_ref.condition) {
 			expr_callback(j_ref.condition);
 		}
-		for (auto &column : j_ref.duplicate_eliminated_columns) {
-			expr_callback(column);
-		}
 		if (j_ref.ranking_expression) {
 			expr_callback(j_ref.ranking_expression);
 		}

@@ -32,6 +32,7 @@
 #include <iresearch/cloud/refresh.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -487,7 +488,7 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
   EXPECT_EQ(credentials->access_key_id, "sso-key");
   EXPECT_EQ(credentials->expiration, 4070908800);
   EXPECT_EQ(refreshes.load(), 1);
-  const auto rewritten = cloud::ReadFile(cache);
+  const auto rewritten = ReadFile(cache);
   ASSERT_TRUE(rewritten);
   auto stored = cloud::Json::Parse(*rewritten);
   ASSERT_TRUE(stored) << *rewritten;

@@ -150,7 +150,6 @@ public:
 
 	std::string_view Lower(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
-	std::string_view Unescape(std::string_view body);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(Allocate(AlignValue<idx_t>(capacity)));
 	}
@@ -159,6 +158,8 @@ public:
 		return std::string_view(data, size);
 	}
 	static idx_t CopyUnquoted(std::string_view body, char quote, char *target);
+	static idx_t CopyUnescaped(std::string_view body, char *target);
+	static void VerifyUnescaped(std::string_view text);
 
 	idx_t ChildCount() const {
 		return children.size();

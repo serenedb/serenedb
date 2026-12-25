@@ -140,22 +140,6 @@
         "default_value": "2048"
     },
     {
-        "name": "debug_checkpoint_abort",
-        "description": "Trigger an abort while checkpointing.",
-        "type": "ENUM<CheckpointAbort>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_local_file_system_delay_ms",
-        "description": "Time to sleep before local file system open/read/write operations.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "0",
-        "is_debug": true
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
@@ -243,12 +227,6 @@
     {
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
-        "type": "VARCHAR",
-        "scope": "global"
-    },
-    {
-        "name": "disabled_filesystems",
-        "description": "Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.",
         "type": "VARCHAR",
         "scope": "global"
     },

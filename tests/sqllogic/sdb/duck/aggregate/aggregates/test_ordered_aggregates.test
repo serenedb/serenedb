@@ -57,7 +57,7 @@ foreach sense ASC DESC
 endloop
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # direct aggregate callbacks retain the first/last rewrite
 statement ok

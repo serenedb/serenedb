@@ -15,7 +15,7 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 # description: IN lists and OR-of-equalities reach the server-side scan-planning request
 
 statement ok
-pragma enable_external_file_cache=false;
+SET enable_external_file_cache=false;
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};

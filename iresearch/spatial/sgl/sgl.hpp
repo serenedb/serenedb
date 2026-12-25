@@ -4,6 +4,8 @@
 // Includes
 //======================================================================================================================
 
+#include <absl/container/inlined_vector.h>
+
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
@@ -776,7 +778,6 @@ enum class wkb_reader_error {
 	OK = 0,
 	UNSUPPORTED_TYPE = 1,
 	OUT_OF_BOUNDS = 2,
-	RECURSION_LIMIT = 3,
 	MIXED_ZM = 4,
 	INVALID_CHILD_TYPE = 5,
 	TRAILING_DATA = 6,
@@ -787,7 +788,7 @@ public:
 	explicit wkb_reader(allocator &alloc)
 	    : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), copy_vertices(false), allow_mixed_zm(false),
 	      nan_as_empty(false), error(wkb_reader_error::OK), srid(0), type_id(0), le(false), has_mixed_zm(false),
-	      has_any_z(false), has_any_m(false), stack_depth(0) {
+	      has_any_z(false), has_any_m(false) {
 	}
 
 	bool try_parse(geometry &out, const char *buf, const size_t size) {
@@ -837,8 +838,6 @@ public:
 	const char *get_error_message() const;
 
 private:
-	static constexpr auto MAX_STACK_DEPTH = 32;
-
 	bool skip(size_t size);
 	bool read_u8(bool &val);
 	bool read_u8(uint8_t &val);
@@ -865,8 +864,7 @@ private:
 	bool has_any_z;
 	bool has_any_m;
 
-	size_t stack_depth;
-	uint32_t stack_buf[16] = {0};
+	absl::InlinedVector<uint32_t, 32> stack;
 };
 
 } // namespace sgl

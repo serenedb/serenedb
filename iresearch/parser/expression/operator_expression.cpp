@@ -42,6 +42,7 @@ void OperatorExpression::VerifyChildCount(const Deserializer &deserializer) cons
 		case ExpressionType::OPERATOR_UNPACK:
 		case ExpressionType::OPERATOR_TRY:
 			return count == 1;
+		case ExpressionType::ARROW:
 		case ExpressionType::ARRAY_EXTRACT:
 		case ExpressionType::STRUCT_EXTRACT:
 			return count == 2;

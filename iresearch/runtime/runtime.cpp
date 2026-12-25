@@ -73,7 +73,6 @@ duckdb::LogLevel ParseLogLevel(std::string_view raw) {
 }
 
 void ConfigureDefaults(duckdb::DBConfig& config) {
-  config.options.case_sensitive_database_names = true;
   config.SetOptionByName("preserve_identifier_case",
                          duckdb::Value{"lowercase"});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});

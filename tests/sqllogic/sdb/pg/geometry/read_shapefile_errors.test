@@ -173,6 +173,22 @@ SELECT big FROM ST_ReadSHP('${__TEST_DIR__}/shp_big.shp')
 db error: ERROR: value "9e30" in field "big" is out of range for type bigint
 
 
+system ok
+cp $__TEST_DIR__/shp_ok.shp $__TEST_DIR__/shp_long_shx.shp && cp $__TEST_DIR__/shp_ok.dbf $__TEST_DIR__/shp_long_shx.dbf
+
+
+system ok
+printf '\000\000\047\012\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000:\350\003\000\000\001\000\000\000\000\000\000\000\000\000\360\077\000\000\000\000\000\000\000\100\000\000\000\000\000\000\010\100\000\000\000\000\000\000\020\100\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\0002\000\000\000\016\000\000\000\100\000\000\000\016' > $__TEST_DIR__/shp_long_shx.shx
+
+
+query
+SELECT id, ST_AsText(geom) AS geom FROM ST_ReadSHP('${__TEST_DIR__}/shp_long_shx.shp') ORDER BY id
+----
+id	geom
+1	POINT (1 2)
+2	POINT (3 4)
+
+
 query
 SELECT 1 AS alive
 ----

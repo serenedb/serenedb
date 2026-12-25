@@ -205,3 +205,46 @@ statement error
 ALTER TABLE t1 RENAME TO '';
 ----
 db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT [1 FOR '' IN [1, 2]];
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT [x FOR x, '' IN [1, 2]];
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT list_transform([1, 2], LAMBDA '': 1);
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+PIVOT (SELECT 1 AS k, 'a' AS c, 2 AS v) ON c USING sum(v) GROUP BY '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT * FROM (SELECT 1) t('');
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT 1 AS '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+query
+PIVOT (SELECT 1 AS k, 'a' AS c, 2 AS v) ON c USING sum(v) GROUP BY 'k';
+----
+k	a
+1	2

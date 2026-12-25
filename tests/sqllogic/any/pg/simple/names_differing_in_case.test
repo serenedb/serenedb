@@ -334,3 +334,49 @@ SELECT l.* FROM (VALUES (5)) "Q"(k), LATERAL (SELECT "Q".* FROM (VALUES (1)) q(z
 ----
 k
 5
+
+
+query
+SELECT s, row_to_json(s) AS j FROM (SELECT 1 AS a, 2 AS "A") s;
+----
+s	j
+(1,2)	{"a":1,"A":2}
+
+
+query
+WITH w AS (SELECT 1 AS a, 2 AS "A") SELECT w FROM w;
+----
+w
+(1,2)
+
+
+statement ok
+CREATE TABLE ndc_r (a INT, "A" INT, x INT);
+
+
+statement ok
+INSERT INTO ndc_r VALUES (1, 2, 3);
+
+
+statement ok
+CREATE VIEW ndc_v AS SELECT a, "A", x FROM ndc_r;
+
+
+statement ok
+ALTER TABLE ndc_r RENAME COLUMN x TO y;
+
+
+query
+SELECT "A", row_to_json(v) AS j FROM ndc_v v;
+----
+A	j
+2	{"a":1,"A":2,"x":3}
+
+
+query
+SELECT attname FROM pg_attribute WHERE attrelid = 'ndc_v'::regclass ORDER BY attnum;
+----
+attname
+a
+A
+x

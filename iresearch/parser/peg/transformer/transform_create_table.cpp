@@ -703,6 +703,7 @@ Identifier PEGTransformerFactory::TransformColLabelIdentifier(
 
 Identifier PEGTransformerFactory::TransformStringLiteralIdentifier(
   PEGTransformer&, std::string literal) {
+  RequireName(literal);
   return Identifier{std::move(literal)};
 }
 

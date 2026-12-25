@@ -236,6 +236,21 @@ k	A	a	c
 
 
 statement ok
+CREATE TABLE g_twice ("G" INT, x INT, g INT GENERATED ALWAYS AS (x * 10) VIRTUAL, h INT GENERATED ALWAYS AS (g + g + "G") VIRTUAL);
+
+
+statement ok
+INSERT INTO g_twice ("G", x) VALUES (1, 2);
+
+
+query
+SELECT * FROM g_twice;
+----
+G	x	g	h
+1	2	20	41
+
+
+statement ok
 CREATE TABLE bn ("A" INT, a INT);
 
 

@@ -236,3 +236,27 @@ SELECT current_setting('threads') = '7' AS is_old;
 ----
 is_old
 f
+
+
+# The statements of DuckDB that change a setting follow the transaction too.
+statement ok
+BEGIN;
+
+
+statement ok
+PRAGMA disable_optimizer;
+
+
+statement ok
+CALL enable_profiling();
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('enable_optimizer') AS optimizer, current_setting('enable_profiling') IS NULL AS no_profiling;
+----
+optimizer	no_profiling
+on	t

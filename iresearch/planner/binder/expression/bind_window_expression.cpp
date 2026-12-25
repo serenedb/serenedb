@@ -118,7 +118,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		                                written);
 	}
 	//	Check for macros pretending to be aggregates
-	if (!found.routines.empty() || !found.behind.empty()) {
+	if (!found.routines.empty()) {
 		auto copy = window.Copy();
 		auto &call = copy->Cast<WindowExpression>();
 		FunctionExpression macro(window.GetQualifiedName(), std::move(call.GetArgumentsMutable()),

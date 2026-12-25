@@ -59,11 +59,14 @@ struct FoundFunctions {
   explicit operator bool() const noexcept {
     return function || table_function || !routines.empty();
   }
+  std::span<const sdb::catalog::Object* const> BeforeBuiltin() const noexcept {
+    return std::span{routines}.first(before_builtin);
+  }
 
   const sdb::catalog::Object* function = nullptr;
   const sdb::catalog::Object* table_function = nullptr;
   sdb::catalog::Functions routines;
-  sdb::catalog::Functions behind;
+  size_t before_builtin = 0;
 };
 
 struct UnfoldedRoutine {

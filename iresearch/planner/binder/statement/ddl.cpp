@@ -533,6 +533,14 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
     }
   };
   const auto key = sdb::catalog::FunctionName({}, types);
+  const bool is_macro = sought.type == ObjectType::Macro ||
+                        sought.type == ObjectType::TableMacro;
+  if (is_macro && !found.empty()) {
+    absl::erase_if(found, [first = found.front()->header.parent](
+                            const Object* function) {
+      return function->header.parent != first;
+    });
+  }
   absl::erase_if(found, [&](const Object* function) {
     if (!sought.name.arguments) {
       return !is_of_type(*function);
@@ -565,13 +573,7 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
     return !function.If<sdb::catalog::FunctionDefinition>() &&
            !sdb::catalog::OnlySignature(function);
   };
-  const bool is_one_macro =
-    (sought.type == ObjectType::Macro ||
-     sought.type == ObjectType::TableMacro) &&
-    absl::c_all_of(found, [&](const Object* overload) {
-      return overload->header.parent == found.front()->header.parent;
-    });
-  if (!is_one_macro &&
+  if (!is_macro &&
       (found.size() > 1 ||
        (!sought.name.arguments && is_set(*found.front())))) {
     THROW_SQL_ERROR(

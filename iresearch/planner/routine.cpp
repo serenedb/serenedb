@@ -313,7 +313,9 @@ RoutineCall ChooseRoutine(Binder& binder,
       continue;
     }
     const auto cost = CostOf(casts, definition, *fits, types);
-    if (!cost.IsValid() || cost.GetIndex() > lowest) {
+    if (!cost.IsValid() || cost.GetIndex() > lowest ||
+        (cost.GetIndex() == lowest && !matches.empty() &&
+         matches.front()->header.parent != function->header.parent)) {
       continue;
     }
     if (cost.GetIndex() < lowest) {

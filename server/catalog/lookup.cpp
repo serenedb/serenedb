@@ -157,6 +157,15 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
   });
 }
 
+bool IsHidden(const Object& function, std::span<const Object* const> earlier) {
+  const auto* own = function.If<FunctionDefinition>();
+  return own && absl::c_any_of(earlier, [&](const Object* other) {
+           const auto* before = other->If<FunctionDefinition>();
+           return before && FunctionName({}, before->parameters) ==
+                              FunctionName({}, own->parameters);
+         });
+}
+
 class Search final {
  public:
   Search(duckdb::ClientContext& context, const Lookup& names,
@@ -843,7 +852,9 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
       sees = sees || _names.Sees(*function);
       takes = takes || Takes(*function, arguments);
-      found.push_back(function.get());
+      if (!IsHidden(*function, std::span{found}.first(before))) {
+        found.push_back(function.get());
+      }
     });
     if (!sees) {
       found.resize(before);
@@ -857,7 +868,7 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
       found.resize(before);
       return false;
     }
-    return before != 0 || !IsBuiltin(schema) || Lookups().IsSystem();
+    return Lookups().IsSystem();
   });
   return found.empty() ? std::move(others) : std::move(found);
 }

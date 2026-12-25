@@ -438,12 +438,11 @@ FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression &function) {
 std::span<const Object *const> ExpressionBinder::RoutinesToCall(const FunctionExpression &function,
                                                                 const FoundFunctions &found, const Object *builtin,
                                                                 idx_t depth) {
-	const bool routines_first = !found.routines.empty();
-	const auto &routines = routines_first ? found.routines : found.behind;
+	const auto &routines = found.routines;
 	if (!builtin || routines.empty()) {
 		return routines;
 	}
-	const auto otherwise = routines_first ? std::span<const Object *const> {routines} : std::span<const Object *const> {};
+	const auto otherwise = found.BeforeBuiltin();
 	std::vector<LogicalType> types;
 	types.reserve(function.GetArguments().size());
 	ExpressionBinder probe(binder, context);
@@ -466,8 +465,9 @@ std::span<const Object *const> ExpressionBinder::RoutinesToCall(const FunctionEx
 		return {};
 	}
 	const auto builtin_cost = LowestCost(*builtin, ArgumentTypesOf(types));
+	const auto cost_before = CostOf(found.BeforeBuiltin(), types);
 	const bool fits_better = routine_cost.GetIndex() < builtin_cost ||
-	                         (routines_first && routine_cost.GetIndex() == builtin_cost);
+	                         (cost_before.IsValid() && cost_before.GetIndex() == builtin_cost);
 	return fits_better ? std::span<const Object *const> {routines} : std::span<const Object *const> {};
 }
 

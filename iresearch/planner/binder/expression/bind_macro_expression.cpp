@@ -1025,7 +1025,7 @@ bool ExpressionBinder::IsSetReturningFunction(const FunctionExpression &function
 	}
 	const auto found = binder.FindFunctions(function);
 	return found && !found.function &&
-	       absl::c_all_of(found.routines,
+	       absl::c_all_of(found.BeforeBuiltin(),
 	                      [](const Object *routine) { return ReturnsSet(routine->As<FunctionDefinition>()); });
 }
 

@@ -466,14 +466,12 @@ FoundFunctions Binder::FindFunctions(
       case Kind::TableFunction:
         result.table_function = &*function;
         break;
-      case Kind::Function: {
-        const bool is_first =
-          result.routines.empty()
-            ? !result.function && !result.table_function
-            : result.routines.front()->header.parent == function->header.parent;
-        (is_first ? result.routines : result.behind).push_back(&*function);
+      case Kind::Function:
+        result.routines.push_back(&*function);
+        if (!result.function && !result.table_function) {
+          ++result.before_builtin;
+        }
         break;
-      }
       default:
         break;
     }

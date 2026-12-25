@@ -204,6 +204,7 @@ class PostingsWriter final {
   void CloseTerm(PostingRecord& record);
   void WritePostings(const PostingRows& postings, PostingRecord& record,
                      DocTee tee = {});
+  void WriteSingle(SingleDoc single, PostingRecord& record, DocTee tee = {});
 
   void Encode(duckdb::WriteStream& out, const PostingRecord& record,
               bool bounds);
@@ -952,6 +953,28 @@ inline void PostingsWriter::CloseTerm(PostingRecord& record) {
     record.pos.pay_start = _pay_out.Position();
     record.pos.pos_offset = _term_pay->PendingLanes();
     _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
+  }
+}
+
+inline void PostingsWriter::WriteSingle(SingleDoc single, PostingRecord& record,
+                                        DocTee tee) {
+  SDB_ASSERT(doc_limits::valid(single.doc) && !doc_limits::eof(single.doc));
+  SDB_ASSERT((_features & (IndexFeatures::Pos | IndexFeatures::Vec)) ==
+             IndexFeatures::None);
+  SDB_ASSERT(_doc.size == 0);
+  record.meta = {
+    .docs_count = 1,
+    .freq = IsSubsetOf(IndexFeatures::Freq, _features) ? single.freq : 0,
+    .first = single.doc,
+    .last = single.doc,
+    .doc_start = _doc_out.Position(),
+  };
+  if (_precomputed_docs_count == 0) {
+    _docs.set(static_cast<uint32_t>(single.doc));
+    MarkDocs(single.doc, single.doc);
+  }
+  if (tee.docs && tee.docs->size() < tee.limit) {
+    tee.docs->push_back(single.doc);
   }
 }
 

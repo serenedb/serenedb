@@ -215,18 +215,26 @@ uint64_t KeyRange(bytes_view first, bytes_view last, uint32_t prefix) noexcept {
   return StrideValue(last, prefix) - StrideValue(first, prefix);
 }
 
-uint64_t FixedBytes(uint64_t count, uint64_t records, uint64_t width,
-                    uint64_t prefix, uint64_t universe) noexcept {
+struct FixedSize {
+  uint64_t bytes;
+  bool fits;
+};
+
+FixedSize FixedSizeOf(uint64_t count, uint64_t records, uint64_t width,
+                      uint64_t prefix, uint64_t universe) noexcept {
   const uint64_t stride = width - prefix;
   uint64_t keys = 0;
+  bool fits = true;
   if (PacksKeys(stride)) {
     const auto shape = EfShapeOf(count, universe);
     keys = 1 + VSize(shape.highs) + stride + EfBytes(count, shape);
+    fits = EfFits(count, shape);
   } else {
     keys = kHeadBytes * FixedHeads(count) + count * stride;
   }
-  return 1 + VSize(count) + VSize(stride) + VSize(prefix) + prefix + keys +
-         records + kSlack;
+  const uint64_t bytes = 1 + VSize(count) + VSize(stride) + VSize(prefix) +
+                         prefix + keys + records + kSlack;
+  return {.bytes = bytes, .fits = fits && bytes <= kPage};
 }
 
 uint32_t FixedWidth(const BlockBuilder& block) noexcept {
@@ -684,13 +692,11 @@ bool BlockEncoder::AppendFixedKey(bytes_view key, uint64_t records) {
       : static_cast<uint32_t>(CommonPrefixLength(KeyAt(block, 0), key));
   const uint64_t universe =
     count == 0 ? 0 : KeyRange(KeyAt(block, 0), key, prefix);
-  const uint64_t size = FixedBytes(count + 1, records, width, prefix, universe);
-  if (count != 0 &&
-      (size > kPage || (PacksKeys(width - prefix) &&
-                        !EfFits(count + 1, EfShapeOf(count + 1, universe))))) {
+  const auto size = FixedSizeOf(count + 1, records, width, prefix, universe);
+  if (count != 0 && !size.fits) {
     return false;
   }
-  block.size = size;
+  block.size = size.bytes;
   block.prefix = prefix;
   block.kind = BlockKind::FixedStride;
   return true;

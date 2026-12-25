@@ -211,11 +211,24 @@ void PieceTermReader::Add(bytes_view term, const PostingRecord& record) {
   SDB_ASSERT(_entries.empty() || TermOf(_entries.size() - 1) < term);
   _entries.push_back({.begin = static_cast<uint32_t>(_terms.size()),
                       .size = static_cast<uint32_t>(term.size()),
-                      .record = record});
+                      .meta = record.meta});
+  if ((_meta.index_features & (IndexFeatures::Pos | IndexFeatures::Vec)) !=
+      IndexFeatures::None) {
+    _positions.push_back(record.pos);
+  }
   _terms.append(term);
 }
 
+void PieceTermReader::Reserve(size_t terms) {
+  _entries.reserve(terms);
+  _terms.reserve(terms * key_width);
+}
+
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
+  if (_entries.size() < _entries.capacity() / 2) {
+    _entries.shrink_to_fit();
+    _terms.shrink_to_fit();
+  }
   _docs = docs;
   _total_term_freq = total_freq;
 }
@@ -371,6 +384,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   meta.norm = props.norm;
   meta.dict = dict;
   auto& field = _fields->AddPiece(std::move(meta), reader.key_width);
+  field.Reserve(reader.TermsMax());
   const bool freq =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
   uint64_t total_freq = 0;
@@ -384,7 +398,11 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   if (_compaction) {
     while (terms.next()) {
       PostingRecord posting;
-      _pw.Write(terms.postings(), posting);
+      if (const auto single = terms.single(); !doc_limits::eof(single.doc)) {
+        _pw.WriteSingle(single, posting);
+      } else {
+        _pw.Write(terms.postings(), posting);
+      }
       consume(terms.value(), posting);
     }
   } else {

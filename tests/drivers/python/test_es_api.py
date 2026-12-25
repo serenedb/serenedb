@@ -8319,3 +8319,26 @@ def test_text_without_index_is_not_searched(conn, fresh_indices, query):
     assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": {**off, "fields": {"w": off}}}}})[0] == 200
     _write(conn, name, [{"t": "a fox"}])
     _refused(_search(conn, name, {"query": query}), "since it is not indexed", kind="query_shard_exception")
+
+
+def test_single_documents_without_a_value(conn, fresh_indices):
+    name = fresh_indices("no_value")
+    fields = {"k": "keyword", "n": "long", "b": "boolean", "d": "date", "t": "text"}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        field: {"type": kind} for field, kind in fields.items()}}})[0] == 200
+    _write(conn, name, [{} if i % 8 == 2 else {"k": f"v{i}", "n": i, "b": True, "d": i, "t": f"v{i}"} for i in range(12)])
+    without, others = ["10", "2"], sorted(str(i) for i in range(12) if i % 8 != 2)
+
+    def check():
+        for field in fields:
+            exists = {"exists": {"field": field}}
+            for query, expected in ((exists, others), ({"bool": {"must_not": [exists]}}, without)):
+                status, body = _search(conn, name, {"query": query, "size": 20})
+                assert status == 200, body
+                assert sorted(hit["_id"] for hit in body["hits"]["hits"]) == expected, (field, query)
+
+    check()
+    for step in ("FLUSH_TABLE", "COMPACT_TABLE"):
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f'VACUUM ({step}) es."{name}"')
+        check()

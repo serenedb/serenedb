@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
@@ -92,7 +93,9 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings& postings() noexcept final { return _postings; }
+  TermPostings& postings() final;
+
+  SingleDoc single() const noexcept final { return _single; }
 
   bytes_view value() const noexcept final { return _current_term; }
 
@@ -158,11 +161,14 @@ class CompoundTermIterator : public TermOnlyIterator {
             _heads[InputOf(head)] == _current_term);
   }
 
+  SingleDoc FindSingle() const;
+  void ResetPostings();
   void Start();
   Head Advance(size_t input);
   Head Read(size_t input);
 
   bytes_view _current_term;
+  SingleDoc _single;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
@@ -211,6 +217,12 @@ class CompoundFieldIterator final : public BasicTermReader {
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   TermOnlyIterator& iterator() const final;
   uint64_t PrecomputedDocsCount() const noexcept final;
+  size_t TermsMax() const noexcept final {
+    return absl::c_accumulate(_field_iterator_mask, size_t{0},
+                              [](size_t terms, const auto& input) {
+                                return terms + input.reader->size();
+                              });
+  }
 
   bool Aborted() const {
     return !static_cast<bool>(_progress) || _term_itr.Aborted();

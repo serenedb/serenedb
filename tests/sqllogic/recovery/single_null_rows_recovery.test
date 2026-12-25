@@ -1,0 +1,365 @@
+# A row that is the only one of its segment without a value stays among the
+# NULL rows when segments merge in memory, are written out, are compacted and
+# are read again after a crash.
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY snr_keyword AS keyword() WITH (frequency);
+
+
+statement ok
+CREATE TABLE snr (id INTEGER PRIMARY KEY, b BOOLEAN, n BIGINT, s VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX snr_idx ON snr USING inverted(id, b, n, s snr_keyword);
+
+
+statement ok
+SELECT * FROM es_create_index('esnr', '{"mappings":{"properties":{"k":{"type":"keyword"},"n":{"type":"long"},"b":{"type":"boolean"}}}}');
+
+
+statement ok
+INSERT INTO snr VALUES (1, true, 1, 'v1');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"01"}}
+{"k":"v1","n":1,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (2, true, 2, 'v2');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"02"}}
+{"k":"v2","n":2,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (3, NULL, NULL, NULL);
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"03"}}
+{}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (4, true, 4, 'v4');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"04"}}
+{"k":"v4","n":4,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (5, true, 5, 'v5');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"05"}}
+{"k":"v5","n":5,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (6, true, 6, 'v6');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"06"}}
+{"k":"v6","n":6,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (7, true, 7, 'v7');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"07"}}
+{"k":"v7","n":7,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (8, true, 8, 'v8');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"08"}}
+{"k":"v8","n":8,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (9, true, 9, 'v9');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"09"}}
+{"k":"v9","n":9,"b":true}
+');
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE b IS NOT NULL) AS others FROM snr_idx WHERE b IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE n IS NOT NULL) AS others FROM snr_idx WHERE n IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE s IS NOT NULL) AS others FROM snr_idx WHERE s IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE k IS NOT NULL) AS others FROM es."esnr\$text" WHERE k IS NULL;
+----
+ids	others
+03	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE n IS NOT NULL) AS others FROM es."esnr\$text" WHERE n IS NULL;
+----
+ids	others
+03	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE b IS NOT NULL) AS others FROM es."esnr\$text" WHERE b IS NULL;
+----
+ids	others
+03	8
+
+
+statement ok
+VACUUM (FLUSH_TABLE) snr;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) es.esnr;
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE b IS NOT NULL) AS others FROM snr_idx WHERE b IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE n IS NOT NULL) AS others FROM snr_idx WHERE n IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE s IS NOT NULL) AS others FROM snr_idx WHERE s IS NULL;
+----
+ids	others
+3	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE k IS NOT NULL) AS others FROM es."esnr\$text" WHERE k IS NULL;
+----
+ids	others
+03	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE n IS NOT NULL) AS others FROM es."esnr\$text" WHERE n IS NULL;
+----
+ids	others
+03	8
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE b IS NOT NULL) AS others FROM es."esnr\$text" WHERE b IS NULL;
+----
+ids	others
+03	8
+
+
+statement ok
+INSERT INTO snr VALUES (10, true, 10, 'v10');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"10"}}
+{"k":"v10","n":10,"b":true}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (11, NULL, NULL, NULL);
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"11"}}
+{}
+');
+
+
+statement ok
+INSERT INTO snr VALUES (12, true, 12, 'v12');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esnr', '{"index":{"_id":"12"}}
+{"k":"v12","n":12,"b":true}
+');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) snr;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) es.esnr;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) snr;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) es.esnr;
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE b IS NOT NULL) AS others FROM snr_idx WHERE b IS NULL;
+----
+ids	others
+3,11	10
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE n IS NOT NULL) AS others FROM snr_idx WHERE n IS NULL;
+----
+ids	others
+3,11	10
+
+
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE s IS NOT NULL) AS others FROM snr_idx WHERE s IS NULL;
+----
+ids	others
+3,11	10
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE k IS NOT NULL) AS others FROM es."esnr\$text" WHERE k IS NULL;
+----
+ids	others
+03,11	10
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE n IS NOT NULL) AS others FROM es."esnr\$text" WHERE n IS NULL;
+----
+ids	others
+03,11	10
+
+
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE b IS NOT NULL) AS others FROM es."esnr\$text" WHERE b IS NULL;
+----
+ids	others
+03,11	10
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE b IS NOT NULL) AS others FROM snr_idx WHERE b IS NULL;
+----
+ids	others
+3,11	10
+
+
+connection after_crash
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE n IS NOT NULL) AS others FROM snr_idx WHERE n IS NULL;
+----
+ids	others
+3,11	10
+
+
+connection after_crash
+query
+SELECT string_agg(id, ',' ORDER BY id) AS ids, (SELECT count(*) FROM snr_idx WHERE s IS NOT NULL) AS others FROM snr_idx WHERE s IS NULL;
+----
+ids	others
+3,11	10
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE k IS NOT NULL) AS others FROM es."esnr\$text" WHERE k IS NULL;
+----
+ids	others
+03,11	10
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE n IS NOT NULL) AS others FROM es."esnr\$text" WHERE n IS NULL;
+----
+ids	others
+03,11	10
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids, (SELECT count(*) FROM es."esnr\$text" WHERE b IS NOT NULL) AS others FROM es."esnr\$text" WHERE b IS NULL;
+----
+ids	others
+03,11	10
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esnr');
+
+
+connection after_crash
+statement ok
+DROP TABLE snr;
+
+
+connection after_crash
+statement ok
+DROP TEXT SEARCH DICTIONARY snr_keyword;

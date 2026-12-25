@@ -456,6 +456,20 @@ class RecordRun {
   void Clear() noexcept;
   bool Empty() const noexcept { return _stats.count == 0; }
   uint64_t Bytes() const noexcept { return SizeOf(_stats); }
+  struct SingleStats {
+    Range firsts;
+    uint64_t excess = 0;
+  };
+
+  // A record that few statistics depend on is added, and removed again if its
+  // block has no place for it, without a copy of all of them.
+  bool AddsInPlace(const PostingRecord& record) const noexcept {
+    return record.meta.docs_count == 1 &&
+           (_features & (IndexFeatures::Pos | IndexFeatures::Vec)) ==
+             IndexFeatures::None;
+  }
+  SingleStats AddSingle(const PostingRecord& record);
+  void RemoveSingle(const SingleStats& before) noexcept;
   Stats Stage(const PostingRecord& record) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingRecord& record, const Stats& staged);

@@ -63,6 +63,11 @@ struct TermCursor {
         }
         --budget;
         record = {};
+        if (const auto single = terms->single(); !doc_limits::eof(single.doc)) {
+          pw.WriteSingle(single, record, tee);
+          Consume(terms->value(), record, on_term);
+          continue;
+        }
         postings = &terms->postings();
         pw.OpenTerm(record);
       }
@@ -140,6 +145,15 @@ inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,
                        bytes_view term, const PostingRecord& record,
                        bool owns) {
   auto& run = assembler.records.Open();
+  if (run.AddsInPlace(record)) {
+    const auto before = run.AddSingle(record);
+    if (!assembler.encoder.Append(
+          prefix, term, assembler.records.Bytes() + run.Bytes(), owns)) {
+      run.RemoveSingle(before);
+      return false;
+    }
+    return true;
+  }
   const auto staged = run.Stage(record);
   const uint64_t records = assembler.records.Bytes() + run.SizeOf(staged);
   if (!assembler.encoder.Append(prefix, term, records, owns)) {

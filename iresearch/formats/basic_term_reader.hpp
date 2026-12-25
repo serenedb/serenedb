@@ -62,6 +62,9 @@ struct BasicTermReader {
 
   virtual uint64_t PrecomputedDocsCount() const noexcept { return 0; }
 
+  // The most terms `iterator` can have, 0 = unknown.
+  virtual size_t TermsMax() const noexcept { return 0; }
+
   uint32_t key_width = 0;
 };
 

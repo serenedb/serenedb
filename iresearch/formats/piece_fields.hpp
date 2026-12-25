@@ -44,6 +44,7 @@ class PieceTermReader final : public TermReader {
   PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                   uint32_t width) noexcept;
 
+  void Reserve(size_t terms);
   void Add(bytes_view term, const PostingRecord& record);
   void Seal(uint64_t docs, uint64_t total_freq);
 
@@ -85,29 +86,31 @@ class PieceTermReader final : public TermReader {
     return bytes_view{_terms}.substr(entry.begin, entry.size);
   }
   const PostingMeta& MetaAt(size_t i) const noexcept {
-    return _entries[i].record.meta;
+    return _entries[i].meta;
   }
-  const PostingPositions& PositionsAt(size_t i) const noexcept {
-    return _entries[i].record.pos;
+  PostingPositions PositionsAt(size_t i) const noexcept {
+    return _positions.empty() ? PostingPositions{} : _positions[i];
   }
   size_t LowerBound(bytes_view term) const noexcept;
   size_t Find(bytes_view term) const noexcept;
 
   size_t Bytes() const noexcept {
-    return _terms.capacity() + _entries.capacity() * sizeof(Entry);
+    return _terms.capacity() + _entries.capacity() * sizeof(Entry) +
+           _positions.capacity() * sizeof(PostingPositions);
   }
 
  private:
   struct Entry {
     uint32_t begin = 0;
     uint32_t size = 0;
-    PostingRecord record;
+    PostingMeta meta;
   };
 
   const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
   std::vector<Entry> _entries;
+  std::vector<PostingPositions> _positions;
   uint64_t _docs = 0;
   uint64_t _total_term_freq = 0;
 };

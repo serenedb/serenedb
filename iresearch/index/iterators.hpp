@@ -448,7 +448,16 @@ struct PostingRows {
   }
 };
 
+struct SingleDoc {
+  doc_id_t doc = doc_limits::kEOF;
+  uint32_t freq = 0;
+};
+
 struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
+  // The document of a term that is known to have no other one and no
+  // positions, for writers to skip `postings`, which has it as well.
+  virtual SingleDoc single() const noexcept { return {}; }
+
   [[nodiscard]] virtual TermPostings& postings() {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("term reader has no streaming postings"));

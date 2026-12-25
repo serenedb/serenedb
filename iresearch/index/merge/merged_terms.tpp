@@ -95,6 +95,24 @@ CompoundTermIterator<Postings>::Head CompoundTermIterator<Postings>::Read(
 }
 
 template<typename Postings>
+SingleDoc CompoundTermIterator<Postings>::FindSingle() const {
+  if (_term_iterator_mask.size() != 1 ||
+      (_meta->index_features & (IndexFeatures::Pos | IndexFeatures::Vec)) !=
+        IndexFeatures::None) {
+    return {};
+  }
+  const auto& input = _term_iterators[_term_iterator_mask.front()];
+  const auto& meta = input.it->cookie();
+  if (meta.docs_count != 1) {
+    return {};
+  }
+  const auto& remap = *input.remap;
+  return {.doc = remap.id_map.empty() ? remap.base_id + meta.first
+                                      : remap.Remap(meta.first),
+          .freq = meta.freq};
+}
+
+template<typename Postings>
 bool CompoundTermIterator<Postings>::next() {
   _progress();
 
@@ -123,9 +141,27 @@ bool CompoundTermIterator<Postings>::next() {
   _tree.VisitTies(
     [&](Head head) { return HasCurrentTerm(head); },
     [&](Head head) { _term_iterator_mask.push_back(InputOf(head)); });
+  _single = FindSingle();
+  if (!doc_limits::eof(_single.doc)) {
+    return true;
+  }
   absl::c_sort(_term_iterator_mask);
-  _postings.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
+  ResetPostings();
   return !_postings.Aborted();
+}
+
+template<typename Postings>
+TermPostings& CompoundTermIterator<Postings>::postings() {
+  if (!doc_limits::eof(_single.doc)) {
+    _single = {};
+    ResetPostings();
+  }
+  return _postings;
+}
+
+template<typename Postings>
+void CompoundTermIterator<Postings>::ResetPostings() {
+  _postings.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
 }
 
 template<typename Postings>

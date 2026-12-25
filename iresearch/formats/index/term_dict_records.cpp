@@ -238,6 +238,36 @@ void RecordRun::Clear() noexcept {
   _extents.Clear();
 }
 
+RecordRun::SingleStats RecordRun::AddSingle(const PostingRecord& record) {
+  SDB_ASSERT(AddsInPlace(record));
+  const auto& meta = record.meta;
+  SDB_ASSERT(doc_limits::valid(meta.first));
+  const SingleStats before{.firsts = _stats.firsts,
+                           .excess = _stats.single_excess};
+  ++_stats.count;
+  _stats.firsts.Add(static_cast<uint32_t>(meta.first));
+  _multi_bits.push_back(0);
+  _firsts.push_back(static_cast<uint32_t>(meta.first));
+  if (IsSubsetOf(IndexFeatures::Freq, _features)) {
+    SDB_ASSERT(meta.freq != 0);
+    const uint64_t excess = meta.freq - 1;
+    _stats.single_excess = std::max(_stats.single_excess, excess);
+    _single_excess.push_back(excess);
+  }
+  return before;
+}
+
+void RecordRun::RemoveSingle(const SingleStats& before) noexcept {
+  --_stats.count;
+  _stats.firsts = before.firsts;
+  _stats.single_excess = before.excess;
+  _multi_bits.pop_back();
+  _firsts.pop_back();
+  if (IsSubsetOf(IndexFeatures::Freq, _features)) {
+    _single_excess.pop_back();
+  }
+}
+
 RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
   const auto& meta = record.meta;
   const auto& pos = record.pos;

@@ -154,6 +154,10 @@ class ColumnarTermReader final : public BasicTermReader,
 
   irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
 
+  size_t TermsMax() const noexcept final {
+    return _scattered ? _scattered->TermCount() : 0;
+  }
+
  private:
   mutable ColumnarTermIterator _it;
   const ScatteredField* _scattered = nullptr;

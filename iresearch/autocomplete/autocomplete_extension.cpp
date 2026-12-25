@@ -186,19 +186,12 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
 
   Candidates SuggestSettingName() final {
     const auto options = RuntimeConfig::GetOptions();
-    const auto aliases = RuntimeConfig::GetAliases();
     Candidates found;
-    found.reserve(options.size() + aliases.size());
-    const auto add = [&](std::string_view name) {
-      found.emplace_back(std::string{name},
+    found.reserve(options.size());
+    for (const auto& option : options) {
+      found.emplace_back(std::string{option.name},
                          SuggestionState::SUGGEST_SETTING_NAME, 0,
                          CandidateType::LITERAL);
-    };
-    for (const auto& option : options) {
-      add(option.name);
-    }
-    for (const auto& alias : aliases) {
-      add(alias.alias);
     }
     return found;
   }

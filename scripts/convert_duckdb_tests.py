@@ -1518,7 +1518,7 @@ def server_wide(duckdb):
     names = {"all"}
     for e in load_json(path):
         if "global" in (e.get("scope"), e.get("default_scope")):
-            names.update(n.lower() for n in [e["name"], *e.get("aliases", [])])
+            names.add(e["name"].lower())
     for cpp in sorted(duckdb.rglob("*.cpp")):
         text = cpp.read_text(errors="replace")
         for m in EXTENSION_OPTION.finditer(text):

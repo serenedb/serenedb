@@ -19,7 +19,7 @@ SETTINGS = [
     {"name": "default_null_order", "type": "VARCHAR", "default_scope": "global"},
     {"name": "explain_output", "type": "VARCHAR", "default_scope": "local"},
     {"name": "threads", "type": "BIGINT", "scope": "global_local"},
-    {"name": "max_memory", "type": "VARCHAR", "scope": "global", "aliases": ["memory_limit"]},
+    {"name": "memory_limit", "type": "VARCHAR", "scope": "global"},
 ]
 CORE_EXTENSION = """config.AddExtensionOption("demo_global", "a description (with a paren", LogicalType::BOOLEAN,
                           Value::BOOLEAN(false), SetDemo, SetScope::GLOBAL);
@@ -1268,7 +1268,7 @@ def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cu
 
 
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
-    assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "max_memory", "memory_limit",
+    assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "memory_limit",
                                                      "demo_global", "fork_global"}
 
 

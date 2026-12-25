@@ -77,7 +77,6 @@ struct RuntimeConfig {
   static RuntimeConfig& GetConfig(const ClientContext& context);
 
   static std::span<const ConfigurationOption> GetOptions();
-  static std::span<const ConfigurationAlias> GetAliases();
   static std::vector<Identifier> GetOptionNames();
   static const ConfigurationOption* GetOptionByName(std::string_view name);
 

@@ -648,11 +648,11 @@ void LoggingStorage::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogStorage(StringValue::Get(input));
 }
 
-Value MaxMemorySetting::GetGlobal(const RuntimeConfig&) {
+Value MemoryLimitSetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetMaxMemory());
 }
 
-void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
+void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
     ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {

@@ -164,10 +164,9 @@ FROM histogram_values(source, col_name, bin_count := bin_count,
             "UNNEST(parse_sdb_log_message(log_type, message)) "
             "FROM sdb_logs(denormalized_table = 1) WHERE type ILIKE log_type"},
   {.name = "sdb_profiling_settings",
-   .query = "SELECT * EXCLUDE (input_type, scope, aliases, typed_value) "
-            "FROM sdb_settings(deprecated := false) "
+   .query = "SELECT name, value, description FROM sdb_settings() "
             "WHERE name IN ('enable_profiling', 'profiling_coverage', "
-            "'profiling_output', 'profiling_mode', 'tracked_metrics')"},
+            "'profiling_output', 'tracked_metrics')"},
 };
 
 constexpr std::string_view kListAggregates[] = {

@@ -42,6 +42,16 @@ sdb_tables	table	t
 truncate_sdb_logs	table	t
 
 query
+SELECT * FROM sdb_settings() LIMIT 0
+----
+name	value	description	input_type	scope	typed_value
+
+query
+SELECT * FROM sdb_profiling_settings() LIMIT 0
+----
+name	value	description
+
+query
 SELECT DISTINCT view_name
 FROM sdb_views()
 WHERE view_name LIKE 'sdb\_%' ESCAPE '\' AND internal

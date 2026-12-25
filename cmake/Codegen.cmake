@@ -55,7 +55,6 @@ function(sdb_add_codegen)
         OUTPUT
             ${SDB_GENERATED}/main/settings.gen.inc
             ${SDB_GENERATED}/main/config_options.gen.inc
-            ${SDB_GENERATED}/main/config_aliases.gen.inc
         DEPENDS ${irs}/common/settings.json ${module_settings}
         ARGS --settings ${module_settings}
     )

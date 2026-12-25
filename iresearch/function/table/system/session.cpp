@@ -274,15 +274,13 @@ std::unique_ptr<FunctionData> BindSettings(ClientContext&,
 }
 
 struct ListedSetting {
-  std::string_view name;
   Value value;
   const ConfigurationOption* option = nullptr;
   SettingScope scope = SettingScope::GLOBAL;
-  std::vector<std::string_view> aliases;
 };
 
 constexpr std::tuple kSettingColumns{
-  Col{"name", &ListedSetting::name},
+  Col{"name", [](const auto& row) { return row.option->name; }},
   Col{"value",
       [](ClientContext& context, const auto& row) {
         return Settings::FormatDisplayValue(context, row.value);
@@ -292,7 +290,6 @@ constexpr std::tuple kSettingColumns{
   Col{"input_type",
       [](const auto& row) { return row.option->type.ToString(); }},
   Col{"scope", [](const auto& row) { return magic_enum::enum_name(row.scope); }},
-  Col{"aliases", &ListedSetting::aliases},
   Col{"typed_value",
       [](ClientContext& context, const auto& row) {
         return row.value.CastAs(context, LogicalType::VARIANT());
@@ -314,22 +311,15 @@ ListedRows<ListedSetting> ListSettings(ClientContext& context,
       continue;
     }
     auto& row = rows.emplace_back(ListedSetting{
-      .name = name,
       .value = Value{option.type},
       .option = &option,
       .scope = option.scope == SettingScopeTarget::LOCAL_ONLY
                  ? SettingScope::LOCAL
                  : SettingScope::GLOBAL,
-      .aliases = {},
     });
     if (const auto found =
           Settings::Read(context, input.scope, option, row.value)) {
       row.scope = found.GetScope();
-    }
-    for (const auto& [alias, setting] : RuntimeConfig::GetAliases()) {
-      if (setting == name) {
-        row.aliases.push_back(alias);
-      }
     }
   }
   return rows;

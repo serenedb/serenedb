@@ -992,3 +992,30 @@ STREAMING_LIMIT (est=0) Limit: 3
 
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;
+
+
+statement ok
+CREATE TABLE sjp_constant AS SELECT i::INT AS x FROM generate_series(5, 7) t(i);
+
+statement ok
+SET disabled_optimizers = 'unused_columns';
+
+
+query
+SELECT coalesce(5 <> ANY (SELECT x FROM sjp_constant), false) AS several,
+  coalesce(5 <> ANY (SELECT x FROM sjp_constant WHERE x = 5), false) AS same,
+  coalesce(5 <> ANY (SELECT x FROM sjp_constant WHERE x > 9), false) AS empty;
+----
+several	same	empty
+t	f	f
+
+
+query
+SELECT coalesce(5 <> ANY (SELECT x FROM sjp_constant), false) AS several;
+----
+several
+t
+
+
+statement ok
+RESET disabled_optimizers;

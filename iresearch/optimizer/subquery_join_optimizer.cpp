@@ -584,6 +584,7 @@ void SubqueryJoinOptimizer::GroupInnerSide(std::unique_ptr<LogicalOperator> &op,
 	join.ResolveOperatorTypes();
 	const auto outputs = join.GetColumnBindings();
 	const auto output_types = join.types;
+	const auto outer_is_dummy = join.children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN;
 
 	auto aggregate = GroupByJoinKeys(binder, join);
 	std::vector<std::unique_ptr<Expression>> found;
@@ -601,6 +602,8 @@ void SubqueryJoinOptimizer::GroupInnerSide(std::unique_ptr<LogicalOperator> &op,
 			    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, LogicalType::BOOLEAN);
 			marker->GetChildrenMutable() = std::move(found);
 			column = std::move(marker);
+		} else if (outer_is_dummy) {
+			column = std::make_unique<BoundConstantExpression>(Value(output_types[i]));
 		} else {
 			column = std::make_unique<BoundColumnRefExpression>(output_types[i], outputs[i]);
 		}

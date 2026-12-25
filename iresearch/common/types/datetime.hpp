@@ -10,6 +10,7 @@
 
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <compare>
 #include <functional>
 
 namespace duckdb {
@@ -39,24 +40,7 @@ struct dtime_base_t { // NOLINT
 	}
 
 	// comparison operators
-	inline bool operator==(const dtime_base_t &rhs) const {
-		return value == rhs.value;
-	};
-	inline bool operator!=(const dtime_base_t &rhs) const {
-		return value != rhs.value;
-	};
-	inline bool operator<=(const dtime_base_t &rhs) const {
-		return value <= rhs.value;
-	};
-	inline bool operator<(const dtime_base_t &rhs) const {
-		return value < rhs.value;
-	};
-	inline bool operator>(const dtime_base_t &rhs) const {
-		return value > rhs.value;
-	};
-	inline bool operator>=(const dtime_base_t &rhs) const {
-		return value >= rhs.value;
-	};
+	auto operator<=>(const dtime_base_t &rhs) const = default;
 
 	// arithmetic operators
 	inline dtime_base_t operator+(const int64_t &value) const {
@@ -166,24 +150,10 @@ struct dtime_tz_t { // NOLINT
 	}
 
 	// comparison operators
-	inline bool operator==(const dtime_tz_t &rhs) const {
-		return bits == rhs.bits;
-	};
-	inline bool operator!=(const dtime_tz_t &rhs) const {
-		return bits != rhs.bits;
-	};
-	inline bool operator<=(const dtime_tz_t &rhs) const {
-		return sort_key() <= rhs.sort_key();
-	};
-	inline bool operator<(const dtime_tz_t &rhs) const {
-		return sort_key() < rhs.sort_key();
-	};
-	inline bool operator>(const dtime_tz_t &rhs) const {
-		return sort_key() > rhs.sort_key();
-	};
-	inline bool operator>=(const dtime_tz_t &rhs) const {
-		return sort_key() >= rhs.sort_key();
-	};
+	bool operator==(const dtime_tz_t &rhs) const = default;
+	auto operator<=>(const dtime_tz_t &rhs) const {
+		return sort_key() <=> rhs.sort_key();
+	}
 
 	inline bool IsFinite() const {
 		return true;

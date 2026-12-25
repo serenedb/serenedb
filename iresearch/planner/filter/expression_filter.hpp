@@ -8,12 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/table_filter.hpp"
+
+#include <span>
 
 namespace duckdb {
 class ExpressionExecutor;
@@ -64,12 +65,12 @@ public:
 	                                                       const Expression &expr, const BaseStatistics &stats);
 	static FilterPropagateResult CheckExpressionStatistics(optional_ptr<ClientContext> context_p,
 	                                                       const Expression &expr,
-	                                                       array_ptr<const BaseStatistics> input_stats);
+	                                                       std::span<const BaseStatistics> input_stats);
 	//! Whether statistics can be propagated through this filter expression
 	static bool CanPropagateExpressionStatistics(const Expression &expr);
 	//! Derive statistics for an expression over one or more input columns
 	static std::unique_ptr<BaseStatistics> TryGetExpressionStatistics(ClientContext &context, const Expression &expr,
-	                                                             array_ptr<const BaseStatistics> input_stats);
+	                                                             std::span<const BaseStatistics> input_stats);
 	//! Check if an expression tree contains an internal function with the given name
 	static bool ContainsInternalFunction(const Expression &expr, const std::string &func_name);
 	//! Check if an expression tree is entirely optional filter semantics
@@ -99,7 +100,6 @@ public:
 	std::unique_ptr<ExpressionFilter> Copy() const;
 	std::unique_ptr<Expression> ToExpression(const Expression &column) const override;
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<TableFilter> Deserialize(Deserializer &deserializer);
 	static void ReplaceExpressionRecursive(std::unique_ptr<Expression> &expr, const Expression &column,
 	                                       ExpressionType replace_type = ExpressionType::BOUND_REF);
 	//! Produce human-readable ToString for internal tablefilter functions

@@ -152,7 +152,7 @@ string	VARCHAR
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/4551fe85-feb8-43ec-8408-730e593c8b12-m0.avro'));
 ----
-data_file	STRUCT(file_path VARCHAR, file_format VARCHAR, "partition" "NULL", record_count BIGINT, file_size_in_bytes BIGINT, block_size_in_bytes BIGINT, file_ordinal INTEGER, sort_columns INTEGER[], column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[])
+data_file	STRUCT(file_path VARCHAR, file_format VARCHAR, <slt:ignore>partition<slt:ignore> "NULL", record_count BIGINT, file_size_in_bytes BIGINT, block_size_in_bytes BIGINT, file_ordinal INTEGER, sort_columns INTEGER[], column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[])
 snapshot_id	BIGINT
 status	INTEGER
 

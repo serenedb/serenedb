@@ -1,0 +1,39 @@
+# A string keeps its no-break space (U+00A0), zero-width space (U+200B) and ideographic space (U+3000),
+# whatever quotes stand in a comment or an escape string before it.
+
+query
+/* it's */ SELECT length('a b') AS len, 'a b' = 'a' || chr(160) || 'b' AS same;
+----
+len	same
+3	t
+
+query
+/* a /* nested ' */ comment */ SELECT length('a　b') AS len, 'a　b' = 'a' || chr(12288) || 'b' AS same;
+----
+len	same
+3	t
+
+query
+SELECT E'it\'s' AS quote, length('a​b') AS len, 'a​b' = 'a' || chr(8203) || 'b' AS same;
+----
+quote	len	same
+it's	3	t
+
+query
+SELECT E'\\' AS backslash, length('a b') AS len, length(E'a \'　b') AS escaped, length($$a​'b$$) AS dollar;
+----
+backslash	len	escaped	dollar
+\\	3	5	4
+
+query
+SELECT "a b", length("a b") AS len FROM (SELECT 'c '' d' AS "a b" /* isn't */) t;
+----
+a b	len
+c ' d	5
+
+# characters whose first bytes are those of a Unicode space are part of a name
+query
+SELECT 1 AS €, 2 AS x–y, 3 AS あ, 4 AS ｂ, 5 AS ª;
+----
+€	x–y	あ	ｂ	ª
+1	2	3	4	5

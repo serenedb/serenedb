@@ -48,6 +48,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
+#include "catalog/names.h"
 #include "connector/column_id.h"
 #include "connector/explain_output.h"
 #include "connector/index_source_factory.h"
@@ -531,7 +532,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       state.projected_types.push_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierTableOid) {
       state.tableoid_output_idx = proj;
-      state.tableoid_value = bind_data.RelationId();
+      state.tableoid_value = bind_data.relation.oid;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
       state.projected_types.push_back(duckdb::LogicalType::BIGINT);
     } else if (col_id ==
@@ -561,14 +562,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       state.projected_types.push_back(duckdb::LogicalType::BOOLEAN);
       continue;
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID &&
-               bind_data.relation.IsInvertedIndex() &&
-               bind_data.relation.inverted_index) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("cannot open relation \"",
-                bind_data.relation.inverted_index->name.GetIdentifierName(),
-                "\""),
-        ERR_DETAIL("This operation is not supported for indexes."));
+               bind_data.relation.IsIndex()) {
+      catalog::ThrowCannotOpen(bind_data.relation.name, catalog::Kind::Index);
     } else if (col_id >= duckdb::VIRTUAL_COLUMN_START) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -628,10 +623,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
     BuildDualFilters(state, bind_data.search.duals);
   }
 
-  state.rg_size = bind_data.relation.row_group_size != 0
-                    ? bind_data.relation.row_group_size
-                    : DEFAULT_ROW_GROUP_SIZE;
-  state.remote = bind_data.Storage().Remote();
+  state.rg_size = bind_data.relation.RowGroupSize();
+  state.remote = bind_data.relation.store->Remote();
 }
 
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
@@ -655,7 +648,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       .extract_path = {"file_index"},
       .extract_scan_type = duckdb::LogicalType::UBIGINT});
   }
-  if (bind_data.relation.IsSearchTable()) {
+  if (bind_data.relation.OnTable()) {
     std::vector<std::string_view> path;
     for (duckdb::idx_t proj = 0; proj < state.projected_columns.size();
          ++proj) {
@@ -692,7 +685,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       continue;
     }
     const auto col_id = bind_data.columns.ids[bind_col];
-    const auto* info = bind_data.relation.ScannedIndex().FindColumnInfo(col_id);
+    const auto* info = bind_data.relation.config->FindColumnInfo(col_id);
     if (info && info->IsStored()) {
       state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
       if (!state.in_output[proj]) {
@@ -976,7 +969,6 @@ duckdb::idx_t FinalizeBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
       g.profile.get(),
       MakeIndexSource(ctx, g.Bind(), g.view.manifest,
                       g.lookup_projected_columns, g.projected_types,
-                      g.Bind().columns.ids,
                       const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
   }
   SDB_ASSERT(f.pk_column);

@@ -542,21 +542,21 @@ statement error
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT(0 0)'::GEOMETRY('OGC:CRS83'))
 ----
-db error: ERROR: Cannot call function "ST_Intersects" with geometries of different coordinate reference systems (CRS).<slt:ignore>
+db error: ERROR: Cannot call function "st_intersects" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
 statement error
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains(geo, 'POINT(0 0)'::GEOMETRY('OGC:CRS83'))
 ----
-db error: ERROR: Cannot call function "ST_Contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
+db error: ERROR: Cannot call function "st_contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
 statement error
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY('OGC:CRS83'), geo)
 ----
-db error: ERROR: Cannot call function "ST_Contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
+db error: ERROR: Cannot call function "st_contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
 # --- Error: GEOMETRY constant with Z / M dimensions ---

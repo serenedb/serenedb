@@ -5,7 +5,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_idle_in_transaction_timeout_millis",
@@ -24,7 +24,7 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_numeric_nan_as_null",
@@ -32,18 +32,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "pg_oauth_token",
-    "description": "OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable",
-    "type": "VARCHAR",
-    "default_scope": "local",
-    "default_value": null,
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_order_pushdown",
@@ -51,104 +40,15 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_pages_per_task",
     "description": "The amount of pages per task",
     "type": "UBIGINT",
     "default_scope": "local",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_acquire_mode",
-    "description": "How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)",
-    "type": "VARCHAR",
-    "scope": "global",
-    "default_function": true,
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_enable_reaper_thread",
-    "description": "Whether to enable the connection pool reaper thread, that periodically scans the pool to check the 'max_lifetime_millis' and 'idle_timeout_millis' and closes the connection which exceed the specified values. Either 'max_lifetime_millis' or 'idle_timeout_millis' must be set to a non-zero value for this option to be effective. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_reaper_thread=TRUE)\"",
-    "type": "BOOLEAN",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_enable_thread_local_cache",
-    "description": "Whether to enable the connection caching in thread-local cache. Such connections are getting pinned to the threads and are not made available to other threads, while still taking the place in the pool. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', enable_thread_local_cache=FALSE)\"",
-    "type": "BOOLEAN",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_health_check_query",
-    "description": "The query that is used to check that the connection is healthy. Setting this option to an empty string disables the health check. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', health_check_query=SELECT 42)\"",
-    "type": "VARCHAR",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_idle_timeout_millis",
-    "description": "Maximum number of milliseconds the connection can be kept idle in the pool. This number is checked when the connection is taken from the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', idle_timeout_millis=300000)\"",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_max_connections",
-    "description": "Maximum number of connections that are allowed to be cached in a connection pool for each attached Postgres database. This number can be temporary exceeded when parallel scans are used. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)\"",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_max_lifetime_millis",
-    "description": "Maximum number of milliseconds the connection can be kept open. This number is checked when the connection is taken from the pool and returned to the pool. When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' option), then this number is checked in background periodically. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_lifetime_millis=600000)\"",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_pool_wait_timeout_millis",
-    "description": "Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken. This option only applies to newly attached Postgres databases, to configure a database that is already attached use \"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', wait_timeout_millis=60000)\"",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "pg_staleness_query",
-    "description": "Custom query used in place of the default table staleness query when pg_staleness_query_enabled resolves to true. Must contain a ${SCHEMA} placeholder and return at least 3 columns (identity, name, revision marker). Empty (default) uses the built-in pg_class/xmin query.",
-    "type": "VARCHAR",
-    "scope": "global",
-    "default_value": null,
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "pg_staleness_query_enabled",
-    "description": "Whether or not the table catalog cache checks Postgres for external DDL changes before serving a cache hit (default: false).",
-    "type": "BOOLEAN",
-    "scope": "global",
-    "default_value": "false",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
+    "default_value": "1000",
+    "context": "user"
   },
   {
     "name": "pg_statement_timeout_millis",
@@ -159,38 +59,11 @@
     "superuser_read": true
   },
   {
-    "name": "pg_use_binary_copy",
-    "description": "Whether or not to use BINARY copy to read data",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "true",
-    "superuser_read": true
-  },
-  {
     "name": "pg_use_ctid_scan",
     "description": "Whether or not to parallelize scanning using table ctids",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
-  },
-  {
-    "name": "pg_use_information_schema_introspection",
-    "description": "Use SQL-standard information_schema views for ATTACH-time schema discovery instead of pg_catalog.For compatibility with pg protocol compatible databases like spanner, cockroach, redshift, ...",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "pg_use_text_protocol",
-    "description": "Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true
+    "context": "user"
   }
 ]

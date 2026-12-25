@@ -9,12 +9,13 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/bignum.hpp"
+
+#include <limits>
 
 namespace duckdb {
 using digit_t = uint32_t;

@@ -59,7 +59,7 @@ The directory is created when it does not exist, on an object store as an empty 
 ERROR:  tablespace location "/mnt/nvme/serenedb/segments/inside" is inside the files of a tablespace
 ```
 
-A location belongs to one server: `CREATE TABLESPACE` writes an `OWNER` file there that names the server's id, and another server's `CREATE TABLESPACE` on that location is refused, since the index files of two servers would share names. On a local disk the running server also keeps `OWNER` locked, so a second process can't use the location at the same time:
+A location belongs to one server: `CREATE TABLESPACE` writes an `OWNER` file there that names the server's id and the tablespace's oid, and another server's `CREATE TABLESPACE` on that location is refused, since the index files of two servers would share names. Another tablespace of the same server can't use the location either, also when it names it by another path, such as through a symbolic link. On a local disk the running server also keeps `OWNER` locked, so a second process can't use the location at the same time:
 
 ```text
 ERROR:  tablespace location "/mnt/nvme/serenedb" belongs to another server
@@ -173,7 +173,7 @@ Only the owner of a tablespace, or a superuser, can drop it, and only when it is
 
 Dropping a tablespace removes no files: each object that was in it removed its own files when it was dropped, once the transactions that began before that drop ended. If the server crashes before they are gone, it removes them when it starts again, and then the location's `OWNER`. Empty directories stay at the location, on an object store as the empty objects that stand for them, and a new tablespace can use the location at once. `DROP TABLESPACE` cannot run inside a transaction block.
 
-When one transaction places an object in a tablespace while another drops the tablespace, the one that commits second fails, as with any object that another depends on. A drop fails with `tablespace "name" is not empty` when the placement committed before the drop began, and with `Could not commit DROP of "name" because a dependency was created after the transaction started` when it commits later; a placement that commits after the drop fails with `Could not commit creation of dependency, subject "name" has been deleted`; the files of an object that fails this way are removed.
+When one transaction places an object in a tablespace while another drops the tablespace, the one that commits second fails with `could not serialize access due to concurrent update` (SQLSTATE `40001`), as with any object that another depends on, and the files of an object that fails this way are removed. A drop that begins after the placement has committed fails with `tablespace "name" is not empty`.
 
 <SqlLogicTest id="reference/sql/statements/create-tablespace/example_010" />
 

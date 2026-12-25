@@ -1018,4 +1018,22 @@ t
 
 
 statement ok
+SET disabled_optimizers = 'domain_elimination';
+
+
+query
+SELECT 'found' AS answer WHERE 4 <> ANY (SELECT x FROM sjp_constant);
+----
+answer
+found
+
+
+statement ok
 RESET disabled_optimizers;
+
+
+query
+SELECT 'found' AS answer WHERE 4 <> ANY (SELECT x FROM sjp_constant);
+----
+answer
+found

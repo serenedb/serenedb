@@ -36,8 +36,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(std::unique_pt
 #endif
 			// this filter references the marker
 			// we can turn this into a SEMI join if the filter is on only the marker
-			if (filters[i]->filter->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF && options.convert_mark_joins &&
-			    comp_join.convert_mark_to_semi) {
+			if (filters[i]->filter->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+			    options.convert_mark_joins && comp_join.convert_mark_to_semi) {
 				// filter just references the marker: turn into semi join
 #ifdef DEBUG
 				simplified_mark_join = true;

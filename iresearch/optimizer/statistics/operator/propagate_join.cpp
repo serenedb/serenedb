@@ -71,7 +71,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 		auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
 		limit->SetEstimatedCardinality(1);
 		limit->AddChild(std::move(join.children[1]));
-		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(limit));
+		auto cross_product = std::make_unique<LogicalCrossProduct>(std::move(join.children[0]), std::move(limit));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
 		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;
@@ -80,7 +80,8 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 	case JoinType::INNER: {
 		// inner, replace with cross product
 		const auto columns = join.GetColumnBindings();
-		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(join.children[1]));
+		auto cross_product =
+		    std::make_unique<LogicalCrossProduct>(std::move(join.children[0]), std::move(join.children[1]));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
 		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;

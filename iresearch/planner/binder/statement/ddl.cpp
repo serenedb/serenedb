@@ -590,8 +590,10 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
         return true;
       case ObjectType::Procedure:
         return own && own->type == Type::Procedure;
+      case ObjectType::Macro:
+        return own && own->type != Type::Procedure;
       case ObjectType::TableMacro:
-        return !own || own->type == Type::TableMacro;
+        return own && own->type == Type::TableMacro;
       default:
         return !own || own->type != Type::Procedure;
     }
@@ -599,12 +601,6 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
   const auto key = sdb::catalog::FunctionName({}, types);
   const bool is_macro = sought.type == ObjectType::Macro ||
                         sought.type == ObjectType::TableMacro;
-  if (is_macro && !found.empty()) {
-    absl::erase_if(found, [first = found.front()->header.parent](
-                            const Object* function) {
-      return function->header.parent != first;
-    });
-  }
   absl::erase_if(found, [&](const Object* function) {
     if (!sought.name.arguments) {
       return !is_of_type(*function);
@@ -612,6 +608,12 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
     const auto* own = function->If<sdb::catalog::FunctionDefinition>();
     return own && sdb::catalog::FunctionName({}, own->parameters) != key;
   });
+  if (is_macro && !found.empty()) {
+    absl::erase_if(found, [first = found.front()->header.parent](
+                            const Object* function) {
+      return function->header.parent != first;
+    });
+  }
   const auto noun =
     sought.type == ObjectType::TableMacro ? "macro" : NounOf(sought.type);
   const auto written = [&] {

@@ -151,9 +151,5 @@ SELECT pg_catalog.list_value(1, 2);
 ----
 {1,2}
 
-# the built-in list_value makes the name ambiguous, as a built-in function's name does in PostgreSQL's DROP FUNCTION
-statement error
+statement ok
 DROP MACRO list_value;
-----
-db error: ERROR: macro name "list_value" is not unique
-HINT: Specify the argument list to select the macro unambiguously.

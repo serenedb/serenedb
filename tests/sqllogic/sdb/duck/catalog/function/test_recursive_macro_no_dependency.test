@@ -13,21 +13,20 @@ SELECT sum(1);
 statement ok
 SELECT sum(1) WHERE 42=0
 
-# the name sum also finds pg_catalog's aggregates, so serened, as PostgreSQL, needs an argument list
-statement error
+statement ok
 DROP MACRO sum
-----
-db error: ERROR: macro name "sum" is not unique
-HINT: Specify the argument list to select the macro unambiguously.
 
+statement error could not find a macro named "sum"
+DROP MACRO sum
 
 # recursive macro with explicit qualification
-# the macro sum is still there: DROP MACRO failed above
-statement error
+statement ok
 CREATE MACRO "sum"(x) AS (CASE WHEN pg_catalog.sum(x) IS NULL THEN 0 ELSE pg_catalog.sum(x) END);
-----
-db error: ERROR: function "sum" already exists with same argument types
 
+query
+SELECT public.sum(1), public.sum(NULL::int) FROM range(3);
+----
+3	0
 
 query
 SELECT sum(1);

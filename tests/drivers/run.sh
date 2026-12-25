@@ -4,7 +4,7 @@
 #
 # Runs against any reachable PG endpoint, such as a serened started by hand:
 #       ninja serened
-#       ./build/bin/serened /tmp/datadir --listen postgres://0.0.0.0:5432
+#       ./build_dev/bin/serened /tmp/datadir --listen postgres://0.0.0.0:5432
 #       tests/drivers/run.sh --lang python
 
 set -u

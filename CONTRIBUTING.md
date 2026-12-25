@@ -40,19 +40,21 @@ The toolchain only moves forward.
 ### Build
 
 ```bash
-cmake --preset lldb
-cd build/
+cmake --preset dev
+cd build_dev/
 ninja
 ```
 
-Additional build presets are defined in `CMakePresets.json`:
-- `lldb` -- Debug build (`build/`), works with lldb, gdb, or any debugger
-- `clangd` -- RelWithDebInfo build (`build_clangd/`), works well with the clangd language server in VSCode
-- `asan`, `tsan`, `msan` -- RelWithDebInfo builds (`build_asan/`, `build_tsan/`, `build_msan/`) under AddressSanitizer, ThreadSanitizer and MemorySanitizer with origin tracking, on the system allocator, dynamically linked
-- `bench` -- Release build (`build_bench/`), static linking, configured like the release packages: ThinLTO, no frame pointers and remapped machine code, so profile with the `perf` preset
-- `perf` -- RelWithDebInfo build (`build_perf/`), static linking, `-O3` with frame pointers, for profiling
+CI configures its builds with the presets of `CMakePresets.json`, so a local build has the same settings as the one CI tests. Each builds into `build_<preset>/`:
+- `dev` -- RelWithDebInfo build with dev asserts, for everyday work. CI's adds coverage (`-DSDB_COVERAGE=On`), which makes compiling 10-60% more expensive (measured on three files)
+- `perf` -- RelWithDebInfo build without asserts, `-O3` with frame pointers, for profiling
+- `asan`, `tsan`, `msan` -- `dev` under AddressSanitizer and UndefinedBehaviorSanitizer, ThreadSanitizer, and MemorySanitizer with origin tracking, on the system allocator, dynamically linked
+- `release` -- what the release packages ship: Release build with ThinLTO, no frame pointers and remapped machine code
+- `bench` -- what CI's benchmarks run: `release` with frame pointers and its machine code in place
 
-`lldb`, `clangd` and the sanitizer presets build with dev asserts, fault injection and the gtest suites (`SDB_GTEST`); `bench` and `perf` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
+`lldb` is the one preset CI does not build: a Debug build with full debug info, to look at variables in lldb, gdb or any debugger. The others have line tables only, which is what stack traces and profiles need.
+
+`dev`, `lldb` and the sanitizer presets build with dev asserts, fault injection and the gtest suites (`SDB_GTEST`); `perf`, `release` and `bench` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
 
 The build type sets the defaults of the codegen options; each can be set on its own:
 
@@ -64,16 +66,16 @@ The build type sets the defaults of the codegen options; each can be set on its 
 | `SDB_LTO` (ThinLTO) | off | off | on |
 | `SDB_REMAP_EXECUTABLE` (serened's `--remap_executable` default) | off | off | on |
 
-`SDB_DEBUG_INFO` is `NONE`, `STACK` (line tables: symbolized stacks and perf, inlined frames included) or `FULL` (variables and types, tuned for lldb). Every preset builds with `FULL`, CI with `STACK`, and the release packages ship their `STACK` debug info separately, in a `-dbgsym` tarball and a `-dbg` package.
+`SDB_DEBUG_INFO` is `NONE`, `STACK` (line tables: symbolized stacks and perf, inlined frames included) or `FULL` (variables and types, tuned for lldb). Every preset but `lldb` builds with `STACK`, and the release packages ship theirs separately, in a `-dbgsym` tarball and a `-dbg` package.
 
 ### Debug info and disk use
 
 Every binary links most of the server statically, so debug info dominates its size. Two settings keep a build directory small:
 
-- **Split DWARF** (`SDB_SPLIT_DWARF`, on by default except on macOS, off in CI): debug info is written once, into a `.dwo` file beside each object, and the binaries only point at those files. lldb, gdb, perf, `llvm-symbolizer` and `addr2line` follow the pointers on their own, as long as the build directory is there. A binary copied out of it keeps its symbols and line numbers but loses inlined frames, variables and types; to keep those too, pack the debug info next to the copy:
+- **Split DWARF** (`SDB_SPLIT_DWARF`, on by default except on macOS, off in every preset but `lldb`): debug info is written once, into a `.dwo` file beside each object, and the binaries only point at those files. lldb, gdb, perf, `llvm-symbolizer` and `addr2line` follow the pointers on their own, as long as the build directory is there. A binary copied out of it keeps its symbols and line numbers but loses inlined frames, variables and types; to keep those too, pack the debug info next to the copy:
 
   ```bash
-  llvm-dwp -e build/bin/serenedb -o /path/to/copy/serenedb.dwp
+  llvm-dwp -e build_lldb/bin/serenedb -o /path/to/copy/serenedb.dwp
   ```
 
   lldb and gdb pick up `<binary>.dwp` beside the binary automatically.
@@ -83,9 +85,9 @@ Every binary links most of the server statically, so debug info dominates its si
 
 The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
 
-- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
-- With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
-- The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
+- With `SDB_GTEST` (the `dev`, `lldb` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
+- With `SDB_BENCH_MICRO` (the `dev`, `perf` and `bench` presets), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
+- The `release` preset links none of them: its `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
 `serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
 
@@ -94,7 +96,7 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 `-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `core_functions` and `icu` extensions, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
 
 ```bash
-cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON
+cmake --preset release -B build_sbg -DIRESEARCH_BENCH=ON
 cmake --build build_sbg -t search-benchmark-game
 ```
 
@@ -125,7 +127,7 @@ Code plugs into `serenedb` by registering itself in its own file, one line per e
 ### Launch
 
 ```bash
-./build/bin/serened ./build_data --listen='postgres://0.0.0.0:7890'
+./build_dev/bin/serened ./build_data --listen='postgres://0.0.0.0:7890'
 ```
 
 Connect via psql: `psql -h localhost -p 7890 -U postgres`

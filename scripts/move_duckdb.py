@@ -9,7 +9,7 @@ the compiler resolves them, from a compile_commands.json of the tree before the
 move. The submodules are removed afterwards.
 
 Usage:
-  python3 scripts/move_duckdb.py --compile-commands build_clangd/compile_commands.json
+  python3 scripts/move_duckdb.py --compile-commands build_dev/compile_commands.json
   python3 scripts/move_duckdb.py --compile-commands ... --dry-run
 """
 

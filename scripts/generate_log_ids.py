@@ -31,7 +31,7 @@ LOG_MACRO_RE = re.compile(
     r'(?:_IF)?)\s*\(\s*"([^"]*)"'
 )
 
-EXCLUDE_DIRS = {"third_party", "build", "build_clangd", "build_bench"}
+EXCLUDE_DIRS = {"third_party", "build", "build_dev", "build_bench"}
 
 
 def find_cpp_files(root):

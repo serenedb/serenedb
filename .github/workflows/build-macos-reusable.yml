@@ -115,30 +115,19 @@ jobs:
           restore-keys: |
             cargo-sqllogictest-macos15-
 
-      # Mirrors the Linux CI build flags (scripts/ci/build.bash, `dev` config):
-      # RelWithDebInfo + STACK debug + no LTO + ccache. macOS deltas: LLVM's
-      # macOS release, SDB_STATIC=Off (no static libc), SDB_ALLOC=SYS
-      # (jemalloc unused on macOS; Linux CI uses JE).
+      # macOS deltas: LLVM's macOS release, SDB_STATIC=Off (no static libc),
+      # SDB_ALLOC=SYS (jemalloc unused on macOS), no micro benchmarks.
       - name: Configure
         run: |
-          cmake -G Ninja -B build \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DSDB_DEBUG_INFO=STACK \
-            -DSDB_LTO=Off \
+          cmake --preset dev -B build \
             -DCMAKE_C_COMPILER="$LLVM_DIR/bin/clang" \
             -DCMAKE_CXX_COMPILER="$LLVM_DIR/bin/clang++" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_ASM_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
-            -DSDB_UPDATE_SUBMODULES=Off \
-            -DSDB_DEV=On \
-            -DSDB_GTEST=On \
-            -DSDB_FAULT_INJECTION=On \
             -DSDB_ALLOC=SYS \
             -DSDB_STATIC=Off \
-            -DSDB_SANITIZE= \
+            -DSDB_BENCH_MICRO=Off \
             -DPython3_EXECUTABLE="$(command -v python3)"
 
       - name: Build

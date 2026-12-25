@@ -67,8 +67,8 @@ Occasionally, a new zone is introduced, in which case you can only check post-ch
 Then rebuild and run the time zone tests:
 
 ```sh
-$ ninja -C build serenedb
-$ scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'
+$ ninja -C build_dev serenedb
+$ scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'
 ```
 
 ## Updating the Collation Data
@@ -84,7 +84,7 @@ The collation and time zone tests live in `tests/sqllogic/any/duck/collate` and
 `tests/sqllogic/any/duck/timezone`:
 
 ```sh
-$ scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*' \
+$ scripts/ci/test.py --build-dir build_dev --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*' \
     --test 'sqllogic:*:sdb/duck/any/timezone/*'
 ```
 

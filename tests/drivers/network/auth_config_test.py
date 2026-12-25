@@ -2,7 +2,7 @@
 """auth_config_test
 
 Runnable standalone:
-    python3 tests/drivers/network/auth_config_test.py --serened ./build/bin/serened
+    python3 tests/drivers/network/auth_config_test.py --serened ./build_dev/bin/serened
 """
 
 import argparse
@@ -260,7 +260,7 @@ def run(binary):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--serened", default="./build/bin/serened",
+    ap.add_argument("--serened", default="./build_dev/bin/serened",
                     help="path to the serened binary")
     args = ap.parse_args()
     if not os.path.exists(args.serened):

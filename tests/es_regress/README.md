@@ -19,7 +19,7 @@ The first run needs access to the Elastic container registry and GitHub. Keep th
 cached inputs under `~/.cache/serenedb/es-regress/` to run offline.
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite es-regress
+scripts/ci/test.py --build-dir build_dev --suite es-regress
 ```
 
 Use `--es-regress` to add this unit to another run. In CI, see
@@ -53,7 +53,7 @@ timeouts fail the run. `FIXED` steps pass. Review the differences before
 updating the baseline.
 
 ```bash
-scripts/ci/test.py --build-dir build_clangd --suite es-regress --override
+scripts/ci/test.py --build-dir build_dev --suite es-regress --override
 ```
 
 Remove fixed differences. Record a new or changed difference only for an

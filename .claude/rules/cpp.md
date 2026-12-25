@@ -64,7 +64,7 @@ Before writing, name what runs per query, per batch and per row or value. The la
 - The bar is the fastest system, not only main. Before designing a hot path, read how the best ones do it in their newest code ("Who to compare with"), take the best of each and measure against them.
 - A comparison does the same work on every side: the same answer, data, threads and settings, and the newest version of each. Every number names what it is compared with, and where we lose, the reason is measured too, never guessed.
 - Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").
-- Measure with the `perf` preset (frame pointers, which `bench` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.
+- Measure with the `perf` preset (frame pointers, which `release` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.
 
 ### Who to compare with
 

@@ -1008,11 +1008,10 @@ def test_a_benchmark_has_the_machine_to_itself_while_builds_and_tests_share_it(t
 
 
 def test_benchmarks_build_as_the_release_does_with_frame_pointers():
-    script = 'source scripts/ci/config.sh && sdb_config bench && echo "$BUILDMODE|$SDB_LTO|$SDB_DEV|$EXTRA_CMAKE_FLAGS"'
-    res = subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True, check=True)
-    mode, lto, dev, extra = res.stdout.strip().split("|")
-    assert (mode, lto, dev) == ("Release", "On", "Off")
-    assert "-DSDB_FRAME_POINTERS=ON" in extra.split() and "-DSDB_REMAP_EXECUTABLE=OFF" in extra.split()
+    presets = {p["name"]: p for p in json.loads((ROOT / "CMakePresets.json").read_text())["configurePresets"]}
+    assert presets["release"]["cacheVariables"]["CMAKE_BUILD_TYPE"] == "Release"
+    assert presets["bench"] == {"name": "bench", "inherits": "release", "cacheVariables": {
+        "SDB_FRAME_POINTERS": "On", "SDB_REMAP_EXECUTABLE": "Off", "SDB_BENCH_MICRO": "On"}}
     assert api.REMAP in api.SqlBenchmark.server_args
 
 

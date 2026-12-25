@@ -45,7 +45,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | cid                          | 🟢            |         |
 | cidr                         | 🟡            | A column of this type cannot be a `PRIMARY KEY` or `UNIQUE` column, and only an [inverted index](../../search/index.md) indexes it. `min` and `max` of a `cidr` column return `cidr`, where PostgreSQL returns `inet`. Parquet files hold a value as text, such as `10.0.0.0/8`. |
 | circle                       | 🟡            | The comparison operators such as `=` and `<` compare the center and then the radius, where PostgreSQL compares areas, so `circle '<(0,0),1>' = circle '<(5,5),1>'` is false. `ORDER BY`, `DISTINCT` and `GROUP BY` use the same comparison, where PostgreSQL refuses them. A column of this type cannot be indexed. |
-| date                         | 🟡            | A date before year 1 is read in both forms, `'0044-03-15 BC'` and `'0044-03-15 (BC)'`. A result column shows it as an astronomical year, where 1 BC is year 0: `-0043-03-15`. A cast to `text` gives `0044-03-15 (BC)`. |
+| date                         | 🟡            | A date before year 1 is read in both forms, `'0044-03-15 BC'` and `'0044-03-15 (BC)'`. A result column shows PostgreSQL's form, `0044-03-15 BC`; a cast to `text` gives `0044-03-15 (BC)`. |
 | datemultirange               | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | daterange                    | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | float4                       | 🟡            | `real`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e40'::float4` is `Infinity`. A whole number prints without an exponent, so `1000000::float4` is `1000000` where PostgreSQL prints `1e+06`. |
@@ -101,8 +101,8 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | text                         | 🟢            |         |
 | tid                          | 🟢            |         |
 | time                         | 🟡            | A precision such as `time(2)` is not accepted. |
-| timestamp                    | 🟡            | A precision keeps milliseconds or microseconds: `timestamp(2)` keeps three fractional digits. |
-| timestamptz                  | 🟡            | A precision is ignored: `timestamptz(2)` keeps six fractional digits. |
+| timestamp                    | 🟡            | A precision keeps milliseconds or microseconds: `timestamp(2)` keeps three fractional digits. A cast to `text` before year 1 gives `0044-03-15 (BC) 12:00:00`, where PostgreSQL gives `0044-03-15 12:00:00 BC`. |
+| timestamptz                  | 🟡            | A precision is ignored: `timestamptz(2)` keeps six fractional digits. A cast to `text` before year 1 gives `0044-03-15 (BC) 12:00:00+00`, where PostgreSQL gives `0044-03-15 12:00:00+00 BC`. |
 | timetz                       | 🟢            |         |
 | tsmultirange                 | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | tsquery                      | 🟡            | SereneDB's own [`TSQUERY`](../sql/types/tsquery.md), a query for inverted-index search, not PostgreSQL's. |

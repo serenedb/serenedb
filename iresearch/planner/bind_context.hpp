@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/functional/function_ref.h>
+
 namespace duckdb {
 class Binder;
 class LogicalGet;
@@ -32,9 +34,14 @@ class StarExpression;
 class TableCatalogEntry;
 class TableFunctionCatalogEntry;
 
+struct UsingColumn {
+	BindingAlias binding;
+	Identifier name;
+};
+
 struct UsingColumnSet {
-	BindingAlias primary_binding;
-	std::vector<BindingAlias> bindings;
+	UsingColumn primary;
+	std::vector<UsingColumn> columns;
 };
 
 enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_COLUMNS };
@@ -43,7 +50,7 @@ enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_CO
 //! encountered during the binding process.
 class BindContext {
 public:
-	explicit BindContext(Binder &binder);
+	BindContext(Binder &binder, optional_ptr<const Binder> parent);
 
 public:
 	//! Given a column name, find the matching table it belongs to. Throws an
@@ -107,7 +114,7 @@ public:
 	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-	                       const std::vector<LogicalType> &types, bool case_sensitive = false);
+	                       const std::vector<LogicalType> &types, bool table_columns = false);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *
@@ -120,7 +127,7 @@ public:
 	void AddCTEBinding(std::unique_ptr<CTEBinding> binding);
 
 	//! Add an implicit join condition (e.g. USING (x))
-	void AddUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void AddUsingBinding(UsingColumnSet &set);
 
 	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 
@@ -128,18 +135,14 @@ public:
 	//! column sets with the same name) throw an exception.
 	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name);
 	//! Returns any using column set for the given column name, or nullptr if there is none
-	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, const BindingAlias &binding);
+	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, Binding &binding);
 	//! Erase a using binding from the set of using bindings
-	void RemoveUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void RemoveUsingBinding(UsingColumnSet &set);
 	//! Transfer a using binding from one bind context to this bind context
 	void TransferUsingBinding(BindContext &current_context, optional_ptr<UsingColumnSet> current_set,
-	                          UsingColumnSet &new_set, const Identifier &using_column);
+	                          UsingColumnSet &new_set);
 
-	//! Fetch the actual column name from the given binding, or throws if none exists
-	//! This can be different from "column_name" because of case insensitivity
-	//! (e.g. "column_name" might return "COLUMN_NAME")
-	std::string GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
-	std::string GetActualColumnName(Binding &binding, const Identifier &column_name);
+	const Identifier &GetRegisteredColumnName(const Identifier &column_name);
 
 	//! Alias a set of column names for the specified table, using the original names if there are not enough aliases
 	//! specified.
@@ -166,6 +169,7 @@ public:
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
+	optional_ptr<Binding> FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find);
 	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:
@@ -174,16 +178,21 @@ public:
 	void BeginFromItem() {
 		from_item_counter++;
 	}
+	bool CaseSensitiveColumns() const {
+		return case_sensitive_columns;
+	}
 
 private:
 	Binder &binder;
+	bool case_sensitive_columns;
 	//! The list of bindings in insertion order
 	std::vector<std::unique_ptr<Binding>> bindings_list;
 	//! The FROM item each entry of bindings_list belongs to
 	std::vector<idx_t> binding_from_item;
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
-	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns;
+	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns {
+	    IdentifierHashFunction(true), IdentifierEquality(true)};
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

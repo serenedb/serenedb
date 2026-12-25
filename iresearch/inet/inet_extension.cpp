@@ -151,17 +151,6 @@ static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 	return true;
 }
 
-static BoundCastInfo BindInetToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	if (input.context) {
-		auto &context = *input.context;
-		auto db = DatabaseManager::Get(context).GetDatabase(DatabaseManager::TryGetDefaultDatabase(context));
-		if (db && db->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			return BoundCastInfo(InetToVarcharCast<true>);
-		}
-	}
-	return BoundCastInfo(InetToVarcharCast<false>);
-}
-
 struct InetResult {
 	explicit InetResult(Vector &result_p)
 	    : result(result_p),
@@ -559,7 +548,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	}
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
-		if (address_out.lower > 0xffffffff) {
+		if (address_out > uhugeint_t(0xffffffff)) {
 			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
 		}
 	}
@@ -1032,7 +1021,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 
@@ -1046,7 +1035,7 @@ void RegisterInet(BuiltinFunctions &loader) {
 	loader.AddType("CIDR", cidr_type);
 
 	// Register cast functions
-	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
 	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));

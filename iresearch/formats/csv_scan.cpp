@@ -1294,7 +1294,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow &row, std::vector<CsvRowErro
 	const LinesPerBoundary lines(range, row.lines);
 	const auto row_position = row.begin + first_nl;
 	const auto &names = source.names;
-	const String path(source.path);
+	const std::string_view path = source.path;
 	for (auto &error : errors) {
 		const optional_idx error_position(error.position == row.begin ? error.position + first_nl : error.position);
 		CSVError csv_error;
@@ -1412,7 +1412,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 			row_error.sqlstate = extra("sqlstate");
 			row_error.detail = extra("detail");
 			row_error.hint = extra("hint");
-			row_error.value = CopyPrintout(std::string_view(value.GetData(), value.GetSize()));
+			row_error.value = CopyPrintout(value.AsView());
 			row_error.has_value = true;
 			if (value_errors.empty()) {
 				value_errors.resize(STANDARD_VECTOR_SIZE);
@@ -1441,7 +1441,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 			const LinesPerBoundary lines(range, lines_now - (last_row + 1) + row);
 			auto csv_error =
 			    CSVError::CastError(options, source.names[column.file_column], message, column.file_column, line, lines,
-			                        row_position, optional_idx::Invalid(), column.type.id(), String(source.path));
+			                        row_position, optional_idx::Invalid(), column.type.id(), source.path);
 			Report(row, csv_error, false);
 		}
 		first = false;

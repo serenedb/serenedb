@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -65,6 +60,30 @@ CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',100
 <REGEX>:.*Failed to cast value.*
 
 
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: set_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', {'foo': NULL});
+----
+db error: ERROR: set_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: remove_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo', NULL]);
+----
+db error: ERROR: remove_iceberg_table_properties does not accept NULL properties
+
+
 # test deleting table properties
 statement ok
 CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo']);
@@ -72,6 +91,7 @@ CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',
 query
 select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.test') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size') order by all;
 ----
+key	value
 page-write-size	10000
 write.delete.mode	copy-on-write
 write.update.mode	copy-on-write
@@ -97,11 +117,13 @@ delete from my_datalake.default_${__DATABASE__}.test where a %2 = 0;
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test;
 ----
+count
 50
 
 query
 select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size', 'another1', 'duckdb_man') order by all;
 ----
+key	value
 another1	neato
 duckdb_man	superman
 write.delete.mode	merge-on-read
@@ -109,27 +131,72 @@ write.delete.mode	merge-on-read
 statement ok
 create table tbl1 as select range a from range(100);
 
-# DUCKDB_ERROR: <REGEX>:.*Invalid Input.*
+statement ok
+create view view1 as select a from tbl1;
+
+# Each function must name itself when it rejects a local object that has no Iceberg properties.
 statement error
 select * from iceberg_table_properties('tbl1');
+----
+db error: ERROR: Cannot call iceberg_table_properties on non-iceberg table
+
+
+statement error
+select * from iceberg_table_properties('view1');
+----
+db error: ERROR: Cannot call iceberg_table_properties on non-iceberg table
+
+
+statement error
+CALL set_iceberg_table_properties('tbl1', {'foo': 'bar'});
+----
+db error: ERROR: Cannot call set_iceberg_table_properties on non-iceberg table
+
+
+statement error
+CALL remove_iceberg_table_properties('tbl1', ['foo']);
+----
+db error: ERROR: Cannot call remove_iceberg_table_properties on non-iceberg table
+
+
+statement error
+FROM iceberg_schema_properties('public');
+----
+db error: ERROR: Cannot call iceberg_schema_properties on non-iceberg schema
+
+
+statement error
+CALL set_iceberg_schema_properties('public', {'foo': 'bar'});
+----
+db error: ERROR: Cannot call set_iceberg_schema_properties on non-iceberg schema
+
+
+statement error
+CALL remove_iceberg_schema_properties('public', ['foo']);
+----
+db error: ERROR: Cannot call remove_iceberg_schema_properties on non-iceberg schema
 
 
 statement error
 select * from iceberg_table_properties('not exists');
 
+# Resolve the same two-part name on both sides of USE. Only the Iceberg catalog owns this test schema.
 statement error
-select * from iceberg_table_properties('default.test');
+select * from iceberg_table_properties('default_${__DATABASE__}.test');
+----
+db error: ERROR: Table with name "default_<slt:ignore>.test" does not exist because schema "default_<slt:ignore>" does not exist.
+
 
 statement ok
 use my_datalake.default_${__DATABASE__};
 
 statement ok
-select * from iceberg_table_properties('default.test');
+select * from iceberg_table_properties('default_${__DATABASE__}.test');
 
 statement error
 select * from iceberg_table_properties('default.test.blah.blah');
 ----
-<REGEX>:.*Too many identifiers.*
+db error: ERROR: Too many identifiers in table name default.test.blah.blah
 
 
 # set/remove_iceberg_table_properties mutate the catalog, so they must be rejected inside a read-only
@@ -169,30 +236,31 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.reserved_properties (a INTEGER)
 statement error
 CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'format-version': '3'});
 ----
-<REGEX>:.*Cannot change 'format-version' with set_iceberg_table_properties\(\), use ALTER TABLE.*
+db error: ERROR: Cannot change 'format-version' with set_iceberg_table_properties(), use ALTER TABLE ... SET ('format-version' = ...) to upgrade the table
 
 
 statement error
 CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'format-version': '1'});
 ----
-<REGEX>:.*Cannot change 'format-version' with set_iceberg_table_properties\(\), use ALTER TABLE.*
+db error: ERROR: Cannot change 'format-version' with set_iceberg_table_properties(), use ALTER TABLE ... SET ('format-version' = ...) to upgrade the table
 
 
 statement error
 CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'foo': 'bar', 'Current-Snapshot-Id': '1'});
 ----
-<REGEX>:.*'Current-Snapshot-Id' is a reserved Iceberg table property and can't be changed with set_iceberg_table_properties\(\).*
+db error: ERROR: 'Current-Snapshot-Id' is a reserved Iceberg table property and can't be changed with set_iceberg_table_properties()
 
 
 statement error
 CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', ['uuid']);
 ----
-<REGEX>:.*'uuid' is a reserved Iceberg table property and can't be changed with remove_iceberg_table_properties\(\).*
+db error: ERROR: 'uuid' is a reserved Iceberg table property and can't be changed with remove_iceberg_table_properties()
 
 
 query
 SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('format-version', 'foo', 'Current-Snapshot-Id');
 ----
+count
 0
 
 # every listed property is removed, not only the first
@@ -205,4 +273,5 @@ CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserv
 query
 SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('p1', 'p2', 'p3') ORDER BY key;
 ----
+key	value
 p2	b

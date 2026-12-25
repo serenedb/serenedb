@@ -1,7 +1,8 @@
 ---
 redirect_from:
 - /docs/compatibility/keywords_and_identifiers
-title: "Identifiers and keywords: quoting, case sensitivity and reserved words"
+title: "Identifiers: case, quotes, reserved keywords"
+sidebar_label: Identifiers and keywords
 description: "How SereneDB reads names in SQL: unquoted names fold to lowercase, double quotes keep the case and allow any character, and reserved keywords need quotes."
 sidebar_position: 1
 split: headings
@@ -24,6 +25,8 @@ An unquoted identifier follows three rules:
 - It is not a [reserved keyword](#reserved-keywords).
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/unquoted" />
+
+Unicode spaces, such as the no-break space in text copied from a web page, separate words as an ASCII space does, where PostgreSQL reads them as letters of a name. Inside quotes they are part of the text.
 
 A quoted identifier can hold any text, such as spaces, punctuation or a keyword. Write a double quote inside it twice. An empty quoted identifier is refused. Single quotes write a string constant.
 
@@ -48,7 +51,8 @@ The names of tables, columns, schemas and other objects follow these rules:
 - An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
-- Inside one query, the output columns of a subquery, a CTE or a view match regardless of case.
+
+The schemas and tables of an attached PostgreSQL or ClickHouse database are also found under a name in another case, quoted or not.
 
 A table created with a quoted name needs the quotes in every query:
 
@@ -62,7 +66,7 @@ Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/ascii_folding" />
 
-The output column of a subquery matches in any case:
+The output columns of subqueries, views and files follow the same rules, so a column named `Total` needs quotes:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
 
@@ -84,7 +88,7 @@ With `preserve_case`, a name written with capitals keeps them:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/preserve_case" />
 
-The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`.
+The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`. With `uppercase`, the columns of a view, a subquery, a `WITH` query, a `VALUES` list or a table function such as `sdb_tables()` match in any case, and one spelled exactly as written comes first; the columns of a table match only in the case they have.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 
@@ -117,7 +121,7 @@ A reserved keyword needs double quotes to name a table, a column or any other ob
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/reserved_names" />
 
-Without `AS`, an output column name cannot be a reserved keyword:
+Without `AS`, an output column name must be an identifier or a keyword PostgreSQL allows there, a bare label. Reserved keywords are not bare labels, and neither are a few others, such as the interval units `day` and `year`, so `SELECT d + 1 day` is a syntax error rather than a column named `day`:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/bare_labels" />
 

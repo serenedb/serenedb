@@ -460,9 +460,8 @@ std::unique_ptr<FunctionData> BindConcatFunction(BindScalarFunctionInput &input)
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	const bool postgres_array_cat = bound_function.GetName() == "array_cat" &&
-	                                Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES;
-	return BindConcatFunctionInternal(context, bound_function, arguments, postgres_array_cat);
+	const bool is_array_cat = bound_function.GetName() == "array_cat";
+	return BindConcatFunctionInternal(context, bound_function, arguments, is_array_cat);
 }
 
 std::unique_ptr<FunctionData> BindConcatOperator(BindScalarFunctionInput &input) {

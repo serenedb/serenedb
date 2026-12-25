@@ -104,8 +104,6 @@ AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
     ("function/timestamp/test_extract_ms.test", "sdb",
      "serened's EXTRACT returns the BIGINT of date_part in a column named date_part (serenedb/serenedb#1966)"),
-    ("function/timestamp/test_icu_strftime.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
     ("function/timestamp/test_icu_strptime.test", "sdb",
      "serened reads the abbreviation IST as Israel's +02:00, as PostgreSQL does"),
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
@@ -579,9 +577,6 @@ AREAS = [
     ("formats/value_text.test", "sdb",
      "serened prints decimals and intervals as PostgreSQL does, and its CSV and Markdown differ from its casts "
      "(serenedb/serenedb#2684)"),
-    ("formats/value_text_timetz_tzns.test", "sdb",
-     "serened's cast to VARCHAR drops the seconds of a historical zone offset, which its CSV keeps "
-     "(serenedb/serenedb#1965)"),
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/duckdb_constraints_issue12863.test", "sdb",
@@ -604,6 +599,9 @@ AREAS = [
      "serened has no `system` catalog, and it creates a schema in the temporary catalog "
      "(serenedb/serenedb#3647)"),
     ("settings/user_agent.test", "sdb", "serened's user agent names SereneDB, and it has no `duckdb_api` setting"),
+    ("settings/dialect_compatibility_mode.test", "drop",
+     "DuckDB's dialect_compatibility_mode setting, which serened doesn't have"),
+    ("settings/test_disabled_*", "drop", "DuckDB's disabled_filesystems setting, which serened doesn't have"),
     ("settings/*", "duck", "DuckDB's settings"),
     ("pragma/test_pragma_database_list.test", "drop",
      "DuckDB's PRAGMA database_list and `pragma_database_list`, which serened doesn't have: `sdb_databases()` lists "
@@ -739,9 +737,7 @@ AREAS = [
     ("sample/system_sample_rows_across_files.test", "sdb",
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
     ("timezone/test_icu_calendar_systems.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
-    ("timezone/timestamptz_text_zones.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+     "the runner's DuckDB engine misprints a TIMESTAMPTZ under a calendar"),
     ("timezone/test_icu_datetime_sweep.test", "sdb",
      "serened's AT TIME ZONE reads 17 three-letter names as PostgreSQL's fixed-offset abbreviations, where "
      "DuckDB's ICU reads them as zones"),
@@ -894,11 +890,21 @@ TEST_CONFIGS = re.compile(
     r"disable_verification|disable_verify_external|disable_verify_serializer|disable_verify_parallelism|"
     r"debug_verify_statement|debug_verify_serializer|debug_force_fetch_row|"
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
+    r"debug_force_commit_failure|debug_local_file_system_delay_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
-    r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
+    r"enable_view_dependencies|enable_macro_dependencies|"
+    r"variant_minimum_shredding_size|(?:debug_)?force_variant_shredding|(?:debug_)?force_update_to_del_and_insert|"
+    r"(?:__|debug_)?delta_only_variant_encoding_enabled|(?:debug_)?enable_caching_operators|"
+    r"(?:debug_)?force_mbedtls_unsafe|debug_verify_vector|debug_window_mode|debug_asof_iejoin|"
+    r"debug_disable_optimizer|debug_verify_column_bindings|debug_verification_projection|debug_verify_stats|"
+    r"debug_physical_table_scan_execution_strategy|debug_verify_progress(?:_ignore)?|debug_order_verification|"
+    r"debug_verify_aggregate_state_export|immediate_transaction_mode)\b[^;]*;?\s*$",
     re.I | re.S)
+FORCE_EXTERNAL = re.compile(
+    r"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?debug_force_external\b"
+    r"(?:\s*(?:=|\bTO\b)\s*'?(?:(true|on|1)|false|off|0)\b'?)?(?=\s*;?\s*$)", re.I)
+PRAGMA_ASSIGNMENT = re.compile(r"^(\s*)PRAGMA(?=\s+[\w.\"]+\s*=)", re.I | re.M)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
@@ -949,9 +955,6 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
-OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|"
-    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -1417,6 +1420,10 @@ def log_in_memory(m):
     if re.search(r"\bstorage\w*\s*:?=", m.group(1), re.I):
         return m.group(0)
     return m.group(0)[:-1] + (", " if m.group(1).strip() else "") + "storage='memory')"
+
+
+def force_external(m):
+    return m.group(1) + ("SET sdb_faults = 'force_external'" if m.group(2) else "RESET sdb_faults")
 
 
 @functools.cache
@@ -2158,14 +2165,17 @@ class Converter:
         if logged != text:
             self.change(line, "the log the file reads stays in memory, DuckDB's default storage: serened logs to stdout "
                               "by default")
-        text = logged
+        forced = FORCE_EXTERNAL.sub(force_external, logged)
+        if forced != logged:
+            self.out.isolated = True
+            self.change(line, "`debug_force_external` is serened's fault point `force_external`, which is server-wide: "
+                              "the file runs on a server of its own")
+        text = PRAGMA_ASSIGNMENT.sub(r"\1SET", forced)
+        if text != forced:
+            self.change(line, "`PRAGMA name = value` is `SET name = value`: serened has only SET")
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
-        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
-        if debug != renamed:
-            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
-        renamed = debug
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
@@ -3179,7 +3189,12 @@ def use_source(name):
 
 
 def resources_of(args, root):
-    return args.resources.resolve() if args.resources else root / RESOURCES
+    resources = args.resources.resolve() if args.resources else root / RESOURCES
+    if (resources / ".git").exists() and subprocess.run(
+            ["git", "-C", str(resources), "config", "core.sparseCheckout"], capture_output=True,
+            text=True).stdout.strip() == "true":
+        sys.exit(f"{resources} has only the directories test.py needed: run git -C {resources} sparse-checkout disable")
+    return resources
 
 
 def manifest_path(args, root):

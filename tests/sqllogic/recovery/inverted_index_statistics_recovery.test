@@ -39,14 +39,14 @@ query
 SELECT stats(small)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10}
+{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10, 'sum': -42}
 
 # big: 2^62 constant, no NULLs.
 query
 SELECT stats(big)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904}
+{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 922337203685477580800}
 
 query
 SELECT (stats(s)).approx_unique::BIGINT BETWEEN 40 AND 60 AS ok
@@ -79,14 +79,14 @@ query
 SELECT stats(small)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10}
+{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10, 'sum': -42}
 
 connection after_crash
 query
 SELECT stats(big)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904}
+{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 922337203685477580800}
 
 connection after_crash
 query

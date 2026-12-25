@@ -40,6 +40,10 @@ statement ok
 INSERT INTO dr_ref SELECT i, TIMESTAMP '2026-01-01' + i * INTERVAL '1 second', 'row ' || i FROM range(0, 400000) r(i)
 
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*), sum(id) FROM dr
 ----

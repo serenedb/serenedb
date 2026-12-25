@@ -123,30 +123,26 @@ struct FixedSizeAppender {
                                         const duckdb::ValidityMask& validity,
                                         const T* source, T* target,
                                         idx_t offset, idx_t count) {
-    constexpr idx_t kBits = duckdb::ValidityMask::BITS_PER_VALUE;
-    const auto* words = validity.GetData();
     bool any_valid = false;
     bool any_null = false;
-    for (idx_t i = 0, take = 0; i < count; i += take) {
-      const idx_t row = offset + i;
-      const idx_t shift = row % kBits;
-      take = std::min(kBits - shift, count - i);
-      const auto all = ~duckdb::validity_t{0} >> (kBits - take);
-      const auto word = (words[row / kBits] >> shift) & all;
-      any_null |= word != all;
-      if (word == 0) {
-        absl::c_fill(std::span{target + i, take}, duckdb::NullValue<T>());
-        continue;
-      }
-      any_valid = true;
-      const T seed = source[row + std::countr_zero(word)];
-      for (idx_t k = 0; k < take; ++k) {
-        const bool valid = (word >> k) & 1;
-        const T value = source[row + k];
-        stats.UpdateMinMax(valid ? value : seed);
-        target[i + k] = valid ? value : duckdb::NullValue<T>();
-      }
-    }
+    duckdb::ForEachWord(
+      validity, offset, offset + count,
+      [&](idx_t row, idx_t rows, duckdb::validity_t word) IRS_FORCE_INLINE {
+        T* out = target + (row - offset);
+        any_null |= static_cast<idx_t>(std::popcount(word)) != rows;
+        if (word == 0) {
+          absl::c_fill(std::span{out, rows}, duckdb::NullValue<T>());
+          return;
+        }
+        any_valid = true;
+        const T seed = source[row + std::countr_zero(word)];
+        for (idx_t k = 0; k < rows; ++k) {
+          const bool valid = (word >> k) & 1;
+          const T value = source[row + k];
+          stats.UpdateMinMax(valid ? value : seed);
+          out[k] = valid ? value : duckdb::NullValue<T>();
+        }
+      });
     if (any_valid) {
       stats.SetHasValid();
     }

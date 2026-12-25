@@ -66,6 +66,11 @@ n
 
 connection after_crash
 statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_crash
+statement ok
 SET sdb_faults = 'SearchIncludeFetchFault';
 
 
@@ -107,7 +112,12 @@ SELECT 1;
 
 
 connection after_second_crash
-query ok retry 60 backoff $BACKOFF_DURATION
+statement ok retry 60 backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_second_crash
+query
 SELECT sum(length(body)) AS bytes, count(*) AS n FROM dlf;
 ----
 bytes	n

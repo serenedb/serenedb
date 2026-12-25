@@ -31,6 +31,11 @@ statement error connection closed
 DELETE FROM rt WHERE id % 97 = 5;
 
 connection after_spread
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_spread
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) AS n, sum(id) AS s FROM rt;
 ----
@@ -93,6 +98,11 @@ DELETE FROM rt WHERE id BETWEEN 1000 AND 1999;
 connection after_update
 statement error connection closed
 COMMIT;
+
+connection after_mixed
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
 
 connection after_mixed
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
@@ -162,6 +172,11 @@ statement error connection closed
 DELETE FROM rt WHERE id = 2019;
 
 connection after_many
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_many
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) AS n, sum(id) AS s FROM rt;
 ----
@@ -198,6 +213,11 @@ SET sdb_faults = 'crash_after_commit';
 connection racer
 statement error connection closed
 COMMIT;
+
+connection after_race
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
 
 connection after_race
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION

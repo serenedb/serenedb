@@ -1361,7 +1361,7 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
     out.append(wide.high->bytes);
   }
   std::memcpy(out.data(), &header, sizeof(WideHeader));
-  data.flush(codec, wide.Stats(data.type), data.rows.count, out, {});
+  data.flush(codec, wide.Stats(data), data.rows.count, out, {});
   return true;
 }
 
@@ -1385,7 +1385,7 @@ bool CompressWideEntries(const Codec& codec, ColumnDataCheckpointData& data) {
   if (entries.out.empty()) {
     return false;
   }
-  data.flush(codec, entries.Stats(data.type), data.rows.count, entries.out, {});
+  data.flush(codec, entries.Stats(data), data.rows.count, entries.out, {});
   return true;
 }
 

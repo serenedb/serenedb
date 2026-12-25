@@ -12,7 +12,6 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 #include <absl/base/attributes.h>
 #include <span>
@@ -50,10 +49,6 @@ struct StringStatsData {
 	bool has_min_string_length;
 	//! The minimum string length in bytes
 	uint32_t min_string_length;
-	//! WHether or not the total string length is known
-	bool has_total_string_length;
-	//! The total (summed) length of all strings
-	uint64_t total_string_length;
 	//! Min stats type
 	StringStatsType min_type;
 	//! Max stats type
@@ -78,8 +73,6 @@ struct StringStats {
 	DUCKDB_API static uint32_t MaxStringLength(const BaseStatistics &stats);
 	//! Returns the minimum string length if it is known
 	DUCKDB_API static optional_idx MinStringLength(const BaseStatistics &stats);
-	//! Returns the total string length if known
-	DUCKDB_API static optional_idx TotalStringLength(const BaseStatistics &stats);
 	//! Whether or not the strings can contain unicode
 	DUCKDB_API static bool CanContainUnicode(const BaseStatistics &stats);
 	//! Returns the min value
@@ -118,11 +111,9 @@ struct StringStats {
 
 	DUCKDB_API static void SetMin(BaseStatistics &stats, const string_t &value, StringStatsType type);
 	DUCKDB_API static void SetMax(BaseStatistics &stats, const string_t &value, StringStatsType type);
-	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other,
-	                             StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other);
 	DUCKDB_API static void Merge(BaseStatistics &stats, const StatsWriter<string_t> &other);
-	DUCKDB_API static void Merge(BaseStatistics &stats, const StringStatsData &other_data,
-	                             StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+	DUCKDB_API static void Merge(BaseStatistics &stats, const StringStatsData &other_data);
 	DUCKDB_API static void Verify(const BaseStatistics &stats, const Vector &vector, const SelectionVector &sel,
 	                              idx_t count);
 	DUCKDB_API static void Copy(BaseStatistics &stats, const BaseStatistics &other);

@@ -231,15 +231,17 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
     _id{id},
     _segments{segments} {
   _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
-  auto stats = duckdb::BaseStatistics::CreateEmpty(
-    _segments.empty() ? _type : _segments.front().statistics.GetType());
+  auto stats = _segments.empty() ? duckdb::BaseStatistics::CreateEmpty(_type)
+                                 : _segments.front().statistics.Copy();
   _offsets.reserve(_segments.size() + 1);
   _offsets.push_back(0);
   const bool text = _type.InternalType() == duckdb::PhysicalType::VARCHAR;
   for (const auto& m : _segments) {
     _row_count += m.tuple_count;
     _offsets.push_back(_row_count);
-    stats.Merge(m.statistics);
+    if (&m != _segments.data()) {
+      stats.Merge(m.statistics);
+    }
     const auto codec = m.codec->type;
     _frame_point_reads |= text && codecs::IsText(codec) &&
                           codecs::ShapeOf(codec) == codecs::Shape::Plain &&
@@ -256,7 +258,7 @@ void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
                "column without a validity payload carries null-bearing stats");
     stats.SetHasNoNull();
   }
-  _stats = stats.ToUnique();
+  _stats = std::make_unique<duckdb::BaseStatistics>(std::move(stats));
 }
 
 uint64_t ColumnReader::RowGroupEnd(uint64_t row) const noexcept {

@@ -509,7 +509,7 @@ void StoreVersion::AddColumns(Columns& columns,
   for (const auto* column : segment.Columns()) {
     auto& stats = columns[column->Id()];
     MergeColumn(*column, stats.merged, stats.distinct);
-    stats.docs += segment.Docs();
+    stats.docs += column->RowCount();
   }
 }
 
@@ -517,9 +517,9 @@ void StoreVersion::RemoveColumns(Columns& columns,
                                  const irs::SegmentView& segment) {
   for (const auto* column : segment.Columns()) {
     const auto it = columns.find(column->Id());
-    SDB_ASSERT(it != columns.end() && it->second.docs >= segment.Docs());
+    SDB_ASSERT(it != columns.end() && it->second.docs >= column->RowCount());
     auto& stats = it->second;
-    stats.docs -= segment.Docs();
+    stats.docs -= column->RowCount();
     stats.merged->SubtractAdditiveStatistics(column->MergedStatistics());
     if (const auto* distinct = column->Distinct()) {
       SDB_ASSERT(stats.distinct);
@@ -532,7 +532,11 @@ void StoreVersion::PublishColumns(Columns& columns) const {
   for (auto& [field, column] : columns) {
     column.published = column.merged->ToUnique();
     if (column.docs < _docs) {
+      const auto nulls = column.published->NullCount();
       column.published->SetHasNull();
+      if (nulls.IsValid()) {
+        column.published->SetNullCount(nulls.GetIndex() + _docs - column.docs);
+      }
     }
     if (column.distinct) {
       column.published->SetDistinctCount(

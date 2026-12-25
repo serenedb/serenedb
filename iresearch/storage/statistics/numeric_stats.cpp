@@ -517,6 +517,7 @@ void NumericStats::Serialize(const BaseStatistics &stats, Serializer &serializer
 	serializer.WriteObject(201, "max", [&](Serializer &object) {
 		SerializeNumericStatsValue(stats.GetType(), numeric_stats.max, numeric_stats.has_max, object);
 	});
+	serializer.WritePropertyWithDefault(202, "sum", stats.Total());
 }
 
 void NumericStats::Deserialize(Deserializer &deserializer, BaseStatistics &result) {
@@ -527,6 +528,9 @@ void NumericStats::Deserialize(Deserializer &deserializer, BaseStatistics &resul
 	deserializer.ReadObject(201, "max", [&](Deserializer &object) {
 		DeserializeNumericStatsValue(result.GetType(), numeric_stats.max, numeric_stats.has_max, object);
 	});
+	if (const auto sum = deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(202, "sum")) {
+		result.SetTotal(*sum);
+	}
 }
 
 child_list_t<Value> NumericStats::ToStruct(const BaseStatistics &stats) {
@@ -534,6 +538,12 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics &stats) {
 	if (NumericStats::HasMinMax(stats)) {
 		result.emplace_back("min", NumericStats::MinOrNull(stats));
 		result.emplace_back("max", NumericStats::MaxOrNull(stats));
+	}
+	if (const auto sum = stats.Total()) {
+		const auto &type = stats.GetType();
+		result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
+		                               ? Value::DECIMAL(*sum, DecimalType::MaxWidth(), DecimalType::GetScale(type))
+		                               : Value::HUGEINT(*sum));
 	}
 	return result;
 }

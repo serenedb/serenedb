@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
+#include "iresearch/formats/column/row_totals.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -263,6 +264,8 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   auto& ctx = WriteCtx();
   bool flushed = false;
   bool needs_validity = false;
+  const bool top_level = &sink == &_meta.data;
+  RowTotals totals{rows};
   std::string shared;
   SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
@@ -278,6 +281,12 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                 shared_bytes.size()};
       shared = shared_bytes;
     }
+    if (top_level) {
+      totals.SetNext(stats, block_rows);
+    }
+    SDB_IF_FAILURE("irs::ColumnWriterOmitsTotals") {
+      stats.ResetAdditiveStatistics();
+    }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
                  shared_bytes.empty() ? SharedBlock{} : staged, ctx.Blocks(),
                  sink);
@@ -290,6 +299,10 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
+    .sums = top_level && duckdb::BaseStatistics::TotalOf(type) ==
+                           duckdb::StatsTotal::VALUES
+              ? &totals.Frames()
+              : nullptr,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;

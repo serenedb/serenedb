@@ -1,0 +1,324 @@
+statement ok
+CREATE TABLE stl (id INTEGER PRIMARY KEY, a TEXT, u TEXT, n TEXT, b BLOB, j JSON, bits BIT, big BIGNUM, e TEXT)
+  WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stl SELECT i, 'value ' || i, CASE WHEN i % 100 = 0 THEN 'añb' ELSE 'xyz' || i END, CASE WHEN i % 3 <> 0 THEN repeat('n', i % 50) END,
+    repeat('q', i % 20)::BLOB, ('{"k": ' || i || '}')::JSON, '101010101'::BIT, i::BIGNUM, NULL
+  FROM range(0, 5000) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stl
+
+statement ok
+INSERT INTO stl SELECT i, 'value ' || i, 'xyz' || i, CASE WHEN i % 3 <> 0 THEN repeat('n', i % 50) END,
+    repeat('q', i % 20)::BLOB, ('{"k": ' || i || '}')::JSON, '101010101'::BIT, i::BIGNUM, NULL
+  FROM range(5000, 8000) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(a)), avg(octet_length(a)), sum(strlen(a)), avg(strlen(a)), sum(length(a)), avg(length(a)), avg(char_length(a)), count(length(a)) FROM stl
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(octet_length(a)), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#8 AS DOUBLE)), sum(strlen(a)), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#9 AS DOUBLE)), sum(length(a)), \\"/\\"(CAST(#5 AS DOUBLE), CAST(#10 AS DOUBLE)), \\"/\\"(CAST(#6 AS DOUBLE), CAST(#11 AS DOUBLE)), count(length(a))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(octet_length(a)), avg(octet_length(a)), sum(strlen(a)), avg(strlen(a)), sum(length(a)), avg(length(a)), avg(char_length(a)), count(length(a)) FROM stl
+----
+sum	avg	sum	avg	sum	avg	avg	count
+78890	9.86125	78890	9.86125	78890	9.86125	9.86125	8000
+
+query
+SELECT pg_typeof(sum(octet_length(a))), pg_typeof(avg(strlen(a))), pg_typeof(sum(length(a))), pg_typeof(count(length(a))) FROM stl
+----
+pg_typeof	pg_typeof	pg_typeof	pg_typeof
+numeric	double precision	numeric	bigint
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(u)), avg(strlen(u)), count(length(u)) FROM stl
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(octet_length(u)), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#3 AS DOUBLE)), count(length(u))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(octet_length(u)), avg(strlen(u)), count(length(u)) FROM stl
+----
+sum	avg	count
+54752	6.844	8000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(u)) FROM stl
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=8000) Projections: length(u)
+    IRESEARCH_SCAN (est=8000) Table: stl; Projections: u
+
+query
+SELECT sum(length(u)), sum(strlen(u)) - sum(length(u)) AS more_bytes FROM stl
+----
+sum	more_bytes
+54702	50
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), count(n), sum(length(n)), avg(length(n)), min(id), sum(id), sum(length(e)), avg(strlen(e)) FROM stl
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), count(n), sum(length(n)), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#8 AS DOUBLE)), min(id), sum(id), sum(length(e)), \\"/\\"(CAST(#7 AS DOUBLE), CAST(#9 AS DOUBLE))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), count(n), sum(length(n)), avg(length(n)), min(id), sum(id), sum(length(e)), avg(strlen(e)) FROM stl
+----
+count	count	sum	avg	min	sum	sum	avg
+8000	5333	130667	24.501593849615602	0	31996000	NULL	NULL
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(b)), avg(length(b)), count(b) FROM stl
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "sum(octet_length(b)), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#3 AS DOUBLE)), count(b)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(octet_length(b)), avg(length(b)), count(b) FROM stl
+----
+sum	avg	count
+76000	9.5	8000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(big)::TEXT FROM stl
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: CAST(sum(big) AS VARCHAR)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+    IRESEARCH_SCAN (est=8000) Table: stl; Projections: big
+
+query
+SELECT sum(big)::TEXT, count(big) FROM stl
+----
+sum	count
+31996000	8000
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(bits)) FROM stl
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=8000) Projections: octet_length(bits)
+    IRESEARCH_SCAN (est=8000) Table: stl; Projections: bits
+
+query
+SELECT sum(octet_length(bits)), sum(length(bits)) FROM stl
+----
+sum	sum
+16000	72000
+
+query
+SELECT sum(length(j)), sum(strlen(j::TEXT)) FROM stl
+----
+sum	sum
+86890	86890
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(DISTINCT length(a)) FROM stl
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=4000) Projections: CAST(#0 AS BIGINT)
+    PERFECT_HASH_GROUP_BY (est=4000) Groups: #0
+      PROJECTION (est=8000) Projections: CAST(length(a) AS TINYINT)
+        IRESEARCH_SCAN (est=8000) Table: stl; Projections: a
+
+query
+SELECT sum(DISTINCT length(a)), sum(length(a)) FILTER (WHERE id < 10), max(length(a)), sum(length(a) + 1), sum(length(a || 'x')) FROM stl
+----
+sum	sum	max	sum	sum
+34	70	10	86890	86890
+
+query
+SELECT avg(length(a)) FROM stl WHERE id < 5
+----
+avg
+7
+
+query
+EXPLAIN (FORMAT compact) SELECT avg(length(a)) FROM stl WHERE id >= 0
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE))"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count_star()
+    PROJECTION (est=1600) Projections: length(a)
+      IRESEARCH_SCAN (est=1600) Table: stl; Projections: a
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: >=0}
+
+statement ok
+CREATE TABLE stl_types (p PATH, s LSEG, c CHAR(5), v VARCHAR(20), n NAME, j JSON, l TEXT[]) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stl_types VALUES ('[(0,0),(3,4)]', '[(0,0),(0,2)]', 'ab ', 'ab ', 'ab ', '{"a":  1}', ARRAY['a', 'bcd']), ('((0,0),(0,1))', '[(1,1),(1,4)]', 'abcde', '', NULL, NULL, ARRAY[]::TEXT[])
+
+query
+SELECT sum(length(p)), sum(length(s)), sum(length(l)) FROM stl_types
+----
+sum	sum	sum
+7	5	2
+
+query
+SELECT sum(length(c)), sum(octet_length(c)), sum(length(v)), sum(octet_length(v)), sum(length(n)), sum(length(c::TEXT)), sum(length(j::TEXT)) FROM stl_types
+----
+sum	sum	sum	sum	sum	sum	sum
+8	8	3	3	3	8	9
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT sum(length(c)), sum(octet_length(c)), sum(length(v)), sum(octet_length(v)), sum(length(n)), sum(length(c::TEXT)), sum(length(j::TEXT)) FROM stl_types
+----
+sum	sum	sum	sum	sum	sum	sum
+8	8	3	3	3	8	9
+
+statement ok
+RESET disabled_optimizers
+
+statement ok
+DROP TABLE stl_types
+
+statement ok
+CREATE VIEW stl_view AS SELECT a AS name, length(n) AS chars, octet_length(b) AS bytes FROM stl
+
+query
+EXPLAIN (FORMAT compact) SELECT avg(length(name)), sum(chars), avg(bytes), count(chars) FROM stl_view
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#4 AS DOUBLE)), sum(chars), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#5 AS DOUBLE)), count(chars)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT avg(length(name)), sum(chars), avg(bytes), count(chars) FROM stl_view
+----
+avg	sum	avg	count
+9.86125	130667	9.5	5333
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT a, length(a) AS chars FROM stl) SELECT sum(chars), sum(strlen(a)) FROM c
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+WITH c AS (SELECT a, length(a) AS chars FROM stl) SELECT sum(chars), sum(strlen(a)) FROM c
+----
+sum	sum
+78890	78890
+
+query
+SELECT sum(chars * 2), sum(chars::DOUBLE) FROM stl_view
+----
+sum	sum
+261334	130667
+
+statement ok
+CREATE INDEX stl_idx ON stl USING inverted(id) INCLUDE (a, n, b)
+
+query
+EXPLAIN (FORMAT compact) SELECT avg(length(a)), sum(length(n)), sum(octet_length(b)) FROM stl_idx
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#3 AS DOUBLE)), sum(length(n)), sum(octet_length(b))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT avg(length(a)), sum(length(n)), sum(octet_length(b)) FROM stl_idx
+----
+avg	sum	sum
+9.86125	130667	76000
+
+statement ok
+DROP INDEX stl_idx
+
+statement ok
+PREPARE lengths AS SELECT avg(length(a)), sum(length(n)), count(n) FROM stl
+
+query
+EXECUTE lengths
+----
+avg	sum	count
+9.86125	130667	5333
+
+statement ok
+INSERT INTO stl (id, a, n) VALUES (8000, 'longer than all the others', 'n')
+
+query
+EXECUTE lengths
+----
+avg	sum	count
+9.863267091613547	130668	5334
+
+statement ok
+UPDATE stl SET a = 'ä' WHERE id = 1
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(strlen(a)), sum(length(a)) FROM stl
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  PROJECTION (est=8001) Projections: strlen(a), length(a)
+    IRESEARCH_SCAN (est=8001) Table: stl; Projections: a
+
+query
+SELECT sum(strlen(a)), sum(length(a)), avg(octet_length(a)) FROM stl
+----
+sum	sum	avg
+78911	78910	9.862642169728783
+
+statement ok
+DELETE FROM stl WHERE id % 2 = 0
+
+query
+SELECT sum(strlen(a)), sum(length(a)), sum(length(n)), sum(octet_length(b)), count(n) FROM stl
+----
+sum	sum	sum	sum	count
+39440	39439	66683	40000	2667
+
+statement ok
+INSERT INTO stl (id, a, n, b) SELECT i, 'value ' || i, 'n', 'qq'::BLOB FROM range(10000, 10100) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stl
+
+statement ok
+VACUUM (COMPACT_TABLE) stl
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(strlen(a)), sum(length(n)), sum(octet_length(b)), count(n) FROM stl
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT sum(strlen(a)), sum(length(n)), sum(octet_length(b)), count(n) FROM stl
+----
+sum	sum	sum	count
+40540	66783	40200	2767
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT sum(strlen(a)), sum(length(a)), sum(length(n)), sum(octet_length(b)), count(n) FROM stl
+----
+sum	sum	sum	sum	count
+40540	40539	66783	40200	2767
+
+statement ok
+DROP VIEW stl_view
+
+statement ok
+DROP TABLE stl
+
+statement ok
+RESET disabled_optimizers

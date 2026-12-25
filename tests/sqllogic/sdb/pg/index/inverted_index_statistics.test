@@ -34,20 +34,24 @@ CREATE INDEX vedernikoff_idx ON vedernikoff
 
 # min=-7 / max=10 over 3 rows cannot overflow int64 -> sum_no_overflow.
 query
-EXPLAIN (FORMAT compact) SELECT SUM(small) FROM vedernikoff_idx;
+EXPLAIN (FORMAT compact) SELECT SUM(small) FROM vedernikoff_idx WHERE id > 1;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  IRESEARCH_SCAN (est=3) Index: vedernikoff_idx; Lookup: search; Projections: small
+  IRESEARCH_SCAN (est=1) Index: vedernikoff_idx; Lookup: search; Projections: small
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: >1}
 
 
 # Three rows of 2^62 can overflow int64 -> the rewrite must not fire.
 query
-EXPLAIN (FORMAT compact) SELECT SUM(big) FROM vedernikoff_idx;
+EXPLAIN (FORMAT compact) SELECT SUM(big) FROM vedernikoff_idx WHERE id > 1;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
-  IRESEARCH_SCAN (est=3) Index: vedernikoff_idx; Lookup: search; Projections: big
+  IRESEARCH_SCAN (est=1) Index: vedernikoff_idx; Lookup: search; Projections: big
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: >1}
 
 
 query
@@ -87,7 +91,7 @@ query
 SELECT stats(small)::VARCHAR AS small_stats FROM vedernikoff_idx LIMIT 1;
 ----
 small_stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -7}
+{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -7, 'sum': 3}
 
 
 # A column without NULLs must not over-claim has_null.
@@ -95,7 +99,7 @@ query
 SELECT stats(big)::VARCHAR AS big_stats FROM vedernikoff_idx LIMIT 1;
 ----
 big_stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904}
+{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 13835058055282163712}
 
 
 query
@@ -114,14 +118,14 @@ query
 SELECT stats(small)::VARCHAR AS small_stats FROM vedernikoff_idx LIMIT 1;
 ----
 small_stats
-{'has_no_null': true, 'has_null': true, 'max': 100, 'min': -7}
+{'has_no_null': true, 'has_null': true, 'max': 100, 'min': -7, 'sum': 103}
 
 
 query
 SELECT stats(big)::VARCHAR AS big_stats FROM vedernikoff_idx LIMIT 1;
 ----
 big_stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 1}
+{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 1, 'sum': 13835058055282163713}
 
 
 statement ok

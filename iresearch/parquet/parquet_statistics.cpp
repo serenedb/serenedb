@@ -663,6 +663,10 @@ std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::TransformColumnStatistic
 		if (parquet_stats.__isset.null_count && parquet_stats.null_count == column_chunk.meta_data.num_values) {
 			row_group_stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
 		}
+		if (parquet_stats.__isset.null_count && parquet_stats.null_count > 0 &&
+		    parquet_stats.null_count <= column_chunk.meta_data.num_values) {
+			row_group_stats->SetNullCount(static_cast<idx_t>(parquet_stats.null_count));
+		}
 	}
 	return row_group_stats;
 }

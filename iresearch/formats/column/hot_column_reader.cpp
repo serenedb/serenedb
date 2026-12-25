@@ -37,8 +37,10 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
+#include "iresearch/formats/column/row_totals.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -78,6 +80,27 @@ void Collect(Writer& writer, const ChunkView& chunk) {
 template<typename T>
 void CollectNumeric(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
   duckdb::StatsWriter<T> writer;
+  if constexpr (codecs::numeric::kHasSum<T>) {
+    if (chunk.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
+      const auto& validity = duckdb::FlatVector::Validity(chunk.data);
+      const auto valid = validity.CountValid(chunk.count);
+      const auto measured = codecs::numeric::MeasureRows(
+        duckdb::FlatVector::GetData<T>(chunk.data), validity, 0, chunk.count,
+        valid == chunk.count);
+      if (valid != 0) {
+        writer.Update(measured.lo);
+        writer.Update(measured.hi);
+      }
+      writer.Merge(stats);
+      stats.SetNullCount(chunk.count - valid);
+      if (duckdb::BaseStatistics::TotalOf(stats.GetType()) ==
+            duckdb::StatsTotal::VALUES &&
+          SumFits(stats, chunk.count)) {
+        stats.SetTotal(duckdb::hugeint_t::FromInt128(measured.sum));
+      }
+      return;
+    }
+  }
   Collect<T>(writer, chunk);
   writer.Merge(stats);
 }
@@ -195,14 +218,21 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
 
 duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
                                           const WriteChunk& chunk) {
+  const auto collect = [&] {
+    auto stats = ChunkStatistics(type, chunk.data, chunk.count);
+    if (!stats.HasAdditiveStatistics()) {
+      RowTotals{{{&chunk, 1}, chunk.count}}.SetNext(stats, chunk.count);
+    }
+    return stats;
+  };
   if (chunk.count != STANDARD_VECTOR_SIZE) {
-    return ChunkStatistics(type, chunk.data, chunk.count);
+    return collect();
   }
   const auto [it, fresh] =
     _full.try_emplace(chunk.data.GetBufferRef().get(),
                       duckdb::BaseStatistics::CreateUnknown(type));
   if (fresh) {
-    it->second = ChunkStatistics(type, chunk.data, chunk.count);
+    it->second = collect();
   }
   return it->second.Copy();
 }
@@ -383,7 +413,7 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
         duckdb::Vector::Ref(duckdb::ArrayVector::GetChild(chunk.data)),
         chunk.count * size});
     }
-    children.push_back(Build(std::move(child), stats));
+    children.push_back(Build(std::move(child), nullptr));
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {

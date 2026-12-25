@@ -21,7 +21,9 @@
 #pragma once
 
 #include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
+#include <algorithm>
 #include <bit>
 
 namespace duckdb {
@@ -47,6 +49,24 @@ inline idx_t CountValid(const ValidityMask &mask, idx_t from, idx_t to) {
 		word &= ALL >> (BITS - ragged);
 	}
 	return valid + static_cast<idx_t>(std::popcount(word));
+}
+
+template <class VISIT>
+IRS_FORCE_INLINE void ForEachWord(const ValidityMask &mask, idx_t from, idx_t to, VISIT &&visit) {
+	constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	for (idx_t row = from; row < to;) {
+		const auto rows = std::min(BITS - row % BITS, to - row);
+		visit(row, rows, (mask.GetValidityEntryUnsafe(row / BITS) >> row % BITS) & (~validity_t(0) >> (BITS - rows)));
+		row += rows;
+	}
+}
+
+template <class VISIT>
+IRS_FORCE_INLINE void ForEachNull(const ValidityMask &mask, idx_t from, idx_t to, VISIT &&visit) {
+	ForEachWord(mask, from, to, [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
+		irs::ForEachSetBit(~valid & (~validity_t(0) >> (ValidityMask::BITS_PER_VALUE - rows)),
+		                   [&](idx_t bit) IRS_FORCE_INLINE { visit(row + bit); });
+	});
 }
 
 } // namespace duckdb

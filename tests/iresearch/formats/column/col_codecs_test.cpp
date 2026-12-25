@@ -3853,10 +3853,9 @@ TEST_F(ColCodecsTest, DictionarySegmentsCountEveryRowInTotalStringLength) {
     ASSERT_NE(col, nullptr);
     uint64_t total = 0;
     for (const auto& block : col->DataBlocks()) {
-      const auto length =
-        duckdb::StringStats::TotalStringLength(block.statistics);
-      ASSERT_TRUE(length.IsValid());
-      total += length.GetIndex();
+      const auto length = block.statistics.Total();
+      ASSERT_TRUE(length);
+      total += duckdb::Hugeint::Cast<uint64_t>(*length);
     }
     EXPECT_EQ(total, expected) << duckdb::CompressionTypeToString(codec);
   }

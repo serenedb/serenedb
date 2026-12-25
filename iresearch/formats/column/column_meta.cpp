@@ -84,21 +84,12 @@ void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
     });
 }
 
-template<typename Read>
-void ReadObjects(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
-                 const char* tag, Read&& read) {
-  d.ReadOptionalList(
-    id, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject(read);
-    });
-}
-
 void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
                     const char* tag, const duckdb::LogicalType& type,
                     std::vector<ColumnBlockMeta>& out) {
   d.Set<const duckdb::LogicalType&>(type);
-  ReadObjects(d, id, tag, [&](duckdb::BinaryDeserializer& obj) {
-    out.push_back(DeserializeColumnBlockMeta(obj, type.InternalType()));
+  d.ReadOptionalObjects(id, tag, out, [&](duckdb::BinaryDeserializer& obj) {
+    return DeserializeColumnBlockMeta(obj, type.InternalType());
   });
   d.Unset<const duckdb::LogicalType>();
 }
@@ -142,28 +133,31 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
   ReadBlockMetas(d, 2, "data", meta.type, meta.data);
   ReadBlockMetas(d, 3, "validity", duckdb::LogicalTypeId::VALIDITY,
                  meta.validity);
-  ReadObjects(d, 4, "children", [&](duckdb::BinaryDeserializer& obj) {
-    meta.children.push_back(DeserializeColumnMeta(obj));
-  });
-  ReadObjects(d, 5, "variant_rgs", [&](duckdb::BinaryDeserializer& obj) {
-    auto& rg = meta.variant_rgs.emplace_back();
-    obj.ReadProperty(0, "row_count", rg.row_count);
-    obj.ReadObject(1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+  d.ReadOptionalObjects(4, "children", meta.children, DeserializeColumnMeta);
+  d.ReadOptionalObjects(
+    5, "variant_rgs", meta.variant_rgs, [](duckdb::BinaryDeserializer& obj) {
+      VariantRgMeta rg;
+      obj.ReadProperty(0, "row_count", rg.row_count);
+      obj.ReadObject(1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
+        rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+      });
+      obj.ReadOptionalObject(
+        2, "shredded", [&](duckdb::BinaryDeserializer& in) {
+          rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+        });
+      return rg;
     });
-    obj.ReadOptionalObject(2, "shredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
-    });
-  });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
   meta.compression_level =
     d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression_level", 0);
-  ReadObjects(d, 9, "list_parts", [&](duckdb::BinaryDeserializer& obj) {
-    auto& part = meta.list_parts.emplace_back();
-    obj.ReadProperty(0, "row", part.row);
-    obj.ReadProperty(1, "code", part.code);
-    obj.ReadProperty(2, "elem", part.elem);
-  });
+  d.ReadOptionalObjects(9, "list_parts", meta.list_parts,
+                        [](duckdb::BinaryDeserializer& obj) {
+                          ListPart part;
+                          obj.ReadProperty(0, "row", part.row);
+                          obj.ReadProperty(1, "code", part.code);
+                          obj.ReadProperty(2, "elem", part.elem);
+                          return part;
+                        });
   return meta;
 }
 

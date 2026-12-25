@@ -67,8 +67,9 @@ SegmentMeta ParseSegmentMeta(
   const SegmentFiles& files, std::string_view bytes,
   std::optional<duckdb::RenumberType> renumber = std::nullopt);
 
-duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts);
+duckdb::MemoryStream WriteSegment(
+  FileTracker& tracker, format_utils::MetaWriter parts,
+  compression::Method method = compression::kLz4);
 
 SegmentMeta ReadSegment(
   duckdb::FileSystem& fs, std::string_view root, const SegmentFiles& files,

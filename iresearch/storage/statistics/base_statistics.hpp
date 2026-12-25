@@ -19,6 +19,7 @@
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
 
+#include <optional>
 #include <span>
 
 namespace duckdb {
@@ -47,6 +48,8 @@ enum class StatisticsType : uint8_t {
 	GEOMETRY_STATS,
 	VARIANT_STATS
 };
+
+enum class StatsTotal : uint8_t { NONE, VALUES, BYTES };
 
 struct ExtraStatsData {
 	virtual ~ExtraStatsData() = default;
@@ -122,6 +125,22 @@ public:
 	void SetHasNull();
 	void SetHasNoNull();
 
+	optional_idx NullCount() const {
+		return has_null && null_count == 0 ? optional_idx() : optional_idx(null_count);
+	}
+	void SetNullCount(idx_t count);
+
+	static StatsTotal TotalOf(const LogicalType &type);
+	std::optional<hugeint_t> Total() const {
+		return has_total ? std::optional(stats_union.total) : std::nullopt;
+	}
+	void SetTotal(hugeint_t total) {
+		D_ASSERT(TotalOf(type) != StatsTotal::NONE);
+		has_total = true;
+		stats_union.total = total;
+	}
+	void AddTotal(hugeint_t part);
+
 	void Merge(const BaseStatistics &other, StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
 	void Copy(const BaseStatistics &other);
@@ -175,18 +194,25 @@ private:
 	bool has_null;
 	//! Whether or not the segment can contain values that are not null
 	bool has_no_null;
+	bool has_total : 1;
+	idx_t null_count : 47;
 	//! estimate that one may have even if distinct_stats==nullptr
 	idx_t distinct_count;
 	//! Numeric and String stats
 	union {
-		//! Numeric stats data, for numeric stats
-		NumericStatsData numeric_data;
-		//! String stats data, for string stats
-		StringStatsData string_data;
+		struct {
+			union {
+				//! Numeric stats data, for numeric stats
+				NumericStatsData numeric_data;
+				//! String stats data, for string stats
+				StringStatsData string_data;
+				//! Variant stats data, for variant stats
+				VariantStatsData variant_data;
+			};
+			hugeint_t total;
+		};
 		//! Geometry stats data, for geometry stats
 		GeometryStatsData geometry_data;
-		//! Variant stats data, for variant stats
-		VariantStatsData variant_data;
 	} stats_union;
 	//! Extra stats data, used for e.g. string data if required
 	std::unique_ptr<ExtraStatsData> extra_data;

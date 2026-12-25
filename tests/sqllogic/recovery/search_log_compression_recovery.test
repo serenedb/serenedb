@@ -54,7 +54,12 @@ SELECT 1;
 
 
 connection after_log
-query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_log
+query
 SELECT count(*), sum(id), sum(length(payload)) FROM lc;
 ----
 count	sum	sum
@@ -97,7 +102,12 @@ SELECT 1;
 
 
 connection after_packed_snapshot
-query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_packed_snapshot
+query
 SELECT count(*), sum(id), sum(length(payload)) FROM lc;
 ----
 count	sum	sum
@@ -160,7 +170,12 @@ SELECT 1;
 
 
 connection after_plain_snapshot
-query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET disabled_optimizers = 'statistics_propagation';
+
+
+connection after_plain_snapshot
+query
 SELECT count(*), sum(id), sum(length(payload)) FROM lc;
 ----
 count	sum	sum

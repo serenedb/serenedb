@@ -5434,7 +5434,14 @@ TEST_F(ColNumericCodecTest, WideValuesGiveEmptyStatisticsForANonNumericType) {
     .tuning = tuning,
   };
   irs::codecs::numeric::WideValues<duckdb::hugeint_t> wide{data};
-  EXPECT_EQ(wide.Stats(duckdb::LogicalType::VARCHAR).GetStatsType(),
+  const duckdb::LogicalType text = duckdb::LogicalType::VARCHAR;
+  const irs::codecs::ColumnDataCheckpointData texts{
+    .type = text,
+    .ctx = &ctx,
+    .flush = flush,
+    .tuning = tuning,
+  };
+  EXPECT_EQ(wide.Stats(texts).GetStatsType(),
             duckdb::StatisticsType::STRING_STATS);
 }
 

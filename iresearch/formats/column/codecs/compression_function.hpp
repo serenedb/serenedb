@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
+#include <absl/numeric/int128.h>
 
 #include <array>
 #include <cstdint>
@@ -197,6 +199,9 @@ struct State {
   virtual ~State() = default;
 };
 
+using FrameSums =
+  absl::InlinedVector<absl::int128, DEFAULT_ROW_GROUP_SIZE / kBlockValues>;
+
 struct ColumnDataCheckpointData {
   template<typename S, typename... Args>
   S& Get(Args&&... args) {
@@ -222,6 +227,7 @@ struct ColumnDataCheckpointData {
   uint8_t option = 0;
   WriteRows rows;
   std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
+  FrameSums* sums = nullptr;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,

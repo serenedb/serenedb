@@ -52,6 +52,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/row_totals.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -180,6 +181,7 @@ struct WidePart {
         .tuning = tuning,
         .contested = outer.contested,
         .rows = {{&chunk, 1}, values.size()},
+        .sums = outer.sums ? &sums : nullptr,
       } {
     duckdb::FlatVector::SetSize(chunk.data, values.size());
   }
@@ -189,6 +191,7 @@ struct WidePart {
   ColumnTuning tuning;
   std::string_view bytes;
   Keep keep{this};
+  FrameSums sums;
   ColumnDataCheckpointData data;
 };
 
@@ -231,9 +234,40 @@ struct WideValues final : State {
     return low && (narrow || (halves && MayPack(shape, data)));
   }
 
-  duckdb::BaseStatistics Stats(const duckdb::LogicalType& type) const {
-    return WideStats<W>(type, WideValue<W>(least), WideValue<W>(most),
-                        has_null);
+  duckdb::BaseStatistics Stats(const ColumnDataCheckpointData& data) const {
+    auto stats = WideStats<W>(data.type, WideValue<W>(least),
+                              WideValue<W>(most), has_null);
+    if constexpr (std::is_same_v<W, duckdb::hugeint_t>) {
+      if (data.sums && !low->sums.empty() && (narrow || !high->sums.empty()) &&
+          SumFits(stats, lows.size())) {
+        const auto start = Bits(WideValue<W>(base));
+        auto sum = start * lows.size() + Total(low->sums) +
+                   (narrow ? 0 : Total(high->sums) << 64);
+        size_t at = 0;
+        for (const auto& [rows, count] : data.rows.chunks) {
+          if (const auto& validity = duckdb::FlatVector::Validity(rows);
+              !validity.CannotHaveNull()) {
+            duckdb::ForEachNull(validity, 0, count, [&](size_t row) {
+              sum -= start + absl::MakeUint128(narrow ? 0 : highs[at + row],
+                                               lows[at + row]);
+            });
+          }
+          at += count;
+        }
+        stats.SetTotal(
+          duckdb::hugeint_t::FromInt128(static_cast<absl::int128>(sum)));
+      }
+    }
+    return stats;
+  }
+
+  static absl::uint128 Bits(const W& value) noexcept {
+    return absl::MakeUint128(static_cast<uint64_t>(value.upper), value.lower);
+  }
+
+  static absl::uint128 Total(const FrameSums& sums) noexcept {
+    return static_cast<absl::uint128>(
+      absl::c_accumulate(sums, absl::int128{0}));
   }
 
   bool usable = false;
@@ -342,7 +376,7 @@ struct WideValues final : State {
   }
 
   bool ReadLowerHalves(ColumnDataCheckpointData& data) {
-    lows.resize(data.rows.count);
+    lows.resize(data.rows.count + kFillSlack);
     uint64_t upper = 0;
     uint64_t lo = std::numeric_limits<uint64_t>::max();
     uint64_t hi = 0;
@@ -384,17 +418,22 @@ struct WideValues final : State {
         }
         last = values[count - 1].lower;
       } else {
-        bool nulls = false;
-        for (size_t i = first; i < count; ++i) {
-          const bool valid = validity.RowIsValidUnsafe(i);
-          nulls |= !valid;
-          differs |= valid ? static_cast<uint64_t>(values[i].upper) ^ upper : 0;
-          last = valid ? uint64_t{values[i].lower} : last;
-          lo = std::min(lo, last);
-          hi = std::max(hi, last);
-          lows[at + i] = last;
-        }
-        has_null |= nulls;
+        duckdb::ForEachWord(
+          validity, first, count,
+          [&](size_t i, size_t rows, duckdb::validity_t valid)
+            IRS_FORCE_INLINE {
+              const W* in = values + i;
+              uint64_t* out = lows.data() + at + i;
+              const auto nulls = FillNulls<uint64_t, false>(
+                out, rows, valid, last, [in](size_t k) { return in[k].lower; });
+              for (size_t k = 0; k < rows; ++k) {
+                differs |= (static_cast<uint64_t>(in[k].upper) ^ upper) &
+                           (uint64_t{0} - ((valid >> k) & 1));
+                lo = std::min(lo, out[k]);
+                hi = std::max(hi, out[k]);
+              }
+              has_null |= nulls.rows != 0;
+            });
       }
       if (differs != 0) {
         return false;
@@ -404,6 +443,7 @@ struct WideValues final : State {
     if (!usable) {
       return true;
     }
+    lows.resize(data.rows.count);
     const uint64_t key = upper ^ kWideBias<W>;
     narrow = true;
     base = absl::MakeUint128(key, 0);
@@ -597,11 +637,20 @@ struct WideEntries final : State {
     }
   }
 
-  duckdb::BaseStatistics Stats(const duckdb::LogicalType& type) const {
-    return WideStats<W>(type, values.front(), values.back(), has_null);
+  duckdb::BaseStatistics Stats(const ColumnDataCheckpointData& data) const {
+    auto stats =
+      WideStats<W>(data.type, values.front(), values.back(), has_null);
+    if constexpr (std::is_same_v<W, duckdb::hugeint_t>) {
+      if (data.sums && SumFits(stats, data.rows.count)) {
+        stats.SetTotal(
+          duckdb::hugeint_t::FromInt128(static_cast<absl::int128>(total)));
+      }
+    }
+    return stats;
   }
 
   bool has_null = false;
+  absl::uint128 total = 0;
   std::vector<W> values;
   std::string out;
 
@@ -626,6 +675,7 @@ struct WideEntries final : State {
     codes.resize(data.rows.count);
     uint64_t at = 0;
     absl::uint128 last = 0;
+    absl::uint128 sum = 0;
     uint32_t code = 0;
     for (const auto& chunk : data.rows.chunks) {
       const size_t count = chunk.data.size();
@@ -635,8 +685,11 @@ struct WideEntries final : State {
       for (size_t i = 0; i < count; ++i, ++at) {
         if (!all_valid && !validity.RowIsValidUnsafe(i)) {
           has_null = true;
-        } else if (const auto key = WideKey<W>(rows[i]);
-                   keys.empty() || key != last) {
+          codes[at] = code;
+          continue;
+        }
+        sum += WideValues<W>::Bits(rows[i]);
+        if (const auto key = WideKey<W>(rows[i]); keys.empty() || key != last) {
           if (!AddEntry(key, cap, index, keys, code)) {
             return false;
           }
@@ -648,6 +701,7 @@ struct WideEntries final : State {
     if (keys.empty()) {
       return false;
     }
+    total = sum;
     if (const auto [lo, hi] = absl::c_minmax_element(keys);
         absl::Uint128High64(*hi - *lo) == 0) {
       return false;

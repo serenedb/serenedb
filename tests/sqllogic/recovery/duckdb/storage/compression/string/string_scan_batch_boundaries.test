@@ -22,6 +22,10 @@ SELECT i, CASE i % 2048
 END
 FROM range(6145) r(i);
 
+# serened answers the count and the sum from the table's statistics
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
 foreach storage transient persistent
 
 onlyif storage=persistent

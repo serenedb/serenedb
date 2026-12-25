@@ -71,10 +71,15 @@ public:
 		friend Deserializer;
 
 		DESERIALIZER &typed;
-		explicit TypedList(DESERIALIZER &deserializer) : List(deserializer), typed(deserializer) {
+		idx_t size;
+		TypedList(DESERIALIZER &deserializer, idx_t size) : List(deserializer), typed(deserializer), size(size) {
 		}
 
 	public:
+		idx_t Size() const {
+			return size;
+		}
+
 		template <class T>
 		T ReadElement() {
 			return typed.template Read<T>();
@@ -208,7 +213,7 @@ public:
 	template <class SELF, class FUNC>
 	void ReadListInternal(this SELF &self, FUNC func) {
 		auto size = self.OnListBegin();
-		TypedList<SELF> list {self};
+		TypedList<SELF> list {self, size};
 		for (idx_t i = 0; i < size; i++) {
 			func(list, i);
 		}
@@ -231,6 +236,15 @@ public:
 		self.ReadListInternal(func);
 		self.OnOptionalPropertyEnd(true);
 		return true;
+	}
+
+	template <typename T, typename FUNC>
+	void ReadOptionalObjects(this auto &self, const field_id_t field_id, const char *tag, std::vector<T> &result,
+	                         FUNC read) {
+		self.ReadOptionalList(field_id, tag, [&](auto &list, idx_t) {
+			result.reserve(list.Size());
+			list.ReadObject([&](auto &object) { result.push_back(read(object)); });
+		});
 	}
 
 	template <class FUNC>

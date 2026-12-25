@@ -1,4 +1,7 @@
 statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+statement ok
 CREATE SCHEMA css_a;
 
 statement ok
@@ -35,9 +38,9 @@ FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_b.t) y;
 ----
 QUERY PLAN
 CROSS_PRODUCT
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=1) Table: t; Projections: id
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=2) Table: t; Projections: id
 
 query
@@ -53,7 +56,7 @@ FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_a.t) y;
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=1) Table: t; Projections: id
   CROSS_PRODUCT
     CTE_SCAN (est=1) CTE Index: 20
@@ -84,11 +87,11 @@ FROM (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000001) x, (SELECT sum(id) A
 ----
 QUERY PLAN
 CROSS_PRODUCT
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=1) Table: t; Projections: id
       Index Filter:
         Term {Field: d(numeric); Value: 1}
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=1) Table: t; Projections: id
       Index Filter:
         Term {Field: d(numeric); Value: 1}

@@ -995,7 +995,7 @@ TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
   irs::PostingMeta excluded;
   excluded.docs_count = 2751;
   const irs::detail::PostingClause clause{irs::TermState{nullptr, excluded}};
-  const irs::detail::ExcludeCosts<irs::detail::PostingClause> costs{
+  const irs::detail::ExcludeCosts costs{
     std::span{&clause, 1}, {},
     kCandidates,           kLeadDocs,
     kSegmentDocs,          irs::detail::ExcludeUse::PerBlock};
@@ -1011,7 +1011,7 @@ TEST(PrunedExcludeCosts,
   excluded.docs_count = 7000000;
   const irs::detail::PostingClause clause{irs::TermState{nullptr, excluded}};
   const auto costs = [&] {
-    return irs::detail::ExcludeCosts<irs::detail::PostingClause>{
+    return irs::detail::ExcludeCosts{
       std::span{&clause, 1}, {},           kCandidates,
       kCandidates,           kSegmentDocs, irs::detail::ExcludeUse::PerDoc};
   };
@@ -1053,9 +1053,9 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
             const auto candidates = static_cast<uint64_t>(segment_docs * lead);
             const auto costs = [&](irs::doc_id_t span) {
               const irs::detail::FoldReachScope reach{span};
-              return irs::detail::ExcludeCosts<irs::detail::PostingClause>{
-                std::span{clauses}, {},           candidates,
-                candidates,         segment_docs, use};
+              return irs::detail::ExcludeCosts{std::span{clauses}, {},
+                                               candidates,         candidates,
+                                               segment_docs,       use};
             };
             const auto whole = costs(0);
             const auto unit = costs(kUnitDocs);

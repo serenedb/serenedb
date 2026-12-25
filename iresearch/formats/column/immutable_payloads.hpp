@@ -22,6 +22,7 @@
 
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_buffer.hpp>
+#include <span>
 
 namespace irs {
 
@@ -30,5 +31,15 @@ struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder {
 };
 
 void CertifyPayloads(duckdb::Vector& vector);
+
+struct CopiedRows {
+  const duckdb::Vector* source;
+  duckdb::idx_t from;
+  duckdb::idx_t at;
+  duckdb::idx_t count;
+};
+
+// Copies rows that stay in memory: their strings take one block of their size.
+void CopyPieceRows(duckdb::Vector& target, std::span<const CopiedRows> copies);
 
 }  // namespace irs

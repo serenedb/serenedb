@@ -20,9 +20,16 @@
 
 #include "iresearch/formats/column/immutable_payloads.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <cstring>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <memory>
 
 namespace irs {
@@ -46,6 +53,71 @@ void CertifyPayloads(duckdb::Vector& vector) {
       return;
     default:
       return;
+  }
+}
+
+namespace {
+
+class PayloadBlock final : public duckdb::AuxiliaryDataHolder {
+ public:
+  explicit PayloadBlock(uint64_t size)
+    : _data{duckdb::Allocator::DefaultAllocator().Allocate(size)} {}
+
+  char* Data() noexcept { return reinterpret_cast<char*>(_data.get()); }
+  duckdb::idx_t GetAllocationSize() const final { return _data.GetSize(); }
+
+ private:
+  duckdb::AllocatedData _data;
+};
+
+void CopyStrings(duckdb::Vector& target, std::span<const CopiedRows> copies) {
+  auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(target);
+  auto& valid = duckdb::FlatVector::ValidityMutable(target);
+  uint64_t bytes = 0;
+  for (const auto& copy : copies) {
+    valid.CopySel(duckdb::FlatVector::Validity(*copy.source),
+                  *duckdb::FlatVector::IncrementalSelectionVector(), copy.from,
+                  copy.at, copy.count);
+    std::copy_n(
+      duckdb::FlatVector::GetData<duckdb::string_t>(*copy.source) + copy.from,
+      copy.count, out + copy.at);
+    for (auto i = copy.at; i != copy.at + copy.count; ++i) {
+      if (valid.RowIsValid(i) && !out[i].IsInlined()) {
+        bytes += out[i].GetSize();
+      }
+    }
+  }
+  if (bytes == 0) {
+    return;
+  }
+  auto block = std::make_unique<PayloadBlock>(bytes);
+  auto* data = block->Data();
+  for (const auto& copy : copies) {
+    for (auto i = copy.at; i != copy.at + copy.count; ++i) {
+      if (valid.RowIsValid(i) && !out[i].IsInlined()) {
+        const auto size = out[i].GetSize();
+        std::memcpy(data, out[i].GetData(), size);
+        out[i].SetPointer(data);
+        data += size;
+      }
+    }
+  }
+  duckdb::StringVector::AddAuxiliaryData(target, std::move(block));
+}
+
+}  // namespace
+
+void CopyPieceRows(duckdb::Vector& target, std::span<const CopiedRows> copies) {
+  if (target.GetType().InternalType() == duckdb::PhysicalType::VARCHAR &&
+      absl::c_all_of(copies, [](const CopiedRows& copy) {
+        return copy.source->GetVectorType() == duckdb::VectorType::FLAT_VECTOR;
+      })) {
+    CopyStrings(target, copies);
+    return;
+  }
+  for (const auto& copy : copies) {
+    duckdb::VectorOperations::Copy(*copy.source, target, copy.from + copy.count,
+                                   copy.from, copy.at);
   }
 }
 

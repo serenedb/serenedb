@@ -1167,7 +1167,8 @@ std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
       chunks.push_back(WriteChunk{duckdb::Vector::Ref(chunk.data), take});
     } else {
       duckdb::Vector copy{_type, take};
-      duckdb::VectorOperations::Copy(chunk.data, copy, take, 0, 0);
+      const CopiedRows rows{.source = &chunk.data, .count = take};
+      CopyPieceRows(copy, {&rows, 1});
       duckdb::FlatVector::SetSize(copy, take);
       chunks.push_back(WriteChunk{std::move(copy), take});
     }

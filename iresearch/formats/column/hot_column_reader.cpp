@@ -251,9 +251,17 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   StagedColumn column{.id = id, .type = type};
   HotChunkStats stats;
   std::optional<WriteChunk> pending;
+  std::vector<CopiedRows> copies;
   duckdb::idx_t capacity = 0;
+  const auto copy = [&] {
+    if (!copies.empty()) {
+      CopyPieceRows(pending->data, copies);
+      copies.clear();
+    }
+  };
   const auto flush = [&] {
     if (pending) {
+      copy();
       duckdb::FlatVector::SetSize(pending->data, pending->count);
       CertifyPayloads(pending->data);
       column.chunks.push_back(std::move(*pending));
@@ -272,8 +280,12 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       const auto take = static_cast<duckdb::idx_t>(
         std::min<uint64_t>(rows, capacity - chunk.count));
       if (source) {
-        duckdb::VectorOperations::Copy(*source, chunk.data, from + take, from,
-                                       chunk.count);
+        copies.push_back({
+          .source = source,
+          .from = from,
+          .at = chunk.count,
+          .count = take,
+        });
       } else {
         for (duckdb::idx_t i = 0; i < take; ++i) {
           duckdb::FlatVector::SetNull(chunk.data, chunk.count + i, true);
@@ -312,6 +324,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
         auto& values = scratch.Reset();
         part.column->Scan(state, values, take);
         append(&values, take);
+        copy();
         if (merged) {
           UpdateDistinct(*merged, distinct, values, take, hashes);
         }

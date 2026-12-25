@@ -503,8 +503,9 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
     trx.SetHot(1);
     for (uint32_t d = 0; d != kLabeled; ++d) {
       auto doc = trx.Insert();
-      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
-                                 duckdb::Value{absl::StrCat("x", d)});
+      ::tests::merge::WriteValue(
+        doc, kLabel, duckdb::LogicalType::VARCHAR,
+        duckdb::Value{absl::StrCat("a label of its own ", d)});
     }
     auto piece = trx.Seal();
     trx.Abort();

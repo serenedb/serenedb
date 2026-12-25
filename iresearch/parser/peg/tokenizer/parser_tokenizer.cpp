@@ -24,11 +24,8 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, 
 	if (IsEmptyQuotedIdentifier(sql, start, end, type)) {
 		throw ParserException::SyntaxError(sql, "zero-length delimited identifier", optional_idx(start));
 	}
-	if (type == TokenType::IDENTIFIER) {
-		const auto name = sql.substr(start, end - start);
-		if (IsMarkedName(name.starts_with('"') ? name.substr(1) : name)) {
-			throw ParserException::SyntaxError(sql, "a name can't start with U+FFFE or U+FFFF", optional_idx(start));
-		}
+	if (type == TokenType::IDENTIFIER && IsMarkedName(sql.substr(start + 1, end - start - 1))) {
+		OnMarkedName(start);
 	}
 	TokenizerBehavior::PushToken(start, end, type, unterminated);
 }
@@ -49,6 +46,10 @@ void ParserTokenizerBehavior::OnLastToken(TokenizeState state, std::string_view 
 		break;
 	}
 	TokenizerBehavior::OnLastToken(state, last_word, last_pos);
+}
+
+void ParserTokenizerBehavior::OnMarkedName(idx_t start) {
+	throw ParserException::SyntaxError(sql, "a name can't start with U+FFFE or U+FFFF", optional_idx(start));
 }
 
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {

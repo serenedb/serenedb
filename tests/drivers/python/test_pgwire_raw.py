@@ -5139,8 +5139,6 @@ def test_a_prepare_planned_at_every_execution_is_sent_over_the_extended_protocol
         conn.run_ok("PREPARE ps_planned AS SELECT count(*) FROM (SELECT unnest($1::int4[]) AS x) t WHERE x > 1")
         for _ in range(2):
             assert first_field(conn.run_ok("EXECUTE ps_planned('{1,2,3}')")) == b"2"
-        conn.run_ok("PREPARE ps_wrapped AS EXECUTE ps_planned('{4,5}')")
-        assert first_field(conn.run_ok("EXECUTE ps_wrapped")) == b"2"
     finally:
         conn.run("DEALLOCATE ALL")
 

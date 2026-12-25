@@ -73,7 +73,17 @@ statement ok
 INSERT INTO uken_t VALUES (2, 14, 'a', 2);
 
 
-# Both parts compute the same.
+# Both parts compute the same. PostgreSQL makes an index without the search_path
+# of the session, so it writes the schema too.
+onlyif postgres
+statement error
+CREATE UNIQUE INDEX uken_twice ON uken_t ((cost % 9), uken_rest(cost));
+----
+db error: ERROR: could not create unique index "uken_twice"
+DETAIL: Key ((cost % 9), public.uken_rest(cost))=(5, 5) is duplicated.
+
+
+skipif postgres
 statement error
 CREATE UNIQUE INDEX uken_twice ON uken_t ((cost % 9), uken_rest(cost));
 ----

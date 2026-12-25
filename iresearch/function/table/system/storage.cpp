@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "catalog/relation.h"
+#include "catalog/view.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
@@ -33,9 +34,11 @@ namespace duckdb {
 namespace {
 
 struct StorageBindData final : TableFunctionData {
-  explicit StorageBindData(sdb::catalog::Relation relation)
-    : relation{std::move(relation)} {}
+  StorageBindData(sdb::catalog::CatalogView view,
+                  sdb::catalog::Relation relation)
+    : view{std::move(view)}, relation{std::move(relation)} {}
 
+  sdb::catalog::CatalogView view;
   sdb::catalog::Relation relation;
   bool details = false;
 };
@@ -70,9 +73,10 @@ void RequireStorage(const sdb::catalog::Relation& relation) {
 
 std::unique_ptr<FunctionData> BindStorage(ClientContext&,
                                           TableFunctionBindInput& input) {
-  auto result =
-    std::make_unique<StorageBindData>(input.binder->GetNamedRelation(
-      StringValue::Get(input.inputs[0]), sdb::catalog::AclMode::NoRights));
+  auto& binder = *input.binder;
+  auto result = std::make_unique<StorageBindData>(
+    binder.View(), binder.GetNamedRelation(StringValue::Get(input.inputs[0]),
+                                           sdb::catalog::AclMode::NoRights));
   RequireStorage(result->relation);
   const auto it = input.named_parameters.find("include_segment_info");
   if (it != input.named_parameters.end()) {
@@ -87,8 +91,7 @@ std::unique_ptr<FunctionData> BindStorage(ClientContext&,
 }
 
 constexpr std::tuple kStorageColumns{
-  Col{"row_group_id",
-      [](const auto& row) { return row.info.row_group_index; }},
+  Col{"row_group_id", [](const auto& row) { return row.info.row_group_index; }},
   Col{"column_name", &ListedSegment::column},
   Col{"column_id",
       [](const auto& row) {
@@ -121,8 +124,7 @@ ListedSegments ListSegments(ClientContext& context,
                             TableFunctionInitInput& input) {
   const auto& data = input.bind_data->Cast<StorageBindData>();
   std::vector<std::string> names;
-  for (const auto& column :
-       sdb::connector::ColumnsOf(context, data.relation)) {
+  for (const auto& column : sdb::connector::ColumnsOf(context, data.relation)) {
     if (column.in_row != sdb::connector::RelationColumn::kNotInRow) {
       if (column.in_row >= names.size()) {
         names.resize(column.in_row + 1);
@@ -146,8 +148,8 @@ ListedSegments ListSegments(ClientContext& context,
 
 TableFunction PragmaStorageInfo() {
   auto function = ListingFunction<kStorageColumns, ListSegments, BindStorage>(
-    "pragma_storage_info", FunctionSignature{}.AddPositionalOnly(
-                             "table_name", LogicalType::VARCHAR));
+    "pragma_storage_info",
+    FunctionSignature{}.AddPositionalOnly("table_name", LogicalType::VARCHAR));
   function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
     options.Add("include_segment_info", LogicalType::BOOLEAN);
   });

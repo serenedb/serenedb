@@ -156,6 +156,9 @@ CREATE INDEX sed_i ON sed_t (sed_next(a));
 db error: ERROR: permission denied for function sed_next
 
 
+# PostgreSQL makes an index without the search_path of the session, so the
+# function doesn't find the one it calls.
+skipif postgres
 connection c_user user=sed_user password=sed_pw
 statement error
 CREATE INDEX sed_i ON sed_t (sed_calls_next(a));

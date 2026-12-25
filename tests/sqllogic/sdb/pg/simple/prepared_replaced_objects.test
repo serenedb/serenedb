@@ -100,3 +100,53 @@ SELECT n, x FROM pro_log ORDER BY n;
 n	x
 2	first
 3	second
+
+
+# A plan keeps the index it found while other objects change.
+statement ok
+CREATE TABLE pro_indexed (id INT, a TEXT);
+
+
+statement ok
+INSERT INTO pro_indexed VALUES (1, 'x');
+
+
+statement ok
+CREATE INDEX pro_index ON pro_indexed USING inverted (id, a);
+
+
+statement ok
+PREPARE pro_info AS SELECT count(*) > 0 AS has_segments FROM pragma_storage_info('pro_index');
+
+
+query
+EXECUTE pro_info;
+----
+has_segments
+t
+
+
+statement ok
+CREATE SCHEMA pro_s;
+
+
+statement ok
+CREATE TABLE pro_s.x (b TEXT, c TEXT, d TEXT);
+
+
+query
+EXECUTE pro_info;
+----
+has_segments
+t
+
+
+statement ok
+DROP SCHEMA pro_s CASCADE;
+
+
+query
+EXECUTE pro_info;
+----
+has_segments
+t

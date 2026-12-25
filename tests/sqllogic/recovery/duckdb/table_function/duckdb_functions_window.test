@@ -1,11 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
+# sdb_functions() lists the built-in functions once for each database; this reads them for this file's.
 query
 select function_name, parameters, parameter_types, function_type 
 from sdb_functions() 
 where function_type = 'window' 
+and database_name = current_database()
 order by all;
 ----
 cume_dist	{}	{}	window

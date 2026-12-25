@@ -190,7 +190,7 @@ std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
 	// create a new sample chunk to store new samples
 	auto types = reservoir_chunk->chunk.GetTypes();
 	// how many values should be copied
-	idx_t values_to_copy = MinValue<idx_t>(GetActiveSampleCount(), sample_count);
+	idx_t values_to_copy = std::min<idx_t>(GetActiveSampleCount(), sample_count);
 
 	auto new_sample_chunk = CreateNewSampleChunk(types, GetReservoirChunkCapacity<idx_t>());
 
@@ -249,7 +249,7 @@ void ReservoirSample::ExpandSerializedSample() {
 template <typename T>
 T ReservoirSample::GetReservoirChunkCapacity() const {
 	return static_cast<T>(sample_count +
-	                      (FIXED_SAMPLE_SIZE_MULTIPLIER * MinValue<idx_t>(sample_count, FIXED_SAMPLE_SIZE)));
+	                      (FIXED_SAMPLE_SIZE_MULTIPLIER * std::min<idx_t>(sample_count, FIXED_SAMPLE_SIZE)));
 }
 
 idx_t ReservoirSample::FillReservoir(DataChunk &chunk) {
@@ -267,7 +267,7 @@ idx_t ReservoirSample::FillReservoir(DataChunk &chunk) {
 	D_ASSERT(reservoir_chunk->chunk.ColumnCount() == chunk.ColumnCount());
 
 	if (reservoir_chunk->chunk.size() < sample_count) {
-		ingested_count = MinValue<idx_t>(sample_count - reservoir_chunk->chunk.size(), chunk.size());
+		ingested_count = std::min<idx_t>(sample_count - reservoir_chunk->chunk.size(), chunk.size());
 		auto random_other_sel =
 		    GetRandomizedVector(static_cast<uint32_t>(ingested_count), static_cast<uint32_t>(ingested_count));
 		SelectionVector sel_for_input_chunk(ingested_count);
@@ -510,8 +510,8 @@ void ReservoirSample::Verify() {
 }
 
 ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed)
-    : BlockingSample(seed), allocator(allocator), sample_percentage(percentage / 100.0), current_count(0),
-      is_finalized(false) {
+    : BlockingSample(seed), is_finalized(false), allocator(allocator), sample_percentage(percentage / 100.0),
+      current_count(0) {
 	reservoir_sample_size = (idx_t)(sample_percentage * RESERVOIR_THRESHOLD);
 	current_sample = std::make_unique<ReservoirSample>(allocator, reservoir_sample_size, base_reservoir_sample->random());
 	type = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;

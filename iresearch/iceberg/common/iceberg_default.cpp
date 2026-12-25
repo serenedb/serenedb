@@ -64,6 +64,7 @@ static Value CreateStructMapping(const LogicalType &struct_type, const std::stri
 	child_list_t<Value> field_mapping;
 
 	auto &struct_children = StructType::GetChildTypes(struct_type);
+	field_mapping.reserve(struct_children.size());
 	for (auto &[field_name, field_type] : struct_children) {
 		auto &child_mapping = out_mapping[field_name.GetIdentifierName()];
 		if (!child_mapping) {

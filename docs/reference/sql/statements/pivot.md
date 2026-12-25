@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/pivot
-title: PIVOT
+title: "PIVOT: turn rows into columns"
+sidebar_label: PIVOT
 description: "Reshape rows into columns with PIVOT: one column per value of the ON column, filled by the USING aggregate and grouped by GROUP BY."
 split: headings
 sidebar_position: 34
@@ -13,15 +14,37 @@ import RailroadSource from './pivot.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-The `PIVOT` statement allows distinct values within a column to be separated into their own columns.
-The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value.
+`PIVOT` turns rows into columns: each distinct value of the `ON` column becomes a column of its own, filled by the `USING` aggregate, so the three rows of `sales` below become one row per product.
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_020" />
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_021" />
+
+The `PIVOT` statement allows distinct values within a column to be separated into their own columns. The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value. [Analytical SQL](../../../analytics/analytical-sql.md#pivot-and-unpivot) shows `PIVOT` and `UNPIVOT` on a table of sales.
 
 SereneDB implements both the SQL Standard `PIVOT` syntax and a simplified `PIVOT` syntax that automatically detects the columns to create while pivoting.
 `PIVOT_WIDER` may also be used in place of the `PIVOT` keyword.
 
 <DocCallout type="tip">
-The [`UNPIVOT` statement](./unpivot.md) is the inverse of the `PIVOT` statement.
+**PIVOT vs UNPIVOT:** `PIVOT` turns rows into columns, and the [`UNPIVOT` statement](./unpivot.md), the inverse of the `PIVOT` statement, turns columns into rows.
 </DocCallout>
+
+## Coming from SQL Server or Snowflake
+
+The `PIVOT (... FOR ... IN (...))` clause of SQL Server and Snowflake is the [SQL Standard `PIVOT` syntax](#sql-standard-pivot-syntax) here, and the `IN` list takes values as literals (`'q1'`), not names in brackets (`[q1]`). The alias after the parentheses is optional.
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_022" />
+
+| In SQL Server or Snowflake | In SereneDB |
+|---|---|
+| `FOR quarter IN ([q1], [q2])` | `FOR quarter IN ('q1', 'q2')`: brackets make a list, and an `IN` list of column names is an error |
+| Dynamic SQL that builds the `IN` list, Snowflake's `IN (ANY)` or `IN (SELECT ...)` | The simplified syntax without `IN`, `PIVOT sales ON quarter USING sum(amount)`, finds the values itself |
+| Snowflake's `DEFAULT ON NULL (0)` | An expression in `USING`: `USING coalesce(sum(amount), 0)` |
+| The columns the aggregate and `FOR` don't name group the rows | The same, or name the groups with `GROUP BY` inside the parentheses |
+
+`IN (ANY)`, `IN (SELECT ...)` and `DEFAULT ON NULL` are not supported. The `coalesce` in `USING` fills the gaps instead:
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_023" />
 
 ## Simplified `PIVOT` Syntax
 
@@ -61,7 +84,7 @@ This query produces a result that is identical to the one above:
 <SqlLogicTest id="reference/sql/statements/pivot/example_005" />
 
 <DocCallout type="tip">
-The SQL syntax permits [`FILTER` clauses](../select/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
+A [`FILTER` clause](../select/index.md) on an aggregate in `USING` limits which rows contribute to that aggregate in each pivot column. Other aggregates in the same `PIVOT` still see all rows for that column.
 </DocCallout>
 
 ### Expressions in the `USING` clause
@@ -88,14 +111,15 @@ Let's say for example that we wanted to forget about the year 2020 for no partic
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_007" />
 
+The empty string gets the column name `''`. If a value has the same name as a grouping column, the grouping column keeps its name and the pivot column gets a suffix such as `:1`. Use aliases in the `IN` list to choose your own names, for example `IN ('' AS blank, 'NULL' AS literal, NULL AS missing)`.
+
 ### Multiple Expressions per Clause
 
 Multiple columns can be specified in the `ON` and `GROUP BY` clauses, and multiple aggregate expressions can be included in the `USING` clause.
 
 #### Multiple `ON` Columns and `ON` Expressions
 
-Multiple columns can be pivoted out into their own columns.
-SereneDB will find the distinct values in each `ON` clause column and create one new column for all combinations of those values (a Cartesian product).
+SereneDB creates one column for each combination of distinct values from the `ON` columns (a Cartesian product). Combinations such as `('a_b', 'c')` and `('a', 'b_c')` get separate columns even when their generated names coincide.
 
 In the below example, all combinations of unique countries and unique cities receive their own column.
 Some combinations may not be present in the underlying data, so those columns are populated with `NULL` values.
@@ -161,8 +185,7 @@ The full syntax diagram is below, but the SQL Standard `PIVOT` syntax can be sum
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_015" hideResult />
 
-Unlike the simplified syntax, the `IN` clause must be specified for each column to be pivoted.
-If you are interested in dynamic pivoting, the simplified syntax is recommended.
+Each `FOR` clause requires at least one expression and an `IN` list. A row such as `(city, year)` takes pairs of values in its `IN` list. An empty `row()` is invalid. Use the simplified syntax for dynamic pivoting.
 
 Note that no commas separate the expressions in the `FOR` clause, but that `value` and `GROUP BY` expressions must be comma-separated!
 

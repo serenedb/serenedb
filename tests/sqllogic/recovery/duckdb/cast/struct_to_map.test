@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 control comparemode duckdb
 
@@ -47,11 +46,11 @@ SELECT col::MAP(INT, INT)
 FROM VALUES ({"1": 1}),({"2": 2}),({"3": 3}),({"4": 4}),({"5": 5})
 AS tab(col);
 ----
-{"(1,1)","(2,)","(3,)","(4,)","(5,)"}
-{"(1,)","(2,2)","(3,)","(4,)","(5,)"}
-{"(1,)","(2,)","(3,3)","(4,)","(5,)"}
-{"(1,)","(2,)","(3,)","(4,4)","(5,)"}
 {"(1,)","(2,)","(3,)","(4,)","(5,5)"}
+{"(1,)","(2,)","(3,)","(4,4)","(5,)"}
+{"(1,)","(2,)","(3,3)","(4,)","(5,)"}
+{"(1,)","(2,2)","(3,)","(4,)","(5,)"}
+{"(1,1)","(2,)","(3,)","(4,)","(5,)"}
 
 # Cast VARCHAR keys to BIGINT keys
 query
@@ -167,7 +166,7 @@ LIMIT 5;
 
 # Make sure nothing breaks if we change the vector type
 statement ok
-pragma debug_verify_vector='dictionary_expression'
+SET sdb_faults = 'verify_vector_dictionary_expression'
 
 query rowsort
 SELECT TRY_CAST(col AS MAP(VARCHAR, integer))
@@ -184,7 +183,7 @@ NULL
 {"(a,4)"}
 
 statement ok
-pragma debug_verify_vector='none'
+SET sdb_faults = '-verify_vector_dictionary_expression'
 
 # Single field struct
 query
@@ -271,11 +270,11 @@ FROM VALUES
     ({"many": '1', "fields": '2', "here": '3', "total": '4', "five": '5'})
 AS tab(col);
 ----
-{"(a,1)","(b,2)","(c,3)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,2)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 {"(a,)","(b,)","(c,)","(x,)","(many,1)","(fields,2)","(here,3)","(total,4)","(five,5)"}
 {"(a,)","(b,)","(c,)","(x,single)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(b,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(b,2)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(b,2)","(c,3)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 
 # Type compatibility tests
 

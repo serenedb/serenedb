@@ -185,11 +185,8 @@ PEGTransformerFactory::TransformMatchRecognizeBody(PEGTransformer &transformer,
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableMatchRecognizeClause(
-    PEGTransformer &transformer, std::unique_ptr<TableRef> match_recognize_body, const std::optional<TableAlias> &table_alias) {
-	if (table_alias) {
-		match_recognize_body->alias = table_alias->name;
-		match_recognize_body->column_name_alias = table_alias->column_name_alias;
-	}
+    PEGTransformer &transformer, std::unique_ptr<TableRef> match_recognize_body, std::optional<TableAlias> table_alias) {
+	SetTableAlias(*match_recognize_body, std::move(table_alias));
 	return match_recognize_body;
 }
 

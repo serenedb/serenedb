@@ -17,6 +17,7 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/parquet/reader/variant_column_reader.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <numeric>
@@ -38,11 +39,10 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/pragma_function.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
@@ -78,7 +78,7 @@
 #include "iresearch/formats/field_ids.hpp"
 #include "parquet_types.h"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -432,7 +432,7 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionC
 // LCOV_EXCL_START
 
 static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(AbsValue(compression_level))
+	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(std::abs(compression_level))
 	                             : NumericCast<idx_t>(compression_level);
 }
 
@@ -584,8 +584,7 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 //===--------------------------------------------------------------------===//
 // Scan Replacement
 //===--------------------------------------------------------------------===//
-static std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                   optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
 		return nullptr;
@@ -745,51 +744,51 @@ static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context,
 	                                                            ParquetScanFunction::GetMultiFileSettings());
 }
 
-void RegisterParquetExtension(ExtensionLoader &loader) {
+void RegisterParquet(BuiltinFunctions &loader) {
 	auto &db_instance = loader.GetDatabaseInstance();
 	auto &fs = db_instance.GetFileSystem();
 	fs.RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
 
 	auto scan_fun = MultiFileReader::CreateFunctionSet(ParquetScanFunction::GetMultiFileFunction("read_parquet"));
 	scan_fun.SetName("read_parquet");
-	loader.RegisterFunction(scan_fun);
+	loader.AddFunction(scan_fun);
 	scan_fun.SetName("parquet_scan");
-	loader.RegisterFunction(scan_fun);
+	loader.AddFunction(scan_fun);
 
 	// the single-file parquet reader that the multi-file reader above is built on
 	TableFunctionSet single_file_set("read_single_parquet_file");
 	single_file_set.AddFunction(ParquetScanFunction::GetSingleFileFunction());
-	loader.RegisterFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(single_file_set));
 
 	// parquet_metadata
 	ParquetMetaDataFunction meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_fun));
 
 	// parquet_schema
 	ParquetSchemaFunction schema_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(schema_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(schema_fun));
 
 	// parquet_key_value_metadata
 	ParquetKeyValueMetadataFunction kv_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
 
 	// parquet_file_metadata
 	ParquetFileMetadataFunction file_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
 
 	// parquet_bloom_probe
 	ParquetBloomProbeFunction bloom_probe_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
 
 	// parquet_full_metadata
 	ParquetFullMetadataFunction full_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
 
 	// variant_to_parquet_variant
-	loader.RegisterFunction(VariantColumnWriter::GetTransformFunction());
+	loader.AddFunction(VariantColumnWriter::GetTransformFunction());
 
 	// bytes_to_variant
-	loader.RegisterFunction(VariantColumnWriter::GetBytesToVariantFunction());
+	loader.AddFunction(VariantColumnWriter::GetBytesToVariantFunction());
 
 	CopyFunction function("parquet");
 	function.writes_typed_columns = true;
@@ -817,7 +816,7 @@ void RegisterParquetExtension(ExtensionLoader &loader) {
 	function.deserialize = ParquetCopyDeserialize;
 
 	function.extension = "parquet";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 
 	// parquet_key
 	auto parquet_key_fun = PragmaFunction::PragmaCall("add_parquet_key", ParquetCrypto::AddKey,
@@ -825,25 +824,7 @@ void RegisterParquetExtension(ExtensionLoader &loader) {
 	                                                      .AddPositionalOnly("key_name", LogicalType::VARCHAR)
 	                                                      .AddPositionalOnly("key", LogicalType::VARCHAR));
 	parquet_key_fun.required_capability = RoleCapability::Superuser;
-	loader.RegisterFunction(parquet_key_fun);
-
-	auto &config = DBConfig::GetConfig(db_instance);
-	config.replacement_scans.emplace_back(ParquetScanReplacement);
-	config.AddExtensionOption("binary_as_string", "In Parquet files, interpret binary data as a string.",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("disable_parquet_prefetching", "Disable the prefetching mechanism in Parquet",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "parquet_prefetch_column_gap",
-	    "Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)",
-	    LogicalType::UBIGINT, Value(LogicalType::UBIGINT));
-	config.AddExtensionOption("parquet_metadata_cache",
-	                          "Cache Parquet metadata - useful when reading the same files multiple times",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "enable_geoparquet_conversion",
-	    "Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(true));
+	loader.AddFunction(parquet_key_fun);
 }
 
 } // namespace duckdb

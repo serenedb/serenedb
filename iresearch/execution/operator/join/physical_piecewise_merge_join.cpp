@@ -78,11 +78,11 @@ public:
 
 	void Sink(ExecutionContext &context, DataChunk &input, MergeJoinLocalState &lstate);
 
+	//! Should we not bother pushing down filters?
+	bool skip_filter_pushdown = false;
 	const PhysicalPiecewiseMergeJoin &op;
 	//! The sorted table
 	std::unique_ptr<GlobalSortedTable> table;
-	//! Should we not bother pushing down filters?
-	bool skip_filter_pushdown = false;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 
@@ -198,7 +198,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(Pipeline &pipeline, Event 
                                                       OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<MergeJoinGlobalState>();
 	if (filter_pushdown && !gstate.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
+		filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
 	}
 
 	gstate.table->Finalize(client, input.interrupt_state);
@@ -268,7 +268,6 @@ public:
 	std::vector<BoundOrderByNode> lhs_order;
 	std::unique_ptr<GlobalSortedTable> lhs_global_table;
 	std::unique_ptr<LocalSortedTable> lhs_local_table;
-	SortKeyType sort_key_type;
 	TupleDataScanState lhs_scan;
 
 	// Simple scans
@@ -277,6 +276,7 @@ public:
 	// Complex scans
 	bool first_fetch;
 	bool finished;
+	SortKeyType sort_key_type;
 	std::unique_ptr<ExternalBlockIteratorState> lhs_iterator;
 	std::unique_ptr<ExternalBlockIteratorState> rhs_iterator;
 	idx_t right_position;
@@ -369,9 +369,9 @@ std::unique_ptr<OperatorState> PhysicalPiecewiseMergeJoin::GetOperatorState(Exec
 
 static inline idx_t SortedChunkNotNull(const idx_t chunk_idx, const idx_t count, const idx_t has_null) {
 	const auto chunk_begin = chunk_idx * STANDARD_VECTOR_SIZE;
-	const auto chunk_end = MinValue(chunk_begin + STANDARD_VECTOR_SIZE, count);
+	const auto chunk_end = std::min(chunk_begin + STANDARD_VECTOR_SIZE, count);
 	const auto not_null = count - has_null;
-	return MinValue(chunk_end, MaxValue(chunk_begin, not_null)) - chunk_begin;
+	return std::min(chunk_end, std::max(chunk_begin, not_null)) - chunk_begin;
 }
 
 static bool MergeJoinStrictComparison(ExpressionType comparison) {
@@ -424,7 +424,7 @@ static idx_t TemplatedMergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, Mer
 
 		// we only care about the BIGGEST value in the RHS
 		// because we want to figure out if the LHS values are less than [or equal] to ANY value
-		const auto r_entry_idx = MinValue<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
+		const auto r_entry_idx = std::min<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
 
 		// now we start from the current lpos value and check if we found a new value that is [<= OR <] the max RHS
 		// value
@@ -469,6 +469,9 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(ExecutionContext &context, Da
 	auto &gstate = sink_state->Cast<MergeJoinGlobalState>();
 
 	state.ResolveJoinKeys(context, input);
+	if (!state.rhs_iterator) {
+		state.InitializeRightScanState(gstate);
+	}
 	auto &lhs_table = *state.lhs_global_table;
 	auto &lhs_keys = state.lhs_local_table->keys;
 
@@ -551,7 +554,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 	while (true) {
 		// Phase 1: bulk-emit known matches (l.entry_idx < prev_left_index already matched current r)
 		if (l.entry_idx < prev_left_index) {
-			const idx_t batch = MinValue(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+			const idx_t batch = std::min(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 			std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, NumericCast<sel_t>(l.entry_idx));
 			r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 			result_count += batch;
@@ -574,7 +577,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 
 			const auto new_boundary = l.entry_idx + NumericCast<idx_t>(new_boundary_itr - search_begin);
 			if (new_boundary > l.entry_idx) {
-				const idx_t batch = MinValue(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+				const idx_t batch = std::min(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 				std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, sel_t(l.entry_idx));
 				r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 				result_count += batch;

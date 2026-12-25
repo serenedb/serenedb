@@ -1,13 +1,18 @@
 #include "iresearch/optimizer/filter_pullup.hpp"
 
+#include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -32,11 +37,30 @@ std::unique_ptr<LogicalOperator> FilterPullup::Rewrite(std::unique_ptr<LogicalOp
 		return PullupDistinct(std::move(op));
 	case LogicalOperatorType::LOGICAL_ORDER_BY: {
 		// we can just pull directly through these operations without any rewriting
-		op->children[0] = Rewrite(std::move(op->children[0]));
+		RewriteChild(*op, 0);
 		return op;
 	}
 	default:
 		return FinishPullup(std::move(op));
+	}
+}
+
+void FilterPullup::RewriteChild(LogicalOperator &op, idx_t child_index) {
+	LogicalOperatorVisitor::RewriteChild(
+	    op, child_index, [&](std::unique_ptr<LogicalOperator> &child) { child = Rewrite(std::move(child)); });
+	auto projection_map = LogicalOperatorVisitor::GetProjectionMap(op, child_index);
+	if (!projection_map || projection_map->empty() || filters_expr_pullup.empty()) {
+		return;
+	}
+	const ColumnBindingLayout layout(op.children[child_index]->GetColumnBindings());
+	for (auto &filter : filters_expr_pullup) {
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    *filter, [&](const BoundColumnRefExpression &colref) {
+			    const auto selected = layout.GetProjectionIndex(colref.Binding());
+			    if (!absl::c_linear_search(*projection_map, selected)) {
+				    projection_map->push_back(selected);
+			    }
+		    });
 	}
 }
 
@@ -122,7 +146,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(std::unique_ptr<Lo
 	const auto &distinct = op->Cast<LogicalDistinct>();
 	if (distinct.distinct_type == DistinctType::DISTINCT) {
 		// Can pull up through a DISTINCT
-		op->children[0] = Rewrite(std::move(op->children[0]));
+		RewriteChild(*op, 0);
 		return op;
 	}
 	// Cannot pull up through a DISTINCT ON (see #19327)
@@ -145,7 +169,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(std::unique_ptr<Logi
 	// unhandled type, first perform filter pushdown in its children
 	for (idx_t i = 0; i < op->children.size(); i++) {
 		FilterPullup pullup;
-		op->children[i] = pullup.Rewrite(std::move(op->children[i]));
+		pullup.RewriteChild(*op, i);
 	}
 	// now pull up any existing filters
 	if (filters_expr_pullup.empty()) {

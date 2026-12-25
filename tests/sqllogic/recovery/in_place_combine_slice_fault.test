@@ -1,0 +1,78 @@
+# description: a GROUP BY, plain or under HAVING count(*) >= C, whose finalize merges a partition slice by slice in place and fails in the third slice or while copying the rows into slices, or under ORDER BY count(*) ... LIMIT failing while copying the rows into slices after merging the first rows of the partition unsliced, destroys each aggregate state once; the same queries then return every group
+
+statement ok
+SET threads = 2;
+
+statement ok
+CREATE TABLE icsf_t AS SELECT range % 1000000 AS k, range AS v FROM range(4000000);
+
+statement ok
+SET sdb_faults = 'in_place_combine_third_slice';
+
+statement error
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k HAVING count(*) >= 4);
+----
+<REGEX>:.*in_place_combine_third_slice.*
+
+
+statement error
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k);
+----
+<REGEX>:.*in_place_combine_third_slice.*
+
+
+statement ok
+SET sdb_faults = '-in_place_combine_third_slice';
+
+query
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k HAVING count(*) >= 4);
+----
+groups	medians
+1000000	1999999500000
+
+statement ok
+SET sdb_faults = 'in_place_combine_slice_copy';
+
+statement error
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k HAVING count(*) >= 4);
+----
+<REGEX>:.*in_place_combine_slice_copy.*
+
+
+statement error
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k);
+----
+<REGEX>:.*in_place_combine_slice_copy.*
+
+
+statement ok
+CREATE TABLE icsf_p AS SELECT range % 1400000 AS k, range AS v FROM range(2800000);
+
+statement error
+SELECT k, count(*) AS c, median(v)::BIGINT AS m FROM icsf_p GROUP BY k ORDER BY c DESC, k LIMIT 3;
+----
+<REGEX>:.*in_place_combine_slice_copy.*
+
+
+statement ok
+SET sdb_faults = '-in_place_combine_slice_copy';
+
+query
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k HAVING count(*) >= 4);
+----
+groups	medians
+1000000	1999999500000
+
+query
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k);
+----
+groups	medians
+1000000	1999999500000
+
+query
+SELECT k, count(*) AS c, median(v)::BIGINT AS m FROM icsf_p GROUP BY k ORDER BY c DESC, k LIMIT 3;
+----
+k	c	m
+0	2	700000
+1	2	700001
+2	2	700002

@@ -72,15 +72,15 @@ public:
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
-	//! The actual subquery
-	std::unique_ptr<SelectStatement> subquery;
 	//! The subquery type
 	SubqueryType subquery_type;
-	//! the child expression to compare with (in case of IN, ANY, ALL operators, empty for EXISTS queries and scalar
-	//! subquery)
-	std::unique_ptr<ParsedExpression> child;
 	//! The comparison type of the child expression with the subquery (in case of ANY, ALL operators), empty otherwise
 	ExpressionType comparison_type;
 	bool per_call = false;
+	//! The actual subquery
+	std::unique_ptr<SelectStatement> subquery;
+	//! the child expression to compare with (in case of IN, ANY, ALL operators, empty for EXISTS queries and scalar
+	//! subquery)
+	std::unique_ptr<ParsedExpression> child;
 };
 } // namespace duckdb

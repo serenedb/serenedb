@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/exception.hpp"
 
@@ -236,7 +238,7 @@ std::string IcebergTableMetadata::GetTableVersionFromHint(const std::string &met
 
 bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {
 	Value result;
-	(void)context.TryGetCurrentSetting(VERSION_GUESSING_CONFIG_VARIABLE, result);
+	(void)context.TryGetCurrentSetting(UnsafeEnableVersionGuessingSetting::Name, result);
 	return !result.IsNull() && result.GetValue<bool>();
 }
 
@@ -317,7 +319,7 @@ std::string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const 
 		    "Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the "
 		    "filesystem to locate the latest version is disabled by default as this is considered unsafe and could "
 		    "result in reading uncommitted data. To enable this use 'SET %s = true;'",
-		    VERSION_GUESSING_CONFIG_VARIABLE);
+		    UnsafeEnableVersionGuessingSetting::Name);
 	}
 
 	// We are allowed to guess to guess from file paths
@@ -439,6 +441,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 	} else if (res.iceberg_version == 1 && table_metadata.partition_spec) {
 		rest_api_objects::PartitionSpec spec;
 		spec.spec_id = 0;
+		irs::containers::ReserveMore(spec.fields, table_metadata.partition_spec->size());
 		for (auto &field : *table_metadata.partition_spec) {
 			spec.fields.emplace_back(field.Copy());
 		}
@@ -511,6 +514,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 	}
 
 	if (table_metadata.metadata_log) {
+		irs::containers::ReserveMore(res.metadata_log, table_metadata.metadata_log->value.size());
 		for (auto &item : table_metadata.metadata_log->value) {
 			res.metadata_log.emplace_back(item.metadata_file, timestamp_ms_t(item.timestamp_ms));
 		}
@@ -618,7 +622,7 @@ JSONMutableValue IcebergTableMetadata::SnapshotsToJSON(JSONWriter &writer) const
 	auto snapshots_array = writer.CreateArray();
 	for (auto &it : snapshots) {
 		auto &snapshot = it.second;
-		auto snapshot_rest_object = snapshot.ToRESTObject(*this);
+		auto snapshot_rest_object = snapshot.ToRESTObject();
 		snapshots_array.Append(snapshot_rest_object.ToJSON(writer));
 	}
 	return snapshots_array;

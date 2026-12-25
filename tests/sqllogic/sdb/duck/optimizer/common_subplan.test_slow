@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -8,7 +7,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-pragma explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 # this should be automatically detected and materialized
 query

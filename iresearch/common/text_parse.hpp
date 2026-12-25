@@ -23,7 +23,9 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -59,9 +61,7 @@ inline uint64_t EightDigits(uint64_t chunk) {
 }
 
 [[gnu::always_inline]] inline bool SwarDigits(const char *value, idx_t count, uint64_t &out) {
-	uint64_t chunk;
-	memcpy(&chunk, value, sizeof(chunk));
-	return ChunkDigits(chunk, count, out);
+	return ChunkDigits(absl::little_endian::Load64(value), count, out);
 }
 
 inline bool ScalarDigits(const char *value, idx_t count, uint64_t &out) {
@@ -88,11 +88,10 @@ inline bool ScalarDigits(const char *value, idx_t count, uint64_t &out) {
 			}
 			return size;
 		}
-		uint64_t chunk;
-		memcpy(&chunk, value + pos, sizeof(chunk));
+		const auto chunk = absl::little_endian::Load64(value + pos);
 		const uint64_t found = SwarWord::MaybeZeroBytes(chunk ^ pattern);
 		if (found) {
-			return MinValue<idx_t>(pos + (std::countr_zero(found) >> 3), size);
+			return std::min<idx_t>(pos + (std::countr_zero(found) >> 3), size);
 		}
 	}
 	return size;
@@ -174,8 +173,7 @@ struct SplitNumber {
 [[gnu::always_inline]] inline bool JoinedDigits(const SplitNumber &split, const char *limit, uint64_t &out) {
 	const char *digits = split.digits;
 	if (split.dot && split.remaining <= 9 && digits + 8 <= limit) {
-		uint64_t chunk;
-		memcpy(&chunk, digits, sizeof(chunk));
+		auto chunk = absl::little_endian::Load64(digits);
 		const uint64_t integer_bytes = ~uint64_t(0) >> (64 - 8 * split.integer_digits);
 		chunk = (chunk & integer_bytes) | ((chunk >> 8) & ~integer_bytes);
 		if (split.remaining == 9) {
@@ -232,10 +230,8 @@ template <class T>
 	if (size != 10) {
 		return false;
 	}
-	uint64_t head;
-	uint64_t tail;
-	memcpy(&head, value, sizeof(head));
-	memcpy(&tail, value + 2, sizeof(tail));
+	const auto head = absl::little_endian::Load64(value);
+	const auto tail = absl::little_endian::Load64(value + 2);
 	if (((head >> 32) & 0xFF) != '-' || (head >> 56) != '-') {
 		return false;
 	}
@@ -266,8 +262,7 @@ template <class T>
 	if (!FastDate(value, 10, date)) {
 		return false;
 	}
-	uint64_t clock;
-	memcpy(&clock, value + 11, sizeof(clock));
+	const auto clock = absl::little_endian::Load64(value + 11);
 	static constexpr uint64_t COLONS = 0x0000FF0000FF0000ULL;
 	if ((clock & COLONS) != 0x00003A00003A0000ULL) {
 		return false;
@@ -493,6 +488,9 @@ private:
 		while (pos < len) {
 			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
+					if constexpr (!EXPONENT) {
+						return false;
+					}
 					const bool number_before_period = pos > start_pos;
 					pos++;
 					const idx_t start_digit = pos;
@@ -516,6 +514,9 @@ private:
 					}
 				}
 				if (absl::ascii_isspace(buf[pos])) {
+					if (pos == start_pos) {
+						return false;
+					}
 					while (++pos < len) {
 						if (!absl::ascii_isspace(buf[pos])) {
 							return false;
@@ -1101,18 +1102,16 @@ private:
 						i++;
 						continue;
 					}
-					const int high = Blob::HexValue(c);
-					if (high < 0) {
+					if (!absl::IsHexDigit(c)) {
 						return Failed(TextFailure::HEX_DIGIT, i);
 					}
 					if (i + 1 == size) {
 						return Failed(TextFailure::ODD_DIGITS, i);
 					}
-					const int low = Blob::HexValue(value[i + 1]);
-					if (low < 0) {
+					if (!absl::IsHexDigit(value[i + 1])) {
 						return Failed(TextFailure::HEX_DIGIT, i + 1);
 					}
-					emit(static_cast<char>((high << 4) + low));
+					emit(static_cast<char>(absl::HexDigitValue(c) << 4 | absl::HexDigitValue(value[i + 1])));
 					i += 2;
 				}
 				bytes = written;
@@ -1156,12 +1155,10 @@ private:
 					if (i + 3 >= size) {
 						return Failed(TextFailure::UNTERMINATED, i);
 					}
-					const int high = Blob::HexValue(value[i + 2]);
-					const int low = Blob::HexValue(value[i + 3]);
-					if (value[i + 1] != 'x' || high < 0 || low < 0) {
+					if (value[i + 1] != 'x' || !absl::IsHexDigit(value[i + 2]) || !absl::IsHexDigit(value[i + 3])) {
 						return Failed(TextFailure::ESCAPE, i);
 					}
-					emit(static_cast<char>((high << 4) + low));
+					emit(static_cast<char>(absl::HexDigitValue(value[i + 2]) << 4 | absl::HexDigitValue(value[i + 3])));
 					i += 4;
 				} else if (byte <= 127) {
 					emit(static_cast<char>(byte));
@@ -1221,6 +1218,9 @@ private:
 					return Failed(TextFailure::SYNTAX, ptr - value);
 				}
 				ptr++;
+				if (ptr != end && (*ptr == '+' || *ptr == '-' || absl::ascii_isspace(*ptr))) {
+					return Failed(TextFailure::SYNTAX, ptr - value);
+				}
 			}
 			if (STRICT && LeadingZero(ptr, end - ptr)) {
 				return Failed(TextFailure::SYNTAX, ptr + 1 - value);

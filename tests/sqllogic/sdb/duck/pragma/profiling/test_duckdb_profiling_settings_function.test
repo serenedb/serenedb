@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -15,13 +14,13 @@ profiling_output
 tracked_metrics
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test_profiling_output.json';
+SET profiling_output='${__TEST_DIR__}/test_profiling_output.json';
 
 statement ok
-PRAGMA profiling_coverage='ALL';
+SET profiling_coverage='ALL';
 
 statement ok
 SET tracked_metrics = ['query.cpu_time'];
@@ -32,4 +31,4 @@ SELECT * EXCLUDE(description) FROM sdb_profiling_settings();
 enable_profiling	json
 profiling_coverage	ALL
 profiling_output	<slt:ignore>/test_profiling_output.json
-tracked_metrics	{query.cpu_time}
+tracked_metrics	[query.cpu_time]

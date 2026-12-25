@@ -74,7 +74,7 @@ public:
 			}
 			producer_threads += threads.GetIndex();
 		}
-		return producer_threads == 0 ? max_threads : MinValue(max_threads, producer_threads);
+		return producer_threads == 0 ? max_threads : std::min(max_threads, producer_threads);
 	}
 
 	//! Signal that the pipeline of this action no longer reads from the exchange - the merge into must not block on
@@ -415,8 +415,10 @@ public:
 		if (matched_rows->Register(matched, row_id_index) == count) {
 			return;
 		}
-		const auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
+		auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
 		if (on_conflict_update) {
+			extra_info["hint"] = "Ensure that no rows proposed for insertion within the same command have duplicate "
+			                     "constrained values.";
 			throw InvalidInputException(extra_info, "ON CONFLICT DO UPDATE command cannot affect row a second time");
 		}
 		throw InvalidInputException(

@@ -57,11 +57,6 @@
         "default": "LogicalDependencyList()"
       },
       {
-        "id": 110,
-        "name": "extension_name",
-        "type": "Identifier"
-      },
-      {
         "id": 111,
         "name": "qualified_name",
         "serialize_property": "qualified_name",
@@ -221,8 +216,9 @@
       },
       {
         "id": 205,
-        "name": "sort_keys",
-        "type": "std::vector<ParsedExpression*>"
+        "name": "sort_key_expressions",
+        "type": "std::vector<ParsedExpression*>",
+        "status": "deleted"
       },
       {
         "id": 206,
@@ -235,6 +231,11 @@
         "type": "idx_t",
         "default": 0,
         "version": "sdb_v1"
+      },
+      {
+        "id": 16585,
+        "name": "sort_keys",
+        "type": "std::vector<OrderByNode>"
       }
     ],
     "methods": {
@@ -344,6 +345,31 @@
     }
   },
   {
+    "class": "DomainInfo",
+    "includes": [
+      "iresearch/parser/parsed_data/domain_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "default_value",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "default": "nullptr"
+      },
+      {
+        "id": 101,
+        "name": "constraints",
+        "type": "std::vector<std::unique_ptr<Constraint>>"
+      },
+      {
+        "id": 102,
+        "name": "base_domain_oid",
+        "type": "idx_t",
+        "default": "0"
+      }
+    ]
+  },
+  {
     "class": "CreateTypeInfo",
     "base": "CreateInfo",
     "enum": "TYPE_ENTRY",
@@ -362,6 +388,13 @@
         "name": "logical_type",
         "property": "type",
         "type": "LogicalType"
+      },
+      {
+        "id": 16586,
+        "name": "domain_info",
+        "type": "std::unique_ptr<DomainInfo>",
+        "default": "nullptr",
+        "version": "sdb_v1"
       }
     ],
     "methods": {

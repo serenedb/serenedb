@@ -1,10 +1,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
@@ -21,6 +23,7 @@ constexpr idx_t kRemoteMinClaimBodyBytes = 16 * 1024 * 1024;
 //! Names children as DuckDB names columns, which the multi file reader maps by name
 void DeduplicateChildNames(ArrowSchema &schema) {
 	std::vector<std::string> names;
+	names.reserve(schema.n_children);
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		const auto name = schema.children[i]->name;
 		names.push_back(name && name[0] ? name : absl::StrCat("v", i));
@@ -40,8 +43,8 @@ void DeduplicateChildNames(ArrowSchema &schema) {
 
 std::pair<idx_t, idx_t> PartRows(idx_t length, idx_t part, idx_t parts) {
 	const auto rows = AlignValue<idx_t, STANDARD_VECTOR_SIZE>((length + parts - 1) / parts);
-	const auto begin = MinValue<idx_t>(rows * part, length);
-	return {begin, MinValue<idx_t>(begin + rows, length)};
+	const auto begin = std::min<idx_t>(rows * part, length);
+	return {begin, std::min<idx_t>(begin + rows, length)};
 }
 
 struct BatchSlice {
@@ -63,6 +66,7 @@ void SliceBatch(std::shared_ptr<ArrowArrayWrapper> batch, idx_t begin, idx_t end
 	const auto &source = batch->arrow_array;
 	auto slice = std::make_unique<BatchSlice>();
 	slice->children.resize(static_cast<idx_t>(source.n_children));
+	irs::containers::ReserveMore(slice->child_pointers, slice->children.size());
 	for (idx_t i = 0; i < slice->children.size(); i++) {
 		auto &child = slice->children[i];
 		child = *source.children[i];
@@ -168,12 +172,13 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 	std::vector<BlockRange> split;
 	for (auto &claim : claims) {
 		const auto parts =
-		    MinValue<idx_t>(parts_per_claim, static_cast<idx_t>(blocks[claim.begin].body_length) / min_claim_bytes);
+		    std::min<idx_t>(parts_per_claim, static_cast<idx_t>(blocks[claim.begin].body_length) / min_claim_bytes);
 		if (claim.end != claim.begin + 1 || parts < 2 || !reader.PlainRecordBatch(blocks[claim.begin])) {
 			split.push_back(std::move(claim));
 			continue;
 		}
 		auto shared = std::make_shared<SharedBatch>();
+		irs::containers::ReserveMore(split, parts);
 		for (idx_t part = 0; part < parts; part++) {
 			split.push_back(BlockRange {claim.begin, claim.end, part, parts, shared});
 		}
@@ -211,7 +216,7 @@ idx_t ArrowFile::ClaimCount() const {
 	if (stream_claims) {
 		return stream_threads;
 	}
-	return MaxValue<idx_t>(claims.size(), 1);
+	return std::max<idx_t>(claims.size(), 1);
 }
 
 bool ArrowFile::HasFooter() const {
@@ -344,7 +349,14 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	lstate.local_arrow_local_state.reset();
 	lstate.local_arrow_global_state.reset();
 	lstate.block_reader_open = false;
-	lstate.block_reader = factory->OpenReader();
+	std::unique_ptr<IPCFileStreamReader> adopted;
+	{
+		absl::MutexLock guard(reader_lock);
+		if (!StreamClaims() && factory->reader) {
+			adopted = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+		}
+	}
+	lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
 	LoadIndex(*lstate.block_reader);
 	InitializeScanData(lstate, std::make_shared<BlockScanFactory>(*this, lstate));
 	if (read_columns) {
@@ -408,7 +420,7 @@ void ArrowFile::PrepareScan(ClientContext &context, ArrowFileLocalState &lstate)
 			if (!factory->reader) {
 				throw InternalException("ArrowFile counted a file whose reader was moved");
 			}
-			lstate.count_owned_reader.reset(static_cast<IPCFileStreamReader *>(factory->reader.release()));
+			lstate.count_owned_reader = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
 			lstate.count_reader = lstate.count_owned_reader.get();
 			return;
 		}
@@ -435,6 +447,9 @@ AsyncResult ArrowFile::ScheduleIO(ArrowFileLocalState &lstate) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
 	auto &reader = *lstate.block_reader;
+	if (reader.TryFetchBlocksWithoutWaiting()) {
+		return SourceResultType::HAVE_MORE_OUTPUT;
+	}
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	io_tasks.push_back(std::make_unique<CallbackAsyncTask>([&reader] { reader.FetchBlocks(); }, reader.BlockBytes()));
 	return AsyncResult::FromTasks(std::move(io_tasks), TaskSchedulerType::ASYNC);
@@ -459,7 +474,7 @@ void ArrowFile::Scan(ClientContext &context, ArrowFileLocalState &lstate, option
 				return;
 			}
 		}
-		const auto count = MinValue<idx_t>(lstate.count_rows_left, STANDARD_VECTOR_SIZE);
+		const auto count = std::min<idx_t>(lstate.count_rows_left, STANDARD_VECTOR_SIZE);
 		chunk.SetChildCardinality(count);
 		lstate.count_rows_left -= count;
 		return;
@@ -646,13 +661,13 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 
 double ArrowFile::Progress() const {
 	if (!claims.empty()) {
-		const auto started = MinValue<idx_t>(next_claim.load(), claims.size());
+		const auto started = std::min<idx_t>(next_claim.load(), claims.size());
 		return 100.0 * static_cast<double>(started) / static_cast<double>(claims.size());
 	}
 	if (file_size == 0) {
 		return 100;
 	}
-	const auto offset = MinValue<idx_t>(progress_offset->load(), file_size);
+	const auto offset = std::min<idx_t>(progress_offset->load(), file_size);
 	return 100.0 * static_cast<double>(offset) / static_cast<double>(file_size);
 }
 

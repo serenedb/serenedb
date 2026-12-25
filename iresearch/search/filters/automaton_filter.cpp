@@ -20,6 +20,8 @@
 
 #include "automaton_filter.hpp"
 
+#include <memory>
+
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -57,8 +59,8 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * GetBoost(), options().merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
+                                                options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   auto terms = options().source->Iterator(*reader);
   SDB_ASSERT(terms);

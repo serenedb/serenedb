@@ -134,7 +134,8 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 
 		std::vector<ColumnBinding> insert_bindings;
 		std::vector<LogicalType> insert_types;
-		if (!action.default_values && action.expressions.empty()) {
+		const bool listed = !action.expressions.empty();
+		if (!action.default_values && !listed) {
 			// no expressions: *
 			// expand source bindings
 			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
@@ -144,11 +145,20 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		if (!inserts_checked) {
 			RequireColumns(table, target, AclMode::Insert,
 			               std::span<const LogicalIndex>(named_column_map)
-			                   .first(MinValue<idx_t>(action.expressions.size(), named_column_map.size())));
+			                   .first(std::min<idx_t>(action.expressions.size(), named_column_map.size())));
 		}
+		OmitRemoteDefaults(table, named_column_map, std::span(&action.expressions, 1), column_index_map);
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
 			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
+			if (!inserts_checked && column.Generated() &&
+			    action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
+				if (listed) {
+					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
+					                      column.Name().GetIdentifierName());
+				}
+				throw BinderException("Cannot insert into a generated column \"%s\"", column.Name().GetIdentifierName());
+			}
 
 			InsertBinder insert_binder(*this, context);
 			insert_binder.target_type = table.GetExpectedTypeForInsert(column);
@@ -180,6 +190,9 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			phys_idx++;
 		}
 		ComputeStoredGeneratedColumns(table, result->expressions);
+		if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
+			result->columns = EraseOmitted(column_index_map, result->expressions);
+		}
 		break;
 	}
 	case MergeActionType::MERGE_ERROR: {

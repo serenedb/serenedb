@@ -8,7 +8,7 @@ namespace duckdb {
 void LookupTaskOutput::ResetFound(ClientContext &context, const std::vector<LogicalType> &types, idx_t count) {
 	if (found.ColumnCount() == 0 || found.GetCapacity() < count) {
 		found.Destroy();
-		found.Initialize(context, types, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		found.Initialize(context, types, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		found_rows.resize(found.GetCapacity());
 	}
 	found.Reset();
@@ -56,8 +56,9 @@ private:
 
 } // namespace
 
-void RunLookupTasks(ClientContext &context, idx_t tasks, idx_t count, const std::function<void(idx_t, idx_t)> &step) {
-	TaskExecutor executor(context);
+void RunLookupTasks(ClientContext &context, idx_t tasks, idx_t count, const std::function<void(idx_t, idx_t)> &step,
+                    TaskSchedulerType pool) {
+	TaskExecutor executor(context, pool);
 	std::atomic<idx_t> next {0};
 	for (idx_t t = 0; t < tasks; t++) {
 		executor.ScheduleTask(std::make_unique<LookupTask>(executor, t, count, next, step));

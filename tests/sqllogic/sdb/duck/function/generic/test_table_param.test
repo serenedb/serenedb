@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test stats function
+
+# scalar stats
+
+statement ok
+create table a (i double, j double);
+
+statement ok
+insert into a values (1, 10), (42, 420);
+
+statement ok
+EXPLAIN SELECT * FROM summary((SELECT * FROM a))
+
+# serened writes a whole DOUBLE without .0, as PostgreSQL does
+query rowsort
+SELECT * FROM summary((SELECT * FROM a))
+----
+[1, 10]	1	10
+[42, 420]	42	420
+
+statement ok
+SET threads=4
+
+# as above
+query rowsort
+SELECT * FROM summary((SELECT * FROM a))
+----
+[1, 10]	1	10
+[42, 420]	42	420

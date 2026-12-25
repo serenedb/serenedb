@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3017
 show-column-names false
 
 # description: Test to ensure TRY inside a filter does not mutate the output data
@@ -124,6 +123,10 @@ INSERT INTO t_decimal VALUES (0.00, 5.00);
 statement ok
 INSERT INTO t_decimal VALUES (NULL, 7.00);
 
+# ieee_floating_point_ops = false is serened's default: a division by zero fails, as in PostgreSQL
+statement ok
+SET ieee_floating_point_ops = false;
+
 # Filter where TRY(c1 / c0) IS NULL (errors or NULL inputs)
 query
 SELECT c0, c1
@@ -131,6 +134,7 @@ FROM t_decimal
 WHERE TRY(c1 / c0) IS NULL
 ORDER BY c0 NULLS LAST;
 ----
+0.00	5.00
 NULL	7.00
 
 # VARCHAR with failing cast

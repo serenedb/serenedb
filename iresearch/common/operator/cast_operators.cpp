@@ -1142,7 +1142,7 @@ static bool TryCastTimestampBase(const SRC &input, DST &result, bool strict = tr
 }
 
 template <typename SRC, typename DST>
-static DST CastTimestampOperation(const SRC &input, const std::string &error_message) {
+static DST CastTimestampOperation(const SRC &input, const char *error_message) {
 	DST result;
 	if (!TryCast::Operation(input, result)) {
 		throw ConversionException(error_message);
@@ -1155,10 +1155,9 @@ static DST CastTimestampPrecisionOperation(const SRC &input) {
 	return CastTimestampOperation<SRC, DST>(input, "Could not convert Timestamp to higher precision.");
 }
 
-template <typename SRC, typename DST>
-static DST CastTimestampTargetOperation(const SRC &input) {
-	return CastTimestampOperation<SRC, DST>(
-	    input, absl::StrCat("Could not convert Timestamp to ", magic_enum::enum_name(GetTypeId<DST>()), "."));
+template <typename SRC>
+static date_t CastTimestampDateOperation(const SRC &input) {
+	return CastTimestampOperation<SRC, date_t>(input, "Could not convert Timestamp to DATE.");
 }
 
 template <typename SRC>
@@ -1460,7 +1459,7 @@ timestamp_t Cast::Operation(timestamp_ms_t input) {
 
 template <>
 date_t Cast::Operation(timestamp_ms_t input) {
-	return CastTimestampTargetOperation<timestamp_ms_t, date_t>(input);
+	return CastTimestampDateOperation(input);
 }
 
 template <>
@@ -1525,7 +1524,7 @@ timestamp_t Cast::Operation(timestamp_sec_t input) {
 
 template <>
 date_t Cast::Operation(timestamp_ns_t input) {
-	return CastTimestampTargetOperation<timestamp_ns_t, date_t>(input);
+	return CastTimestampDateOperation(input);
 }
 
 template <>
@@ -1550,7 +1549,7 @@ timestamp_ns_t Cast::Operation(timestamp_sec_t input) {
 
 template <>
 date_t Cast::Operation(timestamp_sec_t input) {
-	return CastTimestampTargetOperation<timestamp_sec_t, date_t>(input);
+	return CastTimestampDateOperation(input);
 }
 
 template <>
@@ -2216,12 +2215,13 @@ string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width, uint8_
 //===--------------------------------------------------------------------===//
 template <class T, class OP = NumericHelper>
 bool TryCastBoolToDecimal(bool input, T &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-	if (width > scale) {
-		result = UnsafeNumericCast<T>(input ? OP::POWERS_OF_TEN[scale] : 0);
-		return true;
-	} else {
-		return TryCast::Operation<bool, T>(input, result);
+	if (input && width <= scale) {
+		HandleCastError::AssignError(absl::StrCat("Could not cast value true to DECIMAL(", width, ",", scale, ")"),
+		                             parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		return false;
 	}
+	result = UnsafeNumericCast<T>(input ? OP::POWERS_OF_TEN[scale] : 0);
+	return true;
 }
 
 template <>
@@ -3097,10 +3097,11 @@ bool TryCast::Operation(interval_t input, dtime_t &result, bool strict) {
 
 template <>
 bool TryCast::Operation(timestamp_ms_t input, dtime_ns_t &result, bool strict) {
-	if (!input.IsFinite()) {
+	dtime_t micros;
+	if (!TryCast::Operation(input, micros, strict)) {
 		return false;
 	}
-	return TryCast::Operation(Cast::Operation<timestamp_ms_t, dtime_t>(input), result, strict);
+	return TryCast::Operation(micros, result, strict);
 }
 
 template <>
@@ -3122,10 +3123,11 @@ bool TryCast::Operation(timestamp_ns_t input, timestamp_sec_t &result, bool stri
 
 template <>
 bool TryCast::Operation(timestamp_sec_t input, dtime_ns_t &result, bool strict) {
-	if (!input.IsFinite()) {
+	dtime_t micros;
+	if (!TryCast::Operation(input, micros, strict)) {
 		return false;
 	}
-	return TryCast::Operation(Cast::Operation<timestamp_sec_t, dtime_t>(input), result, strict);
+	return TryCast::Operation(micros, result, strict);
 }
 
 template <>

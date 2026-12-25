@@ -50,7 +50,7 @@ def test_import_sum(shell, generated_file):
     result.check_stdout("126")
 
 
-def test_pragma(shell):
+def test_describe(shell):
     test = (
         ShellTest(shell)
         .statement(".mode csv")
@@ -58,11 +58,11 @@ def test_pragma(shell):
         .statement(".sep |")
         .statement('.nullvalue ""')
         .statement("CREATE TABLE t0(c0 INT);")
-        .statement("PRAGMA table_info('t0');")
+        .statement("DESCRIBE t0;")
     )
 
     result = test.run()
-    result.check_stdout("0|c0|INTEGER|false||false")
+    result.check_stdout("c0|INTEGER|YES|||")
 
 
 def test_system_functions(shell):
@@ -203,6 +203,46 @@ def test_shell_command(shell):
     )
     result = test.run()
     result.check_stdout("quack")
+
+@pytest.mark.parametrize("command", [".shell ", ".system ", "!", "! "])
+def test_system_shell_gets_the_line_as_it_is(shell, command):
+    test = (
+        ShellTest(shell)
+        .statement(f"{command}echo 'quack quack' | tr a-z A-Z")
+        .statement(f'{command}DUCK=mallard; echo "$DUCK"')
+        .statement(f'{command}printf "%s\\n" "a  b"')
+    )
+    result = test.run()
+    assert result.stdout == "QUACK QUACK\nmallard\na  b"
+    assert result.stderr == ""
+
+@pytest.mark.parametrize("command", [".shell exit 3", "!exit 3"])
+def test_system_shell_exit_code(shell, command):
+    result = ShellTest(shell).statement(command).statement("SELECT 'next' AS a").run()
+    result.check_stderr("System command returns 3")
+    result.check_stdout("next")
+
+def test_system_shell_output_order(shell):
+    result = ShellTest(shell, ["-csv"]).statement("SELECT 1 AS a").statement("!echo quack").statement("SELECT 2 AS b").run()
+    assert result.stdout == "a\n1\nquack\nb\n2"
+
+@pytest.mark.parametrize("option", ["-c", "-cmd"])
+def test_system_shell_command_argument(shell, option):
+    result = ShellTest(shell).add_argument(option, "!echo quack").run()
+    assert result.stdout == "quack"
+
+def test_system_shell_positional_argument(shell):
+    result = ShellTest(shell).add_argument(":memory:", "!echo quack", "SELECT 'next' AS a").run()
+    result.check_stdout("quack")
+    result.check_stdout("next")
+
+def test_system_shell_without_a_command(shell):
+    result = ShellTest(shell).statement("!").run()
+    result.check_stderr("Usage: '!CMD ARGS...'")
+
+def test_system_shell_echo(shell):
+    result = ShellTest(shell).statement(".echo on").statement("!echo quack").run()
+    assert result.stdout == "!echo quack\nquack"
 
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_cd(shell, tmp_path):
@@ -351,7 +391,8 @@ def test_pragma_display(shell):
     test = (
         ShellTest(shell)
         .statement("CREATE TABLE table1 (mylittlecolumn INTEGER);")
-        .statement("pragma table_info('table1');")
+        .statement("INSERT INTO table1 VALUES (1);")
+        .statement("pragma storage_info('table1');")
     )
     result = test.run()
     result.check_stdout("mylittlecolumn")
@@ -985,6 +1026,25 @@ def test_echo_command(shell, command):
     result = test.run()
     result.check_stdout('42')
 
+def test_edit_from_a_script(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".edit")
+    )
+    result = test.run()
+    result.check_stderr('Command "edit" is unsupported')
+
+def test_dot_command_with_the_wrong_argument_count(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".bail")
+        .statement("SELECT 42;")
+    )
+    result = test.run()
+    result.check_stderr("Invalid usage of command '.bail'")
+    result.check_stderr("Usage: '.bail on|off'")
+    assert '42' in result.stdout
+
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):
     test = (
@@ -997,7 +1057,7 @@ def test_system_pwd_command(shell):
 def test_profiling_optimizer(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=query_tree_optimizer;")
+        .statement("SET enable_profiling=query_tree_optimizer;")
         .statement("SELECT 42;")
     )
     result = test.run()
@@ -1007,7 +1067,7 @@ def test_profiling_optimizer(shell):
 def test_profiling_optimizer_json(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=json;")
+        .statement("SET enable_profiling=json;")
         .statement("SELECT 42;")
     )
     result = test.run()
@@ -1326,5 +1386,45 @@ def test_about(shell):
 
     result = test.run()
     result.check_stdout("DuckDB is an in-process analytical database management system designed for fast ")
+
+@pytest.mark.parametrize("command", [
+    ".maxrows 18446744073709551620",
+    ".maxrows 0x10000000000000000",
+    ".maxrows 9223372036854775807K",
+    ".maxrows 10 18446744073709551620",
+    ".width 3 18446744073709551620",
+    ".timer off 18446744073709551620",
+    "\\pset border 18446744073709551620",
+])
+def test_command_number_out_of_range_changes_nothing(shell, command):
+    lines = [".maxrows 5", ".width 7", ".timer on 3", command, ".show", "SELECT * FROM range(10);"]
+    result = ShellTest(shell, ["-bail", "-cmd", ".bail off"]).run_raw("\n".join(lines) + "\n")
+    assert 'is out of range' in result.stderr
+    assert "width: 7" in result.stdout
+    assert "(5 shown)" in result.stdout
+    assert re.search(r"Run Time \(s\): real \d+\.\d{3} ", result.stdout)
+
+@pytest.mark.parametrize("number, in_range", [
+    ("9223372036854775807", True),
+    ("9223372036854775808", False),
+    ("0x7fffffffffffffff", True),
+    ("0x8000000000000000", False),
+    ("-9223372036854775808", True),
+    ("-9223372036854775809", False),
+    ("8589934591GiB", True),
+    ("8589934592GiB", False),
+    ("-8589934592GiB", True),
+])
+def test_command_number_limits(shell, number, in_range):
+    result = ShellTest(shell).statement(f".timer on {number}").run()
+    if in_range:
+        result.check_stderr(".timer DIGITS must be between 0 and 9")
+    else:
+        result.check_stderr(f'The number "{number}" is out of range')
+
+@pytest.mark.parametrize("number, expected", [("7", 7), ("+7", 7), ("0x1f", 31), ("2K", 2000), ("2kib", 2048), ("x", 0)])
+def test_command_number_forms(shell, number, expected):
+    result = ShellTest(shell).statement(f".maxrows {number}").statement(".maxrows").run()
+    result.check_stdout(f"current max rows: {expected}")
 
 # fmt: on

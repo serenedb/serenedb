@@ -117,12 +117,12 @@ public:
 		skip_filter_pushdown = true;
 	};
 
+	//! Should we not bother pushing down filters?
+	bool skip_filter_pushdown = false;
 	//! The two input tables (IEJoin materialises both sides)
 	std::vector<std::unique_ptr<GlobalSortedTable>> tables;
 	//! The child that is being materialised (right/1 then left/0)
 	size_t child;
-	//! Should we not bother pushing down filters?
-	bool skip_filter_pushdown = false;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 };
@@ -199,7 +199,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(Pipeline &pipeline, Event &event, Clie
                                           OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<IEJoinGlobalState>();
 	if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
-		(void)filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
+		filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
 	}
 	auto &table = *gstate.tables[gstate.child];
 
@@ -307,7 +307,9 @@ public:
 	}
 
 	bool TryPrepareNextStage();
-	bool TryNextTask(TaskPtr &task, Task &task_local);
+	//! Finish the current task (if any), advance the stage if that was its last task, and try to get the next task.
+	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
+	bool TryNextTaskLocked(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	void ExecuteLiTask(ClientContext &client);
 	void ExecutePermutationTask(ClientContext &client);
@@ -322,6 +324,8 @@ public:
 
 	//! The processing stage
 	std::atomic<IEJoinSourceStage> stage;
+	//! Stop producing tasks
+	std::atomic<bool> stopped;
 	//! The the number of tasks per stage.
 	std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_tasks;
 	//! The the first task in the stage, all values are initialized to 0.
@@ -334,8 +338,6 @@ public:
 	std::atomic<idx_t> started;
 	//! The number of tasks finished.
 	std::atomic<idx_t> finished;
-	//! Stop producing tasks
-	std::atomic<bool> stopped;
 	//! The number of completed tasks for each stage
 	std::array<std::atomic<idx_t>, static_cast<size_t>(IEJoinSourceStage::DONE) + 1> completed;
 	//! The progress of the tasks
@@ -368,7 +370,7 @@ protected:
 
 IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, ClientContext &client,
                                                  IEJoinGlobalState &gsink)
-    : op(op), gsink(gsink), stage(IEJoinSourceStage::INIT), started(0), finished(0), stopped(false) {
+    : op(op), gsink(gsink), stage(IEJoinSourceStage::INIT), stopped(false), started(0), finished(0) {
 	auto &left_table = *gsink.tables[0];
 	auto &right_table = *gsink.tables[1];
 
@@ -484,7 +486,10 @@ public:
 		return !joiner && !left_matches && !right_matches;
 	}
 
-	bool TryAssignTask();
+	//! Release the local state of the current task (if any)
+	void FinishTask();
+	//! Set up the local state for executing a task acquired through IEJoinGlobalSourceState::TryNextTaskLocked
+	void InitializeTask();
 	//! Reports the progress of the current task
 	void UpdateProgress() {
 		if (!task) {
@@ -603,21 +608,24 @@ public:
 
 	//! Simple Joins
 	idx_t anti_lsel = 0;
+
+	//! Whether this task has produced any rows yet.
+	//! A task that has produced rows must not block waiting for other tasks: the sink may be waiting for it.
+	bool produced = false;
 };
 
-bool IEJoinLocalSourceState::TryAssignTask() {
+void IEJoinLocalSourceState::FinishTask() {
 	// Because downstream operators may be using our internal buffers,
 	// we can't "finish" a task until we are about to get the next one.
-	if (task) {
-		task_progress.Finish(gsource.task_progress);
-		++gsource.GetStageNext(task->stage);
-		left_matches = nullptr;
-		right_matches = nullptr;
+	if (!task) {
+		return;
 	}
+	task_progress.Finish(gsource.task_progress);
+	left_matches = nullptr;
+	right_matches = nullptr;
+}
 
-	if (!gsource.TryNextTask(task, task_local)) {
-		return false;
-	}
+void IEJoinLocalSourceState::InitializeTask() {
 	task_progress.Start();
 
 	auto &gsink = gsource.gsink;
@@ -677,8 +685,6 @@ bool IEJoinLocalSourceState::TryAssignTask() {
 	case IEJoinSourceStage::DONE:
 		break;
 	}
-
-	return true;
 }
 
 void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, InterruptState &interrupt) {
@@ -695,7 +701,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the LHS sub-range
 	if (task->range.first < gsource.left_blocks) {
 		auto range = task->range;
-		range.second = MinValue(gsource.left_blocks, range.second);
+		range.second = std::min(gsource.left_blocks, range.second);
 
 		// LHS has positive rids
 		ExpressionExecutor l_executor(context.client);
@@ -711,7 +717,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the RHS sub-range
 	if (task->range.second > gsource.left_blocks) {
 		auto range = task->range;
-		range.first = MaxValue(gsource.left_blocks, range.first) - gsource.left_blocks;
+		range.first = std::max(gsource.left_blocks, range.first) - gsource.left_blocks;
 		range.second -= gsource.left_blocks;
 
 		// RHS has negative rids
@@ -898,8 +904,6 @@ void IEJoinLocalSourceState::SplitPayloads(DataChunk &chunk) {
 	//	Extract the payloads from a merged chunk
 	auto &op = gsource.op;
 	const auto left_cols = op.children[0].get().GetTypes().size();
-	lpayload.Reset();
-	rpayload.Reset();
 	for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
 		if (col_idx < left_cols) {
 			lpayload.data[col_idx].Reference(chunk.data[col_idx]);
@@ -907,6 +911,8 @@ void IEJoinLocalSourceState::SplitPayloads(DataChunk &chunk) {
 			rpayload.data[col_idx - left_cols].Reference(chunk.data[col_idx]);
 		}
 	}
+	lpayload.SetCardinalityUnsafe(chunk.size());
+	rpayload.SetCardinalityUnsafe(chunk.size());
 }
 
 const SelectionVector *IEJoinLocalSourceState::ApplyArbitraryPredicate(DataChunk &chunk) {
@@ -979,9 +985,17 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 
 			//	Apply any tail conditions
 			if (conditions.size() > 2) {
-				//	Strip out remaining left side duplicates
 				auto sel = ApplyTailConditions();
-				result_count = FilterSemiJoin(sel);
+				if (op.predicate) {
+					result_count = lpayload.size();
+					for (idx_t i = 0; i < result_count; ++i) {
+						lsel[i] = lsel[sel->get_index(i)];
+					}
+					lsel.resize(result_count);
+				} else {
+					//	Strip out remaining left side duplicates
+					result_count = FilterSemiJoin(sel);
+				}
 
 				//	If we filtered out everything, go back for more
 				if (result_count == 0) {
@@ -1050,7 +1064,7 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool 
 
 	//	Scan through Li, merging anything in lsel.
 	//	They are both ordered in the same way, so we can ratchet
-	const auto i = MinValue(joiner->i, joiner->n);
+	const auto i = std::min(joiner->i, joiner->n);
 	auto &anti_i = joiner->anti_i;
 	auto &p = joiner->p;
 	auto &li = joiner->li;
@@ -1189,7 +1203,8 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		op.SliceSortedPayload(rpayload, right_table, *right_iterator, right_chunk_state, right_block_index, rsel,
 		                      *right_scan_state);
 
-		auto sel = ApplyTailConditions();
+		const auto tail_sel = ApplyTailConditions();
+		auto predicate_sel = FlatVector::IncrementalSelectionVector();
 
 		//	If we filtered out everything, go back for more
 		result_count = lpayload.size();
@@ -1200,7 +1215,7 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		//	Apply any arbitrary predicate
 		MergePayloads(chunk);
 		if (op.predicate) {
-			sel = ApplyArbitraryPredicate(chunk);
+			predicate_sel = ApplyArbitraryPredicate(chunk);
 			result_count = chunk.size();
 			if (!result_count) {
 				continue;
@@ -1212,14 +1227,17 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		op.ProjectResult(chunk, result);
 
 		// found matches: mark the found matches if required
+		const auto pair_index = [&](idx_t i) {
+			return tail_sel->get_index(predicate_sel->get_index(i));
+		};
 		if (left_table.found_match) {
 			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(left_table.found_match[left_base + lsel[sel->get_index(i)]], true);
+				StoreRacy(left_table.found_match[left_base + lsel[pair_index(i)]], true);
 			}
 		}
 		if (right_table.found_match) {
 			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(right_table.found_match[right_base + rsel[sel->get_index(i)]], true);
+				StoreRacy(right_table.found_match[right_base + rsel[pair_index(i)]], true);
 			}
 		}
 		result.Verify(context.client.db);
@@ -1241,7 +1259,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L1)] = 1;
 
 	//	MATERIALIZE_L1
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = MaxValue<idx_t>(l1_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = std::max<idx_t>(l1_tasks, 1);
 
 	//	EXTRACT_LI
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] = 1;
@@ -1257,7 +1275,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L2)] = 1;
 
 	//	MATERIALIZE_L2
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = MaxValue<idx_t>(l2_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = std::max<idx_t>(l2_tasks, 1);
 
 	//	EXTRACT_P
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = 1;
@@ -1330,19 +1348,20 @@ void IEJoinGlobalSourceState::FinishTask(TaskPtr task) {
 	}
 
 	++finished;
+	++GetStageNext(task->stage);
 }
 
-bool IEJoinGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
-	absl::MutexLock guard(lock);
+bool IEJoinGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
 	FinishTask(task);
+	task = nullptr;
 
-	if (!HasMoreTasks()) {
-		task = nullptr;
-		return false;
+	//	If that was the last task of the stage, move on and wake up the tasks waiting for the next stage
+	if (TryPrepareNextStage() || stage == IEJoinSourceStage::DONE) {
+		UnblockTasks();
 	}
 
-	if (TryPrepareNextStage()) {
-		UnblockTasks();
+	if (!HasMoreTasks()) {
+		return false;
 	}
 
 	if (TryNextTask(task_local)) {
@@ -1350,8 +1369,6 @@ bool IEJoinGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
 		++started;
 		return true;
 	}
-
-	task = nullptr;
 
 	return false;
 }
@@ -1377,16 +1394,16 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 
 	switch (stage.load()) {
 	case IEJoinSourceStage::SINK_L1:
-		task.range.first = MinValue(task.thread_idx * per_thread, left_blocks + right_blocks);
-		task.range.second = MinValue(task.range.first + per_thread, left_blocks + right_blocks);
+		task.range.first = std::min(task.thread_idx * per_thread, left_blocks + right_blocks);
+		task.range.second = std::min(task.range.first + per_thread, left_blocks + right_blocks);
 		break;
 	case IEJoinSourceStage::FINALIZE_L1:
 	case IEJoinSourceStage::MATERIALIZE_L1:
 	case IEJoinSourceStage::EXTRACT_LI:
 		break;
 	case IEJoinSourceStage::SINK_L2:
-		task.range.first = MinValue(task.thread_idx * per_thread, l1->BlockCount());
-		task.range.second = MinValue(task.range.first + per_thread, l1->BlockCount());
+		task.range.first = std::min(task.thread_idx * per_thread, l1->BlockCount());
+		task.range.second = std::min(task.range.first + per_thread, l1->BlockCount());
 		break;
 	case IEJoinSourceStage::FINALIZE_L2:
 	case IEJoinSourceStage::MATERIALIZE_L2:
@@ -1394,7 +1411,7 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 		break;
 	case IEJoinSourceStage::INNER: {
 		task.range.first = task.thread_idx * per_thread;
-		task.range.second = MinValue(task.range.first + per_thread, l2_blocks);
+		task.range.second = std::min(task.range.first + per_thread, l2_blocks);
 		break;
 	}
 	case IEJoinSourceStage::OUTER:
@@ -1460,16 +1477,37 @@ SourceResultType PhysicalIEJoin::GetDataInternal(ExecutionContext &context, Data
 	// Any call to GetData must produce tuples, otherwise the pipeline executor thinks that we're done
 	// Therefore, we loop until we've produced tuples, or until the operator is actually done
 	while (gsource.stage != IEJoinSourceStage::DONE && result.size() == 0) {
-		if (!lsource.TaskFinished() || lsource.TryAssignTask()) {
-			lsource.ExecuteTask(context, result, input.interrupt_state);
-			lsource.UpdateProgress();
-		} else {
-			absl::MutexLock guard(gsource.lock);
-			if (gsource.TryPrepareNextStage() || gsource.stage == IEJoinSourceStage::DONE) {
-				gsource.UnblockTasks();
-			} else {
-				return gsource.BlockSource(input.interrupt_state);
+		if (lsource.TaskFinished()) {
+			{
+				// Finish the current task, advance the stage if it was the last one, look for the next task and
+				// decide what to do without one, all under a single acquisition of the lock: the decision to block
+				// has to be made under the same lock as the failed search, or the unblock could slip in between
+				// and no one would ever wake this task up again.
+				absl::MutexLock guard(gsource.lock);
+				lsource.FinishTask();
+				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local)) {
+					if (gsource.stage == IEJoinSourceStage::DONE) {
+						break;
+					}
+					if (lsource.produced) {
+						// The remaining tasks can only start once the other tasks of this stage have finished.
+						// This task has already handed rows to the sink, which may in turn be waiting for this task
+						// (e.g., a partitioned COPY cannot flush until every producer has combined), so blocking
+						// here could deadlock: let the tasks that are still running finish the join instead.
+						return SourceResultType::FINISHED;
+					}
+					// there are more tasks available, but we can't execute them yet
+					// block the source
+					return gsource.BlockSource(input.interrupt_state);
+				}
 			}
+			// Set up the task outside the lock: it allocates per-task state
+			lsource.InitializeTask();
+		}
+		lsource.ExecuteTask(context, result, input.interrupt_state);
+		lsource.UpdateProgress();
+		if (result.size() != 0) {
+			lsource.produced = true;
 		}
 	}
 	return result.size() == 0 ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;

@@ -12,7 +12,7 @@ import RailroadSource from './set.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `SET` statement modifies the provided SereneDB [configuration option](../../settings.md) at the specified scope.
+The `SET` statement modifies the provided SereneDB [configuration option](../../settings.md) at the specified scope. To store a value of your own for the session and read it in queries, use [`SET VARIABLE`](./set-variable.md) instead.
 
 ## Examples
 
@@ -74,7 +74,7 @@ Run the I/O of one transaction's queries without async tasks:
 
 ### Time Zone
 
-`SET TIME ZONE` sets the `TimeZone` option. It takes a zone name such as `'Europe/Berlin'` or `'UTC'`, a number of hours east of Greenwich such as `5` or `-3.5`, or an interval such as `INTERVAL '+05:30' HOUR TO MINUTE` or `INTERVAL '5' HOUR` for a fixed offset east of Greenwich. A zone name written as an offset, such as `'+05:00'`, counts hours west of Greenwich, as POSIX time zone names do. A zone the server does not know is an error, and so is a number or interval of 24 hours or more either way.
+`SET TIME ZONE` sets the `TimeZone` option. It takes a zone name such as `'Europe/Berlin'` or `'UTC'`, a number of hours east of Greenwich such as `5` or `-3.5`, or an interval such as `INTERVAL '+05:30' HOUR TO MINUTE` or `INTERVAL '5' HOUR` for a fixed offset east of Greenwich. A zone name written as an offset, such as `'+05:00'`, counts hours west of Greenwich, as POSIX time zone names do. A zone the server does not know is an error, and so is a number or interval of 24 hours or more either way. `SET LOCAL TIME ZONE` and `SET SESSION TIME ZONE`, like `SET LOCAL SCHEMA` and `SET SESSION SCHEMA`, take the scope as the other options do.
 
 <SqlLogicTest id="reference/sql/statements/set/time_zone" />
 
@@ -100,7 +100,7 @@ Configuration options can have different scopes:
 
 When not specified, the default scope for the configuration option is used; the Scope column of [All settings](../../settings.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `memory_limit`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads` and `async_threads` take all three scopes, see [Threads](#threads) and [Async threads](#async-threads).
 
-Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The Context column of [All settings](../../settings.md#configuration-reference) gives the options that require a superuser at every scope.
+Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The Context column of [All settings](../../settings.md#configuration-reference) gives the options that require a superuser at every scope. To give sessions a starting value, store it for a role or a database, as [Defaults for roles and databases](../../../operate/configure.md#defaults-for-roles-and-databases) shows.
 
 ## Custom parameters
 

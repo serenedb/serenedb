@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/security/privileges
-title: Privileges
+title: "Privileges: grant and revoke access"
+sidebar_label: Privileges
 description: "Grant and revoke privileges on tables, schemas and functions in SereneDB. Restrict access by column, transfer ownership and use predefined roles."
 sidebar_position: 4
 split: headings
@@ -45,7 +46,9 @@ Each overload of a function or procedure has its own owner and privileges: `GRAN
 
 A statement's table and column privileges are checked once it is fully analyzed, so a statement that also names a column or table that does not exist reports that error rather than the missing privilege.
 
-`USAGE` on a schema is needed to use any object in it: a role with `SELECT` on `s.t` but no `USAGE` on `s` gets `permission denied for schema s`. As in PostgreSQL, `public` grants `USAGE` to everyone, and a view reads its sources with its owner's privileges, so reading through a view needs `USAGE` only on the view's own schema, and so does describing its columns. The expressions a table stores, its column defaults, `CHECK` constraints, generated columns and index expressions, need no `USAGE` on the schemas they name from a role that inserts or updates rows; that role still needs `USAGE` or `UPDATE` on a sequence a default advances and `EXECUTE` on the functions they call. Index expressions run when a row is inserted or an update changes a column an index uses, so only those writes need `EXECUTE` on the functions in them.
+`USAGE` on a schema is needed to use any object in it: a role with `SELECT` on `s.t` but neither `USAGE` nor `CREATE` on `s` gets the error that schema `s` does not exist, where PostgreSQL reports `permission denied for schema s`. With `CREATE` alone, SereneDB reports that too. As in PostgreSQL, `public` grants `USAGE` to everyone, and a view reads its sources with its owner's privileges, so reading through a view needs `USAGE` only on the view's own schema, and so does describing its columns. The expressions a table stores, its column defaults, `CHECK` constraints, generated columns and index expressions, need no `USAGE` on the schemas they name from a role that inserts or updates rows; that role still needs `USAGE` or `UPDATE` on a sequence a default advances and `EXECUTE` on the functions they call. Index expressions run when a row is inserted or an update changes a column an index uses, so only those writes need `EXECUTE` on the functions in them.
+
+[`CREATE SCHEMA`](../../reference/sql/statements/create-schema.md) shows how to create a schema and grant `USAGE` on it.
 
 `USAGE` on a [foreign server](../../reference/sql/statements/create-server.md#privileges) is checked whenever a query reads through it, in any database. Creating a server needs `USAGE` on its foreign-data wrapper in the database the session is connected to, which only superusers hold until one grants it with `GRANT USAGE ON FOREIGN DATA WRAPPER`. Such a grant lets the role create `postgres_fdw` servers that connect wherever their options point, with a password of their own and no secrets or server files; the [rules for servers owned by roles without `SUPERUSER`](../../reference/sql/statements/create-server.md#servers-owned-by-roles-without-superuser) list what such a server may set.
 
@@ -137,7 +140,6 @@ Listings and error messages show a role only the objects it may use:
 - A foreign server's options, which can hold its password, are shown only to superusers: `pg_foreign_server` is superuser-only, and `information_schema.foreign_server_options` shows other roles the option names without their values.
 - A `Did you mean` suggestion after a mistyped name names only objects the role could see in those listings, and after a mistyped parameter only parameters `sdb_settings()` lists to the role.
 - An error about a column of a table or view the role cannot see reports that the table or view does not exist, so errors never list its columns.
-- `PRAGMA table_info` and `pragma_table_info()` describe a table or view only to a role that could see it in those listings, and report that it does not exist to any other role.
 - `DESCRIBE` needs the privileges its query needs to run: `DESCRIBE t` needs `SELECT` on every column of `t`, as `SELECT * FROM t` does.
 - A primary key, unique or foreign key violation names the offending key only to a role that may read every key column of the violated constraint in the table the statement writes; any other role gets the same error without the key, for example `PRIMARY KEY or UNIQUE constraint violation: duplicate key`. A violation found at `COMMIT` is judged for the role that wrote the rows, not the role that commits; when several roles wrote the table in that transaction, the key is named only if `PUBLIC` may read it.
 - A database-wide `VACUUM` warns only about the tables the role can see when it skips them.
@@ -155,7 +157,7 @@ Every cluster has the predefined roles of PostgreSQL. A superuser, or a role wit
 | `pg_read_all_stats` | The queries and details, in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress`, of the sessions of roles that are not superusers in the databases the role has `CONNECT` on, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
 | `pg_monitor` | Membership in `pg_read_all_settings`, `pg_read_all_stats` and `pg_stat_scan_tables`. |
 | `pg_signal_backend` | `pg_cancel_backend` and `pg_terminate_backend` on the sessions of roles that are not superusers. |
-| `pg_checkpoint` | `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint`. |
+| `pg_checkpoint` | [`CHECKPOINT`](../../reference/sql/statements/checkpoint.md) and `FORCE CHECKPOINT`. |
 | `pg_create_subscription` | `CREATE SUBSCRIPTION`, together with `CREATE` on the database. |
 | `pg_read_server_files` | Reading [server files and URLs](#server-files-and-urls). |
 | `pg_write_server_files` | Writing [server files and URLs](#server-files-and-urls). |

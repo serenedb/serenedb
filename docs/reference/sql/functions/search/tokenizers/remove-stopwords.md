@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/remove_stopwords
-title: "remove_stopwords"
+    - /docs/sql/statements/create_text_search_dictionary/stopwords
+title: "remove_stopwords: drop stop words"
+sidebar_label: remove_stopwords
 description: "Remove stop words such as `the` and `a` from full-text search tokens, using an inline list or a stop-word file, after a tokenizer in a pipeline."
 split: headings
 sidebar_position: 16
@@ -9,7 +11,7 @@ sidebar_position: 16
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# remove_stopwords
+# remove_stopwords: drop stop words
 
 The `remove_stopwords` template removes the words listed in `STOPWORDS`, or loaded from `STOPWORDS_PATH`, from the token stream rather than producing tokens of its own. Dropping very common words (`the`, `a`, `is`) shrinks the index and keeps high-frequency terms from dominating relevance scores.
 

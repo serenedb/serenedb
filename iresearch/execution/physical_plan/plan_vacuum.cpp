@@ -7,7 +7,8 @@
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalVacuum &op) {
-	return Make<PhysicalVacuum>(irs::utils::downCast<VacuumInfo>(std::move(op.info)), op.estimated_cardinality);
+	return Make<PhysicalVacuum>(irs::utils::downCast<VacuumInfo>(std::move(op.info)), op.catalog, op.target,
+	                            op.estimated_cardinality);
 }
 
 } // namespace duckdb

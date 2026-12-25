@@ -49,6 +49,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -219,6 +220,8 @@ void InitRowSource(duckdb::ClientContext& context,
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
   std::vector<duckdb::LogicalType> added_types;
+  added_types.reserve(target.added.size());
+  irs::containers::ReserveMore(types, target.added.size());
   for (const auto& added : target.added) {
     auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
@@ -303,8 +306,7 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
       if (source.executor) {
-        const auto first =
-          static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
+        const uint32_t first = row;
         auto flags =
           duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
         for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
@@ -509,6 +511,7 @@ void AppendReplacements(const Slice& slice,
                         std::vector<search::SegmentReplacement>& out) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
+  irs::containers::ReserveMore(out, rewritten.size());
   for (const auto& flushed : rewritten) {
     out.push_back({.written = flushed});
   }
@@ -518,10 +521,7 @@ void AppendReplacements(const Slice& slice,
     const auto& segment = *piece.segment;
     const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
-      return mask ? mask->CountInRange(
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + from),
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + to))
-                  : 0;
+      return mask ? mask->CountInRange(from, to) : 0;
     };
     const uint64_t begin = piece.begin - removed(0, piece.begin);
     const uint64_t live =
@@ -529,15 +529,23 @@ void AppendReplacements(const Slice& slice,
     for (uint64_t rank = begin; rank < live;) {
       SDB_ENSURE(i < rewritten.size(),
                  "index build: fed more rows than its segments hold");
-      const uint64_t docs = rewritten[i].segment->Docs();
+      const auto& flushed = rewritten[i];
+      const uint64_t docs = flushed.segment->Docs();
       const auto take = std::min(live - rank, docs - used);
-      out[first + i].absorbed.push_back({
-        .source = segment.Id(),
-        .mask = piece.entry->deleted,
-        .rank_begin = static_cast<irs::doc_id_t>(rank),
-        .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
-      });
+      const std::span<const irs::doc_id_t> fed_docs = flushed.fed_docs;
+      const uint32_t rank_begin = rank;
+      const uint32_t rank_end = rank + take;
+      const uint32_t base = used;
+      irs::AppendDocMaps(
+        {
+          .source = segment.Id(),
+          .mask = piece.entry->deleted,
+          .rank_begin = rank_begin,
+          .rank_end = rank_end,
+          .base = base,
+        },
+        fed_docs.empty() ? fed_docs : fed_docs.subspan(used, take),
+        out[first + i].absorbed);
       rank += take;
       used += take;
       if (used == docs) {
@@ -551,6 +559,7 @@ void AppendReplacements(const Slice& slice,
   const auto kept = slice.flushed.subspan(slice.rewritten);
   SDB_ENSURE(kept.size() == slice.work.kept.size(),
              "index build: a kept segment was not rebuilt");
+  irs::containers::ReserveMore(out, kept.size());
   for (size_t k = 0; k != kept.size(); ++k) {
     const auto& segment = *slice.work.kept[k].segment;
     out.push_back({
@@ -751,10 +760,14 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   for (const auto& member : group) {
     rows += member.segment->Docs();
   }
+  const bool parallel_unsafe = absl::c_any_of(
+    target.added, [](const auto& added) { return added->IsParallelUnsafe(); });
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
-  const auto slice_count = static_cast<size_t>(
-    std::clamp<uint64_t>((rows + slice_rows - 1) / slice_rows, 1,
-                         duckdb::TaskScheduler::QueryThreads(context)));
+  const auto slice_count = parallel_unsafe
+                             ? size_t{1}
+                             : static_cast<size_t>(std::clamp<uint64_t>(
+                                 (rows + slice_rows - 1) / slice_rows, 1,
+                                 duckdb::TaskScheduler::QueryThreads(context)));
 
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
@@ -815,8 +828,11 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   absl::Cleanup abort_slices = abort_all;
 
   {
-    duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context),
-                                  context.GetSchedulerAccount()};
+    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    duckdb::TaskExecutor executor{
+      scheduler, parallel_unsafe
+                   ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
+                   : context.GetSchedulerAccount()};
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
@@ -855,10 +871,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
                  uint64_t count, std::span<const duckdb::sel_t> live) {
   const auto add = [&](uint64_t first, uint64_t end) {
-    positions.AddRange(
-      static_cast<uint32_t>(index),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + first),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + end));
+    positions.AddRange(index, first, end);
   };
   if (live.empty()) {
     add(row, row + count);
@@ -898,16 +911,15 @@ void RewritePatches(duckdb::ClientContext& context,
       std::array<irs::MaskRun, 64> runs;
       while (const auto count = cursor.ReadRuns(runs)) {
         for (const auto& run : std::span{runs}.first(count)) {
-          ScanLiveRows(
-            context, reader.Segments()[index], run.min - irs::doc_limits::min(),
-            run.max + 1 - irs::doc_limits::min(), source->projections,
-            source->filter_states, source->live, source->chunk,
-            [&](duckdb::DataChunk& chunk, uint64_t row,
-                std::span<const duckdb::sel_t> live) {
-              rows.Append(context, table, chunk);
-              AddLiveRows(positions, index, row, chunk.size(), live);
-              return true;
-            });
+          ScanLiveRows(context, reader.Segments()[index], run.min, run.max + 1,
+                       source->projections, source->filter_states, source->live,
+                       source->chunk,
+                       [&](duckdb::DataChunk& chunk, uint64_t row,
+                           std::span<const duckdb::sel_t> live) {
+                         rows.Append(context, table, chunk);
+                         AddLiveRows(positions, index, row, chunk.size(), live);
+                         return true;
+                       });
         }
       }
     });

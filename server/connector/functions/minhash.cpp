@@ -138,7 +138,7 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterMinHash(duckdb::ExtensionLoader& loader) {
+void RegisterMinHash(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{"minhash"};
   for (const auto& element :
        {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
@@ -153,7 +153,7 @@ void RegisterMinHash(duckdb::ExtensionLoader& loader) {
     f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     set.AddFunction(std::move(f));
   }
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

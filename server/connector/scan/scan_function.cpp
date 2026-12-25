@@ -33,8 +33,8 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/helper/physical_limit.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -44,6 +44,7 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "connector/column_id.h"
@@ -136,7 +137,7 @@ void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,
-    GetBoolSetting(*g.client_context, "sdb_index_profile_nodes"),
+    irs::GetBoolSetting(*g.client_context, "sdb_index_profile_nodes"),
     snapshot_ticks);
 }
 
@@ -411,7 +412,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     return state;
   }
 
-  state->needs_terms = !ss.offsets.requests.empty();
+  state->needs_terms = !ss.offsets.requests.empty() || state->ScanExplain();
   BuildOffsetsOutputs(*state);
 
   if (state->shape == ScanShape::TopK || state->shape == ScanShape::Ann ||
@@ -438,7 +439,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
   } else if (state->shape == ScanShape::Stream) {
     const bool topk_disabled =
-      GetBoolSetting(context, "sdb_disable_top_k_optimization");
+      irs::GetBoolSetting(context, "sdb_disable_top_k_optimization");
     const bool dynamic_bound =
       state->score_dynamic_filter &&
       (state->score_dynamic_filter->comparison_type ==
@@ -512,9 +513,15 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
-      auto l = std::make_unique<StreamLocalState>();
-      l->BindOffsets(g);
-      result = std::move(l);
+      if (g.ScanScore()) {
+        auto l = std::make_unique<StreamLocalState<true>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      } else {
+        auto l = std::make_unique<StreamLocalState<false>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      }
       break;
     }
   }
@@ -569,8 +576,15 @@ void IResearchScanFunction(duckdb::ClientContext& context,
                  out);
       break;
     case ScanShape::Stream:
-      RunStreamScan(context, data, g,
-                    data.local_state->Cast<StreamLocalState>(), out);
+      if (g.ScanScore()) {
+        RunStreamScan<true>(context, data, g,
+                            data.local_state->Cast<StreamLocalState<true>>(),
+                            out);
+      } else {
+        RunStreamScan<false>(context, data, g,
+                             data.local_state->Cast<StreamLocalState<false>>(),
+                             out);
+      }
       break;
   }
   base.produced_rows += out.size();
@@ -589,6 +603,12 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
   }
   l.ReleasePlans();
   g.profile->Report(input.operator_metrics);
+}
+
+duckdb::OperatorPartitionData IResearchGetPartitionData(
+  duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
+  return duckdb::OperatorPartitionData{
+    input.local_state->Cast<ScanLocalState>().batch};
 }
 
 double IResearchScanProgress(duckdb::ClientContext&,
@@ -627,7 +647,7 @@ void IResearchSetScanOrder(
     bd.scan_order = order();
     return;
   }
-  if (GetBoolSetting(context, "sdb_disable_top_k_optimization") ||
+  if (irs::GetBoolSetting(context, "sdb_disable_top_k_optimization") ||
       order_col >= bd.columns.ids.size()) {
     return;
   }
@@ -760,6 +780,12 @@ duckdb::virtual_column_map_t ScanGetVirtualColumns(
      duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
   result.insert({kColumnIdentifierTableOid,
                  duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
+  if (bind.relation.kind == ScanEntryKind::SearchTable &&
+      !bind.HasPushdowns()) {
+    result.insert(
+      {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,
+       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
+  }
   result.insert({duckdb::COLUMN_IDENTIFIER_EMPTY,
                  duckdb::TableColumn("", duckdb::LogicalType::BOOLEAN)});
   return result;
@@ -823,6 +849,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_metrics = IResearchScanGetMetrics;
   func.to_string_value = ScanToStringValue;
   func.table_scan_progress = IResearchScanProgress;
+  func.get_partition_data = &IResearchGetPartitionData;
   func.get_bind_info = ScanGetBindInfo;
   func.get_virtual_columns = ScanGetVirtualColumns;
   func.get_row_id_columns = IResearchGetRowIdColumns;
@@ -832,6 +859,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_lookup_source = &IResearchGetLookupSource;
   func.pushdown_complex_filter = &optimizer::IResearchPushdownComplexFilter;
   func.pushdown_expression = &IResearchPushdownExpression;
+  func.pushdown_remaining_filter = &optimizer::IResearchPushdownRemainingFilter;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
   func.consume_top_n = &IResearchConsumeTopN;
@@ -851,9 +879,9 @@ duckdb::TableFunction CreateIResearchScanFunction() {
 }
 
 void RegisterIResearchScanFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
-  loader.RegisterFunction(CreateIResearchScanFunction());
-  loader.RegisterMetric({
+  duckdb::BuiltinFunctions loader(db);
+  loader.AddFunction(CreateIResearchScanFunction());
+  loader.AddMetric({
     .name = std::string{kIndexProfileMetric},
     .metric_type = "map",
     .description = "Time an inverted index scan spends preparing the index "

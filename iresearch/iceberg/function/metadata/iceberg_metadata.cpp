@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/enums/join_type.hpp"
@@ -118,10 +119,11 @@ static std::unique_ptr<FunctionData> IcebergMetaDataBind(ClientContext &context,
 	return_types.insert(return_types.end(), manifest_entry_types.begin(), manifest_entry_types.end());
 
 	auto manifest_names = IcebergManifestNames();
+	auto manifest_entry_names = IcebergManifestEntryNames();
+	irs::containers::ReserveMore(names, manifest_names.size() + manifest_entry_names.size());
 	for (auto &manifest_name : manifest_names) {
 		names.emplace_back(manifest_name);
 	}
-	auto manifest_entry_names = IcebergManifestEntryNames();
 	for (auto &manifest_entry_name : manifest_entry_names) {
 		names.emplace_back(manifest_entry_name);
 	}
@@ -132,7 +134,7 @@ static std::unique_ptr<FunctionData> IcebergMetaDataBind(ClientContext &context,
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void IcebergMetaDataFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {

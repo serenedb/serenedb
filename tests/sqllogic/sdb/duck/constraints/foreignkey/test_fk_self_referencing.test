@@ -1,0 +1,155 @@
+show-column-names false
+
+# description: Test self referencing foreign key constraint
+
+statement error
+CREATE TABLE employee(
+	id INTEGER PRIMARY KEY,
+	managerid INTEGER,
+	name VARCHAR,
+	FOREIGN KEY(managerid) REFERENCES employee(emp_id));
+----
+<REGEX>:.*does not have a column named.*
+
+
+statement ok
+CREATE TABLE employee(
+	id INTEGER PRIMARY KEY,
+	managerid INTEGER,
+	name VARCHAR,
+	FOREIGN KEY(managerid) REFERENCES employee(id));
+
+statement ok
+INSERT INTO employee VALUES (1, NULL, 'Smith'), (2, NULL, 'Jhon'), (3, NULL, 'Romeo');
+
+# a row may reference its own key in serened, as in PostgreSQL
+statement ok
+INSERT INTO employee VALUES (4, 4, 'Mark');
+
+# delete it again, so the records below see DuckDB's table
+statement ok
+DELETE FROM employee WHERE id = 4;
+
+statement ok
+INSERT INTO employee VALUES (4, 2, 'Mark');
+
+# The value (4, 2, 'Mark') references employee number 2.
+# Thus, we cannot update 2 to 5.
+# serened words this error as PostgreSQL does
+statement error
+UPDATE employee SET id = 5 WHERE id = 2;
+----
+db error: ERROR: update or delete on table "employee" violates foreign key constraint "employee_managerid_fkey" on table "employee"
+DETAIL: Key (id)=(2) is still referenced from table "employee".
+
+
+# The value (4, 2, 'Mark') references employee number 2.
+# Thus, we cannot delete 2.
+# as above
+statement error
+DELETE FROM employee WHERE id = 2;
+----
+db error: ERROR: update or delete on table "employee" violates foreign key constraint "employee_managerid_fkey" on table "employee"
+DETAIL: Key (id)=(2) is still referenced from table "employee".
+
+
+statement ok
+DELETE FROM employee WHERE id = 4;
+
+query
+SELECT * FROM employee ORDER BY ALL;
+----
+1	NULL	Smith
+2	NULL	Jhon
+3	NULL	Romeo
+
+statement ok
+UPDATE employee SET name = 'Juliet' WHERE id = 3;
+
+query
+SELECT * FROM employee ORDER BY ALL;
+----
+1	NULL	Smith
+2	NULL	Jhon
+3	NULL	Juliet
+
+# Primary key violation.
+# as above
+statement error
+UPDATE employee SET id = 2 WHERE id = 3;
+----
+db error: ERROR: duplicate key value violates unique constraint "employee_pkey"
+DETAIL: Key (id)=(2) already exists.
+
+
+statement ok
+UPDATE employee SET id = 4 WHERE id = 3;
+
+query
+SELECT * FROM employee ORDER BY ALL;
+----
+1	NULL	Smith	
+2	NULL	Jhon	
+4	NULL	Juliet	
+
+# No manager with id 5.
+# as above
+statement error
+UPDATE employee SET managerid = 5 WHERE id = 4;
+----
+db error: ERROR: insert or update on table "employee" violates foreign key constraint "employee_managerid_fkey"
+DETAIL: Key (managerid)=(5) is not present in table "employee".
+
+
+statement ok
+UPDATE employee SET managerid = 2 WHERE id = 4;
+
+query
+SELECT * FROM employee ORDER BY ALL;
+----
+1	NULL	Smith
+2	NULL	Jhon
+4	2	Juliet
+
+statement ok
+UPDATE employee SET id = 5, managerid = 2 WHERE id = 4;
+
+query
+SELECT * FROM employee WHERE managerid = 2;
+----
+5	2	Juliet	
+
+# serened refuses this rename too, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
+statement error
+ALTER TABLE employee RENAME COLUMN managerid TO managerid_new;
+----
+<REGEX>:.*is involved in the foreign key constraint.*
+
+
+statement ok
+ALTER TABLE employee RENAME COLUMN name TO name_new;
+
+statement error
+ALTER TABLE employee ALTER COLUMN id SET DATA TYPE TEXT;
+----
+<REGEX>:.*Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified.*
+
+
+statement ok
+ALTER TABLE employee ALTER COLUMN name_new SET DATA TYPE TEXT;
+
+statement error
+ALTER TABLE employee DROP COLUMN id;
+----
+<REGEX>:.*there is a PRIMARY KEY constraint that depends on it.*
+
+
+# serened drops the foreign key with its column, as PostgreSQL does
+statement ok
+ALTER TABLE employee DROP COLUMN managerid;
+
+statement ok
+ALTER TABLE employee DROP COLUMN name_new;
+
+statement ok
+DROP TABLE employee;

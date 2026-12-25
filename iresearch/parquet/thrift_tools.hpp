@@ -35,10 +35,28 @@ struct ReadHead {
 	}
 
 	void Fetch(CachingFileHandle &file_handle) {
+		CheckBounds(file_handle);
+		SetData(file_handle.Read(size, location));
+	}
+
+	bool TryFetchResident(CachingFileHandle &file_handle) {
+		CheckBounds(file_handle);
+		auto resident = file_handle.TryReadResident(size, location);
+		if (!resident) {
+			return false;
+		}
+		SetData(std::move(*resident));
+		return true;
+	}
+
+	void CheckBounds(CachingFileHandle &file_handle) const {
 		if (GetEnd() > file_handle.GetFileSize()) {
 			throw std::runtime_error("Prefetch registered requested for bytes outside file");
 		}
-		handle_group = file_handle.Read(size, location);
+	}
+
+	void SetData(FileBufferHandleGroup group) {
+		handle_group = std::move(group);
 		pin = 0;
 		pin_start = 0;
 		data_isset = true;
@@ -80,7 +98,7 @@ struct ReadHead {
 		while (len != 0) {
 			auto &current = Seek(offset);
 			const auto at = offset - pin_start;
-			const auto count = MinValue<idx_t>(len, current.Size() - at);
+			const auto count = std::min<idx_t>(len, current.Size() - at);
 			memcpy(dest, current.Ptr() + at, count);
 			dest += count;
 			offset += count;
@@ -163,8 +181,8 @@ struct ReadAheadBuffer {
 			auto lookup_set = merge_set.find(&new_read_head);
 			if (lookup_set != merge_set.end()) {
 				auto existing_head = *lookup_set;
-				auto new_start = MinValue<idx_t>(existing_head->location, new_read_head.location);
-				auto new_length = MaxValue<idx_t>(existing_head->GetEnd(), new_read_head.GetEnd()) - new_start;
+				auto new_start = std::min<idx_t>(existing_head->location, new_read_head.location);
+				auto new_length = std::max<idx_t>(existing_head->GetEnd(), new_read_head.GetEnd()) - new_start;
 				existing_head->location = new_start;
 				existing_head->size = new_length;
 				return;
@@ -249,7 +267,7 @@ public:
 			head->Fetch(file_handle);
 		}
 		const auto data = head->BorrowRest(location - head->location, len);
-		len = MinValue<idx_t>(len, head->GetEnd() - location);
+		len = std::min<idx_t>(len, head->GetEnd() - location);
 		return data;
 	}
 
@@ -269,7 +287,7 @@ public:
 				location += len;
 				return len;
 			}
-			Prefetch(location, MinValue<uint64_t>(PREFETCH_FALLBACK_BUFFERSIZE, file_size - location));
+			Prefetch(location, std::min<uint64_t>(PREFETCH_FALLBACK_BUFFERSIZE, file_size - location));
 			auto prefetch_buffer_fallback = ra_buffer.GetReadHead(location);
 			if (!prefetch_buffer_fallback ||
 			    location - prefetch_buffer_fallback->location + len > prefetch_buffer_fallback->size) {
@@ -388,7 +406,7 @@ void ReadThriftCopy(ThriftFileTransport &transport, ArenaAllocator &arena, Alloc
 	const auto location = transport.GetLocation();
 	const auto remaining = transport.GetSize() - location;
 	idx_t consumed;
-	for (idx_t size = MinValue<idx_t>(remaining, 4096);; size = MinValue<idx_t>(remaining, size * 2)) {
+	for (idx_t size = std::min<idx_t>(remaining, 4096);; size = std::min<idx_t>(remaining, size * 2)) {
 		copy.resize(allocator, size);
 		transport.read(copy.ptr, UnsafeNumericCast<uint32_t>(size));
 		transport.SetLocation(location);

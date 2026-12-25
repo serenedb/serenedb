@@ -74,11 +74,12 @@ void Settings::ApplyConfigChange(std::vector<std::string> &config, const std::ve
 		config.clear();
 	}
 	for (auto &key : reset_config) {
-		std::erase_if(config, [&](std::string_view entry) { return ConfigKey(entry) == key; });
+		std::erase_if(config, [&](std::string_view entry) { return absl::EqualsIgnoreCase(ConfigKey(entry), key); });
 	}
 	for (auto &entry : set_config) {
 		const auto key = ConfigKey(entry);
-		auto it = absl::c_find_if(config, [&](std::string_view existing) { return ConfigKey(existing) == key; });
+		auto it = absl::c_find_if(
+		    config, [&](std::string_view existing) { return absl::EqualsIgnoreCase(ConfigKey(existing), key); });
 		if (it == config.end()) {
 			config.emplace_back(entry);
 		} else {
@@ -161,11 +162,8 @@ bool Settings::IsCustomName(const Identifier &name) {
 std::optional<SettingAccess> Settings::GetAccess(ClientContext &context, const Identifier &name) {
 	auto &config = DBConfig::GetConfig(context);
 	std::optional<SettingAccess> access;
-	ExtensionOption extension_option;
 	if (auto option = DBConfig::GetOptionByName(name)) {
 		access = option->access;
-	} else if (config.TryGetExtensionOption(name, extension_option)) {
-		access = extension_option.access;
 	} else if (IsValidCustomName(name.GetIdentifierName())) {
 		access = SettingAccess();
 	}
@@ -180,15 +178,10 @@ void Settings::CheckValue(ClientContext &context, const Identifier &name, const 
 		value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
 		return;
 	}
-	auto &config = DBConfig::GetConfig(context);
-	ExtensionOption extension_option;
-	if (!config.TryGetExtensionOption(name, extension_option)) {
-		if (IsCustomName(name)) {
-			return;
-		}
-		throw Catalog::UnrecognizedConfigurationError(context, name);
+	if (IsCustomName(name)) {
+		return;
 	}
-	value.CastAs(context, extension_option.type);
+	throw Catalog::UnrecognizedConfigurationError(context, name);
 }
 
 bool Settings::MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope) {

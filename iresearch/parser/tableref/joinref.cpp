@@ -88,7 +88,8 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 	}
 	return left->Equals(*other.left) && right->Equals(*other.right) &&
 	       ParsedExpression::Equals(condition, other.condition) &&
-	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type;
+	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type &&
+	       ref_type == other.ref_type;
 }
 
 std::unique_ptr<TableRef> JoinRef::Copy() {
@@ -101,7 +102,6 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	}
 	copy->type = type;
 	copy->ref_type = ref_type;
-	copy->alias = alias;
 	copy->using_columns = using_columns;
 	copy->delim_flipped = delim_flipped;
 	for (auto &col : duplicate_eliminated_columns) {
@@ -114,6 +114,7 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_count = nearest_count;
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

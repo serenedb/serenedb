@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -35,12 +34,14 @@ SELECT 1;
 statement error currval: sequence is not yet defined in this session
 SELECT currval('scenario_id');
 
+# a clean restart skips sequence values: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT nextval('scenario_id');
 ----
-3
+34
 
+# currval is the value nextval gave above, after the skip: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT currval('scenario_id');
 ----
-3
+34

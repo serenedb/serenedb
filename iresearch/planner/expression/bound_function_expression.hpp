@@ -67,6 +67,7 @@ public:
 	bool IsFoldable() const override;
 	bool CanThrow() const override;
 	bool RequiresOrderedExecution() const override;
+	bool IsParallelUnsafe() const override;
 	std::string ToString() const override;
 	bool PropagatesNullValues() const override;
 	bool Equals(const BaseExpression &other) const override;

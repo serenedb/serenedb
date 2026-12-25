@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -8,10 +7,10 @@ control substitution on
 
 # Test ATTACH.
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profile_attach.json';
+SET profiling_output = '${__TEST_DIR__}/profile_attach.json';
 
 statement ok
 SET profiling_coverage='ALL';
@@ -29,14 +28,14 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_attach.json';
 
 query
-SELECT query.total_time != 0, contains(query.sql, 'ATTACH') FROM metrics_output;
+SELECT query.total_time != 0, contains(query.sql, 'CREATE DATABASE') FROM metrics_output;
 ----
 t	t
 
 # Test CREATE TABLE.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET profiling_coverage='ALL';
@@ -61,7 +60,7 @@ t	t
 # Test INSERT.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET profiling_coverage='ALL';
@@ -86,7 +85,7 @@ t	t
 # Test CREATE INDEX.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET profiling_coverage='ALL';
@@ -111,7 +110,7 @@ t	t
 # Test DETACH.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET profiling_coverage='ALL';
@@ -129,6 +128,6 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_attach.json';
 
 query
-SELECT query.total_time != 0, contains(query.sql, 'DETACH') FROM metrics_output;
+SELECT query.total_time != 0, contains(query.sql, 'DROP DATABASE') FROM metrics_output;
 ----
 t	t

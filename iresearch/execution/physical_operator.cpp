@@ -5,7 +5,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -81,7 +81,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	idx_t result = 0;
 	if (children.empty()) {
 		// Terminal operator, e.g., base table, these decide the degree of parallelism of pipelines
-		result = MaxValue<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
+		result = std::max<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
 	} else if (type == PhysicalOperatorType::UNION) {
 		// We can run union pipelines in parallel, so we sum up the thread count of the children
 		for (auto &child : children) {
@@ -90,7 +90,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	} else {
 		// For other operators we take the maximum of the children
 		for (auto &child : children) {
-			result = MaxValue(child.get().EstimatedThreadCount(), result);
+			result = std::max(child.get().EstimatedThreadCount(), result);
 		}
 	}
 	estimated_thread_count = result;
@@ -241,7 +241,7 @@ idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext &context) {
 }
 
 OperatorCachingMode PhysicalOperator::SelectOperatorCachingMode(ExecutionContext &context) {
-	if (!Settings::Get<EnableCachingOperatorsSetting>(context.client)) {
+	if (SDB_FAILURE_ARMED("disable_caching_operators")) {
 		return OperatorCachingMode::NONE;
 	} else if (!context.pipeline) {
 		return OperatorCachingMode::NONE;
@@ -318,10 +318,10 @@ std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalOperator::Ge
 	return children[0].get().GetSources();
 }
 
-bool PhysicalOperator::AllSourcesSupportBatchIndex() const {
+bool PhysicalOperator::AllSourcesSupport(const OperatorPartitionInfo &partition_info) const {
 	auto sources = GetSources();
 	for (auto &source : sources) {
-		if (!source.get().SupportsPartitioning(OperatorPartitionInfo::BatchIndex())) {
+		if (!source.get().SupportsPartitioning(partition_info)) {
 			return false;
 		}
 	}

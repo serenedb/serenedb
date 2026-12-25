@@ -31,7 +31,7 @@
 
 namespace duckdb {
 
-void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStatement &statement) {
+void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &statement) {
 	// check if we are on AutoCommit. In this case we should start a transaction
 	D_ASSERT(!active_query);
 	auto &db_inst = DatabaseInstance::GetDatabase(*this);
@@ -45,7 +45,6 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 
 	transaction.SetActiveQuery(db->GetDatabaseManager().GetNewQueryNumber());
 	auto &query = statement.query;
-	LogQueryInternal(lock, query);
 	active_query->query = query;
 
 	{
@@ -64,7 +63,9 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 		state->QueryBegin(*this);
 	}
 	OnQueryBegin();
-	security.Refresh(*this);
+	if (statement.type != StatementType::LOGICAL_PLAN_STATEMENT || db->config.create_internal_catalog) {
+		security.Refresh(*this);
+	}
 
 	// Flush the old logger.
 	logger->Flush();
@@ -420,7 +421,7 @@ QueryResultState ClientContext::FailQueryInternal(ClientContextLock &lock, BaseQ
 void ClientContext::InitialCleanup(ClientContextLock &lock) {
 	//! Cleanup any open results and reset the interrupted flag
 	CleanupInternal(lock);
-	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+	ClearInterrupt();
 }
 
 std::unique_ptr<QueryResult> ClientContext::CompleteInternal(ClientContextLock &lock, std::unique_ptr<QueryResult> result) {

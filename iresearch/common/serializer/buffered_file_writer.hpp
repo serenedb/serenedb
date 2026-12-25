@@ -43,8 +43,9 @@ public:
 	optional_ptr<FileHandle> handle;
 
 public:
-	//! Flush all changes to the file and then close the file
-	DUCKDB_API void Close();
+	//! Flush all changes to the file and then close the file. Returns the version tag its filesystem gave the file,
+	//! empty when it gave none
+	DUCKDB_API std::string Close();
 	//! Flush all changes and fsync the file to disk
 	DUCKDB_API void Sync();
 	//! Flush the buffer to the file (without sync)

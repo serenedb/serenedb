@@ -1,9 +1,9 @@
 ---
 redirect_from:
     - /docs/cookbook/search/ranking
-title: "BM25 vs TF-IDF: ranking search results"
+title: "BM25 vs TF-IDF: formulas, differences and SQL"
 sidebar_label: BM25 vs TF-IDF
-description: "BM25 and TF-IDF both rank by how often a word occurs and how rare it is. BM25 also caps repeats and adjusts for length. Formulas, examples and SQL."
+description: "BM25 caps repeated words and adjusts for length; TF-IDF does neither. Compare the IDF formulas, a worked example and when to use each."
 sidebar_position: 6
 split: page
 ---
@@ -16,7 +16,34 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB has both as SQL functions: [`BM25`](../reference/sql/functions/search/scoring.md#bm25) and [`TFIDF`](../reference/sql/functions/search/scoring.md#tfidf).
 
+Both rank the matches of a [full-text search database](https://serenedb.com/use-cases/full-text-search-database) that filters with `@@` and sorts by score in one SQL query.
+
 See [Setup](./recipes/index.md#setup) for the shared dataset used in all examples.
+
+## What is BM25
+
+Okapi BM25 is a ranking function that scores a row for a text query by term frequency with saturation, inverse document frequency and length normalization: each query word adds more when it is rare in the column, adds less with every repeat, and counts for less in a long value than in a short one.
+
+It is a sparse, lexical method: it scores the words a row and a query share, not their meaning, and needs no model or embeddings. For each query word that occurs `tf` times in a row of length `dl`, in a column whose average length is `avgdl`, SereneDB's `BM25` adds:
+
+```
+score = idf × tf / (tf + k1 × (1 - b + b × dl / avgdl))
+```
+
+- `k1` (default `1.2`) sets how quickly repeats of a word stop adding to the score.
+- `b` (default `0.75`) sets how strongly the row's length scales the score, from `0` (off) to `1` (full).
+
+The classic Okapi BM25 formula also multiplies the numerator by `k1 + 1`. SereneDB leaves that factor out, as Lucene does ([LUCENE-8563](https://issues.apache.org/jira/browse/LUCENE-8563)), so its scores are comparable with Lucene's. The factor is the same for every term, so leaving it out does not change the order of results.
+
+[How IDF is calculated](#how-idf-is-calculated) and [how TF and IDF combine](#how-tf-idf-and-bm25-combine-tf-and-idf) work through both parts, and [Custom parameters](#custom-parameters) shows how to tune `k1` and `b`.
+
+### BM25 in one SQL query
+
+Filter with `@@` and order by `BM25` of the index's `tableoid`. The description that holds all three words ranks above the one that holds two:
+
+<SqlLogicTest id="search/bm25-vs-tf-idf/what_is_bm25" />
+
+[BM25 search in SQL](./relevance.md#scoring-with-bm25) covers boosts, the other scorers and fast top-k queries.
 
 ## How ranking works
 
@@ -82,7 +109,7 @@ The BM25 fraction approaches 1 as `tf` grows, so a word never adds more than its
 
 [`TFIDF(tableoid[, with_norms])`](../reference/sql/functions/search/scoring.md#tfidf) takes one: `with_norms` (default `false`) divides the score by `√dl`.
 
-Length normalization needs each row's length, which the index stores only when the column's dictionary sets the `norm` [feature flag](../reference/sql/statements/create-text-search-dictionary/index.md#feature-flags). Without it every row counts as one token long, so neither scorer can tell long rows from short ones. The shared dataset doesn't set `norm`; the example below does.
+Length normalization needs each row's length, which the index stores only when the column's dictionary sets the `norm` [feature flag](../reference/sql/statements/create-text-search-dictionary/index.md#feature-flags). Without it every row counts as one token long, so neither scorer can tell long rows from short ones. The column's average length is still counted from its real values, though, so with `b` above `0` BM25 compares a length of one token with that average, and the score still moves with `b`. The shared dataset doesn't set `norm` and its descriptions average 23.6 words, which is why the [default `BM25`](#bm25-scoring) returns 1.4889598 for "alien" and the BM15 variant, with `b = 0`, returns 0.90565. The example below sets `norm`.
 
 ### Same query, two rankings
 

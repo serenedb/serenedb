@@ -48,6 +48,8 @@
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
 #include "pg/catalog/utils/columns.h"
 
+using irs::pg::kInvalidOid;
+
 namespace sdb::pg {
 namespace {
 

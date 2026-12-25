@@ -8,6 +8,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_job_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
@@ -175,6 +176,75 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoutineSetSchema
 	return std::move(result);
 }
 
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterDomainStmt(PEGTransformer &transformer,
+                                                                      const QualifiedName &qualified_name,
+                                                                      std::unique_ptr<AlterInfo> alter_domain_action) {
+	alter_domain_action->SetQualifiedName(qualified_name);
+	alter_domain_action->if_not_found = OnEntryNotFound::THROW_EXCEPTION;
+	return alter_domain_action;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainSetDefault(PEGTransformer &transformer,
+                                                                       std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<AlterDomainInfo>(AlterDomainType::SET_DEFAULT, AlterEntryData());
+	result->default_value = std::move(expression);
+	return std::move(result);
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropDefault(PEGTransformer &transformer) {
+	return std::make_unique<AlterDomainInfo>(AlterDomainType::DROP_DEFAULT, AlterEntryData());
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainSetNotNull(PEGTransformer &transformer) {
+	throw NotImplementedException("ALTER DOMAIN ... SET NOT NULL is not supported");
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropNotNull(PEGTransformer &transformer) {
+	return std::make_unique<AlterDomainInfo>(AlterDomainType::DROP_NOT_NULL, AlterEntryData());
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropConstraint(PEGTransformer &transformer,
+                                                                           const std::optional<bool> &if_exists,
+                                                                           const Identifier &identifier,
+                                                                           const std::optional<bool> &drop_behavior) {
+	auto result = std::make_unique<AlterDomainInfo>(AlterDomainType::DROP_CONSTRAINT, AlterEntryData());
+	result->constraint_name = identifier.GetIdentifierName();
+	result->constraint_if_exists = if_exists && *if_exists;
+	return std::move(result);
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainRenameConstraint(PEGTransformer &transformer,
+                                                                             const Identifier &identifier,
+                                                                             const Identifier &identifier_1) {
+	auto result = std::make_unique<AlterDomainInfo>(AlterDomainType::RENAME_CONSTRAINT, AlterEntryData());
+	result->constraint_name = identifier.GetIdentifierName();
+	result->new_constraint_name = identifier_1.GetIdentifierName();
+	return std::move(result);
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformValidateConstraint(PEGTransformer &transformer,
+                                                                         const Identifier &constraint_name) {
+	throw NotImplementedException("ALTER DOMAIN ... VALIDATE CONSTRAINT is not supported");
+}
+
+bool PEGTransformerFactory::TransformNotValid(PEGTransformer &transformer) {
+	return true;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainSetSchema(PEGTransformer &transformer,
+                                                                      const Identifier &col_id) {
+	auto result = std::make_unique<SetSchemaInfo>(CatalogType::TYPE_ENTRY, AlterEntryData(), col_id);
+	result->is_domain = true;
+	return std::move(result);
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainRename(PEGTransformer &transformer,
+                                                                   const Identifier &identifier) {
+	auto result = std::make_unique<AlterDomainInfo>(AlterDomainType::RENAME, AlterEntryData());
+	result->new_name = identifier;
+	return std::move(result);
+}
+
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterDatabaseStmt(PEGTransformer &transformer,
                                                                         const std::optional<bool> &if_exists,
                                                                         const Identifier &identifier,
@@ -295,7 +365,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(PEGTra
 		auto &set_info = alter_index_alter->Cast<SetTableOptionsInfo>();
 		case_insensitive_map_t<Value> options;
 		for (auto &option : set_info.table_options) {
-			options.emplace(option.first, option.second->Cast<ConstantExpression>().GetLiteral().ToValue());
+			options.emplace(option.first, ConstantOptionValue(*option.second, "Alter index"));
 		}
 		return std::make_unique<SetIndexOptionsInfo>(data, std::move(options));
 	}
@@ -785,16 +855,16 @@ PEGTransformerFactory::TransformResetOptions(PEGTransformer &transformer,
 }
 
 std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformNestedColumnName(
-    PEGTransformer &transformer, const std::optional<std::vector<Identifier>> &identifier_dot, const Identifier &column_name) {
+    PEGTransformer &transformer, std::optional<std::vector<Identifier>> identifier_dot, Identifier column_name) {
 	std::vector<Identifier> column_names;
 	if (identifier_dot) {
-		column_names = *identifier_dot;
+		column_names = std::move(*identifier_dot);
 	}
-	column_names.push_back(column_name);
-	return std::make_unique<ColumnRefExpression>(column_names);
+	column_names.push_back(std::move(column_name));
+	return std::make_unique<ColumnRefExpression>(std::move(column_names));
 }
 
-Identifier PEGTransformerFactory::TransformIdentifierDot(PEGTransformer &transformer, const Identifier &identifier) {
+Identifier PEGTransformerFactory::TransformIdentifierDot(PEGTransformer &transformer, Identifier identifier) {
 	return identifier;
 }
 

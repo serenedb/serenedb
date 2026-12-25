@@ -20,6 +20,8 @@
 
 #include "network/http/response_writer.h"
 
+#include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 
 #include <array>
@@ -126,7 +128,7 @@ void HttpResponseWriter::FixedPlain(HttpStatus status,
       writer.Write(part);
     }
   }
-  writer.Commit(true);
+  writer.Commit(false);
   _state = State::kFinished;
 }
 
@@ -146,7 +148,7 @@ bool HttpResponseWriter::FixedEncoded(HttpStatus status,
     return false;
   }
   PatchNumber(length, size);
-  writer.Commit(true);
+  writer.Commit(false);
   _state = State::kFinished;
   return true;
 }
@@ -230,17 +232,16 @@ void HttpResponseWriter::Finish() {
       if (!_head_only) {
         writer.Write("0\r\n\r\n");
       }
-      writer.Commit(true);
+      writer.Commit(false);
       _state = State::kFinished;
       return;
     }
     case State::kFinished:
-      message::Writer{_send}.Commit(true);
       return;
     case State::kFixedBody:
       SDB_ASSERT(_remaining == 0);
       _state = State::kFinished;
-      message::Writer{_send}.Commit(true);
+      message::Writer{_send}.Commit(false);
       return;
     case State::kIdle:
       SDB_ASSERT(false);
@@ -287,10 +288,10 @@ void HttpResponseWriter::EndRawChunk() {
   SDB_ASSERT(payload != 0);
   // Fixed-width hex: leading zeros are legal in chunk-size, which is what
   // makes the reserve-then-patch framing possible.
-  static constexpr char kHex[] = "0123456789abcdef";
-  for (int i = 0; i < 8; ++i) {
-    _chunk_header[i] = kHex[(payload >> ((7 - i) * 4)) & 0xF];
-  }
+  unsigned char size_bytes[4];
+  absl::big_endian::Store32(size_bytes, static_cast<uint32_t>(payload));
+  absl::BytesToHexStringInternal(
+    size_bytes, reinterpret_cast<char*>(_chunk_header), sizeof(size_bytes));
   _chunk_header[8] = '\r';
   _chunk_header[9] = '\n';
   _chunk_header = nullptr;

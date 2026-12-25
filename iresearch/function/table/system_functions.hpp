@@ -29,27 +29,11 @@ struct DuckDBSystemIncludeHiddenBindData : public TableFunctionData {
 
 	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
-	static bool ReadParameter(const TableFunctionBindInput &input) {
-		auto entry = input.named_parameters.find("include_hidden");
-		if (entry == input.named_parameters.end() || entry->second.IsNull()) {
-			return false;
-		}
-		return BooleanValue::Get(entry->second);
-	}
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input);
 	static void PushdownDatabaseFilters(ClientContext &context, LogicalGet &get, FunctionData *bind_data,
 	                                    std::vector<std::unique_ptr<Expression>> &filters);
 	//! Whether the database passes the filters on database_name, null when the scan has none
 	std::function<bool(AttachedDatabase &)> DatabaseFilter(ClientContext &context) const;
-};
-
-struct PragmaCollations {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaTableInfo {
-	static void GetColumnInfo(TableCatalogEntry &table, const ColumnDefinition &column, DataChunk &output);
-
-	static void RegisterFunction(BuiltinFunctions &set);
 };
 
 struct PragmaStorageInfo {
@@ -69,14 +53,6 @@ struct PragmaDatabaseSize {
 };
 
 struct DuckDBSchemasFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBConnectionCountFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBApproxDatabaseCountFun {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 

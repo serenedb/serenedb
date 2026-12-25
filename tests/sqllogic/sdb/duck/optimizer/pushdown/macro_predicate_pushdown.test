@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -19,10 +18,11 @@ CREATE MACRO m_sq(x) AS x * x + x
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's plans name a scan of a table IRESEARCH_SCAN, as its docs do (docs/analytics/performance/query-plans.md)
 query
 EXPLAIN SELECT a FROM integers WHERE m_between(a + 1, 5, 10)
 ----
-physical_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: \(a > 4\) AND \(a < 9\).*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter: \(a > 4\) AND \(a < 9\).*
 
 query
 SELECT a FROM integers WHERE m_between(a + 1, 5, 10) ORDER BY a
@@ -32,15 +32,17 @@ SELECT a FROM integers WHERE m_between(a + 1, 5, 10) ORDER BY a
 7
 8
 
+# as above
 query
 EXPLAIN SELECT a FROM integers WHERE NOT m_between(a + 1, 5, 1000)
 ----
-physical_plan	<REGEX>:.*SEQ_SCAN.*\(a <= 4\) OR \(a >= 999\).*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*\(a <= 4\) OR \(a >= 999\).*
 
+# as above
 query
 EXPLAIN SELECT a FROM integers WHERE m_between(a + 1, 5, 10) OR m_between(a, 990, 1000)
 ----
-physical_plan	<REGEX>:.*SEQ_SCAN.*\(\(a > 4\) AND \(a < 9\)\) OR \(\(a > 990\) AND \(a < 1000\)\).*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*\(\(a > 4\) AND \(a < 9\)\) OR \(\(a > 990\) AND \(a < 1000\)\).*
 
 query
 EXPLAIN SELECT count(*) FROM integers p JOIN integers q ON m_eq(p.a + 1, q.b)

@@ -11,7 +11,8 @@
 namespace duckdb {
 
 CsvColumnCounts::CsvColumnCounts(CSVStateMachine &state_machine_p, idx_t result_size_p)
-    : state_machine(state_machine_p), column_counts(result_size_p), result_size(result_size_p) {
+    : state_machine(state_machine_p), result_size(result_size_p) {
+	column_counts.reserve(result_size);
 }
 
 idx_t CsvColumnCounts::GetMostFrequentColumnCount() const {
@@ -205,12 +206,12 @@ idx_t CsvColumnCounter::CountedTo() const {
 	if (starts.size() < 2 || window->read_to > starts[1]) {
 		return DConstants::INVALID_INDEX;
 	}
-	return MinValue(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
+	return std::min(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
 }
 
 void CsvColumnCounter::CountLike(const CsvColumnCounter &other) {
-	D_ASSERT(result.column_counts.size() == other.result.column_counts.size());
-	std::copy_n(other.result.column_counts.begin(), other.result.result_position, result.column_counts.begin());
+	result.column_counts.assign(other.result.column_counts.begin(),
+	                            other.result.column_counts.begin() + other.result.result_position);
 	result.rows_per_column_count = other.result.rows_per_column_count;
 	result.result_position = other.result.result_position;
 	result.error = other.result.error;
@@ -242,7 +243,7 @@ CsvCandidateBytes::CsvCandidateBytes(CSVBufferManager &buffer_manager,
 	tracked.reset(0);
 	doubling.reset(0);
 	D_ASSERT(first);
-	Covers(MinValue<idx_t>(first->actual_size, START_BYTES));
+	Covers(std::min<idx_t>(first->actual_size, START_BYTES));
 	std::vector<RowDialect> counting;
 	counting.reserve(counters.size());
 	for (idx_t i = 0; i < counters.size(); i++) {
@@ -286,7 +287,7 @@ void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const std::bit
 		}
 	}
 	for (idx_t block = begin; block < end && (missing_count > 0 || doubled_count > 0); block += CSV_BLOCK_BYTES) {
-		const idx_t available = MinValue<idx_t>(end - block, CSV_BLOCK_BYTES);
+		const idx_t available = std::min<idx_t>(end - block, CSV_BLOCK_BYTES);
 		const auto vector = LoadBlock(data + block, available);
 		const uint64_t valid = BlockMask(available);
 		for (idx_t i = 0; i < missing_count;) {
@@ -354,8 +355,8 @@ std::string CsvColumnCounter::LineText(idx_t begin, idx_t end) const {
 	const auto &bytes = *window->bytes;
 	const char *data = bytes.data;
 	const idx_t base = bytes.offset;
-	const idx_t from = MaxValue(begin, base);
-	const idx_t to = MinValue(end, window->read_to);
+	const idx_t from = std::max(begin, base);
+	const idx_t to = std::min(end, window->read_to);
 	if (from < to) {
 		idx_t position = from;
 		const char first = data[position - base];
@@ -405,7 +406,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 	if (row.end != DConstants::INVALID_INDEX) {
 		LineTooLong(row.begin, row.end);
 	}
-	auto &count = result.column_counts[result.result_position];
+	auto &count = result.column_counts.emplace_back();
 	count.number_of_columns = row.columns;
 	count.empty_lines = row.empty_lines;
 	count.is_comment = (row.flags & ROW_COUNT_COMMENT) != 0;
@@ -425,6 +426,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 
 CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	result.result_position = 0;
+	result.column_counts.clear();
 	if (done || FinishedFile()) {
 		return result;
 	}
@@ -438,7 +440,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 			if (result.error && window_end == window->PartsEnd()) {
 				break;
 			}
-			window->Read(MinValue(MinValue(cursor.pos, cursor.line_start), window_end));
+			window->Read(std::min(std::min(cursor.pos, cursor.line_start), window_end));
 			continue;
 		}
 		D_ASSERT(cursor.ok);
@@ -459,6 +461,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	}
 	if (cursor.invalid) {
 		result.result_position = 0;
+		result.column_counts.clear();
 		result.error = true;
 	}
 	ever_quoted = cursor.ever_quoted;

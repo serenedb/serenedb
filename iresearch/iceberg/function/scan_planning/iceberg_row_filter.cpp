@@ -36,6 +36,8 @@ std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const
 	auto binder = Binder::CreateBinder(context);
 	std::vector<Identifier> names;
 	std::vector<LogicalType> types;
+	names.reserve(StructType::GetChildTypes(schema).size());
+	types.reserve(StructType::GetChildTypes(schema).size());
 	for (auto &field : StructType::GetChildTypes(schema)) {
 		names.push_back(field.first);
 		types.push_back(field.second);

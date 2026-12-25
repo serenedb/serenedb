@@ -43,12 +43,12 @@ using duckdb::string_t;
 
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
-  SDB_ASSERT(slot.touched && slot.cache);
+  SDB_ASSERT(slot.touched);
   if (!Touched(slot)) {
     return nullptr;
   }
-  return slot.cache->Get<DecodedDictionary>(
-    SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
+  return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(
+    slot.cache, SegmentCacheKey(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -64,12 +64,6 @@ std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
   segment.ctx.Read(segment.shared_offset, duckdb::data_ptr_cast(copy.data()),
                    segment.shared_size);
   return copy;
-}
-
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes) {
-  SDB_ASSERT(slot.cache);
-  return slot.cache->GetCurrentMemoryRacy() + bytes <=
-         slot.cache->GetMaxMemoryRacy();
 }
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,
@@ -171,6 +165,22 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
   reference.target_weak = held;
   reference.target = held.get();
   reference.source = heap.get();
+}
+
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result) {
+  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+      frame.get() == link.frame && held && held.get() == link.target &&
+      !link.target_weak.expired()) {
+    return;
+  }
+  duckdb::StringVector::AddAuxiliaryData(
+    result, std::make_unique<FrameReference>(frame));
+  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+  link.target_weak = held;
+  link.target = held.get();
+  link.frame = frame.get();
 }
 
 void EmitDecoded(const DecodedDictionary& decoded,

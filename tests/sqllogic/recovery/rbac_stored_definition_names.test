@@ -100,10 +100,10 @@ b
 
 connection after_crash
 query
-SELECT name FROM pragma_table_info('rien_window');
+DESCRIBE rien_window;
 ----
-name
-b
+column_name	column_type	null	key	default	extra
+b	INTEGER	YES	NULL	NULL	NULL
 
 
 connection after_crash

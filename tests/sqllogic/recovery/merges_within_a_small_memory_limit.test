@@ -1,0 +1,107 @@
+statement ok
+SET memory_limit = '32MB';
+
+statement ok
+SET threads = 8;
+
+statement ok
+CREATE TABLE wide (k BIGINT, id BIGINT, a TEXT, b TEXT, c BIGINT, d TEXT, body TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0, segment_memory_max = 8388608);
+
+statement ok
+CREATE INDEX wide_idx ON wide USING inverted (body);
+
+statement ok
+INSERT INTO wide
+SELECT (i * 7919) % 250000, i, repeat(md5(i::TEXT), 3), md5((i * 3)::TEXT), i * 7, 'd' || (i % 1000), 'w' || (i % 97)
+FROM range(0, 125000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) wide;
+
+statement ok
+INSERT INTO wide
+SELECT (i * 7919) % 250000, i, repeat(md5(i::TEXT), 3), md5((i * 3)::TEXT), i * 7, 'd' || (i % 1000), 'w' || (i % 97)
+FROM range(125000, 250000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) wide;
+
+query
+SELECT count(DISTINCT rowid >> 32) > 8 AS many_segments FROM wide;
+----
+many_segments
+t
+
+statement ok
+VACUUM (COMPACT_TABLE) wide;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS n, count(DISTINCT id) AS ids, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, id, lag(k) OVER (ORDER BY rowid) AS prev FROM wide);
+----
+segments	n	ids	misordered
+1	250000	250000	0
+
+query
+SELECT count(*) AS wrong
+FROM wide
+WHERE k <> (id * 7919) % 250000
+   OR a <> repeat(md5(id::TEXT), 3)
+   OR b <> md5((id * 3)::TEXT)
+   OR c <> id * 7
+   OR d <> 'd' || (id % 1000)
+   OR body <> 'w' || (id % 97);
+----
+wrong
+0
+
+query
+SELECT count(*) AS hits FROM wide_idx WHERE body @@ 'w5';
+----
+hits
+2578
+
+statement ok
+CREATE TABLE srt (k BIGINT, a TEXT, b TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0, segment_memory_max = 8388608);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO srt SELECT (i * 7919) % 20000, repeat(md5(i::TEXT), 3), 'b' || i FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO srt SELECT (i * 7919) % 20000, repeat(md5(i::TEXT), 3), 'b' || i FROM range(2000, 4000) t(i);
+
+statement ok
+INSERT INTO srt SELECT (i * 7919) % 20000, repeat(md5(i::TEXT), 3), 'b' || i FROM range(4000, 6000) t(i);
+
+statement ok
+INSERT INTO srt SELECT (i * 7919) % 20000, repeat(md5(i::TEXT), 3), 'b' || i FROM range(6000, 8000) t(i);
+
+statement ok
+INSERT INTO srt SELECT (i * 7919) % 20000, repeat(md5(i::TEXT), 3), 'b' || i FROM range(8000, 10000) t(i);
+
+statement ok
+SET threads = 8;
+
+statement ok
+VACUUM (FLUSH_TABLE) srt;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) AS n, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM srt);
+----
+units	n	misordered
+1	10000	0
+
+query
+SELECT count(*) AS wrong
+FROM srt
+WHERE a <> repeat(md5(substr(b, 2)::TEXT), 3)
+   OR k <> (substr(b, 2)::BIGINT * 7919) % 20000;
+----
+wrong
+0

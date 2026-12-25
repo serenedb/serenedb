@@ -118,17 +118,16 @@ public:
 	//! File extension, e.g., "parquet"
 	std::string file_extension;
 
-	//! Whether we can write in parallel
-	bool parallel;
-	//! Whether each threads creates their own output file
-	bool per_thread_output;
-
 	//! Fine-grained control over writes
 	optional_idx batch_size;
 	optional_idx batch_size_bytes;
 	optional_idx batches_per_file;
 	optional_idx file_size_bytes;
 
+	//! Whether we can write in parallel
+	bool parallel;
+	//! Whether each threads creates their own output file
+	bool per_thread_output;
 	//! Whether to write to a temp file before writing to the file at "file_path"
 	bool use_tmp_file;
 	//! What to do when the "file_path" conflicts with an existing file

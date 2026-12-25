@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -34,16 +33,17 @@ INSERT INTO origin VALUES
 statement ok
 COPY origin TO '${__TEST_DIR__}/u.parquet' (FORMAT PARQUET);
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query
 SELECT CAST(ufield AS UNION(val VARCHAR[], omitted BOOLEAN))
 FROM read_parquet('${__TEST_DIR__}/u.parquet')
 ORDER BY id
 ----
-{a,b}
-{}
-{NULL,x}
-t
-f
+[a, b]
+[]
+[NULL, x]
+true
+false
 NULL
 
 # UNION of INT[]
@@ -59,14 +59,15 @@ INSERT INTO origin_int VALUES
 statement ok
 COPY origin_int TO '${__TEST_DIR__}/u_int.parquet' (FORMAT PARQUET);
 
+# as above
 query
 SELECT CAST(ufield AS UNION(nums INT[], flag BOOLEAN))
 FROM read_parquet('${__TEST_DIR__}/u_int.parquet')
 ORDER BY id
 ----
-{1,2,3}
-{}
-t
+[1, 2, 3]
+[]
+true
 
 # Nested STRUCT inside list member of UNION
 statement ok
@@ -81,14 +82,15 @@ INSERT INTO origin_struct VALUES
 statement ok
 COPY origin_struct TO '${__TEST_DIR__}/u_struct.parquet' (FORMAT PARQUET);
 
+# as above
 query
 SELECT CAST(ufield AS UNION(items STRUCT(a INT, b VARCHAR)[], other BOOLEAN))
 FROM read_parquet('${__TEST_DIR__}/u_struct.parquet')
 ORDER BY id
 ----
-{"(1,x)","(2,y)"}
-{}
-f
+[{'a': 1, 'b': x}, {'a': 2, 'b': y}]
+[]
+false
 
 # LIST of UNION
 statement ok
@@ -133,10 +135,11 @@ INSERT INTO origin_single VALUES
 statement ok
 COPY origin_single TO '${__TEST_DIR__}/single_union.parquet' (FORMAT PARQUET);
 
+# as above
 query
 SELECT CAST(u AS UNION(vals INT[])) FROM read_parquet('${__TEST_DIR__}/single_union.parquet') ORDER BY id
 ----
-{10,20}
+[10, 20]
 NULL
 
 # MAP nested under STRUCT (MAP must not require synthetic global children)
@@ -187,11 +190,12 @@ CREATE TABLE target(u UNION(val INTEGER[], omitted BOOLEAN));
 statement ok
 COPY target FROM '${__TEST_DIR__}/union_copy.parquet' (FORMAT PARQUET);
 
+# as above
 query rowsort
 SELECT u FROM target;
 ----
-{1,2}
-t
+[1, 2]
+true
 
 # JSON UNION with explicit columns= (must not route UNION through remap_struct)
 statement ok

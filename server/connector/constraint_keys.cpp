@@ -38,6 +38,7 @@
 #include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "connector/index_expression.hpp"
 
@@ -107,6 +108,8 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   auto& prepared = *_prepared;
   const auto parts = _key.columns.size();
   std::vector<duckdb::LogicalType> types;
+  irs::containers::ReserveMore(prepared.parts, parts);
+  types.reserve(parts);
   for (size_t i = 0; i != parts; ++i) {
     std::unique_ptr<duckdb::Expression> part;
     if (i < _expressions.size() && _expressions[i]) {

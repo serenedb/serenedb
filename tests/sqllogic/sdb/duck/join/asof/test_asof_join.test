@@ -34,7 +34,7 @@ insert into trades values ('2020-01-01 00:00:03', 1);
 foreach threshold 0 32
 
 statement ok
-PRAGMA asof_loop_join_threshold = ${threshold};
+SET asof_loop_join_threshold = ${threshold};
 
 query
 SELECT t.*, p.price
@@ -43,17 +43,13 @@ FROM trades t ASOF JOIN prices p
 ----
 2020-01-01 00:00:03	1	42
 
-# NLJ does not support IS NOT DISTINCT FROM
-statement ok
-SET explain_output_format = 'CLI'
-
+# Both plans take IS NOT DISTINCT FROM keys
 query
-EXPLAIN
 SELECT t.*, p.price
 FROM trades t ASOF JOIN prices p 
   ON t.symbol IS NOT DISTINCT FROM p.symbol AND t.when >= p.when;
 ----
-physical_plan	<!REGEX>:.*NESTED_LOOP_JOIN.*
+2020-01-01 00:00:03	1	42
 
 # Ignore non-join conditions 
 query

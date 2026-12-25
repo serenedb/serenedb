@@ -102,32 +102,6 @@ char Bignum::DigitToChar(int digit) {
 	return static_cast<char>(digit + '0');
 }
 
-static bool ShouldRoundDecimalDigits(const char *data, idx_t decimal_start, idx_t decimal_end) {
-	if (decimal_start >= decimal_end) {
-		return false;
-	}
-	uint64_t decimal = 0;
-	uint16_t decimal_digits = 0;
-	for (idx_t pos = decimal_start; pos < decimal_end; pos++) {
-		auto digit = UnsafeNumericCast<uint8_t>(data[pos] - '0');
-		if (decimal > (NumericLimits<uint64_t>::Maximum() - digit) / 10) {
-			for (; pos < decimal_end; pos++) {
-				if (data[pos] != '0') {
-					return true;
-				}
-			}
-			break;
-		}
-		decimal_digits++;
-		decimal = decimal * 10 + digit;
-	}
-	while (decimal > 10) {
-		decimal /= 10;
-		decimal_digits--;
-	}
-	return decimal_digits == 1 && decimal >= 5;
-}
-
 static void IncrementDecimalString(std::string &digits) {
 	int carry = 1;
 	for (int64_t i = static_cast<int64_t>(digits.size()) - 1; i >= 0 && carry; i--) {
@@ -217,7 +191,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 				return false;
 			}
 		}
-		should_round_up = ShouldRoundDecimalDigits(int_value_char, decimal_start, end_pos);
+		should_round_up = has_digit_after_decimal && int_value_char[decimal_start] >= '5';
 		// No integer digits before the decimal (e.g. ".5", "0.5" after leading zero trim, "0.").
 		if (possible_end == start_pos) {
 			if (!at_least_one_zero && !has_digit_after_decimal) {
@@ -396,7 +370,7 @@ std::string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
-void Bignum::ThrowIntRange(bool negative) {
+[[noreturn, gnu::noinline]] void Bignum::ThrowIntRange(bool negative) {
 	if (negative) {
 		throw OutOfRangeException("Negative bignum too small for type");
 	}

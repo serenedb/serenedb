@@ -1,20 +1,14 @@
 control substitution on
 
 # Regression (bug finder): a table containing a LowCardinality(Nullable(<numeric>))
-# column used to be UNREADABLE at bind time. ClickHouseTypeStringToLogicalType parses
-# each column's type via CreateColumnByType, and constructing a
-# LowCardinality(Nullable(<numeric>)) column throws while building its null-placeholder
-# dictionary (a clickhouse-cpp quirk) -- so DESCRIBE-ing the table failed and *every*
-# column became unreadable. The fix strips the storage-only LowCardinality wrapper
-# before parsing the type, restoring whole-table bind.
+# column used to be UNREADABLE at bind time, so *every* column of it became
+# unreadable.
 #
 # Fixture chtest.lc_nullable: id BIGINT + three LowCardinality(Nullable(<numeric>)) cols.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS chlc (TYPE clickhouse);
 
-# The table now binds and its non-LowCardinality column reads (this errored at bind
-# with an ItemView assertion before the fix).
 query
 SELECT id FROM chlc.chtest.lc_nullable ORDER BY id;
 ----

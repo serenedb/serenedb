@@ -8,8 +8,8 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/transaction/transaction.hpp"
 #include "iresearch/main/database.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
-#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -42,7 +42,9 @@ public:
 	TableScanGlobalSourceState(ClientContext &context, const PhysicalTableScan &op_p,
 	                           const OperatorPartitionInfo &partition_info_p)
 	    : op(op_p), partition_info(partition_info_p) {
-		physical_table_scan_execution_strategy = Settings::Get<DebugPhysicalTableScanExecutionStrategySetting>(context);
+		physical_table_scan_execution_strategy = SDB_FAILURE_ARMED("synchronous_table_scan")
+		                                             ? PhysicalTableScanExecutionStrategy::SYNCHRONOUS
+		                                             : PhysicalTableScanExecutionStrategy::DEFAULT;
 		InitializeFunction(context);
 		if (op.function.in_out_function) {
 			// this is an in-out function, we need to setup the input chunk
@@ -60,12 +62,12 @@ public:
 	const PhysicalTableScan &op;
 	const OperatorPartitionInfo partition_info;
 	idx_t max_threads = 0;
-	PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
 	//! Combined dynamic table filters - before global_state, which references them during teardown
 	std::unique_ptr<TableFilterSet> table_filters;
 	std::unique_ptr<TableFunctionInitInput> local_input;
 	std::unique_ptr<GlobalTableFunctionState> global_state;
 	idx_t function_state_id = 0;
+	PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
 	bool in_out_final = false;
 	DataChunk input_chunk;
 
@@ -111,6 +113,7 @@ private:
 		                             op.extra_info.sample_options, &op);
 		input.partition_info = &partition_info;
 		input.bound_role = op.bound_role;
+		input.row_limit = op.row_limit;
 		global_state = op.function.init_global(context, input);
 		max_threads = global_state ? global_state->MaxThreads() : 0;
 	}
@@ -188,8 +191,6 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
 		                        magic_enum::enum_name(result_pre));
 	}
 	switch (strategy) {
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
-		// This is a funny one, expected to throw on non-trivial workflows in this function
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		switch (result_post) {
 		case AsyncResultType::INVALID:
@@ -234,6 +235,7 @@ SourceResultType PhysicalTableScan::GetDataInternal(ExecutionContext &context, D
 	if (function.function) {
 		data.async_result = AsyncResultType::IMPLICIT;
 		data.blockable = &g_state;
+		data.enough_rows = g_state.enough_rows;
 
 		const auto initial_async_result = data.async_result.GetResultType();
 		const auto execution_strategy = g_state.physical_table_scan_execution_strategy;
@@ -315,7 +317,7 @@ bool PhysicalTableScan::SupportsPartitioning(const OperatorPartitionInfo &partit
 		return false;
 	}
 	// FIXME: actually check if partition info is supported
-	return true;
+	return partition_info.any_batch_order || function.order_preservation_type != OrderPreservationType::NO_ORDER;
 }
 
 OperatorPartitionData PhysicalTableScan::GetPartitionData(ExecutionContext &context, DataChunk &chunk,

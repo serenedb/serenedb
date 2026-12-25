@@ -1,0 +1,102 @@
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE phj_build AS
+SELECT k, k AS id, 'payload string ' || k AS s FROM (
+    SELECT i - 600 AS k FROM range(500) t(i)
+    UNION ALL
+    SELECT i + 100 AS k FROM range(500) t(i)
+)
+UNION ALL
+SELECT NULL, 9999, 'null key';
+
+statement ok
+CREATE TABLE phj_probe AS
+SELECT i % 1400 - 700 AS k, i AS pid FROM range(4200) t(i)
+UNION ALL
+SELECT NULL, 100000 + i FROM range(30) t(i);
+
+statement ok
+CREATE TABLE phj_dense AS
+SELECT (i * 7919) % 1000 AS k, (i * 7919) % 1000 * 10 AS id, 'dense payload ' || (i * 7919) % 1000 AS s
+FROM range(1000) t(i)
+UNION ALL
+SELECT NULL, -1, 'dense null key';
+
+statement ok
+CREATE TABLE phj_dense_probe AS
+SELECT i % 1300 - 150 AS k, i AS pid FROM range(2600) t(i)
+UNION ALL
+SELECT NULL, 100000 + i FROM range(20) t(i);
+
+statement ok
+CREATE TABLE phj_null_build AS SELECT NULL::INTEGER AS k, 7 AS id, 'the only key is null' AS s;
+
+statement ok
+BEGIN;
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*) AS matches, sum(b.id) AS ids, count(DISTINCT b.s) AS payloads, min(b.k) AS low, max(b.k) AS high
+FROM phj_probe p JOIN phj_build b ON p.k = b.k;
+----
+matches	ids	payloads	low	high
+3000	-1500	1000	-600	599
+
+query
+SELECT count(*) AS matches, sum(b.id) AS ids, count(DISTINCT b.s) AS payloads, min(b.k) AS low, max(b.k) AS high
+FROM phj_dense_probe p JOIN phj_dense b ON p.k = b.k;
+----
+matches	ids	payloads	low	high
+2000	9990000	1000	0	999
+
+query
+SELECT count(*) AS matches, sum(b.id) AS ids, count(DISTINCT b.s) AS payloads, count(b.k) AS keys
+FROM phj_dense_probe p JOIN phj_dense b ON p.k IS NOT DISTINCT FROM b.k;
+----
+matches	ids	payloads	keys
+2020	9989980	1001	2000
+
+query
+SELECT count(*) AS matches, sum(b.id) AS ids, min(p.pid) AS first_probe, max(p.pid) AS last_probe
+FROM phj_dense_probe p JOIN phj_null_build b ON p.k IS NOT DISTINCT FROM b.k;
+----
+matches	ids	first_probe	last_probe
+20	140	100000	100019
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT count(*) AS dictionary_lookups
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalHashJoin' AND event = 'DictionaryLookup';
+----
+dictionary_lookups
+4
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS matches, sum(b.id) AS ids FROM phj_probe p JOIN phj_build b ON p.k IS NOT DISTINCT FROM b.k;
+----
+matches	ids
+3030	298470
+
+query
+SELECT count(*) AS differences FROM (
+    (SELECT p.pid, b.id, b.s FROM phj_probe p JOIN phj_build b ON p.k IS NOT DISTINCT FROM b.k
+     EXCEPT ALL
+     SELECT p.pid, b.id, b.s FROM phj_probe p JOIN phj_build b ON p.k::VARCHAR IS NOT DISTINCT FROM b.k::VARCHAR)
+    UNION ALL
+    (SELECT p.pid, b.id, b.s FROM phj_probe p JOIN phj_build b ON p.k::VARCHAR IS NOT DISTINCT FROM b.k::VARCHAR
+     EXCEPT ALL
+     SELECT p.pid, b.id, b.s FROM phj_probe p JOIN phj_build b ON p.k IS NOT DISTINCT FROM b.k)
+) d;
+----
+differences
+0

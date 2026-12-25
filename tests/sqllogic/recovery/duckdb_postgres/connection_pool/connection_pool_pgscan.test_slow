@@ -15,10 +15,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-SET pg_connection_cache=true
-
-statement ok
-SET pg_connection_limit=1000
+SET pg_pool_max_connections=1000
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
@@ -36,7 +33,7 @@ SET pg_pages_per_task=1
 
 # set the connection limit very low
 statement ok
-SET pg_connection_limit=4
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
 
 statement ok
 CREATE OR REPLACE TABLE connection_pool(i INTEGER);
@@ -52,13 +49,13 @@ SELECT COUNT(*) FROM connection_pool
 1000000
 
 statement ok
-SET pg_connection_limit=1000
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=1000)
 
 statement ok
-SET pg_connection_limit=1
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=1)
 
 statement ok
-SET pg_connection_limit=4
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
 
 query
 SELECT COUNT(*) FROM connection_pool

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -39,8 +40,8 @@ namespace {
 Root::ptr MakeLiveCount(const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
-                           return memory::make_managed<LiveCount<Mask>>(
-                             std::move(docs_mask), LiveEnd(segment));
+                           return std::make_unique<LiveCount<Mask>>(
+                             std::move(docs_mask), segment.Docs());
                          });
 }
 
@@ -51,13 +52,12 @@ Root::ptr MakeLiveTerm(const detail::PostingClause& term,
   const auto& field = *term.state.reader;
   const auto* doc = detail::DocOf(field);
   const auto& meta = detail::CookieOf(term);
-  const bool many = meta.docs_count != 1;
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
       return Resolve(detail::DocOf(field), [&]<typename Input> -> Root::ptr {
-        return memory::make_managed<LiveTermCount<Mask, Input>>(
+        return std::make_unique<LiveTermCount<Mask, Input>>(
           std::move(docs_mask), meta, doc, detail::LayoutOf(field),
-          many && detail::BoundsOf(field), many && detail::FreqOf(field));
+          detail::BoundsOf(field), detail::FreqOf(field));
       });
     });
 }
@@ -77,8 +77,8 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
   if (const auto split = detail::SplitMask(exclude_filters); split.masked) {
     if (exclude_terms.size() == 1 && split.rest.empty()) {
       if (auto live = MakeLiveTerm(exclude_terms.front(), segment)) {
-        return memory::make_managed<Subtract>(MakeLiveCount(segment),
-                                              std::move(live), ctx.partial);
+        return std::make_unique<Subtract>(MakeLiveCount(segment),
+                                          std::move(live), ctx.partial);
       }
     }
     return detail::builder::MakeWindowNegation<Family>(
@@ -111,7 +111,7 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
   if (!excluded) {
     return {};
   }
-  return memory::make_managed<Subtract>(
+  return std::make_unique<Subtract>(
     MakeAllCount(static_cast<doc_id_t>(segment.Docs())), std::move(excluded),
     ctx.partial);
 }

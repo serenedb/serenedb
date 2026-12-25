@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -66,8 +65,9 @@ query rowsort ns_scan
 SELECT * FROM '${__TEST_DIR__}/timestamps.parquet'
 ----
 
+# the extended protocol's binary timestamp holds no nanoseconds: read the value as text (https://github.com/serenedb/serenedb/issues/3289)
 query
-SELECT * FROM '${__TEST_DIR__}/timestamps.parquet' WHERE d='1992-01-01 12:03:27.123456789'
+SELECT * REPLACE (d::TEXT AS d) FROM '${__TEST_DIR__}/timestamps.parquet' WHERE d='1992-01-01 12:03:27.123456789'
 ----
 1992-01-01 12:03:27.123456789
 

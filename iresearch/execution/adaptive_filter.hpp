@@ -39,7 +39,11 @@ public:
 public:
 	void AdaptRuntimeStatistics(double duration);
 
-	bool Remap(const TableFilterSet &new_filters, std::vector<idx_t> new_ids);
+	bool Remap(const TableFilterSet &new_filters, const std::vector<idx_t> &new_ids);
+
+	bool WasMeasured() const {
+		return !warmup || iteration_count != 0;
+	}
 
 	AdaptiveFilterState BeginFilter() const;
 	void EndFilter(AdaptiveFilterState state);
@@ -49,12 +53,10 @@ public:
 	}
 
 	void SetLogger(std::shared_ptr<Logger> logger, std::string file_path = "",
-	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL,
-	               const std::vector<idx_t> &filter_identities = {});
+	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL);
 
 private:
-	std::vector<std::pair<std::string, std::string>> BuildInitInfo(AdaptiveFilterSource source,
-	                                           const std::vector<idx_t> &filter_identities) const;
+	std::vector<std::pair<std::string, std::string>> BuildInitInfo(AdaptiveFilterSource source) const;
 	bool CanSwap(idx_t idx) const;
 
 private:
@@ -62,6 +64,8 @@ private:
 	std::vector<idx_t> swap_likeliness;
 	bool disable_permutations = false;
 	FilterReorder reorder = FilterReorder::ALWAYS;
+	bool observe = false;
+	bool warmup = false;
 	std::vector<bool> can_throw;
 	std::vector<idx_t> filter_global_pos;
 	//! used for adaptive expression reordering
@@ -72,8 +76,6 @@ private:
 	idx_t execute_interval = 0;
 	double runtime_sum = 0;
 	double prev_mean = 0;
-	bool observe = false;
-	bool warmup = false;
 	RandomEngine generator;
 	std::shared_ptr<Logger> logger;
 	std::string log_file_path;

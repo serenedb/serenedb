@@ -1,4 +1,5 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -40,6 +41,14 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(std::unique_p
 	}
 	GenerateFilters();
 
+	const auto has_projection_map = join.HasProjectionMap();
+	std::vector<ColumnBinding> left_before;
+	std::vector<ColumnBinding> right_before;
+	if (has_projection_map) {
+		left_before = op->children[0]->GetColumnBindings();
+		right_before = op->children[1]->GetColumnBindings();
+	}
+
 	// turn the inner join into a cross product
 	auto cross_product = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
 
@@ -49,7 +58,18 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(std::unique_p
 	}
 
 	// then push down cross product
-	return PushdownCrossProduct(std::move(cross_product));
+	auto result = PushdownCrossProduct(std::move(cross_product));
+	if (has_projection_map && (result->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+	                           result->type == LogicalOperatorType::LOGICAL_ANY_JOIN)) {
+		auto &result_join = result->Cast<LogicalJoin>();
+		result_join.left_projection_map = std::move(join.left_projection_map);
+		result_join.right_projection_map = std::move(join.right_projection_map);
+		LogicalOperatorVisitor::RemapProjectionMap(result_join.left_projection_map, left_before,
+		                                           result_join.children[0]->GetColumnBindings());
+		LogicalOperatorVisitor::RemapProjectionMap(result_join.right_projection_map, right_before,
+		                                           result_join.children[1]->GetColumnBindings());
+	}
+	return result;
 }
 
 } // namespace duckdb

@@ -23,7 +23,7 @@
 #include <memory>
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
@@ -36,6 +36,6 @@ std::unique_ptr<BucketRewrite> ICUMonthNameBucketRewrite(ClientContext &context,
 std::unique_ptr<BucketRewrite> ICUDayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
 std::unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
 
-void RegisterICUBucketFunctions(ExtensionLoader &loader);
+void RegisterICUBucketFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

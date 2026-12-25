@@ -52,3 +52,82 @@ SELECT v, length(v) AS characters FROM ctb ORDER BY v;
 v	characters
 café	4
 café	4
+
+
+statement ok
+CREATE TABLE ctb_int (i INTEGER);
+
+
+statement count 2
+COPY (SELECT * FROM (VALUES (E'1\\0623'), (E'\\x34\\065')) v(l))
+TO '${__TEST_DIR__}/ctb_int.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+statement count 2
+COPY ctb_int FROM '${__TEST_DIR__}/ctb_int.txt';
+
+
+query
+SELECT i FROM ctb_int ORDER BY i;
+----
+i
+45
+123
+
+
+statement ok
+CREATE TABLE ctb_array (a TEXT[]);
+
+
+statement count 1
+COPY (SELECT * FROM (VALUES (E'{caf\\303\\251,x}')) v(l))
+TO '${__TEST_DIR__}/ctb_array.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+statement count 1
+COPY ctb_array FROM '${__TEST_DIR__}/ctb_array.txt';
+
+
+query
+SELECT a, length(a[1]) AS characters FROM ctb_array;
+----
+a	characters
+{café,x}	4
+
+
+statement ok
+CREATE TABLE ctb_header (id INTEGER, "café" TEXT);
+
+
+statement count 2
+COPY (SELECT * FROM (VALUES (E'i\\144\tcaf\\303\\251'), (E'7\tx')) v(l))
+TO '${__TEST_DIR__}/ctb_header.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+statement count 1
+COPY ctb_header FROM '${__TEST_DIR__}/ctb_header.txt' (HEADER MATCH);
+
+
+query
+SELECT id, "café" FROM ctb_header;
+----
+id	café
+7	x
+
+
+statement count 2
+COPY (SELECT * FROM (VALUES (E'i\\377d\tcaf\\303\\251'), (E'7\tx')) v(l))
+TO '${__TEST_DIR__}/ctb_header_high.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
+
+
+statement error
+COPY ctb_header FROM '${__TEST_DIR__}/ctb_header_high.txt' (HEADER MATCH);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+query
+SELECT count(*) AS n FROM ctb_header;
+----
+n
+1

@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -39,6 +35,7 @@ DELETE FROM my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_met
 query
 select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics');
 ----
+count
 2
 
 # Read the per-snapshot summaries out of the load-table response. Snapshots are selected by
@@ -46,17 +43,19 @@ select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test
 # not guaranteed across catalogs.
 #
 # The append snapshot is accounted as a data-only snapshot and seeds total-delete-files at 0.
+# The catalog returns VARIANT metadata. UNNEST needs the snapshots field as a list.
 query
 WITH snaps AS (
-    SELECT unnest(json_extract(metadata::JSON, '$.snapshots[*]')) AS snap
+    SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
     FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics')
 )
-SELECT json_extract_string(snap, '$.summary.operation'),
-       json_extract_string(snap, '$.summary."total-data-files"'),
-       json_extract_string(snap, '$.summary."total-delete-files"')
+SELECT snap.summary.operation::VARCHAR,
+       snap.summary."total-data-files"::VARCHAR,
+       snap.summary."total-delete-files"::VARCHAR
 FROM snaps
-WHERE json_extract_string(snap, '$.summary.operation') = 'append';
+WHERE snap.summary.operation::VARCHAR = 'append';
 ----
+operation	total-data-files	total-delete-files
 append	1	0
 
 # The delete snapshot now populates the delete-file metrics, AND does not inflate
@@ -66,19 +65,20 @@ append	1	0
 # Position-delete file counts and record counts are tracked independently.
 query
 WITH snaps AS (
-    SELECT unnest(json_extract(metadata::JSON, '$.snapshots[*]')) AS snap
+    SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
     FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics')
 )
-SELECT json_extract_string(snap, '$.summary.operation'),
-       json_extract_string(snap, '$.summary."total-data-files"'),
-       json_extract_string(snap, '$.summary."added-delete-files"'),
-       json_extract_string(snap, '$.summary."total-delete-files"'),
-       json_extract_string(snap, '$.summary."added-position-delete-files"'),
-       json_extract_string(snap, '$.summary."added-position-deletes"'),
-       json_extract_string(snap, '$.summary."total-position-deletes"')
+SELECT snap.summary.operation::VARCHAR,
+       snap.summary."total-data-files"::VARCHAR,
+       snap.summary."added-delete-files"::VARCHAR,
+       snap.summary."total-delete-files"::VARCHAR,
+       snap.summary."added-position-delete-files"::VARCHAR,
+       snap.summary."added-position-deletes"::VARCHAR,
+       snap.summary."total-position-deletes"::VARCHAR
 FROM snaps
-WHERE json_extract_string(snap, '$.summary.operation') = 'delete';
+WHERE snap.summary.operation::VARCHAR = 'delete';
 ----
+operation	total-data-files	added-delete-files	total-delete-files	added-position-delete-files	added-position-deletes	total-position-deletes
 delete	1	1	1	1	2	2
 
 statement ok
@@ -142,24 +142,25 @@ SET VARIABLE latest_dv_content_size = (
 
 query
 WITH snaps AS (
-	SELECT unnest(json_extract(metadata::JSON, '$.snapshots[*]')) AS snap
+	SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
 	FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics')
 )
-SELECT json_extract_string(snap, '$.summary."added-delete-files"')::BIGINT,
-       json_extract_string(snap, '$.summary."removed-delete-files"')::BIGINT,
-       json_extract_string(snap, '$.summary."total-delete-files"')::BIGINT,
-       json_extract_string(snap, '$.summary."added-position-delete-files"')::BIGINT,
-       json_extract_string(snap, '$.summary."removed-position-delete-files"')::BIGINT,
-       json_extract_string(snap, '$.summary."added-dvs"')::BIGINT,
-       json_extract_string(snap, '$.summary."removed-dvs"')::BIGINT,
-       json_extract_string(snap, '$.summary."added-position-deletes"')::BIGINT,
-       json_extract_string(snap, '$.summary."removed-position-deletes"')::BIGINT,
-       json_extract_string(snap, '$.summary."total-position-deletes"')::BIGINT,
-       json_extract_string(snap, '$.summary."added-files-size"')::BIGINT =
+SELECT snap.summary."added-delete-files"::BIGINT,
+       snap.summary."removed-delete-files"::BIGINT,
+       snap.summary."total-delete-files"::BIGINT,
+       snap.summary."added-position-delete-files"::BIGINT,
+       snap.summary."removed-position-delete-files"::BIGINT,
+       snap.summary."added-dvs"::BIGINT,
+       snap.summary."removed-dvs"::BIGINT,
+       snap.summary."added-position-deletes"::BIGINT,
+       snap.summary."removed-position-deletes"::BIGINT,
+       snap.summary."total-position-deletes"::BIGINT,
+       snap.summary."added-files-size"::BIGINT =
 	       getvariable('latest_dv_content_size')
 FROM snaps
-WHERE json_extract_string(snap, '$."snapshot-id"')::BIGINT = getvariable('latest_dv_snapshot_id');
+WHERE snap."snapshot-id"::BIGINT = getvariable('latest_dv_snapshot_id');
 ----
+added-delete-files	removed-delete-files	total-delete-files	added-position-delete-files	removed-position-delete-files	added-dvs	removed-dvs	added-position-deletes	removed-position-deletes	total-position-deletes	?column?
 1	1	1	0	0	1	1	3	2	3	t
 
 statement ok

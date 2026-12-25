@@ -10,7 +10,7 @@
 
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -22,7 +22,6 @@ namespace duckdb {
 class TableRef;
 class Expression;
 class ClientContext;
-struct ReplacementScanData;
 class CastFunctionSet;
 struct CastParameters;
 struct CastLocalStateParameters;
@@ -101,8 +100,7 @@ public:
 	static std::vector<ScalarFunctionSet> GetScalarFunctions();
 	static std::vector<PragmaFunctionSet> GetPragmaFunctions();
 	static std::vector<TableFunctionSet> GetTableFunctions();
-	static std::unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                optional_ptr<ReplacementScanData> data);
+	static std::unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input);
 	static TableFunction GetJSONTableFunction(Identifier name, std::shared_ptr<JSONScanInfo> function_info);
 	static CopyFunction GetJSONCopyFunction();
 	static ScalarFunction GetJSONCopyToJSONFunction();
@@ -119,12 +117,9 @@ public:
 	static void WriteGeoJSONCopyRows(ClientContext &context, const FunctionData &geojson,
 	                                 JSONFunctionLocalState &lstate, Vector &payload, idx_t count,
 	                                 std::string_view separator, message::Buffer &out);
-	//! Validation callback for the json_geometry_format setting, so an invalid value is rejected by SET rather
-	//! than by every subsequent conversion
-	static void ValidateGeometryFormat(ClientContext &context, SetScope scope, Value &parameter);
-	static void RegisterSimpleCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONCreateCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONTransformCastFunctions(ExtensionLoader &loader);
+	static void RegisterSimpleCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONCreateCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONTransformCastFunctions(BuiltinFunctions &loader);
 
 private:
 	// Scalar functions

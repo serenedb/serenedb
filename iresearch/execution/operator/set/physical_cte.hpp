@@ -80,8 +80,8 @@ public:
 	bool preserve_order = false;
 	bool use_batch_index = false;
 	bool parallel = true;
-	optional_idx preferred_batch_size;
 	bool conflicting_batch_sizes = false;
+	optional_idx preferred_batch_size;
 
 public:
 	// Sink interface
@@ -128,6 +128,7 @@ public:
 	bool ShouldUseBufferedConsumer(Pipeline &pipeline) const;
 	void RegisterBufferedConsumer(Pipeline &pipeline, idx_t consumer_idx);
 	void RegisterMaterializedConsumer(idx_t consumer_idx);
+	void DemoteBufferedConsumer(idx_t consumer_idx);
 	CTEExecutionMode GetExecutionMode() const;
 	bool UseStreamingExchange() const;
 

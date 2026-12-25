@@ -1,0 +1,76 @@
+show-column-names false
+
+# description: Try cast BLOB values
+
+# unterminated escape
+# serened reads a string without a leading \x as PostgreSQL's escape format, where \\ is one backslash
+query
+SELECT TRY_CAST('\\' AS BLOB)
+----
+\\x5c
+
+# as above
+query
+SELECT TRY_CAST('\\x3' AS BLOB)
+----
+\\x5c7833
+
+# invalid hex escape
+# as above
+query
+SELECT TRY_CAST('\\b12' AS BLOB)
+----
+\\x5c623132
+
+# as above
+query
+SELECT TRY_CAST('\\xx2' AS BLOB)
+----
+\\x5c787832
+
+# as above
+query
+SELECT TRY_CAST('\\x2x' AS BLOB)
+----
+\\x5c783278
+
+# unescaped ascii
+# serened reads a string without a leading \x as PostgreSQL's escape format, where each character gives its UTF-8 bytes
+query
+SELECT TRY_CAST('ü' AS BLOB)
+----
+\\xc3bc
+
+query
+SELECT TRY_CAST('\x12' AS BLOB)
+----
+\\x12
+
+# the casts read these strings in the escape format, as the TRY_CAST records above do
+statement ok
+SELECT '\\'::BLOB
+
+# as above
+statement ok
+SELECT '\\x3'::BLOB
+
+# as above
+statement ok
+SELECT '\\b12'::BLOB
+
+# as above
+statement ok
+SELECT '\\xx2'::BLOB
+
+# as above
+statement ok
+SELECT '\\x2x'::BLOB
+
+# as above
+statement ok
+SELECT 'ü'::BLOB
+
+query
+SELECT CAST('\x12' AS BLOB)
+----
+\\x12

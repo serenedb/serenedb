@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -12,7 +11,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 CREATE TABLE integers(i INTEGER);
@@ -130,10 +129,11 @@ CREATE TABLE doubles(x DOUBLE);
 statement ok
 INSERT INTO doubles VALUES (1.5), (9.7);
 
+# serened sends a DOUBLE inside a VARIANT as DuckDB 2.0.1 does, so the bounds are 1.0 and 9.0 where DuckDB's own test expects 1 and 9
 query
 SELECT s.min, s.max FROM (SELECT STATS(floor(x)) s FROM doubles LIMIT 1)
 ----
-1	9
+1.0	9.0
 
 # year(date) is non-decreasing: corner eval succeeds when min/max are finite dates
 statement ok
@@ -170,6 +170,13 @@ EXPLAIN SELECT count(*) FROM mixed WHERE -i < 0;
 ----
 logical_opt	<REGEX>:.*EMPTY_RESULT.*
 
+# finite column: exp bounds propagate correctly
+# serened derives the bounds, as DuckDB's own test expects, and sends the DOUBLE 1 inside a VARIANT as 1.0, as DuckDB 2.0.1 does
+query
+SELECT s.min, s.max FROM (SELECT STATS(exp(x)) s FROM mixed LIMIT 1)
+----
+1.0	2.718281828459045
+
 # sqrt is strictly increasing: perfect squares round exactly, so bounds are exact
 statement ok
 CREATE TABLE squares(x DOUBLE);
@@ -177,10 +184,11 @@ CREATE TABLE squares(x DOUBLE);
 statement ok
 INSERT INTO squares VALUES (4.0), (16.0);
 
+# as above, the bounds are 2.0 and 4.0
 query
 SELECT s.min, s.max FROM (SELECT STATS(sqrt(x)) s FROM squares LIMIT 1)
 ----
-2	4
+2.0	4.0
 
 # sqrt of a negative corner throws/NaN: propagator bails, no derived bounds
 statement ok
@@ -188,6 +196,19 @@ CREATE TABLE maybe_negative(x DOUBLE);
 
 statement ok
 INSERT INTO maybe_negative VALUES (-5.0), (10.0);
+
+# serened's sqrt of a negative number fails, as PostgreSQL's does (docs/reference/sql/types/numeric.md): the query reads the statistics of x through a Top N that passes only the row 10.0 to sqrt
+query
+SELECT s.min, s.max FROM (SELECT STATS(sqrt(x)) s FROM (SELECT x FROM maybe_negative ORDER BY x DESC LIMIT 1))
+----
+NULL	NULL
+
+# ln of a negative corner throws/NaN: propagator bails
+# as above for ln
+query
+SELECT s.min, s.max FROM (SELECT STATS(ln(x)) s FROM (SELECT x FROM maybe_negative ORDER BY x DESC LIMIT 1))
+----
+NULL	NULL
 
 # monotone logs: derived output range prunes impossible filters
 statement ok

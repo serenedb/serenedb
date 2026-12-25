@@ -17,7 +17,8 @@
 
 namespace duckdb {
 struct MultiFileReader;
-struct MultiFileReaderInterface;
+class TableFunctionFileReaderOptions;
+class TableFunctionMultiFileWrapper;
 
 class UnionByName {
 public:
@@ -28,8 +29,9 @@ public:
 	//! Union all files(readers) by their col names
 	static std::vector<std::shared_ptr<BaseUnionData>>
 	UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &files, std::vector<LogicalType> &union_col_types,
-	          std::vector<Identifier> &union_col_names, BaseFileReaderOptions &options, MultiFileOptions &file_options,
-	          MultiFileReader &multi_file_reader, MultiFileReaderInterface &interface);
+	          std::vector<Identifier> &union_col_names, TableFunctionFileReaderOptions &options,
+	          MultiFileOptions &file_options, MultiFileReader &multi_file_reader,
+	          TableFunctionMultiFileWrapper &interface);
 };
 
 } // namespace duckdb

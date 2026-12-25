@@ -246,7 +246,7 @@ Converts `integer` to a human-readable representation using units based on power
 
 #### `format_bytes(integer)`
 
-Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.). Aliases: `formatReadableSize`, `pg_size_pretty`.
+Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.). Alias: `formatReadableSize`.
 
 <SqlLogicTest id="reference/sql/functions/text/format_bytes" />
 
@@ -680,7 +680,7 @@ Returns an `INTEGER` representing the `unicode` codepoint of the first character
 
 #### `upper(string)`
 
-Converts `string` to upper case. Alias: `ucase`.
+Converts `string` to upper case. Each character takes its Unicode simple uppercase mapping, so the result has as many characters as `string` and `ß` stays `ß`. Alias: `ucase`.
 
 <SqlLogicTest id="reference/sql/functions/text/upper" />
 
@@ -708,8 +708,8 @@ These functions are used to measure the similarity of two strings using various 
 | [`editdist3(s1, s2)`](#levenshteins1-s2)                                                        | Alias for `levenshtein`.                                                                                                                                                                                                                                                                                                                                  |
 | [`hamming(s1, s2)`](#hammings1-s2)                                                              | The Hamming distance between two strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                           |
 | [`jaccard(s1, s2)`](#jaccards1-s2)                                                              | The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.                                                                                                                                                                                                 |
-| [`jaro_similarity(s1, s2[, score_cutoff])`](#jaro_similaritys1-s2-score_cutoff)                 | The Jaro similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                              |
-| [`jaro_winkler_similarity(s1, s2[, score_cutoff])`](#jaro_winkler_similaritys1-s2-score_cutoff) | The Jaro-Winkler similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                      |
+| [`jaro_similarity(s1, s2[, score_cutoff])`](#jaro_similaritys1-s2-score_cutoff)                 | The Jaro similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                              |
+| [`jaro_winkler_similarity(s1, s2[, score_cutoff])`](#jaro_winkler_similaritys1-s2-score_cutoff) | The Jaro-Winkler similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                      |
 | [`levenshtein(s1, s2)`](#levenshteins1-s2)                                                      | The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                                                             |
 | [`mismatches(s1, s2)`](#hammings1-s2)                                                           | Alias for `hamming`.                                                                                                                                                                                                                                                                                                                                      |
 
@@ -735,13 +735,13 @@ The Jaccard similarity between two strings. Characters of different cases (e.g.,
 
 #### `jaro_similarity(s1, s2[, score_cutoff])`
 
-The Jaro similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+The Jaro similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
 
 <SqlLogicTest id="reference/sql/functions/text/jaro_similarity" />
 
 #### `jaro_winkler_similarity(s1, s2[, score_cutoff])`
 
-The Jaro-Winkler similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+The Jaro-Winkler similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
 
 <SqlLogicTest id="reference/sql/functions/text/jaro_winkler_similarity" />
 

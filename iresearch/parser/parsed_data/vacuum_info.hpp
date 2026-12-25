@@ -16,13 +16,19 @@ namespace duckdb {
 class Serializer;
 class Deserializer;
 
+enum class VacuumMaintenance : uint8_t { NONE, COMPACT, FLUSH, PACK };
+enum class VacuumScope : uint8_t { TABLE, INDEX, SCHEMA, DATABASE, ALL };
+
+std::string VacuumMaintenanceOption(VacuumMaintenance maintenance, VacuumScope scope);
+
 struct VacuumOptions {
 	VacuumOptions() : vacuum(false), analyze(false) {
 	}
 
 	bool vacuum;
 	bool analyze;
-	std::string serenedb_pragma_option;
+	VacuumMaintenance maintenance = VacuumMaintenance::NONE;
+	VacuumScope scope = VacuumScope::TABLE;
 
 	void Serialize(Serializer &serializer) const;
 	static VacuumOptions Deserialize(Deserializer &deserializer);
@@ -35,9 +41,9 @@ public:
 public:
 	explicit VacuumInfo(VacuumOptions options);
 
+	bool has_table;
 	const VacuumOptions options;
 	std::vector<Identifier> columns;
-	bool has_table;
 	std::unique_ptr<TableRef> ref;
 
 public:

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -25,9 +24,10 @@ CREATE SCHEMA s1.sibling;
 statement ok
 DROP SCHEMA s1.child.grandchild;
 
+# DuckDB's memory catalog is the test's database
 query
 SELECT schema_name, parent_schema FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name IN ('s1','child','grandchild','sibling')
+WHERE database_name = '${__DATABASE__}' AND schema_name IN ('s1','child','grandchild','sibling')
 ORDER BY schema_name;
 ----
 child	s1
@@ -47,27 +47,33 @@ CREATE SCHEMA s2.child;
 statement ok
 DROP SCHEMA ${__DATABASE__}.s2.child;
 
+# as above
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'memory' AND schema_name = 's2' AND parent_schema IS NULL;
+SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND schema_name = 's2' AND parent_schema IS NULL;
 ----
 1
 
+# as above
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'memory' AND schema_name = 'child' AND parent_schema = 's2';
+SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND schema_name = 'child' AND parent_schema = 's2';
 ----
 0
 
 # RESTRICT drop of a schema that still has nested schemas fails (s1.child.grandchild already exists)
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 DROP SCHEMA s1.child;
 ----
-<REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema child because other objects depend on it
+DETAIL: schema grandchild depends on schema child
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # the schema and its children are untouched after the failed RESTRICT drop
+# DuckDB's memory catalog is the test's database
 query
 SELECT schema_name, parent_schema FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name IN ('child','grandchild')
+WHERE database_name = '${__DATABASE__}' AND schema_name IN ('child','grandchild')
 ORDER BY schema_name;
 ----
 child	s1
@@ -77,15 +83,17 @@ grandchild	child
 statement ok
 DROP SCHEMA s1.child CASCADE;
 
+# as above
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'memory' AND schema_name IN ('child','grandchild');
+SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND schema_name IN ('child','grandchild');
 ----
 0
 
 # the sibling (and parent) are unaffected
+# DuckDB's memory catalog is the test's database
 query
 SELECT schema_name, parent_schema FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name IN ('s1','sibling')
+WHERE database_name = '${__DATABASE__}' AND schema_name IN ('s1','sibling')
 ORDER BY schema_name;
 ----
 s1	NULL
@@ -98,18 +106,24 @@ CREATE SCHEMA s1.child;
 statement ok
 CREATE SCHEMA s1.child.grandchild;
 
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 DROP SCHEMA s1;
 ----
-<REGEX>:.*Cannot drop entry "s1" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema s1 because other objects depend on it
+DETAIL: schema sibling depends on schema s1
+schema child depends on schema s1
+schema grandchild depends on schema child
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
 DROP SCHEMA s1 CASCADE;
 
+# DuckDB's memory catalog is the test's database
 query
 SELECT count(*) FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name IN ('s1','child','grandchild','sibling');
+WHERE database_name = '${__DATABASE__}' AND schema_name IN ('s1','child','grandchild','sibling');
 ----
 0
 
@@ -121,10 +135,13 @@ statement ok
 CREATE SCHEMA db2.a.b;
 
 # RESTRICT is blocked, CASCADE drops the nested subtree
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 DROP SCHEMA db2.a;
 ----
-<REGEX>:.*Cannot drop entry "a" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema a because other objects depend on it
+DETAIL: schema b depends on schema a
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -163,10 +180,13 @@ CREATE SCHEMA s1.child;
 statement ok
 CREATE SCHEMA s1.child.grandchild;
 
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 CREATE OR REPLACE SCHEMA s1.child;
 ----
-<REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema child because other objects depend on it
+DETAIL: schema grandchild depends on schema child
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # CREATE OR REPLACE on a nested schema without children replaces it in place
@@ -176,9 +196,10 @@ DROP SCHEMA s1.child.grandchild;
 statement ok
 CREATE OR REPLACE SCHEMA s1.child;
 
+# DuckDB's memory catalog is the test's database
 query
 SELECT schema_name, parent_schema FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name = 'child';
+WHERE database_name = '${__DATABASE__}' AND schema_name = 'child';
 ----
 child	s1
 
@@ -198,8 +219,9 @@ CREATE SCHEMA n2.dup;
 statement ok
 DROP SCHEMA n1.dup;
 
+# DuckDB's memory catalog is the test's database
 query
 SELECT schema_name, parent_schema FROM sdb_schemas()
-WHERE database_name = 'memory' AND schema_name = 'dup';
+WHERE database_name = '${__DATABASE__}' AND schema_name = 'dup';
 ----
 dup	n2

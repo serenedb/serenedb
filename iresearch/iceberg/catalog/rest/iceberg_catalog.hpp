@@ -8,7 +8,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_schema_set.hpp"

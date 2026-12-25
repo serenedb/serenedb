@@ -18,20 +18,6 @@ public:
 	ArenaLinkedList(const ArenaLinkedList &) = delete;
 	ArenaLinkedList &operator=(const ArenaLinkedList &) = delete;
 
-	ArenaLinkedList(ArenaLinkedList &&other) noexcept : head(other.head), tail(other.tail) {
-		other.head = nullptr;
-		other.tail = nullptr;
-	}
-	ArenaLinkedList &operator=(ArenaLinkedList &&other) noexcept {
-		if (this != &other) {
-			head = other.head;
-			tail = other.tail;
-			other.head = nullptr;
-			other.tail = nullptr;
-		}
-		return *this;
-	}
-
 public:
 	bool empty() const {
 		return head == nullptr;

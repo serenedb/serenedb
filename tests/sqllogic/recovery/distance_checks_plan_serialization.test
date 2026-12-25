@@ -1,0 +1,26 @@
+# A check of a string distance stays the same in a plan that is written and read back
+
+statement ok
+SET sdb_faults = 'verify_serializer';
+
+
+query
+SELECT id, levenshtein(name, alias) <= 2 AS close, damerau_levenshtein(alias, name) > most AS apart, jaro_winkler_similarity(name, alias) >= least AS similar, lcs_distance(name, alias) = 2 AS replaced FROM (VALUES (1, 'kitten', 'sitting', 3, 0.5), (2, 'ann', 'anna', 0, 0.99), (3, 'jürgen', 'jurgen', 1, 0.85), (4, NULL, 'x', 1, 0.1)) t(id, name, alias, most, least) ORDER BY id;
+----
+id	close	apart	similar	replaced
+1	f	f	t	f
+2	t	t	f	f
+3	t	f	t	t
+4	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id FROM (VALUES (1, 'kitten', 'sitting'), (2, 'ann', 'anna'), (3, 'jürgen', 'jurgen'), (4, NULL, 'x')) t(id, name, alias) WHERE levenshtein(name, alias) < 2 ORDER BY id;
+----
+id
+2
+3
+
+
+statement ok
+SET sdb_faults = '-verify_serializer';

@@ -252,6 +252,14 @@ SELECT json_serialize_plan('SELECT levenshtein(name, alias) <= 2 AS close FROM p
 named
 t
 
+# As SQL again, a check is the comparison it was made from
+
+query
+EXPLAIN (SQL) SELECT levenshtein(name, alias) <= 2 AS close, most < damerau_levenshtein(alias, name) AS apart, jaro_winkler_similarity(name, alias) >= 0.8 AS similar FROM (VALUES ('kitten', 'sitting', 3), ('ann', 'anna', 0)) t(name, alias, most)
+----
+QUERY PLAN
+SELECT (levenshtein_distance(r0.c0, r0.c1) <= CAST(2 AS BIGINT)) AS "close", (damerau_levenshtein_distance(r0.c1, r0.c0) > CAST(r0.c2 AS BIGINT)) AS apart, (jaro_winkler_similarity(r0.c0, r0.c1) >= CAST(0.8 AS DOUBLE)) AS "similar" FROM (VALUES (CAST('kitten' AS VARCHAR), CAST('sitting' AS VARCHAR), CAST(3 AS INTEGER)), (CAST('ann' AS VARCHAR), CAST('anna' AS VARCHAR), CAST(0 AS INTEGER))) AS r0(c0, c1, c2)
+
 statement error
 SELECT __internal_distance_check('a', 'b', 1)
 ----

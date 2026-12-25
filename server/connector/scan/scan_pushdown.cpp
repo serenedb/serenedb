@@ -171,7 +171,7 @@ bool IResearchPushdownProjectionExpression(
   if (bind.ts_dict.Active() || bind.IsViewBacked()) {
     return false;
   }
-  auto output = irs::ScanColumn::Of(input.expr);
+  const auto output = irs::ScanColumn::Of(input.expr);
   const auto& column = input.get.GetColumnIds()[input.column_index];
   if (!output || column.HasChildren()) {
     return false;
@@ -185,8 +185,7 @@ bool IResearchPushdownProjectionExpression(
   auto& columns = bind.columns;
   return bind_column < columns.ids.size() &&
          bind.relation.Reads(columns.ids[bind_column]) &&
-         columns.pushed
-           .try_emplace(bind_column, std::move(*output), input.expr.ToString())
+         columns.pushed.try_emplace(bind_column, *output, input.expr.ToString())
            .second;
 }
 

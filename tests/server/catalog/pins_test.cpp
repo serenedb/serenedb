@@ -112,7 +112,8 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   const auto fs = duckdb::FileSystem::CreateLocal();
   {
     Log log{*fs, (root / "wal").string(), (root / "snapshot").string()};
-    log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {});
+    log.Replay(
+      [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
     const Segments segments{5, 6};
     log.WriteSnapshot(0, 0, segments, {}, false);
     log.Pin((backups / "nightly").string());

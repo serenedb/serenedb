@@ -577,10 +577,11 @@ void StartCatalog(const CatalogStart& start) {
   const auto replayed = log->Replay(
     [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
       ReadRecord(context, contents, payload, version);
+      return contents.stopped;
     });
   contents.oids = std::max(contents.oids, replayed.oids);
-  const bool clean = opened.owner != OwnerStart::Replaced &&
-                     (contents.stopped || replayed.clean);
+  const bool stopped = contents.stopped || replayed.clean;
+  const bool clean = stopped && opened.owner != OwnerStart::Replaced;
   log->SetIdentity(opened.identity);
   if (opened.owner != OwnerStart::Kept) {
     TakeServerOwner(fs, directory, opened.wal_id,
@@ -592,7 +593,7 @@ void StartCatalog(const CatalogStart& start) {
                                 .sync = true,
                                 .owner_only = true});
   }
-  if (clean) {
+  if (stopped) {
     log->Append(StoppedRecord(false));
   }
   if (opened.restore) {

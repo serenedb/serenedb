@@ -35,7 +35,7 @@ SELECT NULL=(SELECT 1)
 NULL
 
 statement ok
-PRAGMA explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 statement ok
 CREATE TABLE test (a INTEGER, b INTEGER);

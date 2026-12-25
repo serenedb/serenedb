@@ -73,8 +73,6 @@ SQLStatement:
     - InsertStatement
     - MergeIntoStatement
     - PragmaStatement
-    - PragmaAssign
-    - PragmaFunction
     - PrepareStatement
     - ResetStatement
     - SelectStatement
@@ -88,7 +86,6 @@ SQLStatement:
     - UpdateStatement
     - UseStatement
     - VacuumStatement
-    - PragmaAssignOrFunction
     - ReindexStatement
 
 SelectStatement:

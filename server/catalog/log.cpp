@@ -34,9 +34,11 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
+#include <iresearch/common/serializer/buffered_file_reader.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -111,6 +113,28 @@ void ZeroFill(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
   }
 }
 
+void Prefetch(duckdb::FileHandle& file, uint64_t from) {
+  const auto mapped = file.file_system.MemoryMapFile(
+    file.GetPath(), duckdb::FileFlags::FILE_FLAGS_READ, {});
+  mapped->Prefetch(from, mapped->Size());
+}
+
+bool ClearTorn(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
+  Prefetch(file, from);
+  const std::string zeros(kIoBytes, '\0');
+  std::string part;
+  bool torn = false;
+  for (; from < to; from += part.size()) {
+    part.resize(std::min<uint64_t>(kIoBytes, to - from));
+    file.Read(part.data(), part.size(), from);
+    if (!zeros.starts_with(part)) {
+      ZeroFill(file, from, from + part.find_last_not_of('\0') + 1);
+      torn = true;
+    }
+  }
+  return torn;
+}
+
 std::optional<std::vector<uint8_t>> ReadFile(duckdb::FileSystem& fs,
                                              const std::string& path) {
   const auto file = irs::OpenWhole(fs, path, true);
@@ -124,16 +148,16 @@ std::optional<std::vector<uint8_t>> ReadFile(duckdb::FileSystem& fs,
   return bytes;
 }
 
-template<typename Apply>
-size_t ParseRecords(std::span<uint8_t> bytes, Lsn base, Apply&& apply) {
+template<typename Read, typename Apply>
+size_t ParseRecords(size_t size, Lsn base, Read&& read, Apply&& apply) {
   size_t end = 0;
-  while (end + sizeof(Header) <= bytes.size()) {
-    const auto header = Load<Header>(bytes, end);
+  while (end + sizeof(Header) <= size) {
+    const auto header = Load<Header>(read(end, sizeof(Header)), 0);
     const auto begin = end + sizeof(Header);
-    if (header.size == 0 || header.size > bytes.size() - begin) {
+    if (header.size == 0 || header.size > size - begin) {
       break;
     }
-    const auto payload = bytes.subspan(begin, header.size);
+    const std::span<uint8_t> payload = read(begin, header.size);
     if (static_cast<uint32_t>(absl::ExtendCrc32c(
           RecordSeed(base + end, header.size),
           View(payload.data(), payload.size()))) != header.crc) {
@@ -162,11 +186,11 @@ Log::Identity IdentityOf(const SnapshotHeader& header) {
 }
 
 std::optional<duckdb::StorageVersion> WalVersion(
-  const std::string& path, std::span<const uint8_t> bytes) {
-  if (bytes.size() < Log::kChunkHeaderBytes) {
+  const std::string& path, duckdb::BufferedFileReader& file) {
+  if (file.FileSize() < Log::kChunkHeaderBytes) {
     return std::nullopt;
   }
-  const auto disk = Load<uint64_t>(bytes, 0);
+  const auto disk = file.Read<uint64_t>();
   if (disk == 0) {
     return std::nullopt;
   }
@@ -277,7 +301,10 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
   snapshot.exists = true;
   snapshot.bytes = std::move(*bytes);
   const auto parsed = ParseRecords(
-    snapshot.bytes, 0,
+    snapshot.bytes.size(), 0,
+    [&](size_t at, size_t size) {
+      return std::span{snapshot.bytes}.subspan(at, size);
+    },
     [&](std::span<uint8_t> payload) { snapshot.records.push_back(payload); });
   if (parsed != snapshot.bytes.size() || snapshot.records.empty()) {
     ThrowDamagedSnapshot(path);
@@ -443,8 +470,6 @@ struct Scanned {
   bool clean = false;
   uint64_t snapshot_bytes = 0;
   uint64_t oids = 0;
-  size_t torn_from = 0;
-  size_t torn_to = 0;
 };
 
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
@@ -457,39 +482,47 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     .covered = snapshot.covered,
     .oids = snapshot.oids,
   };
-  std::vector<uint8_t> last;
-  size_t last_parsed = 0;
+  irs::ScratchVector<uint8_t> bytes;
   for (auto number = snapshot.number;; ++number) {
     const bool first = scanned.chain.empty();
     const auto begin = first ? snapshot.begin : scanned.end;
     const auto from = static_cast<size_t>(scanned.end - begin);
+    const auto start = Log::kChunkHeaderBytes + from;
     const auto path = fs.JoinPath(dir, Log::ChunkName(number));
-    auto bytes = ReadFile(fs, path);
-    const auto version = bytes ? WalVersion(path, *bytes) : std::nullopt;
-    if (!version) {
-      bytes.reset();
+    std::optional<duckdb::BufferedFileReader> file;
+    if (auto handle = irs::OpenWhole(fs, path, true)) {
+      file.emplace(fs, std::move(handle));
     }
-    if (first && !bytes && required) {
+    const auto version = file ? WalVersion(path, *file) : std::nullopt;
+    if (first && !version && required) {
       ThrowDamaged(dir,
                    absl::StrCat("the snapshot continues in WAL file ", number,
                                 ", which is missing: the commits after "
                                 "LSN ",
                                 snapshot.covered, " are not here"));
     }
-    if (!bytes) {
+    if (!version) {
       scanned.next = number;
       break;
     }
-    const auto records = std::span{*bytes}.subspan(Log::kChunkHeaderBytes);
-    if (first && records.size() < from) {
+    if (first && file->FileSize() < start) {
       ThrowDamaged(
         dir, absl::StrCat("WAL file ", number, " ends before LSN ",
                           snapshot.covered, ", which the snapshot covers"));
     }
-    const auto parsed = from + ParseRecords(records.subspan(from), begin + from,
-                                            [&](std::span<uint8_t> payload) {
-                                              apply(payload, *version);
-                                            });
+    if (fs.FileExists(fs.JoinPath(dir, Log::ChunkName(number + 1)))) {
+      Prefetch(*file->handle, start);
+    }
+    file->Seek(start);
+    const auto parsed =
+      from + ParseRecords(
+               file->FileSize() - start, begin + from,
+               [&](size_t, size_t size) {
+                 bytes.resize(size);
+                 file->ReadData(bytes.data(), size);
+                 return std::span{bytes};
+               },
+               [&](std::span<uint8_t> payload) { apply(payload, *version); });
     if (!first && parsed == 0) {
       scanned.next = number;
       break;
@@ -497,15 +530,7 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     scanned.end = begin + parsed;
     scanned.chain.push_back(
       {.number = number, .begin = begin, .version = *version});
-    last = std::move(*bytes);
-    last_parsed = Log::kChunkHeaderBytes + parsed;
   }
-  auto dirty = last.size();
-  while (dirty > last_parsed && last[dirty - 1] == 0) {
-    --dirty;
-  }
-  scanned.torn_from = last_parsed;
-  scanned.torn_to = std::max(dirty, last_parsed);
   scanned.clean = snapshot.clean != 0 && scanned.end == snapshot.covered;
   return scanned;
 }
@@ -666,9 +691,14 @@ std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
 
 void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
-Log::Replayed Log::Replay(Apply apply) {
+Log::Replayed Log::Replay(Closes apply) {
   absl::MutexLock files{&_files_mutex};
-  const auto scanned = ScanLog(_fs, _dir, _snapshot_path, apply);
+  bool closed = false;
+  const auto scanned =
+    ScanLog(_fs, _dir, _snapshot_path,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              closed = apply(payload, version);
+            });
   bool removed = false;
   for (auto number = scanned.first;
        number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
@@ -690,13 +720,12 @@ Log::Replayed Log::Replay(Apply apply) {
   if (!chunks.empty()) {
     auto& last = *chunks.rbegin()->second->file;
     const auto size = static_cast<uint64_t>(last.GetFileSize());
-    if (scanned.torn_to > scanned.torn_from) {
-      ZeroFill(last, scanned.torn_from, scanned.torn_to);
-    }
+    const auto from = kChunkHeaderBytes + end - chunks.rbegin()->first;
+    const bool torn = !closed && ClearTorn(last, from, size);
     if (size < kChunkBytes) {
       ZeroFill(last, size, kChunkBytes);
     }
-    if (scanned.torn_to > scanned.torn_from || size < kChunkBytes) {
+    if (torn || size < kChunkBytes) {
       last.Sync();
     }
   }

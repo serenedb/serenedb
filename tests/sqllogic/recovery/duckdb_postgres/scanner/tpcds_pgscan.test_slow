@@ -42,7 +42,7 @@ statement ok
 USE s;
 
 statement ok
-PRAGMA default_null_order='NULLS LAST'
+SET default_null_order='NULLS LAST'
 
 # too slow queries:
 # 64, 85

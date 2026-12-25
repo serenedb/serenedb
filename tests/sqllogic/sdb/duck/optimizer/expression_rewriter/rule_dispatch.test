@@ -10,7 +10,7 @@ statement ok
 CREATE TABLE t AS SELECT i::INTEGER AS i, (i % 7)::INTEGER AS j, i::VARCHAR AS s, DATE '2020-01-01' + i::INTEGER AS d, TIMESTAMP '2020-01-01' + INTERVAL (i) HOUR AS ts, (['sad', 'ok', 'happy'][i % 3 + 1])::mood AS e FROM range(100) tbl(i);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # a NOT over a comparison, an arithmetic function, a CASE, an IN list and a NOT over another comparison type
 statement ok

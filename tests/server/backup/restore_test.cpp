@@ -101,7 +101,8 @@ class RestoreTest : public ::testing::Test {
       const std::vector all{Payload('A'), Half('B'), Half('C'), Payload('D')};
       const auto fs = duckdb::FileSystem::CreateLocal();
       catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
-      log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {});
+      log.Replay(
+        [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(all[0]));
       const auto b = log.Append(Bytes(all[1]));

@@ -7,7 +7,7 @@ control substitution on
 
 # A persisted (post-v1.5.0) database so the precise geometry statistics are computed and loaded
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # Only non-empty POINT-XY geometries (with some NULLs mixed in) -> compressible to UHUGEINT
 statement ok
@@ -54,7 +54,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # The POINT-XY column gets compressed to a UHUGEINT and decompressed back to GEOMETRY
 statement ok

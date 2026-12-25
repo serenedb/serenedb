@@ -43,7 +43,7 @@ set http_retries=6;
 
 # disable tmp dir to force OOM if we exceed our set limit
 statement ok
-PRAGMA temp_directory=''
+SET temp_directory=''
 
 statement ok
 CALL DBGEN(sf=1)

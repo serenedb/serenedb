@@ -1151,7 +1151,7 @@ def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
                                                                      "PRAGMA disable_verify_parallelism"]
 
 
-@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
+@pytest.mark.parametrize("sql", ["SET threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
 def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nstatement ok\nPRAGMA verify_parallelism\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
@@ -1180,6 +1180,18 @@ def test_a_forced_commit_failure_has_the_text_of_the_fault_point(conv, tmp_path)
     texts = [o.header + "\n".join(o.results or []) for o in out.records if o.kind == "statement"]
     assert texts[1] == "statement error could not append the transaction"
     assert texts[2] == "statement error<REGEX>:.*could not append the transaction.*"
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("PRAGMA explain_output = OPTIMIZED_ONLY;", "SET explain_output = OPTIMIZED_ONLY;"),
+    ("pragma threads=1", "SET threads=1"),
+    ("PRAGMA enable_profiling", "PRAGMA enable_profiling"),
+    ("PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))",
+     "PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))"),
+])
+def test_a_pragma_that_assigns_a_setting_becomes_set(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

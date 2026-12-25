@@ -108,6 +108,8 @@ class Log {
 
   using Apply =
     absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
+  using Closes =
+    absl::FunctionRef<bool(std::span<uint8_t>, duckdb::StorageVersion)>;
   using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
 
   struct Identity {
@@ -158,7 +160,7 @@ class Log {
 
   Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 
-  Replayed Replay(Apply apply);
+  Replayed Replay(Closes apply);
   void SetIdentity(const Identity& identity) noexcept { _identity = identity; }
 
   Range Reserve(size_t payload_size);

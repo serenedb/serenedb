@@ -56,7 +56,7 @@ A change at a scope the setting does not take fails:
 
 <SqlLogicTest id="reference/settings/reset_all" />
 
-A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. `PRAGMA name = value` is the same as `SET` but deprecated: it warns with SQLSTATE `01P01`. [`SET`](./sql/statements/set.md) describes the statements in full.
+A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. [`SET`](./sql/statements/set.md) describes the statements in full.
 
 ## Read a setting
 
@@ -334,7 +334,7 @@ A table compresses its text columns in segments of about twice its block size.
 
 ## PRAGMA statements
 
-`PRAGMA name = value` changes a setting, the same as `SET`, and warns that it is deprecated (SQLSTATE `01P01`). The other `PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form. A short form is a `SET` too: it needs the same privilege, `lock_configuration` refuses it, and `ROLLBACK` undoes it.
+`PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form. A short form is a `SET` too: it needs the same privilege, `lock_configuration` refuses it, and `ROLLBACK` undoes it. `PRAGMA name = value` is not supported: use `SET name = value`.
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |

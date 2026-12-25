@@ -85,6 +85,14 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
     LocalFileSystem::Read(handle, buffer, nr_bytes, location);
   }
 
+  int64_t Read(duckdb::FileHandle& handle, void* buffer,
+               int64_t nr_bytes) final {
+    if (fail_reads) {
+      throw duckdb::IOException("the disk refused the read");
+    }
+    return LocalFileSystem::Read(handle, buffer, nr_bytes);
+  }
+
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              duckdb::idx_t location) final {
     if (fail_writes) {
@@ -171,6 +179,7 @@ class LogTest : public ::testing::Test {
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         _records.emplace_back(payload.begin(), payload.end());
         _versions.push_back(version);
+        return false;
       });
     return log;
   }
@@ -329,6 +338,19 @@ TEST_F(LogTest, ARecordAfterATornOneIsNotRevived) {
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('D')}));
 }
 
+TEST_F(LogTest, ATornRecordLongerThanItsFileIsCleared) {
+  {
+    auto log = Open();
+    log->Append(Bytes(Payload('A')));
+    WriteUnsynced(*log, Payload('B'));
+  }
+  Overwrite(0, Find(0, Payload('B')) - sizeof(uint32_t),
+            std::string(sizeof(uint32_t), '\xff'));
+  Open();
+  EXPECT_EQ(_records, std::vector{Payload('A')});
+  EXPECT_EQ(Find(0, Payload('B')), std::string::npos);
+}
+
 TEST_F(LogTest, ChunksTheSnapshotCoversAreRemovedOnRestart) {
   {
     auto log = Open();
@@ -452,6 +474,16 @@ TEST_F(LogTest, ASnapshotAtTheStartOfItsChunkWithoutItsLogIsRefused) {
   EXPECT_THROW(Open(), irs::SqlException);
 }
 
+TEST_F(LogTest, AWalFileThatEndsBeforeItsSnapshotIsRefused) {
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+  }
+  std::filesystem::resize_file(Chunk(0), 2 * Log::kChunkHeaderBytes);
+  const auto refusal = Refusal();
+  EXPECT_NE(refusal.find("ends before LSN"), std::string::npos) << refusal;
+}
+
 TEST_F(LogTest, ADamagedSnapshotIsRefused) {
   {
     auto log = Open();
@@ -560,6 +592,16 @@ TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+}
+
+TEST_F(LogTest, AnEmptyWalFileEndsTheWal) {
+  {
+    Open()->Append(Bytes(Payload('A')));
+  }
+  Damage(Chunk(1), "");
+  Open();
+  EXPECT_EQ(_records, std::vector{Payload('A')});
+  EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
 }
 
 TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
@@ -874,6 +916,7 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
     Log log{fs, (crashed / "wal").string(), (crashed / "snapshot").string()};
     log.Replay([&](std::span<uint8_t> payload, duckdb::StorageVersion) {
       records.emplace_back(payload.begin(), payload.end());
+      return false;
     });
     ASSERT_GE(records.size(), synced);
     ASSERT_LE(records.size(), started);
@@ -890,7 +933,8 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   };
   const auto open = [&] {
     auto log = std::make_unique<Log>(fs, dir, snapshot);
-    log->Replay([](std::span<uint8_t>, duckdb::StorageVersion) {});
+    log->Replay(
+      [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
     return log;
   };
   const auto append = [&](Log& log) {

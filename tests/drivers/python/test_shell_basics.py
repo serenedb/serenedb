@@ -1057,7 +1057,7 @@ def test_system_pwd_command(shell):
 def test_profiling_optimizer(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=query_tree_optimizer;")
+        .statement("SET enable_profiling=query_tree_optimizer;")
         .statement("SELECT 42;")
     )
     result = test.run()
@@ -1067,7 +1067,7 @@ def test_profiling_optimizer(shell):
 def test_profiling_optimizer_json(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=json;")
+        .statement("SET enable_profiling=json;")
         .statement("SELECT 42;")
     )
     result = test.run()

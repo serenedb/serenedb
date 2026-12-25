@@ -16,10 +16,10 @@ statement ok
 CREATE TABLE profile_fs.public.tbl AS SELECT range AS id FROM range(10000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profile_fs.json';
+SET profiling_output = '${__TEST_DIR__}/profile_fs.json';
 
 statement ok
 SET tracked_metrics = ['io.total_bytes_read', 'io.total_bytes_written'];
@@ -52,7 +52,7 @@ statement ok
 CREATE INDEX idx ON profile_fs.public.tbl(id);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET tracked_metrics = ['io.total_bytes_read', 'io.total_bytes_written'];

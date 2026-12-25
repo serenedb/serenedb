@@ -361,7 +361,7 @@ void ParquetScanFunction::AddNamedParameters(TableFunction &table_function) {
 }
 
 //! Bind a parquet scan. The wrapped single-file function is resolved here rather than taken from the function that
-//! is being bound - callers that manage parquet files themselves (e.g. DuckLake) bind this through a TableFunction
+//! is being bound - callers that manage parquet files themselves (e.g. Iceberg) bind this through a TableFunction
 //! they construct, which carries none of our info
 static std::unique_ptr<FunctionData> ParquetMultiFileBind(ClientContext &context, TableFunctionBindInput &input,
                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {

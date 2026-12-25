@@ -48,7 +48,7 @@ public:
 
 	//! Traverses the lambda_bindings to find a matching binding for the column_name
 	static std::unique_ptr<ParsedExpression> FindMatchingBinding(optional_ptr<std::vector<DummyBinding>> &lambda_bindings,
-	                                                        const Identifier &parameter_name, NameCase rule);
+	                                                        const Identifier &parameter_name);
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);

@@ -66,44 +66,24 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructExtract(std::uniq
 	return std::move(extract_fun);
 }
 
-// Build the candidate table-qualification interpretations for a reference "[qualifiers...].table", in precedence
-// order (most top-level first): "catalog + schema path" before "schema path only".
-static std::vector<BindingAlias> GetTableQualifications(const std::vector<Identifier> &names, idx_t table_index) {
-	std::vector<BindingAlias> result;
-	auto &table = names[table_index];
-	if (table_index >= 1) {
-		// interpret names[0] as the catalog and names[1..table_index-1] as the schema path
-		std::vector<Identifier> schema_path;
-		for (idx_t i = 1; i < table_index; i++) {
-			schema_path.push_back(names[i]);
-		}
-		result.emplace_back(names[0], std::move(schema_path), table);
-	}
-	// interpret all qualifiers as a (nested) schema path with no catalog
-	std::vector<Identifier> schema_path;
-	for (idx_t i = 0; i < table_index; i++) {
-		schema_path.push_back(names[i]);
-	}
-	result.emplace_back(Identifier(), std::move(schema_path), table);
-	return result;
+// Interpret a reference "[qualifiers...].table" as "catalog + schema path" or as "schema path only".
+static BindingAlias GetTableAlias(const std::vector<Identifier> &names, idx_t table_index, bool has_catalog) {
+	const std::vector<Identifier> schema_path(names.begin() + has_catalog, names.begin() + table_index);
+	return BindingAlias(has_catalog ? names[0] : Identifier(), schema_path, names[table_index]);
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpression &col_ref) {
 	D_ASSERT(!col_ref.ColumnNames().empty());
 
 	// the whole reference names a table - try to interpret it as "[catalog.][schema path.]table"
-	ErrorData error;
-	optional_ptr<Binding> binding;
 	auto &names = col_ref.ColumnNames();
-	for (auto &alias : GetTableQualifications(names, names.size() - 1)) {
-		binding = binder.bind_context.GetBinding(alias, name_case, error);
-		if (binding) {
-			break;
-		}
-	}
-	if (!binding) {
+	const idx_t table_index = names.size() - 1;
+	const bool has_catalog = table_index >= 1 && TableBindingExists(names, table_index, true, name_case);
+	if (!has_catalog && !TableBindingExists(names, table_index, false, name_case)) {
 		return nullptr;
 	}
+	ErrorData error;
+	auto binding = binder.bind_context.GetBinding(GetTableAlias(names, table_index, has_catalog), name_case, error);
 
 	// We found the table, now create the struct_pack expression
 	auto &column_names = binding->GetColumnNames();
@@ -123,9 +103,10 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 	if (using_binding) {
 		// we are referencing a USING column
 		// check if we can refer to one of the base columns directly
-		if (using_binding->primary_binding.IsSet()) {
+		if (using_binding->primary.binding.IsSet()) {
 			// we can! just assign the table name and re-bind
-			return binder.bind_context.CreateColumnReference(using_binding->primary_binding, column_name);
+			return binder.bind_context.CreateColumnReference(using_binding->primary.binding,
+			                                                 using_binding->primary.name);
 		} else {
 			// we cannot! we need to bind this as COALESCE between all the relevant columns
 			auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
@@ -141,7 +122,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 	const bool macro_parameter = expr.Cast<ColumnRefExpression>().MacroParameter().IsValid();
 	if (!macro_parameter) {
 		// try binding as a lambda parameter
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, column_name, name_case);
+		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, column_name);
 		if (lambda_ref) {
 			return lambda_ref;
 		}
@@ -171,12 +152,13 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 	case ExpressionType::COLUMN_REF: {
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
 
+		// don't qualify lambda parameters
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+			return;
+		}
+
 		std::unique_ptr<ParsedExpression> new_expr;
 		for (const auto pass : NamePasses(rule)) {
-			// don't qualify lambda parameters
-			if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), pass)) {
-				return;
-			}
 			ErrorData error;
 			new_expr = QualifyColumnName(col_ref, pass, error);
 			if (new_expr || (pass == NameCase::Exact && NamesEnclosingTable(col_ref))) {
@@ -213,17 +195,20 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 		break;
 	}
 	case ExpressionType::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
 		auto &function = expr->Cast<FunctionExpression>();
 		if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
 			QualifyFunction(function);
 		}
-		if (function.IsLambdaFunction()) {
-			return QualifyColumnNamesInLambda(function, lambda_params);
-		}
 
 		next_within_function_expression = true;
 		break;
+	}
+	case ExpressionType::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		QualifyColumnNames(lambda.RightMutable(), lambda_params, true);
+		lambda_params.pop_back();
+		return;
 	}
 	default: // fall through
 		break;
@@ -303,45 +288,6 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 	return found;
 }
 
-void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
-                                                 std::vector<identifier_set_t> &lambda_params) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			// not a lambda expression
-			QualifyColumnNames(child.GetExpressionMutable(), lambda_params, true);
-			continue;
-		}
-
-		// special-handling for LHS lambda parameters
-		// we do not qualify them, and we add them to the lambda_params vector
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
-
-		if (!error_message.empty()) {
-			// possibly a JSON function, qualify both LHS and RHS
-			QualifyColumnNames(lambda_expr.LeftMutable(), lambda_params, true);
-			QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-			continue;
-		}
-
-		// push this level
-		lambda_params.emplace_back();
-
-		// push the lambda parameter names
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
-
-		// only qualify in RHS
-		QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-
-		// pop this level
-		lambda_params.pop_back();
-	}
-}
-
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref,
                                                                                     ErrorData &error,
                                                                                     idx_t &struct_extract_start) {
@@ -361,34 +307,38 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 	//  2. the table qualification matched a binding, but it has no such column
 	//  1. the table name matches a binding, but the catalog/schema qualification does not
 	//  0. the shallowest "table.column" error (nothing matched)
-	ErrorData best_error;
+	idx_t best_table_index = names.size() - 2;
+	bool best_has_catalog = true;
 	idx_t best_error_priority = 0;
 	// try each possible table position, from the most-qualified (table furthest to the right) to the least
 	for (idx_t table_index = names.size() - 2;; table_index--) {
 		auto &column_name = names[table_index + 1];
-		for (auto &alias : GetTableQualifications(names, table_index)) {
-			ErrorData attempt_error;
-			auto binding = binder.GetMatchingBinding(alias, column_name, name_case, attempt_error);
-			if (binding) {
-				struct_extract_start = table_index + 2;
-				return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name);
+		const bool name_exists = TableNameExists(names[table_index]);
+		for (bool has_catalog = table_index >= 1;; has_catalog = false) {
+			const bool binding_exists =
+			    name_exists && TableBindingExists(names, table_index, has_catalog, NameCase::Any);
+			if (binding_exists || (table_index == 0 && binder.macro_binding)) {
+				ErrorData attempt_error;
+				const auto alias = GetTableAlias(names, table_index, has_catalog);
+				auto binding = binder.GetMatchingBinding(alias, column_name, name_case, attempt_error);
+				if (binding) {
+					struct_extract_start = table_index + 2;
+					return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name);
+				}
+				if (name_case == NameCase::Exact &&
+				    binder.GetMatchingBinding(alias, column_name, NameCase::Any, attempt_error)) {
+					return nullptr;
+				}
 			}
-			if (name_case == NameCase::Exact &&
-			    binder.GetMatchingBinding(alias, column_name, NameCase::Any, attempt_error)) {
-				return nullptr;
-			}
-			idx_t priority = 0;
-			if (TableBindingExists(alias)) {
-				// the full qualification matched a binding, but it has no such column
-				priority = 2;
-			} else if (TableNameExists(alias.GetAlias())) {
-				// the table name matches a binding, but the catalog/schema qualification does not
-				priority = 1;
-			}
+			const idx_t priority = binding_exists ? 2 : name_exists ? 1 : 0;
 			// prefer the first (most-qualified) error of the highest priority we have seen
-			if (priority > best_error_priority || (priority == best_error_priority && !best_error.HasError())) {
-				best_error = std::move(attempt_error);
+			if (priority > best_error_priority) {
+				best_table_index = table_index;
+				best_has_catalog = has_catalog;
 				best_error_priority = priority;
+			}
+			if (!has_catalog) {
+				break;
 			}
 		}
 		if (table_index == 0) {
@@ -414,7 +364,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 	}
 
 	// we could not find the column - return the most specific error we encountered
-	error = std::move(best_error);
+	binder.GetMatchingBinding(GetTableAlias(names, best_table_index, best_has_catalog), names[best_table_index + 1],
+	                          name_case, error);
 	return nullptr;
 }
 
@@ -424,9 +375,15 @@ bool ColumnQualifier::TableNameExists(const Identifier &table_name) {
 	});
 }
 
-bool ColumnQualifier::TableBindingExists(const BindingAlias &alias) {
+bool ColumnQualifier::TableBindingExists(const std::vector<Identifier> &names, idx_t table_index, bool has_catalog,
+                                         NameCase rule) {
+	const Identifier no_catalog;
+	auto &catalog = has_catalog ? names[0] : no_catalog;
+	const auto schema_path = std::span(names).subspan(has_catalog, table_index - has_catalog);
 	return absl::c_any_of(binder.bind_context.GetBindingsList(), [&](const std::unique_ptr<Binding> &binding) {
-		return binding->GetBindingAlias().Matches(alias, NameCase::Any);
+		auto &alias = binding->GetBindingAlias();
+		return SameName(alias.GetAlias(), names[table_index], rule) &&
+		       alias.MatchesQualification(catalog, schema_path, rule);
 	});
 }
 
@@ -491,7 +448,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 			return col_ref.Copy();
 		}
 		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName(), name_case);
+		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
 		if (lambda_ref) {
 			return lambda_ref;
 		}

@@ -25,24 +25,22 @@ std::string LambdaRefExpression::ToString() const {
 
 std::unique_ptr<ParsedExpression>
 LambdaRefExpression::FindMatchingBinding(optional_ptr<std::vector<DummyBinding>> &lambda_bindings,
-                                         const Identifier &column_name, NameCase rule) {
+                                         const Identifier &column_name) {
 	// if this is a lambda parameter, then we temporarily add a BoundLambdaRef,
 	// which we capture and remove later
 
 	// inner lambda parameters have precedence over outer lambda parameters, and
 	// lambda parameters have precedence over macros and columns
 
-	if (!lambda_bindings) {
-		return nullptr;
-	}
-	for (const auto pass : NamePasses(rule)) {
+	if (lambda_bindings) {
 		for (idx_t i = lambda_bindings->size(); i > 0; i--) {
-			if ((*lambda_bindings)[i - 1].HasMatchingBinding(column_name, pass)) {
+			if ((*lambda_bindings)[i - 1].HasMatchingBinding(column_name, NameCase::Exact)) {
 				D_ASSERT((*lambda_bindings)[i - 1].GetBindingAlias().IsSet());
 				return std::make_unique<LambdaRefExpression>(i - 1, column_name);
 			}
 		}
 	}
+
 	return nullptr;
 }
 

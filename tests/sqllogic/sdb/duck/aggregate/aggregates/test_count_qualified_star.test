@@ -116,7 +116,7 @@ INSERT INTO piv VALUES (1, 'x'), (1, 'z'), (2, 'x'), (NULL, NULL);
 
 # an unqualified star is still bound to count_star
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI'

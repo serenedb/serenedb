@@ -35,8 +35,7 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 	}
 	if (!col_ref.IsQualified()) {
 		// Try binding as a lambda parameter.
-		auto lambda_ref =
-		    LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName(), NameCase::Any);
+		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
 		if (lambda_ref) {
 			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
 		}

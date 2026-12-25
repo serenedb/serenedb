@@ -90,7 +90,6 @@ MacroBindResult MacroFunction::BindMacroFunction(
     optional_ptr<MacroBoundArguments> bound_arguments) {
 	const auto &functions = macro.macros;
 	const auto &name = macro.name;
-	const auto compatibility = macro.ParentCatalog().Compatibility();
 	const auto shown = [&](const MacroFunction &function) {
 		return binder.EntryRetriever().ShowsOverload(macro, function);
 	};
@@ -112,8 +111,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	}
 
 	const auto argument_type = [&](const Expression &argument) {
-		return compatibility == SqlCompatibility::POSTGRES ? ExpressionBinder::GetExpressionReturnType(argument)
-		                                                   : argument.GetReturnType();
+		return ExpressionBinder::GetExpressionReturnType(argument);
 	};
 
 	// Find argument types and separate positional and default arguments
@@ -448,6 +446,10 @@ void MacroFunction::CopyProperties(MacroFunction &other) const {
 }
 
 std::string MacroFunction::ToSQL() const {
+	std::string returns;
+	if (type == MacroType::SCALAR_MACRO && return_types.size() == 1 && !IsVoid(return_types[0])) {
+		returns = absl::StrCat(" RETURNS ", return_types[0].ToString());
+	}
 	idx_t param_idx = 0;
 	return absl::StrCat("(",
 	                    absl::StrJoin(parameters, ", ",
@@ -463,7 +465,7 @@ std::string MacroFunction::ToSQL() const {
 			                                  absl::StrAppend(out, " := ", it->second->ToString());
 		                                  }
 	                                  }),
-	                    ") AS ");
+	                    ")", returns, " AS ");
 }
 
 } // namespace duckdb

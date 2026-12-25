@@ -265,8 +265,8 @@ std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, c
 namespace {
 
 std::optional<std::string_view> RelativeTo(std::string_view location, std::string_view path) {
-	if (absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) && absl::ConsumePrefix(&path, "/")) {
-		return path;
+	if (absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) && absl::StartsWith(path, "/")) {
+		return path.substr(std::min(path.find_first_not_of('/'), path.size()));
 	}
 	return std::nullopt;
 }

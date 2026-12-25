@@ -199,26 +199,6 @@ std::unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(const ColumnRef
 	return copy;
 }
 
-bool MatchRecognizeLambdaParameters(const ParsedExpression &expr, identifier_set_t &parameters) {
-	auto &lambda = expr.Cast<LambdaExpression>();
-	if (lambda.GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
-		return false;
-	}
-	std::string error;
-	auto column_refs = lambda.ExtractColumnRefExpressions(error);
-	if (!error.empty()) {
-		return false;
-	}
-	for (auto &column_ref : column_refs) {
-		auto &names = column_ref.get().Cast<ColumnRefExpression>().ColumnNames();
-		if (names.size() != 1) {
-			return false;
-		}
-		parameters.insert(names[0]);
-	}
-	return true;
-}
-
 //! What a value that is not the candidate row is being computed for, for the message that says so
 static const char *ScopeName(MatchRecognizeScope scope) {
 	switch (scope) {
@@ -254,7 +234,7 @@ static bool BoundByLambda(optional_ptr<std::vector<DummyBinding>> lambda_binding
 		return false;
 	}
 	for (auto &binding : *lambda_bindings) {
-		if (binding.HasMatchingBinding(name, NameCase::Any)) {
+		if (binding.HasMatchingBinding(name, NameCase::Exact)) {
 			return true;
 		}
 	}
@@ -300,18 +280,16 @@ bool MatchRecognizeContainsClassifier(const ParsedExpression &expr) {
 static void ScopeToVariable(std::unique_ptr<ParsedExpression> &expr, const MatchRecognizeIsSymbol &symbols,
                             case_insensitive_set_t &scope, std::vector<identifier_set_t> &lambda_parameters) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		identifier_set_t parameters;
-		if (MatchRecognizeLambdaParameters(*expr, parameters)) {
-			lambda_parameters.push_back(std::move(parameters));
-			ScopeToVariable(expr->Cast<LambdaExpression>().RightMutable(), symbols, scope, lambda_parameters);
-			lambda_parameters.pop_back();
-			return;
-		}
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_parameters.push_back(lambda.ParameterNames());
+		ScopeToVariable(lambda.RightMutable(), symbols, scope, lambda_parameters);
+		lambda_parameters.pop_back();
+		return;
 	}
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
-		if (names.size() >= 2 && !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0], NameCase::Any) &&
+		if (names.size() >= 2 && !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0]) &&
 		    symbols(names[0].GetIdentifierName())) {
 			scope.insert(names[0].GetIdentifierName());
 			expr = MatchRecognizeWithoutQualifier(colref);

@@ -8,7 +8,7 @@ control comparemode duckdb
 # PRAGMA enable_verification
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table test (p integer, o integer, v double, v2 double);

@@ -1,5 +1,7 @@
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -16,6 +18,24 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
+
+namespace {
+
+bool ReadsAsLambda(const OperatorExpression &op) {
+	if (op.GetExpressionType() != ExpressionType::ARROW) {
+		return false;
+	}
+	AnyCaseNameSet names;
+	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+	    *op.GetChildren()[0], [&](const ColumnRefExpression &name) { names.insert(name.GetColumnName()); });
+	bool used = false;
+	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+	    *op.GetChildren()[1],
+	    [&](const ColumnRefExpression &name) { used |= names.contains(name.ColumnNames().front()); });
+	return used;
+}
+
+} // namespace
 
 LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	// NOT expression, cast child to BOOLEAN
@@ -200,6 +220,11 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	}
 
 	if (error.HasError()) {
+		if (ReadsAsLambda(op)) {
+			auto extra_info = error.ExtraInfo();
+			extra_info["hint"] = LAMBDA_SYNTAX_HINT;
+			return BindResult(BinderException(extra_info, error.RawMessage()));
+		}
 		return BindResult(std::move(error));
 	}
 

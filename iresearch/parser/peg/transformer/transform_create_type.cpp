@@ -27,20 +27,15 @@ std::unique_ptr<CreateTypeInfo> PEGTransformerFactory::TransformCreateTypeFromTy
 
 std::unique_ptr<CreateTypeInfo>
 PEGTransformerFactory::TransformCreateTypeComposite(PEGTransformer &transformer,
-                                                    const child_list_t<LogicalType> &col_id_type_list) {
+                                                    child_list_t<std::unique_ptr<ParsedExpression>> col_id_type_list) {
 	auto result = std::make_unique<CreateTypeInfo>();
 	AnyCaseNameSet seen;
-	std::vector<std::unique_ptr<ParsedExpression>> struct_children;
 	for (auto &col : col_id_type_list) {
 		if (!seen.insert(col.first).second) {
 			throw ParserException("column \"%s\" specified more than once", col.first.GetIdentifierName());
 		}
-		auto &type_expr = UnboundType::GetTypeExpression(col.second);
-		auto new_type_expr = type_expr->Copy();
-		new_type_expr->SetAlias(col.first);
-		struct_children.push_back(std::move(new_type_expr));
 	}
-	result->type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("STRUCT"), std::move(struct_children)));
+	result->type = TransformType(transformer, NestedType(Identifier("STRUCT"), std::move(col_id_type_list)));
 	return result;
 }
 

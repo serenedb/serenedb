@@ -10,7 +10,6 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -119,22 +118,10 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				}
 				writer.EndArray();
 				writer.EndObject();
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				writer.Clear();
-				writer.StartObject();
-				writer.Key("error");
-				writer.Boolean(true);
-				writer.Key("error_type");
-				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
-				writer.Key("error_message");
-				writer.String(error.RawMessage().c_str());
-				// add extra info
-				for (auto &entry : error.ExtraInfo()) {
-					writer.Key(entry.first.c_str());
-					writer.String(entry.second.c_str());
-				}
-				writer.EndObject();
+			} catch (const OutOfMemoryException &) {
+				throw;
+			} catch (const std::exception &ex) {
+				WriteJSONError(writer, ex);
 			}
 		});
 	});

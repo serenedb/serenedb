@@ -8,7 +8,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
@@ -112,9 +111,6 @@ std::unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input)
 		return std::make_unique<CurrentSettingBindData>(Value(LogicalType::VARCHAR));
 	}
 	auto key = key_val.GetValue<Identifier>();
-	if (key.empty()) {
-		throw ParserException("Key name for current_setting must not be empty");
-	}
 	Value val;
 	if (!FunctionSetting(function_path, key, val) && !context.TryGetCurrentSetting(input.Role(), key, val)) {
 		throw Catalog::UnrecognizedConfigurationError(context, key);

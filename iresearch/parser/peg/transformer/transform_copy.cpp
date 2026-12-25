@@ -43,7 +43,9 @@ void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOpti
 				info->parsed_options[option.name] = std::move(row_func);
 			}
 		} else if (option.name == "header" || option.name == "escape") {
-			if (option.children.empty()) {
+			if (option.expression) {
+				info->parsed_options[option.name] = std::move(option.expression);
+			} else if (option.children.empty()) {
 				info->parsed_options[option.name] = nullptr;
 			} else {
 				info->parsed_options[option.name] = ConstantExpression::FromValue(option.children[0]);

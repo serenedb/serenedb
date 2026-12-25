@@ -13,7 +13,7 @@ COPY (SELECT 2 AS "ID", 'bonn' AS "City" UNION ALL SELECT 3, 'mainz') TO '${__TE
 
 
 query
-SELECT id, city FROM '${__TEST_DIR__}/any_case.parquet' ORDER BY id;
+SELECT "ID", "City" FROM '${__TEST_DIR__}/any_case.parquet' ORDER BY "ID";
 ----
 ID	City
 2	bonn
@@ -21,7 +21,7 @@ ID	City
 
 
 query
-SELECT id FROM cities WHERE id IN (SELECT id FROM '${__TEST_DIR__}/any_case.parquet') ORDER BY id;
+SELECT id FROM cities WHERE id IN (SELECT "ID" FROM '${__TEST_DIR__}/any_case.parquet') ORDER BY id;
 ----
 id
 2
@@ -29,14 +29,14 @@ id
 
 
 query
-SELECT upper(city) AS city FROM '${__TEST_DIR__}/any_case.parquet' WHERE city = 'bonn';
+SELECT upper("City") AS city FROM '${__TEST_DIR__}/any_case.parquet' WHERE "City" = 'bonn';
 ----
 city
 BONN
 
 
 query
-SELECT c.city FROM cities c JOIN '${__TEST_DIR__}/any_case.parquet' f USING (id) ORDER BY id;
+SELECT "C".city FROM cities c JOIN '${__TEST_DIR__}/any_case.parquet' "F" ON "C".id = f."ID" ORDER BY id;
 ----
 city
 Bonn
@@ -48,7 +48,7 @@ COPY (SELECT 7 AS "ID", 'x' AS note) TO '${__TEST_DIR__}/any_case.csv' (FORMAT c
 
 
 query
-SELECT id, pg_typeof(id) AS type FROM read_csv('${__TEST_DIR__}/any_case.csv', types = {'id': 'VARCHAR'});
+SELECT "ID", pg_typeof("ID") AS type FROM read_csv('${__TEST_DIR__}/any_case.csv', types = {'id': 'VARCHAR'});
 ----
 ID	type
 7	text
@@ -59,7 +59,7 @@ COPY (SELECT 8 AS id, 'y' AS "Note") TO '${__TEST_DIR__}/any_case_2.csv' (FORMAT
 
 
 query
-SELECT id, note FROM read_csv(['${__TEST_DIR__}/any_case.csv', '${__TEST_DIR__}/any_case_2.csv'], union_by_name = true) ORDER BY id;
+SELECT "ID", note FROM read_csv(['${__TEST_DIR__}/any_case.csv', '${__TEST_DIR__}/any_case_2.csv'], union_by_name = true) ORDER BY "ID";
 ----
 ID	note
 7	x
@@ -74,9 +74,9 @@ n
 
 
 query
-SELECT "Big" FROM (SELECT 1 AS big);
+SELECT "Big".n FROM (SELECT 1 AS n) big;
 ----
-big
+n
 1
 
 
@@ -92,13 +92,6 @@ SELECT sum(id) OVER win AS s FROM cities WINDOW "Win" AS () LIMIT 1;
 ----
 s
 6
-
-
-query
-SELECT list_transform([1, 2], lambda "N": n + 1) AS r;
-----
-r
-{2,3}
 
 
 query
@@ -180,3 +173,18 @@ SELECT type FROM parquet_schema('${__TEST_DIR__}/variants.parquet') WHERE name =
 ----
 type
 INT64
+
+
+statement ok
+SET preserve_identifier_case = 'uppercase';
+
+
+query
+SELECT "id", ID, "City" FROM (SELECT 1 AS "id", 2 AS "ID", 3 AS "city");
+----
+id	ID	city
+1	2	3
+
+
+statement ok
+RESET preserve_identifier_case;

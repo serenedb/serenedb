@@ -213,15 +213,6 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 	return result;
 }
 
-namespace {
-
-struct ResolvableColumn {
-	std::reference_wrapper<ColumnRefExpression> colref;
-	NameCase rule;
-};
-
-} // namespace
-
 //! Collect the column references that decide which scope owns an expression. Subqueries are skipped:
 //! they bind in a chain of their own, so a column inside one says nothing about this expression.
 //! Lambda parameters are skipped for the same reason: they are bound by the lambda rather than by any
@@ -229,7 +220,7 @@ struct ResolvableColumn {
 //! expression out to that scope. The parameter names are read exactly as `ColumnQualifier` reads them,
 //! so the resolver sees the same names a real bind would.
 static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identifier_set_t> &lambda_params,
-                                     std::vector<ResolvableColumn> &result) {
+                                     std::vector<std::reference_wrapper<ColumnRefExpression>> &result) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::SUBQUERY:
 		return;
@@ -237,34 +228,18 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		auto &col_ref = expr.Cast<ColumnRefExpression>();
 		// a lambda parameter is always a bare name, so a qualified reference is a column even when its
 		// last component happens to match one - `t.x` inside `lambda x: ...` names the table's column
-		if (col_ref.IsQualified()) {
-			if (!col_ref.IsMacroArgument()) {
-				result.emplace_back(col_ref, NameCase::Any);
-			}
+		if (!col_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
 			return;
 		}
-		if (!LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), NameCase::Exact)) {
-			const bool parameter =
-			    LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), NameCase::Any);
-			result.emplace_back(col_ref, parameter ? NameCase::Exact : NameCase::Any);
+		if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
+			return;
 		}
+		result.push_back(col_ref);
 		return;
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
-		std::string error_message;
-		auto parameters = lambda.ExtractColumnRefExpressions(error_message);
-		if (!error_message.empty()) {
-			// the LHS is not a parameter list, so this is the JSON arrow operator: both sides are
-			// ordinary expressions and nothing is bound by the lambda
-			CollectResolvableColumns(*lambda.LeftMutable(), lambda_params, result);
-			CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
-			return;
-		}
-		lambda_params.emplace_back();
-		for (auto &parameter : parameters) {
-			lambda_params.back().emplace(parameter.get().Cast<ColumnRefExpression>().GetName());
-		}
+		lambda_params.push_back(lambda.ParameterNames());
 		// only the body can reference anything outside the lambda
 		CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
 		lambda_params.pop_back();
@@ -278,7 +253,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 }
 
 optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggregate, idx_t start) {
-	std::vector<ResolvableColumn> columns;
+	std::vector<std::reference_wrapper<ColumnRefExpression>> columns;
 	std::vector<identifier_set_t> lambda_params;
 	for (auto &child : aggregate.GetArgumentsMutable()) {
 		CollectResolvableColumns(*child.GetExpressionMutable(), lambda_params, columns);
@@ -293,8 +268,8 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggrega
 	}
 	auto owner = start;
 	bool found = false;
-	for (auto &[colref, rule] : columns) {
-		auto resolution = ResolveColumn(colref, start, rule, false);
+	for (auto &colref : columns) {
+		auto resolution = ResolveColumn(colref.get(), start, NameCase::Any, false);
 		if (!resolution.found) {
 			// an alias or a column that does not resolve at all - it says nothing about ownership,
 			// and the scope we settle on reports the error

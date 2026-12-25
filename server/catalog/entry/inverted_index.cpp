@@ -608,14 +608,12 @@ InvertedIndexEntry::InvertedIndexEntry(
   : duckdb::IndexCatalogEntry{catalog, schema, info},
     _relation_name{info.table},
     _tablespace{info.tablespace_oid} {
-  const duckdb::IdentifierEquality same_name{catalog.IsCaseSensitive()};
   const auto unqualify = [&](duckdb::ParsedExpression& expression) {
     duckdb::ParsedExpressionIterator::VisitExpressionMutable<
       duckdb::ColumnRefExpression>(
       expression, [&](duckdb::ColumnRefExpression& reference) {
         auto& names = reference.ColumnNamesMutable();
-        if (reference.IsQualified() &&
-            same_name(names[names.size() - 2], info.table)) {
+        if (reference.IsQualified() && names[names.size() - 2] == info.table) {
           names.erase(names.begin(), names.end() - 1);
         }
       });

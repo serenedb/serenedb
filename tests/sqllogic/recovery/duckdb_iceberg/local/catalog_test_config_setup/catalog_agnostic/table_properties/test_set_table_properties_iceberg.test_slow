@@ -60,6 +60,30 @@ CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',100
 <REGEX>:.*Failed to cast value.*
 
 
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: set_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', {'foo': NULL});
+----
+db error: ERROR: set_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', NULL);
+----
+db error: ERROR: remove_iceberg_table_properties does not accept NULL properties
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo', NULL]);
+----
+db error: ERROR: remove_iceberg_table_properties does not accept NULL properties
+
+
 # test deleting table properties
 statement ok
 CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo']);
@@ -107,9 +131,18 @@ write.delete.mode	merge-on-read
 statement ok
 create table tbl1 as select range a from range(100);
 
+statement ok
+create view view1 as select a from tbl1;
+
 # Each function must name itself when it rejects a local object that has no Iceberg properties.
 statement error
 select * from iceberg_table_properties('tbl1');
+----
+db error: ERROR: Cannot call iceberg_table_properties on non-iceberg table
+
+
+statement error
+select * from iceberg_table_properties('view1');
 ----
 db error: ERROR: Cannot call iceberg_table_properties on non-iceberg table
 

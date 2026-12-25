@@ -393,8 +393,7 @@ TEST_F(LookupTest, FunctionsByNumberAndNamesOfArguments) {
   EXPECT_EQ(Functions(names, "f", {.count = 2, .names = b}), kSales);
   EXPECT_EQ(Functions(names, "f", {.count = 2, .names = d}), kPublicOne);
   EXPECT_EQ(Functions(names, "f", {.count = 9}), kPublicOne);
-  EXPECT_EQ(Functions(names, "f", {}),
-            absl::StrCat(kPublicOne, " ", kSales));
+  EXPECT_EQ(Functions(names, "f", {}), absl::StrCat(kPublicOne, " ", kSales));
   EXPECT_EQ(Functions(names, "sales.f", {.count = 1}), kSales);
   EXPECT_EQ(Functions(names, "mine", {.count = 0}), "pg_temp.mine()");
   EXPECT_EQ(Functions(names, "g", {.count = 1}), "");

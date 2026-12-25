@@ -8,9 +8,9 @@ _atn_mood	pg_typeof	_int4	pg_typeof	pg_typeof
 {ok}	atn_mood[]	{1,2}	text[]	atn_mood[]
 
 query
-SELECT ('{3,4}'::_int4)[2], CAST('{1.5}' AS _numeric), _int4 '{7}', '{ab,cde}'::_varchar;
+SELECT ('{3,4}'::_int4)[2], CAST('{1.5}' AS _float8), _int4 '{7}', '{ab,cde}'::_varchar;
 ----
-_int4	_numeric	_int4	_varchar
+_int4	_float8	_int4	_varchar
 4	{1.5}	{7}	{ab,cde}
 
 statement error type "_atn_nosuch" does not exist

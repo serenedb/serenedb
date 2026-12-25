@@ -71,33 +71,6 @@ static std::string GetSingleJSONCopyString(const JSONCopyToFormat format, const 
 	return StringValue::Get(value);
 }
 
-static std::unique_ptr<ParsedExpression> JSONCopyFormatExpression(std::unique_ptr<ParsedExpression> expr,
-                                                             const Identifier &function_name, const std::string &format) {
-	std::vector<std::unique_ptr<ParsedExpression>> args;
-	args.push_back(std::move(expr));
-	args.push_back(ConstantExpression::String(format));
-	return std::make_unique<FunctionExpression>(function_name, std::move(args));
-}
-
-static std::unique_ptr<ParsedExpression> JSONCopyPartitionColumnExpression(const std::string &partition_column,
-                                                                      const std::string &date_format,
-                                                                      const std::string &timestamp_format) {
-	std::unique_ptr<ParsedExpression> result = std::make_unique<ColumnRefExpression>(Identifier(partition_column));
-	if (!date_format.empty()) {
-		result = JSONCopyFormatExpression(std::move(result), "json_copy_strftime_if_date", date_format);
-	}
-	if (timestamp_format == ISO_TIMESTAMP_FORMAT) {
-		std::vector<std::unique_ptr<ParsedExpression>> args;
-		args.push_back(std::move(result));
-		result = std::make_unique<FunctionExpression>("json_copy_utc_if_timestamptz", std::move(args));
-	}
-	if (!timestamp_format.empty()) {
-		result = JSONCopyFormatExpression(std::move(result), "json_copy_strftime_if_timestamp", timestamp_format);
-	}
-	result->SetAlias(Identifier(partition_column));
-	return result;
-}
-
 static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt, const JSONCopyToFormat format) {
 	static const identifier_set_t SUPPORTED_BASE_OPTIONS {
 	    "compression",      "compression_level",   "encoding",        "use_tmp_file",
@@ -238,8 +211,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	// above by keeping the columns inside the JSON object instead).
 	irs::containers::ReserveMore(select_node.select_list, partition_columns.size());
 	for (const auto &partition_column : partition_columns) {
-		select_node.select_list.push_back(
-		    JSONCopyPartitionColumnExpression(partition_column, date_format, timestamp_format));
+		select_node.select_list.push_back(std::make_unique<ColumnRefExpression>(Identifier(partition_column)));
 	}
 
 	csv_copy_options["array"] = {Value::BOOLEAN(array_output)};
@@ -428,21 +400,30 @@ std::unique_ptr<FunctionData> GeoJSONCopyBind(ClientContext &context, CopyFuncti
 }
 
 std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input) {
-	std::vector<std::unique_ptr<Expression>> result;
-	auto &payload = input.select_list[0];
-	const auto &type = payload->GetReturnType();
-	auto json_type = JSONFunctions::GetJSONCopyPayloadType(input.context, type);
-	if (json_type == type) {
-		return result;
+	const auto option = [&](const Identifier &name) {
+		const auto entry = input.options.find(name);
+		return entry == input.options.end() ? std::string_view() : StringValue::Get(entry->second[0]);
+	};
+	const std::string_view date_format = option("dateformat");
+	const std::string_view timestamp_format = option("timestampformat");
+	bool changed = false;
+	for (idx_t i = 0; i < input.select_list.size(); i++) {
+		auto &column = input.select_list[i];
+		auto alias = column->GetAlias();
+		std::unique_ptr<Expression> written;
+		if (i != 0) {
+			written = BindCopyTimeFormat(input.context, column, date_format, timestamp_format);
+		} else if (auto type = JSONFunctions::GetJSONCopyPayloadType(input.context, column->GetReturnType());
+		           type != column->GetReturnType()) {
+			written = BoundCastExpression::AddCastToType(input.context, std::move(column), type);
+		}
+		if (written) {
+			column = std::move(written);
+			column->SetAlias(std::move(alias));
+			changed = true;
+		}
 	}
-	auto alias = payload->GetAlias();
-	payload = BoundCastExpression::AddCastToType(input.context, std::move(payload), json_type);
-	payload->SetAlias(std::move(alias));
-	irs::containers::ReserveMore(result, input.select_list.size());
-	for (auto &expression : input.select_list) {
-		result.push_back(std::move(expression));
-	}
-	return result;
+	return changed ? std::move(input.select_list) : std::vector<std::unique_ptr<Expression>>();
 }
 
 } // namespace

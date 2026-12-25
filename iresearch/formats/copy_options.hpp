@@ -243,8 +243,6 @@ std::string CopyEncodingTitle(const std::string &name);
 class ClientContext;
 class Expression;
 
-constexpr const char *ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
-
 bool IsCopyTimestampType(LogicalTypeId id);
 
 //! strftime of [expr] under the date format for a DATE or the timestamp format for a timestamp of any kind, an empty

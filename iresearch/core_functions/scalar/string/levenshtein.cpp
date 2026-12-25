@@ -82,7 +82,7 @@ static idx_t LevenshteinDistance(ExpressionState &state, const string_t &txt, co
 				cost_substitution += 1;
 			}
 
-			distances1[pos_tgt + 1] = MinValue(cost_deletion, MinValue(cost_substitution, cost_insertion));
+			distances1[pos_tgt + 1] = std::min(cost_deletion, std::min(cost_substitution, cost_insertion));
 		}
 		// since data in distances1 is always invalidated, a swap without copy is more efficient
 		std::swap(distances0, distances1);
@@ -95,9 +95,10 @@ static void LevenshteinFunction(DataChunk &args, ExpressionState &state, Vector 
 	const auto &str_vec = args.data[0];
 	const auto &tgt_vec = args.data[1];
 
-	BinaryExecutor::Execute<string_t, string_t, int64_t>(str_vec, tgt_vec, result, [&](string_t str, string_t tgt) {
-		return UnsafeNumericCast<int64_t>(LevenshteinDistance(state, str, tgt));
-	});
+	BinaryExecutor::Execute<string_t, string_t, int64_t>(
+	    str_vec, tgt_vec, result, [&](const string_t &str, const string_t &tgt) {
+		    return UnsafeNumericCast<int64_t>(LevenshteinDistance(state, str, tgt));
+	    });
 }
 
 ScalarFunction LevenshteinFun::GetFunction() {

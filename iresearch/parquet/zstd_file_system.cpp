@@ -53,7 +53,7 @@ public:
 	}
 	void Continue(data_ptr_t out, idx_t count) override {
 		while (count > 0) {
-			const auto step = out ? count : MinValue<idx_t>(count, ZstdStreamOutSize());
+			const auto step = out ? count : std::min<idx_t>(count, ZstdStreamOutSize());
 			data_ptr_t target = out ? out : scratch.get();
 			idx_t room = step;
 			while (room > 0) {

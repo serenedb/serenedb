@@ -3,7 +3,7 @@ show-column-names false
 # description: Test OuterJoinSimplification optimizer
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 # Then a bunch of correct result checks
 query

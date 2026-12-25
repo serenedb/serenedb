@@ -25,6 +25,7 @@ public:
 	TableCatalogEntry &table;
 	//! The set of columns to update
 	std::vector<PhysicalIndex> columns;
+	std::vector<PhysicalIndex> default_columns;
 	//! Expressions to execute
 	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Whether or not we can keep the copy alive during Sink calls

@@ -18,9 +18,7 @@ a sequential lowercase letter, e.g. `2026c`). It rewrites `datetime/generated/tz
 reports how the new data differs from the release that is currently checked in:
 
 ```sh
-$ pushd extension/icu
-$ python3 scripts/update_tz_data.py 2026c
-$ popd
+$ python3 iresearch/icu/scripts/update_tz_data.py 2026c
 ```
 
 ```
@@ -36,16 +34,13 @@ changed (5):
 
 Pass `--dry-run` to see the report without writing anything, and `--from <version>` to compare
 against a release other than the one checked in. Either version can also be a path to a local
-`zoneinfo64.txt`, in which case `windowsZones.txt` is read from beside it. The lower-level
-`generate_tz_data.py` writes the same file to standard output and does no comparison:
-
-```sh
-$ python3 scripts/generate_tz_data.py 2026c > datetime/generated/tz_data.cpp
-```
+`zoneinfo64.txt`, in which case `windowsZones.txt` is read from beside it. Like the other
+generators it needs a C compiler and records a stamp that `--check` compares
+(`scripts/README.md`).
 
 ### Testing the Data
 
-Add a test to the end of `test/sql/timezone/test_icu_timezone.test` for one of the zones the
+Add a test to the end of `tests/sqllogic/any/duck/timezone/test_icu_timezone.test` for one of the zones the
 report listed as changed. This is what the report is for: the IANA release notes describe the
 change in terms of countries and laws, and the report says which of the zones carried here
 moved and on which date, which is what the test has to be written against.
@@ -72,13 +67,9 @@ Occasionally, a new zone is introduced, in which case you can only check post-ch
 Then rebuild and run the time zone tests:
 
 ```sh
-$ make release && ./build/release/test/unittest 'test/sql/timezone/*'
+$ ninja -C build serenedb
+$ scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'
 ```
-
-Any release that moves a zone will also change the hash in
-`test/sql/timezone/test_icu_datetime_sweep.test`, which covers every zone at once; update its
-expected value once you are satisfied that the zones the report listed are the only ones that
-moved.
 
 ## Updating the Collation Data
 
@@ -89,21 +80,16 @@ how to review what the new data changed, and how to regenerate the ordering test
 
 ## Testing
 
-The extension has no external dependencies, so it can be unit tested by making a list of all the
-tests that mention it and using `unittest`'s `-f` flag:
+The collation and time zone tests live in `tests/sqllogic/any/duck/collate` and
+`tests/sqllogic/any/duck/timezone`:
 
 ```sh
-$ git grep -E -l -w -i icu -- '*.test*' > smoke.test
-$ ./build/release/test/unittest -f smoke.test
+$ scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*' \
+    --test 'sqllogic:*:sdb/duck/any/timezone/*'
 ```
 
-Two of those tests are worth knowing about:
-
-* `test/sql/timezone/test_icu_datetime_sweep.test` hashes the offsets of every time zone at a
-  spread of instants and the rendering of two centuries of dates in every calendar system, which
-  is the broad net that catches an unintended change to either dataset.
-* `test/sql/timezone/test_icu_calendar_*.test` cover the calendar systems one by one, including
-  the boundaries of their eras and their leap months and days.
+`test_icu_calendar_*.test` cover the calendar systems one by one, including the boundaries of
+their eras and their leap months and days.
 
 ## Usage
 
@@ -114,7 +100,7 @@ Here are a small number of snippets.
 The list of available collations is now available from SQL:
 
 ```sql
-from pragma_collations();
+select collname from pg_collation;
 ```
 
 ### Create a Collator and sort a vector of strings

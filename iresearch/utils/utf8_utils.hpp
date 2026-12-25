@@ -119,6 +119,15 @@ inline size_t AsciiPrefix(const char* s, size_t len) noexcept {
     const auto high = word(len - sizeof(uint64_t)) & kMask;
     return high ? len - sizeof(uint64_t) + first(high) : len;
   }
+  if (len >= sizeof(uint32_t)) {
+    uint32_t head;
+    uint32_t tail;
+    std::memcpy(&head, s, sizeof(head));
+    std::memcpy(&tail, s + len - sizeof(tail), sizeof(tail));
+    const auto high =
+      (head | uint64_t{tail} << (len - sizeof(tail)) * 8) & kMask;
+    return high ? first(high) : len;
+  }
   while (i < len && !(static_cast<uint8_t>(s[i]) & 0x80)) {
     i++;
   }

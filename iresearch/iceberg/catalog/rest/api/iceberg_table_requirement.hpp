@@ -22,8 +22,7 @@ struct IcebergTableRequirement {
 public:
 	explicit IcebergTableRequirement(IcebergTableRequirementType type) : type(type) {
 	}
-	virtual ~IcebergTableRequirement() {
-	}
+	virtual ~IcebergTableRequirement() = default;
 
 public:
 	virtual void CreateRequirement(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) = 0;

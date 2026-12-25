@@ -58,8 +58,7 @@ public:
 struct IcebergTableUpdate {
 public:
 	explicit IcebergTableUpdate(IcebergTableUpdateType type);
-	virtual ~IcebergTableUpdate() {
-	}
+	virtual ~IcebergTableUpdate() = default;
 
 public:
 	virtual void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const = 0;

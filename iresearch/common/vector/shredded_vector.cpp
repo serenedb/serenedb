@@ -14,8 +14,7 @@ ShreddedVectorBuffer::ShreddedVectorBuffer(Vector &shredded_data_p, count_t coun
       shredded_data(std::make_unique<Vector>(Vector::Ref(shredded_data_p))) {
 }
 
-ShreddedVectorBuffer::~ShreddedVectorBuffer() {
-}
+ShreddedVectorBuffer::~ShreddedVectorBuffer() = default;
 
 idx_t ShreddedVectorBuffer::GetDataSize(const LogicalType &type, idx_t count) const {
 	return shredded_data->GetDataSize(count);
@@ -55,7 +54,7 @@ bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalTyp
 	return true;
 }
 
-buffer_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type,
+std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type,
                                                            idx_t count) {
 	if (type.id() != LogicalTypeId::VARIANT) {
 		throw SerializationException("Shredded vectors can only be deserialized as VARIANT vectors");
@@ -67,7 +66,7 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deseria
 	Vector shredded_data(shredded_type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 	deserializer.ReadObject(92, "shredded_data", [&](Deserializer &obj) { shredded_data.Deserialize(obj, count); });
 	FlatVector::SetSize(shredded_data, count);
-	return make_buffer<ShreddedVectorBuffer>(shredded_data, count_t(count));
+	return std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(count));
 }
 
 Value ShreddedVectorBuffer::GetValue(const LogicalType &type, idx_t index) const {
@@ -77,21 +76,21 @@ Value ShreddedVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 	return result.GetValue(0);
 }
 
-buffer_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	// propagate the slice into the shredded data and emit a new shredded vector
 	auto count = count_t(end - offset);
 	Vector sliced(*shredded_data, offset, end);
-	return make_buffer<ShreddedVectorBuffer>(sliced, count);
+	return std::make_shared<ShreddedVectorBuffer>(sliced, count);
 }
 
-buffer_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                              idx_t count) {
 	// propagate the slice into the shredded data and emit a new shredded vector
 	Vector sliced(*shredded_data, sel, count);
-	return make_buffer<ShreddedVectorBuffer>(sliced, count_t(count));
+	return std::make_shared<ShreddedVectorBuffer>(sliced, count_t(count));
 }
 
-buffer_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                     idx_t count) const {
 	Vector *source = shredded_data.get();
 	// if a selection vector is provided, slice the shredded data first

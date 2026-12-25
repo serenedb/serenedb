@@ -22,8 +22,7 @@ class TransactionManager;
 
 //! The StorageExtensionInfo holds static information relevant to the storage extension
 struct StorageExtensionInfo {
-	virtual ~StorageExtensionInfo() {
-	}
+	virtual ~StorageExtensionInfo() = default;
 };
 
 typedef std::unique_ptr<Catalog> (*attach_function_t)(optional_ptr<StorageExtensionInfo> storage_info,
@@ -43,8 +42,7 @@ public:
 	std::vector<std::string> password_options;
 	case_insensitive_map_t<Value> user_forced_options;
 
-	virtual ~StorageExtension() {
-	}
+	virtual ~StorageExtension() = default;
 
 	static std::string_view ApplyAlias(std::string_view type);
 	static optional_ptr<StorageExtension> Find(std::string_view type);

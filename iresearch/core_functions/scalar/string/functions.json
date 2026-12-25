@@ -10,6 +10,14 @@
         "aliases": ["starts_with"]
     },
     {
+        "name": "__internal_distance_check",
+        "parameters": "args",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "DistanceCheckFun"
+    },
+    {
         "name": "ascii",
         "parameters": "string",
         "description": "Returns an integer that represents the Unicode code point of the first character of the `string`.",
@@ -55,11 +63,59 @@
     },
     {
         "name": "damerau_levenshtein",
-        "parameters": "s1,s2",
-        "description": "Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different.",
-        "example": "damerau_levenshtein('hello', 'ehllo')",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "damerau_levenshtein('hello', 'ehllo')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The Damerau-Levenshtein distance between two blobs, where every edit operation changes one byte.",
+                "example": "damerau_levenshtein('\\xAABB'::BLOB, '\\xBBAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters and swapped pairs of adjacent characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_distance('hello', 'ehllo')",
         "categories": ["text_similarity"],
-        "type": "scalar_function"
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `damerau_levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_similarity('hello', 'ehllo')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_distance",
+        "parameters": "s1,s2,max,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or replaced character costs `ins_cost`, `del_cost` or `sub_cost`, 1 by default, and a swapped pair of adjacent characters costs `swap_cost`. An edit whose cost is `NULL` is not allowed, as swaps are by default. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "edit_distance('hello', 'ehllo', swap_cost := 1)",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_similarity",
+        "parameters": "s1,s2,min,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "1 - `edit_distance` / the largest distance that strings of these lengths can have with these costs: a number between 0 and 1. An edit whose cost is `NULL` is not allowed, as swaps are by default. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "edit_similarity('hello', 'ehllo', swap_cost := 1)",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
     },
     {
         "name": "format",
@@ -96,12 +152,53 @@
     },
     {
         "name": "hamming",
-        "parameters": "s1,s2",
-        "description": "The Hamming distance between to strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.",
-        "example": "hamming('duck', 'luck')",
-        "categories": ["text_similarity"],
-        "type": "scalar_function",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The Hamming distance between two strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "hamming('duck', 'luck')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The number of positions with different bytes in two blobs of equal length.",
+                "example": "hamming('\\xAABB'::BLOB, '\\xAACC'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BIT"},
+                    {"name": "s2", "type": "BIT"}
+                ],
+                "description": "The number of positions with different bits in two bit strings of equal length.",
+                "example": "hamming('1010'::BIT, '1001'::BIT)",
+                "categories": ["text_similarity"]
+            }
+        ],
+        "type": "scalar_function_set",
         "aliases": ["mismatches"]
+    },
+    {
+        "name": "hamming_distance",
+        "parameters": "s1,s2,max",
+        "description": "The number of positions with different characters in two strings of equal length; strings of different lengths are an error. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes and bit strings by bits.",
+        "example": "hamming_distance('duck', 'luck')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hamming_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of positions with the same character in two strings of equal length: a number between 0 and 1. Strings of different lengths are an error. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "hamming_similarity('duck', 'luck')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
     },
     {
         "name": "hex",
@@ -119,7 +216,7 @@
                     {"name": "blob", "type": "BLOB"}
                 ],
                 "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
-                "example": "hex('\\xAA\\xBB'::BLOB)",
+                "example": "hex('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             },
             {
@@ -165,7 +262,7 @@
                     {"name": "blob", "type": "BLOB"}
                 ],
                 "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
-                "example": "to_hex('\\xAA\\xBB'::BLOB)",
+                "example": "to_hex('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             },
             {
@@ -190,25 +287,74 @@
     },
     {
         "name": "jaccard",
-        "parameters": "s1,s2",
-        "description": "The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.",
-        "example": "jaccard('duck', 'luck')",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The Jaccard similarity between two strings: the number of distinct characters they share, divided by the number of distinct characters in either. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.",
+                "example": "jaccard('duck', 'luck')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The Jaccard similarity between the sets of bytes of two blobs. Returns a number between 0 and 1.",
+                "example": "jaccard('\\xAABB'::BLOB, '\\xBBCC'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BIT"},
+                    {"name": "s2", "type": "BIT"}
+                ],
+                "description": "The number of bits set in both of two bit strings of equal length, divided by the number of bits set in either. Returns a number between 0 and 1, and 0 if no bit is set.",
+                "example": "jaccard('1010'::BIT, '1000'::BIT)",
+                "categories": ["text_similarity"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "jaccard_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The number of distinct characters two strings share, divided by the number of distinct characters in either: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes and bit strings by the bits that are set.",
+        "example": "jaccard_similarity('duck', 'luck')",
         "categories": ["text_similarity"],
-        "type": "scalar_function"
+        "type": "scalar_function_set"
     },
     {
         "name": "jaro_similarity",
-        "parameters": "s1,s2,score_cutoff",
-        "description": "The Jaro similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.",
+        "parameters": "s1,s2,min",
+        "description": "The Jaro similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
         "example": "jaro_similarity('fox', 'foxes')",
         "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
     {
         "name": "jaro_winkler_similarity",
-        "parameters": "s1,s2,score_cutoff",
-        "description": "The Jaro-Winkler similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.",
+        "parameters": "s1,s2,min",
+        "description": "The Jaro-Winkler similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
         "example": "jaro_winkler_similarity('fox', 'foxes')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted or deleted characters that turn `s1` into `s2`: the sum of their lengths - 2 * length of their longest common subsequence. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "lcs_distance('kitten', 'sitting')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of characters two strings have in common in the same order: 2 * length of their longest common subsequence / the sum of their lengths, a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "lcs_similarity('kitten', 'sitting')",
         "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
@@ -230,12 +376,120 @@
     },
     {
         "name": "levenshtein",
-        "parameters": "s1,s2",
-        "description": "The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.",
-        "example": "levenshtein('duck', 'db')",
-        "categories": ["text_similarity"],
-        "type": "scalar_function",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "levenshtein('duck', 'db')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The minimum number of single-byte edits (insertions, deletions or substitutions) required to change one blob to the other.",
+                "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or substituted character costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('duck', 'db', 1, 2, 1)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning one blob into the other, where an inserted, deleted or substituted byte costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB, 1, 2, 1)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set",
         "aliases": ["editdist3"]
+    },
+    {
+        "name": "levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "levenshtein_distance('duck', 'db')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "levenshtein_less_equal",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The Levenshtein distance between two strings if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The Levenshtein distance between the bytes of two blobs if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 1)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2` if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2, 1, 1, 4)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning one blob into the other if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 2, 1, 1, 1)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "levenshtein_similarity('duck', 'db')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
     },
     {
         "name": "lpad",
@@ -254,6 +508,22 @@
             "ltrim('>>>>test<<', '><')"
         ],
         "categories": ["string"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_distance",
+        "parameters": "s1,s2,max",
+        "description": "The optimal string alignment distance: as `damerau_levenshtein_distance`, but the characters of a swapped pair are not edited again. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "osa_distance('ca', 'abc')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `osa_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "osa_similarity('ca', 'abc')",
+        "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
     {
@@ -327,7 +597,7 @@
                     {"name": "count", "type": "BIGINT"}
                 ],
                 "description": "Repeats the `blob` `count` number of times.",
-                "example": "repeat('\\xAA\\xBB'::BLOB, 5)",
+                "example": "repeat('\\xAABB'::BLOB, 5)",
                 "categories": ["blob"]
             }
         ],

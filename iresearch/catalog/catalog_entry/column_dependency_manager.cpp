@@ -9,8 +9,7 @@ namespace duckdb {
 ColumnDependencyManager::ColumnDependencyManager() {
 }
 
-ColumnDependencyManager::~ColumnDependencyManager() {
-}
+ColumnDependencyManager::~ColumnDependencyManager() = default;
 
 void ColumnDependencyManager::AddGeneratedColumn(const ColumnDefinition &column, const ColumnList &list) {
 	D_ASSERT(column.Generated());

@@ -117,7 +117,7 @@ struct ApproxQuantileOperation {
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input) {
 		auto val = ApproxQuantileCoding::template Encode<INPUT_TYPE, SAVE_TYPE>(input);
-		if (!Value::DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return;
 		}
 		if (!state.h) {

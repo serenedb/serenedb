@@ -5,7 +5,7 @@
 query
 CALL enable_logging('HTTP', storage = 'memory');
 ----
-Success
+success
 
 statement ok
 -- Run some queries...

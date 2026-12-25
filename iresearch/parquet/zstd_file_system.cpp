@@ -11,6 +11,9 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
+
+#include <absl/base/internal/endian.h>
+
 #include <memory>
 #include <string>
 
@@ -137,8 +140,8 @@ bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size, std::vector<P
 	while (offset < size) {
 		const auto remaining = size - offset;
 		if (remaining >= ZSTD_SKIPPABLE_HEADER &&
-		    (LoadLE<uint32_t>(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
-			const auto skipped = ZSTD_SKIPPABLE_HEADER + LoadLE<uint32_t>(data + offset + 4);
+		    (absl::little_endian::Load32(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
+			const auto skipped = ZSTD_SKIPPABLE_HEADER + absl::little_endian::Load32(data + offset + 4);
 			if (skipped > remaining) {
 				return false;
 			}

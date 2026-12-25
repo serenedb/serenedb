@@ -22,7 +22,7 @@ QualifiedName QualifiedName::Deserialize(Deserializer &deserializer) {
 	return result;
 }
 
-std::string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
+std::string QualifiedName::QualificationToString() const {
 	std::string result;
 	// render every qualification component (the path can hold a nested schema chain)
 	for (idx_t i = 0; i + 1 < path.size(); i++) {
@@ -30,21 +30,16 @@ std::string QualifiedName::QualificationToString(QualifiedNameToStringMode mode)
 		if (component.empty()) {
 			continue;
 		}
-		if (mode == QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA && main_is_default && result.empty() &&
-		    i + 2 == path.size() && component == DEFAULT_SCHEMA) {
-			// the only qualification is the default schema - hide it
-			continue;
-		}
 		absl::StrAppend(&result, SQLIdentifier::ToString(component), ".");
 	}
 	return result;
 }
 
-std::string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
+std::string QualifiedName::ToString() const {
 	if (path.empty()) {
 		return {};
 	}
-	auto result = QualificationToString(mode);
+	auto result = QualificationToString();
 	result += SQLIdentifier::ToString(Name());
 	return result;
 }
@@ -128,19 +123,7 @@ hash_t QualifiedName::Hash() const {
 
 bool QualifiedName::operator==(const QualifiedName &rhs) const {
 	// compare the full path - the qualification can be deeper than [catalog, schema]
-	if (path.size() != rhs.path.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < path.size(); i++) {
-		if (path[i] != rhs.path[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-bool QualifiedName::operator!=(const QualifiedName &rhs) const {
-	return !(*this == rhs);
+	return path == rhs.path;
 }
 
 QualifiedName QualifiedName::Parse(std::string_view input, IdentifierCaseMode mode) {
@@ -174,10 +157,6 @@ std::string QualifiedColumnName::ToDisplayString() const {
 
 bool QualifiedColumnName::IsQualified() const {
 	return !catalog.empty() || !schema.empty() || !table.empty();
-}
-
-bool QualifiedColumnName::operator==(const QualifiedColumnName &rhs) const {
-	return catalog == rhs.catalog && schema == rhs.schema && table == rhs.table && column == rhs.column;
 }
 
 } // namespace duckdb

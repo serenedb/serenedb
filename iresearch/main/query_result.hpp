@@ -324,11 +324,8 @@ private:
 			Next();
 			return *this;
 		}
-		bool operator!=(const QueryResultIterator &other) const {
-			return result != other.result || base_row != other.base_row || current_row.row != other.current_row.row;
-		}
 		bool operator==(const QueryResultIterator &other) const {
-			return !(*this != other);
+			return result == other.result && base_row == other.base_row && current_row.row == other.current_row.row;
 		}
 		const QueryResultRow &operator*() const {
 			return current_row;

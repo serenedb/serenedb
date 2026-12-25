@@ -4,8 +4,9 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/random_engine.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ void SetSeedFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	input.Flatten();
 
 	auto input_seeds = FlatVector::GetData<double>(input);
-	uint32_t half_max = NumericLimits<uint32_t>::Maximum() / 2;
+	uint32_t half_max = std::numeric_limits<uint32_t>::max() / 2;
 
 	auto &random_engine = RandomEngine::Get(info.context);
 	for (idx_t i = 0; i < args.size(); i++) {

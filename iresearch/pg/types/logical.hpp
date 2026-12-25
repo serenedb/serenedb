@@ -24,7 +24,6 @@
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/inet/inet_type.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <string_view>
 
@@ -90,21 +89,6 @@ DECLARE_PG_TYPE(PG_MCV_LIST,    PgMcvList,      "pg_mcv_list",     VARCHAR)
 // representable result type. We back it with SQLNULL.
 inline duckdb::LogicalType VOID() {
   return duckdb::LogicalType(duckdb::LogicalTypeId::SQLNULL).WithAlias("void");
-}
-
-// 32-bit OID-family types: backed by BIGINT in DuckDB for storage, but travel
-// as 4-byte unsigned OID on the PG wire (typsend = oidsend / typreceive =
-// oidrecv in pg_type.dat). `xid8` is NOT in this set -- it's an 8-byte xid.
-inline const irs::containers::FlatHashSet<std::string_view> kOidLikeAliases = {
-  kOidAlias,          kRegprocAlias,   kRegprocedureAlias,  kRegoperAlias,
-  kRegoperatorAlias,  kRegclassAlias,  kRegtypeAlias,       kRegroleAlias,
-  kRegnamespaceAlias, kRegconfigAlias, kRegdictionaryAlias, kRegcollationAlias,
-  kXidAlias,          kCidAlias,
-};
-
-inline bool IsOidLike(const duckdb::LogicalType& type) {
-  SDB_ASSERT(type.id() == duckdb::LogicalTypeId::BIGINT);
-  return kOidLikeAliases.contains(type.GetTypeInfo().alias);
 }
 
 inline bool IsRegLike(const duckdb::LogicalType& type) {

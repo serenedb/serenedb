@@ -21,15 +21,13 @@
 namespace duckdb {
 
 DatabaseManager::DatabaseManager(DatabaseInstance &db)
-    : db(db), case_sensitive_names(DBConfig::GetConfig(db).options.case_sensitive_database_names),
-      databases(0, IdentifierHashFunction(case_sensitive_names), IdentifierEquality(case_sensitive_names)),
+    : db(db), databases(0, IdentifierHashFunction(true), IdentifierEquality(true)),
       next_oid(FIRST_OID), next_system_oid(FIRST_SYSTEM_OID), current_query_number(1), current_transaction_id(0),
       remote_catalog_count(0) {
 	system = std::make_shared<AttachedDatabase>(db);
 }
 
-DatabaseManager::~DatabaseManager() {
-}
+DatabaseManager::~DatabaseManager() = default;
 
 idx_t DatabaseManager::NextSystemOid(idx_t count) {
 	auto oid = next_system_oid.fetch_add(count, std::memory_order_relaxed);

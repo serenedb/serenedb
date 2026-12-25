@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/parser/column_list.hpp"

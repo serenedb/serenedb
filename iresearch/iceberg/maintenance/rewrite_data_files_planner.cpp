@@ -37,7 +37,7 @@ int64_t ParseTargetFileSizeProperty(const std::string &value, const std::string 
 		throw InvalidInputException("iceberg_rewrite_data_files: '%s' must be >= %lld bytes, got %llu", property,
 		                            MIN_TARGET_FILE_SIZE_BYTES, static_cast<unsigned long long>(parsed_value));
 	}
-	if (parsed_value > static_cast<idx_t>(NumericLimits<int64_t>::Maximum())) {
+	if (parsed_value > static_cast<idx_t>(std::numeric_limits<int64_t>::max())) {
 		throw InvalidInputException("iceberg_rewrite_data_files: '%s' is too large", property);
 	}
 	return static_cast<int64_t>(parsed_value);
@@ -135,7 +135,7 @@ idx_t RemainingRewriteCap(const RewriteDataFilesPlanInput &input, bool &capped) 
 	if (capped) {
 		return NumericCast<idx_t>(input.max_files_to_rewrite.value());
 	}
-	return NumericLimits<idx_t>::Maximum();
+	return std::numeric_limits<idx_t>::max();
 }
 
 void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input, RewriteBucket &bucket) {

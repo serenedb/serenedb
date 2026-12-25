@@ -22,8 +22,7 @@ struct FunctionLocalState;
 
 struct ExpressionState {
 	ExpressionState(const Expression &expr, ExpressionExecutorState &root);
-	virtual ~ExpressionState() {
-	}
+	virtual ~ExpressionState() = default;
 
 	const Expression &expr;
 	ExpressionExecutorState &root;
@@ -88,7 +87,7 @@ private:
 	//! This is the case when the input is "practically unary", i.e., only one non-const input column
 	optional_idx input_col_idx;
 	//! Vector holding the expression executed on the entire dictionary
-	buffer_ptr<DictionaryEntry> output_dictionary;
+	std::shared_ptr<DictionaryEntry> output_dictionary;
 	//! ID of the input dictionary Vector
 	std::string current_input_dictionary_id;
 	std::string failed_input_dictionary_id;

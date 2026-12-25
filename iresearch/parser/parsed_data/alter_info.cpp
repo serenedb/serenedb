@@ -24,8 +24,7 @@ AlterInfo::AlterInfo(AlterType type, QualifiedName name_p, OnEntryNotFound if_no
 AlterInfo::AlterInfo(AlterType type) : ParseInfo(TYPE), type(type) {
 }
 
-AlterInfo::~AlterInfo() {
-}
+AlterInfo::~AlterInfo() = default;
 
 AlterEntryData AlterInfo::GetAlterEntryData() const {
 	return AlterEntryData(GetQualifiedName(), if_not_found);

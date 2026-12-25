@@ -44,6 +44,10 @@ void ICUDateFunc::BindData::InitCalendar() {
 	zone = TimestampTzZone::ForCalendar(*calendar);
 }
 
+bool ICUDateFunc::BindData::IsGregorian() const {
+	return !zone || zone->Gregorian();
+}
+
 bool ICUDateFunc::BindData::Equals(const FunctionData &other_p) const {
 	auto &other = other_p.Cast<const BindData>();
 	return calendar->Equals(*other.calendar);
@@ -70,7 +74,9 @@ ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheState::Ge
 		auto resolved = tz_str;
 		new_entry.tz = ICUHelpers::GetInputTimeZone(resolved, &new_entry.error);
 		if (new_entry.tz) {
-			new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar()->SetTimeZone(new_entry.tz->Copy());
+			auto *calendar = new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+			calendar->SetTimeZone(new_entry.tz->Copy());
+			new_entry.zone = TimestampTzZone::WithoutTable(*calendar);
 		}
 		entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
 	}
@@ -84,6 +90,14 @@ TZCalendar &ICUDateFunc::CalendarCacheState::GetTZCalendar(const string_t &tz_id
 		throw NotImplementedException(entry.error);
 	}
 	return *entry.calendar;
+}
+
+const TimestampTzZone *ICUDateFunc::CalendarCacheState::GetZone(const string_t &tz_id) {
+	auto &entry = GetEntry(tz_id);
+	if (!entry.zone) {
+		throw NotImplementedException(entry.error);
+	}
+	return entry.zone.get();
 }
 
 std::unique_ptr<FunctionLocalState>

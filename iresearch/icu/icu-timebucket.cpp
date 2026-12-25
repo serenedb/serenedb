@@ -9,6 +9,7 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-bucket.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -59,21 +60,6 @@ struct ICUTimeBucket : public ICUDateFunc {
 		} else {
 			throw NotImplementedException("Month intervals cannot have day or time component");
 		}
-	}
-
-	static inline timestamp_tz_t WidthConvertibleToMicrosCommon(int64_t bucket_width_micros, const timestamp_tz_t ts,
-	                                                            const timestamp_tz_t origin, TZCalendar &calendar) {
-		if (!bucket_width_micros) {
-			throw OutOfRangeException("Can't bucket using zero microseconds");
-		}
-		int64_t ts_micros = SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(ts.value, origin.value);
-		int64_t result_micros = (ts_micros / bucket_width_micros) * bucket_width_micros;
-		if (ts_micros < 0 && ts_micros % bucket_width_micros != 0) {
-			result_micros =
-			    SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(result_micros, bucket_width_micros);
-		}
-
-		return Add(calendar, origin, interval_t {0, 0, result_micros});
 	}
 
 	static inline timestamp_tz_t WidthConvertibleToDaysCommon(int32_t bucket_width_days, const timestamp_tz_t ts,
@@ -155,12 +141,12 @@ struct ICUTimeBucket : public ICUDateFunc {
 	}
 
 	struct WidthConvertibleToMicrosBinaryOperator {
-		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, TZCalendar &calendar) {
+		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts) {
 			if (!ts.IsFinite()) {
 				return ts;
 			}
 			const timestamp_tz_t origin(DEFAULT_ORIGIN_MICROS_1);
-			return WidthConvertibleToMicrosCommon(bucket_width.micros, ts, origin, calendar);
+			return ZonedTimeBucket::FixedWidth(bucket_width.micros, ts, origin);
 		}
 	};
 
@@ -190,7 +176,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 			BucketWidthType bucket_width_type = ClassifyBucketWidthErrorThrow(bucket_width);
 			switch (bucket_width_type) {
 			case BucketWidthType::CONVERTIBLE_TO_MICROS:
-				return WidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts, calendar);
+				return WidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts);
 			case BucketWidthType::CONVERTIBLE_TO_DAYS:
 				return WidthConvertibleToDaysBinaryOperator::Operation(bucket_width, ts, calendar);
 			case BucketWidthType::CONVERTIBLE_TO_MONTHS:
@@ -209,7 +195,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 			}
 			const timestamp_tz_t origin(DEFAULT_ORIGIN_MICROS_1);
 			return Add(calendar,
-			           WidthConvertibleToMicrosCommon(bucket_width.micros, Sub(calendar, ts, offset), origin, calendar),
+			           ZonedTimeBucket::FixedWidth(bucket_width.micros, Sub(calendar, ts, offset), origin),
 			           offset);
 		}
 	};
@@ -258,12 +244,11 @@ struct ICUTimeBucket : public ICUDateFunc {
 	};
 
 	struct OriginWidthConvertibleToMicrosTernaryOperator {
-		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin,
-		                                       TZCalendar &calendar) {
+		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin) {
 			if (!ts.IsFinite()) {
 				return ts;
 			}
-			return WidthConvertibleToMicrosCommon(bucket_width.micros, ts, origin, calendar);
+			return ZonedTimeBucket::FixedWidth(bucket_width.micros, ts, origin);
 		}
 	};
 
@@ -296,7 +281,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 			BucketWidthType bucket_width_type = ClassifyBucketWidthErrorThrow(bucket_width);
 			switch (bucket_width_type) {
 			case BucketWidthType::CONVERTIBLE_TO_MICROS:
-				return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin, calendar);
+				return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin);
 			case BucketWidthType::CONVERTIBLE_TO_DAYS:
 				return OriginWidthConvertibleToDaysTernaryOperator::Operation(bucket_width, ts, origin, calendar);
 			case BucketWidthType::CONVERTIBLE_TO_MONTHS:
@@ -304,36 +289,6 @@ struct ICUTimeBucket : public ICUDateFunc {
 			default:
 				throw NotImplementedException("Bucket type not implemented for ICU TIME_BUCKET");
 			}
-		}
-	};
-
-	struct TimeZoneWidthConvertibleToMicrosBinaryOperator {
-		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin,
-		                                       TZCalendar &calendar) {
-			if (!ts.IsFinite()) {
-				return ts;
-			}
-			return WidthConvertibleToMicrosCommon(bucket_width.micros, ts, origin, calendar);
-		}
-	};
-
-	struct TimeZoneWidthConvertibleToDaysBinaryOperator {
-		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin,
-		                                       TZCalendar &calendar) {
-			if (!ts.IsFinite()) {
-				return ts;
-			}
-			return WidthConvertibleToDaysCommon(bucket_width.days, ts, origin, calendar);
-		}
-	};
-
-	struct TimeZoneWidthConvertibleToMonthsBinaryOperator {
-		static inline timestamp_tz_t Operation(interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin,
-		                                       TZCalendar &calendar) {
-			if (!ts.IsFinite()) {
-				return ts;
-			}
-			return WidthConvertibleToMonthsCommon(bucket_width.months, ts, origin, calendar);
 		}
 	};
 
@@ -348,13 +303,13 @@ struct ICUTimeBucket : public ICUDateFunc {
 			switch (bucket_width_type) {
 			case BucketWidthType::CONVERTIBLE_TO_MICROS:
 				origin = ICUDateFunc::FromNaive(calendar, Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_1));
-				return TimeZoneWidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts, origin, calendar_p);
+				return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin);
 			case BucketWidthType::CONVERTIBLE_TO_DAYS:
 				origin = ICUDateFunc::FromNaive(calendar, Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_1));
-				return TimeZoneWidthConvertibleToDaysBinaryOperator::Operation(bucket_width, ts, origin, calendar_p);
+				return OriginWidthConvertibleToDaysTernaryOperator::Operation(bucket_width, ts, origin, calendar_p);
 			case BucketWidthType::CONVERTIBLE_TO_MONTHS:
 				origin = ICUDateFunc::FromNaive(calendar, Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_2));
-				return TimeZoneWidthConvertibleToMonthsBinaryOperator::Operation(bucket_width, ts, origin, calendar_p);
+				return OriginWidthConvertibleToMonthsTernaryOperator::Operation(bucket_width, ts, origin, calendar_p);
 			default:
 				throw NotImplementedException("Bucket type not implemented for ICU TIME_BUCKET");
 			}
@@ -383,7 +338,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 			case BucketWidthType::CONVERTIBLE_TO_MICROS:
 				BinaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t>(
 				    bucket_width_arg, ts_arg, result, [&](interval_t bucket_width, timestamp_tz_t ts) {
-					    return WidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts, calendar);
+					    return WidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts);
 				    });
 				break;
 			case BucketWidthType::CONVERTIBLE_TO_DAYS:
@@ -504,8 +459,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 					TernaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t, timestamp_tz_t>(
 					    bucket_width_arg, ts_arg, origin_arg, result,
 					    [&](interval_t bucket_width, timestamp_tz_t ts, timestamp_tz_t origin) {
-						    return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin,
-						                                                                    calendar);
+						    return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin);
 					    });
 					break;
 				case BucketWidthType::CONVERTIBLE_TO_DAYS:
@@ -572,8 +526,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 				                                Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_1));
 				BinaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t>(
 				    bucket_width_arg, ts_arg, result, [&](interval_t bucket_width, timestamp_tz_t ts) {
-					    return TimeZoneWidthConvertibleToMicrosBinaryOperator::Operation(bucket_width, ts, origin,
-					                                                                     calendar);
+					    return OriginWidthConvertibleToMicrosTernaryOperator::Operation(bucket_width, ts, origin);
 				    });
 				break;
 			case BucketWidthType::CONVERTIBLE_TO_DAYS:
@@ -581,8 +534,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 				                                Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_1));
 				BinaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t>(
 				    bucket_width_arg, ts_arg, result, [&](interval_t bucket_width, timestamp_tz_t ts) {
-					    return TimeZoneWidthConvertibleToDaysBinaryOperator::Operation(bucket_width, ts, origin,
-					                                                                   calendar);
+					    return OriginWidthConvertibleToDaysTernaryOperator::Operation(bucket_width, ts, origin,
+					                                                                  calendar);
 				    });
 				break;
 			case BucketWidthType::CONVERTIBLE_TO_MONTHS:
@@ -590,8 +543,8 @@ struct ICUTimeBucket : public ICUDateFunc {
 				                                Timestamp::FromEpochMicroSeconds(DEFAULT_ORIGIN_MICROS_2));
 				BinaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t>(
 				    bucket_width_arg, ts_arg, result, [&](interval_t bucket_width, timestamp_tz_t ts) {
-					    return TimeZoneWidthConvertibleToMonthsBinaryOperator::Operation(bucket_width, ts, origin,
-					                                                                     calendar);
+					    return OriginWidthConvertibleToMonthsTernaryOperator::Operation(bucket_width, ts, origin,
+					                                                                    calendar);
 				    });
 				break;
 			case BucketWidthType::UNCLASSIFIED:

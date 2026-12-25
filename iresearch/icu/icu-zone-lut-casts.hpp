@@ -95,8 +95,8 @@ struct ICUZoneCasts {
 			return false;
 		}
 		const int64_t wall = instant.value + offset;
-		const int64_t micros = wall - DateTrunc::FloorDiv(wall, Interval::MICROS_PER_DAY) * Interval::MICROS_PER_DAY;
-		result = dtime_tz_t(dtime_t(micros), UnsafeNumericCast<int32_t>(offset_seconds));
+		result = dtime_tz_t(dtime_t(DateTrunc::FloorMod(wall, Interval::MICROS_PER_DAY)),
+		                    UnsafeNumericCast<int32_t>(offset_seconds));
 		return true;
 	}
 
@@ -118,19 +118,15 @@ struct ICUZoneCasts {
 	template <class DST>
 	static constexpr bool IS_TIME = std::is_same<DST, dtime_t>::value || std::is_same<DST, dtime_ns_t>::value;
 
-	static inline int64_t TimeOfDay(int64_t value, int64_t day) {
-		const auto time = value % day;
-		return time < 0 ? time + day : time;
-	}
-
 	template <class SRC, class DST>
 	static inline DST Shift(int64_t value, int64_t shift) {
 		using NAIVE = timestamp_base_t<SRC::PRECISION, false>;
 		const NAIVE naive(value + shift);
 		if constexpr (std::is_same<DST, dtime_ns_t>::value && std::is_same<NAIVE, timestamp_ns_t>::value) {
-			return DST(TimeOfDay(naive.value, Interval::NANOS_PER_DAY));
+			return DST(DateTrunc::FloorMod(naive.value, Interval::NANOS_PER_DAY));
 		} else if constexpr (IS_TIME<DST>) {
-			const auto micros = TimeOfDay(Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
+			const auto micros =
+			    DateTrunc::FloorMod(Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
 			return DST(micros * (DST::PRECISION / dtime_t::PRECISION));
 		} else if constexpr (std::is_same<NAIVE, DST>::value) {
 			return naive;

@@ -29,6 +29,7 @@
 #include <condition_variable>
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/httpfs/http_file_system.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -109,8 +110,7 @@ class Objects {
       const auto copy = head.find("\r\nx-amz-copy-source: ");
       if (copy == std::string::npos) {
         _objects[path] = body;
-        return Reply{
-          "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+        return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"};
       }
       const auto begin =
         copy + std::string_view{"\r\nx-amz-copy-source: "}.size();
@@ -572,6 +572,18 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
     EXPECT_FALSE(absl::StrContains(requests[i].head, "\r\nRange: "))
       << requests[i].head;
   }
+}
+
+TEST(HttpfsTest, ReadsWithoutAnOpener) {
+  Objects store;
+  store.Add("/files/read.txt", "read");
+  HttpFileSystem fs;
+  auto handle = fs.OpenFile(store.Url("/files/read.txt"),
+                            duckdb::FileFlags::FILE_FLAGS_READ);
+  std::string data(4, '\0');
+  handle->Read(data.data(), data.size(), 0);
+  EXPECT_EQ(data, "read");
+  handle->Close();
 }
 
 TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {

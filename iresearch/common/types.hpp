@@ -668,6 +668,7 @@ struct ArrayType {
 	DUCKDB_API static constexpr idx_t MAX_ARRAY_SIZE = 100000; // 100k for now
 	//! Recursively replace all ARRAY types to LIST types within the given type
 	DUCKDB_API static LogicalType ConvertToList(const LogicalType &type);
+	DUCKDB_API static LogicalType ConvertDimensionsToList(const LogicalType &type);
 };
 
 struct AnyType {

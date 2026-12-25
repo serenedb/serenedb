@@ -566,9 +566,9 @@ statement ok
 COPY orders TO '${__TEST_DIR__}/Year=2025' (FORMAT parquet, ROW_GROUPS_PER_FILE 1);
 
 query
-SELECT DISTINCT typeof(year) AS year_type
+SELECT DISTINCT typeof("Year") AS year_type
 FROM read_parquet('${__TEST_DIR__}/Year=2025/*.parquet', hive_types = {'Year': 'INTEGER'})
-WHERE year = 2025;
+WHERE "Year" = 2025;
 ----
 year_type
 INTEGER
@@ -1172,5 +1172,5 @@ query
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/regions');
 ----
-id	sales%2Fregion
+id	sales/region
 1	north

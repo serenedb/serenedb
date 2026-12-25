@@ -128,20 +128,20 @@ const PartitionedTupleData &GroupedAggregateHashTable::GetPartitionedData() cons
 }
 
 std::unique_ptr<PartitionedTupleData>
-GroupedAggregateHashTable::AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement) {
-	// Flush/unpin partitioned data
-	partitioned_data->FlushAppendState(partitioned_append);
-	partitioned_data->Unpin();
-
-	// Return and re-initialize
-	auto result = std::move(partitioned_data);
-	partitioned_data = std::move(replacement);
+GroupedAggregateHashTable::AcquirePartitionedData() {
+	auto result = TakePartitionedData();
 	absl::Cleanup destroy = [&] {
 		DestroyStates(*result);
 	};
 	InitializePartitionedData();
 	std::move(destroy).Cancel();
 	return result;
+}
+
+std::unique_ptr<PartitionedTupleData> GroupedAggregateHashTable::TakePartitionedData() {
+	partitioned_data->FlushAppendState(partitioned_append);
+	partitioned_data->Unpin();
+	return std::move(partitioned_data);
 }
 
 void GroupedAggregateHashTable::Abandon() {
@@ -964,9 +964,8 @@ static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {
 	                         [&]<class T> IRS_FORCE_INLINE { MarkRunStarts<T>(format, count, starts); });
 }
 
-static idx_t SelectRunStarts(DataChunk &groups, validity_t starts[], SelectionVector &run_starts) {
+static idx_t SelectRunStarts(DataChunk &groups, idx_t count, validity_t starts[], SelectionVector &run_starts) {
 	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	const auto count = groups.size();
 	if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
 		return count;
 	}
@@ -1013,11 +1012,14 @@ void ExpandRuns(Vector &vector, const sel_t *row_runs, idx_t count) {
 }
 
 idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
-	if (state.run_backoff.Skips()) {
-		return groups.size();
+	const auto count = groups.size();
+	const auto first_rows = count <= ValidityMask::BITS_PER_VALUE ? 0 : ValidityMask::BITS_PER_VALUE + 1;
+	if (state.run_backoff.Skips() &&
+	    SelectRunStarts(groups, first_rows, state.run_bits, state.run_starts) == first_rows) {
+		return count;
 	}
-	const auto runs = SelectRunStarts(groups, state.run_bits, state.run_starts);
-	state.run_backoff.Record(runs != groups.size());
+	const auto runs = SelectRunStarts(groups, count, state.run_bits, state.run_starts);
+	state.run_backoff.Record(runs != count);
 	return runs;
 }
 
@@ -1570,7 +1572,7 @@ struct FlushMoveState {
 };
 
 void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable &other) {
-	auto other_partitioned_data = other.AcquirePartitionedData();
+	auto other_partitioned_data = other.TakePartitionedData();
 	auto other_data = other_partitioned_data->GetUnpartitioned();
 	Combine(*other_data);
 	AdoptAllocators(other);
@@ -2012,7 +2014,8 @@ bool GroupedAggregateHashTable::Scan(AggregateHTScanState &scan_state, DataChunk
 	return true;
 }
 
-void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
+void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p,
+                                                     std::unique_ptr<PartitionedTupleData> spare_data) {
 	// Save the previous iteration's group count before destroying aggregate states.
 	// This lets us size the pointer table based on actual prior data rather than the
 	// global sink capacity, which is typically much larger than recursive iteration sizes.
@@ -2022,6 +2025,9 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	stored_allocators.clear();
 
 	radix_bits = radix_bits_p;
+	if (spare_data) {
+		partitioned_data = std::move(spare_data);
+	}
 	InitializePartitionedData();
 
 	count = 0;

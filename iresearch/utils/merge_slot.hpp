@@ -34,7 +34,7 @@ namespace irs {
 template<typename T>
 class MergeSlot : private util::Noncopyable {
  public:
-  ~MergeSlot() { Take(); }
+  ~MergeSlot() { TakePart(); }
 
   explicit operator bool() const noexcept {
     return _merged.load(std::memory_order_acquire);
@@ -46,10 +46,15 @@ class MergeSlot : private util::Noncopyable {
 
   T* operator->() const noexcept { return &**this; }
 
+  std::unique_ptr<T> Take() noexcept {
+    const auto part = TakePart();
+    return part ? std::move(part->value) : nullptr;
+  }
+
   void Add(std::unique_ptr<T> value, size_t weight = 1) {
     auto part = std::make_unique<Part>(std::move(value), weight);
     while (!Put(part)) {
-      if (auto other = Take()) {
+      if (auto other = TakePart()) {
         if (other->weight >= part->weight) {
           std::swap(part, other);
         }
@@ -76,7 +81,7 @@ class MergeSlot : private util::Noncopyable {
     return true;
   }
 
-  std::unique_ptr<Part> Take() noexcept {
+  std::unique_ptr<Part> TakePart() noexcept {
     return std::unique_ptr<Part>{
       _merged.exchange(nullptr, std::memory_order_acquire)};
   }

@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/cte_inlining.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -226,8 +225,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 		return result;
 	};
 	if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
-		const bool postgres = Catalog::DefaultCompatibility(optimizer.context) == SqlCompatibility::POSTGRES;
-		if (postgres && HasVolatileExpressionsIgnoringError(*cte.children[0])) {
+		if (HasVolatileExpressionsIgnoringError(*cte.children[0])) {
 			return kept;
 		}
 		// this CTE is referenced multiple times, but we are not allowed to materialize it

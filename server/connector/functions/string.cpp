@@ -21,6 +21,7 @@
 #include "connector/functions/string.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -72,22 +73,35 @@
 namespace sdb::connector {
 namespace {
 
+template<int DigitBits>
+uint64_t EightDigits(uint64_t bits) {
+  constexpr auto kDigits = [](int count, uint64_t copies) {
+    return ((uint64_t{1} << count * DigitBits) - 1) * copies;
+  };
+  bits &= kDigits(8, 1);
+  bits = (bits | bits << (32 - 4 * DigitBits)) & kDigits(4, 0x0000000100000001);
+  bits = (bits | bits << (16 - 2 * DigitBits)) & kDigits(2, 0x0001000100010001);
+  bits = (bits | bits << (8 - DigitBits)) & kDigits(1, 0x0101010101010101);
+  return bits | 0x3030303030303030;
+}
+
 template<typename T, int DigitBits>
 void ToDigitsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                       duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      auto bits = static_cast<std::make_unsigned_t<T>>(value);
+      uint64_t bits = static_cast<std::make_unsigned_t<T>>(value);
       const auto size =
         std::max((std::bit_width(bits) + DigitBits - 1) / DigitBits, 1);
-      auto target = duckdb::StringVector::EmptyString(result, size);
-      auto* out = target.GetDataWriteable() + size;
-      for (int i = 0; i < size; ++i) {
-        *--out = static_cast<char>('0' + (bits & ((1 << DigitBits) - 1)));
-        bits >>= DigitBits;
-      }
-      target.Finalize();
-      return target;
+      std::array<char, 64> digits;
+      auto* const end = digits.data() + digits.size();
+      auto* out = end;
+      do {
+        out -= sizeof(uint64_t);
+        absl::big_endian::Store64(out, EightDigits<DigitBits>(bits));
+        bits >>= 8 * DigitBits;
+      } while (bits != 0);
+      return duckdb::StringVector::AddString(result, end - size, size);
     });
 }
 

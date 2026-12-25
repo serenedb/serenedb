@@ -2263,11 +2263,14 @@ ScalarFunction EvenFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 
 namespace {
+[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view type) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG(type, " out of range"));
+}
+
 template <class TA>
 TA FromMagnitude(uint64_t magnitude) {
 	if (magnitude > static_cast<uint64_t>(NumericLimits<TA>::Maximum())) [[unlikely]] {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-		                ERR_MSG(std::is_same_v<TA, int32_t> ? "integer" : "bigint", " out of range"));
+		ThrowOutOfRange(std::is_same_v<TA, int32_t> ? "integer" : "bigint");
 	}
 	return static_cast<TA>(magnitude);
 }

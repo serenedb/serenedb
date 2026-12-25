@@ -20,24 +20,25 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 
+#include <numeric>
 #include <utility>
 
 namespace duckdb {
 
 inline hugeint_t GreatestCommonDivisor(hugeint_t left, hugeint_t right) {
-	constexpr auto min = NumericLimits<hugeint_t>::Minimum();
-	const bool modulo_overflows = (left == min && right == -1) || (left == -1 && right == min);
-	if (modulo_overflows) {
-		return 1;
-	}
-	while (right != 0) {
+	while (!left.FitsInt64() || !right.FitsInt64()) {
+		if (right == 0) {
+			return TryAbsOperator::Operation<hugeint_t, hugeint_t>(left);
+		}
 		left = std::exchange(right, left % right);
 	}
-	return TryAbsOperator::Operation<hugeint_t, hugeint_t>(left);
+	const auto magnitude = [](const hugeint_t &value) {
+		return value.upper < 0 ? 0 - value.lower : value.lower;
+	};
+	return hugeint_t(0, std::gcd(magnitude(left), magnitude(right)));
 }
 
 } // namespace duckdb

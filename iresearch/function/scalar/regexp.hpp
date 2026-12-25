@@ -203,18 +203,22 @@ public:
 		return input.data()[found] == first && MatchAt(input, found, position, match);
 	}
 
-	IRS_FORCE_INLINE bool Find(const duckdb_re2::StringPiece &input, idx_t &position,
-	                           duckdb_re2::StringPiece &match) const {
-		if (position > input.size() || input.size() - position < size) {
-			return false;
-		}
-		const auto offset = segment.Find<false>(const_data_ptr_cast(input.data()) + position, input.size() - position);
-		if (offset == DConstants::INVALID_INDEX) {
-			return false;
-		}
-		match = input.substr(position + offset, size);
-		position += offset + size;
-		return true;
+	auto Search() const {
+		const auto text = const_uchar_ptr_cast(segment.pattern.data());
+		return [text, size = size, &finder = segment.finder](const auto &input, auto &position, auto &match)
+		           IRS_FORCE_INLINE {
+			if (position > input.size() || input.size() - position < size) {
+				return false;
+			}
+			const auto rest = const_uchar_ptr_cast(input.data()) + position;
+			const auto offset = FindStrInStr(rest, input.size() - position, text, size, finder);
+			if (offset == DConstants::INVALID_INDEX) {
+				return false;
+			}
+			match = input.substr(position + offset, size);
+			position += offset + size;
+			return true;
+		};
 	}
 
 private:
@@ -303,7 +307,7 @@ public:
 		if (literal->IsAnchored()) {
 			return func([&text = *literal](auto &...args) IRS_FORCE_INLINE { return text.MatchAnchored(args...); });
 		}
-		return func([&text = *literal](auto &...args) IRS_FORCE_INLINE { return text.Find(args...); });
+		return func(literal->Search());
 	}
 
 private:

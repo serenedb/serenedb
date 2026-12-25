@@ -216,7 +216,7 @@ statement ok
 CALL postgres_execute('s', 'INSERT INTO out_of_bounds_numeric_test values(42, ''NaN'')')
 
 statement error Could not cast value NaN to DECIMAL
-SELECT divide(col1, 1), col2 FROM s.out_of_bounds_numeric_test
+SELECT divide(col1, 1), col2 FROM s.public.out_of_bounds_numeric_test
 
 statement ok
 CALL postgres_execute('s', 'DROP TABLE out_of_bounds_numeric_test')

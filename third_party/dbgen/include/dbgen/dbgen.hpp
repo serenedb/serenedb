@@ -1,50 +1,47 @@
-//===----------------------------------------------------------------------===//
-//
-//                         DuckDB
-//
-// dbgen.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 
-namespace duckdb {
-class ClientContext;
-}
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/tpch/tpc_tables.hpp"
 
 namespace tpch {
 
-struct DBGenWrapper {
-	//! Create the TPC-H tables in the given catalog / schema with the given suffix
-	static void CreateTPCHSchema(duckdb::ClientContext &context, const duckdb::Identifier &catalog,
-	                             const std::vector<duckdb::Identifier> &schema, std::string suffix);
+struct Benchmark {
+  static constexpr const char* kName = "tpch";
+  static constexpr const char* kTitle = "TPC-H";
+  static constexpr const char* kGenerator = "dbgen";
+  static constexpr bool kHasKeys = false;
+  static constexpr int kQueries = 22;
+  static constexpr double kScales[] = {0.01, 0.1, 1};
 
-	//! Gets the specified TPC-H Query number as a string
-	static std::string GetQuery(int query);
-	//! Gets the specified TPC-H Query number with the substitution parameters for the given scale factor
-	static std::string GetQuery(int query, double sf);
-	//! Returns the CSV answer of a TPC-H query
-	static std::string GetAnswer(double sf, int query);
+  static std::string Query(int number, std::optional<double> sf);
+  static std::string_view Answer(int number, double sf);
+  static std::unique_ptr<duckdb::TpcGenerator> Start(
+    duckdb::ClientContext& context, const duckdb::TpcOptions& options);
 };
 
-class DBGenGenerator {
-public:
-	virtual ~DBGenGenerator();
-
-	//! Generate the next batch of data, returning true when generation is complete
-	virtual bool GenerateNext() = 0;
-	//! Returns the progress percentage in [0, 100]
-	virtual double Progress() const = 0;
-};
-
-std::unique_ptr<DBGenGenerator> CreateDBGenGenerator(duckdb::ClientContext &context, double sf,
-                                                        const duckdb::Identifier &catalog,
-                                                        const std::vector<duckdb::Identifier> &schema,
-                                                        std::string suffix, int children, int step);
-
-} // namespace tpch
+}  // namespace tpch

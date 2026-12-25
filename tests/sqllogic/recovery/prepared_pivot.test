@@ -1,0 +1,83 @@
+statement ok
+CREATE TABLE ppv_sales (region TEXT, amount INT);
+
+statement ok
+INSERT INTO ppv_sales VALUES ('n', 1), ('s', 2), ('n', 4);
+
+statement ok
+CREATE TABLE ppv_other (x INT);
+
+statement ok
+PREPARE ppv AS PIVOT ppv_sales ON region USING sum(amount);
+
+query
+EXECUTE ppv;
+----
+n	s
+5	2
+
+statement ok
+INSERT INTO ppv_other VALUES (1);
+
+query
+EXECUTE ppv;
+----
+n	s
+5	2
+
+query
+SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'ppv';
+----
+name	generic_plans	custom_plans
+ppv	2	0
+
+statement ok
+INSERT INTO ppv_sales VALUES ('s', 8);
+
+query
+EXECUTE ppv;
+----
+n	s
+5	10
+
+statement ok
+INSERT INTO ppv_sales VALUES ('w', 16);
+
+statement error
+EXECUTE ppv;
+----
+db error: ERROR: cached plan must not change result type
+
+
+statement ok
+DELETE FROM ppv_sales WHERE region = 'w';
+
+query
+EXECUTE ppv;
+----
+n	s
+5	10
+
+statement ok
+CREATE TABLE ppv_key (id INT PRIMARY KEY, region TEXT);
+
+statement ok
+INSERT INTO ppv_key VALUES (1, 'n'), (2, 's');
+
+statement ok
+PREPARE ppv_point AS PIVOT (SELECT region FROM ppv_key WHERE id = 1) ON region USING count(*);
+
+query
+EXECUTE ppv_point;
+----
+n
+1
+
+statement ok
+UPDATE ppv_key SET region = 'e' WHERE id = 1;
+
+query
+EXECUTE ppv_point;
+----
+e
+1

@@ -83,6 +83,7 @@ jobs:
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
               '- [ ] PostgreSQL regression tests (tests/pg_regress, against serened in every config and against PostgreSQL in perf)',
+              '- [ ] Elasticsearch regression tests (tests/es_regress, compare serened with Elasticsearch)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
@@ -205,6 +206,7 @@ jobs:
             const bugfix = isChecked('Bugfix check');
             const corpus = isChecked('sqlite corpus');
             const pgRegress = isChecked('PostgreSQL regression tests');
+            const esRegress = isChecked('Elasticsearch regression tests');
             const biglake = isChecked('BigLake tests');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
@@ -306,6 +308,7 @@ jobs:
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
                   PG_REGRESS: pgRegress,
+                  ES_REGRESS: esRegress,
                   BENCH: bench,
                   BENCH_SCALE: benchConfig.BENCH_SCALE,
                 }),
@@ -349,6 +352,7 @@ jobs:
               built && everything && 'everything',
               built && iresearchSanitizers && 'iresearch sanitizers',
               built && pgRegress && 'pg regress',
+              built && esRegress && 'es regress',
             ].filter(Boolean);
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
             await report(`${optsStr} · ${links.join(' · ')}`, JSON.parse(process.env.BENCH_UNTICK));

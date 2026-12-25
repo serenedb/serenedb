@@ -1,30 +1,27 @@
 #include "iresearch/formats/copy_from.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 namespace {
 
-std::vector<std::unique_ptr<Expression>> BindDefaults(ClientContext &context, TableCatalogEntry &table,
-                                            const std::vector<Identifier> &names) {
-	auto binder = Binder::CreateTableBinder(context, table.ParentSchema(context));
+std::vector<std::unique_ptr<Expression>> BindDefaults(ClientContext &context, const CopyFromFunctionBindInput &input,
+                                                      const std::vector<Identifier> &names) {
+	const auto columns = sdb::connector::ColumnsOf(context, input.relation);
+	irs::containers::FlatHashMap<std::string_view, uint32_t> positions;
+	positions.reserve(columns.size());
+	for (uint32_t position = 0; position < columns.size(); position++) {
+		positions.try_emplace(columns[position].name, position);
+	}
 	std::vector<std::unique_ptr<Expression>> defaults;
 	defaults.reserve(names.size());
 	for (auto &name : names) {
-		auto &column = table.GetColumn(name);
-		if (!column.HasDefaultValue()) {
-			defaults.emplace_back();
-			continue;
-		}
-		auto expr = column.DefaultValue().Copy();
-		ConstantBinder default_binder(*binder, context, "DEFAULT value");
-		default_binder.target_type = column.Type();
-		defaults.push_back(default_binder.Bind(expr));
+		defaults.push_back(input.binder.BindDefault(input.relation, positions.at(name.GetIdentifierName())));
 	}
 	return defaults;
 }
@@ -60,12 +57,12 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	if (!options.foreign.empty() || (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);
-		CopyFromFunctionBindInput duckdb_input(*info, input.tf, input.table);
+		CopyFromFunctionBindInput duckdb_input {*info, input.tf, input.relation, input.binder};
 		return TableFunctionMultiFileWrapper::MultiFileBindCopy(context, duckdb_input, expected_names, expected_types);
 	}
 	CheckCopyFormatOptions(options, true);
 	auto rules = std::make_shared<CopyFromRules>();
-	rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
+	rules->table = sdb::connector::NameOf(input.relation);
 	rules->names.reserve(expected_names.size());
 	for (auto &name : expected_names) {
 		rules->names.push_back(name.GetIdentifierName());
@@ -74,7 +71,7 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	    CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL", CopyDialectKind::PG_COPY);
 	rules->force_null = CopyColumnMask(options.force_null, expected_names, "FORCE_NULL", CopyDialectKind::PG_COPY);
 	if (options.has_default) {
-		rules->defaults = BindDefaults(context, input.table, expected_names);
+		rules->defaults = BindDefaults(context, input, expected_names);
 	}
 	rules->options = std::move(options);
 	rules->end_marker_stripped = end_marker_stripped;

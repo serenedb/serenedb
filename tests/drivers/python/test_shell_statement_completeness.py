@@ -98,6 +98,8 @@ def test_one_line_statements(shell, statement, expected):
     ("SELECT 'a;\n\\x\nb' AS s;", "s\na;\n\\x\nb"),
     ("SELECT 42 AS v; /* note\nmore */;", "v\n42"),
     ("SELECT 42 WHERE 1\n!= 2;", "?column?\n42"),
+    ("/*\n/* old */\nSELECT 1 AS dropped;\n*/\nSELECT 42 AS v;", "v\n42"),
+    ("/* a /* b */ c */ /**/\nSELECT 42 AS v;", "v\n42"),
 ])
 def test_statements_over_several_lines(shell, text, expected):
     result = run_lines(shell, f"{text}\n.print CANARY\n")

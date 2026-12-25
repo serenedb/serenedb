@@ -51,18 +51,18 @@ connection c_owner user=edch_owner password=edch_pw
 statement error
 ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
 ----
-db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it
-DETAIL: constraint shared_fk on table shared_child depends on index lookup_pkey
-1 other object depends on index lookup_pkey
+db error: ERROR: cannot drop constraint lookup_pkey on table edch.lookup because other objects depend on it
+DETAIL: constraint shared_fk on table edch.shared_child depends on index edch.lookup_pkey
+1 other object depends on constraint lookup_pkey on table edch.lookup
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement error
 ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
 ----
-db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it
-DETAIL: constraint payroll_fk on table payroll_private depends on index lookup_pkey
-constraint shared_fk on table shared_child depends on index lookup_pkey
+db error: ERROR: cannot drop constraint lookup_pkey on table edch.lookup because other objects depend on it
+DETAIL: constraint payroll_fk on table edch.payroll_private depends on index edch.lookup_pkey
+constraint shared_fk on table edch.shared_child depends on index edch.lookup_pkey
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

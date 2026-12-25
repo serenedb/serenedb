@@ -1,10 +1,10 @@
-# DuckDB PEG Parser Grammar
+# The PEG grammar
 
-This document describes the PEG (Parsing Expression Grammar) system used by DuckDB's autocomplete extension, including the grammar syntax, build process, and transformer code generation.
+This document describes the PEG (Parsing Expression Grammar) of the SQL parser: the grammar syntax, the build, and the transformers that turn a parse result into a tree.
 
 ## Grammar Syntax
 
-Grammar rules are defined in `.gram` files located in `extension/autocomplete/grammar/statements/`. Each file typically corresponds to one SQL statement type (e.g., `select.gram`, `insert.gram`, `alter.gram`).
+Grammar rules are defined in `.gram` files in `grammar/statements/`. Each file typically corresponds to one SQL statement type (e.g., `select.gram`, `insert.gram`, `alter.gram`).
 
 ### Rule Definitions
 
@@ -49,7 +49,7 @@ UpdateSetClause <- 'SET' List(UpdateSetExpression)
 The `?` operator makes an element optional (zero or one):
 
 ```
-CreateStatement <- 'CREATE' OrReplace? Temporary? CreateStatementVariation
+CreateStatement <- 'CREATE' OrReplace? Persistence? CreateStatementVariation
 SelectClause <- 'SELECT' DistinctClause? TargetList
 ```
 
@@ -82,6 +82,8 @@ Rules can accept parameters, acting as reusable templates. Two built-in macros a
 List(D) <- D (',' D)* ','?
 Parens(D) <- '(' D ')'
 ```
+
+`List` is matched natively, so the matcher only accepts a rule of this name that is written this way.
 
 Usage:
 
@@ -154,78 +156,60 @@ The build runs `scripts/codegen/parser/inline_grammar.py` whenever a `.gram` fil
 |------|-------------|
 | `inlined_grammar.gram` | Complete merged grammar (all `.gram` files + keywords), for reading |
 | `inlined_grammar.hpp` | C++ header: `const char INLINED_PEG_GRAMMAR[]` |
-| `keyword_map.cpp` | C++ keyword category lookup maps |
 
 ## Implementing Transformer Rules
 
-Each grammar rule that produces a parse result needs a corresponding transformer function to convert it into a DuckDB AST node (`SQLStatement`, `QueryNode`, `ParsedExpression`, etc.).
+A grammar rule that produces a value has a transform: a function that turns the rule's parse result into a DuckDB AST node (`SQLStatement`, `QueryNode`, `ParsedExpression`, etc.), an enum or a name. `scripts/codegen/parser/grammar_types.yml` gives such a rule its C++ return type. A rule that only holds keywords needs no type: the rule that uses it skips it.
 
-### Generating Wrappers
+### Writing a Body
 
-The transformer generator (`scripts/codegen/parser/generate_transformer_trampoline.py`) reads
-`scripts/codegen/parser/grammar_types.yml` to map grammar rules to C++ return types. The build runs it when a grammar file, its
-configuration or a `transform_*.cpp` file changes, and writes into `iresearch/parser/peg/` of the build directory:
+Implement rule `X` as `PEGTransformerFactory::TransformX` in the appropriate `transform_*.cpp` file. The build declares it, transforms its arguments and registers it. A rule needs no body when it only passes on the value of one child, as a choice between rules of the same type does.
+
+The parameters are the values of the rule's elements, in the order of the grammar:
+
+| Element | Parameter |
+|---------|-----------|
+| `A` | The return type of `A` |
+| `List(A)`, `A+` | A `std::vector` of them |
+| `A?`, `A*` | A `std::optional` of the above |
+| `'KEYWORD'?` | A `bool`, whether it is there |
+| `'KEYWORD'`, a rule without a value | None |
+
+A body takes a parameter by value when it moves from it, and by const reference otherwise. Example for `ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName`:
+
+```cpp
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
+  PEGTransformer& transformer, const ShowType& type,
+  const QualifiedName& target);
+```
+
+The body of a choice takes the value of the alternative that matched, when all alternatives have the same type.
+
+A body that needs more than these values takes `(PEGTransformer &transformer, ParseResult &parse_result)` instead. It gets the parse result of the rule, for a choice the one of the alternative that matched, and transforms the children it needs with `transformer.Transform<T>(child)`.
+
+A rule with `pass_tokens: true` in `grammar_types.yml` also gives its body the tokens it matched, as the last parameter (`std::span<const MatcherToken> tokens`).
+
+### Generated Files
+
+`scripts/codegen/parser/generate_transformer.py` runs when a grammar file, its configuration or a `transform_*.cpp` file changes, and fails when they don't fit each other. It writes into `iresearch/parser/peg/` of the build directory:
 
 | File | Generated Content | Included by |
 |------|-------------------|-------------|
-| `transformer/peg_transformer_result_types.gen.inc` | Transform result types | `peg_transformer.hpp` |
-| `transformer/peg_transformer_trampolines.gen.inc` | Transformer process declarations | `peg_transformer.hpp` |
-| `transformer/transform_generated_trampoline.cpp` | Transformer process implementations and registration table | |
+| `transformer/peg_transformer_declarations.gen.inc` | Declarations of the bodies | `peg_transformer.hpp` |
+| `transformer/transform_generated.cpp` | The transforms and their registration table | |
 | `matcher_factory_packrat.gen.inc` | Packrat-memoized matcher rules | `matcher_factory.cpp` |
 | `compiled_grammar_overrides.gen.inc` | Matcher rule overrides | `compiled_grammar.cpp` |
-
-If a generated process needs a hand-written semantic body, add that implementation to the appropriate
-`transform_*.cpp` file; the next build regenerates the wrappers. `--report` prints each rule's generation status and
-`--preview` the generated code, for all grammar files or the ones `--grammar` names.
-
-### Transformer Implementation Pattern
-
-A typical transformer function:
-
-1. Casts the parse result to the expected type (usually `ListParseResult` for sequences, `ChoiceParseResult` for alternatives)
-2. Extracts children by index (matching the grammar rule's element order)
-3. Schedules child transformations on the explicit transform stack
-4. Constructs and returns the appropriate AST node
-
-Example for `ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName`:
-
-```cpp
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer &transformer,
-                                                                  optional_ptr<ParseResult> parse_result) {
-    auto &list_pr = parse_result->Cast<ListParseResult>();
-    // Child 0: ShowOrDescribe, Child 1: 'TABLES', Child 2: 'FROM', Child 3: QualifiedName
-    auto qualified_name = transformer.Transform<QualifiedName>(list_pr.Child<ListParseResult>(3));
-    auto showref = make_uniq<ShowRef>();
-    showref->show_type = ShowType::SHOW_FROM;
-    showref->SetSchemaName(qualified_name.Name());
-    // ... build and return the AST node
-}
-```
 
 ### Parse Result Types
 
 | Grammar Construct | Parse Result Type | Access Pattern |
 |-------------------|-------------------|----------------|
 | Sequence (`A B C`) | `ListParseResult` | `list_pr.Child<T>(index)`, `list_pr.GetChild(index)` |
-| Choice (`A / B`) | `ChoiceParseResult` | `choice_pr.result` (the matched alternative) |
-| Optional (`A?`) | `OptionalParseResult` | `opt_pr.HasResult()`, `opt_pr.optional_result` |
-| Repeat (`A+` / `A*`) | `RepeatParseResult` | Iterable list of results |
-| Identifier | `IdentifierParseResult` | `.result` (string) |
+| `List(D)` | `ListParseResult` | The items without the separators: `ExtractParseResultsFromList(list_pr)` |
+| Choice (`A / B`) | `ChoiceParseResult` | `choice_pr.GetResult()` (the matched alternative) |
+| Optional (`A?`) | `OptionalParseResult` | `opt_pr.HasResult()`, `opt_pr.GetResult()` |
+| Repeat (`A+` / `A*`) | `RepeatParseResult` | `repeat_pr.GetChildren()` |
+| Identifier | `IdentifierParseResult` | `.identifier` |
 | String literal | `StringLiteralParseResult` | `.result` (string), `.ToExpression()` (ParsedExpression) |
-| Number literal | `NumberParseResult` | `.result` (string) |
-| Keyword | `KeywordParseResult` | `.result` (string) |
-
-### Registration
-
-Transforms are registered in category-specific methods in `peg_transformer_factory.cpp`:
-
-```cpp
-void PEGTransformerFactory::RegisterDescribe() {
-    REGISTER_TRANSFORM(TransformDescribeStatement);
-    REGISTER_TRANSFORM(TransformShowTables);
-    REGISTER_TRANSFORM(TransformShowAllTables);
-    // ...
-}
-```
-
-The `REGISTER_TRANSFORM` macro strips the `Transform` prefix to derive the grammar rule name, so `TransformShowTables` registers for the `ShowTables` grammar rule.
+| Number literal | `NumberParseResult` | `.number` (string) |
+| Keyword | `KeywordParseResult` | `.keyword` (string) |

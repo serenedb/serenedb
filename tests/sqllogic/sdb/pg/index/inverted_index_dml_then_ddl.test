@@ -1,12 +1,9 @@
 # DML followed by DDL in ONE implicit transaction, on a table carrying an
 # inverted index.
 #
-# Uncommitted DML pins the catalog snapshot; the transaction's own DDL replaces
-# that pin instead of dropping it, because the commit itself reads the snapshot
-# (LocalStorage::Flush -> AppendToIndexes ->
-# InvertedStoreIndex::EnsureInvertedFeedSession) and, when the DDL is the last
-# statement, no later statement would re-acquire one. Dropping it aborted the
-# server at commit. The DDL need touch neither the table nor the index.
+# The commit writes the rows into the index after the DDL of the same transaction
+# has changed the catalog, and when the DDL is the last statement nothing runs
+# between the two. The DDL need touch neither the table nor the index.
 #
 # The multi-statement blocks are what makes the transaction implicit, so they
 # only run over the simple protocol; the extended protocol rejects several

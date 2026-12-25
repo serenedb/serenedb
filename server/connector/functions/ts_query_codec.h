@@ -55,8 +55,6 @@ uint16_t CheckedSlop(int64_t value);
 
 float ClampedBoost(double factor);
 
-bool IsTSQueryStructType(const duckdb::LogicalType& type);
-
 enum class TSQueryMerge : uint8_t {
   Default = 0,
   Sum,

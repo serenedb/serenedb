@@ -21,6 +21,7 @@
 #include "search/search_analyzer_impl.h"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
@@ -29,59 +30,46 @@
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
 
-#include "catalog/catalog.h"
-
 namespace sdb::search {
 namespace {
 
-std::string FeatureNames(irs::IndexFeatures features) {
-  const std::pair<irs::IndexFeatures, std::string_view> names[] = {
-    {irs::IndexFeatures::Freq, irs::Type<irs::FreqAttr>::name()},
-    {irs::IndexFeatures::Pos, irs::Type<irs::PosAttr>::name()},
-    {irs::IndexFeatures::Offs, irs::Type<irs::OffsAttr>::name()},
-    {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
-  };
-  std::string out;
-  for (const auto& [feature, name] : names) {
-    if (irs::IsSubsetOf(feature, features)) {
-      absl::StrAppend(&out, out.empty() ? "" : ", ", name);
-    }
-  }
-  return out;
-}
+struct NamedFeature {
+  irs::IndexFeatures feature;
+  std::string_view name;
+};
+
+constexpr NamedFeature kFeatures[] = {
+  {irs::IndexFeatures::Freq, irs::Type<irs::FreqAttr>::name()},
+  {irs::IndexFeatures::Pos, irs::Type<irs::PosAttr>::name()},
+  {irs::IndexFeatures::Offs, irs::Type<irs::OffsAttr>::name()},
+  {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
+};
 
 }  // namespace
 
-static_assert(duckdb::TOKENIZER_FEATURES[0].bit ==
-                std::to_underlying(irs::IndexFeatures::Freq) &&
-              duckdb::TOKENIZER_FEATURES[0].name ==
-                irs::Type<irs::FreqAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[1].bit ==
-                std::to_underlying(irs::IndexFeatures::Pos) &&
-              duckdb::TOKENIZER_FEATURES[1].name ==
-                irs::Type<irs::PosAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[2].bit ==
-                std::to_underlying(irs::IndexFeatures::Offs) &&
-              duckdb::TOKENIZER_FEATURES[2].name ==
-                irs::Type<irs::OffsAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[3].bit ==
-                std::to_underlying(irs::IndexFeatures::Norm) &&
-              duckdb::TOKENIZER_FEATURES[3].name ==
-                irs::Type<irs::Norm>::name());
+std::vector<std::string_view> Features::Names() const {
+  std::vector<std::string_view> names;
+  for (const auto& [feature, name] : kFeatures) {
+    if (HasFeatures(feature)) {
+      names.push_back(name);
+    }
+  }
+  return names;
+}
 
 bool Features::Add(std::string_view feature_name) {
-  for (const auto& feature : duckdb::TOKENIZER_FEATURES) {
-    if (feature_name == feature.name) {
-      _index_features |= static_cast<irs::IndexFeatures>(feature.bit);
+  for (const auto& [feature, name] : kFeatures) {
+    if (feature_name == name) {
+      _index_features |= feature;
       return true;
     }
   }
@@ -140,13 +128,16 @@ void Features::Validate(std::string_view type) const {
   }();
 
   if (!irs::IsSubsetOf(_index_features, supported_features)) {
-    const auto supported = FeatureNames(supported_features);
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("Unsupported index features are specified: ",
-              FeatureNames(_index_features & ~supported_features)),
-      ERR_HINT(type, " supports ",
-               supported.empty() ? "no index features" : supported, "."));
+    const Features supported{supported_features};
+    const Features unsupported{_index_features & ~supported_features};
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported index features are specified: ",
+                            absl::StrJoin(unsupported.Names(), ", ")),
+                    ERR_HINT(type, " supports ",
+                             supported.Names().empty()
+                               ? "no index features"
+                               : absl::StrJoin(supported.Names(), ", "),
+                             "."));
   }
 }
 
@@ -156,6 +147,28 @@ bool IsGeoTokenizer(std::string_view type) noexcept {
     irs::analysis::GeoPointTokenizer::type_name(),
   };
   return kGeoTokenizers.contains(type);
+}
+
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  irs::utils::WriteTuple(serializer, bound);
+  return absl::StrCat(
+    std::string_view{"\0", 1},
+    std::string_view{reinterpret_cast<const char*>(stream.GetData()),
+                     stream.GetPosition()});
+}
+
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  const irs::analysis::BoundTokenizerOptions& bound) {
+  return irs::analysis::TokenizerPool::Get(
+    BoundPoolKey(bound), [&] { return irs::analysis::Clone(bound); });
+}
+
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  irs::analysis::BoundTokenizerOptions&& bound) {
+  return irs::analysis::TokenizerPool::Get(BoundPoolKey(bound),
+                                           [&] { return std::move(bound); });
 }
 
 }  // namespace sdb::search

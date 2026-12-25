@@ -86,17 +86,14 @@ idx_t FindWithFinder(const duckdb_re2::LiteralFinder &finder, absl::string_view 
 
 idx_t FindShort(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size) {
 	// start off by performing a memchr to find the first character of the
-	auto location = memchr(haystack, needle[0], haystack_size);
-	if (location == nullptr) {
+	const auto base_offset = FindByte(haystack, haystack_size, needle[0]);
+	if (base_offset == DConstants::INVALID_INDEX) {
 		return DConstants::INVALID_INDEX;
 	}
-	idx_t base_offset = UnsafeNumericCast<idx_t>(const_uchar_ptr_cast(location) - haystack);
 	haystack_size -= base_offset;
-	haystack = const_uchar_ptr_cast(location);
+	haystack += base_offset;
 	// switch algorithm depending on needle size
 	switch (needle_size) {
-	case 1:
-		return base_offset;
 	case 2:
 		return Contains<uint16_t, ContainsAligned>(haystack, haystack_size, needle, 2, base_offset);
 	case 3:
@@ -140,8 +137,8 @@ void ContainsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 } // namespace
 
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size) {
-	D_ASSERT(needle_size > 0);
+idx_t FindSeveralBytes(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle,
+                       idx_t needle_size) {
 	if (UseFinder(haystack_size, needle_size)) {
 		const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
 		return FindWithFinder(duckdb_re2::LiteralFinder(literal), literal, haystack, haystack_size);

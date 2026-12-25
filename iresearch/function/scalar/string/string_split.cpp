@@ -29,10 +29,6 @@ struct RegularStringSplit {
 		if (delim_size == 0) {
 			return start;
 		}
-		if (delim_size == 1) {
-			const auto found = static_cast<const char *>(memchr(input_data + start, *delim_data, input_size - start));
-			return found ? UnsafeNumericCast<idx_t>(found - input_data) : DConstants::INVALID_INDEX;
-		}
 		auto pos = FindStrInStr(const_uchar_ptr_cast(input_data + start), input_size - start,
 		                        const_uchar_ptr_cast(delim_data), delim_size);
 		if (pos == DConstants::INVALID_INDEX) {

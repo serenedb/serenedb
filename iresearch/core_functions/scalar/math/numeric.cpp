@@ -1,6 +1,7 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
+#include "iresearch/common/operator/greatest_common_divisor.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -1508,7 +1509,7 @@ struct IEEELogBaseOperator {
 };
 
 [[noreturn]] IRS_NO_INLINE void ThrowLogBaseError(double b, double x) {
-	const auto argument = x > 0 ? b : x;
+	const auto argument = b > 0 && x <= 0 ? x : b;
 	if (argument == 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO), ERR_MSG("division by zero"));
 	}
@@ -2273,20 +2274,7 @@ TA FromMagnitude(uint64_t magnitude) {
 
 template <class TA>
 TA GreatestCommonDivisor(TA left, TA right) {
-	if constexpr (std::is_same_v<TA, hugeint_t>) {
-		// This protects the following modulo operations from a corner case,
-		// where we would get a runtime error due to an integer overflow.
-		if ((left == NumericLimits<TA>::Minimum() && right == -1) ||
-		    (left == -1 && right == NumericLimits<TA>::Minimum())) {
-			return 1;
-		}
-		while (right != 0) {
-			left = std::exchange(right, left % right);
-		}
-		return TryAbsOperator::Operation<TA, TA>(left);
-	} else {
-		return FromMagnitude<TA>(std::gcd(NumberText::Magnitude(left), NumberText::Magnitude(right)));
-	}
+	return FromMagnitude<TA>(std::gcd(NumberText::Magnitude(left), NumberText::Magnitude(right)));
 }
 
 struct GreatestCommonDivisorOperator {

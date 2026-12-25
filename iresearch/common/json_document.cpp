@@ -370,7 +370,8 @@ public:
 	}
 	simdjson_inline void RawNumber(const char *text) {
 		auto end = text;
-		while (absl::ascii_isdigit(*end) || *end == '-' || *end == '+' || *end == '.' || (*end | 0x20) == 'e') {
+		while (end != context.input_end &&
+		       (absl::ascii_isdigit(*end) || *end == '-' || *end == '+' || *end == '.' || (*end | 0x20) == 'e')) {
 			end++;
 		}
 		Add() = context.MakeString(JSONValueType::RAW, std::string_view(text, end - text));

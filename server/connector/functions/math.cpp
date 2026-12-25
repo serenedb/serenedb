@@ -30,6 +30,7 @@
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/greatest_common_divisor.hpp>
 #include <iresearch/common/operator/multiply.hpp>
 #include <iresearch/common/operator/subtract.hpp>
 #include <iresearch/common/random_engine.hpp>
@@ -196,22 +197,14 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::hugeint_t DecimalGcd(duckdb::hugeint_t a, duckdb::hugeint_t b) {
-  a = duckdb::Hugeint::Abs(a);
-  b = duckdb::Hugeint::Abs(b);
-  while (b != 0) {
-    a = std::exchange(b, a % b);
-  }
-  return a;
-}
-
 duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
   if (a == 0 || b == 0) {
     return 0;
   }
   duckdb::hugeint_t lcm;
-  if (!duckdb::Hugeint::TryMultiply(duckdb::Hugeint::Abs(a) / DecimalGcd(a, b),
-                                    duckdb::Hugeint::Abs(b), lcm) ||
+  if (!duckdb::Hugeint::TryMultiply(
+        duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
+        duckdb::Hugeint::Abs(b), lcm) ||
       lcm >=
         duckdb::Hugeint::POWERS_OF_TEN[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -1036,7 +1029,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     "gcd",
     {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
     duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-    DecimalGcdFunction<&DecimalGcd>,
+    DecimalGcdFunction<&duckdb::GreatestCommonDivisor>,
     BindDecimalGcd});
   duckdb::ScalarFunction lcm{
     "lcm",

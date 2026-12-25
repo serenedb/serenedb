@@ -287,6 +287,24 @@ a	b	c	d	e	f	g
 t	t	t	t	t	t	5
 
 
+statement error
+SELECT log(0, -1);
+----
+db error: ERROR: cannot take logarithm of zero
+
+
+statement error
+SELECT log(-1, 0);
+----
+db error: ERROR: cannot take logarithm of a negative number
+
+
+statement error
+SELECT log(1, -1);
+----
+db error: ERROR: cannot take logarithm of a negative number
+
+
 query
 SELECT cotd(0) AS zero, cotd('NaN'::float8) AS nan;
 ----

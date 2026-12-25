@@ -285,7 +285,7 @@ class IvfTermIterator final : public TermOnlyIterator {
 };
 
 IvfTermReader::IvfTermReader(
-  IvfBuildBackend& backend, field_id postings_id,
+  std::unique_ptr<IvfBuildBackend>& backend, field_id postings_id,
   std::span<const doc_id_t> cluster_docs,
   std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
   const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
@@ -340,7 +340,9 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
     if (_normalize) {
       NormalizeRows(vecs, m, _d);
     }
-    _backend.EncodePayload(*_qw, out, vecs, m);
+    RunWithCpuFallback(_backend, [&](IvfBuildBackend& backend) {
+      backend.EncodePayload(*_qw, out, vecs, m);
+    });
     b += m;
   }
 }
@@ -354,21 +356,14 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto& vectors =
     col.Type().id() == duckdb::LogicalTypeId::LIST ? *col.Child() : col;
   const auto d = static_cast<uint32_t>(vectors.ArraySize());
-  auto qw = MakeQuantizerWriter(
-    _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
-
-  auto backend = MakeIvfBuildBackend(_info, d);
-  IvfBuilder builder{_info};
-  auto built = builder.Compute(*backend, vectors, ctx, qw.get());
-  if (built.empty) {
-    return;
-  }
-  _result = Result{
-    .backend = std::move(backend),
-    .qw = std::move(qw),
-    .data = std::move(built),
-  };
-  _built = true;
+  const IvfBuilder builder{_info};
+  _result.backend = MakeIvfBuildBackend(_info, d);
+  RunWithCpuFallback(_result.backend, [&](IvfBuildBackend& backend) {
+    _result.qw = MakeQuantizerWriter(
+      _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
+    _result.data = builder.Compute(backend, vectors, ctx, _result.qw.get());
+  });
+  _built = !_result.data.empty;
 }
 
 void IvfWriter::Flush(IndexWriter& index) {
@@ -393,7 +388,7 @@ const BasicTermReader* IvfWriter::ClusterReader(
       vectors = vectors->Child();
     }
     _reader = std::make_unique<IvfTermReader>(
-      *_result.backend, _info.index_id, _result.data.cluster_docs,
+      _result.backend, _info.index_id, _result.data.cluster_docs,
       _result.data.cluster_offsets, _result.qw.get(), vectors, &ctx,
       _result.data.d, &_result.data.cluster_centroids,
       _info.metric == VectorMetric::Cosine);

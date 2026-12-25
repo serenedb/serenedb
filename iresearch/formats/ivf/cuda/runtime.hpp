@@ -27,9 +27,16 @@
 #include <memory>
 #include <string_view>
 
+#include "iresearch/formats/ivf/build_backend.hpp"
+
 namespace irs::cuda {
 
 inline constexpr int kDevice = 0;
+
+class CudaException final : public IvfBackendException {
+ public:
+  using IvfBackendException::IvfBackendException;
+};
 
 void CheckCuda(cudaError_t status, std::string_view operation);
 
@@ -64,6 +71,7 @@ class GrowingBuffer {
   T* Reserve(size_t count, std::string_view operation) {
     if (count > _capacity) {
       _data.reset();
+      _capacity = 0;
       _data = AllocateDevice<T>(count, operation);
       _capacity = count;
     }

@@ -20,10 +20,13 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "iresearch/formats/ivf/kmeans.hpp"
@@ -32,6 +35,11 @@
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
+
+class IvfBackendException : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
 
 class IvfBuildBackend {
  public:
@@ -52,5 +60,8 @@ class IvfBuildBackend {
 
 std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,
                                                      uint32_t d);
+
+void RunWithCpuFallback(std::unique_ptr<IvfBuildBackend>& backend,
+                        absl::FunctionRef<void(IvfBuildBackend&)> work);
 
 }  // namespace irs

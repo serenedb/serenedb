@@ -78,7 +78,7 @@ DatabaseRenamer::DatabaseRenamer(ClientContext& context, Catalog& source,
 
 bool DatabaseRenamer::IsSourceAlone(const Identifier& qualifier) const {
   return IsSource(qualifier) &&
-         (!_catalog || _catalog->Compatibility() != SqlCompatibility::POSTGRES ||
+         (!_catalog ||
           !_catalog->CheckAmbiguousCatalogOrSchema(*_context, qualifier));
 }
 

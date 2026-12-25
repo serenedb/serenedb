@@ -122,13 +122,22 @@ CALL truncate_sdb_logs();
 statement ok
 ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS repl_db;
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
 # SereneDB defers teardown until commit, so rollback can restore the original attachment.
 # A different PostgreSQL database forces a real replacement.
 statement ok
 BEGIN;
 
 statement ok
-ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS repl_db (TYPE postgres);
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS repl_db (TYPE postgres);
 
 query
 SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy';
@@ -174,7 +183,7 @@ statement ok
 ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS fresh;
 
 statement ok
-ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS fresh (TYPE postgres);
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS fresh (TYPE postgres);
 
 statement ok
 ROLLBACK;

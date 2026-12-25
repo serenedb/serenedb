@@ -141,7 +141,8 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, std::
 
 ColumnList PEGTransformerFactory::TransformIdentifierList(PEGTransformer &transformer,
                                                           const std::vector<Identifier> &identifier) {
-	ColumnList result(false, true);
+	ColumnList result;
+	result.Reserve(identifier.size());
 	for (auto &name : identifier) {
 		result.AddColumn(ColumnDefinition(name, LogicalType::UNKNOWN));
 	}
@@ -185,6 +186,7 @@ ColumnElements
 PEGTransformerFactory::TransformCreateTableColumnList(PEGTransformer &transformer,
                                                       std::vector<CreateTableColumnElement> create_table_column_element) {
 	ColumnElements result;
+	result.columns.Reserve(create_table_column_element.size());
 	for (auto &column_element : create_table_column_element) {
 		if (column_element.column_definition) {
 			auto &column_result = *column_element.column_definition;
@@ -301,7 +303,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 	bool has_generated = generated_column && generated_column->expr != nullptr;
 	if (!has_type && !has_generated) {
 		throw ParserException("Column %s must have a type or be defined as a GENERATED column.",
-		                      qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+		                      qualified_name.ToString());
 	}
 	auto column_type = has_type ? *type : LogicalType::ANY;
 	CompressionType compression_type = CompressionType::COMPRESSION_AUTO;

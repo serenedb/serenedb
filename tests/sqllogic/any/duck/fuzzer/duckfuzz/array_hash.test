@@ -1,7 +1,7 @@
 show-column-names false
 
 statement ok
-PRAGMA threads = 1
+SET threads = 1
 
 # the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
 statement ok

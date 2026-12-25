@@ -160,7 +160,7 @@ public:
 		return TokenType::END_OF_INPUT_AUTOCOMPLETE;
 	}
 
-	void OnLastToken(const Tokenizer &, TokenizeState state, std::string_view last_word_p, idx_t last_pos_p) override {
+	void OnLastToken(TokenizeState state, std::string_view last_word_p, idx_t last_pos_p) override {
 		if (Tokenizer::TokenizeStateToType(state) == TokenType::STRING_LITERAL) {
 			suggestions.emplace_back(SuggestionState::SUGGEST_FILE_NAME);
 		}
@@ -187,22 +187,17 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoComplete
 	auto &compiled_grammar = provider.GetCompiledGrammar();
 	std::vector<MatcherToken> tokens;
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
-	idx_t max_token_index = 0;
-	std::vector<UnicodeSpace> unicode_spaces;
-	std::vector<char> clean_sql;
-	AutoCompleteTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), tokens, suggestions);
-	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
+	AutoCompleteTokenizerBehavior behavior(sql, tokens, suggestions);
+	auto &tokenizer = compiled_grammar.GetTokenizer();
+	if (!tokenizer.TokenizeInput(behavior)) {
 		return {};
 	}
 	if (suggestions.empty()) {
 		// no suggestions found during tokenizing
 		// run the root matcher
-		auto token_iterator = TokenIterator::FromTokenizer(tokens);
-		MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-		                           IdentifierCaseMode::PRESERVE_CASE);
-		MatchState state(token_iterator, match_context);
-		compiled_grammar.ProgramMatcher().MatchParseResult(state);
+		TokenIterator token_iterator(tokens, tokenizer.literal_table);
+		RecognizeStatements(compiled_grammar.GetMatchProgram(), token_iterator, Allocator::DefaultAllocator(),
+		                    suggestions);
 	}
 	if (suggestions.empty()) {
 		return {};

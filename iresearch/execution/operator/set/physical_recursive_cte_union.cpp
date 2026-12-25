@@ -158,6 +158,7 @@ void RecursiveCTEUnionState::SinkDistinct(DataChunk &chunk, RecursiveCTEUnionLoc
 	absl::c_fill(lstate.partition_counts, 0);
 
 	chunk.Hash(lstate.hashes);
+	lstate.hashes.Flatten();
 	auto hash_data = FlatVector::GetData<hash_t>(lstate.hashes);
 	const auto partition_mask = partitions.size() - 1;
 	for (idx_t row_idx = 0; row_idx < chunk.size(); row_idx++) {

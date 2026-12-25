@@ -4,16 +4,18 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/pair.hpp"
+#include <map>
+#include <utility>
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 // FLAT, CONSTANT, DICTIONARY, SEQUENCE
 struct TestVectorBindData : public TableFunctionData {
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	bool all_flat = false;
 };
 
@@ -21,24 +23,24 @@ struct TestVectorTypesData : public GlobalTableFunctionState {
 	TestVectorTypesData() : offset(0) {
 	}
 
-	vector<unique_ptr<DataChunk>> entries;
-	atomic<idx_t> offset;
+	std::vector<std::unique_ptr<DataChunk>> entries;
+	std::atomic<idx_t> offset;
 };
 
 struct TestVectorInfo {
-	TestVectorInfo(const vector<LogicalType> &types, const map<LogicalTypeId, TestType> &test_type_map,
-	               vector<unique_ptr<DataChunk>> &entries)
+	TestVectorInfo(const std::vector<LogicalType> &types, const std::map<LogicalTypeId, TestType> &test_type_map,
+	               std::vector<std::unique_ptr<DataChunk>> &entries)
 	    : types(types), test_type_map(test_type_map), entries(entries) {
 	}
 
-	const vector<LogicalType> &types;
-	const map<LogicalTypeId, TestType> &test_type_map;
-	vector<unique_ptr<DataChunk>> &entries;
+	const std::vector<LogicalType> &types;
+	const std::map<LogicalTypeId, TestType> &test_type_map;
+	std::vector<std::unique_ptr<DataChunk>> &entries;
 };
 
 struct TestGeneratedValues {
 public:
-	void AddColumn(vector<Value> values) {
+	void AddColumn(std::vector<Value> values) {
 		if (!column_values.empty() && column_values[0].size() != values.size()) {
 			throw InternalException("Size mismatch when adding a column to TestGeneratedValues");
 		}
@@ -58,17 +60,17 @@ public:
 	}
 
 private:
-	vector<vector<Value>> column_values;
+	std::vector<std::vector<Value>> column_values;
 };
 
 struct TestVectorFlat {
 	static constexpr const idx_t TEST_VECTOR_CARDINALITY = 3;
 
-	static vector<Value> GenerateValues(TestVectorInfo &info, const LogicalType &type) {
-		vector<Value> result;
+	static std::vector<Value> GenerateValues(TestVectorInfo &info, const LogicalType &type) {
+		std::vector<Value> result;
 		switch (type.InternalType()) {
 		case PhysicalType::STRUCT: {
-			vector<child_list_t<Value>> struct_children;
+			std::vector<child_list_t<Value>> struct_children;
 			auto &child_types = StructType::GetChildTypes(type);
 
 			struct_children.resize(TEST_VECTOR_CARDINALITY);
@@ -76,7 +78,7 @@ struct TestVectorFlat {
 				auto child_values = GenerateValues(info, child_type.second);
 
 				for (idx_t i = 0; i < child_values.size(); i++) {
-					struct_children[i].push_back(make_pair(child_type.first, std::move(child_values[i])));
+					struct_children[i].push_back(std::make_pair(child_type.first, std::move(child_values[i])));
 				}
 			}
 			for (auto &struct_child : struct_children) {
@@ -127,9 +129,9 @@ struct TestVectorFlat {
 	static void Generate(TestVectorInfo &info) {
 		auto result_values = GenerateValues(info);
 		for (idx_t cur_row = 0; cur_row < result_values.Rows(); cur_row += STANDARD_VECTOR_SIZE) {
-			auto result = make_uniq<DataChunk>();
+			auto result = std::make_unique<DataChunk>();
 			result->Initialize(Allocator::DefaultAllocator(), info.types);
-			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, result_values.Rows() - cur_row);
+			auto cardinality = std::min<idx_t>(STANDARD_VECTOR_SIZE, result_values.Rows() - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				for (idx_t i = 0; i < cardinality; i++) {
 					result->data[c].Append(result_values.GetValue(cur_row + i, c));
@@ -144,9 +146,9 @@ struct TestVectorConstant {
 	static void Generate(TestVectorInfo &info) {
 		auto values = TestVectorFlat::GenerateValues(info);
 		for (idx_t cur_row = 0; cur_row < TestVectorFlat::TEST_VECTOR_CARDINALITY; cur_row += STANDARD_VECTOR_SIZE) {
-			auto result = make_uniq<DataChunk>();
+			auto result = std::make_unique<DataChunk>();
 			result->Initialize(Allocator::DefaultAllocator(), info.types);
-			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, TestVectorFlat::TEST_VECTOR_CARDINALITY - cur_row);
+			auto cardinality = std::min<idx_t>(STANDARD_VECTOR_SIZE, TestVectorFlat::TEST_VECTOR_CARDINALITY - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				result->data[c].Reference(values.GetValue(0, c), count_t(cardinality));
 			}
@@ -211,9 +213,9 @@ struct TestVectorSequence {
 	static void Generate(TestVectorInfo &info) {
 		static constexpr const idx_t SEQ_CARDINALITY = 3;
 
-		auto result = make_uniq<DataChunk>();
+		auto result = std::make_unique<DataChunk>();
 		result->Initialize(Allocator::DefaultAllocator(), info.types,
-		                   MaxValue<idx_t>(SEQ_CARDINALITY, STANDARD_VECTOR_SIZE));
+		                   std::max<idx_t>(SEQ_CARDINALITY, STANDARD_VECTOR_SIZE));
 
 		for (idx_t c = 0; c < info.types.size(); c++) {
 			if (info.types[c].id() == LogicalTypeId::MAP) {
@@ -228,10 +230,10 @@ struct TestVectorSequence {
 #else
 		// vsize = 2, split into two smaller data chunks
 		for (idx_t offset = 0; offset < SEQ_CARDINALITY; offset += STANDARD_VECTOR_SIZE) {
-			auto new_result = make_uniq<DataChunk>();
+			auto new_result = std::make_unique<DataChunk>();
 			new_result->Initialize(Allocator::DefaultAllocator(), info.types);
 
-			idx_t copy_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
+			idx_t copy_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
 			result->Copy(*new_result, *FlatVector::IncrementalSelectionVector(), offset + copy_count, offset);
 
 			info.entries.push_back(std::move(new_result));
@@ -244,7 +246,7 @@ struct TestVectorDictionary {
 	static void Generate(TestVectorInfo &info) {
 		idx_t current_chunk = info.entries.size();
 
-		unordered_set<idx_t> slice_entries {1, 2};
+		irs::containers::NodeHashSet<idx_t> slice_entries {1, 2};
 
 		TestVectorFlat::Generate(info);
 		idx_t current_idx = 0;
@@ -263,20 +265,16 @@ struct TestVectorDictionary {
 	}
 };
 
-static unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<TestVectorBindData>();
+static std::unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<TestVectorBindData>();
 	for (idx_t i = 0; i < input.inputs.size(); i++) {
-		string name = "test_vector";
-		if (i > 0) {
-			name += to_string(i + 1);
-		}
 		auto &input_val = input.inputs[i];
 		if (TypeVisitor::Contains(input_val.type(), LogicalTypeId::VARIANT)) {
 			throw NotImplementedException("Unimplemented type for test_vector_types");
 		}
 
-		names.emplace_back(name);
+		names.emplace_back(i > 0 ? absl::StrCat("test_vector", i + 1) : "test_vector");
 		return_types.push_back(input_val.type());
 		result->types.push_back(input_val.type());
 	}
@@ -293,17 +291,17 @@ static unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context, Tabl
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &context, TableFunctionInitInput &input) {
+std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<TestVectorBindData>();
 
-	auto result = make_uniq<TestVectorTypesData>();
+	auto result = std::make_unique<TestVectorTypesData>();
 
 	auto test_types = TestAllTypesFun::GetTestTypes();
 
-	map<LogicalTypeId, TestType> test_type_map;
+	std::map<LogicalTypeId, TestType> test_type_map;
 	for (auto &test_type : test_types) {
 		auto type_id = test_type.type.id();
-		test_type_map.insert(make_pair(type_id, std::move(test_type)));
+		test_type_map.insert(std::make_pair(type_id, std::move(test_type)));
 	}
 
 	TestVectorInfo info(bind_data.types, test_type_map, result->entries);

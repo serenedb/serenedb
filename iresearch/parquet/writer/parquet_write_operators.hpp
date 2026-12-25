@@ -40,12 +40,12 @@ struct BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static optional<uint64_t> GetExtraBloomFilterHash(const SRC &, const TGT &) {
-		return nullopt;
+	static std::optional<uint64_t> GetExtraBloomFilterHash(const SRC &, const TGT &) {
+		return std::nullopt;
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
 		return nullptr;
 	}
 
@@ -65,8 +65,8 @@ struct ParquetCastOperator : public BaseParquetOperator {
 		return TGT(input);
 	}
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<NumericStatisticsState<SRC, TGT, BaseParquetOperator>>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<NumericStatisticsState<SRC, TGT, BaseParquetOperator>>();
 	}
 
 	template <class SRC, class TGT>
@@ -88,8 +88,8 @@ struct FloatingPointOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>();
 	}
 
 	template <class SRC, class TGT>
@@ -193,8 +193,8 @@ struct ParquetBaseGeoOperator : public BaseParquetOperator {
 
 struct ParquetGeometryOperator : public ParquetBaseGeoOperator {
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<GeoStatisticsState>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<GeoStatisticsState>();
 	}
 };
 
@@ -236,15 +236,15 @@ struct ParquetBaseStringOperator : public BaseParquetOperator {
 
 struct ParquetBlobOperator : public ParquetBaseStringOperator {
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<StringStatisticsState>(LogicalTypeId::BLOB);
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<StringStatisticsState>(LogicalTypeId::BLOB);
 	}
 };
 
 struct ParquetStringOperator : public ParquetBaseStringOperator {
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<StringStatisticsState>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<StringStatisticsState>();
 	}
 };
 
@@ -285,7 +285,7 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static optional<uint64_t> GetExtraBloomFilterHash(const SRC &source_value, const TGT &) {
+	static std::optional<uint64_t> GetExtraBloomFilterHash(const SRC &source_value, const TGT &) {
 		// Preserve the Parquet plain-encoding hash and add the hash used by DuckDB comparisons.
 		return ParquetIntervalUtils::HashNormalized(source_value);
 	}
@@ -316,8 +316,8 @@ struct ParquetUUIDOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<UUIDStatisticsState>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<UUIDStatisticsState>();
 	}
 
 	template <class SRC, class TGT>
@@ -342,8 +342,8 @@ struct ParquetTimeTZOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<NumericStatisticsState<TGT, TGT, BaseParquetOperator>>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<NumericStatisticsState<TGT, TGT, BaseParquetOperator>>();
 	}
 
 	template <class SRC, class TGT>
@@ -365,8 +365,8 @@ struct ParquetHugeintOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<ColumnWriterStatistics>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<ColumnWriterStatistics>();
 	}
 
 	template <class SRC, class TGT>
@@ -381,8 +381,8 @@ struct ParquetUhugeintOperator : public BaseParquetOperator {
 	}
 
 	template <class SRC, class TGT>
-	static unique_ptr<ColumnWriterStatistics> InitializeStats() {
-		return make_uniq<ColumnWriterStatistics>();
+	static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+		return std::make_unique<ColumnWriterStatistics>();
 	}
 
 	template <class SRC, class TGT>

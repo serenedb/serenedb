@@ -21,32 +21,23 @@
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/set.hpp"
+#include <set>
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/function/encoding_function.hpp"
 #include "iresearch/main/setting_info.hpp"
-#include "iresearch/execution/index/index_type_set.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
-class ArrowTypeExtension;
-struct ArrowExtensionMetadata;
-struct ArrowTypeExtensionSet;
-
-class BlockAllocator;
 class BufferManager;
-class BufferPool;
 class CastFunctionSet;
-class CollationBinding;
 class ClientContext;
 class DuckDB;
 
@@ -54,12 +45,7 @@ class ErrorManager;
 class TableFunctionRef;
 class OperatorExtension;
 class StorageExtension;
-class ExtensionCallback;
 class SecretManager;
-class EncryptionUtil;
-class HTTPTransportManager;
-class HTTPUtil;
-class ExtensionCallbackManager;
 class TypeManager;
 class AttachedDatabase;
 class Catalog;
@@ -71,27 +57,27 @@ struct DBConfig;
 struct SettingLookupResult;
 
 struct InternalCatalog {
-	unique_ptr<Catalog> catalog;
-	unique_ptr<TransactionManager> transaction_manager;
+	std::unique_ptr<Catalog> catalog;
+	std::unique_ptr<TransactionManager> transaction_manager;
 };
 
 typedef std::function<InternalCatalog(AttachedDatabase &db)> create_internal_catalog_t;
 
-typedef shared_ptr<ClientContext> (*create_client_context_t)(DatabaseInstance &db);
+typedef std::shared_ptr<ClientContext> (*create_client_context_t)(DatabaseInstance &db);
 
-typedef unique_ptr<SecretStorage> (*create_secret_storage_t)(DatabaseInstance &db, const string &name, bool persistent);
+typedef std::unique_ptr<SecretStorage> (*create_secret_storage_t)(DatabaseInstance &db, const std::string &name, bool persistent);
 typedef LogicalType (*copy_to_written_type_t)(const LogicalType &type);
 class ValueDecoder;
-typedef unique_ptr<ValueDecoder> (*create_postgres_decoder_t)(ClientContext &context, const LogicalType &type);
+typedef std::unique_ptr<ValueDecoder> (*create_postgres_decoder_t)(ClientContext &context, const LogicalType &type);
 
 //! NOTE: DBConfigOptions is mostly deprecated.
 //! If you want to add a setting that can be set by the user, add it as a generic setting to `settings.json`.
 //! See e.g. "http_proxy" (HTTPProxySetting) as an example
 struct DBConfigOptions {
 	//! Database file path. May be empty for in-memory mode
-	string database_path;
+	std::string database_path;
 	//! Database type. If empty, automatically extracted from `database_path`, where a `type:path` syntax is expected
-	string database_type;
+	std::string database_type;
 	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
 	AccessMode access_mode = AccessMode::AUTOMATIC;
 	//! The maximum memory used by the database system (in bytes). Default: 80% of System available memory
@@ -109,46 +95,32 @@ struct DBConfigOptions {
 	//! Whether or not to create and use a temporary directory to store intermediates that do not fit in memory
 	bool use_temporary_directory = true;
 	//! Directory to store temporary structures that do not fit in memory
-	string temporary_directory;
-	//! Serialize the metadata on checkpoint with compatibility for a given DuckDB version.
-	StorageCompatibility storage_compatibility = StorageCompatibility::DuckDBDefault();
+	std::string temporary_directory;
+	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	string system_object_prefix = "duckdb_";
-	string product_name = "DuckDB";
-	string product_version;
-	string product_source_id;
-	//! Enable mbedtls explicitly (overrides OpenSSL if available)
-	bool force_mbedtls = false;
 	//! Attached database names compare case-sensitively
 	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
-	set<OptimizerType> disabled_optimizers;
-	//! Force a specific schema for VARIANT shredding
-	LogicalType force_variant_shredding = LogicalType::INVALID;
+	std::set<OptimizerType> disabled_optimizers;
 	//! Database configuration variable default values;
 	case_insensitive_map_t<Value> set_variable_defaults;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
-	//! Debug setting - how to verify ORDER BY results (e.g. by rewriting ORDER BY into create_sort_key)
-	DebugOrderVerification debug_order_verification = DebugOrderVerification::NONE;
 	//! The set of user-provided options
 	identifier_map_t<Value> user_options;
-	//! The set of unrecognized (other) options
-	identifier_map_t<Value> unrecognized_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
-	//! Delta Only! - Fall back to recognizing Variant columns structurally
-	bool variant_legacy_encoding = false;
 	//! Metadata from DuckDB callers
-	string custom_user_agent;
+	std::string custom_user_agent;
+	std::string client_name;
 	//! HTTP proxy host (defaults to the HTTP_PROXY environment variable when unset)
-	string http_proxy;
+	std::string http_proxy;
 	//! Paths that are explicitly allowed, even if enable_external_access is false
-	unordered_set<string> allowed_paths;
+	irs::containers::NodeHashSet<std::string> allowed_paths;
 	//! Directories that are explicitly allowed, even if enable_external_access is false
-	set<string> allowed_directories;
+	std::set<std::string> allowed_directories;
 	//! Additional configuration options that are allowed to be changed even when the configuration is locked
 	identifier_set_t allowed_configs;
 	//! The log configuration
@@ -168,30 +140,17 @@ public:
 	DUCKDB_API DBConfig();
 	DUCKDB_API ~DBConfig();
 
-	//! Replacement table scans are automatically attempted when a table name cannot be found in the schema
-	vector<ReplacementScan> replacement_scans;
-
 	//! The FileSystem to use, can be overwritten to allow for injecting custom file systems for testing purposes (e.g.
 	//! RamFS or something similar)
-	unique_ptr<FileSystem> file_system;
+	std::unique_ptr<FileSystem> file_system;
 	//! Secret manager
-	unique_ptr<SecretManager> secret_manager;
-	//! The allocator used by the system
-	unique_ptr<Allocator> allocator;
-	//! The block allocator used by the system
-	unique_ptr<BlockAllocator> block_allocator;
+	std::unique_ptr<SecretManager> secret_manager;
 	//! Database configuration options
 	DBConfigOptions options;
 	//! Error manager
-	unique_ptr<ErrorManager> error_manager;
-	//! A reference to the (shared) default allocator (Allocator::DefaultAllocator)
-	shared_ptr<Allocator> default_allocator;
-	//! A buffer pool can be shared across multiple databases (if desired).
-	shared_ptr<BufferPool> buffer_pool;
+	std::unique_ptr<ErrorManager> error_manager;
 	//! Provide a custom buffer manager implementation (if desired).
-	shared_ptr<BufferManager> buffer_manager;
-	//! Encryption Util for OpenSSL and MbedTLS
-	shared_ptr<EncryptionUtil> encryption_util;
+	std::shared_ptr<BufferManager> buffer_manager;
 	create_internal_catalog_t create_internal_catalog;
 	create_client_context_t create_client_context = nullptr;
 	create_secret_storage_t create_secret_storage = nullptr;
@@ -207,26 +166,13 @@ public:
 	DUCKDB_API static DBConfig &GetConfig(DatabaseInstance &db);
 	DUCKDB_API static const DBConfig &GetConfig(const ClientContext &context);
 	DUCKDB_API static const DBConfig &GetConfig(const DatabaseInstance &db);
-	DUCKDB_API static vector<ConfigurationOption> GetOptions();
-	DUCKDB_API static vector<ConfigurationAlias> GetAliases();
+	DUCKDB_API static std::vector<ConfigurationOption> GetOptions();
+	DUCKDB_API static std::vector<ConfigurationAlias> GetAliases();
 	DUCKDB_API static idx_t GetOptionCount();
 	DUCKDB_API static idx_t GetAliasCount();
-	DUCKDB_API static vector<Identifier> GetOptionNames();
+	DUCKDB_API static std::vector<Identifier> GetOptionNames();
 	DUCKDB_API static bool IsInMemoryDatabase(const char *database_path);
-	DUCKDB_API string SystemObjectName(std::string_view name) const;
 
-	DUCKDB_API void AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-	                                   const Value &default_value = Value(), set_option_callback_t function = nullptr,
-	                                   SetScope default_scope = SetScope::SESSION, bool is_debug = false,
-	                                   bool is_deprecated = false);
-	DUCKDB_API void AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-	                                   const Value &default_value, set_option_callback_t function,
-	                                   reset_option_callback_t reset_function,
-	                                   SetScope default_scope = SetScope::SESSION, bool no_reset_all = false,
-	                                   bool rebind = false, bool refuses_null = false,
-	                                   SettingAccess access = {SettingContext::SUPERUSER, true, false});
-	DUCKDB_API identifier_map_t<ExtensionOption> GetExtensionSettings() const;
-	DUCKDB_API bool TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const;
 	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
 	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByIndex(idx_t index);
 	//! Fetcha n alias by index, or nullptr if out of range
@@ -239,48 +185,34 @@ public:
 	DUCKDB_API void SetOption(idx_t setting_index, Value value);
 	DUCKDB_API void SetOptionByName(const Identifier &name, const Value &value);
 	DUCKDB_API void ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option);
-	DUCKDB_API void ResetOption(const ExtensionOption &extension_option);
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
 	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
 	                                           optional_ptr<const ConfigurationOption> &option) const;
-	static LogicalType ParseLogicalType(const string &type);
+	static LogicalType ParseLogicalType(std::string_view type);
 
 	DUCKDB_API void CheckLock(const Identifier &name);
 
-	DUCKDB_API static idx_t ParseMemoryLimit(const string &arg);
+	DUCKDB_API static idx_t ParseMemoryLimit(const std::string &arg);
 
 	//! Sets the disabled compression methods
-	DUCKDB_API void SetDisabledCompressionMethods(const vector<CompressionType> &disabled_compression_methods);
+	DUCKDB_API void SetDisabledCompressionMethods(const std::vector<CompressionType> &disabled_compression_methods);
 	//! Returns a list of disabled compression methods
-	DUCKDB_API vector<CompressionType> GetDisabledCompressionMethods() const;
-
-	//! Returns the encode function matching the encoding name.
-	DUCKDB_API optional_ptr<EncodingFunction> GetEncodeFunction(const string &name) const;
-	DUCKDB_API void RegisterEncodeFunction(const EncodingFunction &function) const;
-	//! Returns the encode function names.
-	DUCKDB_API vector<reference<EncodingFunction>> GetLoadedEncodedFunctions() const;
-	//! Returns the encode function matching the encoding name.
-	DUCKDB_API ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info) const;
-	DUCKDB_API ArrowTypeExtension GetArrowExtension(const LogicalType &type) const;
-	DUCKDB_API bool HasArrowExtension(const LogicalType &type) const;
-	DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info) const;
-	DUCKDB_API void RegisterArrowExtension(const ArrowTypeExtension &extension) const;
+	DUCKDB_API std::vector<CompressionType> GetDisabledCompressionMethods() const;
 
 	DUCKDB_API CastFunctionSet &GetCastFunctions();
 	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;
 	DUCKDB_API TypeManager &GetTypeManager();
-	DUCKDB_API CollationBinding &GetCollationBinding();
-	DUCKDB_API IndexTypeSet &GetIndexTypes();
 	static idx_t GetSystemMaxThreads(FileSystem &fs);
 	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
+	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
 	static idx_t GetSystemAvailableMemory(FileSystem &fs);
-	static optional_idx ParseMemoryLimitSlurm(const string &arg);
-	void SetDefaultMaxMemory();
+	static optional_idx ParseMemoryLimitSlurm(const std::string &arg);
+	static idx_t DefaultMaxMemory(FileSystem &fs);
 	void SetDefaultTempDirectory();
 
 	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;
 	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
-	const string UserAgent() const;
+	std::string UserAgent() const;
 
 	//! Returns the value of a setting currently. If the setting is not set by the user, returns the default value.
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
@@ -289,39 +221,25 @@ public:
 	//! Returns the default value of an option
 	static SettingLookupResult TryGetDefaultValue(optional_ptr<const ConfigurationOption> option, Value &result);
 
-	bool CanAccessFile(const string &path, FileType type);
+	bool CanAccessFile(const std::string &path, FileType type);
 	void AddAllowedConfig(const Identifier &config_name);
-	void AddAllowedDirectory(const string &path);
-	void AddAllowedPath(const string &path);
+	void AddAllowedDirectory(const std::string &path);
+	void AddAllowedPath(const std::string &path);
 	//! Allows a database file and its WAL files, so a database can be opened while external access is disabled.
 	//! Only possible through API calls, not SQL calls.
-	void AddAllowedDatabasePath(const string &database_path);
-	vector<string> GetAllowedDirectories() const;
-	vector<string> GetAllowedPaths() const;
-	string SanitizeAllowedPath(const string &path) const;
-	ExtensionCallbackManager &GetCallbackManager();
-	const ExtensionCallbackManager &GetCallbackManager() const;
-
-	void SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util);
-	HTTPUtil &GetHTTPUtil() const;
-	DUCKDB_API HTTPTransportManager &GetHTTPTransportManager();
-	DUCKDB_API const HTTPTransportManager &GetHTTPTransportManager() const;
+	void AddAllowedDatabasePath(const std::string &database_path);
+	std::vector<std::string> GetAllowedDirectories() const;
+	std::vector<std::string> GetAllowedPaths() const;
+	std::string SanitizeAllowedPath(const std::string &path) const;
 
 private:
-	mutable mutex config_lock;
+	mutable absl::Mutex config_lock;
 	//! Guards allowed_paths and allowed_directories, which a running instance can extend while files are being opened
-	mutable mutex allowed_paths_lock;
-	mutable mutex disabled_compression_lock;
-	vector<CompressionType> disabled_compression_methods;
-	unique_ptr<EncodingFunctionSet> encoding_functions;
-	unique_ptr<ArrowTypeExtensionSet> arrow_extensions;
-	unique_ptr<TypeManager> type_manager;
-	unique_ptr<CollationBinding> collation_bindings;
-	unique_ptr<IndexTypeSet> index_types;
-	unique_ptr<ExtensionCallbackManager> callback_manager;
+	mutable absl::Mutex allowed_paths_lock;
+	mutable absl::Mutex disabled_compression_lock;
+	std::vector<CompressionType> disabled_compression_methods;
+	std::unique_ptr<TypeManager> type_manager;
 	bool is_user_config = true;
-	//! HTTP provider publication and bounded client ownership
-	unique_ptr<HTTPTransportManager> http_transport_manager;
 };
 
 } // namespace duckdb

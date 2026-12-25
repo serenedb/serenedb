@@ -18,7 +18,7 @@
 namespace duckdb {
 
 // LCOV_EXCL_START
-unique_ptr<FunctionData> TableFilterFunctions::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> TableFilterFunctions::Bind(BindScalarFunctionInput &input) {
 	throw BinderException("Table filter functions are for internal use only!");
 }
 
@@ -35,10 +35,12 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 	static constexpr float MIN_MAX_THRESHOLD = 0.9f;
 	static constexpr float BF_THRESHOLD = 0.5f;
 	static constexpr float PRF_THRESHOLD = 0.5f;
+	static constexpr float IN_THRESHOLD = 0.5f;
 
 	static constexpr idx_t MIN_MAX_CHECK_N = 6;
 	static constexpr idx_t BF_CHECK_N = 6;
 	static constexpr idx_t PRF_CHECK_N = 6;
+	static constexpr idx_t IN_CHECK_N = 6;
 
 	switch (type) {
 	case SelectivityOptionalFilterType::MIN_MAX:
@@ -53,6 +55,10 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 		selectivity_threshold = PRF_THRESHOLD;
 		n_vectors_to_check = PRF_CHECK_N;
 		return;
+	case SelectivityOptionalFilterType::IN_FILTER:
+		selectivity_threshold = IN_THRESHOLD;
+		n_vectors_to_check = IN_CHECK_N;
+		return;
 	default:
 		throw NotImplementedException("GetThresholdAndVectorsToCheck");
 	}
@@ -61,55 +67,56 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 // The table filter functions are registered for (de)serialization only - TableFilterFunctions::Bind rejects
 // ordinary binding - so they are constructed and specialized for the column type here rather than resolved
 // through the catalog, and carry no catalog or schema name.
-static unique_ptr<Expression> CreateSingleArgumentFunctionExpression(const ScalarFunction &function,
+static std::unique_ptr<Expression> CreateSingleArgumentFunctionExpression(const ScalarFunction &function,
                                                                      const LogicalType &target_type,
-                                                                     unique_ptr<FunctionData> bind_data) {
-	vector<unique_ptr<Expression>> arguments;
-	arguments.push_back(make_uniq<BoundReferenceExpression>(target_type, storage_t(0)));
-	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
+                                                                     std::unique_ptr<FunctionData> bind_data) {
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.push_back(std::make_unique<BoundReferenceExpression>(target_type, storage_t(0)));
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
 	                                          std::move(bind_data));
 }
 
-unique_ptr<Expression> CreateOptionalFilterExpression(unique_ptr<Expression> child_expr,
+std::unique_ptr<Expression> CreateOptionalFilterExpression(std::unique_ptr<Expression> child_expr,
                                                       const LogicalType &target_type) {
 	auto function = OptionalFilterScalarFun::GetFunction(target_type);
-	auto bind_data = make_uniq<OptionalFilterFunctionData>(std::move(child_expr));
+	auto bind_data = std::make_unique<OptionalFilterFunctionData>(std::move(child_expr));
 	return CreateSingleArgumentFunctionExpression(function, target_type, std::move(bind_data));
 }
 
-unique_ptr<Expression> CreateSelectivityOptionalFilterExpression(unique_ptr<Expression> child_expr,
+std::unique_ptr<Expression> CreateSelectivityOptionalFilterExpression(std::unique_ptr<Expression> child_expr,
                                                                  const LogicalType &target_type,
                                                                  float selectivity_threshold,
                                                                  idx_t n_vectors_to_check) {
 	auto function = SelectivityOptionalFilterScalarFun::GetFunction(target_type);
-	auto bind_data = make_uniq<SelectivityOptionalFilterFunctionData>(std::move(child_expr), selectivity_threshold,
+	SetPropertiesOfFilter(function, child_expr);
+	auto bind_data = std::make_unique<SelectivityOptionalFilterFunctionData>(std::move(child_expr), selectivity_threshold,
 	                                                                  n_vectors_to_check);
 	return CreateSingleArgumentFunctionExpression(function, target_type, std::move(bind_data));
 }
 
-unique_ptr<Expression> CreateDynamicFilterExpression(shared_ptr<DynamicFilterData> filter_data,
+std::unique_ptr<Expression> CreateDynamicFilterExpression(std::shared_ptr<DynamicFilterData> filter_data,
                                                      const LogicalType &target_type) {
 	return CreateDynamicFilterExpression(std::move(filter_data), target_type, nullptr);
 }
 
-unique_ptr<Expression> CreateDynamicFilterExpression(shared_ptr<DynamicFilterData> filter_data,
-                                                     const LogicalType &target_type, unique_ptr<Expression> input) {
+std::unique_ptr<Expression> CreateDynamicFilterExpression(std::shared_ptr<DynamicFilterData> filter_data,
+                                                     const LogicalType &target_type, std::unique_ptr<Expression> input) {
 	auto function = DynamicFilterScalarFun::GetFunction(target_type);
-	auto bind_data = make_uniq<DynamicFilterFunctionData>(std::move(filter_data));
+	auto bind_data = std::make_unique<DynamicFilterFunctionData>(std::move(filter_data));
 	if (!input) {
-		input = make_uniq<BoundReferenceExpression>(target_type, storage_t(0));
+		input = std::make_unique<BoundReferenceExpression>(target_type, storage_t(0));
 	} else {
 		D_ASSERT(input->GetReturnType() == target_type);
 	}
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(input));
-	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
 	                                          std::move(bind_data));
 }
 
-string TableFilterFunctionToString(FunctionToStringInput &input) {
+std::string TableFilterFunctionToString(FunctionToStringInput &input) {
 	// The single argument is the column reference; its ToString() is the column name.
-	const string column_name = input.children.empty() ? string() : input.children[0]->ToString();
+	const std::string column_name = input.children.empty() ? std::string() : input.children[0]->ToString();
 	return ExpressionFilter::InternalFunctionToString(input.bound_function.GetName().GetIdentifierName(),
 	                                                  input.bind_data, column_name);
 }
@@ -119,16 +126,17 @@ void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<Fun
 	// Runtime state cannot be serialized - write nothing
 }
 
-unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	auto key_type = function.GetArguments().empty() ? LogicalType::ANY : function.GetArguments()[0];
 	if (function.GetName() == BloomFilterScalarFun::NAME) {
-		return make_uniq<BloomFilterFunctionData>(nullptr, false, string(), key_type, 0.0f, idx_t(0));
+		return std::make_unique<BloomFilterFunctionData>(std::shared_ptr<const BloomFilter>(), false, std::string(), key_type, 0.0f,
+		                                          idx_t(0));
 	}
 	if (function.GetName() == PrefixRangeScalarFun::NAME) {
-		return make_uniq<PrefixRangeFunctionData>(nullptr, true, string(), key_type, 0.0f, idx_t(0));
+		return std::make_unique<PrefixRangeFunctionData>(nullptr, true, std::string(), key_type, 0.0f, idx_t(0));
 	}
 	if (function.GetName() == DynamicFilterScalarFun::NAME) {
-		return make_uniq<DynamicFilterFunctionData>(nullptr);
+		return std::make_unique<DynamicFilterFunctionData>(nullptr);
 	}
 	throw InternalException("Unsupported table filter function %s during deserialization", function.GetName());
 }

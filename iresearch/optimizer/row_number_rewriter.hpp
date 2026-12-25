@@ -7,22 +7,27 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
 
-class Optimizer;
-
 class RowNumberRewriter {
 public:
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	explicit RowNumberRewriter(ClientContext &context) : context(context) {
+	}
+
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
-	unique_ptr<LogicalOperator> RewritePlan(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> RewritePlan(std::unique_ptr<LogicalOperator> op, bool shows_output_order,
+	                                             ColumnBindingReplacer &replacer);
 	bool CanOptimize(LogicalOperator &op);
-	unique_ptr<LogicalOperator> RewriteGet(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> RewriteGet(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+
+	ClientContext &context;
 };
 
 } // namespace duckdb

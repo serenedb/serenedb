@@ -38,10 +38,10 @@ inline bool NameIn(std::string_view name, std::initializer_list<std::string_view
 }
 
 bool TryFoldConstant(ClientContext &context, const Expression &expr, Value &value);
-unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index);
-unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, const Expression &group);
-vector<unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context, Expression &group);
-vector<unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &context,
-                                                           const vector<reference<Expression>> &groups);
+std::unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index);
+std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, const Expression &group);
+std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context, Expression &group);
+std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &context,
+                                                           const std::vector<std::reference_wrapper<Expression>> &groups);
 
 } // namespace duckdb

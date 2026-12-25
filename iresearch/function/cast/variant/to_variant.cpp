@@ -10,7 +10,6 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
 #include "iresearch/function/cast/variant/to_variant.hpp"
@@ -110,8 +109,8 @@ struct VariantCastData : BoundCastData {
 
 	LogicalType shredded_type;
 
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<VariantCastData>(*this);
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<VariantCastData>(*this);
 	}
 };
 
@@ -125,7 +124,7 @@ struct VariantLocalData : FunctionLocalState {
 
 	void Initialize(const LogicalType &shredded_type, idx_t new_capacity) {
 		capacity = new_capacity;
-		shredded_vector = make_uniq<Vector>(shredded_type, capacity);
+		shredded_vector = std::make_unique<Vector>(shredded_type, capacity);
 		auto &top_shredded = StructVector::GetEntries(*shredded_vector);
 		// NULL out everything in the unshredded part
 		auto &unshredded_child = top_shredded[0];
@@ -145,13 +144,13 @@ struct VariantLocalData : FunctionLocalState {
 
 private:
 	idx_t capacity;
-	unique_ptr<Vector> shredded_vector;
+	std::unique_ptr<Vector> shredded_vector;
 };
 
-unique_ptr<FunctionLocalState> CastToVariantLocalState(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> CastToVariantLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<VariantCastData>();
 	auto &allocator = parameters.context ? BufferAllocator::Get(*parameters.context) : Allocator::DefaultAllocator();
-	return make_uniq<VariantLocalData>(cast_data.shredded_type, allocator);
+	return std::make_unique<VariantLocalData>(cast_data.shredded_type, allocator);
 }
 
 static bool SupportsShreddedCast(const LogicalType &type) {
@@ -273,7 +272,7 @@ static bool CastToVARIANT(Vector &source, Vector &result, idx_t count, CastParam
 
 BoundCastInfo DefaultCasts::ImplicitToVariantCast(BindCastInput &input, const LogicalType &source,
                                                   const LogicalType &target) {
-	return BoundCastInfo(variant::CastToVARIANT, make_uniq<variant::VariantCastData>(source),
+	return BoundCastInfo(variant::CastToVARIANT, std::make_unique<variant::VariantCastData>(source),
 	                     variant::CastToVariantLocalState);
 }
 

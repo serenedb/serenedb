@@ -6,9 +6,13 @@
 #include "iresearch/parser/statement/multi_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
-static unique_ptr<SubqueryRef> ParseSubquery(const string &query, ClientContext &context, const string &err_msg) {
+static std::unique_ptr<SubqueryRef> ParseSubquery(const std::string &query, ClientContext &context, std::string_view err_msg) {
 	Parser parser(context);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1) {
@@ -19,8 +23,8 @@ static unique_ptr<SubqueryRef> ParseSubquery(const string &query, ClientContext 
 
 	if (stmt->type == StatementType::SELECT_STATEMENT) {
 		// Regular SELECT statement
-		auto select_stmt = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(stmt));
-		return duckdb::make_uniq<SubqueryRef>(std::move(select_stmt));
+		auto select_stmt = irs::utils::downCast<SelectStatement>(std::move(stmt));
+		return std::make_unique<SubqueryRef>(std::move(select_stmt));
 	} else if (stmt->type == StatementType::MULTI_STATEMENT) {
 		// MultiStatement (e.g., from PIVOT statements that create enum types)
 		throw ParserException(
@@ -32,7 +36,7 @@ static unique_ptr<SubqueryRef> ParseSubquery(const string &query, ClientContext 
 }
 
 //! Whether the argument is a file path or URL rather than a (qualified) table name: a path separator outside of quotes
-static bool IsFilePath(const string &input) {
+static bool IsFilePath(const std::string &input) {
 	bool quoted = false;
 	for (auto c : input) {
 		if (c == '"') {
@@ -45,50 +49,48 @@ static bool IsFilePath(const string &input) {
 }
 
 //! Renders the argument as a table reference: file paths are passed as string literals, like FROM 'file.parquet'
-static string TableReference(const string &input) {
+static std::string TableReference(const std::string &input) {
 	if (IsFilePath(input)) {
 		return SQLString::ToString(input);
 	}
 	return QualifiedName::Parse(input).ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 }
 
-static string UnionTablesQuery(TableFunctionBindInput &input) {
+static std::string UnionTablesQuery(TableFunctionBindInput &input) {
 	for (auto &input_val : input.inputs) {
 		if (input_val.IsNull()) {
 			throw BinderException("Cannot use NULL as function argument");
 		}
 	}
-	string result;
-	string by_name = (input.inputs.size() == 2 &&
-	                  (input.inputs[1].type().id() == LogicalTypeId::BOOLEAN && input.inputs[1].GetValue<bool>()))
-	                     ? "BY NAME "
-	                     : ""; // 'by_name' variable defaults to false
+	const std::string_view by_name =
+	    (input.inputs.size() == 2 &&
+	     (input.inputs[1].type().id() == LogicalTypeId::BOOLEAN && input.inputs[1].GetValue<bool>()))
+	        ? "BY NAME "
+	        : ""; // 'by_name' variable defaults to false
 	if (input.inputs[0].type().id() == LogicalTypeId::VARCHAR) {
-		result += "FROM " + TableReference(input.inputs[0].ToString());
-	} else if (input.inputs[0].type() == LogicalType::LIST(LogicalType::VARCHAR)) {
-		string union_all_clause = " UNION ALL " + by_name + "FROM ";
-		const auto &children = ListValue::GetChildren(input.inputs[0]);
-
-		if (children.empty()) {
-			throw InvalidInputException("Input list is empty");
-		}
-		result += "FROM " + TableReference(children[0].ToString());
-		for (size_t i = 1; i < children.size(); ++i) {
-			result += union_all_clause + TableReference(children[i].ToString());
-		}
-	} else {
+		return absl::StrCat("FROM ", TableReference(input.inputs[0].ToString()));
+	}
+	if (input.inputs[0].type() != LogicalType::LIST(LogicalType::VARCHAR)) {
 		throw InvalidInputException("Expected a table or a list with tables as input");
 	}
-	return result;
+	const auto &children = ListValue::GetChildren(input.inputs[0]);
+	if (children.empty()) {
+		throw InvalidInputException("Input list is empty");
+	}
+	return absl::StrCat("FROM ",
+	                    absl::StrJoin(children, absl::StrCat(" UNION ALL ", by_name, "FROM "),
+	                                  [](std::string *out, const Value &child) {
+		                                  absl::StrAppend(out, TableReference(child.ToString()));
+	                                  }));
 }
 
-static unique_ptr<TableRef> QueryBindReplace(ClientContext &context, TableFunctionBindInput &input) {
+static std::unique_ptr<TableRef> QueryBindReplace(ClientContext &context, TableFunctionBindInput &input) {
 	auto query = input.inputs[0].ToString();
 	auto subquery_ref = ParseSubquery(query, context, "Expected a single SELECT statement");
 	return std::move(subquery_ref);
 }
 
-static unique_ptr<TableRef> TableBindReplace(ClientContext &context, TableFunctionBindInput &input) {
+static std::unique_ptr<TableRef> TableBindReplace(ClientContext &context, TableFunctionBindInput &input) {
 	auto query = UnionTablesQuery(input);
 	auto subquery_ref = ParseSubquery(query, context, "Expected a table or a list with tables as input");
 	return std::move(subquery_ref);

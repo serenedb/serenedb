@@ -27,11 +27,6 @@ on:
         type: string
         required: false
         default: ""
-      COVERAGE:
-        description: "Report the coverage of the change; the build job does when it runs the tests itself"
-        type: boolean
-        required: false
-        default: false
       PR_SHA:
         description: "Commit SHA to check out (empty = workflow ref)"
         type: string
@@ -62,7 +57,6 @@ jobs:
       TESTS: ${{ inputs.TESTS }}
       TEST_ARGS: ${{ inputs.TEST_ARGS }}
       BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-      COVERAGE: ${{ inputs.COVERAGE }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit

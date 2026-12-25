@@ -5,7 +5,7 @@
 namespace duckdb {
 
 UnsupportedIcebergViewEntry::UnsupportedIcebergViewEntry(Catalog &catalog, SchemaCatalogEntry &schema,
-                                                         CreateViewInfo &info, string reason)
+                                                         CreateViewInfo &info, std::string reason)
     : ViewCatalogEntry(catalog, schema, info), reason(std::move(reason)) {
 }
 
@@ -13,24 +13,24 @@ const SelectStatement &UnsupportedIcebergViewEntry::GetQuery() {
 	throw BinderException("Cannot query Iceberg view %s: %s", name, reason);
 }
 
-void UnsupportedIcebergViewEntry::BindView(ClientContext &context, BindViewAction action) {
+void UnsupportedIcebergViewEntry::BindView(ClientContext &context) {
 	GetQuery();
 }
 
-unique_ptr<CreateInfo> UnsupportedIcebergViewEntry::GetInfo() const {
-	auto info = make_uniq<CreateViewInfo>(GetQualifiedName(name));
+std::unique_ptr<CreateInfo> UnsupportedIcebergViewEntry::GetInfo() const {
+	auto info = std::make_unique<CreateViewInfo>(GetQualifiedName(name));
 	info->sql = sql;
 	info->aliases = aliases;
 	return std::move(info);
 }
 
-string UnsupportedIcebergViewEntry::ToSQL() const {
+std::string UnsupportedIcebergViewEntry::ToSQL() const {
 	return sql;
 }
 
-unique_ptr<CatalogEntry> UnsupportedIcebergViewEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> UnsupportedIcebergViewEntry::Copy(ClientContext &context) const {
 	auto info = GetInfo();
-	return make_uniq<UnsupportedIcebergViewEntry>(catalog, ParentSchema(context), info->Cast<CreateViewInfo>(), reason);
+	return std::make_unique<UnsupportedIcebergViewEntry>(catalog, ParentSchema(context), info->Cast<CreateViewInfo>(), reason);
 }
 
 } // namespace duckdb

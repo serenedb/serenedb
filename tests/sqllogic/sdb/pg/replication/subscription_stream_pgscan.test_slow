@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rstr_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rstr_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -33,7 +42,7 @@ CREATE TABLE rstr_late (id INTEGER PRIMARY KEY);
 
 
 statement ok
-CREATE SUBSCRIPTION rstr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rstr_pub WITH (slot_name = 'rstr_sub', streaming = on, origin = none);
+CREATE SUBSCRIPTION rstr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rstr_pub WITH (slot_name = 'rstr_sub', streaming = on, origin = none);
 
 
 query ok retry 120 backoff 250ms
@@ -109,7 +118,7 @@ CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE EXTENSION IF NOT EXISTS db
 
 
 statement ok
-CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE OR REPLACE FUNCTION rstr_interleave(long_sql text, other_sql text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE remote int; BEGIN PERFORM dblink_connect(''rstr_long'', ''dbname=postgres user=${PGUSER}''); SELECT pid INTO remote FROM dblink(''rstr_long'', ''SELECT pg_backend_pid()'') AS t(pid int); PERFORM dblink_send_query(''rstr_long'', long_sql); FOR i IN 1..1000 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE pid = remote AND wait_event = ''PgSleep''); PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_exec(''dbname=postgres user=${PGUSER}'', other_sql); LOOP EXIT WHEN NOT EXISTS (SELECT FROM dblink_get_result(''rstr_long'') AS r(status text)); END LOOP; PERFORM dblink_disconnect(''rstr_long''); END $$');
+CALL postgres_execute('rstr_${__DATABASE__}', 'CREATE OR REPLACE FUNCTION rstr_interleave(long_sql text, other_sql text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE remote int; BEGIN PERFORM dblink_connect(''rstr_long'', ''dbname=${__DATABASE__} user=${PGUSER}''); SELECT pid INTO remote FROM dblink(''rstr_long'', ''SELECT pg_backend_pid()'') AS t(pid int); PERFORM dblink_send_query(''rstr_long'', long_sql); FOR i IN 1..1000 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE pid = remote AND wait_event = ''PgSleep''); PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_exec(''dbname=${__DATABASE__} user=${PGUSER}'', other_sql); LOOP EXIT WHEN NOT EXISTS (SELECT FROM dblink_get_result(''rstr_long'') AS r(status text)); END LOOP; PERFORM dblink_disconnect(''rstr_long''); END $$');
 
 
 statement ok
@@ -207,3 +216,12 @@ CALL postgres_execute('rstr_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rstr
 
 statement ok
 DETACH rstr_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

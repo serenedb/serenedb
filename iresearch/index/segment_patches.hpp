@@ -38,14 +38,16 @@ class SegmentPatches {
   explicit SegmentPatches(std::vector<FieldPatch> fields)
     : _fields{std::move(fields)} {
     for (const auto& [field, patch] : _fields) {
-      _docs = std::max(_docs, static_cast<doc_id_t>(patch->Count()));
+      _docs = std::max(_docs, static_cast<uint32_t>(patch->Count()));
     }
   }
   SegmentPatches(const SegmentPatches&) = delete;
   SegmentPatches& operator=(const SegmentPatches&) = delete;
 
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
-  doc_id_t Docs() const noexcept { return _docs; }
+  uint32_t Docs() const noexcept { return _docs; }
+
+  std::shared_ptr<const SegmentPatches> Unbound() const;
 
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
@@ -58,6 +60,9 @@ class SegmentPatches {
 
  private:
   struct Overlay {
+#ifdef SDB_DEV
+    const Segment* segment = nullptr;
+#endif
     std::vector<std::unique_ptr<const ColumnReader>> patched;
     std::vector<const ColumnReader*> columns;
     containers::FlatHashMap<field_id, const ColumnReader*> by_field;
@@ -66,7 +71,7 @@ class SegmentPatches {
   const Overlay& Get(const Segment& segment) const;
 
   std::vector<FieldPatch> _fields;
-  doc_id_t _docs = 0;
+  uint32_t _docs = 0;
   Lazy<Overlay> _overlay;
 };
 

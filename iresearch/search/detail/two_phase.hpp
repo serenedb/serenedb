@@ -70,6 +70,16 @@ class SlotsScore {
     }
   }
 
+  IRS_FORCE_INLINE void FetchBound(uint32_t freq, uint32_t slot) noexcept
+    requires(kHasFreq && !kHasSpread)
+  {
+    SDB_ASSERT(slot < kScoreBlock);
+    _freqs[slot] = freq;
+    if constexpr (kHasScale) {
+      _scales[slot] = kNoBoost;
+    }
+  }
+
   const score_t* Spreads() const noexcept
     requires kHasSpread
   {

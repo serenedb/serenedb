@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 class DatabaseInstance;
@@ -24,17 +24,17 @@ class ClientContext;
 //! Parallels ExternalResourceType (the recipe) — one provisioned instance of it.
 struct ExternalResource {
 	//! The local registration name.
-	string name;
+	std::string name;
 	//! The resource type (provider) that provisioned it — the key into the type registry.
-	string type;
+	std::string type;
 	//! Opaque create handle: the resource's identity, passed back to status/destroy.
 	Value handle;
 	//! Endpoint + db type from the ready status result (for display / later ATTACH). May be empty.
-	string uri;
-	string attached_db_type;
+	std::string uri;
+	std::string attached_db_type;
 	//! Deleter binding for teardown: `<deleter_function>(<deleter_payload>)`. deleter_payload is the handle.
 	//! Stored fully qualified where possible, see QualifyTableCallback.
-	string deleter_function;
+	std::string deleter_function;
 	Value deleter_payload;
 };
 
@@ -42,29 +42,29 @@ struct ExternalResource {
 //! `catalog.schema.name` in `context`'s search path, so it stays resolvable from any other connection later:
 //! teardown runs the deleter on a separate internal connection, under a search path that need not match the
 //! one in effect at registration. Returns empty if the callback cannot be resolved.
-string QualifyTableCallback(ClientContext &context, const string &name);
+std::string QualifyTableCallback(ClientContext &context, const std::string &name);
 
 //! A deleter binding for an external resource: runs `<deleter_function>(<deleter_payload>)` to tear the
 //! resource down. Used to reap a resource on a failed CREATE/REGISTER and to run DESTROY.
 class ResourceDeleter {
 public:
-	ResourceDeleter(DatabaseInstance &db, string deleter_function, Value deleter_payload, string resource_type,
-	                string resource_name);
+	ResourceDeleter(DatabaseInstance &db, std::string deleter_function, Value deleter_payload, std::string resource_type,
+	                std::string resource_name);
 
 	//! The teardown query `SELECT * FROM <deleter_function>(<deleter_payload>)`, with the function name
 	//! safely quoted. Empty if there is no deleter. The single source of the teardown SQL.
-	string DeleteSQL() const;
+	std::string DeleteSQL() const;
 	//! Run the teardown on a private internal connection; throws on failure, with a retry hint.
 	void Delete();
 	//! Best-effort teardown: logs a warning on failure instead of throwing.
-	void TryDelete();
+	void TryDelete() noexcept;
 
 private:
 	DatabaseInstance &db;
-	string deleter_function;
+	std::string deleter_function;
 	Value deleter_payload;
-	string resource_type;
-	string resource_name;
+	std::string resource_type;
+	std::string resource_name;
 };
 
 //! In-memory, instance-scoped manager of external resource instances (shared across connections). The
@@ -80,15 +80,15 @@ public:
 	//! Register an instance. Throws if the name is already registered.
 	void Add(ExternalResource instance);
 	//! Remove the instance with the given name. Returns it if present, nullptr otherwise.
-	unique_ptr<ExternalResource> Remove(const string &name);
+	std::unique_ptr<ExternalResource> Remove(const std::string &name);
 	//! The registered instance with the given name, or nullptr if none.
-	unique_ptr<ExternalResource> Lookup(const string &name) const;
+	std::unique_ptr<ExternalResource> Lookup(const std::string &name) const;
 	//! Snapshot of all registered instances, in registration order.
-	vector<ExternalResource> List() const;
+	std::vector<ExternalResource> List() const;
 
 private:
-	mutable mutex lock;
-	vector<ExternalResource> instances;
+	mutable absl::Mutex lock;
+	std::vector<ExternalResource> instances;
 };
 
 } // namespace duckdb

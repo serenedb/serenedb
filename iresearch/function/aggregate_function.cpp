@@ -12,14 +12,14 @@
 namespace duckdb {
 
 AggregateFunctionUnbindInput::AggregateFunctionUnbindInput(const BoundAggregateExpression &expression_p,
-                                                           vector<unique_ptr<ParsedExpression>> children_p)
+                                                           std::vector<std::unique_ptr<ParsedExpression>> children_p)
     : expression(expression_p), children(std::move(children_p)) {
 }
 
 AggregateFunctionUnbindInput::~AggregateFunctionUnbindInput() {
 }
 
-unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(ClientContext &context,
+std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(ClientContext &context,
                                                                        BoundAggregateExpression &expr,
                                                                        AggregateStatisticsInput &input) {
 	if (input.child_stats.empty() || expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
@@ -94,7 +94,8 @@ bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rh
 	       combine == rhs.combine && finalize == rhs.finalize &&
 	       init_local_state_finalize == rhs.init_local_state_finalize && cluster_update == rhs.cluster_update &&
 	       window == rhs.window && window_init == rhs.window_init && window_batch == rhs.window_batch &&
-	       bind == rhs.bind && unbind == rhs.unbind && destructor == rhs.destructor && statistics == rhs.statistics &&
+	       frame_kernels == rhs.frame_kernels && bind == rhs.bind && unbind == rhs.unbind &&
+	       destructor == rhs.destructor && statistics == rhs.statistics &&
 	       serialize == rhs.serialize && deserialize == rhs.deserialize && direct_rewrite == rhs.direct_rewrite &&
 	       rewrite == rhs.rewrite && rewrite_policy == rhs.rewrite_policy &&
 	       rewrite_optimizer_type == rhs.rewrite_optimizer_type && rewrite_cost == rhs.rewrite_cost &&
@@ -102,18 +103,18 @@ bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rh
 	       import_aggregate_state == rhs.import_aggregate_state;
 }
 
-unique_ptr<BoundAggregateExpression> AggregateFunction::Bind(ClientContext &context,
-                                                             vector<unique_ptr<Expression>> arguments) const {
+std::unique_ptr<BoundAggregateExpression> AggregateFunction::Bind(ClientContext &context,
+                                                             std::vector<std::unique_ptr<Expression>> arguments) const {
 	FunctionBinder func_binder(context);
 	return func_binder.BindAggregateFunction(*this, std::move(arguments));
 }
 
 BoundAggregateFunction::BoundAggregateFunction(const AggregateFunction &function)
     // the function does not come from a function set - copy it into a definition of its own
-    : BoundAggregateFunction(make_shared_ptr<AggregateFunction>(function)) {
+    : BoundAggregateFunction(std::make_shared<AggregateFunction>(function)) {
 }
 
-BoundAggregateFunction::BoundAggregateFunction(shared_ptr<const AggregateFunction> function_p)
+BoundAggregateFunction::BoundAggregateFunction(std::shared_ptr<const AggregateFunction> function_p)
     : definition(std::move(function_p)) {
 	auto &function = *definition;
 	qualified_name = function.GetQualifiedName();
@@ -173,8 +174,8 @@ void BoundAggregateFunction::ReplaceImplementation(const AggregateFunction &func
 
 BindAggregateFunctionInput::BindAggregateFunctionInput(ClientContext &context_p,
                                                        BoundAggregateFunction &bound_function_p,
-                                                       vector<unique_ptr<Expression>> &arguments_p,
-                                                       const vector<Identifier> &argument_names_p,
+                                                       std::vector<std::unique_ptr<Expression>> &arguments_p,
+                                                       const std::vector<Identifier> &argument_names_p,
                                                        optional_ptr<Binder> binder_p)
     : BindFunctionInput(context_p, bound_function_p, arguments_p, &argument_names_p), bound_function(bound_function_p),
       binder(binder_p) {
@@ -186,7 +187,7 @@ const RoleAccess &BindAggregateFunctionInput::Role() const {
 
 BindAggregateFunctionInput::BindAggregateFunctionInput(ClientContext &context_p,
                                                        BoundAggregateFunction &bound_function_p,
-                                                       vector<unique_ptr<Expression>> &arguments_p)
+                                                       std::vector<std::unique_ptr<Expression>> &arguments_p)
     : BindFunctionInput(context_p, bound_function_p, arguments_p, nullptr), bound_function(bound_function_p) {
 }
 

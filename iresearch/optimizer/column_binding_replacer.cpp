@@ -1,11 +1,13 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -107,12 +109,12 @@ void BindingReplacementGraph::AddTo(ColumnBindingReplacer &replacer) const {
 ColumnBindingReplacer::ColumnBindingReplacer() {
 }
 
-void ColumnBindingReplacer::AddReplacements(const vector<ColumnBinding> &old_bindings,
-                                            const vector<ColumnBinding> &new_bindings) {
+void ColumnBindingReplacer::AddReplacements(const std::vector<ColumnBinding> &old_bindings,
+                                            const std::vector<ColumnBinding> &new_bindings) {
 	if (old_bindings.size() != new_bindings.size()) {
 		throw InternalException("Column binding replacement lists must have the same size");
 	}
-	replacement_bindings.reserve(replacement_bindings.size() + old_bindings.size());
+	irs::containers::ReserveMore(replacement_bindings, old_bindings.size());
 	for (idx_t i = 0; i < old_bindings.size(); i++) {
 		if (old_bindings[i] != new_bindings[i]) {
 			replacement_bindings.emplace_back(old_bindings[i], new_bindings[i]);
@@ -210,13 +212,13 @@ void ColumnBindingReplacer::VisitOperatorBindings(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-void ColumnBindingReplacer::VisitExpression(unique_ptr<Expression> *expression) {
+void ColumnBindingReplacer::VisitExpression(std::unique_ptr<Expression> *expression) {
 	IndexScope scope(*this);
 	LogicalOperatorVisitor::VisitExpression(expression);
 }
 
-unique_ptr<Expression> ColumnBindingReplacer::VisitReplace(BoundColumnRefExpression &expr,
-                                                           unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> ColumnBindingReplacer::VisitReplace(BoundColumnRefExpression &expr,
+                                                           std::unique_ptr<Expression> *expr_ptr) {
 	ApplyReplacements(expr.Binding(), [&](const ReplacementBinding &replacement) {
 		expr.BindingMutable() = replacement.new_binding;
 		if (replacement.replace_type) {
@@ -255,8 +257,8 @@ void CorrelatedColumnBindingReplacer::VisitOperatorBindings(LogicalOperator &op)
 	ColumnBindingReplacer::VisitOperatorBindings(op);
 }
 
-unique_ptr<Expression> CorrelatedColumnBindingReplacer::VisitReplace(BoundSubqueryExpression &expr,
-                                                                     unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> CorrelatedColumnBindingReplacer::VisitReplace(BoundSubqueryExpression &expr,
+                                                                     std::unique_ptr<Expression> *expr_ptr) {
 	ReplaceCorrelatedColumns(expr.GetBinder()->correlated_columns);
 	if (expr.SubqueryMutable().plan) {
 		VisitOperator(*expr.SubqueryMutable().plan);
@@ -264,11 +266,11 @@ unique_ptr<Expression> CorrelatedColumnBindingReplacer::VisitReplace(BoundSubque
 	return nullptr;
 }
 
-void ColumnBindingRewrite::RemapProjectionMapStrict(vector<ProjectionIndex> &projection_map,
-                                                    const vector<ColumnBinding> &original_child_bindings,
-                                                    const vector<ColumnBinding> &child_bindings_before,
-                                                    const vector<ColumnBinding> &child_bindings_after) {
-	vector<ColumnBinding> selected_bindings;
+void ColumnBindingRewrite::RemapProjectionMapStrict(std::vector<ProjectionIndex> &projection_map,
+                                                    const std::vector<ColumnBinding> &original_child_bindings,
+                                                    const std::vector<ColumnBinding> &child_bindings_before,
+                                                    const std::vector<ColumnBinding> &child_bindings_after) {
+	std::vector<ColumnBinding> selected_bindings;
 	column_binding_map_t<ColumnBinding> selected_origins;
 	auto select_binding = [&](idx_t position) {
 		auto &binding = child_bindings_before[position];
@@ -299,21 +301,17 @@ void ColumnBindingRewrite::RemapProjectionMapStrict(vector<ProjectionIndex> &pro
 		projection_map.clear();
 		return;
 	}
-	column_binding_map_t<idx_t> after_positions;
-	after_positions.reserve(child_bindings_after.size());
-	for (idx_t i = 0; i < child_bindings_after.size(); i++) {
-		after_positions.emplace(child_bindings_after[i], i);
-	}
-	vector<ProjectionIndex> new_projection_map;
+	const ColumnBindingLayout layout_after(child_bindings_after);
+	std::vector<ProjectionIndex> new_projection_map;
 	new_projection_map.reserve(selected_bindings.size());
 	for (auto &binding : selected_bindings) {
-		auto entry = after_positions.find(binding);
-		if (entry == after_positions.end()) {
+		const auto position = layout_after.TryGetPosition(binding);
+		if (!position.IsValid()) {
 			throw InternalException("Binding rewrite lost projected child binding %s (selected %s, child output %s)",
 			                        binding.ToString(), LogicalOperator::ColumnBindingsToString(selected_bindings),
 			                        LogicalOperator::ColumnBindingsToString(child_bindings_after));
 		}
-		new_projection_map.emplace_back(entry->second);
+		new_projection_map.emplace_back(position.GetIndex());
 	}
 	projection_map = std::move(new_projection_map);
 }
@@ -354,8 +352,8 @@ private:
 	};
 
 	const Resolution &Resolve(ColumnBinding binding) {
-		vector<ColumnBinding> path;
-		vector<reference<const ReplacementBinding>> steps;
+		std::vector<ColumnBinding> path;
+		std::vector<std::reference_wrapper<const ReplacementBinding>> steps;
 		column_binding_set_t on_path;
 		Resolution tail;
 		auto current = binding;
@@ -403,10 +401,10 @@ private:
 
 } // namespace
 
-static vector<ReplacementBinding> ScopeToOutput(OutputBindingResolver &resolver,
+static std::vector<ReplacementBinding> ScopeToOutput(OutputBindingResolver &resolver,
                                                 const column_binding_set_t &new_bindings,
                                                 const BindingReplacementGraph &replacements) {
-	vector<ReplacementBinding> result;
+	std::vector<ReplacementBinding> result;
 	for (auto &replacement : replacements) {
 		if (new_bindings.find(replacement.old_binding) != new_bindings.end()) {
 			continue;
@@ -421,8 +419,8 @@ static vector<ReplacementBinding> ScopeToOutput(OutputBindingResolver &resolver,
 	return result;
 }
 
-void ColumnBindingRewrite::ValidateOutput(const vector<ColumnBinding> &old_output,
-                                          const vector<ColumnBinding> &new_output,
+void ColumnBindingRewrite::ValidateOutput(const std::vector<ColumnBinding> &old_output,
+                                          const std::vector<ColumnBinding> &new_output,
                                           const BindingReplacementGraph &replacements) {
 	column_binding_set_t new_bindings(new_output.begin(), new_output.end());
 	OutputBindingResolver resolver(new_bindings, replacements);
@@ -437,8 +435,8 @@ void ColumnBindingRewrite::ValidateOutput(const vector<ColumnBinding> &old_outpu
 }
 
 void ColumnBindingRewrite::RewriteChild(
-    unique_ptr<LogicalOperator> &op, idx_t child_index,
-    const std::function<void(unique_ptr<LogicalOperator> &, BindingReplacementGraph &)> &rewrite) {
+    std::unique_ptr<LogicalOperator> &op, idx_t child_index,
+    const std::function<void(std::unique_ptr<LogicalOperator> &, BindingReplacementGraph &)> &rewrite) {
 	if (child_index >= op->children.size()) {
 		throw InternalException("Binding rewrite child index %llu out of range", child_index);
 	}
@@ -462,7 +460,7 @@ void ColumnBindingRewrite::RewriteChild(
 	ApplyToChild(op, child_index, std::move(old_child_bindings), replacements);
 }
 
-vector<ColumnBinding> ColumnBindingRewrite::CaptureChildBindings(LogicalOperator &op, idx_t child_index) {
+std::vector<ColumnBinding> ColumnBindingRewrite::CaptureChildBindings(LogicalOperator &op, idx_t child_index) {
 #ifndef D_ASSERT_IS_ENABLED
 	if (!op.HasProjectionMap()) {
 		return {};
@@ -471,8 +469,8 @@ vector<ColumnBinding> ColumnBindingRewrite::CaptureChildBindings(LogicalOperator
 	return op.children[child_index]->GetColumnBindings();
 }
 
-void ColumnBindingRewrite::ApplyToChild(unique_ptr<LogicalOperator> &op, idx_t child_index,
-                                        vector<ColumnBinding> old_child_bindings,
+void ColumnBindingRewrite::ApplyToChild(std::unique_ptr<LogicalOperator> &op, idx_t child_index,
+                                        std::vector<ColumnBinding> old_child_bindings,
                                         const BindingReplacementGraph &replacements) {
 	if (child_index >= op->children.size()) {
 		throw InternalException("Binding rewrite child index %llu out of range", child_index);
@@ -519,7 +517,7 @@ namespace {
 
 class ReplacedBindingVerifier : public LogicalOperatorVisitor {
 public:
-	ReplacedBindingVerifier(const vector<ReplacementBinding> &replacements, LogicalOperator &replaced_subtree_p)
+	ReplacedBindingVerifier(const std::vector<ReplacementBinding> &replacements, LogicalOperator &replaced_subtree_p)
 	    : replaced_subtree(replaced_subtree_p) {
 		for (auto &replacement : replacements) {
 			old_bindings.insert(replacement.old_binding);
@@ -533,7 +531,7 @@ public:
 	}
 
 protected:
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		D_ASSERT(old_bindings.find(expr.Binding()) == old_bindings.end());
 		return nullptr;
 	}

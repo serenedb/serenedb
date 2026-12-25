@@ -23,6 +23,7 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
+        column/col_file_writer.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -30,6 +31,7 @@ target_sources(
         column/column_reader_point.cpp
         column/column_writer.cpp
         column/hot_column_reader.cpp
+        column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
         column/norm_column_reader.cpp
@@ -44,6 +46,7 @@ target_sources(
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp
+        index/term_dict_part.cpp
         index/term_dict_prefixes.cpp
         index/term_dict_ranges.cpp
         index/term_dict_reader.cpp
@@ -82,6 +85,7 @@ add_library_unity(
     row_lexer.cpp
     row_ranges.cpp
     row_remote.cpp
+    shapefile.cpp
     text_rows.cpp
     utf8_validation.cpp
     value_codecs.cpp
@@ -111,12 +115,18 @@ target_sources(
         ivf/clustering.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
+        ivf/kmeans.cpp
+        ivf/knn.cpp
         ivf/quantizer.cpp
         ivf/quantizers/bq.cpp
+        ivf/quantizers/fast_scan.cpp
         ivf/quantizers/osq.cpp
         ivf/quantizers/panorama.cpp
         ivf/quantizers/pq.cpp
+        ivf/quantizers/pq_codebook.cpp
         ivf/quantizers/rabitq.cpp
         ivf/quantizers/scalar.cpp
+        ivf/quantizers/scalar_codec.cpp
         ivf/quantizers/tq.cpp
+        ivf/random.cpp
 )

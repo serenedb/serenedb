@@ -27,12 +27,12 @@
 namespace duckdb {
 
 struct ICUZoneTransitions {
-	static bool Collect(ClientContext &context, int64_t from, int64_t to, vector<int64_t> &transitions) {
+	static bool Collect(ClientContext &context, int64_t from, int64_t to, std::vector<int64_t> &transitions) {
 		Value tz_value;
 		if (!context.TryGetCurrentSetting("TimeZone", tz_value) || tz_value.IsNull()) {
 			return false;
 		}
-		string tz_name = tz_value.ToString();
+		std::string tz_name = tz_value.ToString();
 		auto lut = ZoneLUT::Get(tz_name);
 		if (!lut) {
 			return false;

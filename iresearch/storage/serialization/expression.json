@@ -62,7 +62,7 @@
       {
         "id": 201,
         "name": "case_checks",
-        "type": "vector<BoundCaseCheck>"
+        "type": "std::vector<BoundCaseCheck>"
       },
       {
         "id": 202,
@@ -103,7 +103,7 @@
       {
         "id": 200,
         "name": "children",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": ["type"]
@@ -147,12 +147,12 @@
       {
         "id": 201,
         "name": "lambda_expr",
-        "type": "shared_ptr<Expression>"
+        "type": "std::shared_ptr<Expression>"
       },
       {
         "id": 202,
         "name": "captures",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 203,
@@ -162,7 +162,7 @@
       {
         "id": 204,
         "name": "parameter_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ],
     "constructor": ["type", "return_type", "lambda_expr", "parameter_count"]
@@ -209,7 +209,7 @@
       {
         "id": 201,
         "name": "children",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": ["type", "return_type"]
@@ -232,7 +232,7 @@
       {
         "id": 202,
         "name": "parameter_data",
-        "type": "shared_ptr<BoundParameterData>"
+        "type": "std::shared_ptr<BoundParameterData>"
       }
     ],
     "constructor": ["$bound_parameter_map_t", "identifier", "return_type", "parameter_data"]

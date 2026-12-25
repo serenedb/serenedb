@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -22,7 +21,8 @@ SELECT 1;
 statement ok
 INSERT INTO t1 VALUES (DEFAULT)
 
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT * FROM t1;
 ----
-main
+public

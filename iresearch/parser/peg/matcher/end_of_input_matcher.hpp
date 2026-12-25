@@ -13,21 +13,20 @@ public:
 	EndOfInputMatcher() : AtomicMatcher(TYPE) {
 	}
 
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto current = state.token_iterator.Current();
-		if (current && current->type == TokenType::END_OF_INPUT) {
-			state.token_iterator.Advance();
-			state.UpdateMaxTokenIndex();
-			return state.AllocateParseResult<EndOfInputParseResult>();
-		}
-		return MatcherResult::Failure();
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.id == TokenSymbol::END_OF_INPUT;
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		state.Consume();
+		return state.MakeResult<EndOfInputParseResult>();
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "EndOfInput";
 	}
 };

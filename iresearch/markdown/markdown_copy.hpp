@@ -23,9 +23,9 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
 	MarkdownMode markdown_mode = MarkdownMode::TABLE;
 
 	// Common options
-	string null_value = "";
+	std::string null_value = "";
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-	optional<int64_t> compression_level;
+	std::optional<int64_t> compression_level;
 
 	// Table mode options
 	bool header = true;
@@ -33,17 +33,17 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
 	bool escape_newlines = true;
 
 	// Document mode options (mirror reader)
-	string frontmatter = ""; // Raw YAML or empty
-	string content_column = "content";
-	string title_column = "title";
-	string level_column = "level";
+	std::string frontmatter = ""; // Raw YAML or empty
+	std::string content_column = "content";
+	std::string title_column = "title";
+	std::string level_column = "level";
 	int32_t blank_lines = 1;
 
 	// Blocks mode column names (configurable) - uses md_block naming
-	string kind_column = "kind";
-	string element_type_column = "element_type";
-	string encoding_column = "encoding";
-	string attributes_column = "attributes";
+	std::string kind_column = "kind";
+	std::string element_type_column = "element_type";
+	std::string encoding_column = "encoding";
+	std::string attributes_column = "attributes";
 
 	// Resolved schema info
 	idx_t level_col_idx = DConstants::INVALID_INDEX;
@@ -54,16 +54,16 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
 	idx_t element_type_col_idx = DConstants::INVALID_INDEX;
 	idx_t encoding_col_idx = DConstants::INVALID_INDEX;
 	idx_t attributes_col_idx = DConstants::INVALID_INDEX;
-	vector<string> alignments; // Per-column alignment for table mode
-	vector<string> column_names;
-	vector<LogicalType> column_types;
+	std::vector<std::string> alignments; // Per-column alignment for table mode
+	std::vector<std::string> column_names;
+	std::vector<LogicalType> column_types;
 
-	unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
+	std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
 	void WriteHeader(ClientContext &context, message::Buffer &out) const final;
 	FileCompressionType Compression() const final {
 		return compression;
 	}
-	optional<int64_t> CompressionLevel() const final {
+	std::optional<int64_t> CompressionLevel() const final {
 		return compression_level;
 	}
 	bool WholeDocument() const final {
@@ -81,19 +81,19 @@ struct WriteMarkdownLocalState {
 	//! follows it, and a row-at-a-time renderer has already emitted the block's
 	//! trailing newlines before it can see whether inlines follow. Accumulating
 	//! across chunks also keeps a run intact when it spans two DataChunks.
-	vector<MdBlockView> blocks;
+	std::vector<MdBlockView> blocks;
 	ArenaAllocator block_arena {Allocator::DefaultAllocator()};
 	LogicalType block_type;
 	ByteSet cell_specials;
-	vector<ValueTextSource> cell_sources;
-	vector<UnifiedVectorFormat> cell_data;
-	vector<ValueTextColumn> cell_values;
-	vector<TextStringCell> cell_texts;
+	std::vector<ValueTextSource> cell_sources;
+	std::vector<UnifiedVectorFormat> cell_data;
+	std::vector<ValueTextColumn> cell_values;
+	std::vector<TextStringCell> cell_texts;
 	ArenaAllocator cell_arena {Allocator::DefaultAllocator()};
-	vector<TextColumn> cell_columns;
+	std::vector<TextColumn> cell_columns;
 	TextRows rows;
-	string escaped_null;
-	shared_ptr<const TimestampTzZone> zone;
+	std::string escaped_null;
+	std::shared_ptr<const TimestampTzZone> zone;
 };
 
 //===--------------------------------------------------------------------===//
@@ -103,11 +103,11 @@ struct WriteMarkdownLocalState {
 class MarkdownCopyFunction {
 public:
 	//! Register the markdown copy function
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	//! Bind function - parse options and set up schema info
-	static unique_ptr<FunctionData> Bind(ClientContext &context, CopyFunctionBindInput &input,
-	                                     const vector<Identifier> &names, const vector<LogicalType> &sql_types);
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, CopyFunctionBindInput &input,
+	                                     const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types);
 
 	//! Table and document rows are written in parallel unless their order is kept; blocks keep their order
 	static CopyFunctionExecutionMode ExecutionMode(bool preserve_insertion_order, bool supports_batch_index,
@@ -121,10 +121,10 @@ public:
 	//===--------------------------------------------------------------------===//
 
 	//! Detect alignment based on column type
-	static string DetectAlignment(const LogicalType &type);
+	static std::string DetectAlignment(const LogicalType &type);
 
 	//! Render the header row and the separator row with alignment indicators
-	static string RenderTableHeader(const WriteMarkdownBindData &bind_data);
+	static std::string RenderTableHeader(const WriteMarkdownBindData &bind_data);
 
 	static void AppendTableRows(WriteMarkdownLocalState &lstate, idx_t count, message::Buffer &out);
 
@@ -140,7 +140,7 @@ public:
 	//===--------------------------------------------------------------------===//
 
 	//! Render frontmatter YAML block
-	static string RenderFrontmatter(const WriteMarkdownBindData &bind_data);
+	static std::string RenderFrontmatter(const WriteMarkdownBindData &bind_data);
 
 	//! Render a section heading and content
 	static void WriteSection(message::Writer &writer, int32_t level, std::string_view title, std::string_view content,

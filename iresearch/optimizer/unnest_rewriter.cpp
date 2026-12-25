@@ -18,6 +18,7 @@
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -28,16 +29,16 @@ static bool IsSupportedUnnestTop(LogicalOperatorType type) {
 	       type == LogicalOperatorType::LOGICAL_UNNEST;
 }
 
-static optional_idx FindBindingIndex(const vector<ColumnBinding> &bindings, const ColumnBinding &binding) {
-	auto entry = std::find(bindings.begin(), bindings.end(), binding);
+static optional_idx FindBindingIndex(const std::vector<ColumnBinding> &bindings, const ColumnBinding &binding) {
+	auto entry = absl::c_find(bindings, binding);
 	if (entry == bindings.end()) {
 		return optional_idx();
 	}
 	return NumericCast<idx_t>(entry - bindings.begin());
 }
 
-static idx_t CountUniqueBindings(const vector<ColumnBinding> &bindings) {
-	vector<ColumnBinding> unique_bindings;
+static idx_t CountUniqueBindings(const std::vector<ColumnBinding> &bindings) {
+	std::vector<ColumnBinding> unique_bindings;
 	for (auto &binding : bindings) {
 		if (!FindBindingIndex(unique_bindings, binding).IsValid()) {
 			unique_bindings.push_back(binding);
@@ -76,7 +77,7 @@ void UnnestRewriterPlanUpdater::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-void UnnestRewriterPlanUpdater::VisitExpression(unique_ptr<Expression> *expression) {
+void UnnestRewriterPlanUpdater::VisitExpression(std::unique_ptr<Expression> *expression) {
 	auto &expr = *expression;
 
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
@@ -92,9 +93,9 @@ void UnnestRewriterPlanUpdater::VisitExpression(unique_ptr<Expression> *expressi
 	VisitExpressionChildren(**expression);
 }
 
-unique_ptr<LogicalOperator> UnnestRewriter::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> UnnestRewriter::Optimize(std::unique_ptr<LogicalOperator> op) {
 	UnnestRewriterPlanUpdater updater;
-	vector<reference<unique_ptr<LogicalOperator>>> candidates;
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> candidates;
 	FindCandidates(op, op, candidates);
 
 	// rewrite the plan and update the bindings
@@ -116,8 +117,8 @@ unique_ptr<LogicalOperator> UnnestRewriter::Optimize(unique_ptr<LogicalOperator>
 	return op;
 }
 
-void UnnestRewriter::FindCandidates(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &op,
-                                    vector<reference<unique_ptr<LogicalOperator>>> &candidates) {
+void UnnestRewriter::FindCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
+                                    std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> &candidates) {
 	// search children before adding, so that we add candidates bottom-up
 	for (auto &child : op->children) {
 		FindCandidates(root, child, candidates);
@@ -205,7 +206,7 @@ void UnnestRewriter::FindCandidates(unique_ptr<LogicalOperator> &root, unique_pt
 			auto unnest_get = std::move(delim_join.children[other_idx]);
 			ColumnBindingReplacer replacer;
 			auto delim_get = std::move(proj.children[0]);
-			auto unnest = make_uniq<LogicalUnnest>(unnest_get_index);
+			auto unnest = std::make_unique<LogicalUnnest>(unnest_get_index);
 			unnest->children.push_back(std::move(delim_get));
 			delim_join.children[other_idx] = std::move(*curr_op);
 			for (idx_t i = 0; i < unnest_get_column.size(); i++) {
@@ -216,12 +217,12 @@ void UnnestRewriter::FindCandidates(unique_ptr<LogicalOperator> &root, unique_pt
 					continue;
 				}
 				auto &bind_col = proj.expressions[col_bind.column_index]->Cast<BoundColumnRefExpression>();
-				auto unnest_expr = make_uniq<BoundUnnestExpression>(unnest_get->types[i]);
+				auto unnest_expr = std::make_unique<BoundUnnestExpression>(unnest_get->types[i]);
 				unnest_expr->ChildMutable() = proj.expressions[col_bind.column_index]->Copy();
 				bind_col.BindingMutable() = ColumnBinding(unnest_get_index, bind_col.Binding().column_index);
 				auto unnest_proj_idx = ColumnBinding::PushExpression(unnest->expressions, std::move(unnest_expr));
 				ColumnBinding new_column_ref(bind_col.Binding().table_index, unnest_proj_idx);
-				auto unnest_ref = make_uniq<BoundColumnRefExpression>(bind_col.GetAlias(), unnest_get->types[i],
+				auto unnest_ref = std::make_unique<BoundColumnRefExpression>(bind_col.GetAlias(), unnest_get->types[i],
 				                                                      new_column_ref, bind_col.Depth());
 				proj.expressions[col_bind.column_index] = std::move(unnest_ref);
 				proj.types[col_bind.column_index] = unnest_get->types[i];
@@ -236,7 +237,7 @@ void UnnestRewriter::FindCandidates(unique_ptr<LogicalOperator> &root, unique_pt
 	}
 }
 
-static bool ConvertCTETableInOutUnnest(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &op,
+static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
                                        TableIndex input_cte_index, bool require_input_cte_ref = true) {
 	if (op->type != LogicalOperatorType::LOGICAL_GET) {
 		return false;
@@ -273,7 +274,7 @@ static bool ConvertCTETableInOutUnnest(unique_ptr<LogicalOperator> &root, unique
 	auto unnest_get = std::move(op);
 	ColumnBindingReplacer replacer;
 	auto cte_ref = std::move(proj.children[0]);
-	auto unnest = make_uniq<LogicalUnnest>(unnest_get_index);
+	auto unnest = std::make_unique<LogicalUnnest>(unnest_get_index);
 	unnest->children.push_back(std::move(cte_ref));
 	op = std::move(unnest_get->children[0]);
 	for (idx_t i = 0; i < unnest_get_column.size(); i++) {
@@ -283,12 +284,12 @@ static bool ConvertCTETableInOutUnnest(unique_ptr<LogicalOperator> &root, unique
 			continue;
 		}
 		auto &bind_col = proj.expressions[col_bind.column_index]->Cast<BoundColumnRefExpression>();
-		auto unnest_expr = make_uniq<BoundUnnestExpression>(unnest_get->types[i]);
+		auto unnest_expr = std::make_unique<BoundUnnestExpression>(unnest_get->types[i]);
 		unnest_expr->ChildMutable() = proj.expressions[col_bind.column_index]->Copy();
 		bind_col.BindingMutable() = ColumnBinding(unnest_get_index, bind_col.Binding().column_index);
 		auto unnest_proj_idx = ColumnBinding::PushExpression(unnest->expressions, std::move(unnest_expr));
 		ColumnBinding new_column_ref(bind_col.Binding().table_index, unnest_proj_idx);
-		auto unnest_ref = make_uniq<BoundColumnRefExpression>(bind_col.GetAlias(), unnest_get->types[i], new_column_ref,
+		auto unnest_ref = std::make_unique<BoundColumnRefExpression>(bind_col.GetAlias(), unnest_get->types[i], new_column_ref,
 		                                                      bind_col.Depth());
 		proj.expressions[col_bind.column_index] = std::move(unnest_ref);
 		proj.types[col_bind.column_index] = unnest_get->types[i];
@@ -302,14 +303,14 @@ static bool ConvertCTETableInOutUnnest(unique_ptr<LogicalOperator> &root, unique
 }
 
 static bool GetInlineDedupColumns(LogicalMaterializedCTE &domain_cte, LogicalOperator &dedup_op,
-                                  vector<ColumnBinding> &dedup_columns) {
+                                  std::vector<ColumnBinding> &dedup_columns) {
 	// An earlier CTE inlining pass can remove the explicit dedup CTE. Trace the bindings emitted below UNNEST back
 	// through projections and the aggregate groups to recover the original delimiter columns from the domain producer.
 	domain_cte.children[0]->ResolveOperatorTypes();
 	auto source_bindings = domain_cte.children[0]->GetColumnBindings();
-	vector<ColumnBinding> traced_bindings = dedup_op.GetColumnBindings();
+	std::vector<ColumnBinding> traced_bindings = dedup_op.GetColumnBindings();
 
-	reference<LogicalOperator> current_op(dedup_op);
+	std::reference_wrapper<LogicalOperator> current_op(dedup_op);
 	while (current_op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &projection = current_op.get().Cast<LogicalProjection>();
 		if (projection.children.size() != 1) {
@@ -373,7 +374,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE &domain_cte, LogicalOpe
 	return !dedup_columns.empty();
 }
 
-bool UnnestRewriter::RewriteCTECandidates(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &op,
+bool UnnestRewriter::RewriteCTECandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
                                           UnnestRewriterPlanUpdater &updater) {
 	bool changed = false;
 	for (auto &child : op->children) {
@@ -382,8 +383,8 @@ bool UnnestRewriter::RewriteCTECandidates(unique_ptr<LogicalOperator> &root, uni
 	return RewriteCTECandidate(root, op, updater) || changed;
 }
 
-bool UnnestRewriter::RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> &root,
-                                                    unique_ptr<LogicalOperator> &candidate,
+bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOperator> &root,
+                                                    std::unique_ptr<LogicalOperator> &candidate,
                                                     UnnestRewriterPlanUpdater &updater) {
 	auto &domain_cte = candidate->Cast<LogicalMaterializedCTE>();
 	if (CountCTERefs(*candidate, domain_cte.table_index) != 2) {
@@ -420,8 +421,8 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> 
 		return false;
 	}
 
-	vector<reference<unique_ptr<LogicalOperator>>> path_to_unnest;
-	reference<unique_ptr<LogicalOperator>> current_op = join.children[other_side];
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> current_op = join.children[other_side];
 	while (current_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		if (current_op.get()->children.size() != 1) {
 			return false;
@@ -437,7 +438,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> 
 		return false;
 	}
 
-	vector<ColumnBinding> candidate_delim_columns;
+	std::vector<ColumnBinding> candidate_delim_columns;
 	if (!GetInlineDedupColumns(domain_cte, *unnest.children[0], candidate_delim_columns)) {
 		return false;
 	}
@@ -492,7 +493,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> 
 	topmost_op.children[0] = std::move(path_to_unnest.front().get());
 
 	candidate = std::move(domain_cte.children[1]);
-	reference<unique_ptr<LogicalOperator>> rewritten_topmost_ptr = candidate;
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> rewritten_topmost_ptr = candidate;
 	for (idx_t depth = 0; depth < topmost_depth; depth++) {
 		rewritten_topmost_ptr = rewritten_topmost_ptr.get()->children[0];
 	}
@@ -506,7 +507,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> 
 	return true;
 }
 
-bool UnnestRewriter::RewriteCTECandidate(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &candidate,
+bool UnnestRewriter::RewriteCTECandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
                                          UnnestRewriterPlanUpdater &updater) {
 	if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
 		return false;
@@ -540,7 +541,7 @@ bool UnnestRewriter::RewriteCTECandidate(unique_ptr<LogicalOperator> &root, uniq
 	domain_cte.children[0]->ResolveOperatorTypes();
 	auto source_bindings = domain_cte.children[0]->GetColumnBindings();
 	auto dedup_child_bindings = dedup.children[0]->GetColumnBindings();
-	vector<ColumnBinding> candidate_delim_columns;
+	std::vector<ColumnBinding> candidate_delim_columns;
 	for (auto &group : dedup.groups) {
 		if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
 			return false;
@@ -584,8 +585,8 @@ bool UnnestRewriter::RewriteCTECandidate(unique_ptr<LogicalOperator> &root, uniq
 		return false;
 	}
 
-	vector<reference<unique_ptr<LogicalOperator>>> path_to_unnest;
-	reference<unique_ptr<LogicalOperator>> current_op = join.children[other_side];
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> current_op = join.children[other_side];
 	while (current_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		if (current_op.get()->children.size() != 1) {
 			return false;
@@ -628,7 +629,7 @@ bool UnnestRewriter::RewriteCTECandidate(unique_ptr<LogicalOperator> &root, uniq
 	return true;
 }
 
-bool UnnestRewriter::RewriteCandidate(unique_ptr<LogicalOperator> &candidate) {
+bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &candidate) {
 	auto &topmost_op = *candidate;
 	if (!IsSupportedUnnestTop(topmost_op.type)) {
 		return false;
@@ -651,8 +652,8 @@ bool UnnestRewriter::RewriteCandidate(unique_ptr<LogicalOperator> &candidate) {
 
 	// find the LOGICAL_UNNEST
 	// and get the path down to the LOGICAL_UNNEST
-	vector<reference<unique_ptr<LogicalOperator>>> path_to_unnest;
-	reference<unique_ptr<LogicalOperator>> curr_op = delim_join.children[other_idx];
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op = delim_join.children[other_idx];
 	while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		path_to_unnest.push_back(curr_op);
 		curr_op = curr_op.get()->children[0];
@@ -676,13 +677,13 @@ bool UnnestRewriter::RewriteCandidate(unique_ptr<LogicalOperator> &candidate) {
 	return true;
 }
 
-void UnnestRewriter::UpdateRHSBindings(unique_ptr<LogicalOperator> &plan, unique_ptr<LogicalOperator> &candidate,
+void UnnestRewriter::UpdateRHSBindings(std::unique_ptr<LogicalOperator> &plan, std::unique_ptr<LogicalOperator> &candidate,
                                        UnnestRewriterPlanUpdater &updater) {
 	auto &topmost_op = *candidate;
 	idx_t shift = lhs_bindings.size();
 
-	vector<reference<unique_ptr<LogicalOperator>>> path_to_unnest;
-	reference<unique_ptr<LogicalOperator>> curr_op = topmost_op.children[0];
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op = topmost_op.children[0];
 	while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		path_to_unnest.push_back(curr_op);
 		D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
@@ -734,7 +735,7 @@ void UnnestRewriter::UpdateRHSBindings(unique_ptr<LogicalOperator> &plan, unique
 	// update all bindings coming from the LHS to RHS bindings
 	D_ASSERT(topmost_op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	auto &top_proj = topmost_op.children[0]->Cast<LogicalProjection>();
-	vector<ColumnBinding> source_lhs_bindings;
+	std::vector<ColumnBinding> source_lhs_bindings;
 	source_lhs_bindings.reserve(lhs_bindings.size());
 	for (idx_t i = 0; i < lhs_bindings.size(); i++) {
 		source_lhs_bindings.push_back(lhs_bindings[i].binding);
@@ -773,7 +774,7 @@ void UnnestRewriter::UpdateRHSBindings(unique_ptr<LogicalOperator> &plan, unique
 
 		// add the new expressions
 		for (idx_t expr_idx = 0; expr_idx < lhs_bindings.size(); expr_idx++) {
-			auto new_expr = make_uniq<BoundColumnRefExpression>(
+			auto new_expr = std::make_unique<BoundColumnRefExpression>(
 			    lhs_bindings[expr_idx].alias, lhs_bindings[expr_idx].type, lhs_bindings[expr_idx].binding);
 			proj.expressions.push_back(std::move(new_expr));
 
@@ -792,11 +793,11 @@ void UnnestRewriter::UpdateRHSBindings(unique_ptr<LogicalOperator> &plan, unique
 }
 
 void UnnestRewriter::UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater &updater,
-                                               unique_ptr<LogicalOperator> &candidate) {
+                                               std::unique_ptr<LogicalOperator> &candidate) {
 	auto &topmost_op = *candidate;
 
 	// traverse LOGICAL_PROJECTION(s)
-	reference<unique_ptr<LogicalOperator>> curr_op = topmost_op.children[0];
+	std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op = topmost_op.children[0];
 	while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		curr_op = curr_op.get()->children[0];
 	}

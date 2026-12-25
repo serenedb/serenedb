@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -31,12 +30,13 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# the test's own database stands in for DuckDB's nested_table_persist.db, and its name changes from run to run
 query
 SELECT database_name, schema_name, table_name FROM sdb_tables()
 WHERE table_name IN ('t1','t2') ORDER BY table_name;
 ----
-nested_table_persist	child	t1
-nested_table_persist	child	t2
+<slt:ignore>	child	t1
+<slt:ignore>	child	t2
 
 # create another nested table and DO NOT checkpoint - exercise the WAL replay path
 statement ok

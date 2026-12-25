@@ -34,29 +34,34 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //! main's SelectNode and SelectStatement only default construct, so the members are filled in here
-static unique_ptr<SelectNode> MakeSelectNode(unique_ptr<TableRef> from_table) {
-	auto node = make_uniq<SelectNode>();
+static std::unique_ptr<SelectNode> MakeSelectNode(std::unique_ptr<TableRef> from_table) {
+	auto node = std::make_unique<SelectNode>();
 	node->from_table = std::move(from_table);
 	return node;
 }
 
-static unique_ptr<SelectStatement> MakeSelectStatement(unique_ptr<QueryNode> node) {
-	auto statement = make_uniq<SelectStatement>();
+static std::unique_ptr<SelectStatement> MakeSelectStatement(std::unique_ptr<QueryNode> node) {
+	auto statement = std::make_unique<SelectStatement>();
 	statement->node = std::move(node);
 	return statement;
 }
 
 //! Build the tree the matcher walks. The pattern is never evaluated, only compiled, so it is built
 //! directly rather than bound.
-static unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpression &expr,
+static std::unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpression &expr,
                                                       const case_insensitive_map_t<idx_t> &symbol_index) {
 	switch (expr.GetExpressionType()) {
 	case ExpressionType::COLUMN_REF: {
 		// a leaf carries an index into the symbols rather than the name
-		auto result = make_uniq<MatchRecognizePattern>(MatchRecognizePatternType::SYMBOL);
+		auto result = std::make_unique<MatchRecognizePattern>(MatchRecognizePatternType::SYMBOL);
 		auto entry = symbol_index.find(expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		if (entry == symbol_index.end()) {
 			throw InternalException("MATCH_RECOGNIZE pattern symbol %s has no condition", expr.ToString());
@@ -65,19 +70,19 @@ static unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpression &ex
 		return result;
 	}
 	case ExpressionType::ANCHOR: {
-		auto result = make_uniq<MatchRecognizePattern>(MatchRecognizePatternType::ANCHOR);
+		auto result = std::make_unique<MatchRecognizePattern>(MatchRecognizePatternType::ANCHOR);
 		result->at_end = expr.Cast<AnchorExpression>().at_end;
 		return result;
 	}
 	case ExpressionType::ALTERNATION: {
 		auto &alternation = expr.Cast<AlternationExpression>();
-		auto result = make_uniq<MatchRecognizePattern>(MatchRecognizePatternType::ALTERNATION);
+		auto result = std::make_unique<MatchRecognizePattern>(MatchRecognizePatternType::ALTERNATION);
 		result->children.push_back(BuildPattern(*alternation.child_left, symbol_index));
 		result->children.push_back(BuildPattern(*alternation.child_right, symbol_index));
 		return result;
 	}
 	case ExpressionType::CONCATENATION: {
-		auto result = make_uniq<MatchRecognizePattern>(MatchRecognizePatternType::CONCATENATION);
+		auto result = std::make_unique<MatchRecognizePattern>(MatchRecognizePatternType::CONCATENATION);
 		for (auto &child : expr.Cast<ConcatenationExpression>().children) {
 			result->children.push_back(BuildPattern(*child, symbol_index));
 		}
@@ -85,7 +90,7 @@ static unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpression &ex
 	}
 	case ExpressionType::QUANTIFIER: {
 		auto &quantifier = expr.Cast<QuantifiedExpression>();
-		auto result = make_uniq<MatchRecognizePattern>(MatchRecognizePatternType::QUANTIFIER);
+		auto result = std::make_unique<MatchRecognizePattern>(MatchRecognizePatternType::QUANTIFIER);
 		result->min_count = quantifier.min_count;
 		result->max_count = quantifier.max_count;
 		result->excluded = quantifier.excluded;
@@ -110,21 +115,18 @@ struct HoistedInputRefs {
 	}
 
 	//! The subquery column standing for this reference, allocated on first use
-	const string &Hoist(const ColumnRefExpression &colref) {
+	const std::string &Hoist(const ColumnRefExpression &colref) {
 		// length prefixed, so a dot inside a quoted identifier cannot read as a component boundary
-		string key;
-		for (auto &name : colref.ColumnNames()) {
+		auto key = absl::StrJoin(colref.ColumnNames(), "", [](std::string *out, const Identifier &name) {
 			const auto &identifier = name.GetIdentifierName();
-			key += to_string(identifier.size());
-			key += ":";
-			key += identifier;
-		}
+			absl::StrAppend(out, identifier.size(), ":", identifier);
+		});
 		auto entry = columns.find(key);
 		if (entry != columns.end()) {
 			return entry->second;
 		}
 		auto hoisted = colref.Copy();
-		auto column = names.Reserve("__mr_ref_" + to_string(columns.size()));
+		auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
 		const auto &root = colref.ColumnNames()[0].GetIdentifierName();
@@ -140,28 +142,25 @@ struct HoistedInputRefs {
 	const case_insensitive_set_t &input_columns;
 	const case_insensitive_set_t &input_tables;
 	//! Keyed by what the reference spells, so that one written twice is computed once
-	case_insensitive_map_t<string> columns;
+	case_insensitive_map_t<std::string> columns;
 	//! The generated names standing for a reference into the input, by what it was written as
-	case_insensitive_map_t<string> universal;
+	case_insensitive_map_t<std::string> universal;
 	//! The expressions to add to the subquery the input is reached through
-	vector<unique_ptr<ParsedExpression>> select_list;
+	std::vector<std::unique_ptr<ParsedExpression>> select_list;
 };
 
 //! A reference whose first name is a pattern variable, or one a lambda binds, is not the input's.
 //! Everything else is computed against the input, which is also what makes an ambiguous reference say
 //! so rather than quietly taking the first of them.
-static void HoistInputReferences(unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
+static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
                                  const case_insensitive_set_t &aliases, HoistedInputRefs &refs,
-                                 vector<identifier_set_t> &lambda_parameters) {
+                                 std::vector<identifier_set_t> &lambda_parameters) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		identifier_set_t parameters;
-		if (MatchRecognizeLambdaParameters(*expr, parameters)) {
-			auto &lambda = expr->Cast<LambdaExpression>();
-			lambda_parameters.push_back(std::move(parameters));
-			HoistInputReferences(lambda.RightMutable(), symbols, aliases, refs, lambda_parameters);
-			lambda_parameters.pop_back();
-			return;
-		}
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_parameters.push_back(lambda.ParameterNames());
+		HoistInputReferences(lambda.RightMutable(), symbols, aliases, refs, lambda_parameters);
+		lambda_parameters.pop_back();
+		return;
 	}
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();
@@ -170,23 +169,23 @@ static void HoistInputReferences(unique_ptr<ParsedExpression> &expr, const case_
 			return;
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input
-		const auto is_alias = names.size() == 2 && StringUtil::CIEquals("alias", names[0].GetIdentifierName()) &&
+		const auto is_alias = names.size() == 2 && absl::EqualsIgnoreCase("alias", names[0].GetIdentifierName()) &&
 		                      aliases.count(names[1].GetIdentifierName()) > 0;
 		if (!is_alias && !symbols.count(names[0].GetIdentifierName())) {
 			auto alias = expr->GetAlias();
-			expr = make_uniq<ColumnRefExpression>(Identifier(refs.Hoist(colref)));
+			expr = std::make_unique<ColumnRefExpression>(Identifier(refs.Hoist(colref)));
 			expr->SetAlias(std::move(alias));
 		}
 		return;
 	}
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		HoistInputReferences(child, symbols, aliases, refs, lambda_parameters);
 	});
 }
 
-static void HoistInputReferences(unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
+static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
                                  const case_insensitive_set_t &aliases, HoistedInputRefs &refs) {
-	vector<identifier_set_t> lambda_parameters;
+	std::vector<identifier_set_t> lambda_parameters;
 	HoistInputReferences(expr, symbols, aliases, refs, lambda_parameters);
 }
 
@@ -203,13 +202,13 @@ static bool HasExclusion(const ParsedExpression &expr) {
 
 //! PREV and NEXT walk the ordered partition rather than the match, so a measure's are computed per
 //! input row below the pattern window and read back from above it
-static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const WindowExpression &pattern_window,
-                                   const case_insensitive_map_t<vector<string>> &symbols,
-                                   const case_insensitive_map_t<string> &universal,
-                                   vector<unique_ptr<ParsedExpression>> &hoisted, GeneratedNames &names) {
+static void HoistMeasureNavigation(std::unique_ptr<ParsedExpression> &expr, const WindowExpression &pattern_window,
+                                   const case_insensitive_map_t<std::vector<std::string>> &symbols,
+                                   const case_insensitive_map_t<std::string> &universal,
+                                   std::vector<std::unique_ptr<ParsedExpression>> &hoisted, GeneratedNames &names) {
 	if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr->Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		auto function_name = absl::AsciiStrToUpper(function.FunctionName().GetIdentifierName());
 		// A step always reads the row it steps to, so how much of the match is visible is not its to
 		// say: RUNNING and FINAL belong on the navigation it steps from, not on the step (5.6.2)
 		if (function.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER ||
@@ -217,7 +216,7 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
 			auto &wrapped = function.GetArguments()[0].GetExpression();
 			if (wrapped.GetExpressionType() == ExpressionType::FUNCTION) {
 				auto wrapped_name =
-				    StringUtil::Upper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+				    absl::AsciiStrToUpper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
 				if (wrapped_name == "PREV" || wrapped_name == "NEXT") {
 					throw BinderException("%s() always reads the row it steps to, so RUNNING and FINAL cannot be "
 					                      "written in front of it",
@@ -246,7 +245,7 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
 			}
 			auto inner = std::move(arguments[0].GetExpressionMutable());
 			auto variable = MatchRecognizeNavigationVariable(
-			    inner, [&](const string &name) { return symbols.find(name) != symbols.end(); }, universal,
+			    inner, [&](const std::string &name) { return symbols.find(name) != symbols.end(); }, universal,
 			    function_name);
 			// A step names the row it starts from rather than the one it reaches: a pattern variable in
 			// front of it is the row that variable denotes (5.6.2), and FIRST or LAST within it says
@@ -268,7 +267,7 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
 			auto alias = expr->GetAlias();
 			if (variable.empty() && !stepped.navigated) {
 				// nothing said where to start from, so the step starts where the measure is read
-				expr = make_uniq<ColumnRefExpression>(Identifier(column));
+				expr = std::make_unique<ColumnRefExpression>(Identifier(column));
 			} else {
 				expr = stepped.Rebuild(variable, column);
 			}
@@ -276,14 +275,14 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
 			return;
 		}
 	}
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		HoistMeasureNavigation(child, pattern_window, symbols, universal, hoisted, names);
 	});
 }
 
 //! The conditions and the frame are bound against the input but evaluated over the projection above
 //! it, so a reference into the input becomes one into that projection
-static void RemapToProjection(unique_ptr<Expression> &expr, MatchRecognizeConditionInputs &inputs,
+static void RemapToProjection(std::unique_ptr<Expression> &expr, MatchRecognizeConditionInputs &inputs,
                               column_binding_map_t<idx_t> &input_columns) {
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 		// the matcher evaluates a condition per candidate row, which a subquery cannot be reduced to
@@ -302,13 +301,13 @@ static void RemapToProjection(unique_ptr<Expression> &expr, MatchRecognizeCondit
 			expr = std::move(column);
 			return;
 		}
-		expr = make_uniq<BoundColumnRefExpression>(
+		expr = std::make_unique<BoundColumnRefExpression>(
 		    colref.GetAlias(), colref.GetReturnType(),
 		    ColumnBinding(inputs.projection.projection_index, ProjectionIndex(entry->second)));
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<Expression> &child) { RemapToProjection(child, inputs, input_columns); });
+	    *expr, [&](std::unique_ptr<Expression> &child) { RemapToProjection(child, inputs, input_columns); });
 }
 
 //! The frame the matcher walks is the input's to compute. The binder rejects the spellings that would
@@ -322,7 +321,7 @@ static void RejectMatcherFields(const Expression &expr, TableIndex match_number_
 }
 
 //! Record a column the matcher is handed per row, or report where it already is
-static idx_t AddMatcherInput(const unique_ptr<Expression> &column, vector<unique_ptr<Expression>> &children,
+static idx_t AddMatcherInput(const std::unique_ptr<Expression> &column, std::vector<std::unique_ptr<Expression>> &children,
                              expression_map_t<idx_t> &child_index) {
 	auto entry = child_index.find(*column);
 	if (entry != child_index.end()) {
@@ -335,7 +334,7 @@ static idx_t AddMatcherInput(const unique_ptr<Expression> &column, vector<unique
 }
 
 //! Point a condition's column references at the columns the matcher is handed
-static void RebindToMatcherInputs(unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &children,
+static void RebindToMatcherInputs(std::unique_ptr<Expression> &expr, std::vector<std::unique_ptr<Expression>> &children,
                                   expression_map_t<idx_t> &child_index, TableIndex match_number_index) {
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 		// the matcher evaluates a condition per candidate row, which a subquery cannot be reduced to
@@ -347,10 +346,10 @@ static void RebindToMatcherInputs(unique_ptr<Expression> &expr, vector<unique_pt
 			return;
 		}
 		const auto index = AddMatcherInput(expr, children, child_index);
-		expr = make_uniq<BoundReferenceExpression>(expr->GetReturnType(), index);
+		expr = std::make_unique<BoundReferenceExpression>(expr->GetReturnType(), index);
 		return;
 	}
-	ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) {
 		RebindToMatcherInputs(child, children, child_index, match_number_index);
 	});
 }
@@ -416,8 +415,8 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 }
 
 //! The window PREV() and NEXT() become: the partitioning and ordering the matcher walks
-static unique_ptr<WindowExpression> BuildWindowTemplate(const MatchRecognizeConfig &config) {
-	auto window_template = make_uniq<WindowExpression>("", "", "");
+static std::unique_ptr<WindowExpression> BuildWindowTemplate(const MatchRecognizeConfig &config) {
+	auto window_template = std::make_unique<WindowExpression>("", "", "");
 	window_template->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 	window_template->WindowEndMutable() = WindowBoundary::UNBOUNDED_FOLLOWING;
 	for (auto &expr : config.partition_expressions) {
@@ -458,9 +457,9 @@ static void HoistClauseReferences(MatchRecognizeConfig &config, const MatchRecog
 }
 
 //! A measure may name a pattern variable or a SUBSET of them; both resolve to a set of symbols
-static case_insensitive_map_t<vector<string>> BuildMeasureSymbols(const case_insensitive_set_t &pattern_symbols,
-                                                                  const vector<MatchRecognizeSubset> &subsets) {
-	case_insensitive_map_t<vector<string>> measure_symbols;
+static case_insensitive_map_t<std::vector<std::string>> BuildMeasureSymbols(const case_insensitive_set_t &pattern_symbols,
+                                                                  const std::vector<MatchRecognizeSubset> &subsets) {
+	case_insensitive_map_t<std::vector<std::string>> measure_symbols;
 	for (auto &symbol : pattern_symbols) {
 		measure_symbols[symbol] = {symbol};
 	}
@@ -472,7 +471,7 @@ static case_insensitive_map_t<vector<string>> BuildMeasureSymbols(const case_ins
 		if (measure_symbols.find(subset.name) != measure_symbols.end()) {
 			throw BinderException("SUBSET name \"%s\" is already a pattern variable", subset.name);
 		}
-		vector<string> members;
+		std::vector<std::string> members;
 		for (auto &member : subset.members) {
 			if (union_names.count(member)) {
 				throw BinderException("SUBSET \"%s\" is built out of \"%s\", which is itself a SUBSET - a union "
@@ -495,23 +494,23 @@ static case_insensitive_map_t<vector<string>> BuildMeasureSymbols(const case_ins
 //! the conditions rewritten to read them by position. Every condition that depends on the match being
 //! assembled is marked as such, so that the matcher settles it per candidate row rather than once per
 //! partition - which after every match would be quadratic.
-static vector<unique_ptr<Expression>>
-BuildMatcherInputs(BoundSelectNode &define_node, const vector<MatchRecognizeNavigation> &navigations,
-                   vector<MatchRecognizeAggregate> &aggregates, TableIndex match_number_index,
-                   vector<unique_ptr<Expression>> &conditions, MatchRecognizeFunctionData &match_data) {
-	vector<unique_ptr<Expression>> children;
+static std::vector<std::unique_ptr<Expression>>
+BuildMatcherInputs(BoundSelectNode &define_node, const std::vector<MatchRecognizeNavigation> &navigations,
+                   std::vector<MatchRecognizeAggregate> &aggregates, TableIndex match_number_index,
+                   std::vector<std::unique_ptr<Expression>> &conditions, MatchRecognizeFunctionData &match_data) {
+	std::vector<std::unique_ptr<Expression>> children;
 	expression_map_t<idx_t> child_index;
 
 	// a navigated column is one the matcher fills in per row, so where it sits among the ones it is
 	// handed is what the navigation descriptor names
-	unordered_set<idx_t> navigation_fields;
+	irs::containers::NodeHashSet<idx_t> navigation_fields;
 	for (auto &navigation : navigations) {
 		if (navigation.classifier) {
 			// the matcher supplies the classifier itself, in a field placed once its own are counted
 			continue;
 		}
 		auto &projected = define_node.select_list[navigation.column];
-		unique_ptr<Expression> column = make_uniq<BoundColumnRefExpression>(
+		std::unique_ptr<Expression> column = std::make_unique<BoundColumnRefExpression>(
 		    projected->GetAlias(), projected->GetReturnType(),
 		    ColumnBinding(define_node.projection_index, ProjectionIndex(navigation.column)));
 		const auto field = AddMatcherInput(column, children, child_index);
@@ -522,7 +521,7 @@ BuildMatcherInputs(BoundSelectNode &define_node, const vector<MatchRecognizeNavi
 
 	// an aggregate reads its operand off the rows the matcher has mapped, so the operand is one of the
 	// columns it is handed, the same as a navigation's is
-	vector<optional_idx> aggregate_operands;
+	std::vector<optional_idx> aggregate_operands;
 	for (auto &aggregate : aggregates) {
 		if (!aggregate.column.IsValid()) {
 			// COUNT(*) reads no column: what it counts is the rows themselves
@@ -530,7 +529,7 @@ BuildMatcherInputs(BoundSelectNode &define_node, const vector<MatchRecognizeNavi
 			continue;
 		}
 		auto &projected = define_node.select_list[aggregate.column.GetIndex()];
-		unique_ptr<Expression> column = make_uniq<BoundColumnRefExpression>(
+		std::unique_ptr<Expression> column = std::make_unique<BoundColumnRefExpression>(
 		    projected->GetAlias(), projected->GetReturnType(),
 		    ColumnBinding(define_node.projection_index, ProjectionIndex(aggregate.column.GetIndex())));
 		aggregate_operands.emplace_back(AddMatcherInput(column, children, child_index));
@@ -542,7 +541,7 @@ BuildMatcherInputs(BoundSelectNode &define_node, const vector<MatchRecognizeNavi
 	// the matcher's own fields come after the ones the plan supplies: the match number first, then one
 	// per aggregate for the value it folds to
 	match_data.match_number_field = children.size();
-	unordered_set<idx_t> aggregate_fields;
+	irs::containers::NodeHashSet<idx_t> aggregate_fields;
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		const auto field = match_data.match_number_field + aggregates[i].slot;
 		match_data.aggregates.push_back(MatchRecognizeFunctionData::Aggregate {
@@ -564,13 +563,13 @@ BuildMatcherInputs(BoundSelectNode &define_node, const vector<MatchRecognizeNavi
 		bool reads_match_number = false;
 		bool reads_navigation = false;
 		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    condition, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &child) {
+		    condition, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &child) {
 			    if (colref.Binding().table_index != match_number_index) {
 				    return;
 			    }
 			    // the match number is the first of them, an aggregate's value one of the rest
 			    const auto slot = colref.Binding().column_index;
-			    child = make_uniq<BoundReferenceExpression>(colref.GetAlias(), colref.GetReturnType(),
+			    child = std::make_unique<BoundReferenceExpression>(colref.GetAlias(), colref.GetReturnType(),
 			                                                match_data.match_number_field + slot);
 			    reads_match_number = reads_match_number || slot == 0;
 		    });
@@ -601,10 +600,10 @@ static void ReserveNodeIndexes(Binder &binder, BoundSelectNode &node) {
 //! The names the clause reports of its own, which the output node below reads
 struct MatchRecognizeReportedNames {
 	//! What the clause partitioned by, under the name it was spelled with
-	vector<Identifier> partitions;
+	std::vector<Identifier> partitions;
 	//! The columns ALL ROWS PER MATCH reports ahead of the rest of the input: what the clause
 	//! partitioned by, then what it ordered by
-	vector<Identifier> leading;
+	std::vector<Identifier> leading;
 };
 
 //! Taken before hoisting rewrites where the partitioning is computed, so the names are the ones the
@@ -638,14 +637,14 @@ static MatchRecognizeReportedNames CollectReportedNames(const MatchRecognizeConf
 }
 
 struct MatchRecognizeWindowInputs {
-	unique_ptr<MatchRecognizeFunctionData> match_data;
-	vector<unique_ptr<Expression>> children;
-	vector<unique_ptr<Expression>> partitions;
-	vector<BoundOrderByNode> orders;
+	std::unique_ptr<MatchRecognizeFunctionData> match_data;
+	std::vector<std::unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> partitions;
+	std::vector<BoundOrderByNode> orders;
 };
 
 //! Everything the matcher needs that comes from the clause rather than from binding its expressions
-static void FinishMatchData(const MatchRecognizeConfig &config, vector<string> define_symbols,
+static void FinishMatchData(const MatchRecognizeConfig &config, std::vector<std::string> define_symbols,
                             MatchRecognizeFunctionData &match_data) {
 	match_data.symbols = std::move(define_symbols);
 	// the matcher compares symbols on every candidate row, so a pattern leaf carries an index into the
@@ -671,13 +670,13 @@ static void FinishMatchData(const MatchRecognizeConfig &config, vector<string> d
 
 //! The pattern window, and the unnest above it. The window reports every match a row takes part in, so
 //! unnesting gives overlapping matches a row each and drops the rows that matched nothing.
-static unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientContext &context, BoundStatement bound_define,
+static std::unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientContext &context, BoundStatement bound_define,
                                                 TableIndex rows_index, MatchRecognizeWindowInputs inputs,
-                                                GeneratedNames &names, const string &spans_column,
-                                                const string &state_column, bool unmatched) {
-	auto bound_window = make_uniq<BoundWindowExpression>(
+                                                GeneratedNames &names, const std::string &spans_column,
+                                                const std::string &state_column, bool unmatched) {
+	auto bound_window = std::make_unique<BoundWindowExpression>(
 	    WindowMatchRecognizeExecutor::ResultType(), nullptr,
-	    make_uniq<BoundWindowFunction>(MatchRecognizeFun::GetFunction()), std::move(inputs.match_data));
+	    std::make_unique<BoundWindowFunction>(MatchRecognizeFun::GetFunction()), std::move(inputs.match_data));
 	bound_window->GetChildrenMutable() = std::move(inputs.children);
 	bound_window->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 	bound_window->WindowEndMutable() = WindowBoundary::UNBOUNDED_FOLLOWING;
@@ -685,7 +684,7 @@ static unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientContext &c
 	bound_window->OrderByMutable() = std::move(inputs.orders);
 
 	const auto window_index = binder.GenerateTableIndex();
-	auto logical_window = make_uniq<LogicalWindow>(window_index);
+	auto logical_window = std::make_unique<LogicalWindow>(window_index);
 	logical_window->expressions.push_back(std::move(bound_window));
 	logical_window->AddChild(std::move(bound_define.plan));
 
@@ -704,33 +703,33 @@ static unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientContext &c
 	                                             {WindowMatchRecognizeExecutor::ResultType()});
 
 	auto unnest_node =
-	    MakeSelectNode(make_uniq<BoundRefWrapper>(std::move(bound_window_result), std::move(spans_binder)));
-	auto spans_star = make_uniq<StarExpression>();
+	    MakeSelectNode(std::make_unique<BoundRefWrapper>(std::move(bound_window_result), std::move(spans_binder)));
+	auto spans_star = std::make_unique<StarExpression>();
 	spans_star->ExcludeListMutable().insert(QualifiedColumnName(Identifier(spans_column)));
 	unnest_node->select_list.push_back(std::move(spans_star));
 
-	unique_ptr<ParsedExpression> spans = make_uniq<ColumnRefExpression>(Identifier(spans_column));
+	std::unique_ptr<ParsedExpression> spans = std::make_unique<ColumnRefExpression>(Identifier(spans_column));
 	if (unmatched) {
 		// unnesting drops a row whose list is empty, which is every row in no match. WITH UNMATCHED
 		// ROWS keeps those, with nothing where the match would be.
-		vector<unique_ptr<ParsedExpression>> length;
+		std::vector<std::unique_ptr<ParsedExpression>> length;
 		length.push_back(spans->Copy());
 		CaseCheck matched;
-		matched.when_expr = make_uniq<ComparisonExpression>(ExpressionType::COMPARE_GREATERTHAN,
-		                                                    make_uniq<FunctionExpression>("len", std::move(length)),
+		matched.when_expr = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_GREATERTHAN,
+		                                                    std::make_unique<FunctionExpression>("len", std::move(length)),
 		                                                    ConstantExpression::Integer(0));
 		matched.then_expr = spans->Copy();
-		vector<unique_ptr<ParsedExpression>> nothing;
-		nothing.push_back(make_uniq<CastExpression>(ListType::GetChildType(WindowMatchRecognizeExecutor::ResultType()),
+		std::vector<std::unique_ptr<ParsedExpression>> nothing;
+		nothing.push_back(std::make_unique<CastExpression>(ListType::GetChildType(WindowMatchRecognizeExecutor::ResultType()),
 		                                            ConstantExpression::Null()));
-		auto keep_row = make_uniq<CaseExpression>();
+		auto keep_row = std::make_unique<CaseExpression>();
 		keep_row->CaseChecksMutable().push_back(std::move(matched));
-		keep_row->ElseMutable() = make_uniq<FunctionExpression>("list_value", std::move(nothing));
+		keep_row->ElseMutable() = std::make_unique<FunctionExpression>("list_value", std::move(nothing));
 		spans = std::move(keep_row);
 	}
-	vector<unique_ptr<ParsedExpression>> spans_argument;
+	std::vector<std::unique_ptr<ParsedExpression>> spans_argument;
 	spans_argument.push_back(std::move(spans));
-	auto unnest_spans = make_uniq<FunctionExpression>("unnest", std::move(spans_argument));
+	auto unnest_spans = std::make_unique<FunctionExpression>("unnest", std::move(spans_argument));
 	unnest_spans->SetAlias(Identifier(state_column));
 	unnest_node->select_list.push_back(std::move(unnest_spans));
 	return unnest_node;
@@ -738,10 +737,10 @@ static unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientContext &c
 
 //! Report this only on a row that is part of a match: WITH UNMATCHED ROWS carries the rows that are
 //! not, and those have no match for a measure to be about.
-static unique_ptr<ParsedExpression> OnlyWhenMatchedRow(const string &state, unique_ptr<ParsedExpression> value) {
-	auto matched = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
-	                                             make_uniq<ColumnRefExpression>(Identifier(state)));
-	auto result = make_uniq<CaseExpression>();
+static std::unique_ptr<ParsedExpression> OnlyWhenMatchedRow(const std::string &state, std::unique_ptr<ParsedExpression> value) {
+	auto matched = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
+	                                             std::make_unique<ColumnRefExpression>(Identifier(state)));
+	auto result = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = std::move(matched);
 	check.then_expr = std::move(value);
@@ -753,25 +752,25 @@ static unique_ptr<ParsedExpression> OnlyWhenMatchedRow(const string &state, uniq
 //! How the output names what the measures computed: the name the user gave it, which the output
 //! reports, and the internal one the projections below refer to it by
 struct MatchRecognizeMeasureNames {
-	vector<Identifier> aliases;
-	vector<string> columns;
+	std::vector<Identifier> aliases;
+	std::vector<std::string> columns;
 };
 
 //! The rows the clause reports, out of the rows its measures were computed over
-static unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config, unique_ptr<SelectNode> select_node,
+static std::unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config, std::unique_ptr<SelectNode> select_node,
                                               const MatchRecognizeMeasureNames &measures,
-                                              const vector<Identifier> &partition_names,
-                                              const vector<Identifier> &leading_columns,
-                                              const HoistedInputRefs &input_refs, const string &state_column,
+                                              const std::vector<Identifier> &partition_names,
+                                              const std::vector<Identifier> &leading_columns,
+                                              const HoistedInputRefs &input_refs, const std::string &state_column,
                                               bool has_exclusion) {
 	auto measures_select = MakeSelectStatement(std::move(select_node));
-	auto output_node = MakeSelectNode(make_uniq<SubqueryRef>(std::move(measures_select)));
+	auto output_node = MakeSelectNode(std::make_unique<SubqueryRef>(std::move(measures_select)));
 	// a row in no match has no measures to report, only itself
 	const auto unmatched = config.rows_per_match == MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED;
 	// both shapes report the measures after the columns that identify the match
-	vector<unique_ptr<ParsedExpression>> measure_list;
+	std::vector<std::unique_ptr<ParsedExpression>> measure_list;
 	for (idx_t i = 0; i < measures.columns.size(); i++) {
-		unique_ptr<ParsedExpression> measure = make_uniq<ColumnRefExpression>(Identifier(measures.columns[i]));
+		std::unique_ptr<ParsedExpression> measure = std::make_unique<ColumnRefExpression>(Identifier(measures.columns[i]));
 		if (unmatched) {
 			measure = OnlyWhenMatchedRow(state_column, std::move(measure));
 		}
@@ -781,7 +780,7 @@ static unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config
 	if (MatchRecognizeReportsRows(config.rows_per_match)) {
 		// the matcher's state has served the measures and the filter, and stops here, as do the columns
 		// the projections below read the clause's own values by
-		auto output_star = make_uniq<StarExpression>();
+		auto output_star = std::make_unique<StarExpression>();
 		output_star->ExcludeListMutable().insert(QualifiedColumnName(Identifier(state_column)));
 		for (auto &entry : input_refs.columns) {
 			output_star->ExcludeListMutable().insert(QualifiedColumnName(Identifier(entry.second)));
@@ -794,7 +793,7 @@ static unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config
 		// ONE ROW PER MATCH shape when a query is toggled between the two
 		for (auto &column : leading_columns) {
 			output_star->ExcludeListMutable().insert(QualifiedColumnName(column));
-			output_node->select_list.push_back(make_uniq<ColumnRefExpression>(column));
+			output_node->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
 		}
 		for (auto &measure : measure_list) {
 			output_node->select_list.push_back(std::move(measure));
@@ -820,24 +819,22 @@ static unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config
 		// an excluded row still belongs to the match, so it is dropped here rather than before the
 		// measures: the aggregates over the match have to have seen it. A row in no match is excluded
 		// by nothing, which is not the same as being excluded.
-		unique_ptr<ParsedExpression> keep;
+		std::unique_ptr<ParsedExpression> keep;
 		if (has_exclusion) {
-			keep = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+			keep = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
 			                                     MatchRecognizeStateField(state_column, "is_excluded"));
 			if (unmatched) {
 				// a row in no match is excluded from nothing, and its state has no field to read
-				auto no_match = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-				                                              make_uniq<ColumnRefExpression>(Identifier(state_column)));
-				keep = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(no_match),
+				auto no_match = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
+				                                              std::make_unique<ColumnRefExpression>(Identifier(state_column)));
+				keep = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(no_match),
 				                                        std::move(keep));
 			}
 		}
 		if (config.rows_per_match == MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY) {
-			auto not_empty = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+			auto not_empty = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
 			                                               MatchRecognizeStateField(state_column, "is_empty"));
-			keep = keep ? unique_ptr<ParsedExpression>(make_uniq<ConjunctionExpression>(
-			                  ExpressionType::CONJUNCTION_AND, std::move(keep), std::move(not_empty)))
-			            : unique_ptr<ParsedExpression>(std::move(not_empty));
+			keep = ConjunctionExpression::Conjoin(std::move(keep), std::move(not_empty));
 		}
 		output_node->where_clause = std::move(keep);
 	} else {
@@ -850,12 +847,12 @@ static unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &config
 //! One condition per pattern variable, in the order the matcher's symbols are numbered. A variable the
 //! PATTERN mentions but no DEFINE defines matches every row - or, under DEFINE AUTO, the column of the
 //! same name reading as true.
-static vector<unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineBinder &condition_binder,
+static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineBinder &condition_binder,
                                                            MatchRecognizeConfig &config,
                                                            const MatchRecognizeSymbols &symbols,
                                                            case_insensitive_set_t &pattern_symbols,
-                                                           vector<string> &define_symbols) {
-	vector<unique_ptr<Expression>> conditions;
+                                                           std::vector<std::string> &define_symbols) {
+	std::vector<std::unique_ptr<Expression>> conditions;
 	for (auto &expr : config.defines_expression_list) {
 		auto define_name = expr->GetAlias().GetIdentifierName();
 		D_ASSERT(!define_name.empty());
@@ -869,7 +866,7 @@ static vector<unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineB
 		}
 		condition_binder.BeginDefine(define_name);
 		// the matcher reads a condition as a boolean, so the plan has to produce one
-		unique_ptr<ParsedExpression> condition = make_uniq<CastExpression>(LogicalType::BOOLEAN, std::move(expr));
+		std::unique_ptr<ParsedExpression> condition = std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::move(expr));
 		conditions.push_back(condition_binder.Bind(condition));
 		pattern_symbols.insert(define_name);
 		define_symbols.push_back(MatchRecognizeDefineColumn(define_name));
@@ -883,17 +880,17 @@ static vector<unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineB
 		        Identifier(MatchRecognizeDefineColumn(colref.GetColumnName().GetIdentifierName()))};
 	    });
 
-	vector<string> undefined_symbols;
+	std::vector<std::string> undefined_symbols;
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
 	    *config.pattern, [&](const ColumnRefExpression &colref) {
 		    auto column_name = colref.ColumnNames()[0].GetIdentifierName();
 		    for (auto &existing : define_symbols) {
-			    if (StringUtil::CIEquals(existing, column_name)) {
+			    if (absl::EqualsIgnoreCase(existing, column_name)) {
 				    return;
 			    }
 		    }
 		    for (auto &existing : undefined_symbols) {
-			    if (StringUtil::CIEquals(existing, column_name)) {
+			    if (absl::EqualsIgnoreCase(existing, column_name)) {
 				    return;
 			    }
 		    }
@@ -902,12 +899,12 @@ static vector<unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineB
 	for (auto &column_name : undefined_symbols) {
 		define_symbols.push_back(column_name);
 		const auto symbol = MatchRecognizeSymbolName(column_name);
-		unique_ptr<ParsedExpression> condition;
+		std::unique_ptr<ParsedExpression> condition;
 		if (config.define_auto) {
 			condition =
-			    make_uniq<CastExpression>(LogicalType::BOOLEAN, make_uniq<ColumnRefExpression>(Identifier(symbol)));
+			    std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::make_unique<ColumnRefExpression>(Identifier(symbol)));
 		} else {
-			condition = make_uniq<CastExpression>(LogicalType::BOOLEAN, ConstantExpression::Boolean(true));
+			condition = std::make_unique<CastExpression>(LogicalType::BOOLEAN, ConstantExpression::Boolean(true));
 		}
 		condition_binder.BeginDefine(symbol);
 		conditions.push_back(condition_binder.Bind(condition));
@@ -939,7 +936,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	}
 	// a correlated reference is the surrounding query's to resolve, so it is carried out to it
 	MoveCorrelatedExpressions(*input_binder);
-	auto input_ref = make_uniq<BoundRefWrapper>(std::move(bound_input), std::move(input_binder));
+	auto input_ref = std::make_unique<BoundRefWrapper>(std::move(bound_input), std::move(input_binder));
 
 	// The matcher's state travels between the select nodes below in a column of its own. Every generated
 	// column is named apart from the input's and from each other, which is also what keeps two stacked
@@ -948,8 +945,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// names take ownership of the set
 	const case_insensitive_set_t input_column_names = input_names;
 	GeneratedNames names(std::move(input_names));
-	const string state_column = names.Reserve("__pattern_window");
-	const string spans_column = names.Reserve(state_column + "_spans");
+	const std::string state_column = names.Reserve("__pattern_window");
+	const std::string spans_column = names.Reserve(absl::StrCat(state_column, "_spans"));
 	HoistedInputRefs input_refs(names, input_column_names, input_tables);
 
 	const auto symbols = CollectSymbols(*ref.config);
@@ -965,11 +962,11 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// the input's columns addressable by position: a base table hands out a column binding only once
 	// something has asked for that column.
 	auto refs_node = MakeSelectNode(std::move(input_ref));
-	refs_node->select_list.push_back(make_uniq<StarExpression>());
+	refs_node->select_list.push_back(std::make_unique<StarExpression>());
 	for (auto &expr : input_refs.select_list) {
 		refs_node->select_list.push_back(std::move(expr));
 	}
-	unique_ptr<TableRef> input_table = make_uniq<SubqueryRef>(MakeSelectStatement(std::move(refs_node)));
+	std::unique_ptr<TableRef> input_table = std::make_unique<SubqueryRef>(MakeSelectStatement(std::move(refs_node)));
 
 	auto window_template = BuildWindowTemplate(*ref.config);
 
@@ -990,20 +987,20 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 			const ColumnBinding source(binding->GetIndex(), ProjectionIndex(i));
 			input_columns[source] = define_node.select_list.size();
 			define_node.select_list.push_back(
-			    make_uniq<BoundColumnRefExpression>(column_names[i], column_types[i], source));
+			    std::make_unique<BoundColumnRefExpression>(column_names[i], column_types[i], source));
 			define_node.names.push_back(column_names[i]);
 			define_node.types.push_back(column_types[i]);
 		}
 	}
 
-	vector<string> hidden_columns;
-	vector<MatchRecognizeNavigation> navigations;
-	vector<MatchRecognizeAggregate> condition_aggregates;
+	std::vector<std::string> hidden_columns;
+	std::vector<MatchRecognizeNavigation> navigations;
+	std::vector<MatchRecognizeAggregate> condition_aggregates;
 	// MATCH_NUMBER() is the one thing a condition reads that the plan does not supply. Until the field
 	// it lands in is known it is a column of a table no operator produces - a column rather than a
 	// reference, so that it is captured out of a lambda body the way any other value is.
 	const auto match_number_index = GenerateTableIndex();
-	unique_ptr<Expression> match_number_ref = make_uniq<BoundColumnRefExpression>(
+	std::unique_ptr<Expression> match_number_ref = std::make_unique<BoundColumnRefExpression>(
 	    Identifier("match_number"), LogicalType::UBIGINT, ColumnBinding(match_number_index, ProjectionIndex(0)));
 
 	MatchRecognizeConditionInputs inputs {define_node, match_number_index, hidden_columns,
@@ -1012,14 +1009,14 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	MatchRecognizeDefineBinder condition_binder(*define_binder, context, define_node, inputs, *window_template,
 	                                            symbols.qualifying, input_refs.universal, match_number_ref);
 	case_insensitive_set_t pattern_symbols;
-	vector<string> define_symbols;
+	std::vector<std::string> define_symbols;
 	auto define_conditions =
 	    BindDefineConditions(condition_binder, *ref.config, symbols, pattern_symbols, define_symbols);
 
 	const auto measure_symbols = BuildMeasureSymbols(pattern_symbols, ref.config->subsets);
 
 	// PREV() and NEXT() in MEASURES walk the matcher's input, so they are computed down here too
-	vector<unique_ptr<ParsedExpression>> measure_navigation;
+	std::vector<std::unique_ptr<ParsedExpression>> measure_navigation;
 	for (auto &expr : ref.config->measures_expression_list) {
 		HoistMeasureNavigation(expr, *window_template, measure_symbols, input_refs.universal, measure_navigation,
 		                       names);
@@ -1032,10 +1029,10 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		}
 	}
 
-	auto match_data = make_uniq<MatchRecognizeFunctionData>();
+	auto match_data = std::make_unique<MatchRecognizeFunctionData>();
 
 	// the frame the matcher walks is evaluated over the same projection the conditions are
-	vector<unique_ptr<Expression>> bound_partitions;
+	std::vector<std::unique_ptr<Expression>> bound_partitions;
 	for (auto &expr : ref.config->partition_expressions) {
 		auto partition = expr->Copy();
 		condition_binder.BeginFrame(MatchRecognizeScope::PARTITION_BY);
@@ -1043,7 +1040,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		RejectMatcherFields(*bound_partitions.back(), match_number_index, "PARTITION BY");
 	}
 	auto &order_config = DBConfig::GetConfig(context);
-	vector<BoundOrderByNode> bound_orders;
+	std::vector<BoundOrderByNode> bound_orders;
 	for (auto &order : ref.config->order_by_expressions) {
 		auto expr = order.expression->Copy();
 		// an ordering the query left unsaid is resolved here rather than reaching the sorter unresolved
@@ -1091,7 +1088,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// table ref and planning a node are the Binder's own to do.
 	const auto all_rows = MatchRecognizeReportsRows(ref.config->rows_per_match);
 	auto measures_binder = Binder::CreateBinder(context, this);
-	auto spans_ref = make_uniq<SubqueryRef>(MakeSelectStatement(std::move(spans_node)));
+	auto spans_ref = std::make_unique<SubqueryRef>(MakeSelectStatement(std::move(spans_node)));
 
 	BoundSelectNode measures;
 	measures.from_table = measures_binder->Bind(*spans_ref);
@@ -1106,7 +1103,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 			if (hidden.count(column_names[i].GetIdentifierName())) {
 				continue;
 			}
-			measures.select_list.push_back(make_uniq<BoundColumnRefExpression>(
+			measures.select_list.push_back(std::make_unique<BoundColumnRefExpression>(
 			    column_names[i], column_types[i], ColumnBinding(binding->GetIndex(), ProjectionIndex(i))));
 			measures.names.push_back(column_names[i]);
 			measures.types.push_back(column_types[i]);
@@ -1131,7 +1128,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		for (auto &expr : ref.config->measures_expression_list) {
 			D_ASSERT(!expr->GetAlias().empty());
 			measure_names.aliases.push_back(expr->GetAlias());
-			measure_names.columns.push_back(names.Reserve("__mr_measure_" + to_string(measure_names.columns.size())));
+			measure_names.columns.push_back(names.Reserve(absl::StrCat("__mr_measure_", measure_names.columns.size())));
 			auto bound = measure_expression_binder.Bind(expr);
 			// one more measure is now there to be named by the ones after it
 			measures.bound_column_count++;
@@ -1154,8 +1151,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	output_binder->bind_context.AddGenericBinding(measures.GetRootIndex(), Identifier(names.Reserve("__mr_measures")),
 	                                              bound_measures.names, bound_measures.types);
 
-	auto select_node = MakeSelectNode(make_uniq<BoundRefWrapper>(std::move(bound_measures), std::move(output_binder)));
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+	auto select_node = MakeSelectNode(std::make_unique<BoundRefWrapper>(std::move(bound_measures), std::move(output_binder)));
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 
 	select_node = BuildOutputNode(*ref.config, std::move(select_node), measure_names, reported.partitions,
 	                              reported.leading, input_refs, state_column, has_exclusion);

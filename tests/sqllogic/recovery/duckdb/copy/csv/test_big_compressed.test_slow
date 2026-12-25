@@ -1,13 +1,42 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+
+statement ok
+CALL dbgen(sf=0.01, suffix='_small');
+
+statement ok
+COPY lineitem_small TO '${__TEST_DIR__}/lineitem_small.csv.gz';
+
+statement ok
+SET temp_directory='';
+
+statement ok
+CREATE TABLE lineitem_reload(l_orderkey INTEGER NOT NULL, l_partkey INTEGER NOT NULL, l_suppkey INTEGER NOT NULL, l_linenumber INTEGER NOT NULL, l_quantity DECIMAL(15,2) NOT NULL, l_extendedprice DECIMAL(15,2) NOT NULL, l_discount DECIMAL(15,2) NOT NULL, l_tax DECIMAL(15,2) NOT NULL, l_returnflag VARCHAR NOT NULL, l_linestatus VARCHAR NOT NULL, l_shipdate DATE NOT NULL, l_commitdate DATE NOT NULL, l_receiptdate DATE NOT NULL, l_shipinstruct VARCHAR NOT NULL, l_shipmode VARCHAR NOT NULL, l_comment VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO lineitem_reload FROM '${__TEST_DIR__}/lineitem_small.csv.gz';
+
+query
+SELECT count(*) FROM lineitem_reload;
+----
+count
+60175
+
+query
+SELECT * FROM lineitem_small EXCEPT ALL SELECT * FROM lineitem_reload;
+----
+l_orderkey	l_partkey	l_suppkey	l_linenumber	l_quantity	l_extendedprice	l_discount	l_tax	l_returnflag	l_linestatus	l_shipdate	l_commitdate	l_receiptdate	l_shipinstruct	l_shipmode	l_comment
+
+statement ok
+RESET temp_directory;
+
+mode skip https://github.com/serenedb/serenedb/issues/4180
 
 # description: Test scan over multiple compressed big csv files
 
 # This test is way too slow to run on CI, generating a SF100 TPC-H lineitem file takes a LOT of time.
 # Still useful to check for problems locally.
-mode skip instable
+
 statement ok
 CALL dbgen(sf=100);
 
@@ -28,3 +57,5 @@ query
 select count(*) from lineitem_2
 ----
 600037902
+
+mode unskip

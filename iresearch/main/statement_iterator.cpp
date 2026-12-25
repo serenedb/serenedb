@@ -58,7 +58,7 @@ bool StatementIterator::HasMore() {
 	return source.HasMore();
 }
 
-unique_ptr<SQLStatement> StatementIterator::GetStatementInternal(optional_ptr<ClientContextLock> lock,
+std::unique_ptr<SQLStatement> StatementIterator::GetStatementInternal(optional_ptr<ClientContextLock> lock,
                                                                  bool profile_statement) {
 	// Drain the current peel's expansion first.
 	if (buffer_cursor < buffer.size()) {
@@ -98,15 +98,15 @@ unique_ptr<SQLStatement> StatementIterator::GetStatementInternal(optional_ptr<Cl
 	return statement;
 }
 
-unique_ptr<SQLStatement> StatementIterator::GetStatement() {
+std::unique_ptr<SQLStatement> StatementIterator::GetStatement() {
 	return GetStatementInternal(nullptr, false);
 }
 
-unique_ptr<SQLStatement> StatementIterator::GetStatementForExecution() {
+std::unique_ptr<SQLStatement> StatementIterator::GetStatementForExecution() {
 	return GetStatementInternal(nullptr, true);
 }
 
-unique_ptr<SQLStatement> StatementIterator::GetStatementForExecutionWithLock(ClientContextLock &lock) {
+std::unique_ptr<SQLStatement> StatementIterator::GetStatementForExecutionWithLock(ClientContextLock &lock) {
 	return GetStatementInternal(&lock, true);
 }
 

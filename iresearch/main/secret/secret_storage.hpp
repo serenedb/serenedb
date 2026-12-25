@@ -32,7 +32,7 @@ class SecretStorage {
 	friend class SecretManager;
 
 public:
-	explicit SecretStorage(const string &name, const int64_t tie_break_offset)
+	explicit SecretStorage(const std::string &name, const int64_t tie_break_offset)
 	    : storage_name(name), tie_break_offset(tie_break_offset), persistent(false) {};
 	virtual ~SecretStorage() = default;
 
@@ -47,23 +47,23 @@ public:
 	//! SecretStorage API
 
 	//! Get the storage name (e.g. local_file, :memory:)
-	virtual string &GetName() {
+	virtual std::string &GetName() {
 		return storage_name;
 	};
 
 	//! Store a secret
-	virtual unique_ptr<SecretEntry> StoreSecret(unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
+	virtual std::unique_ptr<SecretEntry> StoreSecret(std::unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
 	                                            optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
 	//! Get all secrets
-	virtual vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
+	virtual std::vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
 	//! Drop secret by name
 	virtual void DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
 	                              optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
 	//! Get best match
-	virtual SecretMatch LookupSecret(const string &path, const string &type,
+	virtual SecretMatch LookupSecret(const std::string &path, const std::string &type,
 	                                 optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
 	//! Get a secret by name
-	virtual unique_ptr<SecretEntry> GetSecretByName(const string &name,
+	virtual std::unique_ptr<SecretEntry> GetSecretByName(const std::string &name,
 	                                                optional_ptr<CatalogTransaction> transaction = nullptr) = 0;
 
 	//! Returns include_in_lookups, used to create secret storage
@@ -71,18 +71,18 @@ public:
 		return true;
 	}
 
-	virtual bool Persistent() const {
+	bool Persistent() const {
 		return persistent;
 	}
 
 protected:
 	//! Helper function to select the best matching secret within a storage. Tie-breaks within a storage are broken
 	//! by secret name by default.
-	static SecretMatch SelectBestMatch(SecretEntry &secret_entry, const string &path, int64_t offset,
+	static SecretMatch SelectBestMatch(SecretEntry &secret_entry, const std::string &path, int64_t offset,
 	                                   SecretMatch &current_best);
 
 	//! Name of the storage backend (e.g. temporary, file, etc)
-	string storage_name;
+	std::string storage_name;
 	//! Offset associated to this storage for tie-breaking secrets between storages
 	const int64_t tie_break_offset;
 	//! Whether entries in this storage will survive duckdb reboots
@@ -92,32 +92,32 @@ protected:
 //! In-memory secret storage owned by a single transaction
 class TransactionSecretStorage : public SecretStorage {
 public:
-	explicit TransactionSecretStorage(const string &name_p);
+	explicit TransactionSecretStorage(const std::string &name_p);
 	~TransactionSecretStorage() override;
 
 public:
-	unique_ptr<SecretEntry> StoreSecret(unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
+	std::unique_ptr<SecretEntry> StoreSecret(std::unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
 	                                    optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
+	std::vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
 	void DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
 	                      optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	SecretMatch LookupSecret(const string &path, const string &type,
+	SecretMatch LookupSecret(const std::string &path, const std::string &type,
 	                         optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	unique_ptr<SecretEntry> GetSecretByName(const string &name,
+	std::unique_ptr<SecretEntry> GetSecretByName(const std::string &name,
 	                                        optional_ptr<CatalogTransaction> transaction = nullptr) override;
 
 private:
-	mutex lock;
-	identifier_map_t<unique_ptr<SecretEntry>> secrets;
+	absl::Mutex lock;
+	identifier_map_t<std::unique_ptr<SecretEntry>> secrets;
 };
 
 //! Wrapper struct around a SecretEntry to allow storing it
 struct SecretCatalogEntry : public InCatalogEntry {
 public:
-	SecretCatalogEntry(unique_ptr<const BaseSecret> secret_p, Catalog &catalog);
+	SecretCatalogEntry(std::unique_ptr<const BaseSecret> secret_p, Catalog &catalog);
 
 	//! The secret to store in a catalog
-	unique_ptr<SecretEntry> secret;
+	std::unique_ptr<SecretEntry> secret;
 };
 
 //! A secret storage whose secrets are scoped to the calling connection. It is registered once on the SecretManager but
@@ -130,19 +130,19 @@ public:
 //! aborted transaction is undone, like in the global storages.
 class ConnectionSecretStorage : public SecretStorage {
 public:
-	explicit ConnectionSecretStorage(const string &name_p) : SecretStorage(name_p, CONNECTION_STORAGE_OFFSET) {
+	explicit ConnectionSecretStorage(const std::string &name_p) : SecretStorage(name_p, CONNECTION_STORAGE_OFFSET) {
 		// persistent stays false (base default): these secrets are connection-lifetime only.
 	}
 
 public:
-	unique_ptr<SecretEntry> StoreSecret(unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
+	std::unique_ptr<SecretEntry> StoreSecret(std::unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
 	                                    optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
+	std::vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
 	void DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
 	                      optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	SecretMatch LookupSecret(const string &path, const string &type,
+	SecretMatch LookupSecret(const std::string &path, const std::string &type,
 	                         optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	unique_ptr<SecretEntry> GetSecretByName(const string &name,
+	std::unique_ptr<SecretEntry> GetSecretByName(const std::string &name,
 	                                        optional_ptr<CatalogTransaction> transaction = nullptr) override;
 };
 

@@ -1,0 +1,668 @@
+control substitution on
+
+# DOCS_TEST: store_sales
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE store_sales AS SELECT * FROM (VALUES
+    ('Lisbon', DATE '2025-03-03', 120),
+    ('Lisbon', DATE '2025-03-04', 150),
+    ('Lisbon', DATE '2025-03-05', 150),
+    ('Lisbon', DATE '2025-03-06', 90),
+    ('Lisbon', DATE '2025-03-07', 210),
+    ('Porto', DATE '2025-03-03', 80),
+    ('Porto', DATE '2025-03-04', 95),
+    ('Porto', DATE '2025-03-06', 60),
+    ('Porto', DATE '2025-03-07', 130)
+) AS t(store, day, revenue);
+
+# DOCS_TEST: running_total
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER (PARTITION BY store ORDER BY day) AS running_total
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	running_total
+Lisbon	2025-03-03	120	120
+Lisbon	2025-03-04	150	270
+Lisbon	2025-03-05	150	420
+Lisbon	2025-03-06	90	510
+Lisbon	2025-03-07	210	720
+Porto	2025-03-03	80	80
+Porto	2025-03-04	95	175
+Porto	2025-03-06	60	235
+Porto	2025-03-07	130	365
+
+# DOCS_TEST: rank
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, revenue,
+    row_number() OVER (ORDER BY revenue DESC, day) AS row_number,
+    rank() OVER w AS rank,
+    dense_rank() OVER w AS dense_rank
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue DESC)
+ORDER BY revenue DESC, day;
+----
+day	revenue	row_number	rank	dense_rank
+2025-03-07	210	1	1	1
+2025-03-04	150	2	2	2
+2025-03-05	150	3	2	2
+2025-03-03	120	4	4	3
+2025-03-06	90	5	5	4
+
+# DOCS_TEST: distribution
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, revenue,
+    ntile(2) OVER (ORDER BY revenue, day) AS half,
+    round(percent_rank() OVER w, 2) AS percent_rank,
+    round(cume_dist() OVER w, 2) AS cume_dist
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue)
+ORDER BY revenue, day;
+----
+day	revenue	half	percent_rank	cume_dist
+2025-03-06	90	1	0	0.2
+2025-03-03	120	1	0.25	0.4
+2025-03-04	150	1	0.5	0.8
+2025-03-05	150	2	0.5	0.8
+2025-03-07	210	2	1	1
+
+# DOCS_TEST: row_number_unordered
+
+# DOCS_TEST_BODY
+
+query
+SELECT row_number() OVER () AS row_number
+FROM store_sales
+ORDER BY 1
+LIMIT 3;
+----
+row_number
+1
+2
+3
+
+# DOCS_TEST: rowid
+
+# DOCS_TEST_BODY
+
+query
+SELECT rowid, store, day
+FROM store_sales
+ORDER BY rowid
+LIMIT 3;
+----
+rowid	store	day
+0	Lisbon	2025-03-03
+1	Lisbon	2025-03-04
+2	Lisbon	2025-03-05
+
+# DOCS_TEST: lag_lead
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    lag(revenue) OVER w AS previous,
+    revenue - lag(revenue) OVER w AS change,
+    lag(revenue, 2) OVER w AS two_rows_before,
+    lead(revenue, 1, 0) OVER w AS next_or_zero
+FROM store_sales
+WINDOW w AS (PARTITION BY store ORDER BY day)
+ORDER BY store, day;
+----
+store	day	revenue	previous	change	two_rows_before	next_or_zero
+Lisbon	2025-03-03	120	NULL	NULL	NULL	150
+Lisbon	2025-03-04	150	120	30	NULL	150
+Lisbon	2025-03-05	150	150	0	120	90
+Lisbon	2025-03-06	90	150	-60	150	210
+Lisbon	2025-03-07	210	90	120	150	0
+Porto	2025-03-03	80	NULL	NULL	NULL	95
+Porto	2025-03-04	95	80	15	NULL	60
+Porto	2025-03-06	60	95	-35	80	130
+Porto	2025-03-07	130	60	70	95	0
+
+# DOCS_TEST: lag_default_cast
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT lag(revenue, 1, 'none') OVER (ORDER BY day)
+FROM store_sales;
+----
+db error: ERROR: Could not convert string 'none' to INT32
+
+
+# DOCS_TEST: moving_average
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS avg_3_rows,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        RANGE BETWEEN INTERVAL 2 DAYS PRECEDING AND CURRENT ROW), 2) AS avg_3_days
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	avg_3_rows	avg_3_days
+Lisbon	2025-03-03	120	120	120
+Lisbon	2025-03-04	150	135	135
+Lisbon	2025-03-05	150	140	140
+Lisbon	2025-03-06	90	130	130
+Lisbon	2025-03-07	210	150	150
+Porto	2025-03-03	80	80	80
+Porto	2025-03-04	95	87.5	87.5
+Porto	2025-03-06	60	78.33	77.5
+Porto	2025-03-07	130	95	95
+
+# DOCS_TEST: first_last
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    first_value(revenue) OVER w AS first_day,
+    last_value(revenue) OVER w AS last_so_far,
+    last_value(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last_day,
+    nth_value(revenue, 2) OVER w AS second_day
+FROM store_sales
+WINDOW w AS (PARTITION BY store ORDER BY day)
+ORDER BY store, day;
+----
+store	day	revenue	first_day	last_so_far	last_day	second_day
+Lisbon	2025-03-03	120	120	120	210	NULL
+Lisbon	2025-03-04	150	120	150	210	150
+Lisbon	2025-03-05	150	120	150	210	150
+Lisbon	2025-03-06	90	120	90	210	150
+Lisbon	2025-03-07	210	120	210	210	150
+Porto	2025-03-03	80	80	80	130	NULL
+Porto	2025-03-04	95	80	95	130	95
+Porto	2025-03-06	60	80	60	130	95
+Porto	2025-03-07	130	80	130	130	95
+
+# DOCS_TEST: qualify
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue
+FROM store_sales
+QUALIFY row_number() OVER (PARTITION BY store ORDER BY revenue DESC, day) = 1
+ORDER BY store;
+----
+store	day	revenue
+Lisbon	2025-03-07	210
+Porto	2025-03-07	130
+
+# DOCS_TEST: group_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, sum(revenue) AS total
+FROM store_sales
+GROUP BY store
+ORDER BY store;
+----
+store	total
+Lisbon	720
+Porto	365
+
+# DOCS_TEST: share_of_total
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER (PARTITION BY store) AS store_total,
+    round(revenue * 100.0 / sum(revenue) OVER (PARTITION BY store), 1) AS percent
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	store_total	percent
+Lisbon	2025-03-03	120	720	16.7
+Lisbon	2025-03-04	150	720	20.8
+Lisbon	2025-03-05	150	720	20.8
+Lisbon	2025-03-06	90	720	12.5
+Lisbon	2025-03-07	210	720	29.2
+Porto	2025-03-03	80	365	21.9
+Porto	2025-03-04	95	365	26
+Porto	2025-03-06	60	365	16.4
+Porto	2025-03-07	130	365	35.6
+
+# DOCS_TEST: rank_groups
+
+# DOCS_TEST_BODY
+
+query
+SELECT store,
+    sum(revenue) AS total,
+    rank() OVER (ORDER BY sum(revenue) DESC) AS place
+FROM store_sales
+GROUP BY store
+ORDER BY place;
+----
+store	total	place
+Lisbon	720	1
+Porto	365	2
+
+# DOCS_TEST: order_by_window
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue
+FROM store_sales
+ORDER BY row_number() OVER (ORDER BY revenue DESC, day)
+LIMIT 2;
+----
+store	day	revenue
+Lisbon	2025-03-07	210
+Lisbon	2025-03-04	150
+
+# DOCS_TEST: where_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT store, day
+FROM store_sales
+WHERE row_number() OVER (PARTITION BY store ORDER BY day) = 1;
+----
+db error: ERROR: WHERE clause cannot contain window functions!
+
+
+# DOCS_TEST: orders
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders AS SELECT * FROM (VALUES
+    (DATE '2025-03-03', 'ana', 'tea'),
+    (DATE '2025-03-04', 'ben', 'coffee'),
+    (DATE '2025-03-05', 'ana', 'coffee'),
+    (DATE '2025-03-06', 'cy', 'tea'),
+    (DATE '2025-03-07', 'ben', 'tea'),
+    (DATE '2025-03-08', 'dee', 'coffee')
+) AS t(day, customer, product);
+
+# DOCS_TEST: distinct
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, customer,
+    count(customer) OVER (ORDER BY day) AS orders_so_far,
+    count(DISTINCT customer) OVER (ORDER BY day) AS customers_so_far
+FROM orders
+ORDER BY day;
+----
+day	customer	orders_so_far	customers_so_far
+2025-03-03	ana	1	1
+2025-03-04	ben	2	2
+2025-03-05	ana	3	2
+2025-03-06	cy	4	3
+2025-03-07	ben	5	3
+2025-03-08	dee	6	4
+
+# DOCS_TEST: order_by_argument
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, product,
+    mode(product ORDER BY day DESC) OVER (ORDER BY day) AS top_product
+FROM orders
+ORDER BY day;
+----
+day	product	top_product
+2025-03-03	tea	tea
+2025-03-04	coffee	coffee
+2025-03-05	coffee	coffee
+2025-03-06	tea	tea
+2025-03-07	tea	tea
+2025-03-08	coffee	coffee
+
+# DOCS_TEST: best_day
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    first_value(day ORDER BY revenue DESC, day) OVER (
+        PARTITION BY store
+        ORDER BY day) AS best_day_so_far,
+    first_value(day ORDER BY revenue DESC, day) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS best_day
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	best_day_so_far	best_day
+Lisbon	2025-03-03	120	2025-03-03	2025-03-07
+Lisbon	2025-03-04	150	2025-03-04	2025-03-07
+Lisbon	2025-03-05	150	2025-03-04	2025-03-07
+Lisbon	2025-03-06	90	2025-03-04	2025-03-07
+Lisbon	2025-03-07	210	2025-03-07	2025-03-07
+Porto	2025-03-03	80	2025-03-03	2025-03-07
+Porto	2025-03-04	95	2025-03-04	2025-03-07
+Porto	2025-03-06	60	2025-03-04	2025-03-07
+Porto	2025-03-07	130	2025-03-07	2025-03-07
+
+# DOCS_TEST: dense_rank_order_by
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT dense_rank(ORDER BY revenue) OVER ()
+FROM store_sales;
+----
+db error: ERROR: ORDER BY is not supported for the window function "dense_rank"
+
+
+# DOCS_TEST: readings
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE readings AS SELECT * FROM (VALUES
+    (1, 10.0),
+    (2, NULL),
+    (3, NULL),
+    (4, 16.0),
+    (5, NULL)
+) AS t(hour, temp);
+
+# DOCS_TEST: nulls
+
+# DOCS_TEST_BODY
+
+query
+SELECT hour, temp,
+    lag(temp) OVER w AS previous,
+    lag(temp IGNORE NULLS) OVER w AS previous_known,
+    last_value(temp IGNORE NULLS) OVER w AS last_known,
+    fill(temp) OVER w AS filled,
+    sum(temp) OVER w AS running_sum
+FROM readings
+WINDOW w AS (ORDER BY hour)
+ORDER BY hour;
+----
+hour	temp	previous	previous_known	last_known	filled	running_sum
+1	10.0	NULL	NULL	10.0	10.0	10.0
+2	NULL	10.0	10.0	10.0	12.0	10.0
+3	NULL	NULL	10.0	10.0	14.0	10.0
+4	16.0	NULL	10.0	16.0	16.0	26.0
+5	NULL	16.0	16.0	16.0	18.0	26.0
+
+# DOCS_TEST: aggregate_ignore_nulls_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT sum(temp IGNORE NULLS) OVER (ORDER BY hour)
+FROM readings;
+----
+db error: ERROR: RESPECT/IGNORE NULLS is not supported for windowed aggregates
+
+
+# DOCS_TEST: first_filter_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT first(revenue) FILTER (WHERE revenue > 100) OVER ()
+FROM store_sales;
+----
+db error: ERROR: FILTER is not implemented for the window function "first_value"
+
+
+# DOCS_TEST: list_filter
+
+# DOCS_TEST_BODY
+
+query
+SELECT hour,
+    list(temp) OVER w AS all_values,
+    list(temp) FILTER (WHERE temp IS NOT NULL) OVER w AS known_values
+FROM readings
+WINDOW w AS (ORDER BY hour)
+ORDER BY hour;
+----
+hour	all_values	known_values
+1	{10.0}	{10.0}
+2	{10.0,NULL}	{10.0}
+3	{10.0,NULL,NULL}	{10.0}
+4	{10.0,NULL,NULL,16.0}	{10.0,16.0}
+5	{10.0,NULL,NULL,16.0,NULL}	{10.0,16.0}
+
+# DOCS_TEST: partition_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day,
+    row_number() OVER (PARTITION BY store ORDER BY day) AS day_number
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	day_number
+Lisbon	2025-03-03	1
+Lisbon	2025-03-04	2
+Lisbon	2025-03-05	3
+Lisbon	2025-03-06	4
+Lisbon	2025-03-07	5
+Porto	2025-03-03	1
+Porto	2025-03-04	2
+Porto	2025-03-06	3
+Porto	2025-03-07	4
+
+# DOCS_TEST: peers
+
+# DOCS_TEST_BODY
+
+query
+SELECT revenue,
+    sum(revenue) OVER (ORDER BY revenue) AS range_default,
+    sum(revenue) OVER (
+        ORDER BY revenue
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rows_frame
+FROM store_sales
+WHERE store = 'Lisbon'
+ORDER BY revenue, rows_frame;
+----
+revenue	range_default	rows_frame
+90	90	90
+120	210	210
+150	510	360
+150	510	510
+210	720	720
+
+# DOCS_TEST: frame_order_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT sum(revenue) OVER (ORDER BY day ROWS BETWEEN 1 FOLLOWING AND 1 PRECEDING)
+FROM store_sales;
+----
+db error: ERROR: Frame starting from following row cannot have preceding rows
+
+
+# DOCS_TEST: range_keys_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT sum(revenue) OVER (ORDER BY day, store RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM store_sales;
+----
+db error: ERROR: RANGE frames must have only one ORDER BY expression
+
+
+# DOCS_TEST: rows_frame
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS sum_with_neighbours
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	sum_with_neighbours
+Lisbon	2025-03-03	120	270
+Lisbon	2025-03-04	150	420
+Lisbon	2025-03-05	150	390
+Lisbon	2025-03-06	90	450
+Lisbon	2025-03-07	210	300
+Porto	2025-03-03	80	175
+Porto	2025-03-04	95	235
+Porto	2025-03-06	60	285
+Porto	2025-03-07	130	190
+
+# DOCS_TEST: groups_frame
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, store, revenue,
+    sum(revenue) OVER (
+        ORDER BY day
+        GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) AS two_days
+FROM store_sales
+ORDER BY day, store;
+----
+day	store	revenue	two_days
+2025-03-03	Lisbon	120	200
+2025-03-03	Porto	80	200
+2025-03-04	Lisbon	150	445
+2025-03-04	Porto	95	445
+2025-03-05	Lisbon	150	395
+2025-03-06	Lisbon	90	300
+2025-03-06	Porto	60	300
+2025-03-07	Lisbon	210	490
+2025-03-07	Porto	130	490
+
+# DOCS_TEST: exclude
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        RANGE BETWEEN INTERVAL 1 DAYS PRECEDING AND INTERVAL 1 DAYS FOLLOWING
+            EXCLUDE CURRENT ROW), 2) AS neighbours
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	neighbours
+Lisbon	2025-03-03	120	150
+Lisbon	2025-03-04	150	135
+Lisbon	2025-03-05	150	120
+Lisbon	2025-03-06	90	180
+Lisbon	2025-03-07	210	90
+Porto	2025-03-03	80	95
+Porto	2025-03-04	95	80
+Porto	2025-03-06	60	130
+Porto	2025-03-07	130	60
+
+# DOCS_TEST: exclude_options
+
+# DOCS_TEST_BODY
+
+query
+SELECT revenue,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE NO OTHERS) AS no_others,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE CURRENT ROW) AS current_row,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE GROUP) AS "group",
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE TIES) AS ties
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue)
+ORDER BY revenue;
+----
+revenue	no_others	current_row	group	ties
+90	720	630	630	720
+120	720	600	600	720
+150	720	570	420	570
+150	720	570	420	570
+210	720	510	510	720
+
+# DOCS_TEST: named_windows
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER so_far AS running_total,
+    round(avg(revenue) OVER last_three, 2) AS avg_3_rows,
+    max(revenue) OVER last_three AS max_3_rows
+FROM store_sales
+WINDOW
+    so_far AS (PARTITION BY store ORDER BY day),
+    last_three AS (so_far ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+ORDER BY store, day;
+----
+store	day	revenue	running_total	avg_3_rows	max_3_rows
+Lisbon	2025-03-03	120	120	120	120
+Lisbon	2025-03-04	150	270	135	150
+Lisbon	2025-03-05	150	420	140	150
+Lisbon	2025-03-06	90	510	130	150
+Lisbon	2025-03-07	210	720	150	210
+Porto	2025-03-03	80	80	80	80
+Porto	2025-03-04	95	175	87.5	95
+Porto	2025-03-06	60	235	78.33	95
+Porto	2025-03-07	130	365	95	130
+
+# DOCS_TEST: box_whisker
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day,
+    min(revenue) OVER three AS low,
+    quantile_cont(revenue, [0.25, 0.5, 0.75]) OVER three AS quartiles,
+    max(revenue) OVER three AS high
+FROM store_sales
+WINDOW three AS (
+    PARTITION BY store
+    ORDER BY day
+    ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
+ORDER BY store, day;
+----
+store	day	low	quartiles	high
+Lisbon	2025-03-03	120	{127.5,135,142.5}	150
+Lisbon	2025-03-04	120	{135,150,150}	150
+Lisbon	2025-03-05	90	{120,150,150}	150
+Lisbon	2025-03-06	90	{120,150,180}	210
+Lisbon	2025-03-07	90	{120,150,180}	210
+Porto	2025-03-03	80	{83.75,87.5,91.25}	95
+Porto	2025-03-04	60	{70,80,87.5}	95
+Porto	2025-03-06	60	{77.5,95,112.5}	130
+Porto	2025-03-07	60	{77.5,95,112.5}	130

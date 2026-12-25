@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/bitset.hpp"
+#include <bitset>
 #include "iresearch/formats/csv_scan.hpp"
 
 namespace duckdb {
@@ -38,8 +38,8 @@ public:
 
 public:
 	CSVStateMachine &state_machine;
-	vector<CsvColumnCount> column_counts;
-	vector<CsvRowsWithColumns> rows_per_column_count;
+	std::vector<CsvColumnCount> column_counts;
+	std::vector<CsvRowsWithColumns> rows_per_column_count;
 	const idx_t result_size;
 	idx_t result_position = 0;
 	bool error = false;
@@ -47,14 +47,14 @@ public:
 
 class CsvSniffScanner {
 public:
-	CsvSniffScanner(shared_ptr<CSVBufferManager> buffer_manager, shared_ptr<CSVStateMachine> state_machine,
-	                shared_ptr<CSVErrorHandler> error_handler, idx_t result_size);
+	CsvSniffScanner(std::shared_ptr<CSVBufferManager> buffer_manager, std::shared_ptr<CSVStateMachine> state_machine,
+	                std::shared_ptr<CSVErrorHandler> error_handler, idx_t result_size);
 
 	CsvSniffScanner &ParseChunk();
 	DataChunk &ToChunk() {
 		return chunk;
 	}
-	void SniffColumns(vector<CsvSniffColumn> columns, const ValueParseContext &context) {
+	void SniffColumns(std::vector<CsvSniffColumn> columns, const ValueParseContext &context) {
 		scan->SniffColumns(std::move(columns), context);
 	}
 	bool SniffPassed(idx_t column) const {
@@ -68,16 +68,16 @@ public:
 	}
 
 public:
-	shared_ptr<CSVStateMachine> state_machine;
-	shared_ptr<CSVErrorHandler> error_handler;
+	std::shared_ptr<CSVStateMachine> state_machine;
+	std::shared_ptr<CSVErrorHandler> error_handler;
 	bool ever_quoted = false;
 	bool ever_escaped = false;
 	bool used_unstrictness = false;
 
 private:
 	const idx_t result_size;
-	unique_ptr<CsvScanGlobal> global;
-	unique_ptr<CsvScan> scan;
+	std::unique_ptr<CsvScanGlobal> global;
+	std::unique_ptr<CsvScan> scan;
 	DataChunk chunk;
 	DataChunk part;
 };
@@ -90,9 +90,9 @@ public:
 	bool Viewable() const override {
 		return true;
 	}
-	idx_t View(idx_t offset, idx_t want, vector<RowView> &views) const override;
+	idx_t View(idx_t offset, idx_t want, std::vector<RowView> &views) const override;
 	optional_idx End() const override;
-	const vector<idx_t> &Starts() const {
+	const std::vector<idx_t> &Starts() const {
 		return starts;
 	}
 
@@ -101,14 +101,14 @@ private:
 	idx_t Locate(idx_t offset) const;
 
 	CSVBufferManager &manager;
-	mutable vector<idx_t> starts;
+	mutable std::vector<idx_t> starts;
 	mutable bool last = false;
 };
 
 class CsvColumnCounter {
 public:
-	CsvColumnCounter(shared_ptr<CSVBufferManager> buffer_manager, shared_ptr<CSVStateMachine> state_machine,
-	                 shared_ptr<CSVErrorHandler> error_handler, idx_t result_size, idx_t start = 0);
+	CsvColumnCounter(std::shared_ptr<CSVBufferManager> buffer_manager, std::shared_ptr<CSVStateMachine> state_machine,
+	                 std::shared_ptr<CSVErrorHandler> error_handler, idx_t result_size, idx_t start = 0);
 
 	CsvColumnCounts &ParseChunk();
 	CsvColumnCounts &GetResult() {
@@ -117,7 +117,7 @@ public:
 	CSVStateMachine &GetStateMachine() const {
 		return *state_machine;
 	}
-	unique_ptr<CsvSniffScanner> SniffScanner() const;
+	std::unique_ptr<CsvSniffScanner> SniffScanner() const;
 	bool FinishedFile() const;
 	const RowDialect &Dialect() const {
 		return lexer.Dialect();
@@ -128,9 +128,9 @@ public:
 	static idx_t SkipRows(CSVBufferManager &buffer_manager, const CSVStateMachine &state_machine, idx_t rows);
 
 public:
-	shared_ptr<CSVBufferManager> buffer_manager;
-	shared_ptr<CSVStateMachine> state_machine;
-	shared_ptr<CSVErrorHandler> error_handler;
+	std::shared_ptr<CSVBufferManager> buffer_manager;
+	std::shared_ptr<CSVStateMachine> state_machine;
+	std::shared_ptr<CSVErrorHandler> error_handler;
 	bool ever_quoted = false;
 	bool ever_escaped = false;
 	bool used_unstrictness = false;
@@ -141,31 +141,31 @@ private:
 	bool NextBoundary(idx_t &boundary) const;
 	bool AddRows(idx_t first);
 	void AddRow(const RowCount &row);
-	string LineText(idx_t begin, idx_t end) const;
+	std::string LineText(idx_t begin, idx_t end) const;
 	bool LineTooLong(idx_t begin, idx_t end);
 
 private:
 	CsvColumnCounts result;
 	RowLexer lexer;
 	RowCursor cursor;
-	vector<RowCount> rows;
-	unique_ptr<CsvSniffSource> source;
-	unique_ptr<RowRanges> ranges;
-	unique_ptr<RowWindow> window;
+	std::vector<RowCount> rows;
+	std::unique_ptr<CsvSniffSource> source;
+	std::unique_ptr<RowRanges> ranges;
+	std::unique_ptr<RowWindow> window;
 	idx_t next_boundary = 1;
 	bool done = false;
 	bool finished = false;
 };
 
-RowDialect CountingDialect(const RowDialect &dialect, const bitset<256> &present, const bitset<256> &requoted);
-void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const bitset<256> &tracked,
-                        const bitset<256> &doubling, bitset<256> &present, bitset<256> &requoted);
+RowDialect CountingDialect(const RowDialect &dialect, const std::bitset<256> &present, const std::bitset<256> &requoted);
+void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const std::bitset<256> &tracked,
+                        const std::bitset<256> &doubling, std::bitset<256> &present, std::bitset<256> &requoted);
 
 class CsvCandidateBytes {
 public:
 	static constexpr idx_t START_BYTES = 1 << 20;
 
-	CsvCandidateBytes(CSVBufferManager &buffer_manager, const vector<unique_ptr<CsvColumnCounter>> &counters);
+	CsvCandidateBytes(CSVBufferManager &buffer_manager, const std::vector<std::unique_ptr<CsvColumnCounter>> &counters);
 
 	bool Covers(idx_t end);
 	RowDialect Counting(const RowDialect &dialect) const {
@@ -176,11 +176,11 @@ public:
 	}
 
 private:
-	shared_ptr<CSVBufferHandle> first;
-	bitset<256> tracked;
-	bitset<256> present;
-	bitset<256> doubling;
-	bitset<256> requoted;
+	std::shared_ptr<CSVBufferHandle> first;
+	std::bitset<256> tracked;
+	std::bitset<256> present;
+	std::bitset<256> doubling;
+	std::bitset<256> requoted;
 	idx_t covered = 0;
 	idx_t next_group = 0;
 };

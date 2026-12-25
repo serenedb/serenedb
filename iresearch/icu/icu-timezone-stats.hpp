@@ -38,7 +38,7 @@ struct ICUTimeZoneStats {
 		return TryGetMicrosRange(stats, min, max, zoned);
 	}
 
-	static unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
+	static std::unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
 		if (input.child_stats.empty()) {
 			return nullptr;
 		}

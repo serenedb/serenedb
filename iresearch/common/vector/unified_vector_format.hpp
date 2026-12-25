@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/bitset.hpp"
+#include <bitset>
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -68,7 +68,7 @@ struct UnifiedVectorFormat {
 
 struct RecursiveUnifiedVectorFormat {
 	UnifiedVectorFormat unified;
-	vector<RecursiveUnifiedVectorFormat> children;
+	std::vector<RecursiveUnifiedVectorFormat> children;
 	LogicalType logical_type;
 };
 

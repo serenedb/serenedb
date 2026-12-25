@@ -40,12 +40,13 @@ struct CachedStatement {
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
                                      std::string_view sql) {
-  auto& cache = ctx.PreparedSlot(slot);
-  if (auto* statement = cache.Find(sql)) {
-    return {.statement = statement};
-  }
   try {
-    auto statement = ctx.Connection().Prepare(sql);
+    auto& connection = ctx.Connection();
+    auto& cache = ctx.PreparedSlot(slot);
+    if (auto* statement = cache.Find(sql)) {
+      return {.statement = statement};
+    }
+    auto statement = connection.Prepare(sql);
     if (statement->HasError()) {
       return {.error = statement->GetErrorObject()};
     }

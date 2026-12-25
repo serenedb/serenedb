@@ -37,15 +37,15 @@ struct ConfigurePool {
 		ExecState exec_state = ExecState::UNINITIALIZED;
 	};
 
-	static duckdb::unique_ptr<duckdb::FunctionData> Bind(duckdb::ClientContext &ctx,
+	static std::unique_ptr<duckdb::FunctionData> Bind(duckdb::ClientContext &ctx,
 	                                                     duckdb::TableFunctionBindInput &input,
-	                                                     duckdb::vector<duckdb::LogicalType> &return_types,
-	                                                     duckdb::vector<duckdb::Identifier> &names);
+	                                                     std::vector<duckdb::LogicalType> &return_types,
+	                                                     std::vector<duckdb::Identifier> &names);
 
-	static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalState(duckdb::ClientContext &ctx,
+	static std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalState(duckdb::ClientContext &ctx,
 	                                                                            duckdb::TableFunctionInitInput &input);
 
-	static duckdb::unique_ptr<duckdb::LocalTableFunctionState>
+	static std::unique_ptr<duckdb::LocalTableFunctionState>
 	InitLocalState(duckdb::ExecutionContext &ctx, duckdb::TableFunctionInitInput &input,
 	               duckdb::GlobalTableFunctionState *globa_state);
 	static duckdb::named_parameter_type_map_t NamedParameters();
@@ -64,7 +64,7 @@ struct ConfigurePool {
 
 		// collect pools
 		std::vector<std::string> cat_names;
-		std::vector<shared_ptr<pool::ConnectionPool<ConnectionT>>> pools;
+		std::vector<std::shared_ptr<pool::ConnectionPool<ConnectionT>>> pools;
 		auto databases = DatabaseManager::Get(ctx).GetDatabases(ctx);
 		for (auto &db_ref : databases) {
 			auto &db = *db_ref;
@@ -72,7 +72,7 @@ struct ConfigurePool {
 			if (!bdata.catalog_name.second && catalog.GetName() != Identifier(bdata.catalog_name.first)) {
 				continue;
 			}
-			shared_ptr<pool::ConnectionPool<ConnectionT>> pool = GetConnnectionPoolFromCatalog(catalog);
+			std::shared_ptr<pool::ConnectionPool<ConnectionT>> pool = GetConnnectionPoolFromCatalog(catalog);
 			if (pool) {
 				cat_names.push_back(catalog.GetName().GetIdentifierName());
 				pools.emplace_back(std::move(pool));

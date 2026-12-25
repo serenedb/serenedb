@@ -11,7 +11,7 @@
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/transaction/transaction_data.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
@@ -36,10 +36,10 @@ public:
 	DUCKDB_API virtual ~Transaction();
 
 	TransactionManager &manager;
-	weak_ptr<ClientContext> context;
+	std::weak_ptr<ClientContext> context;
 	//! The current active query for the transaction. Set to MAXIMUM_QUERY_ID if
 	//! no query is active.
-	atomic<transaction_t> active_query;
+	std::atomic<transaction_t> active_query;
 
 public:
 	DUCKDB_API static Transaction &Get(ClientContext &context, AttachedDatabase &db);
@@ -48,9 +48,9 @@ public:
 	//! Whether or not the transaction has made any modifications to the database so far
 	DUCKDB_API bool IsReadOnly();
 	//! Promotes the transaction to a read-write transaction
-	DUCKDB_API virtual void SetReadWrite();
+	DUCKDB_API void SetReadWrite();
 	//! Sets the database modifications that are planned to be performed in this transaction
-	DUCKDB_API virtual void SetModifications(DatabaseModificationType type);
+	DUCKDB_API void SetModifications(DatabaseModificationType type);
 
 	//! What this transaction sees. A transaction without MVCC state of its own sees everything.
 	virtual SnapshotView GetSnapshotView() const {

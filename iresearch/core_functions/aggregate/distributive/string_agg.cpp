@@ -21,13 +21,13 @@ struct StringAggState {
 };
 
 struct StringAggBindData : public FunctionData {
-	explicit StringAggBindData(string sep_p) : sep(std::move(sep_p)) {
+	explicit StringAggBindData(std::string sep_p) : sep(std::move(sep_p)) {
 	}
 
-	string sep;
+	std::string sep;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StringAggBindData>(sep);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StringAggBindData>(sep);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<StringAggBindData>();
@@ -64,7 +64,7 @@ struct StringAggFunction {
 			if (new_size > NumericLimits<uint32_t>::Maximum()) {
 				throw ObjectSizeException("string_agg string size exceeds maximum string size");
 			}
-			state.alloc_size = MinValue<idx_t>(NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
+			state.alloc_size = std::min<idx_t>(NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
 			target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
 			if (current_size > 0) {
 				// copy over the current data
@@ -119,11 +119,11 @@ struct StringAggFunction {
 
 //! Binds the separator into the bind data. It stays part of the expression tree, and the aggregate is handed it
 //! along with the input - the update callback only consumes the leading input argument
-unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.size() == 1) {
 		// single argument: default to comma
-		return make_uniq<StringAggBindData>(",");
+		return std::make_unique<StringAggBindData>(",");
 	}
 	D_ASSERT(arguments.size() == 2);
 	// Check if any argument is of UNKNOWN type (parameter not yet bound)
@@ -133,13 +133,13 @@ unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput &input) {
 		}
 	}
 	auto separator_val = input.GetConstant(1);
-	string separator_string = ",";
+	std::string separator_string = ",";
 	if (separator_val.IsNull()) {
-		arguments[0] = make_uniq<BoundConstantExpression>(Value(LogicalType::VARCHAR));
+		arguments[0] = std::make_unique<BoundConstantExpression>(Value(LogicalType::VARCHAR));
 	} else {
 		separator_string = separator_val.ToString();
 	}
-	return make_uniq<StringAggBindData>(std::move(separator_string));
+	return std::make_unique<StringAggBindData>(std::move(separator_string));
 }
 
 void StringAggSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
@@ -148,9 +148,9 @@ void StringAggSerialize(Serializer &serializer, const optional_ptr<FunctionData>
 	serializer.WriteProperty(100, "separator", bind_data.sep);
 }
 
-unique_ptr<FunctionData> StringAggDeserialize(Deserializer &deserializer, BoundAggregateFunction &bound_function) {
-	auto sep = deserializer.ReadProperty<string>(100, "separator");
-	return make_uniq<StringAggBindData>(std::move(sep));
+std::unique_ptr<FunctionData> StringAggDeserialize(Deserializer &deserializer, BoundAggregateFunction &bound_function) {
+	auto sep = deserializer.ReadProperty<std::string>(100, "separator");
+	return std::make_unique<StringAggBindData>(std::move(sep));
 }
 
 AggregateStateLayout StringAggStateType(AggregateLayoutInput &input) {

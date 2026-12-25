@@ -8,11 +8,11 @@ AttachStatement::AttachStatement() : SQLStatement(StatementType::ATTACH_STATEMEN
 AttachStatement::AttachStatement(const AttachStatement &other) : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> AttachStatement::Copy() const {
-	return unique_ptr<AttachStatement>(new AttachStatement(*this));
+std::unique_ptr<SQLStatement> AttachStatement::Copy() const {
+	return std::unique_ptr<AttachStatement>(new AttachStatement(*this));
 }
 
-string AttachStatement::ToString() const {
+std::string AttachStatement::ToString() const {
 	return info->ToString();
 }
 

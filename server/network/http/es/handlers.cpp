@@ -30,9 +30,11 @@
 #include <chrono>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/pg/types/float.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <yaclib/async/make.hpp>
 #include <yaclib/coro/task.hpp>
@@ -46,7 +48,7 @@
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
 #include "pg/connection_context.h"
-#include "pg/types/float.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
@@ -55,7 +57,7 @@ namespace {
 // One es_*() call per request, driven cooperatively (RunQuery yields the
 // scheduler worker between executor slices). A failed call has already been
 // written out as an ES error envelope when this resolves null.
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunSql(
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
   RequestContext& ctx, std::string_view sql, http::HttpResponseWriter& writer,
   std::string_view index = {}, bool writes = false) {
   auto result = co_await ctx.RunQuery(sql, writes);
@@ -73,7 +75,7 @@ int64_t TookMs(std::chrono::steady_clock::time_point start) {
 }
 
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
-  char buffer[sdb::pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score, buffer);
   sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
@@ -89,13 +91,11 @@ constexpr std::string_view kConstantExplanation =
 std::string FirstActionIndex(std::string_view body, size_t capacity) {
   const auto line = body.substr(0, body.find('\n'));
   try {
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(line.data(), line.size(), capacity).get(doc) !=
-        simdjson::SUCCESS) {
+    utils::JsonParser json;
+    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
       return {};
     }
-    for (auto action : doc.get_object()) {
+    for (auto action : json.Document().get_object()) {
       for (auto param : action.value().get_object()) {
         std::string_view key;
         if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
@@ -401,14 +401,12 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
     return false;
   }
   try {
-    simdjson::padded_string padded{json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+    utils::JsonParser parser;
+    if (parser.Parse(json) != simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::object object;
-    if (doc.get_object().get(object) != simdjson::SUCCESS) {
+    if (parser.Document().get_object().get(object) != simdjson::SUCCESS) {
       return false;
     }
     for (auto field : object) {
@@ -1003,14 +1001,12 @@ class ScrollHandler final : public HttpHandler {
       return false;
     }
     try {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         return false;
       }
       simdjson::ondemand::object object;
-      if (doc.get_object().get(object) != simdjson::SUCCESS) {
+      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
         return false;
       }
       for (auto field : object) {
@@ -1143,7 +1139,7 @@ class RootHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     WriteJson(writer, HttpStatus::Ok,
               R"({"name":"serenedb","cluster_name":"serenedb","version":{)"
-              R"("number":"8.11.0","build_flavor":"default"},)"
+              R"("number":"9.6.0","build_flavor":"default"},)"
               R"("tagline":"You Know, for Search"})");
     co_return {};
   }
@@ -1399,15 +1395,13 @@ class MgetHandler final : public HttpHandler {
                            std::vector<std::string>& ids,
                            http::HttpResponseWriter& writer) {
     try {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
                    "malformed _mget body");
         return false;
       }
-      for (auto field : doc.get_object()) {
+      for (auto field : json.Document().get_object()) {
         std::string_view key;
         if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
           WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
@@ -1495,6 +1489,72 @@ class IndexInfoHandler final : public HttpHandler {
   }
 };
 
+std::string_view RealmType(std::string_view method) {
+  if (method == "oauth" || method == "jwt") {
+    return "jwt";
+  }
+  if (method == "ldap") {
+    return "ldap";
+  }
+  if (method == "cert") {
+    return "pki";
+  }
+  return "native";
+}
+
+// GET /_security/_authenticate -- the role the request runs as, in
+// Elasticsearch's shape: the method that admitted it is the realm.
+class AuthenticateHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest&,
+                        http::HttpResponseWriter& writer) override {
+    auto result = co_await RunSql(
+      ctx,
+      "SELECT current_user, coalesce(system_user, ''), g.rolname "
+      "FROM (SELECT current_user AS name) AS me "
+      "LEFT JOIN pg_roles r ON r.rolname = me.name "
+      "LEFT JOIN pg_auth_members m ON m.member = r.oid "
+      "LEFT JOIN pg_roles g ON g.oid = m.roleid ORDER BY g.rolname",
+      writer);
+    if (!result) {
+      co_return {};
+    }
+    const ColumnTexts user{*result, 0, CellText::kText};
+    const ColumnTexts system_user{*result, 1, CellText::kText};
+    const ColumnTexts roles{*result, 2, CellText::kText};
+    const auto method = system_user[0].substr(0, system_user[0].find(':'));
+    const std::string_view realm = method.empty() ? "trust" : method;
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"username":)");
+    sb.AppendQuoted(user[0]);
+    sb.AppendRaw(R"(,"roles":[)");
+    for (size_t row = 0, listed = 0; row < roles.size(); ++row) {
+      if (roles.IsNull(row)) {
+        continue;
+      }
+      if (listed++ != 0) {
+        sb.AppendRaw(',');
+      }
+      sb.AppendQuoted(roles[row]);
+    }
+    sb.AppendRaw(R"(],"full_name":null,"email":null,"metadata":{},)"
+                 R"("enabled":true)");
+    for (const std::string_view key : {R"(,"authentication_realm":{"name":)",
+                                       R"(,"lookup_realm":{"name":)"}) {
+      sb.AppendRaw(key);
+      sb.AppendQuoted(realm);
+      sb.AppendRaw(R"(,"type":)");
+      sb.AppendQuoted(RealmType(realm));
+      sb.AppendRaw('}');
+    }
+    sb.AppendRaw(R"(,"authentication_type":)");
+    sb.AppendQuoted(RealmType(realm) == "jwt" ? "token" : "realm");
+    sb.AppendRaw('}');
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
+    co_return {};
+  }
+};
+
 // GET /_cat/count [?format=json] -- total doc count across ES indices.
 class CatCountHandler final : public HttpHandler {
  public:
@@ -1528,6 +1588,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<CatIndicesHandler>();
     case Endpoint::CatCount:
       return std::make_unique<CatCountHandler>();
+    case Endpoint::Authenticate:
+      return std::make_unique<AuthenticateHandler>();
     case Endpoint::Bulk:
       return std::make_unique<BulkHandler>();
     case Endpoint::NodesStats:

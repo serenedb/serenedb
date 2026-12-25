@@ -19,9 +19,9 @@
 namespace duckdb {
 
 IcebergUpdate::IcebergUpdate(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table,
-                             vector<PhysicalIndex> columns_p, PhysicalOperator &child, PhysicalOperator &delete_op_p,
-                             vector<unique_ptr<Expression>> expressions_p,
-                             vector<unique_ptr<Expression>> bound_defaults)
+                             std::vector<PhysicalIndex> columns_p, PhysicalOperator &child, PhysicalOperator &delete_op_p,
+                             std::vector<std::unique_ptr<Expression>> expressions_p,
+                             std::vector<std::unique_ptr<Expression>> bound_defaults)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, {}, 1), table(table),
       columns(std::move(columns_p)), delete_op(delete_op_p), expressions(std::move(expressions_p)) {
 	children.push_back(child);
@@ -51,15 +51,16 @@ IcebergUpdate &IcebergUpdate::PlanUpdateOperator(ClientContext &context, Physica
 		throw NotImplementedException("Update Iceberg V%d tables", table_metadata.iceberg_version);
 	}
 
-	vector<idx_t> row_id_indexes = {0, 1};
+	std::vector<idx_t> row_id_indexes = {0, 1};
 	auto &delete_op = IcebergDelete::PlanDelete(context, planner, table, child_plan, std::move(row_id_indexes));
 
 	// build update expressions (physical columns only, no partition cols, no casts)
-	vector<unique_ptr<Expression>> expressions;
-	unordered_map<idx_t, idx_t> expression_map;
+	std::vector<std::unique_ptr<Expression>> expressions;
+	irs::containers::NodeHashMap<idx_t, idx_t> expression_map;
 	for (idx_t i = 0; i < op.columns.size(); i++) {
 		expression_map[op.columns[i].index] = i;
 	}
+	expressions.reserve(op.columns.size());
 	for (idx_t i = 0; i < op.columns.size(); i++) {
 		expressions.push_back(op.expressions[expression_map[i]]->Copy());
 	}
@@ -71,7 +72,8 @@ IcebergUpdate &IcebergUpdate::PlanUpdateOperator(ClientContext &context, Physica
 	                      .Cast<IcebergUpdate>();
 
 	// Set output types: physical columns + optional _row_id for v3
-	vector<LogicalType> update_output_types;
+	std::vector<LogicalType> update_output_types;
+	update_output_types.reserve(update_op.expressions.size());
 	for (auto &expr : update_op.expressions) {
 		update_output_types.push_back(expr->GetReturnType());
 	}
@@ -90,13 +92,13 @@ public:
 	IcebergUpdateGlobalState() : total_updated_count(0) {
 	}
 
-	atomic<idx_t> total_updated_count;
+	std::atomic<idx_t> total_updated_count;
 };
 
 class IcebergUpdateLocalState : public OperatorState {
 public:
-	unique_ptr<LocalSinkState> delete_local_state;
-	unique_ptr<ExpressionExecutor> expression_executor;
+	std::unique_ptr<LocalSinkState> delete_local_state;
+	std::unique_ptr<ExpressionExecutor> expression_executor;
 	//! Chunk where the updated expressions are executed.
 	DataChunk update_expression_chunk;
 	DataChunk insert_chunk;
@@ -104,18 +106,19 @@ public:
 	idx_t updated_count = 0;
 };
 
-unique_ptr<GlobalOperatorState> IcebergUpdate::GetGlobalOperatorState(ClientContext &context) const {
-	auto result = make_uniq<IcebergUpdateGlobalState>();
+std::unique_ptr<GlobalOperatorState> IcebergUpdate::GetGlobalOperatorState(ClientContext &context) const {
+	auto result = std::make_unique<IcebergUpdateGlobalState>();
 	delete_op.sink_state = delete_op.GetGlobalSinkState(context);
 	return std::move(result);
 }
 
-unique_ptr<OperatorState> IcebergUpdate::GetOperatorState(ExecutionContext &context) const {
-	auto result = make_uniq<IcebergUpdateLocalState>();
+std::unique_ptr<OperatorState> IcebergUpdate::GetOperatorState(ExecutionContext &context) const {
+	auto result = std::make_unique<IcebergUpdateLocalState>();
 	result->delete_local_state = delete_op.GetLocalSinkState(context);
 
-	vector<LogicalType> expression_types;
-	result->expression_executor = make_uniq<ExpressionExecutor>(context.client, expressions);
+	std::vector<LogicalType> expression_types;
+	result->expression_executor = std::make_unique<ExpressionExecutor>(context.client, expressions);
+	expression_types.reserve(result->expression_executor->expressions.size());
 	for (auto &expr : result->expression_executor->expressions) {
 		expression_types.push_back(expr->GetReturnType());
 	}
@@ -123,7 +126,7 @@ unique_ptr<OperatorState> IcebergUpdate::GetOperatorState(ExecutionContext &cont
 	result->update_expression_chunk.Initialize(context.client, expression_types);
 	result->insert_chunk.Initialize(context.client, types);
 
-	vector<LogicalType> delete_types;
+	std::vector<LogicalType> delete_types;
 	delete_types.emplace_back(LogicalType::VARCHAR);
 	delete_types.emplace_back(LogicalType::BIGINT);
 	result->delete_chunk.Initialize(context.client, delete_types);
@@ -209,12 +212,12 @@ OperatorFinalResultType IcebergUpdate::OperatorFinalize(Pipeline &pipeline, Even
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string IcebergUpdate::GetName() const {
+std::string IcebergUpdate::GetName() const {
 	return "ICEBERG_UPDATE";
 }
 
-InsertionOrderPreservingMap<string> IcebergUpdate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> IcebergUpdate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }
@@ -293,9 +296,9 @@ void IcebergTableSchemaVersion::BindUpdateConstraints(Binder &binder, LogicalGet
 			get.AddColumnId(physical_index.index);
 		}
 		// column is not projected yet: project it by adding the clause "i=i" to the set of updated columns
-		update.expressions.push_back(make_uniq<BoundColumnRefExpression>(
+		update.expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 		    column.Type(), ColumnBinding(proj.table_index, ProjectionIndex(proj.expressions.size()))));
-		proj.expressions.push_back(make_uniq<BoundColumnRefExpression>(
+		proj.expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 		    column.Type(), ColumnBinding(get.table_index, ProjectionIndex(column_id_index.GetIndex()))));
 		get.AddColumnId(physical_index.index);
 		update.columns.push_back(physical_index);

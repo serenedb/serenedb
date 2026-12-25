@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
 #include "iresearch/common/index_map.hpp"
 
@@ -41,8 +41,8 @@ public:
 	//! The same keys but stored as an unordered set
 	physical_index_set_t fk_key_set;
 
-	unique_ptr<BoundConstraint> Copy() const override {
-		return make_uniq<BoundForeignKeyConstraint>(info, pk_key_set, fk_key_set);
+	std::unique_ptr<BoundConstraint> Copy() const override {
+		return std::make_unique<BoundForeignKeyConstraint>(info, pk_key_set, fk_key_set);
 	}
 };
 

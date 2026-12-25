@@ -5,7 +5,6 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
-#include "utf8proc.hpp"
 
 #include <string.h>
 
@@ -16,7 +15,7 @@ static void UnaryTrimFunction(DataChunk &args, ExpressionState &state, Vector &r
 	FastTrim::Execute(args.data[0], result, LTRIM, RTRIM);
 }
 
-static void GetIgnoredCodepoints(string_t ignored, unordered_set<int32_t> &ignored_codepoints) {
+static void GetIgnoredCodepoints(const string_t &ignored, irs::containers::NodeHashSet<int32_t> &ignored_codepoints) {
 	auto dataptr = ignored.GetData();
 	auto size = ignored.GetSize();
 	idx_t pos = 0;
@@ -30,11 +29,11 @@ static void GetIgnoredCodepoints(string_t ignored, unordered_set<int32_t> &ignor
 template <bool LTRIM, bool RTRIM>
 static void BinaryTrimFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    input.data[0], input.data[1], result, [&](string_t input, string_t ignored) {
+	    input.data[0], input.data[1], result, [&](const string_t &input, const string_t &ignored) {
 		    auto data = input.GetData();
 		    auto size = input.GetSize();
 
-		    unordered_set<int32_t> ignored_codepoints;
+		    irs::containers::NodeHashSet<int32_t> ignored_codepoints;
 		    GetIgnoredCodepoints(ignored, ignored_codepoints);
 
 		    int32_t codepoint;

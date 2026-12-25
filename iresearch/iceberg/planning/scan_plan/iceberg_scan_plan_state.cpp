@@ -4,8 +4,8 @@
 
 namespace duckdb {
 
-IcebergScanPlanState::IcebergScanPlanState(ClientContext &context_p, shared_ptr<IcebergScanInfo> scan_info_p,
-                                           string path_p, const IcebergOptions &options_p)
+IcebergScanPlanState::IcebergScanPlanState(ClientContext &context_p, std::shared_ptr<IcebergScanInfo> scan_info_p,
+                                           std::string path_p, const IcebergOptions &options_p)
     : context(context_p),
       fs(FileSystem::GetFileSystem(context)), configuration {std::move(scan_info_p), std::move(path_p), nullptr,
                                                              options_p, true} {
@@ -21,8 +21,11 @@ void IcebergScanPlanState::RequireConfigurable() const {
 	}
 }
 
-void IcebergScanPlanState::SetScanInfo(shared_ptr<IcebergScanInfo> scan_info) {
+void IcebergScanPlanState::SetScanInfo(std::shared_ptr<IcebergScanInfo> scan_info) {
 	RequireConfigurable();
+	if (configuration.options.allow_moved_paths) {
+		configuration.path = scan_info->metadata_path;
+	}
 	configuration.scan_info = std::move(scan_info);
 }
 
@@ -78,7 +81,7 @@ IcebergScanPlanProvider &IcebergScanPlanState::GetScanPlanProvider(const Iceberg
 IcebergManifestStore &IcebergScanPlanState::GetManifestStore(IcebergScanPlanContext context) {
 	FreezeConfiguration();
 	if (!manifest_store) {
-		manifest_store = make_uniq<IcebergManifestStore>(lock, std::move(context));
+		manifest_store = std::make_unique<IcebergManifestStore>(lock, std::move(context));
 	}
 	return *manifest_store;
 }

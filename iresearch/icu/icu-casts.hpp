@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
 struct ICUMakeDate : public ICUDateFunc {
 	static date_t Operation(Calendar *calendar, timestamp_tz_t instant);
@@ -23,7 +23,7 @@ struct ICUMakeDate : public ICUDateFunc {
 	static BoundCastInfo BindCastToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo BindCastNsToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 
-	static void AddCasts(ExtensionLoader &loader);
+	static void AddCasts(BuiltinFunctions &loader);
 
 	static date_t ToDate(ClientContext &context, timestamp_tz_t instant);
 };
@@ -34,7 +34,7 @@ struct ICUToTimeTZ : public ICUDateFunc {
 	//! Returns false if the instant cannot be converted. If no error_message is provided, an out-of-range time zone
 	//! offset throws, otherwise the error is written to error_message.
 	static bool ToTimeTZ(Calendar *calendar, timestamp_tz_t instant, dtime_tz_t &result,
-	                     optional_ptr<string> error_message = nullptr);
+	                     optional_ptr<std::string> error_message = nullptr);
 
 	static bool CastToTimeTZ(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
 	static bool CastToTimeTZNs(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
@@ -43,7 +43,7 @@ struct ICUToTimeTZ : public ICUDateFunc {
 	static BoundCastInfo BindCastToTimeTZ(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo BindCastFromTime(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 
-	static void AddCasts(ExtensionLoader &loader);
+	static void AddCasts(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

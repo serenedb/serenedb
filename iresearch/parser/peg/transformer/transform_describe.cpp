@@ -1,3 +1,7 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -10,17 +14,17 @@
 
 namespace duckdb {
 
-unique_ptr<SelectStatement> PEGTransformerFactory::TransformDescribeStatement(PEGTransformer &transformer,
-                                                                              unique_ptr<QueryNode> child) {
-	auto select_statement = make_uniq<SelectStatement>();
+std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformDescribeStatement(PEGTransformer &transformer,
+                                                                              std::unique_ptr<QueryNode> child) {
+	auto select_statement = std::make_unique<SelectStatement>();
 	select_statement->node = std::move(child);
 	return select_statement;
 }
 
 // Wrap a ShowRef as the query "SELECT * FROM <showref>".
-static unique_ptr<QueryNode> WrapShowRef(unique_ptr<ShowRef> showref) {
-	auto select_node = make_uniq<SelectNode>();
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+static std::unique_ptr<QueryNode> WrapShowRef(std::unique_ptr<ShowRef> showref) {
+	auto select_node = std::make_unique<SelectNode>();
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	select_node->from_table = std::move(showref);
 	return std::move(select_node);
 }
@@ -32,31 +36,26 @@ static void SetShowAllTables(ShowRef &showref) {
 	showref.show_type = ShowType::SHOW_SPECIAL;
 }
 
-//! Build the "describe the columns of this query" QueryNode. Shared by "DESCRIBE/SUMMARIZE (query)" and the
-//! deprecated "SHOW (query)".
-static unique_ptr<QueryNode> BuildDescribeSelect(ShowType show_type, unique_ptr<SelectStatement> select_statement) {
-	auto showref = make_uniq<ShowRef>();
+static std::unique_ptr<QueryNode> BuildDescribeSelect(ShowType show_type, std::unique_ptr<SelectStatement> select_statement) {
+	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = show_type;
 	showref->query = std::move(select_statement->node);
 	return WrapShowRef(std::move(showref));
 }
 
-unique_ptr<QueryNode>
+std::unique_ptr<QueryNode>
 PEGTransformerFactory::TransformDescribeSelect(PEGTransformer &transformer, const ShowType &describe_or_summarize,
-                                               unique_ptr<SelectStatement> select_statement_internal) {
+                                               std::unique_ptr<SelectStatement> select_statement_internal) {
 	return BuildDescribeSelect(describe_or_summarize, std::move(select_statement_internal));
 }
 
-unique_ptr<QueryNode>
-PEGTransformerFactory::TransformShowDeprecatedSelect(PEGTransformer &transformer, const ShowType &show_rule,
-                                                     unique_ptr<SelectStatement> select_statement_internal) {
-	return BuildDescribeSelect(show_rule, std::move(select_statement_internal));
-}
-
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer &transformer,
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer &transformer,
                                                                  const ShowType &show_or_describe,
                                                                  const QualifiedName &qualified_name) {
-	auto showref = make_uniq<ShowRef>();
+	if (qualified_name.Name().empty()) {
+		throw ParserException("Empty schema name not supported");
+	}
+	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = ShowType::SHOW_FROM;
 	if (!IsInvalidCatalog(qualified_name.Catalog())) {
 		throw ParserException("Expected \"SHOW TABLES FROM database\", \"SHOW TABLES FROM schema\", or "
@@ -71,23 +70,23 @@ unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer 
 	return WrapShowRef(std::move(showref));
 }
 
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllTables(PEGTransformer &transformer,
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllTables(PEGTransformer &transformer,
                                                                     const ShowType &show_or_describe) {
-	auto showref = make_uniq<ShowRef>();
+	auto showref = std::make_unique<ShowRef>();
 	SetShowAllTables(*showref);
 	return WrapShowRef(std::move(showref));
 }
 
 // SHOW ALL -> SELECT name, setting, short_desc AS description FROM pg_settings
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllSettings(PEGTransformer &transformer,
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllSettings(PEGTransformer &transformer,
                                                                       const ShowType &show_or_describe) {
-	auto result = make_uniq<SelectNode>();
-	result->select_list.emplace_back(make_uniq<ColumnRefExpression>("name"));
-	result->select_list.emplace_back(make_uniq<ColumnRefExpression>("setting"));
-	auto desc_col = make_uniq<ColumnRefExpression>("short_desc");
+	auto result = std::make_unique<SelectNode>();
+	result->select_list.emplace_back(std::make_unique<ColumnRefExpression>("name"));
+	result->select_list.emplace_back(std::make_unique<ColumnRefExpression>("setting"));
+	auto desc_col = std::make_unique<ColumnRefExpression>("short_desc");
 	desc_col->SetAlias("description");
 	result->select_list.emplace_back(std::move(desc_col));
-	auto tableref = make_uniq<BaseTableRef>();
+	auto tableref = std::make_unique<BaseTableRef>();
 	tableref->SetTable("pg_settings");
 	result->from_table = std::move(tableref);
 	return std::move(result);
@@ -101,20 +100,20 @@ static bool TrySetSpecialShowForm(ShowRef &showref, const BaseTableRef &relation
 		return false;
 	}
 
-	auto name = StringUtil::Lower(relation.Table().GetIdentifierName());
+	auto name = absl::AsciiStrToLower(relation.Table().GetIdentifierName());
 	if (name != "databases" && name != "tables" && name != "schemas" && name != "variables") {
 		return false;
 	}
 
-	showref.SetTableName(Identifier("\"" + name + "\""));
+	showref.SetTableName(Identifier(absl::StrCat("\"", name, "\"")));
 	showref.show_type = ShowType::SHOW_SPECIAL;
 	return true;
 }
 
 // Describe the columns of `relation` by binding it as "SELECT * FROM <relation>".
-static void SetDescribeQuery(ShowRef &showref, unique_ptr<BaseTableRef> relation) {
-	auto query = make_uniq<SelectNode>();
-	query->select_list.push_back(make_uniq<StarExpression>());
+static void SetDescribeQuery(ShowRef &showref, std::unique_ptr<BaseTableRef> relation) {
+	auto query = std::make_unique<SelectNode>();
+	query->select_list.push_back(std::make_unique<StarExpression>());
 	query->from_table = std::move(relation);
 	showref.query = std::move(query);
 }
@@ -124,10 +123,8 @@ static bool HasNoTarget(const DescribeTarget &target) {
 	return !target.is_table_name && !target.table_ref;
 }
 
-//! Build the ShowRef for "SHOW <target>". SHOW is settings-first: a bare name is offered to the binder as a setting
-//! (falling back to describing a table); a qualified name or the special forms describe/list directly.
-static unique_ptr<ShowRef> BuildShowByName(ShowType show_type, optional<DescribeTarget> show_target) {
-	auto showref = make_uniq<ShowRef>();
+static std::unique_ptr<ShowRef> BuildShowByName(ShowType show_type, std::optional<DescribeTarget> show_target) {
+	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = show_type;
 
 	if (!show_target || HasNoTarget(*show_target)) {
@@ -137,34 +134,18 @@ static unique_ptr<ShowRef> BuildShowByName(ShowType show_type, optional<Describe
 	}
 
 	auto target = std::move(*show_target);
-	if (target.is_table_name) {
-		// "SHOW 'literal'": the string names the table directly.
-		showref->SetTableName(target.table_name);
-		return showref;
-	}
-
 	if (TrySetSpecialShowForm(*showref, *target.table_ref)) {
 		// "SHOW DATABASES" and friends.
 		return showref;
 	}
 
-	if (!IsInvalidSchema(target.table_ref->GetQualifiedName().Schema())) {
-		// "SHOW cat.tbl" (deprecated): a qualified name can't be a setting, so record it and describe the table via a
-		// query. The recorded name lets the binder report a table (not a setting) error if it does not exist.
-		showref->qualified_name = target.table_ref->GetQualifiedName();
-		SetDescribeQuery(*showref, std::move(target.table_ref));
-		return showref;
-	}
-
-	// Bareword "SHOW name" is settings-first: name the table so the binder tries a setting, then (deprecated) falls
-	// back to describing a table with this name.
 	showref->SetTableName(target.table_ref->Table());
 	return showref;
 }
 
 //! Build the ShowRef for "DESCRIBE <target>" / "SUMMARIZE <target>", which always describe a relation or query.
-static unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, optional<DescribeTarget> describe_target) {
-	auto showref = make_uniq<ShowRef>();
+static std::unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, std::optional<DescribeTarget> describe_target) {
+	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = show_type;
 
 	if (!describe_target || HasNoTarget(*describe_target)) {
@@ -178,8 +159,9 @@ static unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, optional<Desc
 
 	auto target = std::move(*describe_target);
 	if (target.is_table_name) {
-		// "DESCRIBE 'literal'": the string names the table directly.
-		showref->SetTableName(target.table_name);
+		auto relation = std::make_unique<BaseTableRef>();
+		relation->SetTable(target.table_name);
+		SetDescribeQuery(*showref, std::move(relation));
 		return showref;
 	}
 
@@ -193,38 +175,28 @@ static unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, optional<Desc
 	return showref;
 }
 
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowByName(PEGTransformer &transformer, const ShowType &show_rule,
-                                                                 optional<DescribeTarget> show_target) {
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowByName(PEGTransformer &transformer, const ShowType &show_rule,
+                                                                 std::optional<DescribeTarget> show_target) {
 	return WrapShowRef(BuildShowByName(show_rule, std::move(show_target)));
 }
 
-unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(PEGTransformer &transformer,
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(PEGTransformer &transformer,
                                                                      const ShowType &describe_or_summarize,
-                                                                     optional<DescribeTarget> describe_target) {
+                                                                     std::optional<DescribeTarget> describe_target) {
 	return WrapShowRef(BuildDescribeByName(describe_or_summarize, std::move(describe_target)));
 }
 
 DescribeTarget PEGTransformerFactory::TransformShowSettingName(PEGTransformer &transformer,
                                                                const Identifier &setting_name) {
-	// A bare "SHOW name" - the name is an unqualified relation/setting; BuildShowRef tries it as a setting first.
 	DescribeTarget result;
-	auto table_ref = make_uniq<BaseTableRef>();
+	auto table_ref = std::make_unique<BaseTableRef>();
 	table_ref->SetTable(setting_name);
 	result.table_ref = std::move(table_ref);
 	return result;
 }
 
-DescribeTarget
-PEGTransformerFactory::TransformShowDeprecatedQualifiedTableName(PEGTransformer &transformer,
-                                                                 unique_ptr<BaseTableRef> qualified_table_name) {
-	// A qualified "SHOW cat.tbl" always describes a table.
-	DescribeTarget result;
-	result.table_ref = std::move(qualified_table_name);
-	return result;
-}
-
 DescribeTarget PEGTransformerFactory::TransformDescribeBaseTableName(PEGTransformer &transformer,
-                                                                     unique_ptr<BaseTableRef> base_table_name) {
+                                                                     std::unique_ptr<BaseTableRef> base_table_name) {
 	DescribeTarget result;
 	result.table_ref = std::move(base_table_name);
 	return result;
@@ -232,7 +204,7 @@ DescribeTarget PEGTransformerFactory::TransformDescribeBaseTableName(PEGTransfor
 
 // ShowAliasedSetting <- ShowRule ShowSettingAlias
 // ShowSettingAlias  <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
-unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PEGTransformer &transformer,
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PEGTransformer &transformer,
                                                                          ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 	auto &alias_list = list_pr.Child<ListParseResult>(1);
@@ -243,27 +215,30 @@ unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PEGTran
 	// PG-compat: PG-canonical GUC names. transaction_isolation / session_authorization are lowercase
 	// in PG; timezone is the rare CamelCase outlier (TimeZone). Drivers compare the
 	// result column header case-sensitively, so emit the canonical case verbatim.
-	string setting_name;
-	if (StringUtil::CIEquals(first_kw, "TRANSACTION")) {
+	std::string setting_name;
+	if (absl::EqualsIgnoreCase(first_kw, "TRANSACTION")) {
 		setting_name = "transaction_isolation";
-	} else if (StringUtil::CIEquals(first_kw, "SESSION")) {
+	} else if (absl::EqualsIgnoreCase(first_kw, "SESSION")) {
 		setting_name = "session_authorization";
 	} else {
 		setting_name = "TimeZone";
 	}
 
-	auto result = make_uniq<SelectNode>();
-	vector<unique_ptr<ParsedExpression>> args;
+	auto result = std::make_unique<SelectNode>();
+	std::vector<std::unique_ptr<ParsedExpression>> args;
 	args.push_back(ConstantExpression::String(setting_name));
-	auto func_expr = make_uniq<FunctionExpression>("current_setting", std::move(args));
+	auto func_expr = std::make_unique<FunctionExpression>("current_setting", std::move(args));
 	func_expr->SetAlias(Identifier(setting_name));
 	result->select_list.push_back(std::move(func_expr));
-	result->from_table = make_uniq<EmptyTableRef>();
+	result->from_table = std::make_unique<EmptyTableRef>();
 	return std::move(result);
 }
 
 DescribeTarget PEGTransformerFactory::TransformDescribeStringLiteral(PEGTransformer &transformer,
-                                                                     const string &string_literal) {
+                                                                     const std::string &string_literal) {
+	if (string_literal.empty()) {
+		throw ParserException("Expected a table name, but got an empty string");
+	}
 	DescribeTarget result;
 	result.is_table_name = true;
 	result.table_name = Identifier(string_literal);

@@ -15,17 +15,19 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-ScalarMacroFunction::ScalarMacroFunction(unique_ptr<ParsedExpression> expression)
+ScalarMacroFunction::ScalarMacroFunction(std::unique_ptr<ParsedExpression> expression)
     : MacroFunction(MacroType::SCALAR_MACRO), expression(std::move(expression)) {
 }
 
 ScalarMacroFunction::ScalarMacroFunction(void) : MacroFunction(MacroType::SCALAR_MACRO) {
 }
 
-unique_ptr<MacroFunction> ScalarMacroFunction::Copy() const {
-	auto result = make_uniq<ScalarMacroFunction>();
+std::unique_ptr<MacroFunction> ScalarMacroFunction::Copy() const {
+	auto result = std::make_unique<ScalarMacroFunction>();
 	result->expression = expression->Copy();
 	result->query_body = query_body;
 	CopyProperties(*result);
@@ -33,7 +35,7 @@ unique_ptr<MacroFunction> ScalarMacroFunction::Copy() const {
 	return std::move(result);
 }
 
-void RemoveQualificationRecursive(unique_ptr<ParsedExpression> &root_expr) {
+void RemoveQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr) {
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
 	    *root_expr, [&](ColumnRefExpression &col_ref) {
 		    auto &col_names = col_ref.ColumnNamesMutable();
@@ -43,11 +45,13 @@ void RemoveQualificationRecursive(unique_ptr<ParsedExpression> &root_expr) {
 	    });
 }
 
-string ScalarMacroFunction::ToSQL() const {
+std::string ScalarMacroFunction::ToSQL() const {
 	// In case of nested macro's we need to fix it a bit
 	auto expression_copy = expression->Copy();
 	RemoveQualificationRecursive(expression_copy);
-	return MacroFunction::ToSQL() + StringUtil::Format("(%s)", expression_copy->ToString());
+	auto result = MacroFunction::ToSQL();
+	absl::StrAppend(&result, "(", expression_copy->ToString(), ")");
+	return result;
 }
 
 } // namespace duckdb

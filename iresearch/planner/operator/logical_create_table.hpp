@@ -20,16 +20,16 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_CREATE_TABLE;
 
 public:
-	LogicalCreateTable(SchemaCatalogEntry &schema, unique_ptr<BoundCreateTableInfo> info);
+	LogicalCreateTable(SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info);
 
 	//! Schema to insert to
 	SchemaCatalogEntry &schema;
 	//! Create Table information
-	unique_ptr<BoundCreateTableInfo> info;
+	std::unique_ptr<BoundCreateTableInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 	idx_t EstimateCardinality(ClientContext &context) override;
 
@@ -37,6 +37,6 @@ protected:
 	void ResolveTypes() override;
 
 private:
-	LogicalCreateTable(ClientContext &context, unique_ptr<CreateInfo> info);
+	LogicalCreateTable(ClientContext &context, std::unique_ptr<CreateInfo> info);
 };
 } // namespace duckdb

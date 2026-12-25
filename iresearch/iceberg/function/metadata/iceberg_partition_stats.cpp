@@ -20,7 +20,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -36,8 +36,8 @@ struct IcebergPartitionStatsBindData : public TableFunctionData {
 	IcebergSnapshotScanInfo snapshot_to_scan;
 	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}};
 	optional_ptr<const IcebergTableSchema> schema;
-	unordered_map<uint64_t, ColumnIndex> source_to_column_id;
-	unique_ptr<IcebergManifestList> iceberg_table;
+	irs::containers::NodeHashMap<uint64_t, ColumnIndex> source_to_column_id;
+	std::unique_ptr<IcebergManifestList> iceberg_table;
 };
 
 struct IcebergPartitionStatsGlobalTableFunctionState : public GlobalTableFunctionState {
@@ -46,19 +46,19 @@ public:
 
 	};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergPartitionStatsGlobalTableFunctionState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergPartitionStatsGlobalTableFunctionState>();
 	}
 
 	idx_t current_manifest_idx = 0;
 	idx_t current_manifest_entry_idx = 0;
 };
 
-static unique_ptr<FunctionData> IcebergPartitionStatsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                          vector<LogicalType> &return_types,
-                                                          vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergPartitionStatsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                          std::vector<LogicalType> &return_types,
+                                                          std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<IcebergPartitionStatsBindData>();
+	auto ret = std::make_unique<IcebergPartitionStatsBindData>();
 
 	auto input_string = input.inputs[0].ToString();
 	IcebergOptions options(input.named_parameters);
@@ -117,7 +117,7 @@ static unique_ptr<FunctionData> IcebergPartitionStatsBind(ClientContext &context
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void IcebergPartitionStatsFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {

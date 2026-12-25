@@ -29,7 +29,7 @@ public:
 	//! A proleptic calendar applies the Gregorian rules to every date, including the ones that
 	//! historically predate the calendar. Postgres assumes a proleptic calendar, and so does the
 	//! extension, but the calendars that are derived from this one keep the historical cutover.
-	explicit GregorianCalendar(unique_ptr<TimeZone> zone, bool proleptic = false)
+	explicit GregorianCalendar(std::unique_ptr<TimeZone> zone, bool proleptic = false)
 	    : FieldCalendar(std::move(zone)),
 	      cutover_julian_day(proleptic ? NumericLimits<int32_t>::Minimum() : PAPAL_CUTOVER_JULIAN_DAY),
 	      cutover_year(proleptic ? NumericLimits<int32_t>::Minimum() : PAPAL_CUTOVER_YEAR), is_gregorian(true),
@@ -39,8 +39,8 @@ public:
 	const char *GetType() const override {
 		return "gregorian";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new GregorianCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new GregorianCalendar(*this));
 	}
 
 protected:
@@ -77,14 +77,14 @@ public:
 	//! The only era
 	static constexpr int32_t BE = 0;
 
-	explicit BuddhistCalendar(unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
+	explicit BuddhistCalendar(std::unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "buddhist";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new BuddhistCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new BuddhistCalendar(*this));
 	}
 
 protected:
@@ -104,14 +104,14 @@ public:
 	static constexpr int32_t BEFORE_MINGUO = 0;
 	static constexpr int32_t MINGUO = 1;
 
-	explicit ROCCalendar(unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
+	explicit ROCCalendar(std::unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "roc";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new ROCCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new ROCCalendar(*this));
 	}
 
 protected:
@@ -127,7 +127,7 @@ protected:
 class ISO8601Calendar : public GregorianCalendar {
 public:
 	//	Like the Gregorian calendar, this one is made proleptic by the extension
-	explicit ISO8601Calendar(unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone), true) {
+	explicit ISO8601Calendar(std::unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone), true) {
 		SetFirstDayOfWeek(CAL_MONDAY);
 		SetMinimalDaysInFirstWeek(4);
 	}
@@ -135,8 +135,8 @@ public:
 	const char *GetType() const override {
 		return "iso8601";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new ISO8601Calendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new ISO8601Calendar(*this));
 	}
 
 protected:

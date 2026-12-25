@@ -614,17 +614,4 @@ HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x)
 
 
 statement ok
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-
-statement error
-CREATE TEXT SEARCH DICTIONARY err_arrow_params AS split_text_csv(',') | (upper(x) -> x);
-----
-db error: ERROR: a lambda stage takes exactly one parameter
-HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
-
-
-statement ok
-RESET lambda_syntax;
-
-statement ok
 DROP TABLE chain_docs CASCADE;

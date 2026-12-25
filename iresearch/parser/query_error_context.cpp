@@ -1,25 +1,28 @@
 #include "iresearch/parser/query_error_context.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/to_string.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
 
 QueryErrorContext::QueryErrorContext(const ParsedExpression &expr) : query_location(expr.GetQueryLocation()) {
 }
 
-string QueryErrorContext::Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
+std::string QueryErrorContext::Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
                                  idx_t error_length, bool add_line_indicator) {
 	static constexpr idx_t MAX_LINE_RENDER_WIDTH = 120;
 	if (!error_loc.IsValid()) {
 		// no location in query provided
-		return string(error_message);
+		return std::string(error_message);
 	}
 	idx_t error_location = error_loc.GetIndex();
 	if (error_location >= query.size()) {
 		// out of bounds
-		return string(error_message);
+		return std::string(error_message);
 	}
 	// count the line numbers until the error location
 	// and set the start position as the first character of that line
@@ -59,19 +62,19 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	// we want to render at most 80 characters in total, with the error_location located in the middle
 	const char *buf = query.data() + start_pos;
 	idx_t len = end_pos - start_pos;
-	vector<idx_t> render_widths;
-	vector<idx_t> positions;
-	vector<idx_t> natural_break;
-	if (Utf8Proc::IsValid(buf, len)) {
+	std::vector<idx_t> render_widths;
+	std::vector<idx_t> positions;
+	std::vector<idx_t> natural_break;
+	if (irs::utf8_utils::IsValid(buf, len)) {
 		// for unicode awareness, we traverse the graphemes of the current line and keep track of their render widths
 		// and of their position in the string
 		for (idx_t cpos = 0; cpos < len;) {
-			auto char_render_width = Utf8Proc::RenderWidth(buf, len, cpos);
+			auto char_render_width = irs::utf8_utils::CharRenderWidth(buf, len, cpos);
 			positions.push_back(cpos);
 			render_widths.push_back(char_render_width);
 			natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
-			                        StringUtil::CharacterIsSpace(buf[cpos]));
-			cpos = Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+			                        absl::ascii_isspace(buf[cpos]));
+			cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 		}
 	} else { // LCOV_EXCL_START
 		// invalid utf-8, we can't do much at this point
@@ -80,7 +83,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			positions.push_back(cpos);
 			render_widths.push_back(1);
 			natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
-			                        StringUtil::CharacterIsSpace(buf[cpos]));
+			                        absl::ascii_isspace(buf[cpos]));
 		}
 	} // LCOV_EXCL_STOP
 	// now we want to find the (unicode aware) start and end position
@@ -106,7 +109,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			// try to break at a "nice" point (i.e. a space, bracket, etc)
 			// try to find a natural break that is within 4 bytes of here
 			idx_t start_scan = i > 4 ? i - 4 : 0;
-			idx_t end_scan = MinValue<idx_t>(i + 4, epos);
+			idx_t end_scan = std::min<idx_t>(i + 4, epos);
 			for (idx_t k = start_scan; k < end_scan; k++) {
 				if (natural_break[k]) {
 					i = k;
@@ -128,7 +131,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			// try to break at a "nice" point (i.e. a space, bracket, etc)
 			// try to find a natural break that is within 4 bytes of here
 			idx_t start_scan = i > epos + 4 ? i - 4 : epos;
-			idx_t end_scan = MinValue<idx_t>(i + 4, positions.size());
+			idx_t end_scan = std::min<idx_t>(i + 4, positions.size());
 			for (idx_t k = start_scan; k < end_scan; k++) {
 				if (natural_break[k]) {
 					i = k;
@@ -140,12 +143,12 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			break;
 		}
 	}
-	string line_indicator;
+	std::string line_indicator;
 	if (add_line_indicator) {
-		line_indicator = "LINE " + to_string(line_number) + ": ";
+		line_indicator = absl::StrCat("LINE ", line_number, ": ");
 	}
-	string begin_trunc = truncate_beginning ? "..." : "";
-	string end_trunc = truncate_end ? "..." : "";
+	const std::string_view begin_trunc = truncate_beginning ? "..." : "";
+	const std::string_view end_trunc = truncate_end ? "..." : "";
 
 	// get the render width of the error indicator (i.e. how many spaces we need to insert before the ^)
 	idx_t error_render_width = 0;
@@ -170,17 +173,9 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	}
 
 	// now first print the error message plus the current line (or a subset of the line)
-	string result(error_message);
-	result += "\n\n";
-	result += line_indicator;
-	result += begin_trunc;
-	result += query.substr(start_pos, end_pos - start_pos);
-	result += end_trunc;
 	// print arrows pointing at the error location
-	result += '\n';
-	result.append(error_render_width, ' ');
-	result.append(caret_width, '^');
-	return result;
+	return absl::StrCat(error_message, "\n\n", line_indicator, begin_trunc, query.substr(start_pos, end_pos - start_pos),
+	                    end_trunc, "\n", std::string(error_render_width, ' '), std::string(caret_width, '^'));
 }
 
 } // namespace duckdb

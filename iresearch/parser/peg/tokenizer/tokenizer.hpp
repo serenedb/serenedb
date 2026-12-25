@@ -8,9 +8,12 @@
 
 #pragma once
 
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/token_type.hpp"
 #include "iresearch/parser/peg/matcher_token.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -26,18 +29,34 @@ enum class TokenizeState {
 	DOLLAR_QUOTED_STRING
 };
 
+enum class StandardByteClass : uint8_t {
+	SPACE,
+	STRING_QUOTE,
+	QUOTED_IDENTIFIER,
+	SEMICOLON,
+	DOLLAR,
+	MINUS,
+	SLASH,
+	COLON,
+	HASH_OPERATOR,
+	SINGLE_BYTE_OPERATOR,
+	NUMBER,
+	SPECIAL_STRING_PREFIX,
+	OPERATOR,
+	WORD
+};
+
 class Tokenizer;
 
 class TokenizerBehavior {
 public:
-	TokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens);
+	TokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens);
 	virtual ~TokenizerBehavior() = default;
 
 public:
 	virtual void PushToken(idx_t start, idx_t end, TokenType type, bool unterminated = false);
 	virtual void OnStatementEnd(idx_t pos);
-	virtual void OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word,
-	                         idx_t last_pos);
+	virtual void OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos);
 	virtual void OnInvalidPrefixedInteger(idx_t start, idx_t end);
 
 	//! Sentinel appended at the end of the token vector on a clean exit. Override to return
@@ -47,10 +66,17 @@ public:
 		return TokenType::END_OF_INPUT;
 	}
 
+	void AddToken(std::string_view text, idx_t offset, TokenType type, TokenClass token_class);
+	void AddWord(std::string_view text, idx_t offset);
+	void AddOperator(std::string_view text, idx_t offset);
+
+private:
+	void MarkPrecedingTrivia();
+
 public:
 	std::string_view sql;
-	vector<MatcherToken> &tokens;
-	bool has_block_comment = false;
+	std::vector<MatcherToken> &tokens;
+	optional_ptr<const GrammarLiteralTable> literals;
 	idx_t last_block_comment_position = 0;
 };
 
@@ -66,11 +92,10 @@ protected:
 	bool BackslashEscapesStringLiterals() const {
 		return false;
 	}
-	bool IsQuotedIdentifierDelimiter(char character) const {
+	static bool IsQuotedIdentifierDelimiter(char character) {
 		return character == '"';
 	}
 	void PushOperatorToken(TokenizerBehavior &behavior, idx_t start, idx_t end) const;
-	void HandleLastToken(TokenizerBehavior &behavior, TokenizeState state, std::string_view sql, idx_t last_pos) const;
 
 private:
 	//! Core tokenization loop. Returns true on a clean exit, false if the input ended inside an
@@ -80,6 +105,9 @@ private:
 	bool TokenizeInputInternal(TokenizerBehavior &behavior) const;
 	bool IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &token_length) const;
 	static bool IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length);
+	static const std::array<StandardByteClass, 256> &StandardByteClasses();
+	void TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const;
+	static bool IsExponent(std::string_view sql, idx_t pos);
 
 public:
 	static bool IsSingleByteOperator(char c) {
@@ -106,19 +134,6 @@ public:
 		}
 		return c == '.';
 	}
-	static bool CharacterIsNumber(char c) {
-		if (CharacterIsInitialNumber(c)) {
-			return true;
-		}
-		switch (c) {
-		case 'e': // exponents
-		case 'E':
-		case '_':
-			return true;
-		default:
-			return false;
-		}
-	}
 	static bool CharacterIsScientific(char c) {
 		switch (c) {
 		case 'e':
@@ -142,7 +157,7 @@ public:
 		}
 	}
 	static bool CharacterIsIdentifierPart(char c) {
-		return StringUtil::CharacterIsAlphaNumeric(c) || c == '_' || c == '$' || static_cast<uint8_t>(c) >= 0x80;
+		return absl::ascii_isalnum(c) || c == '_' || c == '$' || static_cast<uint8_t>(c) >= 0x80;
 	}
 	static idx_t PrefixedIntegerLength(std::string_view text);
 	static bool CharacterIsControlFlow(char c) {
@@ -163,7 +178,7 @@ public:
 		if (StringUtil::CharacterIsOperator(c)) {
 			return false;
 		}
-		if (StringUtil::CharacterIsSpace(c)) {
+		if (absl::ascii_isspace(c)) {
 			return false;
 		}
 		if (CharacterIsControlFlow(c)) {
@@ -209,7 +224,7 @@ public:
 	}
 	static bool IsValidDollarTagCharacter(char c);
 	static TokenType TokenizeStateToType(TokenizeState state);
-	static bool IsUnterminatedState(TokenizeState state);
+	static TokenClass GetTokenClass(TokenType type, std::string_view text);
 
 public:
 	const PEGKeywordHelper &keyword_helper;

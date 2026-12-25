@@ -1,5 +1,5 @@
-mode skip https://github.com/serenedb/serenedb/issues/3030
 # description: Test handling of overflow bigint; this is tested extra because the multiply overflow detection code is tricky
+# serened words a BIGINT overflow as DuckDB does: Overflow in multiplication of INT64
 
 query
 SELECT 251658240::BIGINT * 251658240::BIGINT
@@ -7,23 +7,14 @@ SELECT 251658240::BIGINT * 251658240::BIGINT
 ?column?
 63331869759897600
 
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT 251658240::BIGINT * 1080863910568919040::BIGINT
-----
-db error: ERROR: bigint out of range
 
-
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1080863910568919040::BIGINT * 251658240::BIGINT
-----
-db error: ERROR: bigint out of range
 
-
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1080863910568919040::BIGINT * 1080863910568919040::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT -1::BIGINT * 9223372036854775807::BIGINT
@@ -31,11 +22,8 @@ SELECT -1::BIGINT * 9223372036854775807::BIGINT
 ?column?
 -9223372036854775807
 
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * 4611686018427387905::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT 8589934592::BIGINT * 1073741823::BIGINT
@@ -43,11 +31,8 @@ SELECT 8589934592::BIGINT * 1073741823::BIGINT
 ?column?
 9223372028264841216
 
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT 10737418240::BIGINT * 1073741823::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT 1073741823::BIGINT * 8589934592::BIGINT
@@ -55,11 +40,8 @@ SELECT 1073741823::BIGINT * 8589934592::BIGINT
 ?column?
 9223372028264841216
 
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1073741823::BIGINT * 10737418240::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT 1073741823::BIGINT * 8589934592::BIGINT
@@ -68,29 +50,17 @@ SELECT 1073741823::BIGINT * 8589934592::BIGINT
 9223372028264841216
 
 # int64_min
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775808)::BIGINT * 2::BIGINT
-----
-db error: ERROR: bigint out of range
 
-
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775808)::BIGINT * -1::BIGINT
-----
-db error: ERROR: bigint out of range
 
-
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT -1::BIGINT * (-9223372036854775808)::BIGINT
-----
-db error: ERROR: bigint out of range
 
-
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * (-9223372036854775808)::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT (-9223372036854775808)::BIGINT * 0::BIGINT
@@ -117,11 +87,8 @@ SELECT 1::BIGINT * (-9223372036854775808)::BIGINT
 -9223372036854775808
 
 # int64_min + 1
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775807)::BIGINT * 2::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT (-9223372036854775807)::BIGINT * -1::BIGINT
@@ -135,11 +102,8 @@ SELECT -1::BIGINT * (-9223372036854775807)::BIGINT
 ?column?
 9223372036854775807
 
-statement error
+statement error (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * (-9223372036854775807)::BIGINT
-----
-db error: ERROR: bigint out of range
-
 
 query
 SELECT (-9223372036854775807)::BIGINT * 0::BIGINT

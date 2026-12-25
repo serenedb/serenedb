@@ -3,10 +3,8 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/types/variant_visitor.hpp"
 #include "iresearch/function/variant/variant_value_convert.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -32,48 +30,29 @@ bool VariantUtils::IsNestedType(const UnifiedVariantVectorData &variant, idx_t r
 	return type_id == VariantLogicalType::ARRAY || type_id == VariantLogicalType::OBJECT;
 }
 
+static const_data_ptr_t GetValueData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index) {
+	return const_data_ptr_cast(variant.GetData(row).GetData()) + variant.GetByteOffset(row, value_index);
+}
+
 VariantDecimalData VariantUtils::DecodeDecimalData(const UnifiedVariantVectorData &variant, idx_t row,
                                                    uint32_t value_index) {
 	D_ASSERT(variant.GetTypeId(row, value_index) == VariantLogicalType::DECIMAL);
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	auto width = VarintDecode<uint32_t>(ptr);
-	auto scale = VarintDecode<uint32_t>(ptr);
-	auto value_ptr = ptr;
-	return VariantDecimalData(width, scale, value_ptr);
+	return DecodeDecimalData(GetValueData(variant, row, value_index));
 }
 
 string_t VariantUtils::DecodeStringData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index) {
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	auto length = VarintDecode<uint32_t>(ptr);
-	return string_t(reinterpret_cast<const char *>(ptr), length);
+	return DecodeStringData(GetValueData(variant, row, value_index));
 }
 
 VariantNestedData VariantUtils::DecodeNestedData(const UnifiedVariantVectorData &variant, idx_t row,
                                                  uint32_t value_index) {
 	D_ASSERT(IsNestedType(variant, row, value_index));
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	VariantNestedData result;
-	result.child_count = VarintDecode<uint32_t>(ptr);
-	if (result.child_count) {
-		result.children_idx = VarintDecode<uint32_t>(ptr);
-	} else {
-		result.children_idx = 0;
-	}
-	return result;
+	return DecodeNestedData(GetValueData(variant, row, value_index));
 }
 
-vector<string> VariantUtils::GetObjectKeys(const UnifiedVariantVectorData &variant, idx_t row,
+std::vector<std::string> VariantUtils::GetObjectKeys(const UnifiedVariantVectorData &variant, idx_t row,
                                            const VariantNestedData &nested_data) {
-	vector<string> object_keys;
+	std::vector<std::string> object_keys;
 	for (idx_t child_idx = 0; child_idx < nested_data.child_count; child_idx++) {
 		auto child_key_id = variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
 		object_keys.push_back(variant.GetKey(row, child_key_id).GetString());
@@ -175,7 +154,7 @@ void VariantUtils::FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<u
 
 	bool already_sorted = true;
 
-	vector<uint32_t> unsorted_to_sorted(dictionary.size());
+	std::vector<uint32_t> unsorted_to_sorted(dictionary.size());
 	auto it = dictionary.begin();
 	for (uint32_t sorted_idx = 0; sorted_idx < dictionary.size(); sorted_idx++) {
 		auto unsorted_idx = it->second;

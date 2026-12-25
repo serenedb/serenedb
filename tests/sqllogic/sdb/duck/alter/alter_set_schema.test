@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -58,11 +57,16 @@ ALTER MACRO TABLE s1.tm SET SCHEMA s2
 statement ok
 ALTER FUNCTION s1.f SET SCHEMA s2
 
-statement ok
+# a macro is a function, and serened's PROCEDURE forms refuse a function, as PostgreSQL's do
+statement error
 ALTER PROCEDURE s1.p SET SCHEMA s2
+----
+db error: ERROR: p(UNKNOWN) is not a procedure
 
+
+# p stays in s1, since serened's PROCEDURE form refuses the macro
 query
-SELECT (SELECT count(*) FROM s2.t), (SELECT x FROM s2.v), nextval('s2.q'), s2.m(1), s2.f(2), s2.p(5)
+SELECT (SELECT count(*) FROM s2.t), (SELECT x FROM s2.v), nextval('s2.q'), s2.m(1), s2.f(2), s1.p(5)
 ----
 0	42	1	2	4	4
 

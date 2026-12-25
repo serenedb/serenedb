@@ -15,17 +15,17 @@ namespace ducklake {
 struct DuckLakeDataFile {
 public:
 	DuckLakeDataFile(const IcebergManifestEntry &manifest_entry_p, DuckLakePartition &partition,
-	                 const string &table_name);
+	                 const std::string &table_name);
 
 public:
-	string FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	std::string FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
 
 public:
 	//! Contains the stats used to write the 'ducklake_file_column_stats'
 	IcebergManifestEntry manifest_entry;
 	DuckLakePartition &partition;
 
-	string path;
+	std::string path;
 	int64_t record_count;
 	int64_t file_size_bytes;
 

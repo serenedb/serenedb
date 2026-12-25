@@ -2,7 +2,7 @@
 
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -62,18 +62,18 @@ LogicalType GeoTypes::POLYGON_3D() {
 	    .WithAlias("POLYGON_3D");
 }
 
-LogicalType GeoTypes::CreateEnumType(const string &name, const vector<string> &members) {
+LogicalType GeoTypes::CreateEnumType(const std::string &name, const std::vector<std::string> &members) {
 	auto varchar_vector = Vector(LogicalType::VARCHAR, members.size());
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < members.size(); i++) {
 		auto str = string_t(members[i]);
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
-	return LogicalType::ENUM(name, varchar_vector, members.size()).WithAlias(name);
+	return LogicalType::ENUM(varchar_vector, members.size()).WithAlias(name);
 }
 
-static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
-                                                       vector<unique_ptr<Expression>> &arguments) {
+static std::unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
+                                                       std::vector<std::unique_ptr<Expression>> &arguments) {
 
 	CoordinateReferenceSystem crs;
 	auto found_crs = false;
@@ -129,7 +129,7 @@ static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, B
 
 	return nullptr;
 }
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -137,7 +137,7 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) 
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -145,34 +145,34 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &inpu
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-void GeoTypes::Register(ExtensionLoader &loader) {
+void GeoTypes::Register(BuiltinFunctions &loader) {
 
 	// POINT_2D
-	loader.RegisterType("POINT_2D", GeoTypes::POINT_2D());
+	loader.AddType("POINT_2D", GeoTypes::POINT_2D());
 
 	// POINT_3D
-	loader.RegisterType("POINT_3D", GeoTypes::POINT_3D());
+	loader.AddType("POINT_3D", GeoTypes::POINT_3D());
 
 	// POINT_4D
-	loader.RegisterType("POINT_4D", GeoTypes::POINT_4D());
+	loader.AddType("POINT_4D", GeoTypes::POINT_4D());
 
 	// LineString2D
-	loader.RegisterType("LINESTRING_2D", GeoTypes::LINESTRING_2D());
+	loader.AddType("LINESTRING_2D", GeoTypes::LINESTRING_2D());
 
 	// LineString3D
-	loader.RegisterType("LINESTRING_3D", GeoTypes::LINESTRING_3D());
+	loader.AddType("LINESTRING_3D", GeoTypes::LINESTRING_3D());
 
 	// Polygon2D
-	loader.RegisterType("POLYGON_2D", GeoTypes::POLYGON_2D());
+	loader.AddType("POLYGON_2D", GeoTypes::POLYGON_2D());
 
 	// Polygon3D
-	loader.RegisterType("POLYGON_3D", GeoTypes::POLYGON_3D());
+	loader.AddType("POLYGON_3D", GeoTypes::POLYGON_3D());
 
 	// Box2D
-	loader.RegisterType("BOX_2D", GeoTypes::BOX_2D());
+	loader.AddType("BOX_2D", GeoTypes::BOX_2D());
 
 	// Box2DF
-	loader.RegisterType("BOX_2DF", GeoTypes::BOX_2DF());
+	loader.AddType("BOX_2DF", GeoTypes::BOX_2DF());
 }
 
 } // namespace duckdb

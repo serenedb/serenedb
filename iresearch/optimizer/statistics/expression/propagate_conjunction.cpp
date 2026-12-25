@@ -7,12 +7,15 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundConjunctionExpression &expr,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundConjunctionExpression &expr,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	auto is_and = expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
 	for (idx_t expr_idx = 0; expr_idx < expr.GetChildrenMutable().size(); expr_idx++) {
 		auto &child = expr.GetChildrenMutable()[expr_idx];
 		auto stats = PropagateExpression(child);
+		if (child->IsVolatile()) {
+			break;
+		}
 		if (!child->IsFoldable()) {
 			continue;
 		}
@@ -46,17 +49,17 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundConjun
 			}
 		}
 		if (prune_child) {
-			expr.GetChildrenMutable().erase_at(expr_idx);
+			expr.GetChildrenMutable().erase(expr.GetChildrenMutable().begin() + expr_idx);
 			expr_idx--;
 			removed_expressions = true;
 			continue;
 		}
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(constant_value));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(constant_value));
 		return PropagateExpression(expr_ptr);
 	}
 	if (expr.GetChildrenMutable().empty()) {
 		// if there are no children left, replace the conjunction with TRUE (for AND) or FALSE (for OR)
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(is_and));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(is_and));
 		return PropagateExpression(expr_ptr);
 	} else if (expr.GetChildrenMutable().size() == 1) {
 		// if there is one child left, replace the conjunction with that one child

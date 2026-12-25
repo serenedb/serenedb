@@ -1,4 +1,7 @@
 #include "iresearch/parser/tableref/pivotref.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/limits.hpp"
 
@@ -10,71 +13,48 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
 // PivotColumn
 //===--------------------------------------------------------------------===//
-string PivotColumn::ToString() const {
-	string result;
+std::string PivotColumn::ToString() const {
+	std::string result;
 	if (!unpivot_names.empty()) {
 		D_ASSERT(pivot_expressions.empty());
 		// unpivot
 		if (unpivot_names.size() == 1) {
-			result += SQLIdentifier(unpivot_names[0]);
+			result = SQLIdentifier::ToString(unpivot_names[0]);
 		} else {
-			result += "(";
-			for (idx_t n = 0; n < unpivot_names.size(); n++) {
-				if (n > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(unpivot_names[n]);
-			}
-			result += ")";
+			result = absl::StrCat("(", absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 		}
 	} else if (!pivot_expressions.empty()) {
 		// pivot
-		result += "(";
-		for (idx_t n = 0; n < pivot_expressions.size(); n++) {
-			if (n > 0) {
-				result += ", ";
-			}
-			result += pivot_expressions[n]->ToString();
-		}
-		result += ")";
+		result = absl::StrCat("(", absl::StrJoin(pivot_expressions, ", ", ToStringFormatter()), ")");
 	}
-	result += " IN ";
-	if (pivot_enum.empty()) {
-		result += "(";
-		for (idx_t e = 0; e < entries.size(); e++) {
-			auto &entry = entries[e];
-			if (e > 0) {
-				result += ", ";
-			}
-			if (entry.expr) {
-				D_ASSERT(entry.values.empty());
-				result += entry.expr->ToString();
-			} else if (entry.values.size() == 1) {
-				result += entry.values[0].ToSQLString();
-			} else {
-				result += "(";
-				for (idx_t v = 0; v < entry.values.size(); v++) {
-					if (v > 0) {
-						result += ", ";
-					}
-					result += entry.values[v].ToSQLString();
-				}
-				result += ")";
-			}
-			if (!entry.alias.empty()) {
-				result += " AS " + SQLIdentifier(entry.alias);
-			}
-		}
-		result += ")";
-	} else {
-		result += SQLIdentifier(pivot_enum);
+	if (!pivot_enum.empty()) {
+		absl::StrAppend(&result, " IN ", SQLIdentifier::ToString(pivot_enum));
+		return result;
 	}
+	const auto value_formatter = [](std::string *out, const Value &value) {
+		out->append(value.ToSQLString());
+	};
+	const auto entry_formatter = [&](std::string *out, const PivotColumnEntry &entry) {
+		if (entry.expr) {
+			D_ASSERT(entry.values.empty());
+			out->append(entry.expr->ToString());
+		} else if (entry.values.size() == 1) {
+			out->append(entry.values[0].ToSQLString());
+		} else {
+			absl::StrAppend(out, "(", absl::StrJoin(entry.values, ", ", value_formatter), ")");
+		}
+		if (!entry.alias.empty()) {
+			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(entry.alias));
+		}
+	};
+	absl::StrAppend(&result, " IN (", absl::StrJoin(entries, ", ", entry_formatter), ")");
 	return result;
 }
 
@@ -138,158 +118,29 @@ PivotColumnEntry PivotColumnEntry::Copy() const {
 	return result;
 }
 
-static bool TryFoldForBackwardsCompatibility(const unique_ptr<ParsedExpression> &expr, vector<Value> &values) {
-	if (!expr) {
-		return true;
-	}
-
-	switch (expr->GetExpressionType()) {
-	case ExpressionType::COLUMN_REF: {
-		auto &colref = expr->Cast<ColumnRefExpression>();
-		if (colref.IsQualified()) {
-			return false;
-		}
-		values.emplace_back(colref.GetColumnName());
-		return true;
-	}
-	case ExpressionType::FUNCTION: {
-		auto &function = expr->Cast<FunctionExpression>();
-		if (function.FunctionName() != "row") {
-			return false;
-		}
-		for (auto &child : function.GetArgumentsMutable()) {
-			if (!TryFoldForBackwardsCompatibility(child.GetExpressionMutable(), values)) {
-				return false;
-			}
-		}
-		return true;
-	}
-	case ExpressionType::VALUE_CONSTANT: {
-		values.push_back(expr->Cast<ConstantExpression>().GetLiteral().ToValue());
-		return true;
-	}
-	default:
-		return false;
-	}
-}
-
-vector<PivotColumnEntry> PivotColumn::GetEntriesForSerialization(Serializer &serializer) const {
-	vector<PivotColumnEntry> result;
-
-	if (serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		// Latest version, serialize as is.
-		// Unfortunately, we have to make a deep copy to return vector by value.
-		for (auto &entry : entries) {
-			result.push_back(entry.Copy());
-		}
-		return result;
-	}
-
-	// For PIVOT, We need to potentially transform entries to deal with older serialization versions.
-	const auto is_unpivot = !unpivot_names.empty();
-
-	for (auto &entry : entries) {
-		auto result_entry = entry.Copy();
-		if (!entry.expr) {
-			// No expression, just values, so we can serialize as-is
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// Try to constant-fold the expression back into values
-		vector<Value> folded_values;
-		if (TryFoldForBackwardsCompatibility(result_entry.expr, folded_values)) {
-			// Set the folded values and clear the expression for serialization
-			result_entry.values = std::move(folded_values);
-			result_entry.expr.reset();
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// UNPIVOT always supported expressions, so if we didn't fold, that's fine, we can serialize the expr as-is
-		if (is_unpivot) {
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// Otherwise this is a PIVOT with an expression we could not fold.
-		// Older versions of DuckDB do not support this, so throw an exception.
-		const auto target_version = serializer.GetOptions().storage_compatibility.duckdb_version;
-
-		throw SerializationException(
-		    "Cannot serialize non-constant expression '%s' in pivot list when targeting database storage version '%s'",
-		    entry.expr->ToString(), target_version);
-	}
-
-	return result;
-}
-
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
-string PivotRef::ToString() const {
-	string result;
-	result = source->ToString();
+std::string PivotRef::ToString() const {
+	auto result = source->ToString();
 	if (!aggregates.empty()) {
 		// pivot
-		result += " PIVOT (";
-		for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-			if (aggr_idx > 0) {
-				result += ", ";
-			}
-			result += aggregates[aggr_idx]->ToString();
-			if (!aggregates[aggr_idx]->GetAlias().empty()) {
-				result += " AS " + SQLIdentifier(aggregates[aggr_idx]->GetAlias());
-			}
-		}
-	} else {
+		absl::StrAppend(&result, " PIVOT (", QueryNode::SelectListToString(aggregates));
+	} else if (unpivot_names.size() == 1) {
 		// unpivot
-		result += " UNPIVOT ";
-		if (include_nulls) {
-			result += "INCLUDE NULLS ";
-		}
-		result += "(";
-		if (unpivot_names.size() == 1) {
-			result += SQLIdentifier(unpivot_names[0]);
-		} else {
-			result += "(";
-			for (idx_t n = 0; n < unpivot_names.size(); n++) {
-				if (n > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(unpivot_names[n]);
-			}
-			result += ")";
-		}
+		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "(",
+		                SQLIdentifier::ToString(unpivot_names[0]));
+	} else {
+		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
+		                absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 	}
-	result += " FOR";
-	for (auto &pivot : pivots) {
-		result += " ";
-		result += pivot.ToString();
-	}
-	if (!groups.empty()) {
-		result += " GROUP BY ";
-		for (idx_t i = 0; i < groups.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += SQLIdentifier(groups[i]);
-		}
-	}
-	result += ")";
-	if (!alias.empty()) {
-		result += " AS " + SQLIdentifier(alias);
-		if (!column_name_alias.empty()) {
-			result += "(";
-			for (idx_t i = 0; i < column_name_alias.size(); i++) {
-				if (i > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(column_name_alias[i]);
-			}
-			result += ")";
-		}
-	}
+	const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
+	absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ", absl::StrJoin(pivots, " ", ToStringFormatter()),
+	                groups.empty() ? "" : " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
+	                alias.empty() ? "" : " AS ", alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
+	                has_column_aliases ? "(" : "",
+	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : std::string(),
+	                has_column_aliases ? ")" : "");
 	return result;
 }
 
@@ -327,8 +178,8 @@ bool PivotRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-unique_ptr<TableRef> PivotRef::Copy() {
-	auto copy = make_uniq<PivotRef>();
+std::unique_ptr<TableRef> PivotRef::Copy() {
+	auto copy = std::make_unique<PivotRef>();
 	copy->source = source->Copy();
 	for (auto &aggr : aggregates) {
 		copy->aggregates.push_back(aggr->Copy());
@@ -340,7 +191,7 @@ unique_ptr<TableRef> PivotRef::Copy() {
 	copy->groups = groups;
 	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

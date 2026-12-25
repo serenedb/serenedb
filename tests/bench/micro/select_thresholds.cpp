@@ -56,7 +56,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -68,9 +68,7 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSegName = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Shape {
   const char* name;
@@ -129,7 +127,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       if (take == 0) {
         break;
       }
-      chunk->data[0].Flatten(take);
+      chunk->data[0].Flatten();
       cw.Append(pos, chunk->data[0], take);
       pos += take;
     }
@@ -145,7 +143,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   blk->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(
-      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   const auto* col = blk->reader->Column(kField);

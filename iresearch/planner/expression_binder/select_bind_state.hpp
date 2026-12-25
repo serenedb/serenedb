@@ -24,15 +24,15 @@ struct SelectBindState {
 	parsed_expression_map_t<idx_t> projection_map;
 	//! The original unparsed expressions. This is exported after binding, because the binding might change the
 	//! expressions (e.g. when a * clause is present)
-	vector<unique_ptr<ParsedExpression>> original_expressions;
-	vector<unique_ptr<ParsedExpression>> unbound_groups;
+	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
 	parsed_expression_map_t<ProjectionIndex> group_map;
 	identifier_map_t<ProjectionIndex> group_alias_map;
-	unordered_map<ProjectionIndex, ProjectionIndex> collated_groups;
-	unordered_set<idx_t> used_group_aliases;
+	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
+	irs::containers::NodeHashSet<idx_t> used_group_aliases;
 
 public:
-	unique_ptr<ParsedExpression> BindAlias(idx_t index);
+	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {
 		return index + 1 < expanded_column_indices.size() &&
@@ -50,13 +50,13 @@ public:
 
 private:
 	//! The set of referenced aliases
-	unordered_set<idx_t> referenced_aliases;
+	irs::containers::NodeHashSet<idx_t> referenced_aliases;
 	//! The set of expressions that is volatile
-	unordered_set<idx_t> volatile_expressions;
+	irs::containers::NodeHashSet<idx_t> volatile_expressions;
 	//! The set of expressions that contains a subquery
-	unordered_set<idx_t> subquery_expressions;
+	irs::containers::NodeHashSet<idx_t> subquery_expressions;
 	//! Column indices after expansion of Expanded expressions (e.g. UNNEST(STRUCT) clauses)
-	vector<ProjectionIndex> expanded_column_indices;
+	std::vector<ProjectionIndex> expanded_column_indices;
 };
 
 } // namespace duckdb

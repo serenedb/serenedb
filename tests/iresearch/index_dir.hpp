@@ -70,6 +70,7 @@ struct IndexOptions {
       .scorer = scorer,
       .field_options = fields.get(),
       .workers = workers,
+      .sort = sort.get(),
     };
   }
 
@@ -77,16 +78,17 @@ struct IndexOptions {
   const irs::Workers* workers = nullptr;
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
+  std::shared_ptr<const std::vector<irs::SortKey>> sort;
 };
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
  public:
-  explicit EmptySegment(irs::doc_id_t docs);
+  explicit EmptySegment(uint32_t docs);
 };
 
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);
@@ -133,7 +135,7 @@ class IndexDir {
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
-  duckdb::shared_ptr<duckdb::InputFile> Open(
+  std::shared_ptr<duckdb::InputFile> Open(
     std::string_view name, duckdb::MappedFileAccess access) const;
   irs::bstring ReadWhole(std::string_view name) const;
   bool Has(std::string_view name) const;
@@ -227,7 +229,7 @@ class WriteScratch {
 
  private:
   IndexDir _dir;
-  irs::format_utils::LazyOutput _out{irs::kColFile};
+  irs::ColFileWriter _file;
   irs::WriteContext _ctx;
 };
 

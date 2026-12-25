@@ -1,93 +1,41 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
-class KeywordMatcher : public AtomicMatcher {
+class KeywordMatcher : public Matcher {
 public:
 	static constexpr MatcherType TYPE = MatcherType::KEYWORD;
 
 public:
-	explicit KeywordMatcher(string keyword_p, const KeywordInfo &info)
-	    : AtomicMatcher(TYPE), keyword(std::move(keyword_p)), info(info) {
-	}
-	KeywordMatcher(string keyword_p, const KeywordInfo &info, const PEGKeywordHelper &keyword_helper)
-	    : KeywordMatcher(std::move(keyword_p), info) {
-		literal_table = keyword_helper.GetLiteralTable();
-		literal_info = literal_table->Lookup(keyword);
-		if (!literal_info.LiteralId()) {
-			literal_table = nullptr;
-		}
-	}
-
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return MatcherResult::Failure();
-		}
-		auto &token_text = token->text;
-		auto start_offset = optional_idx(token->offset);
-		auto token_length = optional_idx(token->text.size());
-		if (!MatchKeyword(state)) {
-			return MatcherResult::Failure();
-		}
-		if (!state.BuildParseResult()) {
-			return MatcherResult::Success();
-		}
-		return state.AllocateParseResult<KeywordParseResult>(state.FoldIdentifier(token_text), start_offset,
-		                                                     token_length);
+	KeywordMatcher(std::string keyword_p, const KeywordInfo &info, uint16_t symbol)
+	    : Matcher(TYPE), keyword(std::move(keyword_p)), info(info), symbol(symbol) {
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		AutoCompleteCandidate candidate(keyword, SuggestionState::SUGGEST_KEYWORD, info.score_bonus,
 		                                CandidateType::KEYWORD);
 		candidate.extra_char = info.extra_char;
-		state.AddSuggestion(MatcherSuggestion(std::move(candidate)));
+		state.suggestions->emplace_back(std::move(candidate));
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
-		return "'" + keyword + "'";
+	std::string ToString() const override {
+		return absl::StrCat("'", keyword, "'");
 	}
 
-	//! Custom matchers must not be filtered using ordinary literal semantics by default.
-	virtual optional_idx GetDispatchLiteral(const GrammarLiteralTable &) const {
-		return optional_idx();
-	}
-
-	optional_idx GetLiteralId() const {
-		if (!literal_table) {
-			return optional_idx();
-		}
-		return optional_idx(literal_info.LiteralId());
+	uint16_t Symbol() const {
+		return symbol;
 	}
 
 private:
-	bool MatchKeyword(MatchState &state) const {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		const auto matches = literal_table ? state.token_iterator.CurrentLiteralInfo(*literal_table) == literal_info
-		                                   : StringUtil::CIEquals(keyword, token->text);
-		if (matches) {
-			// move to the next token
-			state.token_iterator.Advance();
-			state.UpdateMaxTokenIndex();
-			return true;
-		}
-		return false;
-	}
-
-private:
-	const string keyword;
+	const std::string keyword;
 	const KeywordInfo info;
-
-protected:
-	optional_ptr<const GrammarLiteralTable> literal_table;
-	LiteralInfo literal_info;
+	const uint16_t symbol;
 };
 
 } // namespace duckdb

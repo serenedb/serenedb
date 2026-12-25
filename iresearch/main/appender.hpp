@@ -36,11 +36,11 @@ protected:
 	//! The allocator for the column data collection.
 	Allocator &allocator;
 	//! The column types of the associated table.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The active column types.
-	vector<LogicalType> active_types;
+	std::vector<LogicalType> active_types;
 	//! The buffered to-be-appended data.
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 	//! The active chunk for row-based appends.
 	DataChunk chunk;
 	//! The currently active column of row-based appends.
@@ -53,7 +53,7 @@ protected:
 	optional_idx flush_memory_threshold;
 
 protected:
-	DUCKDB_API BaseAppender(Allocator &allocator, vector<LogicalType> types, const AppenderType type,
+	DUCKDB_API BaseAppender(Allocator &allocator, std::vector<LogicalType> types, const AppenderType type,
 	                        const idx_t flush_count = DEFAULT_FLUSH_COUNT);
 
 public:
@@ -82,7 +82,7 @@ public:
 	//! Flush the changes made by the appender and close it. The appender cannot be used after this point
 	DUCKDB_API void Close();
 	//! Returns the active types of the appender.
-	const vector<LogicalType> &GetActiveTypes() const;
+	const std::vector<LogicalType> &GetActiveTypes() const;
 
 	idx_t CurrentColumn() const {
 		return column;

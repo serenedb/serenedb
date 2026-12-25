@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/functional/function_ref.h>
+
 namespace duckdb {
 class Binder;
 class LogicalGet;
@@ -34,7 +36,7 @@ class TableFunctionCatalogEntry;
 
 struct UsingColumnSet {
 	BindingAlias primary_binding;
-	vector<BindingAlias> bindings;
+	std::vector<BindingAlias> bindings;
 };
 
 enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_COLUMNS };
@@ -52,49 +54,49 @@ public:
 	                                         QueryErrorContext context = QueryErrorContext());
 	//! Like GetMatchingBinding, but instead of throwing an error if multiple tables have the same binding it will
 	//! return a list of all the matching ones
-	vector<reference<Binding>> GetMatchingBindings(const Identifier &column_name);
+	std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(const Identifier &column_name);
 	//! Like GetMatchingBindings, but returns the top 3 most similar bindings (in levenshtein distance) instead of the
 	//! matching ones
-	vector<Identifier> GetSimilarBindings(const Identifier &column_name);
+	std::vector<Identifier> GetSimilarBindings(const Identifier &column_name);
 
 	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &ctename);
 	//! Binds a column expression to the base table. Returns the bound expression
 	//! or throws an exception if the column could not be bound.
 	BindResult BindColumn(ColumnRefExpression &colref, idx_t depth);
 	Identifier GetColumnDisplayName(ColumnRefExpression &colref);
-	string BindColumn(PositionalReferenceExpression &ref, Identifier &table_name, Identifier &column_name);
-	unique_ptr<ColumnRefExpression> PositionToColumn(PositionalReferenceExpression &ref);
+	std::string BindColumn(PositionalReferenceExpression &ref, Identifier &table_name, Identifier &column_name);
+	std::unique_ptr<ColumnRefExpression> PositionToColumn(PositionalReferenceExpression &ref);
 
-	unique_ptr<ParsedExpression> ExpandGeneratedColumn(TableBinding &table_binding, const Identifier &column_name);
+	std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(TableBinding &table_binding, const Identifier &column_name);
 
-	unique_ptr<ParsedExpression>
+	std::unique_ptr<ParsedExpression>
 	CreateColumnReference(const BindingAlias &table_alias, const Identifier &column_name,
 	                      ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
 
 	//! Generate column expressions for all columns that are present in the
 	//! referenced tables. This is used to resolve the * expression in a
 	//! selection list.
-	void GenerateAllColumnExpressions(StarExpression &expr, vector<unique_ptr<ParsedExpression>> &new_select_list);
+	void GenerateAllColumnExpressions(StarExpression &expr, std::vector<std::unique_ptr<ParsedExpression>> &new_select_list);
 
-	const vector<unique_ptr<Binding>> &GetBindingsList() {
+	const std::vector<std::unique_ptr<Binding>> &GetBindingsList() {
 		return bindings_list;
 	}
-	vector<BindingAlias> GetBindingAliases();
+	std::vector<BindingAlias> GetBindingAliases();
 
-	void GetTypesAndNames(vector<Identifier> &result_names, vector<LogicalType> &result_types);
+	void GetTypesAndNames(std::vector<Identifier> &result_names, std::vector<LogicalType> &result_types);
 
 	//! Adds a base table with the given alias to the BindContext.
-	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                           const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
+	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
+	                           const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
 	                           TableCatalogEntry &entry, bool add_row_id = true);
-	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                           const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
+	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
+	                           const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
 	                           TableCatalogEntry &entry, virtual_column_map_t virtual_columns);
 	//! Adds a call to a table function with the given alias to the BindContext.
-	void AddTableFunction(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                      const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
+	void AddTableFunction(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
+	                      const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
 	                      optional_ptr<StandardEntry> entry, virtual_column_map_t virtual_columns,
-	                      vector<column_t> row_id_columns = {});
+	                      std::vector<column_t> row_id_columns = {});
 	//! Adds a table view with a given alias to the BindContext.
 	EntryBinding &AddView(TableIndex index, const Identifier &alias, SubqueryRef &ref, BoundStatement &subquery,
 	                      ViewCatalogEntry &view);
@@ -103,11 +105,11 @@ public:
 	//! Adds a subquery with a given alias to the BindContext.
 	void AddSubquery(TableIndex index, const Identifier &alias, TableFunctionRef &ref, BoundStatement &subquery);
 	//! Adds a binding to a catalog entry with a given alias to the BindContext.
-	EntryBinding &AddEntryBinding(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                              const vector<LogicalType> &types, StandardEntry &entry);
+	EntryBinding &AddEntryBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
+	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
-	void AddGenericBinding(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                       const vector<LogicalType> &types, bool case_sensitive = false);
+	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
+	                       const std::vector<LogicalType> &types, bool case_sensitive = false);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *
@@ -115,14 +117,14 @@ public:
 
 	//! Adds a base table with the given alias to the CTE BindContext.
 	//! We need this to correctly bind recursive CTEs with multiple references.
-	void AddCTEBinding(TableIndex index, BindingAlias alias, const vector<Identifier> &names,
-	                   const vector<LogicalType> &types, CTEType cte_type = CTEType::CAN_BE_REFERENCED);
-	void AddCTEBinding(unique_ptr<CTEBinding> binding);
+	void AddCTEBinding(TableIndex index, BindingAlias alias, const std::vector<Identifier> &names,
+	                   const std::vector<LogicalType> &types, CTEType cte_type = CTEType::CAN_BE_REFERENCED);
+	void AddCTEBinding(std::unique_ptr<CTEBinding> binding);
 
 	//! Add an implicit join condition (e.g. USING (x))
 	void AddUsingBinding(const Identifier &column_name, UsingColumnSet &set);
 
-	void AddUsingBindingSet(unique_ptr<UsingColumnSet> set);
+	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 
 	//! Returns any using column set for the given column name, or nullptr if there is none. On conflict (multiple using
 	//! column sets with the same name) throw an exception.
@@ -138,18 +140,18 @@ public:
 	//! Fetch the actual column name from the given binding, or throws if none exists
 	//! This can be different from "column_name" because of case insensitivity
 	//! (e.g. "column_name" might return "COLUMN_NAME")
-	string GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
-	string GetActualColumnName(Binding &binding, const Identifier &column_name);
+	std::string GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
+	std::string GetActualColumnName(Binding &binding, const Identifier &column_name);
 
 	//! Alias a set of column names for the specified table, using the original names if there are not enough aliases
 	//! specified.
-	static vector<Identifier> AliasColumnNames(const Identifier &table_name, const vector<Identifier> &names,
-	                                           const vector<Identifier> &column_aliases);
+	static std::vector<Identifier> AliasColumnNames(const Identifier &table_name, const std::vector<Identifier> &names,
+	                                           const std::vector<Identifier> &column_aliases);
 
 	//! Add all the bindings from a BindContext to this BindContext. The other BindContext is destroyed in the process.
 	void AddContext(BindContext other);
 	//! For semi and anti joins we remove the binding context of the right table after binding the condition.
-	void RemoveContext(const vector<BindingAlias> &aliases);
+	void RemoveContext(const std::vector<BindingAlias> &aliases);
 
 	//! Gets a binding of the specified name. Returns a nullptr and sets the out_error if the binding could not be
 	//! found.
@@ -162,11 +164,12 @@ public:
 	optional_ptr<Binding> GetBinding(TableIndex index);
 
 	//! Get all bindings that match a specific binding alias - returns an error if none match
-	vector<reference<Binding>> GetBindings(const BindingAlias &alias, ErrorData &out_error);
+	std::vector<std::reference_wrapper<Binding>> GetBindings(const BindingAlias &alias, ErrorData &out_error);
 
 private:
-	void AddBinding(unique_ptr<Binding> binding);
-	static string AmbiguityException(const BindingAlias &alias, const vector<reference<Binding>> &bindings);
+	void AddBinding(std::unique_ptr<Binding> binding);
+	optional_ptr<Binding> FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find);
+	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:
 	//! Starts a new top-level FROM item (the operands of an implicit, i.e. comma, cross join). `SELECT *`
@@ -178,13 +181,13 @@ public:
 private:
 	Binder &binder;
 	//! The list of bindings in insertion order
-	vector<unique_ptr<Binding>> bindings_list;
+	std::vector<std::unique_ptr<Binding>> bindings_list;
 	//! The FROM item each entry of bindings_list belongs to
-	vector<idx_t> binding_from_item;
+	std::vector<idx_t> binding_from_item;
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
 	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns;
 	//! The set of CTE bindings
-	vector<unique_ptr<CTEBinding>> cte_bindings;
+	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };
 } // namespace duckdb

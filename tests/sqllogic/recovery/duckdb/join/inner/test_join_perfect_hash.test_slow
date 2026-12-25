@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -232,12 +231,13 @@ INSERT INTO observation_period VALUES
 ;
 
 # Statistics propagation with condition pruning
+# serened's default schema is public, as in PostgreSQL
 query
 select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, op1.observation_period_start_date, op1.observation_period_end_date,
   tc1.cohort_start_date >= op1.observation_period_start_date as gt_test,
   tc1.cohort_start_date <= op1.observation_period_end_date as lt_test
-from main.cohort tc1
-inner join main.observation_period op1
+from public.cohort tc1
+inner join public.observation_period op1
         on tc1.subject_id = op1.person_id
        and tc1.cohort_start_date >= op1.observation_period_start_date
        and tc1.cohort_start_date <= op1.observation_period_end_date

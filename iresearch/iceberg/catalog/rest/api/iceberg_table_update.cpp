@@ -12,7 +12,7 @@ namespace duckdb {
 
 static void AssignManifestFirstRowIds(const IcebergTableMetadata &metadata,
                                       optional_ptr<const IcebergSnapshot> current_snapshot,
-                                      vector<IcebergManifestListEntry> &existing_manifest_list, int64_t &next_row_id) {
+                                      std::vector<IcebergManifestListEntry> &existing_manifest_list, int64_t &next_row_id) {
 	if (metadata.iceberg_version < 3) {
 		return;
 	}
@@ -25,7 +25,7 @@ static void AssignManifestFirstRowIds(const IcebergTableMetadata &metadata,
 			D_ASSERT(manifest_file.counts && manifest_file.counts->added_rows_count &&
 			         manifest_file.counts->existing_rows_count);
 			next_row_id =
-			    MaxValue<int64_t>(next_row_id, *manifest_file.first_row_id + *manifest_file.counts->added_rows_count +
+			    std::max<int64_t>(next_row_id, *manifest_file.first_row_id + *manifest_file.counts->added_rows_count +
 			                                       *manifest_file.counts->existing_rows_count);
 			continue;
 		}
@@ -56,7 +56,7 @@ void IcebergCommitState::RefreshFromTable() {
 }
 
 void IcebergCommitState::LoadExistingManifests(DatabaseInstance &db,
-                                               vector<IcebergManifestListEntry> &&existing_manifests) {
+                                               std::vector<IcebergManifestListEntry> &&existing_manifests) {
 	manifests = std::move(existing_manifests);
 	auto current_snapshot = table_info.table_metadata.GetLatestSnapshot();
 	latest_snapshot = current_snapshot;

@@ -1,14 +1,15 @@
 #include "iresearch/planner/operator/logical_alter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-LogicalAlter::LogicalAlter(unique_ptr<AlterInfo> info_p)
+LogicalAlter::LogicalAlter(std::unique_ptr<AlterInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_ALTER), info(std::move(info_p)) {
 }
 
-LogicalAlter::LogicalAlter(unique_ptr<ParseInfo> info_p)
+LogicalAlter::LogicalAlter(std::unique_ptr<ParseInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_ALTER),
-      info(unique_ptr_cast<ParseInfo, AlterInfo>(std::move(info_p))) {
+      info(irs::utils::downCast<AlterInfo>(std::move(info_p))) {
 }
 
 LogicalAlter::~LogicalAlter() {

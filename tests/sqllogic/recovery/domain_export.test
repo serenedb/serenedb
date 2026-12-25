@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE DOMAIN dx_pos AS int4 NOT NULL DEFAULT 5 CHECK (VALUE > 0)
+
+statement ok
+CREATE DOMAIN dx_small AS dx_pos CHECK (VALUE < 100)
+
+statement ok
+CREATE TYPE dx_mood AS ENUM ('sad', 'happy')
+
+statement ok
+CREATE DOMAIN dx_m AS dx_mood
+
+statement ok
+CREATE DOMAIN dx_txt AS text COLLATE "C"
+
+statement ok
+CREATE TABLE dx_t (id int, a dx_pos, b dx_small, m dx_m, t dx_txt)
+
+statement ok
+INSERT INTO dx_t VALUES (1, 1, 3, 'happy', 'x'), (2, 2, 4, 'sad', 'z')
+
+statement ok
+ALTER DOMAIN dx_pos ADD CONSTRAINT dx_pos_odd CHECK (VALUE % 2 = 1) NOT VALID
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/domain_export'
+
+statement ok
+ROLLBACK
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/domain_export'
+
+query
+SELECT id, a, b, m, t FROM dx_t ORDER BY id
+----
+id	a	b	m	t
+1	1	3	happy	x
+2	2	4	sad	z
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conname = 'dx_pos_odd'
+----
+conname	convalidated
+dx_pos_odd	f
+
+statement error
+INSERT INTO dx_t VALUES (2, 4, 5, 'sad', 'y')
+----
+db error: ERROR: value for domain dx_pos violates check constraint "dx_pos_odd"
+
+
+statement error
+INSERT INTO dx_t VALUES (3, 1, 201, 'sad', 'y')
+----
+db error: ERROR: value for domain dx_small violates check constraint "dx_small_check"
+
+
+statement error
+INSERT INTO dx_t (id, a) VALUES (4, NULL)
+----
+db error: ERROR: domain dx_pos does not allow null values
+
+
+statement ok
+INSERT INTO dx_t (id, b) VALUES (5, 7)
+
+query
+SELECT a, b FROM dx_t WHERE id = 5
+----
+a	b
+5	7
+
+query
+SELECT typname, typcollation::regcollation AS coll FROM pg_type WHERE typname IN ('dx_m', 'dx_txt') ORDER BY typname
+----
+typname	coll
+dx_m	-
+dx_txt	"C"

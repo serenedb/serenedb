@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -68,11 +67,17 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO local_duplicates VALUES (1), (1);
 
-statement ok
+# serened checks the rows already in the table when a constraint is added, DEFERRED or not, as PostgreSQL does
+statement error
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
+----
+db error: ERROR: could not create unique index "local_duplicates_i_key"
+DETAIL: Key (i)=(1) is duplicated.
+
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+# the failed ALTER aborted the transaction, so COMMIT rolls it back, as in PostgreSQL
+statement ok
 COMMIT;
 
 statement ok
@@ -84,11 +89,17 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO local_duplicates VALUES (1);
 
-statement ok
+# as above
+statement error
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
+----
+db error: ERROR: could not create unique index "local_duplicates_i_key"
+DETAIL: Key (i)=(1) is duplicated.
+
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+# as above
+statement ok
 COMMIT;
 
 query
@@ -103,20 +114,30 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO local_duplicates VALUES (2), (2);
 
-statement ok
+# as above
+statement error
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
+----
+db error: ERROR: could not create unique index "local_duplicates_i_key"
+DETAIL: Key (i)=(2) is duplicated.
 
-statement ok
+
+# the failed ALTER aborted the transaction
+statement error
 DELETE FROM local_duplicates WHERE rowid = (SELECT max(rowid) FROM local_duplicates);
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
+
+# so COMMIT rolls it back, as in PostgreSQL
 statement ok
 COMMIT;
 
+# the rolled back transaction leaves no 2
 query rowsort
 SELECT i FROM local_duplicates;
 ----
 1
-2
 
 statement ok
 CREATE TABLE local_nulls(i INTEGER);
@@ -127,8 +148,12 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO local_nulls VALUES (NULL);
 
-statement error NOT NULL constraint failed
+# serened words this error as PostgreSQL does
+statement error
 ALTER TABLE local_nulls ADD PRIMARY KEY(i) DEFERRED;
+----
+db error: ERROR: column "i" of relation "local_nulls" contains null values
+
 
 statement ok
 ROLLBACK;
@@ -153,7 +178,8 @@ statement ok
 INSERT INTO deleted_before_alter VALUES (1);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+# serened finds no duplicate here: the only other row was deleted before the constraint was added
+statement ok
 COMMIT;
 
 # ALTER statements that rebuild the transaction-local storage keep its rows and delete index

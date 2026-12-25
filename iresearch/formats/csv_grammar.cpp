@@ -9,7 +9,7 @@ CsvGrammar CsvGrammar::For(const CSVStateMachine &state_machine) {
 	CsvGrammar grammar;
 	auto &dialect = state_machine.dialect_options.state_machine_options;
 	const auto delimiter = dialect.delimiter.GetValue();
-	grammar.delimiter_size = MinValue<idx_t>(MaxValue<idx_t>(delimiter.size(), 1), 4);
+	grammar.delimiter_size = std::min<idx_t>(std::max<idx_t>(delimiter.size(), 1), 4);
 	for (idx_t i = 0; i < grammar.delimiter_size && i < delimiter.size(); i++) {
 		grammar.delimiter[i] = delimiter[i];
 	}
@@ -42,7 +42,7 @@ std::string_view CsvStripThousands(std::string_view value, char separator, char 
 	return {out, static_cast<size_t>(end - out)};
 }
 
-std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, string &buffer) {
+std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, std::string &buffer) {
 	if (!CsvStripsThousands(type, separator)) {
 		return value;
 	}

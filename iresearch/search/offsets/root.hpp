@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::offsets {
@@ -34,8 +34,10 @@ struct Range {
   uint32_t end;
 };
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t doc, std::span<Range> out) = 0;
 };

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -10,8 +9,9 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET threads=8
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-COPY (SELECT i, 'v' || i AS s, i % 7 AS k FROM range(5000) r(i)) TO '${__TEST_DIR__}/unquoted_boundary.csv';
+COPY (SELECT i, 'v' || i AS s, i % 7 AS k FROM range(5000) r(i)) TO '${__TEST_DIR__}/unquoted_boundary.csv' (HEADER);
 
 statement ok
 COPY (SELECT CASE WHEN i % 3 = 0 THEN '#c' || i ELSE i || ',v' || i || ',' || (i % 7) END FROM range(5000) r(i)) TO '${__TEST_DIR__}/comment_boundary.csv' (DELIMITER '|', HEADER false, QUOTE '');

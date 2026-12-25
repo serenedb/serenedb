@@ -7,30 +7,30 @@
 
 namespace duckdb {
 
-BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, vector<LogicalType> types_p,
+BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, std::vector<LogicalType> types_p,
                                              ColumnDataAllocatorType allocator_type_p,
                                              ColumnDataCollectionLifetime lifetime_p)
     : context(context_p), types(std::move(types_p)), allocator_type(allocator_type_p), lifetime(lifetime_p) {
 }
 
-BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, vector<LogicalType> types_p, batch_map_t batches,
+BatchedDataCollection::BatchedDataCollection(ClientContext &context_p, std::vector<LogicalType> types_p, batch_map_t batches,
                                              ColumnDataAllocatorType allocator_type_p,
                                              ColumnDataCollectionLifetime lifetime_p)
     : context(context_p), types(std::move(types_p)), allocator_type(allocator_type_p), lifetime(lifetime_p),
       data(std::move(batches)) {
 }
 
-unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection() const {
+std::unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection() const {
 	if (last_collection.collection) {
-		return make_uniq<ColumnDataCollection>(*last_collection.collection);
+		return std::make_unique<ColumnDataCollection>(*last_collection.collection);
 	} else if (allocator_type == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
 		auto &buffer_manager = lifetime == ColumnDataCollectionLifetime::REGULAR
 		                           ? BufferManager::GetBufferManager(context)
 		                           : BufferManager::GetBufferManager(*context.db);
-		return make_uniq<ColumnDataCollection>(buffer_manager, types, lifetime);
+		return std::make_unique<ColumnDataCollection>(buffer_manager, types, lifetime);
 	} else {
 		D_ASSERT(allocator_type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-		return make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+		return std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 	}
 }
 
@@ -43,12 +43,12 @@ void BatchedDataCollection::Append(DataChunk &input, idx_t batch_index) {
 	} else {
 		// new collection: check if there is already an entry
 		D_ASSERT(data.find(batch_index) == data.end());
-		unique_ptr<ColumnDataCollection> new_collection = CreateCollection();
+		std::unique_ptr<ColumnDataCollection> new_collection = CreateCollection();
 		last_collection.collection = new_collection.get();
 		last_collection.batch_index = batch_index;
 		new_collection->InitializeAppend(last_collection.append_state);
 		collection = new_collection.get();
-		data.insert(make_pair(batch_index, std::move(new_collection)));
+		data.insert(std::make_pair(batch_index, std::move(new_collection)));
 	}
 	collection->Append(last_collection.append_state, input);
 }
@@ -97,8 +97,8 @@ void BatchedDataCollection::Scan(BatchedChunkScanState &state, DataChunk &output
 	}
 }
 
-unique_ptr<ColumnDataCollection> BatchedDataCollection::FetchCollection() {
-	unique_ptr<ColumnDataCollection> result;
+std::unique_ptr<ColumnDataCollection> BatchedDataCollection::FetchCollection() {
+	std::unique_ptr<ColumnDataCollection> result;
 	for (auto &entry : data) {
 		if (!result) {
 			result = std::move(entry.second);

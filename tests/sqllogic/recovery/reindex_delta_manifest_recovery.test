@@ -27,8 +27,12 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5, 8) t(i)) TO '${__TEST_DIR__}/rdmr_2.parquet' (FORMAT parquet);
 
 
+statement ok
+REINDEX INDEX rdmr_idx;
+
+
 query
-SELECT action, files_added FROM sdb_reindex('rdmr_idx');
+SELECT action, files_added FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rdmr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added
 delta	1
@@ -64,8 +68,13 @@ id	body
 
 
 connection after_crash
+statement ok
+REINDEX INDEX rdmr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('rdmr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rdmr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

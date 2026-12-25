@@ -4,12 +4,15 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table_function.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 enum class JSONTableInOutType { EACH, TREE };
 
-static unique_ptr<FunctionData> JSONTableInOutBind(ClientContext &, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> JSONTableInOutBind(ClientContext &, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	const child_list_t<LogicalType> schema {
 	    {"key", LogicalType::VARCHAR},     {"value", LogicalType::JSON()}, {"type", LogicalType::VARCHAR},
 	    {"atom", LogicalType::JSON()},     {"id", LogicalType::UBIGINT},   {"parent", LogicalType::UBIGINT},
@@ -52,12 +55,12 @@ struct JSONTableInOutGlobalState : GlobalTableFunctionState {
 
 	//! Progress when used as a source (i.e. with a single input row) - the rows that will be produced, and the rows
 	//! that were produced
-	atomic<idx_t> total_rows {0};
-	atomic<idx_t> produced_rows {0};
+	std::atomic<idx_t> total_rows {0};
+	std::atomic<idx_t> produced_rows {0};
 };
 
-static unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(ClientContext &, TableFunctionInitInput &input) {
-	auto result = make_uniq<JSONTableInOutGlobalState>();
+static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(ClientContext &, TableFunctionInitInput &input) {
+	auto result = std::make_unique<JSONTableInOutGlobalState>();
 	for (idx_t i = 0; i < input.column_indexes.size(); i++) {
 		const auto &col_idx = input.column_indexes[i];
 		if (!col_idx.IsVirtualColumn()) {
@@ -110,11 +113,11 @@ static unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(ClientConte
 //! Whether an object key can appear unquoted in a JSON path (as in "$.key"). Mirrors SQLite's json_each/json_tree:
 //! only keys consisting of an ASCII letter followed by ASCII alphanumerics/underscores go unquoted
 static bool JSONPathKeyNeedsQuoting(const char *data, const idx_t len) {
-	if (len == 0 || !StringUtil::CharacterIsAlpha(data[0])) {
+	if (len == 0 || !absl::ascii_isalpha(data[0])) {
 		return true;
 	}
 	for (idx_t i = 1; i < len; i++) {
-		if (!StringUtil::CharacterIsAlphaNumeric(data[i]) && data[i] != '_') {
+		if (!absl::ascii_isalnum(data[i]) && data[i] != '_') {
 			return true;
 		}
 	}
@@ -123,7 +126,7 @@ static bool JSONPathKeyNeedsQuoting(const char *data, const idx_t len) {
 
 //! Appends ".key" to the path, quoting the key (as in "$.\"a.b\"") when needed so that the resulting path
 //! round-trips through JSON path extraction (issue #23148)
-static void AppendObjectPathElement(const JSONNode &vkey, string &path) {
+static void AppendObjectPathElement(const JSONNode &vkey, std::string &path) {
 	const auto data = vkey.str;
 	const idx_t len = vkey.size;
 	path += '.';
@@ -142,11 +145,11 @@ static void AppendObjectPathElement(const JSONNode &vkey, string &path) {
 }
 
 struct JSONTableInOutRecursionNode {
-	JSONTableInOutRecursionNode(string path_p, const JSONNode *parent_val_p)
+	JSONTableInOutRecursionNode(std::string path_p, const JSONNode *parent_val_p)
 	    : path(std::move(path_p)), parent_val(parent_val_p), child(parent_val_p->First()), child_index(0) {
 	}
 
-	string path;
+	std::string path;
 	const JSONNode *parent_val;
 	const JSONNode *child;
 	idx_t child_index;
@@ -158,8 +161,14 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	      len(DConstants::INVALID_INDEX), doc_root(nullptr), initialized(false), total_count(0) {
 	}
 
-	string GetPath() const {
-		auto result = path;
+	std::string GetPath() const {
+		auto size = path.size();
+		for (const auto &ri : recursion_nodes) {
+			size += ri.path.size();
+		}
+		std::string result;
+		result.reserve(size);
+		result += path;
 		for (const auto &ri : recursion_nodes) {
 			result += ri.path;
 		}
@@ -167,13 +176,13 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	}
 
 	void AddRecursionNode(const JSONNode *val, optional_ptr<const JSONNode> vkey, const optional_idx arr_index) {
-		string str;
+		std::string str;
 		if (vkey) {
 			AppendObjectPathElement(*vkey, str);
 		} else if (arr_index.IsValid()) {
-			str = "[" + to_string(arr_index.GetIndex()) + "]";
+			str = absl::StrCat("[", arr_index.GetIndex(), "]");
 		}
-		recursion_nodes.emplace_back(str, val);
+		recursion_nodes.emplace_back(std::move(str), val);
 	}
 
 	JSONTableInOutGlobalState &gstate;
@@ -183,18 +192,18 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	idx_t estimated_rows = 0;
 	idx_t produced_rows = 0;
 
-	string path;
+	std::string path;
 	idx_t len;
 	const JSONNode *doc_root;
 	bool initialized;
 
 	idx_t total_count;
-	vector<JSONTableInOutRecursionNode> recursion_nodes;
+	std::vector<JSONTableInOutRecursionNode> recursion_nodes;
 };
 
-static unique_ptr<LocalTableFunctionState> JSONTableInOutInitLocal(ExecutionContext &context, TableFunctionInitInput &,
+static std::unique_ptr<LocalTableFunctionState> JSONTableInOutInitLocal(ExecutionContext &context, TableFunctionInitInput &,
                                                                    GlobalTableFunctionState *global_state) {
-	return make_uniq<JSONTableInOutLocalState>(global_state->Cast<JSONTableInOutGlobalState>(),
+	return std::make_unique<JSONTableInOutLocalState>(global_state->Cast<JSONTableInOutGlobalState>(),
 	                                           BufferAllocator::Get(context.client));
 }
 
@@ -205,7 +214,7 @@ static double JSONTableInOutProgress(ClientContext &, const FunctionData *,
 	if (total_rows == 0) {
 		return 0;
 	}
-	auto produced_rows = MinValue<idx_t>(gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
+	auto produced_rows = std::min<idx_t>(gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
 	return 100.0 * static_cast<double>(produced_rows) / static_cast<double>(total_rows);
 }
 
@@ -239,7 +248,8 @@ struct JSONTableInOutResult {
 			if (vkey) { // Object field
 				key.data[count] = string_t(vkey->str, vkey->size);
 			} else if (arr_el) { // Array element
-				key.data[count] = StringVector::AddString(key.vector, to_string(recursion_nodes.back().child_index));
+				key.data[count] =
+				    StringVector::AddString(key.vector, absl::StrCat(recursion_nodes.back().child_index));
 			} else { // Other
 				key.validity.SetInvalid(count);
 			}
@@ -274,8 +284,8 @@ struct JSONTableInOutResult {
 				AppendObjectPathElement(*vkey, fullkey_str);
 				fullkey.data[count] = StringVector::AddString(fullkey.vector, fullkey_str);
 			} else if (arr_el) { // Array element
-				const auto arr_path = "[" + to_string(recursion_nodes.back().child_index) + "]";
-				fullkey.data[count] = StringVector::AddString(fullkey.vector, path_str + arr_path);
+				fullkey.data[count] = StringVector::AddString(
+				    fullkey.vector, absl::StrCat(path_str, "[", recursion_nodes.back().child_index, "]"));
 			} else { // Other
 				fullkey.data[count] = StringVector::AddString(fullkey.vector, path_str);
 			}
@@ -420,12 +430,12 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext &, TableFuncti
 
 virtual_column_map_t GetJSONTableInOutVirtualColumns(ClientContext &, optional_ptr<FunctionData>) {
 	virtual_column_map_t result;
-	result.insert(make_pair(VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::JSON_COLUMN_OFFSET,
+	result.insert(std::make_pair(VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::JSON_COLUMN_OFFSET,
 	                        TableColumn("json", LogicalType::JSON())));
-	result.insert(make_pair(VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::ROOT_COLUMN_OFFSET,
+	result.insert(std::make_pair(VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::ROOT_COLUMN_OFFSET,
 	                        TableColumn("root", LogicalType::VARCHAR)));
-	result.insert(make_pair(COLUMN_IDENTIFIER_EMPTY, TableColumn("", LogicalType::BOOLEAN)));
-	result.insert(make_pair(COLUMN_IDENTIFIER_ROW_ID, TableColumn("rowid", LogicalType::BIGINT)));
+	result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY, TableColumn("", LogicalType::BOOLEAN)));
+	result.insert(std::make_pair(COLUMN_IDENTIFIER_ROW_ID, TableColumn("rowid", LogicalType::BIGINT)));
 	return result;
 }
 

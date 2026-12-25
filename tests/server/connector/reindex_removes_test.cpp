@@ -53,26 +53,25 @@ using test::IndexOf;
 
 using Row = std::pair<uint64_t, int64_t>;
 using Doc = std::pair<uint64_t, irs::doc_id_t>;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
+using DeletionVector = irs::containers::NodeHashMap<int32_t, roaring::Roaring>;
 
 constexpr uint32_t kRowGroupSize = 4;
 
-duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t> DeadRowsOf(
+std::shared_ptr<const roaring::api::roaring64_bitmap_t> DeadRowsOf(
   const std::vector<uint64_t>& rows) {
   auto* bitmap = roaring::api::roaring64_bitmap_create();
   for (const auto row : rows) {
     roaring::api::roaring64_bitmap_add(bitmap, row);
   }
-  return duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t>{
+  return std::shared_ptr<const roaring::api::roaring64_bitmap_t>{
     bitmap, [](const roaring::api::roaring64_bitmap_t* dead) {
       roaring::api::roaring64_bitmap_free(
         const_cast<roaring::api::roaring64_bitmap_t*>(dead));
     }};
 }
 
-duckdb::shared_ptr<const DeletionVector> DeletionVectorOf(
-  DeletionVector buckets) {
-  return duckdb::make_shared_ptr<const DeletionVector>(std::move(buckets));
+std::shared_ptr<const DeletionVector> DeletionVectorOf(DeletionVector buckets) {
+  return std::make_shared<const DeletionVector>(std::move(buckets));
 }
 
 std::vector<int64_t> Rows(int64_t first, int64_t last) {
@@ -175,9 +174,7 @@ class ReindexRemovesTest : public ::testing::Test {
     return gone;
   }
 
-  static irs::doc_id_t DocAt(size_t index) {
-    return static_cast<irs::doc_id_t>(irs::doc_limits::min() + index);
-  }
+  static irs::doc_id_t DocAt(size_t index) { return index; }
 
   ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
   ::tests::IndexOptions _options{

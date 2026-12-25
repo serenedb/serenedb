@@ -15,7 +15,7 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataBlock::TupleDataBlock(shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
+TupleDataBlock::TupleDataBlock(std::shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
     : handle(std::move(handle_p)), capacity(capacity_p), size(0) {
 }
 
@@ -25,8 +25,8 @@ TupleDataBlock::TupleDataBlock(TupleDataBlock &&other) noexcept : capacity(0), s
 	std::swap(size, other.size);
 }
 
-TupleDataAllocator::TupleDataAllocator(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr_p,
-                                       MemoryTag tag_p, shared_ptr<ArenaAllocator> stl_allocator_p,
+TupleDataAllocator::TupleDataAllocator(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
+                                       MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
                                        QueryContext context_p)
     : stl_allocator(std::move(stl_allocator_p)), buffer_manager(buffer_manager), context(context_p),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p), row_blocks(*stl_allocator),
@@ -106,6 +106,17 @@ idx_t TupleDataAllocator::HeapBlockCount() const {
 	return heap_blocks.size();
 }
 
+idx_t TupleDataAllocator::GetBlockAllocationSize() const {
+	idx_t result = 0;
+	for (const auto &block : row_blocks) {
+		result += block.capacity;
+	}
+	for (const auto &block : heap_blocks) {
+		result += block.capacity;
+	}
+	return result;
+}
+
 void TupleDataAllocator::SetPartitionIndex(const idx_t index) {
 	D_ASSERT(!partition_index.IsValid());
 	D_ASSERT(row_blocks.empty() && heap_blocks.empty());
@@ -116,197 +127,115 @@ idx_t TupleDataAllocator::GetPartitionIndex() const {
 	return partition_index.GetIndex();
 }
 
-bool TupleDataAllocator::BuildFastPath(TupleDataSegment &segment, TupleDataPinState &pin_state,
-                                       TupleDataChunkState &chunk_state, const idx_t append_offset,
-                                       const idx_t append_count) {
-	if (!layout.AllConstant() || layout.HasDestructor()) {
-		return false;
-	}
-
-	auto &chunks = segment.chunks;
-	if (chunks.empty()) {
-		return false;
-	}
-
-	auto &chunk = *chunks.back();
-	if (chunk.count + append_count > STANDARD_VECTOR_SIZE) {
-		return false;
-	}
-
-	auto &part = *segment.chunk_parts[chunk.part_ids.End() - 1];
-	auto &row_block = row_blocks[part.row_block_index];
-
-	const auto row_width = layout.GetRowWidth();
-	const auto added_size = append_count * row_width;
-	if (row_block.size + added_size > row_block.capacity) {
-		return false;
-	}
-
-	// We can do the fast path append!
-	auto row_locations = FlatVector::Writer<data_ptr_t>(chunk_state.row_locations, append_count, append_offset);
-	const auto base_row_ptr = GetRowPointer(pin_state, part) + part.count * row_width;
-	for (idx_t i = 0; i < append_count; i++) {
-		row_locations.WriteValue(base_row_ptr + i * row_width);
-	}
-
-	// Increment counts and sizes
-	chunk.count += append_count;
-	part.count += append_count;
-	segment.count += append_count;
-	row_block.size += added_size;
-	segment.data_size += added_size;
-
-	return true;
-}
-
-void TupleDataAllocator::Build(TupleDataSegment &segment, TupleDataPinState &pin_state,
-                               TupleDataChunkState &chunk_state, const idx_t append_offset, const idx_t append_count) {
+idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCursor &cursor) {
 	D_ASSERT(this == segment.allocator.get());
+	const auto row_width = layout.GetRowWidth();
+	const auto count = cursor.rows.Uncommitted() / row_width;
+	const auto heap_size = cursor.heap.Uncommitted();
+	D_ASSERT(count != 0);
 	auto &chunks = segment.chunks;
-	if (!chunks.empty()) {
-		ReleaseOrStoreHandles(pin_state, segment, *chunks.back(), true);
+	if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
+		chunks.push_back(stl_allocator->MakePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
 	}
-
-	if (!BuildFastPath(segment, pin_state, chunk_state, append_offset, append_count)) {
-		// Build the chunk parts for the incoming data
-		chunk_state.chunk_part_indices.clear();
-		idx_t offset = 0;
+	auto &chunk = *chunks.back();
+	D_ASSERT(chunk.count + count <= STANDARD_VECTOR_SIZE);
+	auto &row_block = row_blocks.back();
+	const auto row_block_index = NumericCast<uint32_t>(row_blocks.size() - 1);
+	const data_ptr_t base_heap_ptr = heap_size == 0 ? nullptr : cursor.heap.committed_end - heap_blocks.back().size;
+	TupleDataChunkPart *part = nullptr;
+	if (!chunk.part_ids.Empty()) {
+		auto &last = *segment.chunk_parts[chunk.part_ids.End() - 1];
+		const auto rows_follow =
+		    last.row_block_index == row_block_index && last.row_block_offset + last.count * row_width == row_block.size;
+		const auto heap_follows = heap_size == 0 || last.total_heap_size == 0 ||
+		                          (last.heap_block_index == heap_blocks.size() - 1 &&
+		                           last.heap_block_offset + last.total_heap_size == heap_blocks.back().size &&
+		                           last.base_heap_ptr == base_heap_ptr);
+		if (rows_follow && heap_follows) {
+			part = &last;
+		}
+	}
+	if (!part) {
 		absl::Cleanup drop_empty = [&] {
-			if (!chunks.empty() && chunks.back()->count == 0) {
+			if (chunk.count == 0) {
 				chunks.pop_back();
 			}
 		};
-		while (offset != append_count) {
-			if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
-				chunks.push_back(stl_allocator->MakeUnsafePtr<TupleDataChunk>(*stl_allocator->Make<mutex>()));
-			}
-			auto &chunk = *chunks.back();
-
-			// Build the next part
-			auto next = MinValue<idx_t>(append_count - offset, STANDARD_VECTOR_SIZE - chunk.count);
-			auto &chunk_part = chunk.AddPart(
-			    segment, BuildChunkPart(segment, pin_state, chunk_state, append_offset + offset, next, chunk));
-			next = chunk_part.count;
-
-			segment.count += next;
-			segment.data_size += chunk_part.count * layout.GetRowWidth();
-			if (!layout.AllConstant()) {
-				segment.data_size += chunk_part.total_heap_size;
-			}
-
-			if (layout.HasDestructor()) {
-				const auto base_row_ptr = GetRowPointer(pin_state, chunk_part);
-				for (auto &aggr_idx : layout.GetAggregateDestructorIndices()) {
-					const auto aggr_offset = layout.GetOffsets()[layout.ColumnCount() + aggr_idx];
-					auto &aggr_fun = layout.GetAggregates()[aggr_idx];
-					for (idx_t i = 0; i < next; i++) {
-						memset(base_row_ptr + i * layout.GetRowWidth() + aggr_offset, '\0', aggr_fun.payload_size);
-					}
-				}
-			}
-
-			offset += next;
-			chunk_state.chunk_part_indices.emplace_back(chunks.size() - 1, chunk.part_ids.End() - 1);
-		}
+		auto part_ptr = stl_allocator->MakePtr<TupleDataChunkPart>(chunk.lock.get());
+		part_ptr->row_block_index = row_block_index;
+		part_ptr->row_block_offset = NumericCast<uint32_t>(row_block.size);
+		part_ptr->count = 0;
+		part_ptr->SetHeapEmpty();
+		part = &chunk.AddPart(segment, std::move(part_ptr));
 		std::move(drop_empty).Cancel();
-
-		// Now initialize the pointers to write the data to
-		chunk_state.chunk_parts.clear();
-		for (const auto &indices : chunk_state.chunk_part_indices) {
-			chunk_state.chunk_parts.emplace_back(*segment.chunk_parts[indices.second]);
-		}
-		InitializeChunkStateInternal(pin_state, chunk_state, append_offset, false, true, false,
-		                             chunk_state.chunk_parts);
-
-		// To reduce metadata, we try to merge chunk parts where possible
-		// Due to the way chunk parts are constructed, only the last part of the first chunk is eligible for merging
-		segment.chunks[chunk_state.chunk_part_indices[0].first]->MergeLastChunkPart(segment);
 	}
-
+	if (heap_size != 0) {
+		auto &heap_block = heap_blocks.back();
+		if (part->total_heap_size == 0) {
+			part->heap_block_index = NumericCast<uint32_t>(heap_blocks.size() - 1);
+			part->heap_block_offset = NumericCast<uint32_t>(heap_block.size);
+			part->base_heap_ptr = base_heap_ptr;
+			chunk.heap_block_ids.Insert(part->heap_block_index);
+		}
+		part->total_heap_size += heap_size;
+		heap_block.size += heap_size;
+		heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
+	}
+	part->count += NumericCast<uint32_t>(count);
+	chunk.count += count;
+	row_block.size += count * row_width;
+	row_block.handle->GetMemory().SetUsedSize(row_block.size);
+	segment.count += count;
+	segment.data_size += count * row_width + heap_size;
+	cursor.rows.committed_end = cursor.rows.next;
+	cursor.heap.committed_end = cursor.heap.next;
 	segment.Verify();
+	return count;
 }
 
-unsafe_arena_ptr<TupleDataChunkPart>
-TupleDataAllocator::BuildChunkPart(TupleDataSegment &segment, TupleDataPinState &pin_state,
-                                   TupleDataChunkState &chunk_state, const idx_t append_offset,
-                                   const idx_t append_count, TupleDataChunk &chunk) {
-	D_ASSERT(append_count != 0);
-	auto result_ptr = stl_allocator->MakeUnsafePtr<TupleDataChunkPart>(chunk.lock.get());
-	auto &result = *result_ptr;
-	const auto block_size = buffer_manager.GetBlockSize();
-
-	// Allocate row block (if needed)
-	if (row_blocks.empty() || row_blocks.back().RemainingCapacity() < layout.GetRowWidth()) {
-		CreateRowBlock(segment, pin_state);
-	}
-	result.row_block_index = NumericCast<uint32_t>(row_blocks.size() - 1);
-	auto &row_block = row_blocks[result.row_block_index];
-	result.row_block_offset = NumericCast<uint32_t>(row_block.size);
-
-	// Set count (might be reduced later when checking heap space)
-	result.count = NumericCast<uint32_t>(MinValue(row_block.RemainingCapacity(layout.GetRowWidth()), append_count));
-	if (!layout.AllConstant()) {
-		const auto heap_sizes = FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
-
-		// Compute total heap size first
-		idx_t total_heap_size = 0;
-		for (idx_t i = 0; i < result.count; i++) {
-			const auto &heap_size = heap_sizes[append_offset + i];
-			total_heap_size += heap_size;
+void TupleDataAllocator::AdvanceCursor(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataCursor &cursor,
+                                       const idx_t heap_size) {
+	D_ASSERT(this == segment.allocator.get());
+	D_ASSERT(cursor.UncommittedBytes() == 0);
+	if (cursor.rows.next == cursor.rows.limit) {
+		const auto row_width = layout.GetRowWidth();
+		if (row_blocks.empty() || row_blocks.back().RemainingCapacity() < row_width) {
+			CreateRowBlock(segment, pin_state);
 		}
-
-		if (total_heap_size == 0) {
-			result.SetHeapEmpty();
-		} else {
-			idx_t heap_remaining;
-			if (!heap_blocks.empty() && heap_blocks.back().RemainingCapacity() >= heap_sizes[append_offset]) {
-				// We have enough room for the current entry
-				heap_remaining = heap_blocks.back().RemainingCapacity();
-			} else {
-				// We need to allocate a new block
-				heap_remaining = MaxValue<idx_t>(block_size, heap_sizes[append_offset]);
-			}
-
-			if (total_heap_size <= heap_remaining) {
-				// Everything fits
-				result.total_heap_size = total_heap_size;
-			} else {
-				// Not everything fits - determine how many we can read next
-				result.total_heap_size = 0;
-				for (idx_t i = 0; i < result.count; i++) {
-					const auto &heap_size = heap_sizes[append_offset + i];
-					if (result.total_heap_size + heap_size > heap_remaining) {
-						result.count = NumericCast<uint32_t>(i);
-						break;
-					}
-					result.total_heap_size += heap_size;
-				}
-			}
-
-			if (result.total_heap_size == 0) {
-				result.SetHeapEmpty();
-			} else {
-				// Allocate heap block (if needed)
-				if (heap_blocks.empty() || heap_blocks.back().RemainingCapacity() < heap_sizes[append_offset]) {
-					const auto size = MaxValue<idx_t>(block_size, heap_sizes[append_offset]);
-					CreateHeapBlock(segment, pin_state, size);
-				}
-				result.heap_block_index = NumericCast<uint32_t>(heap_blocks.size() - 1);
-				auto &heap_block = heap_blocks[result.heap_block_index];
-				result.heap_block_offset = NumericCast<uint32_t>(heap_block.size);
-
-				// Mark this portion of the heap block as filled and set the pointer
-				heap_block.size += result.total_heap_size;
-				result.base_heap_ptr = GetBaseHeapPointer(pin_state, result);
-			}
-		}
+		const auto &row_block = row_blocks.back();
+		const auto &chunks = segment.chunks;
+		const auto chunk_rows =
+		    STANDARD_VECTOR_SIZE - (chunks.empty() ? 0 : chunks.back()->count % STANDARD_VECTOR_SIZE);
+		const auto block = PinRowBlock(pin_state, NumericCast<uint32_t>(row_blocks.size() - 1)).GetDataMutable();
+		cursor.rows.Assign(block + row_block.size,
+		                   std::min(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
 	}
-	D_ASSERT(result.count != 0 && result.count <= STANDARD_VECTOR_SIZE);
+	if (heap_size > cursor.heap.Free()) {
+		if (heap_blocks.empty() || heap_blocks.back().RemainingCapacity() < heap_size) {
+			CreateHeapBlock(segment, pin_state, std::max(buffer_manager.GetBlockSize(), heap_size));
+		}
+		const auto &heap_block = heap_blocks.back();
+		const auto block = PinHeapBlock(pin_state, NumericCast<uint32_t>(heap_blocks.size() - 1)).GetDataMutable();
+		cursor.heap.Assign(block + heap_block.size, heap_block.RemainingCapacity());
+	}
+	if (pin_state.properties == TupleDataPinProperties::KEEP_EVERYTHING_PINNED) {
+		ReleasePreviousBlocks(pin_state, segment);
+	}
+}
 
-	// Mark this portion of the row block as filled
-	row_block.size += result.count * layout.GetRowWidth();
-
-	return result_ptr;
+void TupleDataAllocator::ReleasePreviousBlocks(TupleDataPinState &pin_state, TupleDataSegment &segment) {
+	D_ASSERT(this == segment.allocator.get());
+	const auto release = [&](arena_vector<BufferHandle> &pinned_handles, buffer_handle_map_t &handles,
+	                         arena_vector<TupleDataBlock> &blocks) {
+		if (handles.empty() || blocks.empty()) {
+			return;
+		}
+		ContinuousIdSet current;
+		current.Insert(NumericCast<uint32_t>(blocks.size() - 1));
+		ReleaseOrStoreHandlesInternal(segment, pinned_handles, handles, current, blocks, pin_state.properties);
+	};
+	release(segment.pinned_row_handles, pin_state.row_handles, row_blocks);
+	release(segment.pinned_heap_handles, pin_state.heap_handles, heap_blocks);
 }
 
 void TupleDataAllocator::InitializeChunkState(TupleDataSegment &segment, TupleDataPinState &pin_state,
@@ -327,8 +256,7 @@ void TupleDataAllocator::InitializeChunkState(TupleDataSegment &segment, TupleDa
 		chunk_state.chunk_parts.emplace_back(*segment.chunk_parts[part_id]);
 	}
 
-	InitializeChunkStateInternal(pin_state, chunk_state, 0, true, init_heap, init_heap, chunk_state.chunk_parts,
-	                             sort_key_payload_state);
+	InitializeChunkStateInternal(pin_state, chunk_state, init_heap, chunk_state.chunk_parts, sort_key_payload_state);
 	FlatVector::SetSize(chunk_state.row_locations, chunk.count);
 
 	chunk_state.chunk_lock = &chunk.lock.get();
@@ -359,7 +287,7 @@ void TemplatedSortKeySetPayload(const data_ptr_t row_locations[], const idx_t of
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto sort_keys = FlatVector::GetData<SORT_KEY *const>(sort_key_chunk_state.row_locations);
 
-	lock_guard<mutex> guard(*sort_key_chunk_state.chunk_lock);
+	absl::MutexLock guard(*sort_key_chunk_state.chunk_lock);
 	if (sort_keys[offset]->GetPayload() == row_locations[offset]) {
 		return; // Still the same
 	}
@@ -382,19 +310,19 @@ void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset, con
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortKeySetPayload for %s",
-		                              EnumUtil::ToString(sort_key_payload_state.sort_key_type));
+		                              magic_enum::enum_name(sort_key_payload_state.sort_key_type));
 	}
 }
 
 void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-                                                      idx_t offset, bool recompute, bool init_heap_pointers,
-                                                      bool init_heap_sizes,
-                                                      unsafe_vector<reference<TupleDataChunkPart>> &parts,
+                                                      const bool init_heap,
+                                                      std::vector<std::reference_wrapper<TupleDataChunkPart>> &parts,
                                                       optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
 	const auto row_locations = FlatVector::GetDataMutable<data_ptr_t>(chunk_state.row_locations);
 	const auto heap_sizes = FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes);
 	const auto heap_locations = FlatVector::GetDataMutable<data_ptr_t>(chunk_state.heap_locations);
 
+	idx_t offset = 0;
 	for (auto &part_ref : parts) {
 		auto &part = part_ref.get();
 		const auto next = part.count;
@@ -419,7 +347,7 @@ void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_sta
 		}
 
 		if (part.total_heap_size == 0) {
-			if (init_heap_sizes) { // No heap, but we need the heap sizes
+			if (init_heap) { // No heap, but we need the heap sizes
 				InitializeHeapSizes(row_locations, heap_sizes, offset, next, part, layout.GetHeapSizeOffset());
 			}
 			offset += next;
@@ -428,10 +356,10 @@ void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_sta
 
 		// Check if heap block has changed - re-compute the pointers within each row if so
 		std::atomic_ref<data_ptr_t> base_heap_ptr(part.base_heap_ptr);
-		if (recompute && pin_state.properties != TupleDataPinProperties::ALREADY_PINNED) {
+		if (pin_state.properties != TupleDataPinProperties::ALREADY_PINNED) {
 			const auto new_base_heap_ptr = GetBaseHeapPointer(pin_state, part);
 			if (base_heap_ptr.load(std::memory_order_acquire) != new_base_heap_ptr) {
-				lock_guard<mutex> guard(part.lock);
+				absl::MutexLock guard(part.lock);
 				const auto old_base_heap_ptr = base_heap_ptr.load(std::memory_order_relaxed);
 				if (old_base_heap_ptr != new_base_heap_ptr) {
 					Vector old_heap_ptrs(Value::POINTER(CastPointerToValue(old_base_heap_ptr + part.heap_block_offset)),
@@ -445,12 +373,8 @@ void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_sta
 			}
 		}
 
-		if (init_heap_sizes) {
+		if (init_heap) {
 			InitializeHeapSizes(row_locations, heap_sizes, offset, next, part, layout.GetHeapSizeOffset());
-		}
-
-		if (init_heap_pointers) {
-			// Set the pointers where the heap data will be written (if needed)
 			heap_locations[offset] = base_heap_ptr.load(std::memory_order_acquire) + part.heap_block_offset;
 			for (idx_t i = 1; i < next; i++) {
 				auto idx = offset + i;
@@ -468,7 +392,6 @@ static inline void VerifyStrings(const TupleDataLayout &layout, const LogicalTyp
                                  const idx_t col_offset, const idx_t offset, const idx_t count) {
 #ifdef D_ASSERT_IS_ENABLED
 	if (type_id != LogicalTypeId::VARCHAR) {
-		// Make sure we don't verify BLOB / LEGACY_AGGREGATE_STATE
 		return;
 	}
 	idx_t entry_idx;
@@ -542,7 +465,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			break;
 		default:
 			throw NotImplementedException("SortKeyRecomputeHeapPointers for %s",
-			                              EnumUtil::ToString(layout.GetSortKeyType()));
+			                              magic_enum::enum_name(layout.GetSortKeyType()));
 		}
 		return;
 	}
@@ -661,24 +584,18 @@ void TupleDataAllocator::FindHeapPointers(TupleDataChunkState &chunk_state, Sele
 				const auto &row_location = row_locations[idx] + base_col_offset;
 				D_ASSERT(FlatVector::GetData<idx_t>(chunk_state.heap_sizes)[idx] != 0);
 
-				// We always serialize a NullValue<string_t>, which isn't inlined if this build flag is enabled
-				// So we need to grab the pointer from here even if the string is NULL
-#ifndef DUCKDB_DEBUG_NO_INLINE
 				const auto valid =
 				    all_valid ||
 				    ValidityBytes::RowIsValid(
 				        ValidityBytes(row_location, column_count).GetValidityEntryUnsafe(entry_idx), idx_in_entry);
 				if (valid) {
-#endif
 					const auto string_location = row_location + col_offset;
 					if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH) {
 						const auto string_ptr_location = string_location + string_t::HEADER_SIZE;
 						heap_locations[idx] = Load<data_ptr_t>(string_ptr_location);
 						continue;
 					}
-#ifndef DUCKDB_DEBUG_NO_INLINE
 				}
-#endif
 				not_found.set_index(next_not_found_count++, idx);
 			}
 			not_found_count = next_not_found_count;
@@ -730,15 +647,15 @@ void TupleDataAllocator::ReleaseOrStoreHandles(TupleDataPinState &pin_state, Tup
 }
 
 void TupleDataAllocator::ReleaseOrStoreHandles(TupleDataPinState &pin_state, TupleDataSegment &segment) {
-	mutex dummy_chunk_mutex;
+	absl::Mutex dummy_chunk_mutex;
 	static TupleDataChunk DUMMY_CHUNK(dummy_chunk_mutex);
 	ReleaseOrStoreHandles(pin_state, segment, DUMMY_CHUNK, true);
 }
 
 void TupleDataAllocator::ReleaseOrStoreHandlesInternal(TupleDataSegment &segment,
-                                                       unsafe_arena_vector<BufferHandle> &pinned_handles,
+                                                       arena_vector<BufferHandle> &pinned_handles,
                                                        buffer_handle_map_t &handles, const ContinuousIdSet &block_ids,
-                                                       unsafe_arena_vector<TupleDataBlock> &blocks,
+                                                       arena_vector<TupleDataBlock> &blocks,
                                                        TupleDataPinProperties properties) {
 	bool found_handle;
 	do {
@@ -751,7 +668,7 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(TupleDataSegment &segment
 			}
 			switch (properties) {
 			case TupleDataPinProperties::KEEP_EVERYTHING_PINNED: {
-				lock_guard<mutex> guard(segment.pinned_handles_lock);
+				absl::MutexLock guard(segment.pinned_handles_lock);
 				D_ASSERT(blocks.size() == pinned_handles.size());
 				pinned_handles[block_id] = std::move(it->second);
 				break;
@@ -801,40 +718,38 @@ void TupleDataAllocator::CreateHeapBlock(TupleDataSegment &segment, TupleDataPin
 	pin_state.heap_handles.emplace(block_index, std::move(buffer_handle));
 }
 
-BufferHandle &TupleDataAllocator::PinRowBlock(TupleDataPinState &pin_state, const TupleDataChunkPart &part) {
-	const auto &row_block_index = part.row_block_index;
+BufferHandle &TupleDataAllocator::PinRowBlock(TupleDataPinState &pin_state, const uint32_t row_block_index) {
 	auto it = pin_state.row_handles.find(row_block_index);
 	if (it == pin_state.row_handles.end()) {
 		D_ASSERT(row_block_index < row_blocks.size());
 		auto &row_block = row_blocks[row_block_index];
 		D_ASSERT(row_block.handle);
-		D_ASSERT(part.row_block_offset < row_block.size);
-		D_ASSERT(part.row_block_offset + part.count * layout.GetRowWidth() <= row_block.size);
 		it = pin_state.row_handles.emplace(row_block_index, buffer_manager.Pin(context, row_block.handle)).first;
 	}
 	return it->second;
 }
 
-BufferHandle &TupleDataAllocator::PinHeapBlock(TupleDataPinState &pin_state, const TupleDataChunkPart &part) {
-	const auto &heap_block_index = part.heap_block_index;
+BufferHandle &TupleDataAllocator::PinHeapBlock(TupleDataPinState &pin_state, const uint32_t heap_block_index) {
 	auto it = pin_state.heap_handles.find(heap_block_index);
 	if (it == pin_state.heap_handles.end()) {
 		D_ASSERT(heap_block_index < heap_blocks.size());
 		auto &heap_block = heap_blocks[heap_block_index];
 		D_ASSERT(heap_block.handle);
-		D_ASSERT(part.heap_block_offset < heap_block.size);
-		D_ASSERT(part.heap_block_offset + part.total_heap_size <= heap_block.size);
 		it = pin_state.heap_handles.emplace(heap_block_index, buffer_manager.Pin(context, heap_block.handle)).first;
 	}
 	return it->second;
 }
 
 data_ptr_t TupleDataAllocator::GetRowPointer(TupleDataPinState &pin_state, const TupleDataChunkPart &part) {
-	return PinRowBlock(pin_state, part).GetDataMutable() + part.row_block_offset;
+	D_ASSERT(part.row_block_index < row_blocks.size());
+	D_ASSERT(part.row_block_offset + part.count * layout.GetRowWidth() <= row_blocks[part.row_block_index].size);
+	return PinRowBlock(pin_state, part.row_block_index).GetDataMutable() + part.row_block_offset;
 }
 
 data_ptr_t TupleDataAllocator::GetBaseHeapPointer(TupleDataPinState &pin_state, const TupleDataChunkPart &part) {
-	return PinHeapBlock(pin_state, part).GetDataMutable();
+	D_ASSERT(part.heap_block_index < heap_blocks.size());
+	D_ASSERT(part.heap_block_offset + part.total_heap_size <= heap_blocks[part.heap_block_index].size);
+	return PinHeapBlock(pin_state, part.heap_block_index).GetDataMutable();
 }
 
 } // namespace duckdb

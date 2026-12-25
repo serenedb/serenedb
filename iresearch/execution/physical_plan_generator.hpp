@@ -16,8 +16,8 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 struct BoundLimitNode;
@@ -28,12 +28,12 @@ class PhysicalRecursiveCTEStateScan;
 
 struct RecursiveCTEPlanningInfo {
 	bool using_key = false;
-	vector<idx_t> distinct_indices;
-	vector<idx_t> payload_indices;
-	vector<LogicalType> hash_key_types;
-	vector<LogicalType> aggregate_types;
-	vector<bool> key_requires_normalization;
-	vector<reference<PhysicalRecursiveCTEStateScan>> state_scans;
+	std::vector<idx_t> distinct_indices;
+	std::vector<idx_t> payload_indices;
+	std::vector<LogicalType> hash_key_types;
+	std::vector<LogicalType> aggregate_types;
+	std::vector<bool> key_requires_normalization;
+	std::vector<std::reference_wrapper<PhysicalRecursiveCTEStateScan>> state_scans;
 };
 
 class PhysicalPlan {
@@ -73,7 +73,7 @@ private:
 	//! The arena allocator storing the physical operator memory.
 	ArenaAllocator arena;
 	//! References to the physical operators.
-	vector<reference<PhysicalOperator>> ops;
+	std::vector<std::reference_wrapper<PhysicalOperator>> ops;
 	//! The root of the physical plan.
 	optional_ptr<PhysicalOperator> root;
 };
@@ -87,21 +87,21 @@ public:
 	LogicalDependencyList dependencies;
 	//! Recursive CTEs require at least one ChunkScan, referencing the working_table.
 	//! This data structure is used to establish it.
-	unordered_map<TableIndex, shared_ptr<ColumnDataCollection>> recursive_cte_tables;
+	irs::containers::NodeHashMap<TableIndex, std::shared_ptr<ColumnDataCollection>> recursive_cte_tables;
 	//! Materialized CTEs that are executed through a streaming exchange
-	unordered_map<TableIndex, shared_ptr<PipelineBroadcastExchange>> materialized_cte_exchanges;
+	irs::containers::NodeHashMap<TableIndex, std::shared_ptr<PipelineBroadcastExchange>> materialized_cte_exchanges;
 	//! Used to reference the recurring tables
-	unordered_map<TableIndex, shared_ptr<ColumnDataCollection>> recurring_cte_tables;
+	irs::containers::NodeHashMap<TableIndex, std::shared_ptr<ColumnDataCollection>> recurring_cte_tables;
 	//! Physical planning information for recursive CTE state references.
-	unordered_map<TableIndex, RecursiveCTEPlanningInfo> recursive_cte_planning;
+	irs::containers::NodeHashMap<TableIndex, RecursiveCTEPlanningInfo> recursive_cte_planning;
 	//! Materialized CTE ids must be collected.
-	unordered_map<TableIndex, vector<const_reference<PhysicalOperator>>> materialized_ctes;
-	unordered_map<TableIndex, OrderPreservationType> materialized_cte_orders;
+	irs::containers::NodeHashMap<TableIndex, std::vector<std::reference_wrapper<const PhysicalOperator>>> materialized_ctes;
+	irs::containers::NodeHashMap<TableIndex, OrderPreservationType> materialized_cte_orders;
 	struct MaterializedCTEShape {
 		bool definition_has_side_effects;
 		bool contains_recursive_cte;
 	};
-	unordered_map<TableIndex, MaterializedCTEShape> materialized_cte_shapes;
+	irs::containers::NodeHashMap<TableIndex, MaterializedCTEShape> materialized_cte_shapes;
 	//! The index for duplicate eliminated joins.
 	idx_t delim_index = 0;
 	//! Tracks whether we are planning the recursive member of a recursive CTE.
@@ -110,7 +110,7 @@ public:
 public:
 	//! Creates and returns the physical plan from the logical operator.
 	//! Performs a verification pass.
-	unique_ptr<PhysicalPlan> Plan(unique_ptr<LogicalOperator> logical);
+	std::unique_ptr<PhysicalPlan> Plan(std::unique_ptr<LogicalOperator> logical);
 	PhysicalOperator &CreatePlan(LogicalOperator &op);
 
 	//! Whether or not we can (or should) use a batch-index based operator for executing the given sink
@@ -120,8 +120,8 @@ public:
 	//! The order preservation type of the given operator decided by recursively looking at its children
 	static OrderPreservationType OrderPreservationRecursive(PhysicalOperator &op);
 	//! Determine whether a child has a single value partitioning for the given expressions.
-	static bool HasSingleValuePartitions(ClientContext &context, const vector<unique_ptr<Expression>> &partitions,
-	                                     PhysicalOperator &child, vector<column_t> &partition_columns);
+	static bool HasSingleValuePartitions(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partitions,
+	                                     PhysicalOperator &child, std::vector<column_t> &partition_columns);
 	//! Make a physical operator in the physical plan.
 	template <class T, class... ARGS>
 	PhysicalOperator &Make(ARGS &&... args) {
@@ -178,6 +178,10 @@ protected:
 	PhysicalOperator &CreatePlan(LogicalExternalResource &op);
 	PhysicalOperator &CreatePlan(LogicalDetach &op);
 	PhysicalOperator &CreatePlan(LogicalDisconnect &op);
+	PhysicalOperator &CreatePlan(LogicalDiscard &op);
+	PhysicalOperator &CreatePlan(LogicalCheckpoint &op);
+	PhysicalOperator &CreatePlan(LogicalExecuteJob &op);
+	PhysicalOperator &CreatePlan(LogicalReindex &op);
 	PhysicalOperator &CreatePlan(LogicalDrop &op);
 	PhysicalOperator &CreatePlan(LogicalTransaction &op);
 	PhysicalOperator &CreatePlan(LogicalVacuum &op);
@@ -189,28 +193,41 @@ protected:
 
 	PhysicalOperator &PlanAsOfJoin(LogicalComparisonJoin &op);
 	PhysicalOperator &PlanComparisonJoin(LogicalComparisonJoin &op);
+	//! Pruning projection maps lifted off a join whose physical operator emits full input widths
+	struct PrunedJoinProjection {
+		bool active = false;
+		bool expanded_left = false;
+		bool expanded_right = false;
+		std::vector<ProjectionIndex> left_map;
+		std::vector<ProjectionIndex> right_map;
+		std::vector<LogicalType> original_types;
+	};
+	PrunedJoinProjection ExtractPrunedJoinProjection(LogicalJoin &op, const PhysicalOperator &left,
+	                                                 const PhysicalOperator &right, bool expand_left,
+	                                                 bool expand_right);
+	PhysicalOperator &RestorePrunedJoinProjection(LogicalJoin &op, PhysicalOperator &join, PrunedJoinProjection info);
 	PhysicalOperator &PlanDelimJoin(LogicalComparisonJoin &op);
-	PhysicalOperator &ExtractAggregateExpressions(PhysicalOperator &child, vector<unique_ptr<Expression>> &expressions,
-	                                              vector<unique_ptr<Expression>> &groups,
-	                                              optional_ptr<vector<GroupingSet>> grouping_sets);
+	PhysicalOperator &ExtractAggregateExpressions(PhysicalOperator &child, std::vector<std::unique_ptr<Expression>> &expressions,
+	                                              std::vector<std::unique_ptr<Expression>> &groups,
+	                                              optional_ptr<std::vector<GroupingSet>> grouping_sets);
 
 private:
 	ClientContext &context;
-	unique_ptr<PhysicalPlan> physical_plan;
+	std::unique_ptr<PhysicalPlan> physical_plan;
 	reference_set_t<const PhysicalOperator> non_repeatable_operators;
 	bool subtree_has_side_effects = false;
 
 private:
 	PhysicalOperator &CreatePlanInternal(LogicalOperator &op);
-	PhysicalOperator &ResolveAndPlan(unique_ptr<LogicalOperator> logical);
-	unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator &logical);
+	PhysicalOperator &ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
+	std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator &logical);
 	bool PreserveInsertionOrder(PhysicalOperator &plan);
 	bool UseBatchIndex(PhysicalOperator &plan);
 	optional_ptr<PhysicalOperator> TryConsumeTopN(LogicalOperator &child, idx_t order_count,
-	                                              const vector<ProjectionIndex> &projection_map,
+	                                              const std::vector<ProjectionIndex> &projection_map,
 	                                              const BoundLimitNode &limit, const BoundLimitNode &offset);
 	optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
-	                                                PhysicalOperator &build);
+	                                                PhysicalOperator &build, idx_t join_cardinality);
 	optional_ptr<PhysicalOperator> PlanAsOfInequalityJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
 	                                                      PhysicalOperator &build, const idx_t lhs_cardinality,
 	                                                      const idx_t rhs_cardinality);

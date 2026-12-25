@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -19,5 +18,6 @@ DROP DATABASE test;
 statement ok
 use ${__DATABASE__}
 
+# DROP DATABASE removes a database CREATE DATABASE made, as the docs of DETACH say
 statement ok
-detach test
+DROP DATABASE test

@@ -18,7 +18,7 @@ VectorStructBuffer::VectorStructBuffer(const LogicalType &type, capacity_t capac
 	validity.Resize(capacity);
 }
 
-VectorStructBuffer::VectorStructBuffer(vector<Vector> children_p, capacity_t capacity_p)
+VectorStructBuffer::VectorStructBuffer(std::vector<Vector> children_p, capacity_t capacity_p)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STRUCT_BUFFER, count_t(0)),
       children(std::move(children_p)), capacity(capacity_p) {
 	validity.Resize(capacity);
@@ -26,7 +26,7 @@ VectorStructBuffer::VectorStructBuffer(vector<Vector> children_p, capacity_t cap
 
 VectorStructBuffer::VectorStructBuffer(VectorStructBuffer &other, const SelectionVector &sel, count_t count)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STRUCT_BUFFER, count),
-      capacity(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE)) {
+      capacity(std::max<idx_t>(count, STANDARD_VECTOR_SIZE)) {
 	auto &other_vector = other.children;
 	for (auto &child_vector : other_vector) {
 		children.emplace_back(child_vector, sel, count);
@@ -144,7 +144,7 @@ void VectorStructBuffer::VerifyInternal(const LogicalType &type, const Selection
 }
 
 buffer_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
-	vector<Vector> result_children;
+	std::vector<Vector> result_children;
 	for (idx_t i = 0; i < children.size(); i++) {
 		result_children.emplace_back(children[i], offset, end);
 	}
@@ -161,7 +161,7 @@ buffer_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &ty
 }
 
 buffer_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
-	vector<Vector> result_children;
+	std::vector<Vector> result_children;
 	for (idx_t i = 0; i < children.size(); i++) {
 		result_children.emplace_back(children[i], *ConstantVector::ZeroSelectionVector(), count);
 	}
@@ -223,7 +223,7 @@ Value VectorStructBuffer::GetValue(const LogicalType &type, idx_t index) const {
 		return Value::UNION(members, tag, std::move(value));
 	}
 	case LogicalTypeId::VARIANT: {
-		duckdb::vector<Value> child_values;
+		std::vector<Value> child_values;
 		child_values.emplace_back(children[0].GetValue(index));
 		child_values.emplace_back(children[1].GetValue(index));
 		child_values.emplace_back(children[2].GetValue(index));
@@ -231,7 +231,7 @@ Value VectorStructBuffer::GetValue(const LogicalType &type, idx_t index) const {
 		return Value::VARIANT(child_values);
 	}
 	default: {
-		duckdb::vector<Value> child_values;
+		std::vector<Value> child_values;
 		for (idx_t i = 0; i < children.size(); i++) {
 			child_values.push_back(children[i].GetValue(index));
 		}
@@ -273,7 +273,7 @@ buffer_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(const LogicalT
                                                                   idx_t count) const {
 	// create a new flat struct buffer
 	// flatten each child using the same sel
-	vector<Vector> result_children;
+	std::vector<Vector> result_children;
 	for (idx_t i = 0; i < children.size(); i++) {
 		result_children.emplace_back(Vector::Ref(children[i]));
 		result_children[i].Flatten(sel, count);
@@ -286,7 +286,7 @@ buffer_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(const LogicalT
 	return result;
 }
 
-vector<Vector> &StructVector::GetEntries(Vector &vector) {
+std::vector<Vector> &StructVector::GetEntries(Vector &vector) {
 	D_ASSERT(vector.GetType().id() == LogicalTypeId::STRUCT || vector.GetType().id() == LogicalTypeId::TUPLE ||
 	         vector.GetType().id() == LogicalTypeId::UNION || vector.GetType().id() == LogicalTypeId::VARIANT);
 
@@ -304,15 +304,15 @@ vector<Vector> &StructVector::GetEntries(Vector &vector) {
 	return vector.BufferMutable().Cast<VectorStructBuffer>().GetChildren();
 }
 
-const vector<Vector> &StructVector::GetEntries(const Vector &vector) {
+const std::vector<Vector> &StructVector::GetEntries(const Vector &vector) {
 	return GetEntries((Vector &)vector);
 }
 
-const vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector) {
+const std::vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector) {
 	return StructVector::GetEntries(vector);
 }
 
-vector<Vector> &VectorWriterGetStructEntries(Vector &vector) {
+std::vector<Vector> &VectorWriterGetStructEntries(Vector &vector) {
 	return StructVector::GetEntries(vector);
 }
 

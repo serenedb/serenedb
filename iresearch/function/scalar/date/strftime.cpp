@@ -16,7 +16,7 @@ namespace duckdb {
 StrpTimeFormat::StrpTimeFormat() {
 }
 
-StrpTimeFormat::StrpTimeFormat(const string &format_string) {
+StrpTimeFormat::StrpTimeFormat(const std::string &format_string) {
 	if (format_string.empty()) {
 		return;
 	}
@@ -26,16 +26,16 @@ StrpTimeFormat::StrpTimeFormat(const string &format_string) {
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
-	explicit StrfTimeBindData(StrfTimeFormat format_p, string format_string_p, bool is_null)
+	explicit StrfTimeBindData(StrfTimeFormat format_p, std::string format_string_p, bool is_null)
 	    : format(std::move(format_p)), format_string(std::move(format_string_p)), is_null(is_null) {
 	}
 
 	StrfTimeFormat format;
-	string format_string;
+	std::string format_string;
 	bool is_null;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StrfTimeBindData>(format, format_string, is_null);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -45,21 +45,21 @@ struct StrfTimeBindData : public FunctionData {
 };
 
 template <bool REVERSED>
-static unique_ptr<FunctionData> StrfTimeBindFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StrfTimeBindFunction(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto format_idx = REVERSED ? 0U : 1U;
 	auto &format_arg = arguments[format_idx];
 	Value options_str = input.GetConstant(format_idx);
-	auto format_string = options_str.GetValue<string>();
+	auto format_string = options_str.GetValue<std::string>();
 	StrfTimeFormat format;
 	bool is_null = options_str.IsNull();
 	if (!is_null) {
-		string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
+		std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 		if (!error.empty()) {
 			throw InvalidInputException(*format_arg, "Failed to parse format specifier %s: %s", format_string, error);
 		}
 	}
-	return make_uniq<StrfTimeBindData>(format, format_string, is_null);
+	return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
 }
 
 template <bool REVERSED>
@@ -104,19 +104,19 @@ static void StrfTimeFunctionTimestampNS(DataChunk &args, ExpressionState &state,
 }
 
 struct StrpTimeBindData : public FunctionData {
-	StrpTimeBindData(const StrpTimeFormat &format, const string &format_string)
+	StrpTimeBindData(const StrpTimeFormat &format, const std::string &format_string)
 	    : formats(1, format), format_strings(1, format_string) {
 	}
 
-	StrpTimeBindData(vector<StrpTimeFormat> formats_p, vector<string> format_strings_p)
+	StrpTimeBindData(std::vector<StrpTimeFormat> formats_p, std::vector<std::string> format_strings_p)
 	    : formats(std::move(formats_p)), format_strings(std::move(format_strings_p)) {
 	}
 
-	vector<StrpTimeFormat> formats;
-	vector<string> format_strings;
+	std::vector<StrpTimeFormat> formats;
+	std::vector<std::string> format_strings;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StrpTimeBindData>(formats, format_strings);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StrpTimeBindData>(formats, format_strings);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -136,12 +136,12 @@ inline timestamp_ns_t StrpTimeResult(StrpTimeFormat::ParseResult &parsed) {
 }
 
 template <typename T>
-inline bool StrpTimeTryResult(StrpTimeFormat &format, string_t &input, T &result, string &error) {
+inline bool StrpTimeTryResult(StrpTimeFormat &format, string_t &input, T &result, std::string &error) {
 	return format.TryParseTimestamp(input, result, error);
 }
 
 template <>
-inline bool StrpTimeTryResult(StrpTimeFormat &format, string_t &input, timestamp_ns_t &result, string &error) {
+inline bool StrpTimeTryResult(StrpTimeFormat &format, string_t &input, timestamp_ns_t &result, std::string &error) {
 	return format.TryParseTimestampNS(input, result, error);
 }
 
@@ -181,31 +181,31 @@ struct StrpTimeFunction {
 			return;
 		}
 
-		UnaryExecutor::Execute<string_t, T>(args.data[0], result, [&](string_t input) -> optional<T> {
+		UnaryExecutor::Execute<string_t, T>(args.data[0], result, [&](string_t input) -> std::optional<T> {
 			T result;
-			string error;
+			std::string error;
 			for (auto &format : info.formats) {
 				if (StrpTimeTryResult(format, input, result, error)) {
 					return result;
 				}
 			}
 
-			return nullopt;
+			return std::nullopt;
 		});
 	}
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		Value format_value = input.GetConstant(1);
-		string format_string;
+		std::string format_string;
 		StrpTimeFormat format;
 		if (format_value.IsNull()) {
-			return make_uniq<StrpTimeBindData>(format, format_string);
+			return std::make_unique<StrpTimeBindData>(format, format_string);
 		} else if (format_value.type().id() == LogicalTypeId::VARCHAR) {
 			format_string = format_value.ToString();
 			format.format_specifier = format_string;
-			string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
+			std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 			if (!error.empty()) {
 				throw InvalidInputException(*arguments[0], "Failed to parse format specifier %s: %s", format_string,
 				                            error);
@@ -224,21 +224,21 @@ struct StrpTimeFunction {
 			} else if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
 				bound_function.SetReturnType(LogicalType::TIMESTAMP_TZ);
 			}
-			return make_uniq<StrpTimeBindData>(format, format_string);
+			return std::make_unique<StrpTimeBindData>(format, format_string);
 		} else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 			const auto &children = ListValue::GetChildren(format_value);
 			if (children.empty()) {
 				throw InvalidInputException(*arguments[0], "strptime format list must not be empty");
 			}
-			vector<string> format_strings;
-			vector<StrpTimeFormat> formats;
+			std::vector<std::string> format_strings;
+			std::vector<StrpTimeFormat> formats;
 			bool has_offset = false;
 			bool has_nanos = false;
 
 			for (const auto &child : children) {
 				format_string = child.ToString();
 				format.format_specifier = format_string;
-				string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
+				std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 				if (!error.empty()) {
 					throw InvalidInputException(*arguments[0], "Failed to parse format specifier %s: %s", format_string,
 					                            error);
@@ -266,7 +266,7 @@ struct StrpTimeFunction {
 				// If any format has UTC offsets, then we have to produce TSTZ
 				bound_function.SetReturnType(LogicalType::TIMESTAMP_TZ);
 			}
-			return make_uniq<StrpTimeBindData>(formats, format_strings);
+			return std::make_unique<StrpTimeBindData>(formats, format_strings);
 		} else {
 			throw InvalidInputException(*arguments[0], "strptime format must be a string");
 		}

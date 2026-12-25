@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading timestamp with timezones
+
+statement ok
+CREATE TABLE tbl(id int, ts timestamp);
+
+statement ok
+COPY tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_with_tz.csv' (HEADER)
+
+# serened reads this text as a TIMESTAMPTZ, as PostgreSQL does and as DuckDB's own test expects
+query
+SELECT TRY_CAST('2022/01/27 11:04:57 PM' AS TIMESTAMPTZ) = TIMESTAMPTZ '2022-01-27 23:04:57';
+----
+t
+
+# we can load this into a timestamptz table
+statement ok
+CREATE TABLE tbl_tz(id int, ts timestamptz);
+
+statement ok
+COPY tbl_tz FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_with_tz.csv' (HEADER)
+
+statement ok
+SET Calendar='gregorian'
+
+statement ok
+SET TimeZone='UTC'
+
+query rowsort
+SELECT * FROM tbl_tz
+----
+1	2021-05-25 04:55:03.382494+00
+2	2021-05-25 09:55:03.382494+00
+
+# serened's sniffer reads these times with AM and PM as TIMESTAMP, as DuckDB's own test expects
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/17705.csv')
+----
+Night	38615452	2022-01-27 23:04:57
+Night	38615452	2022-01-27 23:04:57
+Night	38615475	2022-01-27 23:09:20

@@ -16,6 +16,7 @@
 #include "iresearch/formats/csv_grammar.hpp"
 #include "iresearch/formats/text_rows.hpp"
 
+#include <absl/strings/match.h>
 #include <span>
 #include <type_traits>
 
@@ -74,7 +75,7 @@ template <uint8_t CHECKS>
 [[gnu::always_inline]] inline bool CsvQuotes(const CsvQuoting &quoting, const ByteSet &specials,
                                              std::string_view field) {
 	if constexpr (CHECKS & CSV_CHECK_NULL_ANY_CASE) {
-		if (StringUtil::CIEquals(field, quoting.null_str)) {
+		if (absl::EqualsIgnoreCase(field, quoting.null_str)) {
 			return true;
 		}
 	} else {
@@ -138,10 +139,10 @@ struct CsvEncoding {
 	char delimiter;
 	char quote;
 	char escape;
-	const string &null_str;
-	const vector<bool> &force_quote;
+	const std::string &null_str;
+	const std::vector<bool> &force_quote;
 	const ByteSet &specials;
-	const string &newline;
+	const std::string &newline;
 	bool newline_before;
 	const TimestampTzZone *zone = nullptr;
 };
@@ -151,15 +152,15 @@ struct CsvColumnState;
 struct CsvEncodeScratch {
 	CsvEncodeScratch();
 	~CsvEncodeScratch();
-	vector<CsvColumnState> states;
-	vector<TextColumn> columns;
+	std::vector<CsvColumnState> states;
+	std::vector<TextColumn> columns;
 	TextRows rows;
 };
 
 void CsvEncodeChunk(const CsvEncoding &encoding, DataChunk &input, message::Buffer &out, bool first_without_before,
                     CsvEncodeScratch &scratch);
-void CsvWriteHeader(CsvQuoting quoting, char delimiter, const vector<bool> &force_quote,
+void CsvWriteHeader(CsvQuoting quoting, char delimiter, const std::vector<bool> &force_quote,
                     std::span<const Identifier> names, message::Writer &writer);
-void CsvEncodeHeader(const CsvEncoding &encoding, const vector<Identifier> &names, message::Buffer &out);
+void CsvEncodeHeader(const CsvEncoding &encoding, const std::vector<Identifier> &names, message::Buffer &out);
 
 } // namespace duckdb

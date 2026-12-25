@@ -31,6 +31,7 @@
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/standard_entry.hpp>
@@ -46,6 +47,7 @@
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/expression/subquery_expression.hpp>
 #include <iresearch/parser/expression/type_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_domain_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
@@ -68,6 +70,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -79,6 +82,7 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/schema.h"
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
+#include "pg/catalog/utils/columns.h"
 #include "pg/connection_context.h"
 
 namespace sdb::catalog {
@@ -111,6 +115,11 @@ Part PartOf(duckdb::AlterTableType alter) {
   }
 }
 
+bool DependsInParts(const duckdb::CatalogEntry& member) {
+  return member.type == duckdb::CatalogType::TABLE_ENTRY ||
+         member.type == duckdb::CatalogType::TYPE_ENTRY;
+}
+
 int32_t Attnum(const duckdb::CatalogEntry& table,
                const duckdb::Identifier& column) {
   const auto& columns = table.Cast<duckdb::TableCatalogEntry>();
@@ -120,10 +129,11 @@ int32_t Attnum(const duckdb::CatalogEntry& table,
   return static_cast<int32_t>(columns.GetColumn(column).Logical().index + 1);
 }
 
-int64_t ConstraintPosition(const duckdb::CatalogEntry& table,
+int64_t ConstraintPosition(const duckdb::CatalogEntry& entry,
                            const duckdb::Identifier& name) {
-  const auto& constraints =
-    table.Cast<duckdb::TableCatalogEntry>().GetConstraints();
+  const auto* found = pg::ConstraintsOf(entry);
+  SDB_ASSERT(found);
+  const auto& constraints = *found;
   return absl::c_find_if(constraints,
                          [&](const auto& constraint) {
                            return constraint->constraint_name ==
@@ -230,7 +240,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             return;
           }
           std::vector<Edge> parts;
-          bool whole = member.type != duckdb::CatalogType::TABLE_ENTRY;
+          bool whole = !DependsInParts(member);
           for (const auto& dependency :
                member.Cast<duckdb::StandardEntry>().dependencies.Set()) {
             if (whole || dependency.catalog.GetIdentifierName() !=
@@ -282,12 +292,13 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             {&member, &subject, Part::Owned, {}, dependency.flags});
           continue;
         }
-        if (member.type != duckdb::CatalogType::TABLE_ENTRY ||
+        if (!DependsInParts(member) ||
             (dependency.subdependencies.empty() && !dependency.owned_by)) {
           direct.push_back(
             {&member, &subject, Part::Whole, {}, dependency.flags});
           continue;
         }
+        irs::containers::ReserveMore(direct, dependency.subdependencies.size());
         for (const auto& part : dependency.subdependencies) {
           direct.push_back({&member, &subject, PartOf(part.alter), part.name,
                             dependency.flags});
@@ -449,9 +460,7 @@ class Rewriter {
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
       node,
-      [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
-        Visit(*child);
-      },
+      [&](std::unique_ptr<duckdb::ParsedExpression>& child) { Visit(*child); },
       [&](duckdb::TableRef& ref) { VisitRef(ref); });
   }
 
@@ -487,6 +496,7 @@ class Rewriter {
 
  private:
   void CollectCtes(duckdb::QueryNode& node) {
+    irs::containers::ReserveMore(_ctes, node.cte_map.map.size());
     for (const auto& [name, cte] : node.cte_map.map) {
       _ctes.push_back(name);
     }
@@ -696,12 +706,12 @@ class ColumnRewriter {
       Rewrite(*group);
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeModifiers(
-      select, [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+      select, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
         Rewrite(*child);
       });
   }
 
-  void RenameColumns(duckdb::vector<duckdb::Identifier>& columns) {
+  void RenameColumns(std::vector<duckdb::Identifier>& columns) {
     for (auto& column : columns) {
       if (_equals(column, _old_column)) {
         column = _new_column;
@@ -888,7 +898,7 @@ class ColumnRewriter {
     });
   }
 
-  size_t ColumnAt(const duckdb::vector<duckdb::Identifier>& names) const {
+  size_t ColumnAt(const std::vector<duckdb::Identifier>& names) const {
     if (names.size() > 1 && Qualifies(names[0])) {
       return 1;
     }
@@ -898,7 +908,7 @@ class ColumnRewriter {
     return 0;
   }
 
-  bool Ours(const duckdb::vector<duckdb::Identifier>& names, size_t at) {
+  bool Ours(const std::vector<duckdb::Identifier>& names, size_t at) {
     for (auto i = _scopes.size(); i-- > 0;) {
       const auto& scope = *_scopes[i];
       if (at > 0) {
@@ -1148,7 +1158,7 @@ bool Unfollowable(const Edge& edge, bool rewrites) {
              !absl::c_any_of(
                edge.dependent->Cast<duckdb::TableCatalogEntry>()
                  .GetConstraints(),
-               [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+               [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
                  return constraint->type ==
                           duckdb::ConstraintType::FOREIGN_KEY &&
                         constraint->constraint_name ==
@@ -1198,7 +1208,7 @@ void Follow(duckdb::CatalogTransaction transaction,
   }
 }
 
-duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
+std::unique_ptr<duckdb::AlterInfo> DropPart(
   duckdb::CatalogTransaction transaction, const Edge& edge) {
   auto& schema = edge.dependent->ParentSchema(transaction);
   const duckdb::AlterEntryData data{
@@ -1206,13 +1216,19 @@ duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
     duckdb::OnEntryNotFound::THROW_EXCEPTION};
   switch (edge.part) {
     case Part::Default:
-      return duckdb::make_uniq<duckdb::SetDefaultInfo>(
-        data, duckdb::vector<duckdb::Identifier>{edge.name}, nullptr);
+      return std::make_unique<duckdb::SetDefaultInfo>(
+        data, std::vector<duckdb::Identifier>{edge.name}, nullptr);
     case Part::Constraint:
-      return duckdb::make_uniq<duckdb::DropConstraintInfo>(
+      if (edge.dependent->type == duckdb::CatalogType::TYPE_ENTRY) {
+        auto info = std::make_unique<duckdb::AlterDomainInfo>(
+          duckdb::AlterDomainType::DROP_CONSTRAINT, data);
+        info->constraint_name = edge.name.GetIdentifierName();
+        return info;
+      }
+      return std::make_unique<duckdb::DropConstraintInfo>(
         data, edge.name.GetIdentifierName(), false, true);
     default:
-      return duckdb::make_uniq<duckdb::RemoveColumnInfo>(
+      return std::make_unique<duckdb::RemoveColumnInfo>(
         data, edge.name.GetIdentifierName(), false, true);
   }
 }
@@ -1575,7 +1591,7 @@ void SetDefaults(duckdb::CatalogTransaction transaction,
     duckdb::SetDefaultInfo info{
       duckdb::AlterEntryData{schema.GetQualifiedName(table->name),
                              duckdb::OnEntryNotFound::THROW_EXCEPTION},
-      duckdb::vector<duckdb::Identifier>{pending.column},
+      std::vector<duckdb::Identifier>{pending.column},
       std::move(pending.value)};
     schema.Alter(transaction, info);
   }

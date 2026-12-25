@@ -1,0 +1,88 @@
+show-column-names false
+
+# description: Test case insensitive alter
+
+statement ok
+CREATE TABLE "MyTable"(i integer, "BigColumn" integer);
+
+# serened folds the unquoted MyTable to mytable, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+ALTER TABLE MyTable ALTER BIGCOLUMN SET DATA TYPE VARCHAR
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+ALTER TABLE MyTable DROP COLUMN BIGCOLUMN;
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+statement error
+SELECT BIGCOLUMN FROM MyTable
+
+# as above
+statement error
+ALTER TABLE MyTable ADD COLUMN "BIGCOLUMN" VARCHAR;
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+ALTER TABLE MyTable ALTER COLUMN BIGCOLUMN SET DEFAULT 3
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+INSERT INTO MyTable(BIGCOLUMN) VALUES (DEFAULT)
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+SELECT BIGCOLUMN FROM MyTable
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+ALTER TABLE MyTable ALTER COLUMN BIGCOLUMN DROP DEFAULT
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+SELECT BIGCOLUMN FROM MyTable
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+ALTER TABLE MyTable RENAME BIGCOLUMN TO "SmallColumn"
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+SELECT SmallColumn FROM MyTable
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?

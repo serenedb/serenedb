@@ -14,6 +14,9 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -23,8 +26,8 @@ static bool EntryIsCaseSensitive(optional_ptr<StandardEntry> entry) {
 	       entry->Cast<TableCatalogEntry>().GetColumns().IsCaseSensitive();
 }
 
-Binding::Binding(BindingType binding_type, BindingAlias alias_p, vector<LogicalType> coltypes,
-                 vector<Identifier> colnames, TableIndex index, bool case_sensitive)
+Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<LogicalType> coltypes,
+                 std::vector<Identifier> colnames, TableIndex index, bool case_sensitive)
     : binding_type(binding_type), alias(std::move(alias_p)), index(index), types(std::move(coltypes)),
       name_map(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive)) {
 	names.reserve(colnames.size());
@@ -36,7 +39,7 @@ Binding::Binding(BindingType binding_type, BindingAlias alias_p, vector<LogicalT
 
 void Binding::Initialize() {
 	D_ASSERT(types.size() == names.size());
-	vector<idx_t> repeated;
+	std::vector<idx_t> repeated;
 	for (idx_t i = 0; i < names.size(); i++) {
 		D_ASSERT(!names[i].empty());
 		if (!name_map.emplace(names[i], i).second) {
@@ -49,7 +52,7 @@ void Binding::Initialize() {
 	display_names = names;
 	for (auto i : repeated) {
 		for (idx_t n = 1;; n++) {
-			Identifier key(display_names[i] + ":" + std::to_string(n));
+			Identifier key(absl::StrCat(display_names[i].GetIdentifierName(), ":", n));
 			if (name_map.emplace(key, i).second) {
 				names[i] = std::move(key);
 				break;
@@ -70,15 +73,15 @@ TableIndex Binding::GetIndex() {
 	return index;
 }
 
-const vector<LogicalType> &Binding::GetColumnTypes() {
+const std::vector<LogicalType> &Binding::GetColumnTypes() {
 	return types;
 }
 
-const vector<Identifier> &Binding::GetColumnNames() {
+const std::vector<Identifier> &Binding::GetColumnNames() {
 	return names;
 }
 
-const vector<Identifier> &Binding::GetColumnDisplayNames() {
+const std::vector<Identifier> &Binding::GetColumnDisplayNames() {
 	return display_names.empty() ? names : display_names;
 }
 
@@ -148,7 +151,8 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {
 
 ErrorData Binding::ColumnNotFoundError(const Identifier &column_name) const {
 	return ErrorData(ExceptionType::BINDER,
-	                 StringUtil::Format("Values list %s does not have a column named %s", GetAlias(), column_name));
+	                 absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(GetAlias()),
+	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name)));
 }
 
 BindResult Binding::Bind(ColumnRefExpression &colref, idx_t depth) {
@@ -163,7 +167,7 @@ BindResult Binding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	binding.column_index = ProjectionIndex(column_index);
 	LogicalType sql_type = types[column_index];
 	SetBoundColumnAlias(colref);
-	return BindResult(make_uniq<BoundColumnRefExpression>(Identifier(colref.GetName()), sql_type, binding, depth));
+	return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(colref.GetName()), sql_type, binding, depth));
 }
 
 optional_ptr<StandardEntry> Binding::GetStandardEntry() {
@@ -181,7 +185,7 @@ BindingAlias Binding::GetAlias(const Identifier &explicit_alias, optional_ptr<St
 	return BindingAlias(*entry);
 }
 
-EntryBinding::EntryBinding(BindingAlias alias, vector<LogicalType> types_p, vector<Identifier> names_p,
+EntryBinding::EntryBinding(BindingAlias alias, std::vector<LogicalType> types_p, std::vector<Identifier> names_p,
                            TableIndex index, StandardEntry &entry)
     : Binding(BindingType::CATALOG_ENTRY, std::move(alias), std::move(types_p), std::move(names_p), index),
       entry(entry) {
@@ -191,9 +195,9 @@ optional_ptr<StandardEntry> EntryBinding::GetStandardEntry() {
 	return &entry;
 }
 
-TableBinding::TableBinding(BindingAlias alias, vector<LogicalType> types_p, vector<Identifier> names_p,
-                           vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
-                           virtual_column_map_t virtual_columns_p, vector<column_t> row_id_columns_p)
+TableBinding::TableBinding(BindingAlias alias, std::vector<LogicalType> types_p, std::vector<Identifier> names_p,
+                           std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
+                           virtual_column_map_t virtual_columns_p, std::vector<column_t> row_id_columns_p)
     : Binding(BindingType::TABLE, std::move(alias), std::move(types_p), std::move(names_p), index,
               EntryIsCaseSensitive(entry)),
       bound_column_ids(bound_column_ids), entry(entry), virtual_columns(std::move(virtual_columns_p)),
@@ -220,7 +224,7 @@ TableBinding::TableBinding(BindingAlias alias, vector<LogicalType> types_p, vect
 }
 
 static void ReplaceAliases(ParsedExpression &root_expr, const ColumnList &list,
-                           const unordered_map<idx_t, Identifier> &alias_map) {
+                           const irs::containers::NodeHashMap<idx_t, Identifier> &alias_map) {
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(root_expr, [&](ColumnRefExpression &colref) {
 		D_ASSERT(!colref.IsQualified());
 		auto &col_names = colref.ColumnNamesMutable();
@@ -230,7 +234,7 @@ static void ReplaceAliases(ParsedExpression &root_expr, const ColumnList &list,
 		}
 		auto idx_entry = list.GetColumnIndex(col_names[0]);
 		auto &alias = alias_map.at(idx_entry.index);
-		col_names = vector<Identifier> {alias};
+		col_names = std::vector<Identifier> {alias};
 	});
 }
 
@@ -251,7 +255,7 @@ static void BakeTableName(ParsedExpression &root_expr, const BindingAlias &bindi
 	});
 }
 
-unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientContext &context,
+std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientContext &context,
                                                                  const Identifier &column_name) {
 	auto catalog_entry = GetStandardEntry();
 	D_ASSERT(catalog_entry); // Should only be called on a TableBinding
@@ -265,7 +269,7 @@ unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientContext &
 	// Get a copy of the generated column
 	auto expression =
 	    Binder::QualifiedGeneratedExpression(context, table_entry, table_entry.GetColumn(LogicalIndex(column_index)));
-	unordered_map<idx_t, Identifier> alias_map;
+	irs::containers::NodeHashMap<idx_t, Identifier> alias_map;
 	for (auto &entry : name_map) {
 		alias_map[entry.second] = entry.first;
 	}
@@ -335,23 +339,21 @@ BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	auto ventry = virtual_columns.find(column_index);
 	if (ventry != virtual_columns.end()) {
 		if (column_index == COLUMN_IDENTIFIER_TABLE_OID && entry) {
-			auto oid = make_uniq<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(entry->oid)));
+			auto oid = std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(entry->oid)));
 			oid->SetAlias(Identifier(colref.GetName()));
 			return BindResult(std::move(oid));
 		}
 		if (column_index == COLUMN_IDENTIFIER_XMIN || column_index == COLUMN_IDENTIFIER_XMAX ||
 		    column_index == COLUMN_IDENTIFIER_CMIN || column_index == COLUMN_IDENTIFIER_CMAX) {
 			auto result =
-			    BoundCastExpression::Create(make_uniq<BoundConstantExpression>(Value::BIGINT(0)), ventry->second.type,
+			    BoundCastExpression::Create(std::make_unique<BoundConstantExpression>(Value::BIGINT(0)), ventry->second.type,
 			                                BoundCastInfo(DefaultCasts::ReinterpretCast));
 			result->SetAlias(Identifier(colref.GetName()));
 			return BindResult(std::move(result));
 		}
 		if (column_index == COLUMN_IDENTIFIER_CTID) {
-			auto row_id =
-			    !row_id_columns.empty() ? row_id_columns[0] : entry->Cast<TableCatalogEntry>().GetRowIdColumns()[0];
-			auto row_id_ref = make_uniq<BoundColumnRefExpression>(Identifier(colref.GetName()), LogicalType::ROW_TYPE,
-			                                                      GetColumnBinding(row_id), depth);
+			auto row_id_ref = std::make_unique<BoundColumnRefExpression>(Identifier(colref.GetName()), LogicalType::ROW_TYPE,
+			                                                      GetColumnBinding(RowIdColumn().GetIndex()), depth);
 			auto result = BoundCastExpression::Create(std::move(row_id_ref), ventry->second.type,
 			                                          BoundCastInfo(DefaultCasts::ReinterpretCast));
 			result->SetAlias(Identifier(colref.GetName()));
@@ -365,23 +367,38 @@ BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 		SetBoundColumnAlias(colref);
 	}
 	ColumnBinding binding = GetColumnBinding(column_index);
-	return BindResult(make_uniq<BoundColumnRefExpression>(Identifier(colref.GetName()), col_type, binding, depth));
+	return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(colref.GetName()), col_type, binding, depth));
 }
 
 optional_ptr<StandardEntry> TableBinding::GetStandardEntry() {
 	return entry;
 }
 
+optional_idx TableBinding::RowIdColumn() const {
+	if (!row_id_columns.empty()) {
+		return row_id_columns[0];
+	}
+	if (entry && entry->type == CatalogType::TABLE_ENTRY) {
+		return entry->Cast<TableCatalogEntry>().GetRowIdColumns()[0];
+	}
+	if (virtual_columns.find(COLUMN_IDENTIFIER_ROW_ID) != virtual_columns.end()) {
+		return COLUMN_IDENTIFIER_ROW_ID;
+	}
+	return optional_idx();
+}
+
 ErrorData TableBinding::ColumnNotFoundError(const Identifier &column_name) const {
 	auto candidate_message = StringUtil::CandidatesErrorMessage(IdentifiersToStrings(names),
 	                                                            column_name.GetIdentifierName(), "Candidate bindings");
-	return ErrorData(ExceptionType::BINDER, StringUtil::Format("Table %s does not have a column named %s%s",
-	                                                           alias.GetAlias(), column_name, candidate_message));
+	return ErrorData(ExceptionType::BINDER,
+	                 absl::StrCat("Table ", SQLQuotedIdentifier::ToString(alias.GetAlias()),
+	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name),
+	                              candidate_message));
 }
 
-DummyBinding::DummyBinding(vector<LogicalType> types, vector<Identifier> names, string dummy_name)
-    : Binding(BindingType::DUMMY, BindingAlias(Identifier(DummyBinding::DUMMY_NAME + dummy_name)), std::move(types),
-              std::move(names), TableIndex()),
+DummyBinding::DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names, std::string dummy_name)
+    : Binding(BindingType::DUMMY, BindingAlias(Identifier(absl::StrCat(DummyBinding::DUMMY_NAME, dummy_name))),
+              std::move(types), std::move(names), TableIndex()),
       dummy_name(std::move(dummy_name)) {
 }
 
@@ -394,7 +411,7 @@ BindResult DummyBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 
 	// we are binding a parameter to create the dummy binding, no arguments are supplied
 	return BindResult(
-	    make_uniq<BoundColumnRefExpression>(Identifier(colref.GetName()), types[column_index], binding, depth));
+	    std::make_unique<BoundColumnRefExpression>(Identifier(colref.GetName()), types[column_index], binding, depth));
 }
 
 BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
@@ -403,11 +420,11 @@ BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
 		throw InternalException("Column %s not found in bindings", lambdaref.GetName());
 	}
 	ColumnBinding binding(index, ProjectionIndex(column_index));
-	return BindResult(make_uniq<BoundLambdaRefExpression>(lambdaref.GetName(), types[column_index], binding,
+	return BindResult(std::make_unique<BoundLambdaRefExpression>(lambdaref.GetName(), types[column_index], binding,
 	                                                      lambdaref.LambdaIndex(), depth));
 }
 
-unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &colref) {
+std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &colref) {
 	column_t column_index;
 	if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
 		throw InternalException("Column %s not found in macro", colref.GetColumnName());
@@ -418,14 +435,14 @@ unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &colre
 	return arg;
 }
 
-CTEBinding::CTEBinding(BindingAlias alias, vector<LogicalType> types, vector<Identifier> names, TableIndex index,
+CTEBinding::CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index,
                        CTEType cte_type)
     : Binding(BindingType::CTE, std::move(alias), std::move(types), std::move(names), index), cte_type(cte_type),
       reference_count(0) {
 }
 
-CTEBinding::CTEBinding(BindingAlias alias_p, shared_ptr<CTEBindState> bind_state_p, TableIndex index)
-    : Binding(BindingType::CTE, std::move(alias_p), vector<LogicalType>(), vector<Identifier>(), index),
+CTEBinding::CTEBinding(BindingAlias alias_p, std::shared_ptr<CTEBindState> bind_state_p, TableIndex index)
+    : Binding(BindingType::CTE, std::move(alias_p), std::vector<LogicalType>(), std::vector<Identifier>(), index),
       cte_type(CTEType::CAN_BE_REFERENCED), reference_count(0), bind_state(std::move(bind_state_p)) {
 }
 

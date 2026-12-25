@@ -29,9 +29,7 @@ def get_file_list():
         source_base = os.path.join(args.root, "iresearch", directory)
         target_base = os.path.join(args.out, "iresearch", directory)
         for fname in sorted(os.listdir(source_base)):
-            if ".json" not in fname:
-                continue
-            if "_enums.json" in fname:
+            if ".json" not in fname or fname == "settings.json":
                 continue
             file_list.append(
                 {
@@ -47,73 +45,11 @@ version_map_file = file = open(version_map_path)
 version_map = json.load(version_map_file)
 
 
-def verify_serialization_versions(version_map):
-    serialization = version_map["serialization"]["values"]
-    if list(serialization.keys())[-1] != "latest":
-        print(f"The version map ({version_map_path}) for serialization versions must end in 'latest'!")
-        exit(1)
-
-
-verify_serialization_versions(version_map)
-
-
-def is_serenedb_version(version: str) -> bool:
-    if not version.startswith("sdb_"):
-        return False
+def version_string_to_storage_version_enum(version: str) -> str:
     if version not in version_map["storage"]["values"]:
         print(f"Specified version ({version}) could not be found in the storage versions of version_map.json!")
         exit(1)
-    return True
-
-
-def lookup_serialization_version(version: str):
-    if is_serenedb_version(version):
-        return version
-    if version.lower() == "latest":
-        print(
-            f"'latest' is not an allowed 'version' to use in serialization JSON files, please provide a duckdb version"
-        )
-
-    versions = version_map["serialization"]["values"]
-    if version not in versions:
-        from packaging.version import Version
-
-        current_version = Version(version)
-
-        # This version does not exist in the version map
-        # Which is allowed for unreleased versions, they will get mapped to 'latest' instead
-
-        last_registered_version = Version(list(versions.keys())[-2])
-        if current_version < last_registered_version:
-            # The version was lower than the last defined version, which is not allowed
-            print(
-                f"Specified version ({current_version}) could not be found in the version_map.json, and it is lower than the last defined version ({last_registered_version})!"
-            )
-            exit(1)
-        if hasattr(versions, "latest"):
-            # We have already mapped a version to 'latest', check that the versions match
-            latest_version = getattr(versions, "latest")
-            if current_version != latest_version:
-                print(
-                    f"Found more than one version that is not present in the version_map.json!: Current: {current_version}, Latest: {latest_version}"
-                )
-                exit(1)
-        else:
-            setattr(lookup_serialization_version, "latest", current_version)
-        return versions["latest"]
-    return versions[version]
-
-
-def version_string_to_storage_version_enum(version: str) -> str:
-    """Convert a version string like 'v0.10.3' to 'StorageVersion::V0_10_3'."""
-    if is_serenedb_version(version):
-        return f"StorageVersion::{version.upper()}"
-    versions = version_map["serialization"]["values"]
-    if version not in versions:
-        return "StorageVersion::DUCKDB_LATEST"
-    # "v0.10.3" -> "V0_10_3"
-    enum_name = "V" + version[1:].replace(".", "_")
-    return f"StorageVersion::{enum_name}"
+    return f"StorageVersion::{version.upper()}"
 
 
 INCLUDE_FORMAT = '#include "{filename}"\n'
@@ -144,7 +80,7 @@ SERIALIZE_ELEMENT_FORMAT = (
 
 BASE_SERIALIZE_FORMAT = "\t{base_class_name}::Serialize(serializer);\n"
 
-POINTER_RETURN_FORMAT = "{pointer}<{class_name}>"
+POINTER_RETURN_FORMAT = "std::{pointer}<{class_name}>"
 
 DESERIALIZE_BASE_FORMAT = """
 {deserialize_return} {class_name}::Deserialize(Deserializer &deserializer) {{
@@ -173,12 +109,12 @@ SWITCH_STATEMENT_FORMAT = (
 )
 
 DESERIALIZE_ELEMENT_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<{property_type}>({property_id}, "{property_key}"{property_default});\n'
-DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
+DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_CLASS_FORMAT = '\tdeserializer.ReadProperty<{property_type}>({property_id}, "{property_key}", result{assignment}{property_name}{property_default});\n'
-DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = unique_ptr_cast<{base_property}, {derived_property}>(std::move({property_name}));\n'
+DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = irs::utils::downCast<{derived_property}>(std::move({property_name}));\n'
 
 MOVE_LIST = [
-    "string",
+    "std::string",
     "Identifier",
     "RoleSpec",
     "ParsedExpression*",
@@ -197,7 +133,7 @@ def is_container(type):
 
 
 def is_pointer(type):
-    return type.endswith("*") or type.startswith("shared_ptr<")
+    return type.endswith("*") or type.startswith("std::shared_ptr<")
 
 
 def is_zeroable(type):
@@ -224,7 +160,7 @@ def requires_move(type):
 
 
 def replace_pointer(type):
-    return re.sub("([a-zA-Z0-9]+)[*]", "unique_ptr<\\1>", type)
+    return re.sub("([a-zA-Z0-9]+)[*]", "std::unique_ptr<\\1>", type)
 
 
 def get_default_argument(default_value):
@@ -377,7 +313,7 @@ def has_default_by_default(type):
         if "CSVOption" in type:
             return False
         return True
-    if type == "string":
+    if type == "std::string":
         return True
     if type in ("Identifier", "duckdb::Identifier", "RoleSpec"):
         # Identifier behaves like string: the empty identifier is its default
@@ -406,7 +342,7 @@ class MemberVariable:
         self.has_default = False
         self.default = None
         self.status: MemberVariableStatus = MemberVariableStatus.EXISTING
-        self.version: str = "v0.10.2"
+        self.version: Optional[str] = None
         self.required_until = None
         if "property" in entry:
             self.serialize_property = entry["property"]
@@ -427,9 +363,6 @@ class MemberVariable:
         # When set, the property is only serialized for storage versions older than this version (newer versions use
         # a replacement property). Deserialization is unaffected - the property is still read (with a default).
         self.serialize_until = entry.get("serialize_until", None)
-        # An extra C++ boolean expression that, when true, forces the property to be serialized even when the
-        # version gate (above) would skip it. Used e.g. to always serialize a value that an older format cannot
-        # otherwise represent (nested schema paths).
         self.serialize_condition = entry.get("serialize_condition", None)
         if "default" in entry:
             self.has_default = True
@@ -444,10 +377,6 @@ class MemberVariable:
             # default default
             self.has_default = has_default_by_default(self.type)
         if "required_until" in entry:
-            # The field must be written (as a required property) for storage versions older than this version, so
-            # that older DuckDB releases - which read it as a required property - can still open the database. From
-            # this version onwards it is written as an optional property (skipped when default). Reads always tolerate
-            # absence, so a default is required.
             self.required_until = entry["required_until"]
             self.has_default = True
         if "base" in entry:
@@ -630,9 +559,8 @@ class SerializableClass:
 
         assignment = "." if self.pointer_type == "none" else "->"
         default_argument = "" if default_value is None else f", {get_default_argument(default_value)}"
-        storage_version = lookup_serialization_version(entry.version)
-        conditional_serialization = storage_version != 1
-        storage_version_enum = version_string_to_storage_version_enum(entry.version)
+        conditional_serialization = entry.version is not None
+        storage_version_enum = version_string_to_storage_version_enum(entry.version) if conditional_serialization else None
         template = SERIALIZE_ELEMENT_FORMAT
         if entry.status != MemberVariableStatus.EXISTING and not conditional_serialization:
             template = '\t/* [Deleted] ({property_type}) "{property_name}" */\n'
@@ -701,7 +629,7 @@ class SerializableClass:
             if parameters != "":
                 parameters = f"({parameters})"
             return f"\t{self.return_class} result{parameters};\n"
-        return f"\tauto result = duckdb::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
+        return f"\tauto result = std::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
 
 
 def generate_base_class_code(base_class: SerializableClass):
@@ -728,7 +656,7 @@ def generate_base_class_code(base_class: SerializableClass):
             property_type=entry.type, property_name=entry.name
         )
 
-    base_class_deserialize += f"\t{base_class.pointer_type}<{base_class.name}> result;\n"
+    base_class_deserialize += f"\tstd::{base_class.pointer_type}<{base_class.name}> result;\n"
     switch_cases = ""
     for expr in expressions:
         enum_value = expr[0]

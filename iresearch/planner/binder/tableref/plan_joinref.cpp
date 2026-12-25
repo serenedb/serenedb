@@ -4,6 +4,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder/lateral_binder.hpp"
@@ -66,9 +67,9 @@ static bool CanPushToRightChild(JoinType type, JoinRefType ref_type) {
 }
 
 //! Push a filter expression to a child operator
-static void PushFilterToChild(unique_ptr<LogicalOperator> &child, unique_ptr<Expression> &expr) {
+static void PushFilterToChild(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr) {
 	if (child->type != LogicalOperatorType::LOGICAL_FILTER) {
-		auto filter = make_uniq<LogicalFilter>();
+		auto filter = std::make_unique<LogicalFilter>();
 		filter->AddChild(std::move(child));
 		child = std::move(filter);
 	}
@@ -78,7 +79,7 @@ static void PushFilterToChild(unique_ptr<LogicalOperator> &child, unique_ptr<Exp
 }
 
 //! Check if a foldable expression evaluates to TRUE and can be eliminated
-static bool CanEliminate(ClientContext &context, JoinType type, unique_ptr<Expression> &expr) {
+static bool CanEliminate(ClientContext &context, JoinType type, std::unique_ptr<Expression> &expr) {
 	if (!expr->IsFoldable()) {
 		return false;
 	}
@@ -149,8 +150,8 @@ static bool IsComparisonExpression(const Expression &expr) {
 }
 
 //! Create a JoinCondition from a comparison
-static bool CreateJoinCondition(Expression &expr, const unordered_set<TableIndex> &left_bindings,
-                                const unordered_set<TableIndex> &right_bindings, vector<JoinCondition> &conditions) {
+static bool CreateJoinCondition(Expression &expr, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                const irs::containers::NodeHashSet<TableIndex> &right_bindings, std::vector<JoinCondition> &conditions) {
 	// comparison
 	auto &comparison = expr.Cast<BoundFunctionExpression>();
 	auto &left_expr = BoundComparisonExpression::Left(comparison);
@@ -168,7 +169,7 @@ static bool CreateJoinCondition(Expression &expr, const unordered_set<TableIndex
 		auto right = std::move(BoundComparisonExpression::RightMutable(comparison));
 		if (!normal) {
 			// left = right, right = left, flip the comparison symbol and reverse sides
-			swap(left, right);
+			std::swap(left, right);
 			comp_type = FlipComparisonExpression(comp_type);
 		}
 		conditions.push_back(JoinCondition(std::move(left), std::move(right), comp_type));
@@ -179,12 +180,12 @@ static bool CreateJoinCondition(Expression &expr, const unordered_set<TableIndex
 
 //! Extract join conditions, pushing single-side filters to children when it's safe
 void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinType type, JoinRefType ref_type,
-                                                  unique_ptr<LogicalOperator> &left_child,
-                                                  unique_ptr<LogicalOperator> &right_child,
-                                                  const unordered_set<TableIndex> &left_bindings,
-                                                  const unordered_set<TableIndex> &right_bindings,
-                                                  vector<unique_ptr<Expression>> &expressions,
-                                                  vector<JoinCondition> &conditions) {
+                                                  std::unique_ptr<LogicalOperator> &left_child,
+                                                  std::unique_ptr<LogicalOperator> &right_child,
+                                                  const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                                  const irs::containers::NodeHashSet<TableIndex> &right_bindings,
+                                                  std::vector<std::unique_ptr<Expression>> &expressions,
+                                                  std::vector<JoinCondition> &conditions) {
 	for (auto &expr : expressions) {
 		auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
 
@@ -216,11 +217,11 @@ void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinTy
 }
 
 void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinType type, JoinRefType ref_type,
-                                                  unique_ptr<LogicalOperator> &left_child,
-                                                  unique_ptr<LogicalOperator> &right_child,
-                                                  vector<unique_ptr<Expression>> &expressions,
-                                                  vector<JoinCondition> &conditions) {
-	unordered_set<TableIndex> left_bindings, right_bindings;
+                                                  std::unique_ptr<LogicalOperator> &left_child,
+                                                  std::unique_ptr<LogicalOperator> &right_child,
+                                                  std::vector<std::unique_ptr<Expression>> &expressions,
+                                                  std::vector<JoinCondition> &conditions) {
+	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
 	LogicalJoin::GetTableReferences(*left_child, left_bindings);
 	LogicalJoin::GetTableReferences(*right_child, right_bindings);
 	return ExtractJoinConditions(context, type, ref_type, left_child, right_child, left_bindings, right_bindings,
@@ -228,24 +229,24 @@ void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinTy
 }
 
 void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinType type, JoinRefType ref_type,
-                                                  unique_ptr<LogicalOperator> &left_child,
-                                                  unique_ptr<LogicalOperator> &right_child,
-                                                  unique_ptr<Expression> condition, vector<JoinCondition> &conditions) {
+                                                  std::unique_ptr<LogicalOperator> &left_child,
+                                                  std::unique_ptr<LogicalOperator> &right_child,
+                                                  std::unique_ptr<Expression> condition, std::vector<JoinCondition> &conditions) {
 	// split the expressions by the AND clause
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.push_back(std::move(condition));
 	LogicalFilter::SplitPredicates(expressions);
 	return ExtractJoinConditions(context, type, ref_type, left_child, right_child, expressions, conditions);
 }
 
 //! Create the join operator based on conditions and join type
-unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, JoinRefType ref_type,
-                                                              unique_ptr<LogicalOperator> left_child,
-                                                              unique_ptr<LogicalOperator> right_child,
-                                                              vector<JoinCondition> conditions) {
+std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, JoinRefType ref_type,
+                                                              std::unique_ptr<LogicalOperator> left_child,
+                                                              std::unique_ptr<LogicalOperator> right_child,
+                                                              std::vector<JoinCondition> conditions) {
 	// separate comparison and non-comparison conditions for validation
-	vector<JoinCondition> comparison_conditions;
-	vector<JoinCondition> non_comparison_conditions;
+	std::vector<JoinCondition> comparison_conditions;
+	std::vector<JoinCondition> non_comparison_conditions;
 	for (auto &cond : conditions) {
 		if (cond.IsComparison()) {
 			comparison_conditions.push_back(std::move(cond));
@@ -263,7 +264,7 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 			//	We can't (yet) support arbitrary predicates with some ASOF joins
 			if (!non_comparison_conditions.empty()) {
 				throw NotImplementedException("Unsupported ASOF JOIN type (%s) with arbitrary predicate",
-				                              EnumUtil::ToChars(type));
+				                              magic_enum::enum_name(type));
 			}
 			break;
 		case JoinType::SEMI:
@@ -302,7 +303,7 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 	}
 
 	// Reconstruct full conditions vector
-	vector<JoinCondition> all_conditions;
+	std::vector<JoinCondition> all_conditions;
 	for (auto &cond : comparison_conditions) {
 		all_conditions.push_back(std::move(cond));
 	}
@@ -313,7 +314,7 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 	// what type of join to create now?
 	// Case 1: ASOF join - use comparison join (all conditions already in vector)
 	if (is_asof) {
-		auto asof_join = make_uniq<LogicalComparisonJoin>(type, LogicalOperatorType::LOGICAL_ASOF_JOIN);
+		auto asof_join = std::make_unique<LogicalComparisonJoin>(type, LogicalOperatorType::LOGICAL_ASOF_JOIN);
 		asof_join->conditions = std::move(all_conditions);
 		asof_join->children.push_back(std::move(left_child));
 		asof_join->children.push_back(std::move(right_child));
@@ -323,10 +324,10 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 	// Case 2: No comparison conditions - use any join
 	if (comparison_conditions.empty()) {
 		if (all_conditions.empty()) {
-			all_conditions.emplace_back(make_uniq<BoundConstantExpression>(Value::BOOLEAN(true)));
+			all_conditions.emplace_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
 		}
 
-		auto any_join = make_uniq<LogicalAnyJoin>(type);
+		auto any_join = std::make_unique<LogicalAnyJoin>(type);
 		any_join->children.push_back(std::move(left_child));
 		any_join->children.push_back(std::move(right_child));
 		any_join->condition = JoinCondition::CreateExpression(std::move(all_conditions));
@@ -334,7 +335,7 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 	}
 
 	// Case 3: Has comparison conditions - Use comparison join
-	auto comp_join = make_uniq<LogicalComparisonJoin>(type, LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
+	auto comp_join = std::make_unique<LogicalComparisonJoin>(type, LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
 	comp_join->conditions = std::move(all_conditions);
 	comp_join->children.push_back(std::move(left_child));
 	comp_join->children.push_back(std::move(right_child));
@@ -353,12 +354,46 @@ static bool HasCorrelatedColumns(const Expression &root_expr) {
 	return has_correlated_columns;
 }
 
-unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(ClientContext &context, JoinType type,
+static bool IsDependentCondition(const Expression &expr) {
+	return expr.HasSubquery() || HasCorrelatedColumns(expr);
+}
+
+//! Push the conjuncts of a non-inner join condition that reference a single side into that child
+//! Returns the remaining conjuncts, which have to be evaluated by the join
+static std::unique_ptr<Expression> PushSingleSideConjuncts(JoinType type, JoinRefType ref_type,
+                                                      std::unique_ptr<LogicalOperator> &left_child,
+                                                      std::unique_ptr<LogicalOperator> &right_child,
+                                                      std::unique_ptr<Expression> condition) {
+	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
+	LogicalJoin::GetTableReferences(*left_child, left_bindings);
+	LogicalJoin::GetTableReferences(*right_child, right_bindings);
+
+	std::vector<std::unique_ptr<Expression>> expressions;
+	expressions.push_back(std::move(condition));
+	LogicalFilter::SplitPredicates(expressions);
+	std::vector<std::unique_ptr<Expression>> remaining;
+	for (auto &expr : expressions) {
+		auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
+		if (side == JoinSide::LEFT && CanPushToLeftChild(type, ref_type)) {
+			PushFilterToChild(left_child, expr);
+		} else if (side == JoinSide::RIGHT && CanPushToRightChild(type, ref_type)) {
+			PushFilterToChild(right_child, expr);
+		} else {
+			remaining.push_back(std::move(expr));
+		}
+	}
+	if (remaining.empty()) {
+		return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
+	}
+	return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND, std::move(remaining));
+}
+
+std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(ClientContext &context, JoinType type,
                                                               JoinRefType reftype,
-                                                              unique_ptr<LogicalOperator> left_child,
-                                                              unique_ptr<LogicalOperator> right_child,
-                                                              unique_ptr<Expression> condition) {
-	vector<JoinCondition> conditions;
+                                                              std::unique_ptr<LogicalOperator> left_child,
+                                                              std::unique_ptr<LogicalOperator> right_child,
+                                                              std::unique_ptr<Expression> condition) {
+	std::vector<JoinCondition> conditions;
 	LogicalComparisonJoin::ExtractJoinConditions(context, type, reftype, left_child, right_child, std::move(condition),
 	                                             conditions);
 	return LogicalComparisonJoin::CreateJoin(type, reftype, std::move(left_child), std::move(right_child),
@@ -388,7 +423,7 @@ static void PlanMarkJoin(LogicalOperator &op) {
 	throw NotImplementedException("Unsupported explicit MARK join conditions");
 }
 
-unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
+std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	auto old_is_outside_flattened = is_outside_flattened;
 	// Plan laterals from outermost to innermost
 	if (ref.lateral) {
@@ -423,21 +458,24 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 		break;
 	}
 	auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR && ref.type != JoinType::INNER &&
-	                               (ref.condition->HasSubquery() || HasCorrelatedColumns(*ref.condition)) &&
-	                               ref.duplicate_eliminated_columns.empty();
+	                               IsDependentCondition(*ref.condition) && ref.duplicate_eliminated_columns.empty();
+	if (has_dependent_condition) {
+		// only the conjuncts that remain at the join need dependent join planning
+		ref.condition = PushSingleSideConjuncts(ref.type, ref.ref_type, left, right, std::move(ref.condition));
+		has_dependent_condition = IsDependentCondition(*ref.condition);
+	}
 	if (!has_dependent_condition && ref.type == JoinType::RIGHT && ref.ref_type != JoinRefType::ASOF &&
 	    !Optimizer::OptimizerDisabled(context, OptimizerType::BUILD_SIDE_PROBE_SIDE)) {
 		// Binding follows the syntactic order. Normalize finalized RIGHT joins only after both sides and ON are bound.
 		ref.type = JoinType::LEFT;
 		std::swap(left, right);
 	}
-	if (ref.type == JoinType::INNER && (ref.condition->HasSubquery() || HasCorrelatedColumns(*ref.condition)) &&
-	    ref.ref_type == JoinRefType::REGULAR) {
+	if (ref.type == JoinType::INNER && IsDependentCondition(*ref.condition) && ref.ref_type == JoinRefType::REGULAR) {
 		// inner join, generate a cross product + filter
 		// this will be later turned into a proper join by the join order optimizer
 		auto root = LogicalCrossProduct::Create(std::move(left), std::move(right));
 
-		auto filter = make_uniq<LogicalFilter>(std::move(ref.condition));
+		auto filter = std::make_unique<LogicalFilter>(std::move(ref.condition));
 		// visit the expressions in the filter
 		for (auto &expression : filter->expressions) {
 			PlanSubqueries(expression, root);
@@ -449,7 +487,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 		if (ref.type == JoinType::MARK) {
 			throw NotImplementedException("Unsupported explicit MARK join conditions");
 		}
-		auto join = make_uniq<LogicalAnyJoin>(ref.type);
+		auto join = std::make_unique<LogicalAnyJoin>(ref.type);
 		join->children.push_back(std::move(left));
 		join->children.push_back(std::move(right));
 		join->condition = std::move(ref.condition);

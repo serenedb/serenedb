@@ -19,21 +19,21 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DETACH;
 
 public:
-	explicit LogicalDetach(unique_ptr<DetachInfo> info);
+	explicit LogicalDetach(std::unique_ptr<DetachInfo> info);
 	~LogicalDetach() override;
 
-	unique_ptr<DetachInfo> info;
+	std::unique_ptr<DetachInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalDetach(unique_ptr<ParseInfo> info);
+	explicit LogicalDetach(std::unique_ptr<ParseInfo> info);
 };
 
 } // namespace duckdb

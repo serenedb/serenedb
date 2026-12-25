@@ -1,7 +1,7 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -18,13 +18,13 @@ ScalarFunctionCatalogEntry::ScalarFunctionCatalogEntry(Catalog &catalog, SchemaC
 	}
 }
 
-shared_ptr<const ScalarFunction> ScalarFunctionCatalogEntry::FinalizeFunction(ScalarFunction function) const {
-	auto result = make_shared_ptr<ScalarFunction>(std::move(function));
+std::shared_ptr<const ScalarFunction> ScalarFunctionCatalogEntry::FinalizeFunction(ScalarFunction function) const {
+	auto result = std::make_shared<ScalarFunction>(std::move(function));
 	result->SetQualifiedName(GetQualifiedName(name));
 	return result;
 }
 
-unique_ptr<CatalogEntry> ScalarFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> ScalarFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_SCALAR_FUNCTION) {
 		throw InternalException("Attempting to alter ScalarFunctionCatalogEntry with unsupported alter type");
 	}
@@ -45,7 +45,7 @@ unique_ptr<CatalogEntry> ScalarFunctionCatalogEntry::AlterEntry(CatalogTransacti
 	new_info.descriptions = descriptions;
 	new_info.descriptions.insert(new_info.descriptions.end(), add_overloads.new_overloads->descriptions.begin(),
 	                             add_overloads.new_overloads->descriptions.end());
-	return make_uniq<ScalarFunctionCatalogEntry>(catalog, ParentSchema(transaction), new_info);
+	return std::make_unique<ScalarFunctionCatalogEntry>(catalog, ParentSchema(transaction), new_info);
 }
 
 } // namespace duckdb

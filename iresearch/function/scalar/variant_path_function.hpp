@@ -62,7 +62,7 @@ struct VariantPathFunction {
 private:
 	//! Executes a single path and writes RESULT_TYPE per input row.
 	template <class RESULT_TYPE, class WRITE_FUNCTION>
-	static void ExecuteUnary(const Vector &input, const vector<VariantPathComponent> &path, Vector &result,
+	static void ExecuteUnary(const Vector &input, const std::vector<VariantPathComponent> &path, Vector &result,
 	                         const idx_t count, const WRITE_FUNCTION &write_fn) {
 		const VectorIterator<VectorVariantType> variants(input);
 
@@ -81,7 +81,7 @@ private:
 
 	//! Executes a list of paths and writes LIST<RESULT_TYPE> per input row.
 	template <class RESULT_TYPE, class WRITE_FUNCTION>
-	static void ExecuteMany(const Vector &input, const vector<vector<VariantPathComponent>> &paths, Vector &result,
+	static void ExecuteMany(const Vector &input, const std::vector<std::vector<VariantPathComponent>> &paths, Vector &result,
 	                        const idx_t count, const WRITE_FUNCTION &write_fn) {
 		const VectorIterator<VectorVariantType> variants(input);
 
@@ -107,7 +107,7 @@ private:
 
 	//! Walks the VARIANT using a path, which may be either (partially) shredded or unshredded. Returns nullopt if the
 	//! path is missing in the VARIANT, and the present value with VariantNode otherwise.
-	static optional<VariantNode> ResolvePath(VariantNode node, const vector<VariantPathComponent> &path) {
+	static std::optional<VariantNode> ResolvePath(VariantNode node, const std::vector<VariantPathComponent> &path) {
 		for (const auto &component : path) {
 			if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
 				throw InternalException("Path indexes are not supported for this function");

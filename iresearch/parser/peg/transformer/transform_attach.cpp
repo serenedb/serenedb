@@ -4,12 +4,12 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
-    PEGTransformer &transformer, const optional<bool> &or_replace, const optional<bool> &if_not_exists,
-    const bool &has_result, unique_ptr<ParsedExpression> database_path, const optional<Identifier> &attach_alias,
-    const optional<vector<GenericCopyOption>> &attach_options) {
-	auto result = make_uniq<AttachStatement>();
-	auto info = make_uniq<AttachInfo>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
+    PEGTransformer &transformer, const std::optional<bool> &or_replace, const std::optional<bool> &if_not_exists,
+    const bool &has_result, std::unique_ptr<ParsedExpression> database_path, const std::optional<Identifier> &attach_alias,
+    const std::optional<std::vector<GenericCopyOption>> &attach_options) {
+	auto result = std::make_unique<AttachStatement>();
+	auto info = std::make_unique<AttachInfo>();
 
 	if (or_replace && if_not_exists) {
 		throw ParserException("Cannot specify both OR REPLACE and IF NOT EXISTS at the same time");
@@ -41,14 +41,14 @@ Identifier PEGTransformerFactory::TransformAttachAlias(PEGTransformer &transform
 	return Identifier(col_id);
 }
 
-vector<GenericCopyOption>
+std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformAttachOptions(PEGTransformer &transformer,
-                                              const vector<GenericCopyOption> &generic_copy_option_list) {
+                                              const std::vector<GenericCopyOption> &generic_copy_option_list) {
 	return generic_copy_option_list;
 }
 
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDatabasePath(PEGTransformer &transformer,
-                                                                          unique_ptr<ParsedExpression> expression) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDatabasePath(PEGTransformer &transformer,
+                                                                          std::unique_ptr<ParsedExpression> expression) {
 	return expression;
 }
 

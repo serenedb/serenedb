@@ -24,25 +24,25 @@ public:
 	//! The merge action type
 	MergeActionType action_type;
 	//! Condition - or NULL if this should always be performed for the given action
-	unique_ptr<Expression> condition;
-	//! The set of referenced physical columns (for UPDATE)
-	vector<PhysicalIndex> columns;
+	std::unique_ptr<Expression> condition;
+	//! The physical columns that an INSERT or UPDATE sets
+	std::vector<PhysicalIndex> columns;
 	//! Set of expressions for INSERT or UPDATE
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Whether or not an UPDATE is a DELETE + INSERT
 	bool update_is_del_and_insert = false;
 	idx_t update_column_count = 0;
 	//! The positions in columns of the columns a DELETE + INSERT update sets whose previous values it reads
-	vector<idx_t> old_value_positions;
+	std::vector<idx_t> old_value_positions;
 	//! For each of those, the input-chunk index of the previous value that the scan reads, or DConstants::INVALID_INDEX
 	//! when the scan does not read the column and the update fetches the previous value by row id
-	vector<idx_t> old_value_inputs;
+	std::vector<idx_t> old_value_inputs;
 	//! Whether a DELETE + INSERT update updates in place the rows whose indexed values it leaves unchanged
 	bool in_place_unchanged_rows = false;
 	bool on_conflict_update = false;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<BoundMergeIntoAction> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<BoundMergeIntoAction> Deserialize(Deserializer &deserializer);
 };
 
 class LogicalMergeInto : public LogicalOperator {
@@ -56,32 +56,32 @@ public:
 	TableCatalogEntry &table;
 	//! projection index
 	TableIndex table_index;
-	vector<unique_ptr<Expression>> bound_defaults;
+	std::vector<std::unique_ptr<Expression>> bound_defaults;
 	idx_t row_id_start;
 	optional_idx source_marker;
 	//! Bound constraints
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	//! Whether or not to return the input data
 	bool return_chunk = false;
 	//! For DELETE with RETURNING: maps storage_idx -> input chunk position
 	//! Used to pass columns through instead of fetching by row ID
-	vector<idx_t> delete_return_columns;
+	std::vector<idx_t> delete_return_columns;
 
-	map<MergeActionCondition, vector<unique_ptr<BoundMergeIntoAction>>> actions;
+	std::map<MergeActionCondition, std::vector<std::unique_ptr<BoundMergeIntoAction>>> actions;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 	idx_t EstimateCardinality(ClientContext &context) override;
-	vector<TableIndex> GetTableIndex() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
 
 protected:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	void ResolveTypes() override;
 
 private:
-	LogicalMergeInto(ClientContext &context, const unique_ptr<CreateInfo> &table_info);
+	LogicalMergeInto(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info);
 };
 
 } // namespace duckdb

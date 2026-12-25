@@ -39,7 +39,7 @@ struct PerfectHashBudget {
 		return absl::bit_width(n);
 	}
 
-	static idx_t StateBytes(const vector<unique_ptr<Expression>> &aggregates) {
+	static idx_t StateBytes(const std::vector<std::unique_ptr<Expression>> &aggregates) {
 		idx_t total = 0;
 		for (auto &expr : aggregates) {
 			auto &aggregate = expr->Cast<BoundAggregateExpression>();
@@ -50,10 +50,10 @@ struct PerfectHashBudget {
 			AggregateStateInput state_input(function, aggregate.BindInfo().get());
 			total += AlignValue(function.GetStateSizeCallback()(state_input));
 		}
-		return MaxValue<idx_t>(total, 1);
+		return std::max<idx_t>(total, 1);
 	}
 
-	static idx_t MaxBits(ClientContext &context, const vector<unique_ptr<Expression>> &aggregates) {
+	static idx_t MaxBits(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &aggregates) {
 		idx_t bits = Settings::Get<PerfectHtThresholdSetting>(context);
 		if (bits < DEFAULT_THRESHOLD_BITS) {
 			return bits;

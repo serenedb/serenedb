@@ -10,7 +10,7 @@
 
 #include "iresearch/common/file_buffer.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
@@ -22,7 +22,7 @@ class BufferHandle {
 public:
 	BufferHandle() = default;
 	//! A pin that owns a reference to [handle]
-	DUCKDB_API explicit BufferHandle(shared_ptr<BlockHandle> handle, optional_ptr<FileBuffer> node);
+	DUCKDB_API explicit BufferHandle(std::shared_ptr<BlockHandle> handle, optional_ptr<FileBuffer> node);
 	//! A pin of [memory], whose owner the caller holds
 	[[gnu::always_inline]] BufferHandle(BlockMemory &memory_p, optional_ptr<FileBuffer> node_p)
 	    : memory(&memory_p), node(node_p) {
@@ -83,13 +83,13 @@ public:
 	}
 
 	//! The pinned block, empty once its last other owner is gone
-	DUCKDB_API shared_ptr<BlockHandle> GetBlockHandle() const;
+	DUCKDB_API std::shared_ptr<BlockHandle> GetBlockHandle() const;
 
 private:
 	//! The pinned memory
 	optional_ptr<BlockMemory> memory;
 	//! The block handle, when the pin owns it
-	shared_ptr<BlockHandle> handle;
+	std::shared_ptr<BlockHandle> handle;
 	//! The managed buffer node
 	optional_ptr<FileBuffer> node;
 };

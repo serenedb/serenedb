@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/string.hpp"
+#include <vector>
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 
 #include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
@@ -30,7 +30,7 @@ public:
 	void ConstructManifestList(IcebergManifestList &manifest_list, CopyFunction &avro_copy, DatabaseInstance &db,
 	                           IcebergCommitState &commit_state, IcebergSnapshotMetrics &snapshot_metrics) const;
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
-	const vector<IcebergPendingManifest> &GetPendingManifests() const;
+	const std::vector<IcebergPendingManifest> &GetPendingManifests() const;
 	void AddPendingManifest(IcebergPendingManifest manifest);
 	void SetManifestDeletes(VersionedIcebergManifestDeletes manifest_deletes);
 	IcebergSnapshotOperationType GetOperation() const {
@@ -38,8 +38,8 @@ public:
 	}
 
 private:
-	vector<IcebergPendingManifest> pending_manifests;
-	optional<VersionedIcebergManifestDeletes> manifest_deletes;
+	std::vector<IcebergPendingManifest> pending_manifests;
+	std::optional<VersionedIcebergManifestDeletes> manifest_deletes;
 	int32_t schema_id;
 	IcebergSnapshotOperationType operation;
 };

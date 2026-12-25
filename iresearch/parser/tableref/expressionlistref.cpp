@@ -1,30 +1,20 @@
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-string ExpressionListRef::ToString() const {
+std::string ExpressionListRef::ToString() const {
 	return BaseToString(ValuesToString(), expected_names);
 }
 
-string ExpressionListRef::ValuesToString() const {
+std::string ExpressionListRef::ValuesToString() const {
 	D_ASSERT(!values.empty());
-	string result = "(VALUES ";
-	for (idx_t row_idx = 0; row_idx < values.size(); row_idx++) {
-		if (row_idx > 0) {
-			result += ", ";
-		}
-		auto &row = values[row_idx];
-		result += "(";
-		for (idx_t col_idx = 0; col_idx < row.size(); col_idx++) {
-			if (col_idx > 0) {
-				result += ", ";
-			}
-			result += row[col_idx]->ToString();
-		}
-		result += ")";
-	}
-	result += ")";
-	return result;
+	const auto row_formatter = [](std::string *out, const std::vector<std::unique_ptr<ParsedExpression>> &row) {
+		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()), ")");
+	};
+	return absl::StrCat("(VALUES ", absl::StrJoin(values, ", ", row_formatter), ")");
 }
 
 bool ExpressionListRef::Equals(const TableRef &other_p) const {
@@ -48,11 +38,11 @@ bool ExpressionListRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-unique_ptr<TableRef> ExpressionListRef::Copy() {
+std::unique_ptr<TableRef> ExpressionListRef::Copy() {
 	// value list
-	auto result = make_uniq<ExpressionListRef>();
+	auto result = std::make_unique<ExpressionListRef>();
 	for (auto &val_list : values) {
-		vector<unique_ptr<ParsedExpression>> new_val_list;
+		std::vector<std::unique_ptr<ParsedExpression>> new_val_list;
 		new_val_list.reserve(val_list.size());
 		for (auto &val : val_list) {
 			new_val_list.push_back(val->Copy());

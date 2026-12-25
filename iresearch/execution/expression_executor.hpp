@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -31,7 +31,7 @@ public:
 	DUCKDB_API explicit ExpressionExecutor(ClientContext &context);
 	DUCKDB_API ExpressionExecutor(ClientContext &context, const Expression *expression);
 	DUCKDB_API ExpressionExecutor(ClientContext &context, const Expression &expression);
-	DUCKDB_API ExpressionExecutor(ClientContext &context, const vector<unique_ptr<Expression>> &expressions);
+	DUCKDB_API ExpressionExecutor(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &expressions);
 	DUCKDB_API explicit ExpressionExecutor(ExpressionState &parent);
 	DUCKDB_API ExpressionExecutor(ExpressionState &parent, const Expression &expression);
 	ExpressionExecutor(ExpressionExecutor &&) = delete;
@@ -39,7 +39,7 @@ public:
 	static constexpr idx_t MAX_FOLDED_VALUE_SIZE = 1 << 22;
 
 	//! The expressions of the executor
-	vector<const Expression *> expressions;
+	std::vector<const Expression *> expressions;
 	//! The data chunk of the current physical operator, used to resolve
 	//! column references and determines the output cardinality
 	DataChunk *chunk = nullptr;
@@ -96,7 +96,7 @@ public:
 	}
 
 	//! Initialize the state of a given expression
-	static unique_ptr<ExpressionState> InitializeState(const Expression &expr, ExpressionExecutorState &state);
+	static std::unique_ptr<ExpressionState> InitializeState(const Expression &expr, ExpressionExecutorState &state);
 
 	inline void SetChunk(DataChunk *chunk) {
 		this->chunk = chunk;
@@ -105,7 +105,7 @@ public:
 		SetChunk(&chunk);
 	}
 
-	DUCKDB_API vector<unique_ptr<ExpressionExecutorState>> &GetStates();
+	DUCKDB_API std::vector<std::unique_ptr<ExpressionExecutorState>> &GetStates();
 
 	DUCKDB_API void ExecuteArgument(ExpressionState &state, idx_t child, const SelectionVector *sel, idx_t count,
 	                                Vector &result);
@@ -115,20 +115,20 @@ public:
 protected:
 	void Initialize(const Expression &expr, ExpressionExecutorState &state);
 
-	static unique_ptr<ExpressionState> InitializeState(const BoundReferenceExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundReferenceExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundCaseExpression &expr, ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundConjunctionExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundCaseExpression &expr, ExpressionExecutorState &state);
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundConjunctionExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundConstantExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundConstantExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundFunctionExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundFunctionExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundLambdaExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundLambdaExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundOperatorExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundOperatorExpression &expr,
 	                                                   ExpressionExecutorState &state);
-	static unique_ptr<ExpressionState> InitializeState(const BoundParameterExpression &expr,
+	static std::unique_ptr<ExpressionState> InitializeState(const BoundParameterExpression &expr,
 	                                                   ExpressionExecutorState &state);
 
 	void Execute(const Expression &expr, ExpressionState *state, const SelectionVector *sel, idx_t count,
@@ -173,12 +173,11 @@ private:
 	optional_ptr<ClientContext> context;
 	optional_ptr<ExpressionExecutor> parent;
 	//! The states of the expression executor; this holds any intermediates and temporary states of expressions
-	vector<unique_ptr<ExpressionExecutorState>> states;
-	//! The vector verification (debug setting)
+	std::vector<std::unique_ptr<ExpressionExecutorState>> states;
 	DebugVectorVerification debug_vector_verification = DebugVectorVerification::NONE;
 
 private:
-	DUCKDB_API explicit ExpressionExecutor(const vector<unique_ptr<Expression>> &exprs);
+	DUCKDB_API explicit ExpressionExecutor(const std::vector<std::unique_ptr<Expression>> &exprs);
 
 	ExpressionState *RootState(idx_t expr_idx);
 };

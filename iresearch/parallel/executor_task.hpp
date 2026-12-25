@@ -20,8 +20,8 @@ class ThreadContext;
 //! This should be used within queries
 class ExecutorTask : public Task {
 public:
-	ExecutorTask(Executor &executor, shared_ptr<Event> event);
-	ExecutorTask(ClientContext &context, shared_ptr<Event> event, const PhysicalOperator &op);
+	ExecutorTask(Executor &executor, std::shared_ptr<Event> event);
+	ExecutorTask(ClientContext &context, std::shared_ptr<Event> event, const PhysicalOperator &op);
 	~ExecutorTask() override;
 
 public:
@@ -30,8 +30,8 @@ public:
 
 public:
 	Executor &executor;
-	shared_ptr<Event> event;
-	unique_ptr<ThreadContext> thread_context;
+	std::shared_ptr<Event> event;
+	std::unique_ptr<ThreadContext> thread_context;
 	optional_ptr<const PhysicalOperator> op;
 
 private:

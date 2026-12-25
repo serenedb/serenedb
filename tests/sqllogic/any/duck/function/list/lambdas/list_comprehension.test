@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test different examples that can be found when searching for python list comprehension examples
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 
@@ -44,10 +44,11 @@ SELECT [fruit for fruit in fruits if contains(fruit, 'a')] FROM fruit_tbl
 ----
 {apple,banana,mango}
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT list_transform([[1, NULL, 2], [3, NULL]], lambda a: list_filter(a, lambda x: x IS NOT NULL))
+SELECT list_transform([[1, NULL, 2], [3, NULL]], lambda a: list_filter(a, lambda x: x IS NOT NULL))::TEXT[]
 ----
-{{1,2},{3}}
+{"[1, 2]",[3]}
 
 query
 SELECT [len(x) for x in ['goodbye', 'cruel', 'world']]

@@ -7,14 +7,14 @@
 
 namespace duckdb {
 
-static string GetSeparator(const string_t &input) {
-	string option = input.GetString();
+static std::string GetSeparator(const string_t &input) {
+	std::string option = input.GetString();
 
 	// system's path separator
 	auto fs = FileSystem::CreateLocal();
 	auto system_sep = fs->PathSeparator(option);
 
-	string separator;
+	std::string separator;
 	if (option == "system") {
 		separator = system_sep;
 	} else if (option == "forward_slash") {
@@ -34,7 +34,7 @@ static bool IsIdxValid(const idx_t &i, const idx_t &sentence_size) {
 	return true;
 }
 
-static idx_t Find(const char *input_data, idx_t input_size, const string &sep_data) {
+static idx_t Find(const char *input_data, idx_t input_size, const std::string &sep_data) {
 	if (sep_data.empty()) {
 		return 0;
 	}
@@ -51,7 +51,7 @@ static idx_t Find(const char *input_data, idx_t input_size, const string &sep_da
 	return pos;
 }
 
-static idx_t FindLast(const char *data_ptr, idx_t input_size, const string &sep_data) {
+static idx_t FindLast(const char *data_ptr, idx_t input_size, const std::string &sep_data) {
 	idx_t start = 0;
 	while (input_size > 0) {
 		auto pos = Find(data_ptr, input_size, sep_data);
@@ -69,7 +69,7 @@ static idx_t FindLast(const char *data_ptr, idx_t input_size, const string &sep_
 }
 
 template <class CB>
-static idx_t SplitPath(string_t input, const string &sep, CB &&emit) {
+static idx_t SplitPath(const string_t &input, const std::string &sep, CB &&emit) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 	if (!input_size) {
@@ -162,7 +162,8 @@ static void TrimPathFunction(DataChunk &args, ExpressionState &state, Vector &re
 	ReadOptionalArgs(args, separator, trim_extension, FRONT_TRIM);
 
 	TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
-	    path, separator, trim_extension, result, [&](string_t &inputs, string_t input_sep, bool trim_extension) {
+	    path, separator, trim_extension, result,
+	    [&](const string_t &inputs, const string_t &input_sep, bool trim_extension) {
 		    auto data = inputs.GetData();
 		    auto input_size = inputs.GetSize();
 		    auto sep = GetSeparator(input_sep.GetString());
@@ -208,7 +209,7 @@ static void ParseDirpathFunction(DataChunk &args, ExpressionState &state, Vector
 
 	auto &heap = StringVector::GetStringHeap(result);
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    path, separator, result, [&](string_t input_path, string_t input_sep) {
+	    path, separator, result, [&](const string_t &input_path, const string_t &input_sep) {
 		    auto path = input_path.GetData();
 		    auto path_size = input_path.GetSize();
 		    auto sep = GetSeparator(input_sep.GetString());
@@ -238,7 +239,7 @@ static void ParsePathFunction(DataChunk &args, ExpressionState &state, Vector &r
 		auto entry = separator_values[row_idx];
 		return GetSeparator(entry.IsValid() ? entry.GetValue() : string_t("default"));
 	};
-	string sep;
+	std::string sep;
 	if (constant_separator) {
 		sep = read_separator(0);
 	}

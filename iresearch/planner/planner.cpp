@@ -1,6 +1,7 @@
 #include "iresearch/planner/planner.hpp"
 
 #include "iresearch/common/serializer/binary_deserializer.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -11,6 +12,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
@@ -24,18 +26,19 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
-#include "iresearch/planner/operator_extension.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 Planner::Planner(ClientContext &context) : binder(Binder::CreateBinder(context)), context(context) {
 }
 
-static void RenderSQLExplain(unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {
+static void RenderSQLExplain(std::unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE || op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
 		for (auto &child : op->children) {
 			RenderSQLExplain(child, context, binder);
@@ -53,13 +56,7 @@ void Planner::Optimize() {
 #ifdef DEBUG
 	plan->Verify(context);
 #endif
-	bool optimize = Settings::Get<EnableOptimizerSetting>(context);
-	if (Settings::Get<DebugDisableOptimizerSetting>(context)) {
-		// verify disable optimizer - disable EXCEPT for explain, otherwise every single EXPLAIN query breaks
-		if (plan->type != LogicalOperatorType::LOGICAL_EXPLAIN) {
-			optimize = false;
-		}
-	}
+	const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
 	Optimizer::TrackDataVersions(*plan);
 	if (plan->RequireOptimizer()) {
 		{
@@ -93,7 +90,7 @@ static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
 			continue;
 		}
 		auto &trig = op.children[i]->Cast<LogicalTrigger>();
-		auto dep_join = make_uniq<LogicalDependentJoin>(JoinType::INNER);
+		auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
 		dep_join->correlated_columns = std::move(trig.correlated_columns);
 		// Trigger bodies have side effects and must fire once per row. Dedup on a synthetic per-row
 		// row_number() key instead of the NEW columns (mirrors PerformDuplicateElimination's
@@ -126,8 +123,8 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
 	if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	    plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN || plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
 		auto &join = plan.Cast<LogicalComparisonJoin>();
-		unordered_set<TableIndex> left_bindings;
-		unordered_set<TableIndex> right_bindings;
+		irs::containers::NodeHashSet<TableIndex> left_bindings;
+		irs::containers::NodeHashSet<TableIndex> right_bindings;
 		LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
 		LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
 		for (auto &condition : join.conditions) {
@@ -154,7 +151,7 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
 
 static bool VerifyPlannedExpressions(const LogicalOperator &plan) {
 	bool valid = true;
-	LogicalOperatorVisitor::EnumerateExpressions(plan, [&](const unique_ptr<Expression> *expression) {
+	LogicalOperatorVisitor::EnumerateExpressions(plan, [&](const std::unique_ptr<Expression> *expression) {
 		if ((*expression)->HasSubquery()) {
 			valid = false;
 		}
@@ -173,26 +170,22 @@ static bool VerifyPlannedExpressions(const LogicalOperator &plan) {
 }
 #endif
 
-static void RunPostBindExtensions(ClientContext &context, Binder &binder, BoundStatement &statement) {
-	for (auto &planner_extension : PlannerExtension::Iterate(context)) {
-		if (planner_extension.post_bind_function) {
-			PlannerExtensionInput input {context, binder, planner_extension.planner_info.get()};
-			planner_extension.post_bind_function(input, statement);
-		}
-	}
+static void RunPostBindPasses(ClientContext &context, Binder &binder, BoundStatement &statement) {
+	PlannerPassInput input {context, binder};
+	RunBuiltinPostBind(input, statement);
 }
 
 static void CheckParameterGaps(const SQLStatement &statement) {
 	const auto &parameters = statement.named_param_map;
 	idx_t highest = 0;
 	for (auto &entry : parameters) {
-		highest = MaxValue(highest, entry.second);
+		highest = std::max(highest, entry.second);
 	}
 	if (highest == parameters.size()) {
 		return;
 	}
 	idx_t unused = 1;
-	while (parameters.contains(to_string(unused))) {
+	while (parameters.contains(absl::StrCat(unused))) {
 		unused++;
 	}
 	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
@@ -213,7 +206,7 @@ void Planner::CreatePlan(SQLStatement &statement) {
 		binder->CheckPrivileges();
 		binding_timer.EndTimer();
 
-		RunPostBindExtensions(context, *binder, bound_statement);
+		RunPostBindPasses(context, *binder, bound_statement);
 
 		this->names = bound_statement.names;
 		this->types = bound_statement.types;
@@ -226,23 +219,6 @@ void Planner::CreatePlan(SQLStatement &statement) {
 			this->names = {"unknown"};
 			this->types = {LogicalTypeId::UNKNOWN};
 			parameters_resolved = false;
-		} else if (error.Type() != ExceptionType::INVALID) {
-			// different exception type - try operator_extensions
-			for (auto &extension_op : OperatorExtension::Iterate(context)) {
-				auto bound_statement =
-				    extension_op->Bind(context, *this->binder, extension_op->operator_info.get(), statement);
-				if (bound_statement.plan != nullptr) {
-					RunPostBindExtensions(context, *this->binder, bound_statement);
-
-					this->names = bound_statement.names;
-					this->types = bound_statement.types;
-					this->plan = std::move(bound_statement.plan);
-					break;
-				}
-			}
-			if (!this->plan) {
-				throw;
-			}
 		} else {
 			throw;
 		}
@@ -277,7 +253,7 @@ void Planner::CreatePlan(SQLStatement &statement) {
 	}
 }
 
-shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLStatement> statement) {
+std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(std::unique_ptr<SQLStatement> statement) {
 	auto copied_statement = statement->Copy();
 	// create a plan of the underlying statement
 	// set PREPARE binding mode so that $params without supplied values create placeholder slots
@@ -285,7 +261,7 @@ shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLSta
 	binder->SetBindingMode(BindingMode::PREPARE);
 	CreatePlan(std::move(statement));
 	// now create the logical prepare
-	auto prepared_data = make_shared_ptr<PreparedStatementData>(copied_statement->type);
+	auto prepared_data = std::make_shared<PreparedStatementData>(copied_statement->type);
 	prepared_data->unbound_statement = std::move(copied_statement);
 	prepared_data->names = names;
 	prepared_data->types = types;
@@ -296,7 +272,7 @@ shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLSta
 	return prepared_data;
 }
 
-void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
+void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
 	D_ASSERT(statement);
 	Optimizer::OptimizeStatement(*binder, context, statement);
 
@@ -312,6 +288,10 @@ void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
 	case StatementType::TRANSACTION_STATEMENT:
 	case StatementType::EXPLAIN_STATEMENT:
 	case StatementType::VACUUM_STATEMENT:
+	case StatementType::REINDEX_STATEMENT:
+	case StatementType::DISCARD_STATEMENT:
+	case StatementType::CHECKPOINT_STATEMENT:
+	case StatementType::EXECUTE_JOB_STATEMENT:
 	case StatementType::CALL_STATEMENT:
 	case StatementType::EXPORT_STATEMENT:
 	case StatementType::PRAGMA_STATEMENT:
@@ -342,14 +322,14 @@ static bool OperatorSupportsSerialization(LogicalOperator &op) {
 	return op.SupportSerialization();
 }
 
-void Planner::VerifyPlan(ClientContext &context, unique_ptr<LogicalOperator> &op,
+void Planner::VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator> &op,
                          optional_ptr<bound_parameter_map_t> map) {
 	if (!op) {
 		return;
 	}
 	// verify the column bindings of the plan
-	LogicalPlanVerifier::Verify(context, *op);
-	if (!Settings::Get<DebugVerifySerializerSetting>(context)) {
+	LogicalPlanVerifier::Verify(*op);
+	if (!SDB_FAILURE_ARMED("verify_serializer")) {
 		return;
 	}
 	//! SELECT only for now

@@ -1,5 +1,7 @@
 #include "iresearch/formats/csv_sniff.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 
@@ -9,7 +11,8 @@
 namespace duckdb {
 
 CsvColumnCounts::CsvColumnCounts(CSVStateMachine &state_machine_p, idx_t result_size_p)
-    : state_machine(state_machine_p), column_counts(result_size_p), result_size(result_size_p) {
+    : state_machine(state_machine_p), result_size(result_size_p) {
+	column_counts.reserve(result_size);
 }
 
 idx_t CsvColumnCounts::GetMostFrequentColumnCount() const {
@@ -37,9 +40,9 @@ void CsvColumnCounts::CountRow(idx_t columns) {
 	rows_per_column_count.push_back({columns, 1});
 }
 
-CsvSniffScanner::CsvSniffScanner(shared_ptr<CSVBufferManager> buffer_manager,
-                                 shared_ptr<CSVStateMachine> state_machine_p,
-                                 shared_ptr<CSVErrorHandler> error_handler_p, idx_t result_size_p)
+CsvSniffScanner::CsvSniffScanner(std::shared_ptr<CSVBufferManager> buffer_manager,
+                                 std::shared_ptr<CSVStateMachine> state_machine_p,
+                                 std::shared_ptr<CSVErrorHandler> error_handler_p, idx_t result_size_p)
     : state_machine(std::move(state_machine_p)), error_handler(std::move(error_handler_p)), result_size(result_size_p) {
 	CsvScanSource source;
 	source.state_machine = state_machine;
@@ -47,15 +50,15 @@ CsvSniffScanner::CsvSniffScanner(shared_ptr<CSVBufferManager> buffer_manager,
 	source.path = buffer_manager->GetFilePath();
 	source.sniffing = true;
 	const idx_t columns = state_machine->dialect_options.num_cols;
-	vector<LogicalType> types(columns, LogicalType::VARCHAR);
+	std::vector<LogicalType> types(columns, LogicalType::VARCHAR);
 	for (idx_t i = 0; i < columns; i++) {
 		source.projection.emplace_back(i, i);
 	}
 	source.types = types;
 	auto &context = buffer_manager->context;
 	source.buffer_manager = std::move(buffer_manager);
-	global = make_uniq<CsvScanGlobal>(context, state_machine->options, std::move(source));
-	scan = make_uniq<CsvScan>(*global);
+	global = std::make_unique<CsvScanGlobal>(context, state_machine->options, std::move(source));
+	scan = std::make_unique<CsvScan>(*global);
 	scan->Start(0);
 	auto &allocator = Allocator::Get(context);
 	chunk.Initialize(allocator, types);
@@ -105,10 +108,10 @@ idx_t CsvSniffSource::Locate(idx_t offset) const {
 			return DConstants::INVALID_INDEX;
 		}
 	}
-	return NumericCast<idx_t>(std::upper_bound(starts.begin(), starts.end(), offset) - starts.begin()) - 1;
+	return NumericCast<idx_t>(absl::c_upper_bound(starts, offset) - starts.begin()) - 1;
 }
 
-idx_t CsvSniffSource::View(idx_t offset, idx_t want, vector<RowView> &views) const {
+idx_t CsvSniffSource::View(idx_t offset, idx_t want, std::vector<RowView> &views) const {
 	const idx_t index = Locate(offset);
 	if (index == DConstants::INVALID_INDEX) {
 		return 0;
@@ -120,7 +123,7 @@ idx_t CsvSniffSource::View(idx_t offset, idx_t want, vector<RowView> &views) con
 	const idx_t within = offset - starts[index];
 	const idx_t size = starts[index + 1] - offset;
 	const char *data = handle->Ptr() + within;
-	views.push_back(RowView {make_shared_ptr<CsvBufferView>(std::move(handle)), data, offset, size});
+	views.push_back(RowView {std::make_shared<CsvBufferView>(std::move(handle)), data, offset, size});
 	return size;
 }
 
@@ -132,9 +135,9 @@ optional_idx CsvSniffSource::End() const {
 	return last ? optional_idx(starts.back()) : optional_idx();
 }
 
-CsvColumnCounter::CsvColumnCounter(shared_ptr<CSVBufferManager> buffer_manager_p,
-                                   shared_ptr<CSVStateMachine> state_machine_p,
-                                   shared_ptr<CSVErrorHandler> error_handler_p, idx_t result_size, idx_t start)
+CsvColumnCounter::CsvColumnCounter(std::shared_ptr<CSVBufferManager> buffer_manager_p,
+                                   std::shared_ptr<CSVStateMachine> state_machine_p,
+                                   std::shared_ptr<CSVErrorHandler> error_handler_p, idx_t result_size, idx_t start)
     : buffer_manager(std::move(buffer_manager_p)), state_machine(std::move(state_machine_p)),
       error_handler(std::move(error_handler_p)), result(*state_machine, result_size),
       lexer(RowDialect::DuckDB(CsvGrammar::For(*state_machine)), 1, state_machine->options.maximum_line_size.GetValue(),
@@ -143,10 +146,10 @@ CsvColumnCounter::CsvColumnCounter(shared_ptr<CSVBufferManager> buffer_manager_p
 		done = true;
 		start = 0;
 	}
-	source = make_uniq<CsvSniffSource>(*buffer_manager);
-	ranges = make_uniq<RowRanges>(Allocator::Get(buffer_manager->context), *source, 0, NumericLimits<idx_t>::Maximum(),
+	source = std::make_unique<CsvSniffSource>(*buffer_manager);
+	ranges = std::make_unique<RowRanges>(Allocator::Get(buffer_manager->context), *source, 0, NumericLimits<idx_t>::Maximum(),
 	                              DConstants::INVALID_INDEX);
-	window = make_uniq<RowWindow>(*ranges);
+	window = std::make_unique<RowWindow>(*ranges);
 	window->StartViews(start);
 	window->Read(start);
 	lexer.Start(cursor, start, true, false);
@@ -176,8 +179,8 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager &buffer_manager, const CSVStat
 	}
 }
 
-unique_ptr<CsvSniffScanner> CsvColumnCounter::SniffScanner() const {
-	return make_uniq<CsvSniffScanner>(buffer_manager, state_machine, error_handler, result.result_size);
+std::unique_ptr<CsvSniffScanner> CsvColumnCounter::SniffScanner() const {
+	return std::make_unique<CsvSniffScanner>(buffer_manager, state_machine, error_handler, result.result_size);
 }
 
 bool CsvColumnCounter::FinishedFile() const {
@@ -203,12 +206,12 @@ idx_t CsvColumnCounter::CountedTo() const {
 	if (starts.size() < 2 || window->read_to > starts[1]) {
 		return DConstants::INVALID_INDEX;
 	}
-	return MinValue(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
+	return std::min(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
 }
 
 void CsvColumnCounter::CountLike(const CsvColumnCounter &other) {
-	D_ASSERT(result.column_counts.size() == other.result.column_counts.size());
-	std::copy_n(other.result.column_counts.begin(), other.result.result_position, result.column_counts.begin());
+	result.column_counts.assign(other.result.column_counts.begin(),
+	                            other.result.column_counts.begin() + other.result.result_position);
 	result.rows_per_column_count = other.result.rows_per_column_count;
 	result.result_position = other.result.result_position;
 	result.error = other.result.error;
@@ -223,7 +226,7 @@ void CsvColumnCounter::CountLike(const CsvColumnCounter &other) {
 }
 
 CsvCandidateBytes::CsvCandidateBytes(CSVBufferManager &buffer_manager,
-                                     const vector<unique_ptr<CsvColumnCounter>> &counters)
+                                     const std::vector<std::unique_ptr<CsvColumnCounter>> &counters)
     : first(buffer_manager.GetBuffer(0)) {
 	for (auto &counter : counters) {
 		auto &dialect = counter->Dialect();
@@ -240,8 +243,8 @@ CsvCandidateBytes::CsvCandidateBytes(CSVBufferManager &buffer_manager,
 	tracked.reset(0);
 	doubling.reset(0);
 	D_ASSERT(first);
-	Covers(MinValue<idx_t>(first->actual_size, START_BYTES));
-	vector<RowDialect> counting;
+	Covers(std::min<idx_t>(first->actual_size, START_BYTES));
+	std::vector<RowDialect> counting;
 	counting.reserve(counters.size());
 	for (idx_t i = 0; i < counters.size(); i++) {
 		counting.push_back(Counting(counters[i]->Dialect()));
@@ -269,8 +272,8 @@ bool CsvCandidateBytes::Covers(idx_t end) {
 	return true;
 }
 
-void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const bitset<256> &tracked,
-                        const bitset<256> &doubling, bitset<256> &present, bitset<256> &requoted) {
+void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const std::bitset<256> &tracked,
+                        const std::bitset<256> &doubling, std::bitset<256> &present, std::bitset<256> &requoted) {
 	char missing[256];
 	idx_t missing_count = 0;
 	char doubled[256];
@@ -284,7 +287,7 @@ void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const bitset<2
 		}
 	}
 	for (idx_t block = begin; block < end && (missing_count > 0 || doubled_count > 0); block += CSV_BLOCK_BYTES) {
-		const idx_t available = MinValue<idx_t>(end - block, CSV_BLOCK_BYTES);
+		const idx_t available = std::min<idx_t>(end - block, CSV_BLOCK_BYTES);
 		const auto vector = LoadBlock(data + block, available);
 		const uint64_t valid = BlockMask(available);
 		for (idx_t i = 0; i < missing_count;) {
@@ -314,7 +317,7 @@ void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const bitset<2
 	}
 }
 
-RowDialect CountingDialect(const RowDialect &dialect, const bitset<256> &present, const bitset<256> &requoted) {
+RowDialect CountingDialect(const RowDialect &dialect, const std::bitset<256> &present, const std::bitset<256> &requoted) {
 	const auto absent = [&](char byte) {
 		return byte == '\0' || !present[static_cast<uint8_t>(byte)];
 	};
@@ -347,13 +350,13 @@ RowDialect CountingDialect(const RowDialect &dialect, const bitset<256> &present
 	return result;
 }
 
-string CsvColumnCounter::LineText(idx_t begin, idx_t end) const {
-	string line;
+std::string CsvColumnCounter::LineText(idx_t begin, idx_t end) const {
+	std::string line;
 	const auto &bytes = *window->bytes;
 	const char *data = bytes.data;
 	const idx_t base = bytes.offset;
-	const idx_t from = MaxValue(begin, base);
-	const idx_t to = MinValue(end, window->read_to);
+	const idx_t from = std::max(begin, base);
+	const idx_t to = std::min(end, window->read_to);
 	if (from < to) {
 		idx_t position = from;
 		const char first = data[position - base];
@@ -403,7 +406,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 	if (row.end != DConstants::INVALID_INDEX) {
 		LineTooLong(row.begin, row.end);
 	}
-	auto &count = result.column_counts[result.result_position];
+	auto &count = result.column_counts.emplace_back();
 	count.number_of_columns = row.columns;
 	count.empty_lines = row.empty_lines;
 	count.is_comment = (row.flags & ROW_COUNT_COMMENT) != 0;
@@ -423,6 +426,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 
 CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	result.result_position = 0;
+	result.column_counts.clear();
 	if (done || FinishedFile()) {
 		return result;
 	}
@@ -436,7 +440,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 			if (result.error && window_end == window->PartsEnd()) {
 				break;
 			}
-			window->Read(MinValue(MinValue(cursor.pos, cursor.line_start), window_end));
+			window->Read(std::min(std::min(cursor.pos, cursor.line_start), window_end));
 			continue;
 		}
 		D_ASSERT(cursor.ok);
@@ -457,6 +461,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	}
 	if (cursor.invalid) {
 		result.result_position = 0;
+		result.column_counts.clear();
 		result.error = true;
 	}
 	ever_quoted = cursor.ever_quoted;

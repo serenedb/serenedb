@@ -55,14 +55,14 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads);
 class KeyEncoder {
  public:
   KeyEncoder(duckdb::Allocator& allocator,
-             const duckdb::vector<duckdb::LogicalType>& types);
+             const std::vector<duckdb::LogicalType>& types);
 
   void Encode(duckdb::DataChunk& input, duckdb::Vector& keys);
 
  private:
   std::vector<size_t> _intervals;
   duckdb::DataChunk _normalized;
-  duckdb::vector<duckdb::OrderModifiers> _modifiers;
+  std::vector<duckdb::OrderModifiers> _modifiers;
   duckdb::UnifiedVectorFormat _format;
 };
 
@@ -82,7 +82,7 @@ class ConstraintKeyEncoder {
   struct Prepared {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
-    std::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
+    std::vector<std::unique_ptr<duckdb::Expression>> parts;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
@@ -95,7 +95,7 @@ class ConstraintKeyEncoder {
   duckdb::ClientContext* _context;
   duckdb::idx_t _table_id;
   catalog::ConstraintKey _key;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> _expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
   std::unique_ptr<Prepared> _prepared;
 };
 

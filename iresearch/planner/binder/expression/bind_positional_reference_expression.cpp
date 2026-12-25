@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-BindResult ExpressionBinder::BindPositionalReference(unique_ptr<ParsedExpression> &expr, idx_t depth,
+BindResult ExpressionBinder::BindPositionalReference(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
                                                      bool root_expression) {
 	auto &ref = expr->Cast<PositionalReferenceExpression>();
 	if (depth != 0) {

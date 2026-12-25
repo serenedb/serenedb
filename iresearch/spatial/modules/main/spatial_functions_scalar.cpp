@@ -13,6 +13,8 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
+
+#include <absl/strings/escaping.h>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
@@ -22,6 +24,8 @@
 
 #include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/spatial/spatial_settings.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -40,7 +44,7 @@ public:
 	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data);
 	static LocalState &ResetAndGet(ExpressionState &state);
 
@@ -62,9 +66,9 @@ private:
 	GeometryAllocator allocator;
 };
 
-unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
                                                 FunctionData *bind_data) {
-	return make_uniq_base<FunctionLocalState, LocalState>(state.GetContext());
+	return std::make_unique<LocalState>(state.GetContext());
 }
 
 LocalState &LocalState::ResetAndGet(ExpressionState &state) {
@@ -219,7 +223,7 @@ struct ST_Affine {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Affine", [](ScalarFunctionBuilder &func) {
 			// GEOMETRY (3D)
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -535,7 +539,7 @@ struct ST_Area {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Area", [](ScalarFunctionBuilder &func) {
 			// GEOMETRY
@@ -652,7 +656,7 @@ struct ST_AsText {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_AsText", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("point", GeoTypes::POINT_2D());
@@ -717,7 +721,7 @@ struct ST_AsWKB {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_AsWKB", [](ScalarFunctionBuilder &func) {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
@@ -744,16 +748,7 @@ struct ST_AsHEXWKB {
 
 			auto blob_size = size * 2; // every byte is rendered as two characters
 			auto blob_str = StringVector::EmptyString(result, blob_size);
-			auto blob_ptr = blob_str.GetDataWriteable();
-
-			idx_t str_idx = 0;
-			for (idx_t i = 0; i < size; i++) {
-				const auto byte = data[i];
-				const auto byte_a = byte >> 4;
-				const auto byte_b = byte & 0x0F;
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_a];
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_b];
-			}
+			absl::BytesToHexStringInternal<true>(data, blob_str.GetDataWriteable(), size);
 
 			blob_str.Finalize();
 			return blob_str;
@@ -776,7 +771,7 @@ struct ST_AsHEXWKB {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_AsHEXWKB", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -805,7 +800,7 @@ struct ST_AsSVG {
 	//------------------------------------------------------------------------------------------------------------------
 	// TODO: Move this to sgl once we have proper double formatting. And make non-recursive please.
 
-	static void FormatPoint(const sgl::geometry *geom, vector<char> &buffer, int32_t max_digits, bool rel) {
+	static void FormatPoint(const sgl::geometry *geom, std::vector<char> &buffer, int32_t max_digits, bool rel) {
 		D_ASSERT(geom->get_type() == sgl::geometry_type::POINT);
 		if (geom->is_empty()) {
 			return;
@@ -834,7 +829,7 @@ struct ST_AsSVG {
 		}
 	}
 
-	static void FormatLineString(const sgl::geometry *geom, vector<char> &buffer, int32_t max_digits, bool rel,
+	static void FormatLineString(const sgl::geometry *geom, std::vector<char> &buffer, int32_t max_digits, bool rel,
 	                             bool close) {
 		D_ASSERT(geom->get_type() == sgl::geometry_type::LINESTRING);
 
@@ -882,7 +877,7 @@ struct ST_AsSVG {
 		}
 	}
 
-	static void FormatPolygon(const sgl::geometry *geom, vector<char> &buffer, int32_t max_digits, bool rel) {
+	static void FormatPolygon(const sgl::geometry *geom, std::vector<char> &buffer, int32_t max_digits, bool rel) {
 		const auto tail = geom->get_last_part();
 		auto head = tail;
 		if (head) {
@@ -893,7 +888,7 @@ struct ST_AsSVG {
 		}
 	}
 
-	static void FormatRecursive(const sgl::geometry *geom, vector<char> &buffer, int32_t max_digits, bool rel) {
+	static void FormatRecursive(const sgl::geometry *geom, std::vector<char> &buffer, int32_t max_digits, bool rel) {
 		switch (geom->get_type()) {
 		case sgl::geometry_type::POINT:
 			FormatPoint(geom, buffer, max_digits, rel);
@@ -969,7 +964,7 @@ struct ST_AsSVG {
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
 
-		vector<char> buffer;
+		std::vector<char> buffer;
 
 		TernaryExecutor::Execute<string_t, bool, int32_t, string_t>(
 		    args.data[0], args.data[1], args.data[2], result,
@@ -1013,7 +1008,7 @@ struct ST_AsSVG {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_AsSVG", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1039,7 +1034,6 @@ struct ST_AsSVG {
 //======================================================================================================================
 // ST_Centroid
 //======================================================================================================================
-// The GEOMETRY version is currently implemented in the GEOS module
 
 struct ST_Centroid {
 
@@ -1264,7 +1258,7 @@ struct ST_Centroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Centroid", [&](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1332,12 +1326,12 @@ struct ST_Collect {
 		child_vec.ToUnifiedFormat(input_vdata);
 
 		UnaryExecutor::Execute<list_entry_t, string_t>(
-		    args.data[0], result, args.size(), [&](const list_entry_t &entry) -> optional<string_t> {
+		    args.data[0], result, args.size(), [&](const list_entry_t &entry) -> std::optional<string_t> {
 			    const auto offset = entry.offset;
 			    const auto length = entry.length;
 
 			    if (length == 0) {
-				    return optional<string_t>();
+				    return std::optional<string_t>();
 			    }
 
 			    // First figure out if we have Z or M
@@ -1363,7 +1357,7 @@ struct ST_Collect {
 			    }
 
 			    if (valid_count == 0) {
-				    return optional<string_t>();
+				    return std::optional<string_t>();
 			    }
 
 			    bool all_points = true;
@@ -1401,7 +1395,7 @@ struct ST_Collect {
 
 			    if (collection.is_empty()) {
 				    sgl::geometry empty(sgl::geometry_type::GEOMETRY_COLLECTION, has_z, has_m);
-				    return optional<string_t>(lstate.Serialize(result, empty));
+				    return std::optional<string_t>(lstate.Serialize(result, empty));
 			    }
 
 			    // Figure out the type of the collection
@@ -1415,7 +1409,7 @@ struct ST_Collect {
 				    collection.set_type(sgl::geometry_type::GEOMETRY_COLLECTION);
 			    }
 
-			    return optional<string_t>(lstate.Serialize(result, collection));
+			    return std::optional<string_t>(lstate.Serialize(result, collection));
 		    });
 	}
 
@@ -1468,7 +1462,7 @@ struct ST_Collect {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Collect", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -1660,7 +1654,7 @@ struct ST_CollectionExtract {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CollectionExtract", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1832,7 +1826,7 @@ struct ST_Contains {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Contains", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", GeoTypes::POLYGON_2D());
@@ -1893,7 +1887,7 @@ struct ST_Dimension {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Dimension", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1926,7 +1920,7 @@ struct ST_Azimuth {
 
 		BinaryExecutor::Execute<string_t, string_t, double>(
 		    args.data[0], args.data[1], result, args.size(),
-		    [&](const string_t &left, const string_t &right) -> optional<double> {
+		    [&](const string_t &left, const string_t &right) -> std::optional<double> {
 			    sgl::geometry left_geom;
 			    sgl::geometry right_geom;
 
@@ -1939,7 +1933,7 @@ struct ST_Azimuth {
 			    }
 
 			    if (left_geom.is_empty() || right_geom.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto left_xy = left_geom.get_vertex_xy(0);
@@ -1947,7 +1941,7 @@ struct ST_Azimuth {
 
 			    // If the points are the same, return NULL
 			    if (left_xy.x == right_xy.x && left_xy.y == right_xy.y) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    return CalcAngle(left_xy.x, left_xy.y, right_xy.x, right_xy.y);
@@ -2020,7 +2014,7 @@ struct ST_Azimuth {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Azimuth", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("origin", LogicalType::GEOMETRY());
@@ -2290,7 +2284,7 @@ struct ST_Distance {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "<->", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2364,8 +2358,8 @@ struct ST_DistanceWithin {
 		explicit BindData(double distance, bool is_constant) : distance(distance), is_constant(is_constant) {
 		}
 
-		unique_ptr<FunctionData> Copy() const override {
-			auto copy = make_uniq<BindData>(distance, is_constant);
+		std::unique_ptr<FunctionData> Copy() const override {
+			auto copy = std::make_unique<BindData>(distance, is_constant);
 			copy->has_const = has_const;
 			copy->column_idx = column_idx;
 			copy->const_extent = const_extent;
@@ -2386,14 +2380,14 @@ struct ST_DistanceWithin {
 			serializer.WritePropertyWithDefault(101, "distance", bind_data.distance);
 		}
 
-		static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+		static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 			auto is_constant = deserializer.ReadPropertyWithDefault<bool>(100, "is_constant");
 			auto distance = deserializer.ReadPropertyWithDefault<double>(101, "distance");
-			return make_uniq<BindData>(distance, is_constant);
+			return std::make_unique<BindData>(distance, is_constant);
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 
 		auto &arguments = input.GetArguments();
 		auto &context = input.GetClientContext();
@@ -2404,12 +2398,12 @@ struct ST_DistanceWithin {
 			const auto dist_value = dist_expr.GetValue<double>();
 
 			// the distance argument stays part of the expression tree - Execute reads the folded value instead
-			auto bind = make_uniq<BindData>(dist_value, true);
+			auto bind = std::make_unique<BindData>(dist_value, true);
 			TryCaptureGeometryPredicateConstant(input, true, *bind);
 			return std::move(bind);
 		}
 
-		return make_uniq<BindData>(0.0, false);
+		return std::make_unique<BindData>(0.0, false);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2549,7 +2543,7 @@ struct ST_DistanceWithin {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_DWithin", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2595,8 +2589,8 @@ struct ST_Dump {
 		idx_t total_geom_count = 0;
 		idx_t total_path_count = 0;
 
-		vector<std::tuple<const sgl::geometry *, vector<int32_t>>> items;
-		vector<int32_t> path;
+		std::vector<std::tuple<const sgl::geometry *, std::vector<int32_t>>> items;
+		std::vector<int32_t> path;
 
 		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
 			auto in_row_idx = geom_format.sel->get_index(out_row_idx);
@@ -2744,7 +2738,7 @@ struct ST_Dump {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Dump", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -2824,7 +2818,7 @@ struct ST_Expand {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Expand", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2913,7 +2907,7 @@ struct ST_Extent {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Extent", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2992,7 +2986,7 @@ struct ST_Extent_Approx {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Extent_Approx", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3105,7 +3099,7 @@ struct Op_IntersectApprox {
     //------------------------------------------------------------------------------------------------------------------
     // Register
     //------------------------------------------------------------------------------------------------------------------
-    static void Register(ExtensionLoader &loader) {
+    static void Register(BuiltinFunctions &loader) {
         FunctionBuilder::RegisterScalar(loader, "&&", [](ScalarFunctionBuilder &func) {
             func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
                 variant.AddParameter("box", GeoTypes::BOX_2D());
@@ -3151,13 +3145,13 @@ struct ST_ExteriorRing {
 		auto &lstate = LocalState::ResetAndGet(state);
 
 		UnaryExecutor::Execute<string_t, string_t>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> optional<string_t> {
+		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<string_t> {
 			    // TODO: Peek dont deserialize
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::POLYGON) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (geom.is_empty()) {
@@ -3258,7 +3252,7 @@ struct ST_ExteriorRing {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ExteriorRing", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3315,7 +3309,7 @@ struct ST_Reverse {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Reverse", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3512,7 +3506,7 @@ struct ST_FlipCoordinates {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_FlipCoordinates", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3625,7 +3619,7 @@ struct ST_ForceBase {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, IMPL::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3734,10 +3728,10 @@ struct ST_GeometryType {
 	static constexpr uint8_t LEGACY_GEOMETRYCOLLECTION_TYPE = 6;
 	static constexpr uint8_t LEGACY_UNKNOWN_TYPE = 7;
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		// Create an enum type for all geometry types
 		// Ensure that these are in the same order as the LegacyGeometryType enum
-		const vector<string> enum_values = {"POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING",
+		const std::vector<std::string> enum_values = {"POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING",
 		                                    "MULTIPOLYGON", "GEOMETRYCOLLECTION",
 		                                    // or...
 		                                    "UNKNOWN"};
@@ -3818,7 +3812,7 @@ struct ST_GeometryType {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_GeometryType", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -3894,18 +3888,18 @@ struct ST_GeomFromHEXWKB {
 
 			const auto blob_size = hex_size / 2;
 
-			const unique_ptr<char[]> wkb_blob(new char[blob_size]);
+			const std::unique_ptr<char[]> wkb_blob(new char[blob_size]);
 			const auto blob_ptr = wkb_blob.get();
 			auto blob_idx = 0;
 			for (idx_t hex_idx = 0; hex_idx < hex_size; hex_idx += 2) {
-				const auto byte_a = Blob::HEX_MAP[hex_ptr[hex_idx]];
-				const auto byte_b = Blob::HEX_MAP[hex_ptr[hex_idx + 1]];
-				if (byte_a == -1 || byte_b == -1) {
+				const auto char_a = static_cast<char>(hex_ptr[hex_idx]);
+				const auto char_b = static_cast<char>(hex_ptr[hex_idx + 1]);
+				if (!absl::IsHexDigit(char_a) || !absl::IsHexDigit(char_b)) {
 					throw InvalidInputException("Invalid character in HEX WKB string: '%c%c'", hex_ptr[hex_idx],
 					                            hex_ptr[hex_idx + 1]);
 				}
 
-				blob_ptr[blob_idx++] = (byte_a << 4) + byte_b;
+				blob_ptr[blob_idx++] = static_cast<char>(absl::HexDigitValue(char_a) << 4 | absl::HexDigitValue(char_b));
 			}
 
 			sgl::geometry geom;
@@ -3938,7 +3932,7 @@ struct ST_GeomFromHEXWKB {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		// Our WKB reader also parses EWKB, even though it will just ignore SRID's.
 		// so we'll just add an alias for now. In the future, once we actually handle
@@ -3981,8 +3975,8 @@ struct ST_GeomFromText {
 		explicit BindData(bool ignore_invalid) : ignore_invalid(ignore_invalid) {
 		}
 
-		unique_ptr<FunctionData> Copy() const override {
-			return make_uniq<BindData>(ignore_invalid);
+		std::unique_ptr<FunctionData> Copy() const override {
+			return std::make_unique<BindData>(ignore_invalid);
 		}
 		bool Equals(const FunctionData &other_p) const override {
 			return true;
@@ -3991,7 +3985,7 @@ struct ST_GeomFromText {
 		bool ignore_invalid = false;
 	};
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 		auto &context = input.GetClientContext();
 
@@ -4020,7 +4014,7 @@ struct ST_GeomFromText {
 				ignore_invalid = BooleanValue::Get(ExpressionExecutor::EvaluateScalar(context, *arg));
 			}
 		}
-		return make_uniq<BindData>(ignore_invalid);
+		return std::make_unique<BindData>(ignore_invalid);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -4037,7 +4031,7 @@ struct ST_GeomFromText {
 		sgl::wkt_reader reader(alloc);
 
 		UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(),
-		                                           [&](const string_t &wkt) -> optional<string_t> {
+		                                           [&](const string_t &wkt) -> std::optional<string_t> {
 			                                           const auto wkt_ptr = wkt.GetDataUnsafe();
 			                                           const auto wkt_len = wkt.GetSize();
 
@@ -4046,7 +4040,7 @@ struct ST_GeomFromText {
 			                                           if (!reader.try_parse(geom, wkt_ptr, wkt_len)) {
 
 				                                           if (ignore_invalid) {
-					                                           return nullopt;
+					                                           return std::nullopt;
 				                                           }
 				                                           const auto error = reader.get_error_message();
 				                                           throw InvalidInputException(error);
@@ -4069,7 +4063,7 @@ struct ST_GeomFromText {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_GeomFromText", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("wkt", LogicalType::VARCHAR);
@@ -4125,12 +4119,11 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 
 			if (!reader.try_parse(geom, wkb_buf, wkb_len)) {
-				const auto error = reader.get_error_message();
-				auto msg = "Could not parse WKB input:" + string(error);
-				if (reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE) {
-					msg += "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)";
-				}
-				throw InvalidInputException(msg);
+				throw InvalidInputException(absl::StrCat(
+				    "Could not parse WKB input:", reader.get_error_message(),
+				    reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE
+				        ? "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)"
+				        : ""));
 			}
 
 			if (reader.parsed_mixed_zm()) {
@@ -4380,7 +4373,7 @@ struct ST_GeomFromWKB {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Point2DFromWKB", [](ScalarFunctionBuilder &builder) {
 			builder.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("blob", LogicalType::BLOB);
@@ -4499,7 +4492,7 @@ struct ST_HasZ {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_HasZ", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -4569,7 +4562,7 @@ struct ST_HasM {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_HasM", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -4631,7 +4624,7 @@ struct ST_LineInterpolatePoint {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LineInterpolatePoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -4709,7 +4702,7 @@ struct ST_LineInterpolatePoints {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LineInterpolatePoints", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -4783,7 +4776,7 @@ struct ST_LineLocatePoint {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LineLocatePoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -4844,7 +4837,7 @@ struct ST_LineSubstring {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LineSubstring", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -4876,12 +4869,12 @@ struct ST_LocateAlong {
 	//------------------------------------------------------------------------------------------------------------------
 	// Bind
 	//------------------------------------------------------------------------------------------------------------------
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 
 		if (arguments.size() == 2) {
 			// Push back offset constant
-			arguments.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(0.0)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(0.0)));
 			input.GetBoundFunction().GetArguments().push_back(LogicalType::DOUBLE);
 		}
 		return nullptr; // No additional data needed
@@ -4936,7 +4929,7 @@ struct ST_LocateAlong {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LocateAlong", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -4979,12 +4972,12 @@ struct ST_LocateBetween {
 	//------------------------------------------------------------------------------------------------------------------
 	// Bind
 	//------------------------------------------------------------------------------------------------------------------
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 
 		if (arguments.size() == 3) {
 			// Push back offset constant
-			arguments.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(0.0)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(0.0)));
 			input.GetBoundFunction().GetArguments().push_back(LogicalType::DOUBLE);
 		}
 		return nullptr; // No additional data needed
@@ -5075,7 +5068,7 @@ struct ST_LocateBetween {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LocateBetween", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -5177,7 +5170,7 @@ struct ST_ZMFlag {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ZMFlag", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -5209,8 +5202,8 @@ struct ST_Distance_Sphere {
 
 		bool always_xy = false;
 
-		unique_ptr<FunctionData> Copy() const override {
-			auto copy = make_uniq<BindData>();
+		std::unique_ptr<FunctionData> Copy() const override {
+			auto copy = std::make_unique<BindData>();
 			copy->always_xy = always_xy;
 			return copy;
 		}
@@ -5220,26 +5213,25 @@ struct ST_Distance_Sphere {
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &func = input.GetBoundFunction();
 
-		auto bind_data = make_uniq<BindData>();
+		auto bind_data = std::make_unique<BindData>();
 
 		bool is_set = false;
 		bind_data->always_xy = SpatialSettings::AlwaysXY(context, is_set);
 
 		if (!is_set) {
-			constexpr auto raw_message =
-			    "The '%s' function is sensitive to the coordinate axis order of the input geometry.\n"
+			context.WarnUser(absl::StrCat(
+			    "The '", func.GetName().GetIdentifierName(),
+			    "' function is sensitive to the coordinate axis order of the input geometry.\n"
 			    "The current default for this function is to assume [LATITUDE, LONGITUDE] axis order.\n"
 			    "This is expected to change to [LONGITUDE, LATITUDE] in the future.\n "
 			    "Please explicitly set the 'geometry_always_xy' setting to avoid unexpected changes in behavior.\n"
 			    " * 'SET geometry_always_xy = true' to make this function assume all geometries are (LONGITUDE, "
 			    "LATITUDE)\n"
-			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away.";
-
-			context.WarnUser(StringUtil::Format(raw_message, func.GetName().c_str()));
+			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away."));
 		}
 
 		return std::move(bind_data);
@@ -5332,7 +5324,7 @@ struct ST_Distance_Sphere {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Distance_Sphere", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -5428,11 +5420,11 @@ struct ST_Hilbert {
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
 		UnaryExecutor::Execute<string_t, uint32_t>(args.data[0], result, args.size(),
-		                                           [&](const string_t &geom) -> optional<uint32_t> {
+		                                           [&](const string_t &geom) -> std::optional<uint32_t> {
 			                                           // TODO: This is shit, dont rely on cached bounds
 			                                           Box2D<float> bounds;
 			                                           if (!Serde::TryGetBounds(geom, bounds)) {
-				                                           return nullopt;
+				                                           return std::nullopt;
 			                                           }
 
 			                                           const auto dx = bounds.min.x + (bounds.max.x - bounds.min.x) / 2;
@@ -5498,7 +5490,7 @@ struct ST_Hilbert {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// TODO: All of these needs examples and docs
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Hilbert", [](ScalarFunctionBuilder &func) {
@@ -5568,23 +5560,23 @@ struct ST_InteriorRingN {
 
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
 		    args.data[0], args.data[1], result, args.size(),
-		    [&](const string_t &blob, const int64_t &n) -> optional<string_t> {
+		    [&](const string_t &blob, const int64_t &n) -> std::optional<string_t> {
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    // ---- validate geometry ----
 			    if (geom.get_type() != sgl::geometry_type::POLYGON) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (geom.is_empty()) {
 				    // empty polygon → NULL because ring index must be always out of bounds then
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (n < 1) {
 				    // invalid index → NULL
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const idx_t num_parts = geom.get_part_count(); // includes shell
@@ -5593,7 +5585,7 @@ struct ST_InteriorRingN {
 
 			    if (static_cast<idx_t>(n) > num_interior) {
 				    // ring doesn't exist → NULL
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    // interior ring N = part N (because part 0 = shell)
@@ -5742,7 +5734,7 @@ struct ST_InteriorRingN {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_InteriorRingN", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -5832,7 +5824,7 @@ struct ST_InterpolatePoint {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_InterpolatePoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", LogicalType::GEOMETRY());
@@ -5884,7 +5876,7 @@ struct ST_Intersects {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Intersects", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("box1", GeoTypes::BOX_2D());
@@ -5952,7 +5944,7 @@ struct ST_Intersects_Extent {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Intersects_Extent", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -6012,7 +6004,7 @@ struct ST_IsClosed {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_IsClosed", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -6079,7 +6071,7 @@ struct ST_IsEmpty {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_IsEmpty", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -6178,7 +6170,7 @@ struct ST_Length {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Length", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -6257,7 +6249,7 @@ struct ST_MakeEnvelope {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MakeEnvelope", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("min_x", LogicalType::DOUBLE);
@@ -6301,8 +6293,8 @@ struct ST_MakeLine {
 			    const auto offset = entry.offset;
 			    const auto length = entry.length;
 
+			    const auto line_data = lstate.GetArena().AllocateAligned(length * 2 * sizeof(double));
 			    uint32_t line_length = 0;
-			    // First pass, filter types, count non-null entries
 
 			    for (idx_t i = offset; i < offset + length; i++) {
 				    const auto mapped_idx = format.sel->get_index(i);
@@ -6312,59 +6304,30 @@ struct ST_MakeLine {
 				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
 
 				    // TODO: Peek without deserializing
-				    sgl::geometry geom;
-				    lstate.Deserialize(blob, geom);
+				    sgl::geometry point;
+				    lstate.Deserialize(blob, point);
 
-				    if (geom.get_type() != sgl::geometry_type::POINT) {
+				    if (point.get_type() != sgl::geometry_type::POINT) {
 					    throw InvalidInputException("ST_MakeLine only accepts POINT geometries");
 				    }
 
 				    // TODO: Support Z and M
-				    if (geom.has_z() || geom.has_m()) {
+				    if (point.has_z() || point.has_m()) {
 					    throw InvalidInputException(
 					        "ST_MakeLine from list does not accept POINT geometries with Z or M values");
 				    }
 
-				    if (geom.is_empty()) {
+				    if (point.is_empty()) {
 					    continue;
 				    }
 
+				    memcpy(line_data + line_length * 2 * sizeof(double), point.get_vertex_array(), 2 * sizeof(double));
 				    line_length++;
-			    }
-
-			    if (line_length == 0) {
-				    // Empty line
-				    sgl::geometry empty(sgl::geometry_type::LINESTRING, false, false);
-				    return lstate.Serialize(result, empty);
 			    }
 
 			    if (line_length == 1) {
 				    throw InvalidInputException("ST_MakeLine requires zero or two or more POINT geometries");
 			    }
-
-			    const auto line_data = lstate.GetArena().AllocateAligned(line_length * 2 * sizeof(double));
-
-			    // Second pass, copy over the vertex data
-			    uint32_t vertex_idx = 0;
-			    for (idx_t i = offset; i < offset + length; i++) {
-				    D_ASSERT(vertex_idx < line_length);
-
-				    const auto mapped_idx = format.sel->get_index(i);
-				    if (!format.validity.RowIsValid(mapped_idx)) {
-					    continue;
-				    }
-				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
-
-				    sgl::geometry point;
-				    lstate.Deserialize(blob, point);
-
-				    const auto point_data = point.get_vertex_array();
-
-				    memcpy(line_data + vertex_idx * 2 * sizeof(double), point_data, 2 * sizeof(double));
-				    vertex_idx++;
-			    }
-
-			    D_ASSERT(vertex_idx == line_length);
 
 			    sgl::geometry line(sgl::geometry_type::LINESTRING, false, false);
 			    line.set_vertex_array(line_data, line_length);
@@ -6460,7 +6423,7 @@ struct ST_MakeLine {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MakeLine", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -6613,7 +6576,7 @@ struct ST_MakePolygon {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MakePolygon", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("shell", LogicalType::GEOMETRY());
@@ -6732,7 +6695,7 @@ struct ST_MakeBox2D {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MakeBox2D", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("point1", LogicalType::GEOMETRY());
@@ -6820,7 +6783,7 @@ struct ST_Multi {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Multi", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -6889,7 +6852,7 @@ struct ST_NGeometries {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// TODO: Maybe make a macro for the aliases
 		for (auto &alias : {"ST_NumGeometries", "ST_NGeometries"}) {
 			FunctionBuilder::RegisterScalar(loader, alias, [](ScalarFunctionBuilder &func) {
@@ -6924,12 +6887,12 @@ struct ST_NInteriorRings {
 		auto &lstate = LocalState::ResetAndGet(state);
 
 		UnaryExecutor::Execute<string_t, int32_t>(args.data[0], result, args.size(),
-		                                          [&](const string_t &blob) -> optional<int32_t> {
+		                                          [&](const string_t &blob) -> std::optional<int32_t> {
 			                                          sgl::geometry geom;
 			                                          lstate.Deserialize(blob, geom);
 
 			                                          if (geom.get_type() != sgl::geometry_type::POLYGON) {
-				                                          return nullopt;
+				                                          return std::nullopt;
 			                                          }
 
 			                                          const auto n_rings = static_cast<int32_t>(geom.get_part_count());
@@ -6961,7 +6924,7 @@ struct ST_NInteriorRings {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// TODO: maybe make a macro for the aliases
 		for (auto &alias : {"ST_NumInteriorRings", "ST_NInteriorRings"}) {
 			FunctionBuilder::RegisterScalar(loader, alias, [](ScalarFunctionBuilder &func) {
@@ -7077,7 +7040,7 @@ struct ST_NPoints {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		for (const auto &alias : {"ST_NumPoints", "ST_NPoints"}) {
 			FunctionBuilder::RegisterScalar(loader, alias, [](ScalarFunctionBuilder &func) {
@@ -7212,7 +7175,7 @@ struct ST_Perimeter {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Perimeter", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -7382,7 +7345,7 @@ struct ST_Point {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Point", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("x", LogicalType::DOUBLE);
@@ -7509,14 +7472,14 @@ struct ST_PointN {
 
 		BinaryExecutor::Execute<string_t, int32_t, string_t>(
 		    args.data[0], args.data[1], result, args.size(),
-		    [&](const string_t &blob, const int32_t index) -> optional<string_t> {
+		    [&](const string_t &blob, const int32_t index) -> std::optional<string_t> {
 			    // TODO: peek type without deserializing
 
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto point_count = geom.get_vertex_count();
@@ -7526,7 +7489,7 @@ struct ST_PointN {
 			    const auto is_above = index > static_cast<int64_t>(point_count);
 
 			    if (is_empty || is_under || is_above) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto vertex_elem = index < 0 ? point_count + index : index - 1;
@@ -7606,7 +7569,7 @@ struct ST_PointN {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_PointN", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -7680,7 +7643,7 @@ struct ST_Points {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Points", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -7809,7 +7772,7 @@ struct ST_QuadKey {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_QuadKey", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("longitude", LogicalType::DOUBLE);
@@ -8111,7 +8074,7 @@ struct ST_RemoveRepeatedPoints {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_RemoveRepeatedPoints", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("line", GeoTypes::LINESTRING_2D());
@@ -8149,17 +8112,17 @@ struct ST_StartPoint {
 	static void ExecuteGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
 		UnaryExecutor::Execute<string_t, string_t>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> optional<string_t> {
+		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<string_t> {
 			    // TODO: Peek without deserializing!
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (geom.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto vertex_array = geom.get_vertex_array();
@@ -8229,7 +8192,7 @@ struct ST_StartPoint {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_StartPoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -8268,17 +8231,17 @@ struct ST_EndPoint {
 	static void ExecuteGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
 		UnaryExecutor::Execute<string_t, string_t>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> optional<string_t> {
+		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<string_t> {
 			    // TODO: Peek without deserializing!
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (geom.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto vertex_count = geom.get_vertex_count();
@@ -8352,7 +8315,7 @@ struct ST_EndPoint {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_EndPoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -8406,7 +8369,7 @@ struct ST_Within {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// ST_Within is the inverse of ST_Contains
 		FunctionBuilder::RegisterScalar(loader, "ST_Within", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -8449,7 +8412,7 @@ struct PointAccessFunctionBase {
 		auto &lstate = LocalState::ResetAndGet(state);
 
 		UnaryExecutor::Execute<string_t, double>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> optional<double> {
+		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<double> {
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
@@ -8458,15 +8421,15 @@ struct PointAccessFunctionBase {
 			    }
 
 			    if (geom.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    if (OP::ORDINATE == VertexOrdinate::M && !geom.has_m()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto vertex_data = geom.get_vertex_array();
@@ -8490,7 +8453,7 @@ struct PointAccessFunctionBase {
 		result.Reference(n_child);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, OP::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -8567,18 +8530,18 @@ struct VertexAggFunctionBase {
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
 		UnaryExecutor::Execute<string_t, double>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> optional<double> {
+		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<double> {
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 			    if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 			    if (OP::ORDINATE == VertexOrdinate::M && !geom.has_m()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    const auto offset = GetOrdinateOffset(geom);
@@ -8634,10 +8597,10 @@ struct VertexAggFunctionBase {
 		auto ordinate_data = FlatVector::GetDataMutable<double>(line_coords_vec[axis]);
 
 		UnaryExecutor::Execute<list_entry_t, double>(
-		    line_vec, result, args.size(), [&](const list_entry_t &line) -> optional<double> {
+		    line_vec, result, args.size(), [&](const list_entry_t &line) -> std::optional<double> {
 			    // Empty line, return NULL
 			    if (line.length == 0) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    auto val = AGG::Init();
@@ -8670,12 +8633,12 @@ struct VertexAggFunctionBase {
 		auto ordinate_data = FlatVector::GetDataMutable<double>(vertex_vec_children[axis]);
 
 		UnaryExecutor::Execute<list_entry_t, double>(
-		    input, result, count, [&](const list_entry_t &polygon) -> optional<double> {
+		    input, result, count, [&](const list_entry_t &polygon) -> std::optional<double> {
 			    auto polygon_offset = polygon.offset;
 
 			    // Empty polygon, return NULL
 			    if (polygon.length == 0) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    // We only have to check the outer shell
@@ -8685,7 +8648,7 @@ struct VertexAggFunctionBase {
 
 			    // Polygon is invalid. This should never happen but just in case
 			    if (ring_length == 0) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    auto val = AGG::Init();
@@ -8722,7 +8685,7 @@ struct VertexAggFunctionBase {
 		}
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, OP::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -8871,7 +8834,7 @@ constexpr const char *ST_Z::NAME;
 } // namespace
 
 // Helper to access the constant distance from the bind data
-bool ST_DWithinHelper::TryGetConstDistance(const unique_ptr<FunctionData> &bind_data, double &result) {
+bool ST_DWithinHelper::TryGetConstDistance(const std::unique_ptr<FunctionData> &bind_data, double &result) {
 	if (bind_data) {
 		const auto &data = bind_data->Cast<ST_DistanceWithin::BindData>();
 		if (data.is_constant) {
@@ -8886,7 +8849,7 @@ bool ST_DWithinHelper::TryGetConstDistance(const unique_ptr<FunctionData> &bind_
 // Register
 //######################################################################################################################
 
-void RegisterSpatialScalarFunctions(ExtensionLoader &loader) {
+void RegisterSpatialScalarFunctions(BuiltinFunctions &loader) {
 	ST_Affine::Register(loader);
 	ST_Area::Register(loader);
 	ST_AsText::Register(loader);

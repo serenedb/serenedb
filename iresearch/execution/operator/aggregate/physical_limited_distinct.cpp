@@ -5,10 +5,13 @@
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-static vector<LogicalType> GetPayloadTypes(const vector<unique_ptr<Expression>> &aggregates) {
-	vector<LogicalType> payload_types;
+static std::vector<LogicalType> GetPayloadTypes(const std::vector<std::unique_ptr<Expression>> &aggregates) {
+	std::vector<LogicalType> payload_types;
 	for (auto &aggr_expr : aggregates) {
 		auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 		for (auto &child : aggr.GetChildren()) {
@@ -18,17 +21,17 @@ static vector<LogicalType> GetPayloadTypes(const vector<unique_ptr<Expression>> 
 	return payload_types;
 }
 
-static vector<AggregateObject> GetAggregateObjects(const vector<unique_ptr<Expression>> &aggregates) {
-	vector<BoundAggregateExpression *> aggregate_ptrs;
+static std::vector<AggregateObject> GetAggregateObjects(const std::vector<std::unique_ptr<Expression>> &aggregates) {
+	std::vector<BoundAggregateExpression *> aggregate_ptrs;
 	for (auto &aggr : aggregates) {
 		aggregate_ptrs.push_back(&aggr->Cast<BoundAggregateExpression>());
 	}
 	return AggregateObject::CreateAggregateObjects(aggregate_ptrs);
 }
 
-PhysicalLimitedDistinct::PhysicalLimitedDistinct(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                                                 vector<unique_ptr<Expression>> groups_p,
-                                                 vector<unique_ptr<Expression>> aggregates_p, idx_t limit_p,
+PhysicalLimitedDistinct::PhysicalLimitedDistinct(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                                 std::vector<std::unique_ptr<Expression>> groups_p,
+                                                 std::vector<std::unique_ptr<Expression>> aggregates_p, idx_t limit_p,
                                                  idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMITED_DISTINCT, std::move(types), estimated_cardinality),
       groups(std::move(groups_p)), aggregates(std::move(aggregates_p)), limit(limit_p) {
@@ -44,13 +47,13 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 	LimitedDistinctGlobalSinkState(const PhysicalLimitedDistinct &op, ClientContext &context) : limit_reached(false) {
 		auto aggregate_objects = GetAggregateObjects(op.aggregates);
 		auto payload_types = GetPayloadTypes(op.aggregates);
-		ht = make_uniq<GroupedAggregateHashTable>(context, Allocator::Get(context), op.group_types, payload_types,
+		ht = std::make_unique<GroupedAggregateHashTable>(context, Allocator::Get(context), op.group_types, payload_types,
 		                                          aggregate_objects);
 	}
 
-	unique_ptr<GroupedAggregateHashTable> ht;
-	atomic<bool> limit_reached;
-	mutex combine_lock;
+	std::atomic<bool> limit_reached;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
+	absl::Mutex combine_lock;
 };
 
 struct LimitedDistinctLocalSinkState : public LocalSinkState {
@@ -61,7 +64,7 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
 		auto aggregate_objects = GetAggregateObjects(op.aggregates);
 		auto payload_types = GetPayloadTypes(op.aggregates);
 
-		ht = make_uniq<GroupedAggregateHashTable>(context.client, allocator, op.group_types, payload_types,
+		ht = std::make_unique<GroupedAggregateHashTable>(context.client, allocator, op.group_types, payload_types,
 		                                          aggregate_objects);
 
 		group_chunk.Initialize(allocator, op.group_types);
@@ -79,19 +82,19 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
 		}
 	}
 
-	unique_ptr<GroupedAggregateHashTable> ht;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
 	ExpressionExecutor group_executor;
 	ExpressionExecutor payload_executor;
 	DataChunk group_chunk;
 	DataChunk payload_chunk;
 };
 
-unique_ptr<GlobalSinkState> PhysicalLimitedDistinct::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<LimitedDistinctGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalLimitedDistinct::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<LimitedDistinctGlobalSinkState>(*this, context);
 }
 
-unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<LimitedDistinctLocalSinkState>(*this, context);
+std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<LimitedDistinctLocalSinkState>(*this, context);
 }
 
 SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext &context, DataChunk &chunk,
@@ -115,12 +118,12 @@ SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext &context, DataChun
 	if (lstate.payload_chunk.ColumnCount() > 0) {
 		lstate.payload_chunk.Reset();
 		lstate.payload_executor.Execute(chunk, lstate.payload_chunk);
-		unsafe_vector<idx_t> filter;
+		std::vector<idx_t> filter;
 		lstate.ht->AddChunk(lstate.group_chunk, lstate.payload_chunk, filter);
 	} else {
 		// No aggregates - just track groups
 		DataChunk empty_payload;
-		unsafe_vector<idx_t> filter;
+		std::vector<idx_t> filter;
 		lstate.ht->AddChunk(lstate.group_chunk, empty_payload, filter);
 	}
 
@@ -139,7 +142,7 @@ SinkCombineResultType PhysicalLimitedDistinct::Combine(ExecutionContext &context
 	auto &lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
 
 	if (lstate.ht->Count() > 0) {
-		lock_guard<mutex> guard(gstate.combine_lock);
+		absl::MutexLock guard(gstate.combine_lock);
 		gstate.ht->Combine(*lstate.ht);
 	}
 	return SinkCombineResultType::FINISHED;
@@ -159,7 +162,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 	      rows_scanned(0) {
 		group_chunk.Initialize(Allocator::Get(context), op.group_types);
 
-		vector<LogicalType> payload_types;
+		std::vector<LogicalType> payload_types;
 		for (auto &aggr_expr : op.aggregates) {
 			auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 			payload_types.push_back(aggr.GetReturnType());
@@ -172,19 +175,19 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 	AggregateHTScanState scan_state;
 	bool initialized;
 	const idx_t total_rows;
-	atomic<idx_t> rows_scanned;
+	std::atomic<idx_t> rows_scanned;
 	DataChunk group_chunk;
 	DataChunk payload_chunk;
 };
 
-unique_ptr<GlobalSourceState> PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<LimitedDistinctGlobalSourceState>(*this, context);
+std::unique_ptr<GlobalSourceState> PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<LimitedDistinctGlobalSourceState>(*this, context);
 }
 
 ProgressData PhysicalLimitedDistinct::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
 	auto &state = gstate.Cast<LimitedDistinctGlobalSourceState>();
 	ProgressData progress;
-	progress.total = double(MaxValue<idx_t>(state.total_rows, 1));
+	progress.total = double(std::max<idx_t>(state.total_rows, 1));
 	progress.done = state.total_rows == 0 ? 1.0 : double(state.rows_scanned.load(std::memory_order_relaxed));
 	return progress;
 }
@@ -194,9 +197,9 @@ void PhysicalLimitedDistinct::SourceFinished(ClientContext &context, GlobalSourc
 	state.rows_scanned.store(state.total_rows, std::memory_order_relaxed);
 }
 
-unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(ExecutionContext &context,
                                                                           GlobalSourceState &gstate) const {
-	return make_uniq<LocalSourceState>();
+	return std::make_unique<LocalSourceState>();
 }
 
 SourceResultType PhysicalLimitedDistinct::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -238,17 +241,10 @@ SourceResultType PhysicalLimitedDistinct::GetDataInternal(ExecutionContext &cont
 	return chunk.size() == 0 ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalLimitedDistinct::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	string groups_str;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_str += "\n";
-		}
-		groups_str += groups[i]->GetName();
-	}
-	result["Groups"] = groups_str;
-	result["Limit"] = to_string(limit);
+InsertionOrderPreservingMap<std::string> PhysicalLimitedDistinct::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Limit"] = absl::StrCat(limit);
 	return result;
 }
 

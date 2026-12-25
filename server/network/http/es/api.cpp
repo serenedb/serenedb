@@ -40,6 +40,8 @@ constexpr auto kRoutes = std::to_array<Route>({
   {HttpMethod::Get, "/_cluster/health", Handler<Endpoint::Health>},
   {HttpMethod::Get, "/_cat/indices", Handler<Endpoint::CatIndices>},
   {HttpMethod::Get, "/_cat/count", Handler<Endpoint::CatCount>},
+  {HttpMethod::Get, "/_security/_authenticate",
+   Handler<Endpoint::Authenticate>},
   {HttpMethod::Post, "/_bulk", Handler<Endpoint::Bulk>},
   {HttpMethod::Put, "/_bulk", Handler<Endpoint::Bulk>},
   {HttpMethod::Get, "/_nodes/stats", Handler<Endpoint::NodesStats>},
@@ -84,7 +86,8 @@ constexpr auto kRoutes = std::to_array<Route>({
 
 SDB_HTTP_API kEs{"es", Api{.routes = kRoutes,
                            .max_body_bytes = kEsMaxBodyBytes,
-                           .own_listener = true}};
+                           .own_listener = true,
+                           .run_as = true}};
 
 }  // namespace
 }  // namespace sdb::network::http::es

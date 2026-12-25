@@ -1,19 +1,60 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include "iresearch/parallel/task_scheduler.hpp"
+
 namespace duckdb {
 
 idx_t GroupedAggregateData::GroupCount() const {
 	return groups.size();
 }
 
-const vector<vector<ProjectionIndex>> &GroupedAggregateData::GetGroupingFunctions() const {
+const std::vector<std::vector<ProjectionIndex>> &GroupedAggregateData::GetGroupingFunctions() const {
 	return grouping_functions;
 }
 
-bool GroupedAggregateData::CanLimitGroups(const vector<unique_ptr<Expression>> &groups,
-                                          const vector<unique_ptr<Expression>> &aggregates,
-                                          const vector<GroupingSet> &grouping_sets, bool has_grouping_functions) {
-	if (groups.empty() || grouping_sets.size() != 1 || has_grouping_functions) {
+namespace {
+
+bool HasUncollatedComparison(const LogicalType &type, bool collated) {
+	if (StructType::IsStruct(type)) {
+		for (auto &child : StructType::GetChildTypes(type)) {
+			if (HasUncollatedComparison(child.second, collated && !type.HasAlias())) {
+				return true;
+			}
+		}
+		return false;
+	}
+	switch (type.id()) {
+	case LogicalTypeId::INTERVAL:
+	case LogicalTypeId::TIME_TZ:
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::VARIANT:
+		return !collated;
+	case LogicalTypeId::LIST:
+		return HasUncollatedComparison(ListType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::ARRAY:
+		return HasUncollatedComparison(ArrayType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::MAP:
+		return HasUncollatedComparison(MapType::KeyType(type), false) ||
+		       HasUncollatedComparison(MapType::ValueType(type), false);
+	case LogicalTypeId::UNION:
+		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
+			if (HasUncollatedComparison(UnionType::GetMemberType(type, i), false)) {
+				return true;
+			}
+		}
+		return false;
+	default:
+		return false;
+	}
+}
+
+} // namespace
+
+bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
+                                          const std::vector<std::unique_ptr<Expression>> &aggregates,
+                                          const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions) {
+	if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions ||
+	    (!grouping_sets.empty() && grouping_sets[0].size() != groups.size())) {
 		return false;
 	}
 	for (auto &aggregate : aggregates) {
@@ -25,11 +66,28 @@ bool GroupedAggregateData::CanLimitGroups(const vector<unique_ptr<Expression>> &
 	return true;
 }
 
-void GroupedAggregateData::InitializeGroupby(vector<unique_ptr<Expression>> groups,
-                                             vector<unique_ptr<Expression>> expressions,
-                                             vector<unsafe_vector<ProjectionIndex>> grouping_functions) {
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
+	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || limit <= group_count / TaskScheduler::QueryThreads(context);
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const std::vector<std::unique_ptr<Expression>> &keys) {
+	for (auto &key : keys) {
+		if (!SortKeysMatchValues(key->GetReturnType())) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const LogicalType &type) {
+	return !HasUncollatedComparison(type, true);
+}
+
+void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,
+                                             std::vector<std::unique_ptr<Expression>> expressions,
+                                             std::vector<std::vector<ProjectionIndex>> grouping_functions) {
 	InitializeGroupbyGroups(std::move(groups));
-	vector<LogicalType> payload_types_filters;
+	std::vector<LogicalType> payload_types_filters;
 
 	SetGroupingFunctions(grouping_functions);
 
@@ -58,8 +116,8 @@ void GroupedAggregateData::InitializeGroupby(vector<unique_ptr<Expression>> grou
 	}
 }
 
-void GroupedAggregateData::InitializeDistinct(const unique_ptr<Expression> &aggregate,
-                                              const vector<unique_ptr<Expression>> *groups_p) {
+void GroupedAggregateData::InitializeDistinct(const std::unique_ptr<Expression> &aggregate,
+                                              const std::vector<std::unique_ptr<Expression>> *groups_p) {
 	auto &aggr = aggregate->Cast<BoundAggregateExpression>();
 	D_ASSERT(aggr.IsDistinct());
 
@@ -83,7 +141,7 @@ void GroupedAggregateData::InitializeDistinct(const unique_ptr<Expression> &aggr
 	}
 }
 
-void GroupedAggregateData::InitializeDistinctGroups(const vector<unique_ptr<Expression>> *groups_p) {
+void GroupedAggregateData::InitializeDistinctGroups(const std::vector<std::unique_ptr<Expression>> *groups_p) {
 	if (!groups_p) {
 		return;
 	}
@@ -93,7 +151,7 @@ void GroupedAggregateData::InitializeDistinctGroups(const vector<unique_ptr<Expr
 	}
 }
 
-void GroupedAggregateData::InitializeGroupbyGroups(vector<unique_ptr<Expression>> groups) {
+void GroupedAggregateData::InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups) {
 	// Add all the expressions of the group by clause
 	for (auto &expr : groups) {
 		group_types.push_back(expr->GetReturnType());
@@ -101,7 +159,7 @@ void GroupedAggregateData::InitializeGroupbyGroups(vector<unique_ptr<Expression>
 	this->groups = std::move(groups);
 }
 
-void GroupedAggregateData::SetGroupingFunctions(vector<unsafe_vector<ProjectionIndex>> &functions) {
+void GroupedAggregateData::SetGroupingFunctions(std::vector<std::vector<ProjectionIndex>> &functions) {
 	grouping_functions.reserve(functions.size());
 	for (idx_t i = 0; i < functions.size(); i++) {
 		grouping_functions.push_back(std::move(functions[i]));

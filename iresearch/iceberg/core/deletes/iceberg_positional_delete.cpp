@@ -12,15 +12,15 @@ struct RoaringIteratorFree {
 
 } // namespace
 
-unique_ptr<DeleteFilter> IcebergPositionalDeleteData::ToFilter() const {
-	return make_uniq<IcebergPositionalDeleteFilter>(shared_from_this());
+std::unique_ptr<DeleteFilter> IcebergPositionalDeleteData::ToFilter() const {
+	return std::make_unique<IcebergPositionalDeleteFilter>(shared_from_this());
 }
 
-void IcebergPositionalDeleteData::ToSet(set<idx_t> &out) const {
+void IcebergPositionalDeleteData::ToSet(std::set<idx_t> &out) const {
 	roaring::api::roaring64_bitmap_iterate(
 	    invalid_rows.get(),
 	    [](uint64_t row, void *context) {
-		    static_cast<set<idx_t> *>(context)->insert(row);
+		    static_cast<std::set<idx_t> *>(context)->insert(row);
 		    return true;
 	    },
 	    &out);
@@ -37,7 +37,7 @@ idx_t IcebergPositionalDeleteFilter::Filter(row_t start_row_index, idx_t count, 
 	// Seek independently for each range: filters can be consumed out of order or
 	// concurrently, while the shared bitmap remains immutable.
 	using namespace roaring::api;
-	unique_ptr<roaring64_iterator_t, RoaringIteratorFree> deleted(roaring64_iterator_create(data->invalid_rows.get()));
+	std::unique_ptr<roaring64_iterator_t, RoaringIteratorFree> deleted(roaring64_iterator_create(data->invalid_rows.get()));
 	if (!deleted) {
 		throw OutOfMemoryException("Failed to allocate Iceberg positional delete iterator");
 	}

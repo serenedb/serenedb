@@ -27,15 +27,15 @@ struct SwitchFunctionBindData : FunctionData {
 		return true;
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<SwitchFunctionBindData>(return_type, map_index);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<SwitchFunctionBindData>(return_type, map_index);
 	}
 };
 
 //! Which argument holds the cases map is a property of the overload that was resolved, not of the
 //! argument types: a MAP-typed key argument makes the types ambiguous. Each variation binds its own index.
 template <idx_t MAP_INDEX>
-unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	constexpr idx_t map_index = MAP_INDEX;
@@ -50,10 +50,10 @@ unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &input) {
 	}
 	auto map_value = ExpressionExecutor::EvaluateScalar(context, *cases);
 	auto values_type = MapType::ValueType(map_value.type());
-	return make_uniq<SwitchFunctionBindData>(values_type, map_index);
+	return std::make_unique<SwitchFunctionBindData>(values_type, map_index);
 }
 
-void ExtractConstantExprFromList(unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &result) {
+void ExtractConstantExprFromList(std::unique_ptr<Expression> &expr, std::vector<std::unique_ptr<Expression>> &result) {
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		throw BinderException("Expected a function for the cases");
 	}
@@ -72,12 +72,12 @@ void ExtractConstantExprFromList(unique_ptr<Expression> &expr, vector<unique_ptr
 	}
 }
 
-unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &input) {
+std::unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &input) {
 	auto function_data = input.bind_data->Cast<SwitchFunctionBindData>();
-	auto result = make_uniq<BoundCaseExpression>(function_data.return_type);
+	auto result = std::make_unique<BoundCaseExpression>(function_data.return_type);
 	idx_t map_index = function_data.map_index;
-	unique_ptr<Expression> base_expr = nullptr;
-	unique_ptr<Expression> default_expr = nullptr;
+	std::unique_ptr<Expression> base_expr = nullptr;
+	std::unique_ptr<Expression> default_expr = nullptr;
 
 	if (map_index == 1) {
 		base_expr = std::move(input.children[0]);
@@ -87,7 +87,7 @@ unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &input) 
 		// If there is an argument after the map_index, we have a default expression
 		default_expr = std::move(input.children[map_index + 1]);
 	}
-	unique_ptr<Expression> cases;
+	std::unique_ptr<Expression> cases;
 	if (BoundCastExpression::IsCast(*input.children[map_index])) {
 		auto &cast_expr = input.children[map_index]->Cast<BoundFunctionExpression>();
 		if (BoundCastExpression::Child(cast_expr).GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -102,8 +102,8 @@ unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &input) 
 	auto &cases_func = cases->Cast<BoundFunctionExpression>();
 	D_ASSERT(cases_func.GetChildren().size() == 2);
 
-	vector<unique_ptr<Expression>> keys_unpacked;
-	vector<unique_ptr<Expression>> values_unpacked;
+	std::vector<std::unique_ptr<Expression>> keys_unpacked;
+	std::vector<std::unique_ptr<Expression>> values_unpacked;
 	ExtractConstantExprFromList(cases_func.GetChildrenMutable()[0], keys_unpacked);
 	ExtractConstantExprFromList(cases_func.GetChildrenMutable()[1], values_unpacked);
 
@@ -136,7 +136,7 @@ unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &input) 
 		result->ElseMutable() = std::move(default_expr);
 	} else {
 		result->ElseMutable() = BoundCastExpression::AddCastToType(
-		    input.context, make_uniq<BoundConstantExpression>(Value()), function_data.return_type);
+		    input.context, std::make_unique<BoundConstantExpression>(Value()), function_data.return_type);
 	}
 	return std::move(result);
 }
@@ -149,7 +149,7 @@ ScalarFunctionSet SwitchFun::GetFunctions() {
 	ScalarFunctionSet func_set;
 
 	// each variation is paired with the bind function matching the position of its MAP(K, V) parameter
-	vector<pair<vector<pair<Identifier, LogicalType>>, bind_scalar_function_t>> function_variations = {
+	std::vector<std::pair<std::vector<std::pair<Identifier, LogicalType>>, bind_scalar_function_t>> function_variations = {
 	    {{{"key", key_type}, {"map", LogicalType::MAP(key_type, val_type)}}, SwitchBindReturnType<1>},
 	    {{{"key", key_type}, {"map", LogicalType::MAP(key_type, val_type)}, {"value", val_type}},
 	     SwitchBindReturnType<1>},
@@ -157,7 +157,7 @@ ScalarFunctionSet SwitchFun::GetFunctions() {
 	    {{{"map", LogicalType::MAP(key_type, val_type)}}, SwitchBindReturnType<0>}};
 
 	for (const auto &variation : function_variations) {
-		auto switch_expression = ScalarFunction(vector<LogicalType> {}, val_type, nullptr, variation.second, nullptr);
+		auto switch_expression = ScalarFunction(std::vector<LogicalType> {}, val_type, nullptr, variation.second, nullptr);
 		for (const auto &param : variation.first) {
 			switch_expression.GetSignature().AddParameter(param.first, param.second);
 		}

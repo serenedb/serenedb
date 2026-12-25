@@ -24,7 +24,7 @@ struct CoalesceState : public ExpressionState {
 		if (count <= capacity) {
 			return;
 		}
-		capacity = MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE);
+		capacity = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
 		sel_a.Initialize(capacity);
 		sel_b.Initialize(capacity);
 		slice_sel.Initialize(capacity);
@@ -96,7 +96,7 @@ struct InState : public ExpressionState {
 			list_has_null = list_has_null || value.IsNull();
 			values.Append(value, VectorAppendMode::ALLOW_RESIZE);
 		}
-		keys = make_uniq<Vector>(LogicalType::BLOB, values.size());
+		keys = std::make_unique<Vector>(LogicalType::BLOB, values.size());
 		MapVector::CreateKeySortKeys(values, *keys);
 		auto list_keys = keys->Values<string_t>();
 		auto validity = values.Validity();
@@ -111,24 +111,24 @@ struct InState : public ExpressionState {
 	bool initialized = false;
 	bool use_set = false;
 	bool list_has_null = false;
-	unique_ptr<Vector> keys;
+	std::unique_ptr<Vector> keys;
 	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
 };
 
 } // namespace
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundOperatorExpression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundOperatorExpression &expr,
                                                                 ExpressionExecutorState &root) {
-	unique_ptr<ExpressionState> result;
+	std::unique_ptr<ExpressionState> result;
 	const auto expression_type = expr.GetExpressionType();
 	const bool is_in =
 	    expression_type == ExpressionType::COMPARE_IN || expression_type == ExpressionType::COMPARE_NOT_IN;
 	if (expression_type == ExpressionType::OPERATOR_COALESCE) {
-		result = make_uniq<CoalesceState>(expr, root);
+		result = std::make_unique<CoalesceState>(expr, root);
 	} else if (is_in) {
-		result = make_uniq<InState>(expr, root);
+		result = std::make_unique<InState>(expr, root);
 	} else {
-		result = make_uniq<ExpressionState>(expr, root);
+		result = std::make_unique<ExpressionState>(expr, root);
 	}
 	for (auto &child : expr.GetChildren()) {
 		result->AddChild(*child);

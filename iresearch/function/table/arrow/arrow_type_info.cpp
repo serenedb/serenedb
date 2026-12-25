@@ -17,7 +17,7 @@ ArrowTypeInfo::~ArrowTypeInfo() {
 // ArrowStructInfo
 //===--------------------------------------------------------------------===//
 
-ArrowStructInfo::ArrowStructInfo(vector<shared_ptr<ArrowType>> children)
+ArrowStructInfo::ArrowStructInfo(std::vector<std::shared_ptr<ArrowType>> children)
     : ArrowTypeInfo(ArrowTypeInfoType::STRUCT), children(std::move(children)) {
 }
 
@@ -92,23 +92,23 @@ idx_t ArrowStringInfo::FixedSize() const {
 // ArrowListInfo
 //===--------------------------------------------------------------------===//
 
-ArrowListInfo::ArrowListInfo(shared_ptr<ArrowType> child, ArrowVariableSizeType size)
+ArrowListInfo::ArrowListInfo(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size)
     : ArrowTypeInfo(ArrowTypeInfoType::LIST), size_type(size), child(std::move(child)) {
 }
 
 ArrowListInfo::~ArrowListInfo() {
 }
 
-unique_ptr<ArrowListInfo> ArrowListInfo::ListView(shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
+std::unique_ptr<ArrowListInfo> ArrowListInfo::ListView(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
 	D_ASSERT(size == ArrowVariableSizeType::SUPER_SIZE || size == ArrowVariableSizeType::NORMAL);
-	auto list_info = unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
+	auto list_info = std::unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
 	list_info->is_view = true;
 	return list_info;
 }
 
-unique_ptr<ArrowListInfo> ArrowListInfo::List(shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
+std::unique_ptr<ArrowListInfo> ArrowListInfo::List(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size) {
 	D_ASSERT(size == ArrowVariableSizeType::SUPER_SIZE || size == ArrowVariableSizeType::NORMAL);
-	return unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
+	return std::unique_ptr<ArrowListInfo>(new ArrowListInfo(std::move(child), size));
 }
 
 ArrowVariableSizeType ArrowListInfo::GetSizeType() const {
@@ -127,7 +127,7 @@ ArrowType &ArrowListInfo::GetChild() const {
 // ArrowArrayInfo
 //===--------------------------------------------------------------------===//
 
-ArrowArrayInfo::ArrowArrayInfo(shared_ptr<ArrowType> child, idx_t fixed_size)
+ArrowArrayInfo::ArrowArrayInfo(std::shared_ptr<ArrowType> child, idx_t fixed_size)
     : ArrowTypeInfo(ArrowTypeInfoType::ARRAY), child(std::move(child)), fixed_size(fixed_size) {
 	D_ASSERT(fixed_size > 0);
 }

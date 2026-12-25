@@ -5,11 +5,13 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ShreddedVectorBuffer::ShreddedVectorBuffer(Vector &shredded_data_p, count_t count_p)
     : VectorBuffer(VectorType::SHREDDED_VECTOR, VectorBufferType::SHREDDED_BUFFER, count_p),
-      shredded_data(make_uniq<Vector>(Vector::Ref(shredded_data_p))) {
+      shredded_data(std::make_unique<Vector>(Vector::Ref(shredded_data_p))) {
 }
 
 ShreddedVectorBuffer::~ShreddedVectorBuffer() {
@@ -32,10 +34,10 @@ void ShreddedVectorBuffer::VerifyInternal(const LogicalType &type, const Selecti
 	D_ASSERT(shredded_data->size() == Size());
 }
 
-string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
+std::string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	auto &shredded = StructVector::GetEntries(*shredded_data)[1];
 	auto &unshredded = StructVector::GetEntries(*shredded_data)[0];
-	return "Shredded: " + shredded.ToString() + ", Unshredded: " + unshredded.ToString();
+	return absl::StrCat("Shredded: ", shredded.ToString(), ", Unshredded: ", unshredded.ToString());
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
@@ -44,10 +46,6 @@ void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,
                                         bool compressed_serialization) const {
-	// older versions cannot read shredded vectors - these are unshredded prior to serialization instead
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		return false;
-	}
 	serializer.WriteProperty(90, "vector_type", VectorType::SHREDDED_VECTOR);
 	serializer.WriteProperty(91, "shredded_type", shredded_data->GetType());
 	serializer.WriteObject(92, "shredded_data", [&](Serializer &object) {
@@ -66,7 +64,7 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deseria
 	if (shredded_type.id() != LogicalTypeId::STRUCT || StructType::GetChildCount(shredded_type) != 2) {
 		throw SerializationException("Shredded vector data must be a struct with two children");
 	}
-	Vector shredded_data(shredded_type, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+	Vector shredded_data(shredded_type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 	deserializer.ReadObject(92, "shredded_data", [&](Deserializer &obj) { shredded_data.Deserialize(obj, count); });
 	FlatVector::SetSize(shredded_data, count);
 	return make_buffer<ShreddedVectorBuffer>(shredded_data, count_t(count));
@@ -97,13 +95,13 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(const Logica
                                                                     idx_t count) const {
 	Vector *source = shredded_data.get();
 	// if a selection vector is provided, slice the shredded data first
-	unique_ptr<Vector> sliced;
+	std::unique_ptr<Vector> sliced;
 	if (sel.IsSet()) {
-		sliced = make_uniq<Vector>(*shredded_data, sel, count);
+		sliced = std::make_unique<Vector>(*shredded_data, sel, count);
 		source = sliced.get();
 	}
 	// unshred the (optionally sliced) vector
-	Vector unshredded_vector(LogicalType::VARIANT(), MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+	Vector unshredded_vector(LogicalType::VARIANT(), std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 	FlatVector::SetSize(unshredded_vector, count);
 	VariantUtils::UnshredVariantData(*source, unshredded_vector, count);
 	// now flatten the unshredded vector

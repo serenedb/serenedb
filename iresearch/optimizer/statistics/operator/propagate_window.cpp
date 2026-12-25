@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalWindow &window,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalWindow &window,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate to the child
 	node_stats = PropagateStatistics(window.children[0]);
 
@@ -44,7 +44,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalWind
 		// stats-dependent aggregates such as bitstring_agg receive their required statistics.
 		if (over_expr.AggregateFunction()) {
 			auto &agg_children = over_expr.GetChildrenMutable();
-			vector<BaseStatistics> child_stats;
+			std::vector<BaseStatistics> child_stats;
 			child_stats.reserve(agg_children.size());
 			for (auto &child : agg_children) {
 				auto stat = PropagateExpression(child);

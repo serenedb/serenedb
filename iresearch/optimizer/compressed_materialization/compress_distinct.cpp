@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-void CompressedMaterialization::CompressDistinct(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::CompressDistinct(std::unique_ptr<LogicalOperator> &op) {
 	auto &distinct = op->Cast<LogicalDistinct>();
 	auto &distinct_targets = distinct.distinct_targets;
 
@@ -21,6 +21,11 @@ void CompressedMaterialization::CompressDistinct(unique_ptr<LogicalOperator> &op
 				GetReferencedBindings(*order.expression, referenced_bindings);
 			} // LCOV_EXCL_STOP
 		}
+	}
+
+	const auto filtered_target = distinct.group_limit.FilterColumn();
+	if (filtered_target.IsValid()) {
+		GetReferencedBindings(*distinct_targets[filtered_target.GetIndex()], referenced_bindings);
 	}
 
 	// Create info for compression

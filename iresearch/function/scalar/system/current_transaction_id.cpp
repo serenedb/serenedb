@@ -5,7 +5,6 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/types/value.hpp"
 
-#include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -17,15 +16,15 @@ struct CurrentTransactionIdData : FunctionData {
 	}
 	Value transaction_id;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CurrentTransactionIdData>(transaction_id);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CurrentTransactionIdData>(transaction_id);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return transaction_id == other_p.Cast<CurrentTransactionIdData>().transaction_id;
 	}
 };
 
-unique_ptr<FunctionData> CurrentTransactionIdBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentTransactionIdBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	Value transaction_id;
 	if (context.transaction.HasActiveTransaction()) {
@@ -33,7 +32,7 @@ unique_ptr<FunctionData> CurrentTransactionIdBind(BindScalarFunctionInput &input
 	} else {
 		transaction_id = Value();
 	}
-	return make_uniq<CurrentTransactionIdData>(transaction_id);
+	return std::make_unique<CurrentTransactionIdData>(transaction_id);
 }
 
 void CurrentTransactionIdFunction(DataChunk &args, ExpressionState &state, Vector &result) {

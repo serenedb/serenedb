@@ -5,7 +5,6 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/compressed_materialization.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/list.hpp"
@@ -30,28 +29,28 @@
 
 namespace duckdb {
 
-StatisticsPropagator::StatisticsPropagator(Optimizer &optimizer_p, unique_ptr<LogicalOperator> &root_p,
+StatisticsPropagator::StatisticsPropagator(Optimizer &optimizer_p, std::unique_ptr<LogicalOperator> &root_p,
                                            StatisticsPropagationMode mode_p)
     : optimizer(optimizer_p), context(optimizer.context), mode(mode_p), root(root_p) {
 	root->ResolveOperatorTypes();
 }
 
-void StatisticsPropagator::ReplaceWithEmptyResult(unique_ptr<LogicalOperator> &node) {
-	node = make_uniq<LogicalEmptyResult>(std::move(node));
+void StatisticsPropagator::ReplaceWithEmptyResult(std::unique_ptr<LogicalOperator> &node) {
+	node = std::make_unique<LogicalEmptyResult>(std::move(node));
 	node->ResolveOperatorTypes();
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(LogicalOperator &node,
-                                                                   unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(LogicalOperator &node,
+                                                                   std::unique_ptr<LogicalOperator> &node_ptr) {
 	for (idx_t child_idx = 0; child_idx < node.children.size(); child_idx++) {
 		PropagateStatistics(node.children[child_idx]);
 	}
 	return nullptr;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalOperator &node,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
-	unique_ptr<NodeStatistics> result;
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalOperator &node,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
+	std::unique_ptr<NodeStatistics> result;
 	switch (node.type) {
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 		result = PropagateStatistics(node.Cast<LogicalAggregate>(), node_ptr);
@@ -119,7 +118,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalOper
 	return result;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(std::unique_ptr<LogicalOperator> &node_ptr) {
 	StackDepth::Check();
 	path.push_back(node_ptr);
 	auto result = PropagateStatistics(*node_ptr, node_ptr);
@@ -131,14 +130,14 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(unique_ptr<
 	return result;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCopyToFile &op,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCopyToFile &op,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	auto stats = PropagateChildren(op, node_ptr);
 	if (!op.function.copy_to_propagate_statistics || !op.bind_data || op.children.empty()) {
 		return stats;
 	}
 	auto bindings = op.children[0]->GetColumnBindings();
-	vector<optional_ptr<BaseStatistics>> column_stats(bindings.size());
+	std::vector<optional_ptr<BaseStatistics>> column_stats(bindings.size());
 	for (idx_t i = 0; i < bindings.size(); i++) {
 		auto entry = statistics_map.find(bindings[i]);
 		if (entry != statistics_map.end()) {
@@ -150,8 +149,8 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCopy
 	return stats;
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(Expression &expr,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(Expression &expr,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_AGGREGATE:
 		return PropagateExpression(expr.Cast<BoundAggregateExpression>(), expr_ptr);
@@ -177,17 +176,20 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(Expression 
 	default:
 		break;
 	}
-	ExpressionIterator::EnumerateChildren(expr, [&](unique_ptr<Expression> &child) { PropagateExpression(child); });
+	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &child) { PropagateExpression(child); });
 	return nullptr;
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(unique_ptr<Expression> &expr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(std::unique_ptr<Expression> &expr) {
 #ifdef D_ASSERT_IS_ENABLED
 	auto return_type = expr->GetReturnType();
 #endif
 	auto stats = PropagateExpression(*expr, expr);
 	D_ASSERT(expr->GetReturnType() != return_type || expr->GetReturnType().EqualsIncludingCollation(return_type));
-	if (Settings::Get<DebugVerifyStatsSetting>(context) && stats) {
+	if (!stats || expr->IsVolatile()) {
+		return nullptr;
+	}
+	SDB_IF_FAILURE("verify_stats") {
 		expr->SetVerificationStats(stats->ToUnique());
 	}
 	return stats;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -21,8 +20,9 @@ connection con1
 statement ok
 UPDATE test SET i=i+1;
 
+# serened's checkpoint runs while other transactions write, as the docs of CHECKPOINT say
 connection con2
-statement error Cannot CHECKPOINT: there are other write transactions
+statement ok
 CHECKPOINT
 
 connection con1
@@ -95,7 +95,8 @@ connection con5
 statement ok
 UPDATE test SET i=i+1 WHERE i > 3000 AND i < 4000
 
-statement error Cannot CHECKPOINT: there are other write transactions
+# as above
+statement ok
 CHECKPOINT
 
 query

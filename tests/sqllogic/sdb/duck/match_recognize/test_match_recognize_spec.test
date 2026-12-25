@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -9,7 +8,7 @@ control comparemode duckdb
 # sample data is the Ticker partition of 4.3, "Example of ONE ROW PER MATCH".
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 CREATE TABLE Ticker(Symbol VARCHAR, Tradeday DATE, Price INTEGER);
@@ -38,6 +37,7 @@ XYZ	1	60	35	45	45.8
 XYZ	2	45	43	70	51.4
 
 # 4.4 Example of ALL ROWS PER MATCH -> Table 3, "Results of ALL ROWS PER MATCH"
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.Matchno, M.Tradeday, M.Price, M.Classy, M.Startp, M.Bottomp, M.Endp, M.Avgp
 FROM Ticker MATCH_RECOGNIZE (
@@ -49,16 +49,16 @@ FROM Ticker MATCH_RECOGNIZE (
     DEFINE B AS B.Price < PREV(B.Price), C AS C.Price > PREV(C.Price)
 ) AS M ORDER BY M.Tradeday
 ----
-1	2009-06-09	60	A	60	35	45	45.8
-1	2009-06-10	49	B	60	35	45	45.8
-1	2009-06-11	40	B	60	35	45	45.8
-1	2009-06-12	35	B	60	35	45	45.8
-1	2009-06-15	45	C	60	35	45	45.8
-2	2009-06-17	45	A	45	43	70	51.4
-2	2009-06-18	43	B	45	43	70	51.4
-2	2009-06-19	47	C	45	43	70	51.4
-2	2009-06-22	52	C	45	43	70	51.4
-2	2009-06-23	70	C	45	43	70	51.4
+1	2009-06-09	60	a	60	35	45	45.8
+1	2009-06-10	49	b	60	35	45	45.8
+1	2009-06-11	40	b	60	35	45	45.8
+1	2009-06-12	35	b	60	35	45	45.8
+1	2009-06-15	45	c	60	35	45	45.8
+2	2009-06-17	45	a	45	43	70	51.4
+2	2009-06-18	43	b	45	43	70	51.4
+2	2009-06-19	47	c	45	43	70	51.4
+2	2009-06-22	52	c	45	43	70	51.4
+2	2009-06-23	70	c	45	43	70	51.4
 
 # 4.12.2 Handling empty matches -> Table 6, "Result of query permitting empty matches".
 # Note the match numbering: an empty match takes a number of its own, so the two non-empty matches
@@ -85,6 +85,7 @@ FROM Ticker MATCH_RECOGNIZE (
 11	NULL	NULL
 
 # 4.12.2 -> Table 7, "Results of query using SHOW EMPTY ROWS"
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.Matchno, M.Tradeday, M.Price, M.Classy, M.Lastp
 FROM Ticker MATCH_RECOGNIZE (
@@ -96,20 +97,21 @@ FROM Ticker MATCH_RECOGNIZE (
 ) AS M ORDER BY M.Tradeday
 ----
 1	2009-06-08	50	NULL	NULL
-2	2009-06-09	60	A	60
+2	2009-06-09	60	a	60
 3	2009-06-10	49	NULL	NULL
 4	2009-06-11	40	NULL	NULL
 5	2009-06-12	35	NULL	NULL
-6	2009-06-15	45	A	45
+6	2009-06-15	45	a	45
 7	2009-06-16	45	NULL	NULL
 8	2009-06-17	45	NULL	NULL
 9	2009-06-18	43	NULL	NULL
-10	2009-06-19	47	A	70
-10	2009-06-22	52	A	70
-10	2009-06-23	70	A	70
+10	2009-06-19	47	a	70
+10	2009-06-22	52	a	70
+10	2009-06-23	70	a	70
 11	2009-06-24	60	NULL	NULL
 
 # 4.12.2 -> Table 8, "Results of query using OMIT EMPTY ROWS". Note the gaps in the numbering.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.Matchno, M.Tradeday, M.Price, M.Classy
 FROM Ticker MATCH_RECOGNIZE (
@@ -119,13 +121,14 @@ FROM Ticker MATCH_RECOGNIZE (
     PATTERN (A*) DEFINE A AS A.Price > PREV(A.Price)
 ) AS M ORDER BY M.Tradeday
 ----
-2	2009-06-09	60	A
-6	2009-06-15	45	A
-10	2009-06-19	47	A
-10	2009-06-22	52	A
-10	2009-06-23	70	A
+2	2009-06-09	60	a
+6	2009-06-15	45	a
+10	2009-06-19	47	a
+10	2009-06-22	52	a
+10	2009-06-23	70	a
 
 # 4.12.3 Handling unmatched rows -> Table 9, "Results of ALL ROWS PER MATCH"
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.Matchno, M.Tradeday, M.Price, M.Classy, M.Startp, M.Avgp
 FROM Ticker MATCH_RECOGNIZE (
@@ -138,17 +141,17 @@ FROM Ticker MATCH_RECOGNIZE (
 ) AS M ORDER BY M.Tradeday
 ----
 NULL	2009-06-08	50	NULL	NULL	NULL
-1	2009-06-09	60	A	60	45.8
-1	2009-06-10	49	B	60	45.8
-1	2009-06-11	40	B	60	45.8
-1	2009-06-12	35	B	60	45.8
-1	2009-06-15	45	C	60	45.8
+1	2009-06-09	60	a	60	45.8
+1	2009-06-10	49	b	60	45.8
+1	2009-06-11	40	b	60	45.8
+1	2009-06-12	35	b	60	45.8
+1	2009-06-15	45	c	60	45.8
 NULL	2009-06-16	45	NULL	NULL	NULL
-2	2009-06-17	45	A	45	51.4
-2	2009-06-18	43	B	45	51.4
-2	2009-06-19	47	C	45	51.4
-2	2009-06-22	52	C	45	51.4
-2	2009-06-23	70	C	45	51.4
+2	2009-06-17	45	a	45	51.4
+2	2009-06-18	43	b	45	51.4
+2	2009-06-19	47	c	45	51.4
+2	2009-06-22	52	c	45	51.4
+2	2009-06-23	70	c	45	51.4
 NULL	2009-06-24	60	NULL	NULL	NULL
 
 # 5.6.3 FIRST and LAST -> the equalities the standard states for Table 15, with A on rows 1, 3, 5
@@ -193,6 +196,7 @@ CREATE TABLE Alt(i INTEGER, Price INTEGER);
 statement ok
 INSERT INTO Alt VALUES (1,10),(2,20),(3,15),(4,12),(5,18),(6,25);
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.i, M.mn, M.cls FROM Alt MATCH_RECOGNIZE (
     ORDER BY i MEASURES MATCH_NUMBER() AS mn, CLASSIFIER() AS cls
@@ -202,14 +206,15 @@ SELECT M.i, M.mn, M.cls FROM Alt MATCH_RECOGNIZE (
            B AS (MOD(MATCH_NUMBER(), 2) = 0 AND B.Price < PREV(B.Price))
 ) AS M ORDER BY M.i
 ----
-2	1	A
-3	2	B
-4	2	B
-5	3	A
-6	3	A
+2	1	a
+3	2	b
+4	2	b
+5	3	a
+6	3	a
 
 # 7.2.8 Infinite repetitions of empty matches: Perl's stopping rule, so (A??)* terminates and the
 # match is B alone rather than an unbounded run of empty matches
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT M.i, M.cls FROM Alt MATCH_RECOGNIZE (
     ORDER BY i MEASURES CLASSIFIER() AS cls
@@ -217,12 +222,12 @@ SELECT M.i, M.cls FROM Alt MATCH_RECOGNIZE (
     PATTERN ((A??)* B) DEFINE A AS false, B AS true
 ) AS M ORDER BY M.i
 ----
-1	B
-2	B
-3	B
-4	B
-5	B
-6	B
+1	b
+2	b
+3	b
+4	b
+5	b
+6	b
 
 # 5.6.4 Nesting FIRST and LAST within PREV or NEXT -> Table 16, "Data set and mappings for nesting
 # example". The standard walks the evaluation of PREV (LAST (A.Price + A.Tax, 1), 3) through: the rows

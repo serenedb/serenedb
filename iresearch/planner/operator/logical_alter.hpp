@@ -19,21 +19,21 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_ALTER;
 
 public:
-	explicit LogicalAlter(unique_ptr<AlterInfo> info);
+	explicit LogicalAlter(std::unique_ptr<AlterInfo> info);
 	~LogicalAlter() override;
 
-	unique_ptr<AlterInfo> info;
+	std::unique_ptr<AlterInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalAlter(unique_ptr<ParseInfo> info);
+	explicit LogicalAlter(std::unique_ptr<ParseInfo> info);
 };
 
 } // namespace duckdb

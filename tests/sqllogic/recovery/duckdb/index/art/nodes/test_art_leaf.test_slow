@@ -226,8 +226,10 @@ SELECT count(id_var) FROM tbl_grow_shrink WHERE id_point = ${i};
 ----
 1
 
+# serened's rowids don't follow insertion order once a restart rebuilds the table
+# (https://github.com/serenedb/serenedb/issues/2105): the oldest row is the one with the smallest id_point
 statement ok
-DELETE FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
+DELETE FROM tbl_grow_shrink WHERE id_point = (SELECT min(id_point) FROM tbl_grow_shrink);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

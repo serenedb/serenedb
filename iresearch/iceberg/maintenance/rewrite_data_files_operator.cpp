@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
@@ -14,11 +15,13 @@
 #include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_executor.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
 
-static vector<LogicalType> RewriteResultTypes() {
+static std::vector<LogicalType> RewriteResultTypes() {
 	return {LogicalType::BIGINT, LogicalType::BIGINT, LogicalType::BIGINT};
 }
 
@@ -37,9 +40,9 @@ struct RewriteDataFilesGlobalState : public GlobalSinkState {
 
 	ClientContext &context;
 	RewritePlan plan;
-	mutex lock;
+	absl::Mutex lock;
 	IcebergInsertGlobalState insert_state;
-	vector<string> produced_paths;
+	std::vector<std::string> produced_paths;
 	RewriteExecutionResult result;
 	bool committed = false;
 };
@@ -67,15 +70,15 @@ void LogicalRewriteDataFiles::ResolveTypes() {
 	types = RewriteResultTypes();
 }
 
-vector<ColumnBinding> LogicalRewriteDataFiles::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalRewriteDataFiles::GetColumnBindings() {
 	return GenerateColumnBindings(TableIndex(bind_index), 3);
 }
 
-vector<TableIndex> LogicalRewriteDataFiles::GetTableIndex() const {
+std::vector<TableIndex> LogicalRewriteDataFiles::GetTableIndex() const {
 	return {TableIndex(bind_index)};
 }
 
-string LogicalRewriteDataFiles::GetName() const {
+std::string LogicalRewriteDataFiles::GetName() const {
 	return "ICEBERG_REWRITE_DATA_FILES";
 }
 
@@ -137,12 +140,12 @@ void PhysicalRewriteDataFiles::BuildPipelines(Pipeline &current, MetaPipeline &m
 	child_meta_pipeline.Build(children[0].get());
 }
 
-unique_ptr<GlobalSinkState> PhysicalRewriteDataFiles::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<RewriteDataFilesGlobalState>(context, plan);
+std::unique_ptr<GlobalSinkState> PhysicalRewriteDataFiles::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<RewriteDataFilesGlobalState>(context, plan);
 }
 
-unique_ptr<LocalSinkState> PhysicalRewriteDataFiles::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<RewriteDataFilesLocalState>();
+std::unique_ptr<LocalSinkState> PhysicalRewriteDataFiles::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<RewriteDataFilesLocalState>();
 }
 
 SinkResultType PhysicalRewriteDataFiles::Sink(ExecutionContext &context, DataChunk &chunk,
@@ -152,10 +155,11 @@ SinkResultType PhysicalRewriteDataFiles::Sink(ExecutionContext &context, DataChu
 	auto table_name = gstate.plan.table_name.Name().GetIdentifierName();
 
 	{
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		gstate.insert_state.AddFiles(chunk, table_name, table_info.table_metadata);
+		irs::containers::ReserveMore(gstate.produced_paths, chunk.size());
 		for (idx_t row = 0; row < chunk.size(); row++) {
-			auto produced_file = chunk.GetValue(0, row).GetValue<string>();
+			auto produced_file = chunk.GetValue(0, row).GetValue<std::string>();
 			if (produced_file.empty()) {
 				throw InternalException("iceberg_rewrite_data_files: COPY returned an empty file path");
 			}
@@ -169,7 +173,7 @@ SinkFinalizeType PhysicalRewriteDataFiles::Finalize(Pipeline &pipeline, Event &e
                                                     OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<RewriteDataFilesGlobalState>();
 	{
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		if (gstate.insert_state.written_files.empty()) {
 			throw InternalException(
 			    "iceberg_rewrite_data_files: COPY returned no written files for selected candidates");
@@ -184,11 +188,11 @@ SinkFinalizeType PhysicalRewriteDataFiles::Finalize(Pipeline &pipeline, Event &e
 	return SinkFinalizeType::READY;
 }
 
-unique_ptr<GlobalSourceState> PhysicalRewriteDataFiles::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalRewriteDataFiles::GetGlobalSourceState(ClientContext &context) const {
 	if (children.empty()) {
-		return make_uniq<RewriteDataFilesGlobalSourceState>(context, plan);
+		return std::make_unique<RewriteDataFilesGlobalSourceState>(context, plan);
 	}
-	return make_uniq<RewriteDataFilesGlobalSourceState>();
+	return std::make_unique<RewriteDataFilesGlobalSourceState>();
 }
 
 SourceResultType PhysicalRewriteDataFiles::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -214,13 +218,13 @@ SourceResultType PhysicalRewriteDataFiles::GetDataInternal(ExecutionContext &con
 	return SourceResultType::FINISHED;
 }
 
-string PhysicalRewriteDataFiles::GetName() const {
+std::string PhysicalRewriteDataFiles::GetName() const {
 	return "ICEBERG_REWRITE_DATA_FILES";
 }
 
-InsertionOrderPreservingMap<string> PhysicalRewriteDataFiles::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["Selected Files"] = std::to_string(plan.selected_candidates.size());
+InsertionOrderPreservingMap<std::string> PhysicalRewriteDataFiles::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Selected Files"] = absl::StrCat(plan.selected_candidates.size());
 	return result;
 }
 

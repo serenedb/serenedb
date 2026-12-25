@@ -35,7 +35,7 @@ optional_ptr<const RelationStats> RelationStatsExtractor::Extract(LogicalOperato
 	return inserted.first->second;
 }
 
-optional<RelationStats> RelationStatsExtractor::ExtractInternal(LogicalOperator &op) {
+std::optional<RelationStats> RelationStatsExtractor::ExtractInternal(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		return ExtractCTERef(op.Cast<LogicalCTERef>());
 	}
@@ -43,7 +43,7 @@ optional<RelationStats> RelationStatsExtractor::ExtractInternal(LogicalOperator 
 		return RelationStatisticsHelper::ExtractExplainStats(op);
 	}
 
-	vector<reference<const RelationStats>> child_stats;
+	std::vector<std::reference_wrapper<const RelationStats>> child_stats;
 	child_stats.reserve(op.children.size());
 	for (auto &child : op.children) {
 		auto stats = Extract(*child);
@@ -55,7 +55,7 @@ optional<RelationStats> RelationStatsExtractor::ExtractInternal(LogicalOperator 
 	return RelationStatisticsHelper::ExtractOperatorStats(op, context, child_stats);
 }
 
-optional<RelationStats> RelationStatsExtractor::ExtractCTERef(LogicalCTERef &cte_ref) {
+std::optional<RelationStats> RelationStatsExtractor::ExtractCTERef(LogicalCTERef &cte_ref) {
 	if (cte_ref.is_recurring || !cte_callback) {
 		return {};
 	}

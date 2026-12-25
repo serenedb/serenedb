@@ -25,18 +25,18 @@ public:
 	//! Constructor for new CSV Files, we must initialize the buffer manager and the state machine
 	//! Path to this file
 	CSVFileScan(ClientContext &context, const OpenFileInfo &file, CSVReaderOptions options,
-	            const MultiFileOptions &file_options, const vector<Identifier> &names, const vector<LogicalType> &types,
+	            const MultiFileOptions &file_options, const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
 	            CSVSchema &file_schema, bool per_file_single_threaded,
-	            shared_ptr<CSVBufferManager> buffer_manager = nullptr, bool fixed_schema = false);
+	            std::shared_ptr<CSVBufferManager> buffer_manager = nullptr, bool fixed_schema = false);
 
 public:
-	void SetNamesAndTypes(const vector<Identifier> &names, const vector<LogicalType> &types);
+	void SetNamesAndTypes(const std::vector<Identifier> &names, const std::vector<LogicalType> &types);
 
 public:
 	//! How far along we are in reading this file
 	double GetProgressInFile(ClientContext &context);
 
-	const string &GetFileName() const {
+	const std::string &GetFileName() const {
 		return file.path;
 	}
 	void AddVirtualColumn(column_t virtual_column_id);
@@ -44,8 +44,8 @@ public:
 	idx_t GetFileIndex() const {
 		return file_list_idx.GetIndex();
 	}
-	const vector<string> &GetNames();
-	const vector<LogicalType> &GetTypes();
+	const std::vector<std::string> &GetNames();
+	const std::vector<LogicalType> &GetTypes();
 	void Finish();
 
 	//! Initialize the actual names and types to be scanned from the file
@@ -57,30 +57,30 @@ public:
 	//! The index of this file within the scan it is part of - it identifies the file in the rejects tables
 	optional_idx file_list_idx;
 	//! The columns of this file
-	vector<MultiFileColumnDefinition> columns;
+	std::vector<MultiFileColumnDefinition> columns;
 	//! The columns that are read from this file, in the order they are emitted
 	MultiFileLocalColumnIds<MultiFileLocalColumnId> column_ids;
 	//! The types the columns must be read as, when they differ from the types this file has
-	unordered_map<column_t, LogicalType> cast_map;
+	irs::containers::NodeHashMap<column_t, LogicalType> cast_map;
 	//! Buffer Manager for the CSV File
-	shared_ptr<CSVBufferManager> buffer_manager;
+	std::shared_ptr<CSVBufferManager> buffer_manager;
 	//! State Machine for this file
-	shared_ptr<CSVStateMachine> state_machine;
+	std::shared_ptr<CSVStateMachine> state_machine;
 	//! How many bytes were read up to this point
-	atomic<idx_t> bytes_read {0};
+	std::atomic<idx_t> bytes_read {0};
 	//! The progress of a compressed file is estimated - keeps it monotonic
 	MonotonicProgress compressed_progress;
 	//! Size of this file
 	idx_t file_size;
 	//! Line Info used in error messages
-	shared_ptr<CSVErrorHandler> error_handler;
+	std::shared_ptr<CSVErrorHandler> error_handler;
 	//! Whether or not this is an on-disk file
 	bool on_disk_file = true;
 
-	vector<LogicalType> file_types;
+	std::vector<LogicalType> file_types;
 
 	//! Variables to handle projection pushdown
-	set<idx_t> projected_columns;
+	std::set<idx_t> projected_columns;
 	std::vector<std::pair<idx_t, idx_t>> projection_ids;
 
 	//! Options for this CSV Reader
@@ -89,7 +89,7 @@ public:
 	idx_t file_row_number_idx = DConstants::INVALID_INDEX;
 
 private:
-	vector<string> names;
-	vector<LogicalType> types;
+	std::vector<std::string> names;
+	std::vector<LogicalType> types;
 };
 } // namespace duckdb

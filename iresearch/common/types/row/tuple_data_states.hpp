@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -35,17 +36,17 @@ enum class TupleDataPinProperties : uint8_t {
 //! The benefit of this is that we aren't doing any other heap allocations than the one vector.
 //! For unordered_map, we would get a heap allocation for every inserted entry.
 class buffer_handle_map_t {
-	using iterator = unsafe_vector<pair<uint32_t, BufferHandle>>::iterator;
+	using iterator = std::vector<std::pair<uint32_t, BufferHandle>>::iterator;
 
 public:
 	buffer_handle_map_t() {
 	}
 
 public:
-	pair<iterator, bool> emplace(const uint32_t &id, BufferHandle &&handle) {
+	std::pair<iterator, bool> emplace(const uint32_t &id, BufferHandle &&handle) {
 		D_ASSERT(find(id) == end()); // Should have been checked by the caller
 		handles.emplace_back(id, std::move(handle));
-		return make_pair(--end(), true);
+		return std::make_pair(--end(), true);
 	}
 
 	iterator erase(const iterator &it) {
@@ -70,11 +71,16 @@ public:
 		return handles.end();
 	}
 
+	bool empty() const {
+		return handles.empty();
+	}
+
 	void clear() {
 		handles.clear();
 	}
 
-	void acquire_handles(vector<BufferHandle> &pins) {
+	void acquire_handles(std::vector<BufferHandle> &pins) {
+		irs::containers::ReserveMore(pins, handles.size());
 		for (auto &handle : handles) {
 			pins.emplace_back(std::move(handle.second));
 		}
@@ -82,7 +88,7 @@ public:
 	}
 
 private:
-	unsafe_vector<pair<uint32_t, BufferHandle>> handles;
+	std::vector<std::pair<uint32_t, BufferHandle>> handles;
 };
 
 struct TupleDataPinState {
@@ -111,31 +117,29 @@ struct TupleDataVectorFormat {
 	SelectionVector original_owned_sel;
 
 	UnifiedVectorFormat unified;
-	vector<TupleDataVectorFormat> children;
-	unique_ptr<CombinedListData> combined_list_data;
+	std::vector<TupleDataVectorFormat> children;
+	std::unique_ptr<CombinedListData> combined_list_data;
 
 	// Optional: only used for ArrayVector to fake being a list vector
-	unsafe_unique_array<list_entry_t> array_list_entries;
+	std::unique_ptr<list_entry_t[]> array_list_entries;
 };
 
 struct TupleDataChunkState {
-	vector<TupleDataVectorFormat> vector_data;
-	vector<column_t> column_ids;
+	std::vector<TupleDataVectorFormat> vector_data;
+	std::vector<column_t> column_ids;
 
 	Vector row_locations = Vector(LogicalType::POINTER);
 	Vector heap_locations = Vector(LogicalType::POINTER);
 	Vector heap_sizes = Vector(LogicalType::UBIGINT);
 
-	optional_ptr<mutex> chunk_lock;
+	optional_ptr<absl::Mutex> chunk_lock;
 
 	SelectionVector utility = SelectionVector(STANDARD_VECTOR_SIZE);
 
-	vector<unique_ptr<Vector>> cached_cast_vectors;
-	vector<unique_ptr<VectorCache>> cached_cast_vector_cache;
+	std::vector<std::unique_ptr<Vector>> cached_cast_vectors;
+	std::vector<std::unique_ptr<VectorCache>> cached_cast_vector_cache;
 
-	//! Re-usable arrays used while building buffer space
-	unsafe_vector<reference<TupleDataChunkPart>> chunk_parts;
-	unsafe_vector<pair<idx_t, idx_t>> chunk_part_indices;
+	std::vector<std::reference_wrapper<TupleDataChunkPart>> chunk_parts;
 
 	void ResetForScan() {
 		column_ids.clear();
@@ -143,7 +147,6 @@ struct TupleDataChunkState {
 		cached_cast_vectors.clear();
 		cached_cast_vector_cache.clear();
 		chunk_parts.clear();
-		chunk_part_indices.clear();
 	}
 };
 
@@ -152,9 +155,46 @@ struct SortKeyPayloadState {
 	SortKeyType sort_key_type;
 };
 
+struct TupleDataCursorSpace {
+	void Assign(const data_ptr_t begin, const idx_t size) {
+		next = begin;
+		limit = begin + size;
+		committed_end = begin;
+	}
+	data_ptr_t Take(const idx_t size) {
+		D_ASSERT(next + size <= limit);
+		const auto result = next;
+		next += size;
+		return result;
+	}
+	idx_t Free() const {
+		return idx_t(limit - next);
+	}
+	idx_t Uncommitted() const {
+		return idx_t(next - committed_end);
+	}
+
+	data_ptr_t next = nullptr;
+	data_ptr_t limit = nullptr;
+	data_ptr_t committed_end = nullptr;
+};
+
+struct TupleDataCursor {
+	bool Fits(const idx_t heap_size) const {
+		return rows.next != rows.limit && heap_size <= heap.Free();
+	}
+	idx_t UncommittedBytes() const {
+		return rows.Uncommitted() + heap.Uncommitted();
+	}
+
+	TupleDataCursorSpace rows;
+	TupleDataCursorSpace heap;
+};
+
 struct TupleDataAppendState {
 	TupleDataPinState pin_state;
 	TupleDataChunkState chunk_state;
+	TupleDataCursor cursor;
 };
 
 struct TupleDataScanState {
@@ -173,7 +213,7 @@ struct TupleDataScanState {
 
 struct TupleDataParallelScanState {
 	TupleDataScanState scan_state;
-	mutex lock;
+	absl::Mutex lock;
 };
 
 using TupleDataLocalScanState = TupleDataScanState;

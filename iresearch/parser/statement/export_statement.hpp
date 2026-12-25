@@ -18,17 +18,17 @@ public:
 	static constexpr const StatementType TYPE = StatementType::EXPORT_STATEMENT;
 
 public:
-	explicit ExportStatement(unique_ptr<CopyInfo> info);
+	explicit ExportStatement(std::unique_ptr<CopyInfo> info);
 
-	unique_ptr<CopyInfo> info;
-	string database;
+	std::unique_ptr<CopyInfo> info;
+	std::string database;
 
 protected:
 	ExportStatement(const ExportStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

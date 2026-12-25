@@ -72,7 +72,7 @@ CsvEncodeScratch::~CsvEncodeScratch() = default;
 namespace {
 
 TextColumn BindCsvColumn(CsvColumnState &state, Vector &vector, idx_t count) {
-	vector.ToUnifiedFormat(count, state.data);
+	vector.ToUnifiedFormat(state.data);
 	const auto &type = vector.GetType();
 	if (type.id() == LogicalTypeId::VARCHAR) {
 		TextQuotedFraming framing;
@@ -125,7 +125,7 @@ void CsvEncodeChunk(const CsvEncoding &encoding, DataChunk &input, message::Buff
 	writer.Commit(false);
 }
 
-void CsvWriteHeader(CsvQuoting quoting, char delimiter, const vector<bool> &force_quote,
+void CsvWriteHeader(CsvQuoting quoting, char delimiter, const std::vector<bool> &force_quote,
                     std::span<const Identifier> names, message::Writer &writer) {
 	for (idx_t i = 0; i < names.size(); i++) {
 		if (i > 0) {
@@ -143,7 +143,7 @@ void CsvWriteHeader(CsvQuoting quoting, char delimiter, const vector<bool> &forc
 	}
 }
 
-void CsvEncodeHeader(const CsvEncoding &encoding, const vector<Identifier> &names, message::Buffer &out) {
+void CsvEncodeHeader(const CsvEncoding &encoding, const std::vector<Identifier> &names, message::Buffer &out) {
 	message::Writer writer(out);
 	CsvWriteHeader(QuotingOf(encoding, false), encoding.delimiter, encoding.force_quote, names, writer);
 	writer.Commit(false);

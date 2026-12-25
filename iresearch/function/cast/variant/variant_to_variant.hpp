@@ -99,7 +99,7 @@ struct VariantToVariantSizeAnalyzer {
 
 	static uint32_t VisitString(const string_t &str, AnalyzeState &state) {
 		auto length = static_cast<uint32_t>(str.GetSize());
-		return GetVarintSize(length) + length;
+		return EncodingUtil::LEB128Size(length) + length;
 	}
 
 	static uint32_t VisitBlob(const string_t &blob, AnalyzeState &state) {
@@ -117,16 +117,16 @@ struct VariantToVariantSizeAnalyzer {
 
 	template <typename T>
 	static uint32_t VisitDecimal(T, uint32_t width, uint32_t scale, AnalyzeState &state) {
-		uint32_t size = GetVarintSize(width) + GetVarintSize(scale);
+		uint32_t size = EncodingUtil::LEB128Size(width) + EncodingUtil::LEB128Size(scale);
 		size += sizeof(T);
 		return size;
 	}
 
 	static uint32_t VisitArray(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &nested_data,
 	                           idx_t depth, AnalyzeState &state) {
-		uint32_t size = GetVarintSize(nested_data.child_count);
+		uint32_t size = EncodingUtil::LEB128Size(nested_data.child_count);
 		if (nested_data.child_count) {
-			size += GetVarintSize(nested_data.children_idx + state.children_offset);
+			size += EncodingUtil::LEB128Size(nested_data.children_idx + state.children_offset);
 		}
 		return size;
 	}
@@ -137,7 +137,7 @@ struct VariantToVariantSizeAnalyzer {
 	}
 
 	static uint32_t VisitDefault(VariantLogicalType type_id, const_data_ptr_t, AnalyzeState &) {
-		throw InternalException("Unrecognized VariantLogicalType: %s", EnumUtil::ToString(type_id));
+		throw InternalException("Unrecognized VariantLogicalType: %s", magic_enum::enum_name(type_id));
 	}
 };
 
@@ -201,7 +201,7 @@ struct VariantToVariantDataWriter {
 
 	static void VisitString(const string_t &str, WriteState &state) {
 		auto length = str.GetSize();
-		state.blob_size += VarintEncode(length, state.GetDestination());
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), length);
 		memcpy(state.GetDestination(), str.GetData(), length);
 		state.blob_size += length;
 	}
@@ -220,19 +220,20 @@ struct VariantToVariantDataWriter {
 
 	template <typename T>
 	static void VisitDecimal(T val, uint32_t width, uint32_t scale, WriteState &state) {
-		state.blob_size += VarintEncode(width, state.GetDestination());
-		state.blob_size += VarintEncode(scale, state.GetDestination());
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), width);
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), scale);
 		Store<T>(val, state.GetDestination());
 		state.blob_size += sizeof(T);
 	}
 
 	static void VisitArray(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &nested_data,
 	                       idx_t depth, WriteState &state) {
-		state.blob_size += VarintEncode(nested_data.child_count, state.GetDestination());
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), nested_data.child_count);
 		if (nested_data.child_count) {
 			//! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require more bits
 			//! That's the reason we have to rewrite the data in VARIANT->VARIANT cast
-			state.blob_size += VarintEncode(nested_data.children_idx + state.children_offset, state.GetDestination());
+			state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(),
+			                                                      nested_data.children_idx + state.children_offset);
 		}
 	}
 
@@ -242,7 +243,7 @@ struct VariantToVariantDataWriter {
 	}
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, WriteState &) {
-		throw InternalException("Unrecognized VariantLogicalType: %s", EnumUtil::ToString(type_id));
+		throw InternalException("Unrecognized VariantLogicalType: %s", magic_enum::enum_name(type_id));
 	}
 };
 

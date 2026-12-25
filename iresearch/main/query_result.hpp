@@ -21,6 +21,8 @@
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <functional>
 #include <type_traits>
 
@@ -36,8 +38,8 @@ class QueryResult;
 class BaseQueryResult {
 public:
 	//! Creates a successful query result with the specified names and types
-	DUCKDB_API BaseQueryResult(StatementType statement_type, StatementProperties properties, vector<LogicalType> types,
-	                           vector<Identifier> names);
+	DUCKDB_API BaseQueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types,
+	                           std::vector<Identifier> names);
 	//! Creates an unsuccessful query result with error condition
 	DUCKDB_API explicit BaseQueryResult(ErrorData error);
 	DUCKDB_API virtual ~BaseQueryResult();
@@ -48,14 +50,14 @@ public:
 	//! Returns the properties of the statement that created this result
 	DUCKDB_API const StatementProperties &GetStatementProperties() const;
 	//! Returns the SQL types of the result
-	DUCKDB_API const vector<LogicalType> &GetTypes() const;
+	DUCKDB_API const std::vector<LogicalType> &GetTypes() const;
 	//! Returns the names of the result
-	DUCKDB_API const vector<Identifier> &GetNames() const;
+	DUCKDB_API const std::vector<Identifier> &GetNames() const;
 	//! Returns the number of columns in the result
 	DUCKDB_API idx_t ColumnCount() const;
 
-	[[noreturn]] DUCKDB_API void ThrowError(const string &prepended_message = "") const;
-	DUCKDB_API void ThrowIfError(const string &prepended_message = "") const;
+	[[noreturn]] DUCKDB_API void ThrowError(const std::string &prepended_message = "") const;
+	DUCKDB_API void ThrowIfError(const std::string &prepended_message = "") const;
 	DUCKDB_API void SetError(ErrorData error);
 	DUCKDB_API bool HasError() const;
 	DUCKDB_API const ExceptionType &GetErrorType() const;
@@ -68,9 +70,9 @@ private:
 	//! Properties of the statement
 	StatementProperties properties;
 	//! The SQL types of the result
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The names of the result
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	//! Whether or not execution was successful
 	bool success;
 	//! The error (in case execution was not successful)
@@ -88,16 +90,16 @@ class QueryResult : public BaseQueryResult {
 
 public:
 	//! Creates the handle of a freshly submitted query
-	DUCKDB_API QueryResult(shared_ptr<ClientContext> context, PreparedStatementData &statement,
-	                       vector<LogicalType> types, ClientProperties client_properties,
-	                       shared_ptr<BufferedData> buffer);
+	DUCKDB_API QueryResult(std::shared_ptr<ClientContext> context, PreparedStatementData &statement,
+	                       std::vector<LogicalType> types, ClientProperties client_properties,
+	                       std::shared_ptr<BufferedData> buffer);
 	//! Creates a detached result over an existing, finalized collection
-	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, vector<Identifier> names,
-	                       unique_ptr<ColumnDataCollection> collection, ClientProperties client_properties);
+	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<Identifier> names,
+	                       std::unique_ptr<ColumnDataCollection> collection, ClientProperties client_properties);
 	//! Creates a detached result over an existing, finalized retained collection of any format
-	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, vector<LogicalType> types,
-	                       vector<Identifier> names, unique_ptr<RetainedResultCollection> collection,
-	                       shared_ptr<ResultFormat> format, shared_ptr<ResultFormatGlobalState> format_state,
+	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types,
+	                       std::vector<Identifier> names, std::unique_ptr<RetainedResultCollection> collection,
+	                       std::shared_ptr<ResultFormat> format, std::shared_ptr<ResultFormatGlobalState> format_state,
 	                       ClientProperties client_properties);
 	//! Creates an unsuccessful query result with error condition
 	DUCKDB_API explicit QueryResult(ErrorData error);
@@ -106,19 +108,19 @@ public:
 	//! Properties from the client context
 	ClientProperties client_properties;
 	//! The next result (if any)
-	unique_ptr<QueryResult> next;
+	std::unique_ptr<QueryResult> next;
 
 public:
 	//! Deduplicate column names for interop with external libraries: a repeated name becomes the name, `separator`
 	//! and the lowest repetition number no column has. `can_rename` restricts which repeated names may be renamed -
 	//! a repeated name it rejects is left alone
-	static void DeduplicateColumns(vector<Identifier> &names,
+	static void DeduplicateColumns(std::vector<Identifier> &names,
 	                               const std::function<bool(const Identifier &)> &can_rename = nullptr,
-	                               const string &separator = ":");
-	static void DeduplicateColumns(vector<string> &names, const string &separator = ":");
+	                               const std::string &separator = ":");
+	static void DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
 	template <class NAME_OF, class RENAME, class CAN_RENAME>
 	static void DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
-	                             const string &separator) {
+	                             const std::string &separator) {
 		case_insensitive_set_t taken;
 		taken.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
@@ -127,14 +129,14 @@ public:
 		case_insensitive_set_t seen;
 		seen.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
-			const string &name = name_of(i);
+			const std::string &name = name_of(i);
 			if (seen.insert(name).second || !can_rename(i)) {
 				continue;
 			}
 			idx_t index = 1;
-			string renamed = name + separator + std::to_string(index);
+			auto renamed = absl::StrCat(name, separator, index);
 			while (!taken.insert(renamed).second) {
-				renamed = name + separator + std::to_string(++index);
+				renamed = absl::StrCat(name, separator, ++index);
 			}
 			seen.insert(renamed);
 			rename(i, std::move(renamed));
@@ -146,6 +148,7 @@ public:
 	//! waiting for the retention decision, and every further call returns READY, running nothing, until a
 	//! stream is opened or a retained-side call (Materialize, Complete, Collection, ...) is made.
 	DUCKDB_API QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
+	DUCKDB_API void OnFinished(std::function<void()> on_finished);
 	DUCKDB_API const ResultFormat &Format() const;
 	//! Blocking. Tells the engine to fully materialize the result. Participates in execution of the query.
 	DUCKDB_API void Complete();
@@ -156,7 +159,7 @@ public:
 	}
 	//! Blocking. Same as Collection() but takes ownership of the collection. The QueryResult is empty afterward.
 	template <class FORMAT = ChunkFormat>
-	unique_ptr<RetainedPayloadsOf<FORMAT>> TakeCollection() {
+	std::unique_ptr<RetainedPayloadsOf<FORMAT>> TakeCollection() {
 		PrepareCollected(FORMAT::NAME);
 		auto taken = collection->Cast<RetainedCollectionOf<FORMAT>>().Take();
 		collection.reset();
@@ -171,13 +174,13 @@ public:
 	DUCKDB_API idx_t RowCount();
 	//! Ends the query if it is still open. Idempotent.
 	DUCKDB_API void Close();
-	DUCKDB_API unique_ptr<QueryResult> TakeCollectorResult();
+	DUCKDB_API std::unique_ptr<QueryResult> TakeCollectorResult();
 
 	//! Returns the name of the column for the given index
 	DUCKDB_API const Identifier &ColumnName(idx_t index) const;
 	//! Copies the next unit, leaving the collection intact, and materializes the result first if needed
 	template <class FORMAT = ChunkFormat>
-	unique_ptr<typename FORMAT::T> Fetch() {
+	std::unique_ptr<typename FORMAT::T> Fetch() {
 		if constexpr (std::is_same<FORMAT, ChunkFormat>::value) {
 			auto chunk = FetchRaw();
 			if (!chunk) {
@@ -192,9 +195,9 @@ public:
 	}
 	//! Fetches a DataChunk from the query result. The vectors are not normalized and hence any vector types can be
 	//! returned. Will materialize the full result into a CDC if it hadn't yet. Chunk format only
-	DUCKDB_API unique_ptr<DataChunk> FetchRaw();
+	DUCKDB_API std::unique_ptr<DataChunk> FetchRaw();
 
-	bool TryFetchOrError(unique_ptr<DataChunk> &result, ErrorData &error) {
+	bool TryFetchOrError(std::unique_ptr<DataChunk> &result, ErrorData &error) {
 		try {
 			result = Fetch();
 			return !HasError();
@@ -218,7 +221,7 @@ public:
 	}
 
 private:
-	unique_ptr<ClientContextLock> LockContext();
+	std::unique_ptr<ClientContextLock> LockContext();
 	void CheckExecutableInternal(ClientContextLock &lock);
 	bool IsOpenInternal(ClientContextLock &lock);
 	//! Records that this result is no longer the connection's active query, the way an interrupt is
@@ -241,16 +244,16 @@ private:
 
 private:
 	//! The client context this result belongs to. Null once the query has ended
-	shared_ptr<ClientContext> context;
+	std::shared_ptr<ClientContext> context;
 	//! The buffer created for this query at submission. It carries the retention decision and, for
 	//! a stream, the units (null for a detached or an error result)
-	shared_ptr<BufferedData> buffer;
+	std::shared_ptr<BufferedData> buffer;
 	//! Set at construction; never null for a non-error result
-	shared_ptr<ResultFormat> format;
+	std::shared_ptr<ResultFormat> format;
 	//! Set at construction; never null for a non-error result
-	shared_ptr<ResultFormatGlobalState> format_state;
+	std::shared_ptr<ResultFormatGlobalState> format_state;
 	//! In the format's own storage, which also holds the fetch cursor
-	unique_ptr<RetainedResultCollection> collection;
+	std::unique_ptr<RetainedResultCollection> collection;
 
 private:
 	class QueryResultIterator;
@@ -279,7 +282,7 @@ private:
 		}
 
 	private:
-		shared_ptr<DataChunk> chunk;
+		std::shared_ptr<DataChunk> chunk;
 		idx_t row;
 	};
 	//! The row-based query result iterator. Invoking the
@@ -287,7 +290,7 @@ private:
 	public:
 		explicit QueryResultIterator(optional_ptr<QueryResult> result_p = nullptr) : result(result_p), base_row(0) {
 			if (result) {
-				current_row.chunk = shared_ptr<DataChunk>(result->Fetch().release());
+				current_row.chunk = std::shared_ptr<DataChunk>(result->Fetch().release());
 				if (!current_row.chunk) {
 					result = nullptr;
 				}
@@ -306,7 +309,7 @@ private:
 			current_row.row++;
 			if (current_row.row >= current_row.chunk->size()) {
 				base_row += current_row.chunk->size();
-				current_row.chunk = shared_ptr<DataChunk>(result->Fetch().release());
+				current_row.chunk = std::shared_ptr<DataChunk>(result->Fetch().release());
 				current_row.row = 0;
 				if (!current_row.chunk || current_row.chunk->size() == 0) {
 					// exhausted all rows

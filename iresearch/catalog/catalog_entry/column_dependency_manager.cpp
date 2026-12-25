@@ -1,7 +1,7 @@
 #include "iresearch/catalog/catalog_entry/column_dependency_manager.hpp"
 #include "iresearch/parser/column_definition.hpp"
-#include "iresearch/common/set.hpp"
-#include "iresearch/common/queue.hpp"
+#include <set>
+#include <queue>
 #include "iresearch/common/exception/binder_exception.hpp"
 
 namespace duckdb {
@@ -14,9 +14,9 @@ ColumnDependencyManager::~ColumnDependencyManager() {
 
 void ColumnDependencyManager::AddGeneratedColumn(const ColumnDefinition &column, const ColumnList &list) {
 	D_ASSERT(column.Generated());
-	vector<string> referenced_columns;
+	std::vector<std::string> referenced_columns;
 	column.GetListOfDependencies(referenced_columns);
-	vector<LogicalIndex> indices;
+	std::vector<LogicalIndex> indices;
 	for (auto &col : referenced_columns) {
 		if (!list.ColumnExists(Identifier(col))) {
 			throw BinderException("Column \"%s\" referenced by generated column does not exist", col);
@@ -27,7 +27,7 @@ void ColumnDependencyManager::AddGeneratedColumn(const ColumnDefinition &column,
 	return AddGeneratedColumn(column.Logical(), indices);
 }
 
-void ColumnDependencyManager::AddGeneratedColumn(LogicalIndex index, const vector<LogicalIndex> &indices, bool root) {
+void ColumnDependencyManager::AddGeneratedColumn(LogicalIndex index, const std::vector<LogicalIndex> &indices, bool root) {
 	if (indices.empty()) {
 		return;
 	}
@@ -81,9 +81,9 @@ bool ColumnDependencyManager::HasDependents(LogicalIndex index) const {
 	return true;
 }
 
-stack<LogicalIndex> ColumnDependencyManager::GetBindOrder(const ColumnList &columns) {
-	stack<LogicalIndex> bind_order;
-	queue<LogicalIndex> to_visit;
+std::stack<LogicalIndex> ColumnDependencyManager::GetBindOrder(const ColumnList &columns) {
+	std::stack<LogicalIndex> bind_order;
+	std::queue<LogicalIndex> to_visit;
 	logical_index_set_t visited;
 
 	for (auto &entry : direct_dependencies) {

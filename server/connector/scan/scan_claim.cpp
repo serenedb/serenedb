@@ -54,10 +54,7 @@ SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
                      uint64_t end) {
   const auto* mask = segment.Deleted();
-  return mask ? mask->CountInRange(
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
-              : 0;
+  return mask ? mask->CountInRange(begin, end) : 0;
 }
 
 UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
@@ -69,11 +66,11 @@ UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
 
 irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   const auto rows = RowsOf(unit);
+  const irs::doc_id_t begin = rows.begin;
+  const irs::doc_id_t end = rows.end;
   return {
-    .begin = irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.begin),
-    .end = rows.end == reader[unit.seg].Docs()
-             ? irs::doc_limits::eof()
-             : irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.end),
+    .begin = begin,
+    .end = rows.end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
   };
 }
 
@@ -279,7 +276,7 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
   return best;
 }
 
-duckdb::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
+std::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
   const ScanGlobalState& g) {
   const auto& order = *g.Bind().scan_order;
   const bool descending = order.order_type == duckdb::OrderType::DESCENDING;
@@ -316,7 +313,7 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
   if (version != bound.version) {
     duckdb::Value constant;
     {
-      duckdb::lock_guard<duckdb::mutex> lock{dyn->lock};
+      absl::ReaderMutexLock lock{dyn->lock};
       constant = dyn->constant;
     }
     if (constant.type() != g.order_type) {
@@ -460,13 +457,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
-  uint64_t rows = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& segment = g.segments[seg];
     segment.groups = SegmentRowGroups{g.reader[seg], g.rg_size};
-    segment.first_row = rows;
     row_groups += segment.groups.Count();
-    rows += g.reader[seg].LiveDocs();
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
@@ -538,9 +532,12 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   uint64_t rgs = 0;
   uint64_t whole = 0;
   uint64_t whole_docs = 0;
+  uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     auto& segment = g.segments[seg];
     const auto& sub = g.reader[seg];
+    segment.first_row = rows;
+    rows += sub.LiveDocs();
     const auto& groups = segment.groups;
     const auto count = groups.Count();
     const bool split =
@@ -548,7 +545,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
-      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls, false);
+      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);
       if (cls.segment_dead) {
         continue;
       }
@@ -635,6 +632,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       return false;
     }
   }
+  l.batch = claimed.next;
   l.unit = g.units.At(l.claimed_run, claimed.next++);
   l.has_unit = true;
   l.rg_units += l.unit.live;

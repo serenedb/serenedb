@@ -6,14 +6,14 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
-    PEGTransformer &transformer, optional<CommonTableExpressionMap> with_clause,
-    const optional<OnConflictAction> &or_action, unique_ptr<BaseTableRef> insert_target,
-    const optional<InsertColumnOrder> &by_name_or_position, const optional<vector<string>> &insert_column_list,
-    const optional<bool> &overriding_clause, InsertValues insert_values,
-    optional<unique_ptr<OnConflictInfo>> on_conflict_clause,
-    optional<vector<unique_ptr<ParsedExpression>>> returning_clause) {
-	auto result = make_uniq<InsertStatement>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
+    PEGTransformer &transformer, std::optional<CommonTableExpressionMap> with_clause,
+    const std::optional<OnConflictAction> &or_action, std::unique_ptr<BaseTableRef> insert_target,
+    const std::optional<InsertColumnOrder> &by_name_or_position, const std::optional<std::vector<std::string>> &insert_column_list,
+    const std::optional<bool> &overriding_clause, InsertValues insert_values,
+    std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
+    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> returning_clause) {
+	auto result = std::make_unique<InsertStatement>();
 	auto &node = *result->node;
 	if (with_clause) {
 		node.cte_map = std::move(*with_clause);
@@ -26,6 +26,10 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
 	if (!node.columns.empty() && insert_values.default_values) {
 		throw ParserException(
 		    "You can not provide both a column list and DEFAULT VALUES, please remove one of the two");
+	}
+	if (overriding_clause && insert_values.default_values) {
+		throw ParserException("OVERRIDING SYSTEM|USER VALUE can not be combined with DEFAULT VALUES, "
+		                      "please remove one of the two");
 	}
 	if (insert_values.default_values) {
 		node.default_values = true;
@@ -43,7 +47,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
 		node.on_conflict_info = std::move(*on_conflict_clause);
 		node.table_ref = std::move(insert_target);
 	} else if (action != OnConflictAction::THROW) {
-		auto on_conflict_info = make_uniq<OnConflictInfo>();
+		auto on_conflict_info = std::make_unique<OnConflictInfo>();
 		on_conflict_info->action_type = action;
 		node.on_conflict_info = std::move(on_conflict_info);
 		node.table_ref = std::move(insert_target);
@@ -70,9 +74,9 @@ OnConflictAction PEGTransformerFactory::TransformInsertOrIgnore(PEGTransformer &
 	return OnConflictAction::NOTHING;
 }
 
-unique_ptr<BaseTableRef> PEGTransformerFactory::TransformInsertTarget(PEGTransformer &transformer,
-                                                                      unique_ptr<BaseTableRef> base_table_name,
-                                                                      const optional<Identifier> &insert_alias) {
+std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformInsertTarget(PEGTransformer &transformer,
+                                                                      std::unique_ptr<BaseTableRef> base_table_name,
+                                                                      const std::optional<Identifier> &insert_alias) {
 	if (insert_alias) {
 		base_table_name->alias = *insert_alias;
 	}
@@ -83,10 +87,10 @@ Identifier PEGTransformerFactory::TransformInsertAlias(PEGTransformer &transform
 	return identifier;
 }
 
-unique_ptr<OnConflictInfo>
+std::unique_ptr<OnConflictInfo>
 PEGTransformerFactory::TransformOnConflictClause(PEGTransformer &transformer,
-                                                 optional<OnConflictExpressionTarget> on_conflict_target,
-                                                 unique_ptr<OnConflictInfo> on_conflict_action) {
+                                                 std::optional<OnConflictExpressionTarget> on_conflict_target,
+                                                 std::unique_ptr<OnConflictInfo> on_conflict_action) {
 	if (on_conflict_target) {
 		on_conflict_action->indexed_columns = on_conflict_target->indexed_columns;
 		if (on_conflict_target->where_clause) {
@@ -98,8 +102,8 @@ PEGTransformerFactory::TransformOnConflictClause(PEGTransformer &transformer,
 
 OnConflictExpressionTarget
 PEGTransformerFactory::TransformOnConflictExpressionTarget(PEGTransformer &transformer,
-                                                           const vector<string> &column_id_list,
-                                                           optional<unique_ptr<ParsedExpression>> where_clause) {
+                                                           const std::vector<std::string> &column_id_list,
+                                                           std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
 	OnConflictExpressionTarget result;
 	result.indexed_columns = StringsToIdentifiers(column_id_list);
 	if (where_clause) {
@@ -113,11 +117,11 @@ OnConflictExpressionTarget PEGTransformerFactory::TransformOnConflictIndexTarget
 	throw NotImplementedException("ON CONSTRAINT conflict target is not supported yet");
 }
 
-unique_ptr<OnConflictInfo>
+std::unique_ptr<OnConflictInfo>
 PEGTransformerFactory::TransformOnConflictUpdate(PEGTransformer &transformer,
-                                                 unique_ptr<UpdateSetInfo> update_set_clause,
-                                                 optional<unique_ptr<ParsedExpression>> where_clause) {
-	auto result = make_uniq<OnConflictInfo>();
+                                                 std::unique_ptr<UpdateSetInfo> update_set_clause,
+                                                 std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+	auto result = std::make_unique<OnConflictInfo>();
 	result->action_type = OnConflictAction::UPDATE;
 	result->set_info = std::move(update_set_clause);
 	if (where_clause) {
@@ -126,14 +130,14 @@ PEGTransformerFactory::TransformOnConflictUpdate(PEGTransformer &transformer,
 	return result;
 }
 
-unique_ptr<OnConflictInfo> PEGTransformerFactory::TransformOnConflictNothing(PEGTransformer &transformer) {
-	auto result = make_uniq<OnConflictInfo>();
+std::unique_ptr<OnConflictInfo> PEGTransformerFactory::TransformOnConflictNothing(PEGTransformer &transformer) {
+	auto result = std::make_unique<OnConflictInfo>();
 	result->action_type = OnConflictAction::NOTHING;
 	return result;
 }
 
 InsertValues PEGTransformerFactory::TransformSelectInsertValues(PEGTransformer &transformer,
-                                                                unique_ptr<SelectStatement> select_statement_internal) {
+                                                                std::unique_ptr<SelectStatement> select_statement_internal) {
 	InsertValues result;
 	result.select_statement = std::move(select_statement_internal);
 	return result;
@@ -153,19 +157,19 @@ InsertColumnOrder PEGTransformerFactory::TransformInsertByPosition(PEGTransforme
 	return InsertColumnOrder::INSERT_BY_POSITION;
 }
 
-vector<string> PEGTransformerFactory::TransformInsertColumnList(PEGTransformer &transformer,
-                                                                const vector<string> &column_list) {
+std::vector<std::string> PEGTransformerFactory::TransformInsertColumnList(PEGTransformer &transformer,
+                                                                const std::vector<std::string> &column_list) {
 	return column_list;
 }
 
-vector<string> PEGTransformerFactory::TransformColumnList(PEGTransformer &transformer,
-                                                          const vector<Identifier> &col_id) {
+std::vector<std::string> PEGTransformerFactory::TransformColumnList(PEGTransformer &transformer,
+                                                          const std::vector<Identifier> &col_id) {
 	return IdentifiersToStrings(col_id);
 }
 
-vector<unique_ptr<ParsedExpression>>
+std::vector<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformReturningClause(PEGTransformer &transformer,
-                                                vector<unique_ptr<ParsedExpression>> target_list) {
+                                                std::vector<std::unique_ptr<ParsedExpression>> target_list) {
 	return target_list;
 }
 

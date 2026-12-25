@@ -2,16 +2,20 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-int64_t BaseSecret::MatchScore(const string &path) const {
+int64_t BaseSecret::MatchScore(const std::string &path) const {
 	int64_t longest_match = NumericLimits<int64_t>::Minimum();
 
 	if (prefix_paths.empty()) {
@@ -24,8 +28,8 @@ int64_t BaseSecret::MatchScore(const string &path) const {
 			longest_match = 0;
 			continue;
 		}
-		if (StringUtil::StartsWith(path, prefix)) {
-			longest_match = MaxValue<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
+		if (absl::StartsWith(path, prefix)) {
+			longest_match = std::max<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
 		}
 	}
 	return longest_match;
@@ -39,7 +43,7 @@ void BaseSecret::SerializeBaseSecret(Serializer &serializer) const {
 	                     [&](Serializer::List &list, idx_t i) { list.WriteElement(prefix_paths[i]); });
 }
 
-string BaseSecret::ToString(SecretDisplayType display_type) const {
+std::string BaseSecret::ToString(SecretDisplayType display_type) const {
 	return "";
 }
 
@@ -47,44 +51,29 @@ void BaseSecret::Serialize(Serializer &serializer) const {
 	throw InternalException("Attempted to serialize secret without serialize");
 }
 
-string KeyValueSecret::ToString(SecretDisplayType mode) const {
-	string result;
-
-	result += "name=" + name + ";";
-	result += "type=" + type + ";";
-	result += "provider=" + provider + ";";
-	result += string("serializable=") + (serializable ? "true" : "false") + ";";
-	result += "scope=";
-	for (const auto &scope_it : prefix_paths) {
-		result += scope_it + ",";
-	}
-	result = result.substr(0, result.size() - 1);
-	result += ";";
-	for (auto it = secret_map.begin(); it != secret_map.end(); it++) {
-		result.append(it->first.GetIdentifierName());
-		result.append("=");
-		if (mode == SecretDisplayType::REDACTED && redact_keys.find(it->first) != redact_keys.end()) {
-			result.append("redacted");
-		} else {
-			result.append(it->second.ToString());
-		}
-		if (it != --secret_map.end()) {
-			result.append(";");
-		}
-	}
-
-	return result;
+std::string KeyValueSecret::ToString(SecretDisplayType mode) const {
+	return absl::StrCat(
+	    "name=", name.GetIdentifierName(), ";type=", type.GetIdentifierName(), ";provider=",
+	    provider.GetIdentifierName(), ";serializable=", serializable ? "true" : "false",
+	    prefix_paths.empty() ? ";scope" : ";scope=", absl::StrJoin(prefix_paths, ","), ";",
+	    absl::StrJoin(secret_map, ";", [&](std::string *out, const std::pair<const Identifier, Value> &entry) {
+		    if (mode == SecretDisplayType::REDACTED && redact_keys.contains(entry.first)) {
+			    absl::StrAppend(out, entry.first.GetIdentifierName(), "=redacted");
+		    } else {
+			    absl::StrAppend(out, entry.first.GetIdentifierName(), "=", entry.second.ToString());
+		    }
+	    }));
 }
 
 // FIXME: use serialization scripts
 void KeyValueSecret::Serialize(Serializer &serializer) const {
 	BaseSecret::SerializeBaseSecret(serializer);
 
-	vector<Value> map_values;
+	std::vector<Value> map_values;
 	for (auto it = secret_map.begin(); it != secret_map.end(); it++) {
 		child_list_t<Value> map_struct;
-		map_struct.emplace_back(make_pair("key", Value(it->first)));
-		map_struct.emplace_back(make_pair("value", Value(it->second)));
+		map_struct.emplace_back(std::make_pair("key", Value(it->first)));
+		map_struct.emplace_back(std::make_pair("value", Value(it->second)));
 		map_values.push_back(Value::STRUCT(map_struct));
 	}
 
@@ -93,7 +82,7 @@ void KeyValueSecret::Serialize(Serializer &serializer) const {
 	auto map = Value::MAP(ListType::GetChildType(map_type), map_values);
 	serializer.WriteProperty(201, "secret_map", map);
 
-	vector<Value> redact_key_values;
+	std::vector<Value> redact_key_values;
 	for (auto it = redact_keys.begin(); it != redact_keys.end(); it++) {
 		redact_key_values.push_back(*it);
 	}
@@ -114,23 +103,23 @@ Value KeyValueSecret::TryGetValue(const Identifier &key, bool error_on_missing) 
 }
 
 KeyValueSecretReader::KeyValueSecretReader(DatabaseInstance &db_p, const char **secret_types, idx_t secret_types_len,
-                                           string path_p) {
+                                           std::string path_p) {
 	db = db_p;
 	path = std::move(path_p);
 	Initialize(secret_types, secret_types_len);
 }
 
-KeyValueSecretReader::KeyValueSecretReader(DatabaseInstance &db_p, const char *secret_type, string path)
+KeyValueSecretReader::KeyValueSecretReader(DatabaseInstance &db_p, const char *secret_type, std::string path)
     : KeyValueSecretReader(db_p, &secret_type, 1, std::move(path)) {
 }
 
 KeyValueSecretReader::KeyValueSecretReader(ClientContext &context_p, const char **secret_types, idx_t secret_types_len,
-                                           string path_p) {
+                                           std::string path_p) {
 	context = context_p;
 	path = std::move(path_p);
 	Initialize(secret_types, secret_types_len);
 }
-KeyValueSecretReader::KeyValueSecretReader(ClientContext &context_p, const char *secret_type, string path)
+KeyValueSecretReader::KeyValueSecretReader(ClientContext &context_p, const char *secret_type, std::string path)
     : KeyValueSecretReader(context_p, &secret_type, 1, std::move(path)) {
 }
 
@@ -220,7 +209,7 @@ void CreateSecretFunctionSet::AddFunction(CreateSecretFunction &function, OnCrea
 	}
 }
 
-CreateSecretFunction &CreateSecretFunctionSet::GetFunction(const string &provider) {
+CreateSecretFunction &CreateSecretFunctionSet::GetFunction(const std::string &provider) {
 	const auto &lookup = functions.find(provider);
 
 	if (lookup == functions.end()) {

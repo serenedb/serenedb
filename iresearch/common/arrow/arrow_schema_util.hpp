@@ -12,22 +12,23 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 
 namespace duckdb {
 
-using ArrowMetadataPairs = vector<pair<string, string>>;
+using ArrowMetadataPairs = std::vector<std::pair<std::string, std::string>>;
 
 //! Makes out a schema node that owns its strings, children and dictionary; its children are allocated with a null
 //! release for the caller to fill, and releasing out releases every child and the dictionary that are set
-DUCKDB_API void ArrowSchemaInitOwned(ArrowSchema &out, string format, string name, idx_t n_children, int64_t flags = 0,
-                                     string metadata = string());
+DUCKDB_API void ArrowSchemaInitOwned(ArrowSchema &out, std::string format, std::string name, idx_t n_children, int64_t flags = 0,
+                                     std::string metadata = std::string());
 //! Allocates the dictionary of an owned schema node, with a null release for the caller to fill
 DUCKDB_API ArrowSchema &ArrowSchemaAddDictionary(ArrowSchema &owned);
 //! Replaces the metadata of an owned schema node
-DUCKDB_API void ArrowSchemaSetMetadata(ArrowSchema &owned, string metadata);
+DUCKDB_API void ArrowSchemaSetMetadata(ArrowSchema &owned, std::string metadata);
 //! Replaces the name of an owned schema node
-DUCKDB_API void ArrowSchemaSetName(ArrowSchema &owned, string name);
+DUCKDB_API void ArrowSchemaSetName(ArrowSchema &owned, std::string name);
+DUCKDB_API void ArrowSchemaSetFormat(ArrowSchema &owned, std::string format);
 //! Copies a schema into an owned one
 DUCKDB_API void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out);
 
@@ -89,8 +90,8 @@ char *ArrowMetadataWrite(const PAIRS &pairs, char *out) {
 	return out;
 }
 template <class PAIRS>
-string ArrowMetadataEncode(const PAIRS &pairs) {
-	string result;
+std::string ArrowMetadataEncode(const PAIRS &pairs) {
+	std::string result;
 	if (pairs.empty()) {
 		return result;
 	}

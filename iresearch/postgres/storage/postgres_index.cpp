@@ -12,10 +12,11 @@
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/planner/expression_binder/index_binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-PostgresCreateIndex::PostgresCreateIndex(PhysicalPlan &physical_plan, unique_ptr<CreateIndexInfo> info,
+PostgresCreateIndex::PostgresCreateIndex(PhysicalPlan &physical_plan, std::unique_ptr<CreateIndexInfo> info,
                                          TableCatalogEntry &table)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, {LogicalType::BIGINT}, 1), info(std::move(info)),
       table(table) {
@@ -61,11 +62,11 @@ SourceResultType PostgresCreateIndex::GetDataInternal(ExecutionContext &context,
 //===--------------------------------------------------------------------===//
 class LogicalPostgresCreateIndex : public LogicalExtensionOperator {
 public:
-	LogicalPostgresCreateIndex(unique_ptr<CreateIndexInfo> info_p, TableCatalogEntry &table)
+	LogicalPostgresCreateIndex(std::unique_ptr<CreateIndexInfo> info_p, TableCatalogEntry &table)
 	    : info(std::move(info_p)), table(table) {
 	}
 
-	unique_ptr<CreateIndexInfo> info;
+	std::unique_ptr<CreateIndexInfo> info;
 	TableCatalogEntry &table;
 
 	PhysicalOperator &CreatePlan(ClientContext &context, PhysicalPlanGenerator &planner) override {
@@ -81,24 +82,25 @@ public:
 	}
 };
 
-unique_ptr<LogicalOperator> PostgresCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
+std::unique_ptr<LogicalOperator> PostgresCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
                                                              TableCatalogEntry &table_entry,
-                                                             unique_ptr<LogicalOperator> plan) {
+                                                             std::unique_ptr<LogicalOperator> plan) {
 	// FIXME: this is a work-around for the CreateIndexInfo we are getting here not being fully bound
 	// this needs to be fixed upstream (eventually)
-	auto create_index_info = unique_ptr_cast<CreateInfo, CreateIndexInfo>(std::move(stmt.info));
+	auto create_index_info = irs::utils::downCast<CreateIndexInfo>(std::move(stmt.info));
 	IndexBinder index_binder(binder, binder.context);
 
 	// Bind the index expressions.
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
+	expressions.reserve(create_index_info->expressions.size());
 	for (auto &expr : create_index_info->expressions) {
 		expressions.push_back(index_binder.Bind(expr));
 	}
 
 	auto &get = plan->Cast<LogicalGet>();
-	index_binder.InitCreateIndexInfo(get, *create_index_info, table_entry.ParentSchemaName());
+	index_binder.InitCreateIndexInfo(get, *create_index_info);
 
-	return make_uniq<LogicalPostgresCreateIndex>(std::move(create_index_info), table_entry);
+	return std::make_unique<LogicalPostgresCreateIndex>(std::move(create_index_info), table_entry);
 }
 
 } // namespace duckdb

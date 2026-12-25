@@ -13,10 +13,10 @@
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/relation_manager.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
+#include <utility>
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 #include "iresearch/planner/column_binding.hpp"
 
 #include <functional>
@@ -35,7 +35,7 @@ public:
 	optional_ptr<JoinRelationSet> neighbor;
 	optional_ptr<JoinOrderOperator> join_operator;
 	bool generated_cross_product;
-	vector<reference<JoinPredicate>> predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> predicates;
 };
 
 //! The QueryGraph contains edges between relations and allows edges to be created/queried
@@ -43,16 +43,16 @@ class QueryGraphEdges {
 public:
 	//! Contains a node with info about neighboring relations and child edge infos
 	struct QueryEdge {
-		vector<unique_ptr<NeighborInfo>> neighbors;
-		unordered_map<RelationIndex, unique_ptr<QueryEdge>> children;
+		std::vector<std::unique_ptr<NeighborInfo>> neighbors;
+		irs::containers::NodeHashMap<RelationIndex, std::unique_ptr<QueryEdge>> children;
 	};
 
 public:
 	//! Returns a connection if there is an edge that connects these two sets, or nullptr otherwise
-	const vector<reference<NeighborInfo>> GetConnections(JoinRelationSet &node, JoinRelationSet &other) const;
+	const std::vector<std::reference_wrapper<NeighborInfo>> GetConnections(JoinRelationSet &node, JoinRelationSet &other) const;
 	//! Enumerate the neighbors of a specific node that do not belong to any of the exclusion_set. Note that if a
 	//! neighbor has multiple nodes, this function will return the lowest entry in that set.
-	const vector<RelationIndex> GetNeighbors(JoinRelationSet &node, unordered_set<RelationIndex> &exclusion_set) const;
+	const std::vector<RelationIndex> GetNeighbors(JoinRelationSet &node, irs::containers::NodeHashSet<RelationIndex> &exclusion_set) const;
 
 	//! Enumerate all neighbors of a given JoinRelationSet node
 	void EnumerateNeighbors(JoinRelationSet &node, const std::function<bool(NeighborInfo &)> &callback) const;
@@ -64,7 +64,7 @@ private:
 	//! Get the QueryEdge of a specific node
 	optional_ptr<QueryEdge> GetQueryEdge(JoinRelationSet &left);
 
-	void EnumerateNeighborsDFS(JoinRelationSet &node, reference<QueryEdge> info, idx_t index,
+	void EnumerateNeighborsDFS(JoinRelationSet &node, std::reference_wrapper<QueryEdge> info, idx_t index,
 	                           const std::function<bool(NeighborInfo &)> &callback) const;
 
 private:

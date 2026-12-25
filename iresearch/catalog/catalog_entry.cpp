@@ -46,7 +46,7 @@ void CatalogEntry::SetAsRoot(optional_ptr<CatalogTransaction> transaction, optio
 }
 
 // LCOV_EXCL_START
-unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type == AlterType::ALTER_PERMISSIONS) {
 		auto result = Copy(context);
 		result->permissions = permissions;
@@ -66,7 +66,7 @@ unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterI
 	throw InternalException("Unsupported alter type for catalog entry!");
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (!transaction.context) {
 		throw InternalException("Cannot AlterEntry without client context");
 	}
@@ -76,34 +76,35 @@ unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction
 void CatalogEntry::UndoAlter(ClientContext &context, AlterInfo &info) {
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> CatalogEntry::Copy(ClientContext &context) const {
 	throw InternalException("Unsupported copy type for catalog entry!");
 }
 
-vector<idx_t> CatalogEntry::GetSubObjectOids() const {
+std::vector<idx_t> CatalogEntry::GetSubObjectOids() const {
 	return {};
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
 	throw InternalException("Unsupported type for CatalogEntry::GetInfo!");
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
 	return GetInfo();
 }
 
-string CatalogEntry::ToSQL() const {
-	throw InternalException({{"catalog_type", CatalogTypeToString(type)}}, "Unsupported catalog type for ToSQL()");
+std::string CatalogEntry::ToSQL() const {
+	throw InternalException({{"catalog_type", std::string(CatalogTypeToString(type))}},
+	                        "Unsupported catalog type for ToSQL()");
 }
 
-void CatalogEntry::SetChild(unique_ptr<CatalogEntry> child_p) {
+void CatalogEntry::SetChild(std::unique_ptr<CatalogEntry> child_p) {
 	child = std::move(child_p);
 	if (child) {
 		child->parent.store(this);
 	}
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::TakeChild() {
+std::unique_ptr<CatalogEntry> CatalogEntry::TakeChild() {
 	if (child) {
 		child->parent.store(nullptr);
 	}
@@ -137,11 +138,11 @@ Identifier CatalogEntry::ParentSchemaName(CatalogTransaction transaction) const 
 	return ParentSchemaName();
 }
 
-vector<Identifier> CatalogEntry::ParentSchemaPath() const {
+std::vector<Identifier> CatalogEntry::ParentSchemaPath() const {
 	throw InternalException("CatalogEntry::ParentSchemaPath called on catalog entry without schema");
 }
 
-vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transaction) const {
+std::vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transaction) const {
 	return ParentSchemaPath();
 }
 
@@ -159,7 +160,7 @@ idx_t CatalogEntry::ParentSchemaOid() const {
 	return 0;
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetSerializedInfo() const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetSerializedInfo() const {
 	auto info = GetInfo();
 	info->permissions = permissions;
 	info->oid = oid;
@@ -200,5 +201,13 @@ InCatalogEntry::~InCatalogEntry() {
 
 void InCatalogEntry::Verify(Catalog &catalog_p) {
 	D_ASSERT(&catalog_p == &catalog);
+}
+
+QualifiedName InCatalogEntry::Qualify(std::vector<Identifier> schema_path, const Identifier &entry_name) const {
+	auto result = QualifiedName::FromCatalogSchema(catalog.GetName(), std::move(schema_path), entry_name);
+	if (catalog.Compatibility() == SqlCompatibility::DUCK) {
+		result.HideMainSchema();
+	}
+	return result;
 }
 } // namespace duckdb

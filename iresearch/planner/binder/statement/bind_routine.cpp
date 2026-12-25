@@ -11,13 +11,15 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 template <class T>
-static bool AnyTakes(const FunctionSet<T> &functions, const vector<LogicalType> &types) {
-	return absl::c_any_of(functions.functions, [&](const shared_ptr<const T> &function) {
-		vector<LogicalType> parameters;
+static bool AnyTakes(const FunctionSet<T> &functions, const std::vector<LogicalType> &types) {
+	return absl::c_any_of(functions.functions, [&](const std::shared_ptr<const T> &function) {
+		std::vector<LogicalType> parameters;
 		for (auto &parameter : function->GetSignature().GetParameters()) {
 			if (!parameter.IsVariadic()) {
 				parameters.push_back(parameter.GetType());
@@ -27,7 +29,7 @@ static bool AnyTakes(const FunctionSet<T> &functions, const vector<LogicalType> 
 	});
 }
 
-static bool TakesParameterTypes(const CatalogEntry &entry, const vector<LogicalType> &types) {
+static bool TakesParameterTypes(const CatalogEntry &entry, const std::vector<LogicalType> &types) {
 	switch (entry.type) {
 	case CatalogType::SCALAR_FUNCTION_ENTRY:
 		return AnyTakes(entry.Cast<ScalarFunctionCatalogEntry>().functions, types);
@@ -38,7 +40,7 @@ static bool TakesParameterTypes(const CatalogEntry &entry, const vector<LogicalT
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY:
 		return absl::c_any_of(entry.Cast<MacroCatalogEntry>().macros,
-		                      [&](const unique_ptr<MacroFunction> &macro) { return macro->HasParameterTypes(types); });
+		                      [&](const std::unique_ptr<MacroFunction> &macro) { return macro->HasParameterTypes(types); });
 	default:
 		return false;
 	}
@@ -52,7 +54,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	}
 	auto &routine_name = name.Name().GetIdentifierName();
 	const auto kind_keyword = [&]() {
-		return StringUtil::Lower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
+		return absl::AsciiStrToLower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
 	};
 	optional_ptr<CatalogEntry> entry;
 	optional_ptr<CatalogEntry> shadowed;
@@ -70,8 +72,8 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	if (shadowed && !routine.has_func_args) {
 		const auto kind = kind_keyword();
 		auto extra_info = Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", optional_idx());
-		extra_info["hint"] = StringUtil::Format("Specify the argument list to select the %s unambiguously.", kind);
-		throw CatalogException(extra_info, StringUtil::Format("%s name \"%s\" is not unique", kind, routine_name));
+		extra_info["hint"] = absl::StrCat("Specify the argument list to select the ", kind, " unambiguously.");
+		throw CatalogException(extra_info, absl::StrCat(kind, " name \"", routine_name, "\" is not unique"));
 	}
 	if (shadowed && !TakesParameterTypes(*entry, routine.func_parameters) &&
 	    TakesParameterTypes(*shadowed, routine.func_parameters)) {
@@ -84,7 +86,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	optional_ptr<MacroFunction> overload;
 	if (macro && !macro->internal && !every_overload) {
 		if (routine.has_func_args) {
-			auto found = absl::c_find_if(macro->macros, [&](const unique_ptr<MacroFunction> &candidate) {
+			auto found = absl::c_find_if(macro->macros, [&](const std::unique_ptr<MacroFunction> &candidate) {
 				return candidate->HasParameterTypes(routine.func_parameters) &&
 				       entry_retriever.ShowsOverload(*macro, *candidate);
 			});
@@ -94,8 +96,8 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 		} else if (macro->macros.size() > 1) {
 			const auto kind = kind_keyword();
 			auto extra_info = Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", optional_idx());
-			extra_info["hint"] = StringUtil::Format("Specify the argument list to select the %s unambiguously.", kind);
-			throw CatalogException(extra_info, StringUtil::Format("%s name \"%s\" is not unique", kind, routine_name));
+			extra_info["hint"] = absl::StrCat("Specify the argument list to select the ", kind, " unambiguously.");
+			throw CatalogException(extra_info, absl::StrCat(kind, " name \"", routine_name, "\" is not unique"));
 		} else {
 			overload = macro->macros[0].get();
 		}
@@ -112,18 +114,19 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 		extra_info["type"] = CatalogTypeToString(CatalogType::MACRO_ENTRY);
 		throw CatalogException(extra_info,
 		                       routine.has_func_args
-		                           ? StringUtil::Format("%s %s(%s) does not exist", noun, routine_name,
-		                                                MacroFunction::ParameterTypesToString(routine.func_parameters))
-		                           : StringUtil::Format("could not find a %s named \"%s\"", noun, routine_name));
+		                           ? absl::StrCat(noun, " ", routine_name, "(",
+		                                          MacroFunction::ParameterTypesToString(routine.func_parameters),
+		                                          ") does not exist")
+		                           : absl::StrCat("could not find a ", noun, " named \"", routine_name, "\""));
 	}
 	const bool procedure = overload ? overload->is_procedure : macro && macro->is_procedure;
 	const bool kinds_differ = entry->ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 	if (kinds_differ && (procedure ? !routine.include_procedures : !routine.include_functions)) {
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-		                       StringUtil::Format("%s(%s) is not a %s", entry->name.GetIdentifierName(),
-		                                          MacroFunction::ParameterTypesToString(
-		                                              overload ? overload->ParameterTypes() : routine.func_parameters),
-		                                          procedure ? "function" : "procedure"));
+		                       absl::StrCat(entry->name.GetIdentifierName(), "(",
+		                                    MacroFunction::ParameterTypesToString(
+		                                        overload ? overload->ParameterTypes() : routine.func_parameters),
+		                                    ") is not a ", procedure ? "function" : "procedure"));
 	}
 	const StatementNaming naming {!routine.include_procedures  ? "function"
 	                              : !routine.include_functions ? "procedure"

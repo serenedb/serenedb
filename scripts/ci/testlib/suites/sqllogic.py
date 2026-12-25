@@ -6,7 +6,7 @@ from pathlib import Path
 
 import services
 
-from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
+from ..scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
 
@@ -15,7 +15,7 @@ DUCK_ENGINE = "duckdb"
 THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
-INFERENCE_CPUS = {"svc:ollama": 8, "svc:kev": 8}
+INFERENCE_FIXTURES = ("svc:ollama", "svc:kev")
 INFERENCE_TIMEOUT = 900.0
 CORPUS = "any/sqlite/"
 CORPUS_DIR = "tests/sqllogic/any/pg/sqlite"
@@ -162,11 +162,11 @@ class PostgresReference(ExternalServer):
         image = f"serenedb/serenedb-test-postgres:{services.fixture_image_tag('postgres')}"
         ctx.tmp_root.chmod(0o755)
         resources = ctx.root / services.TEST_RESOURCES
-        name = self.services.run("pgref", image, "-c", "max_connections=900", ports=(5432,), extra=[
-            "--tmpfs", "/var/lib/postgresql:size=16g",
+        name = self.services.run("pgref", image, "-c", "max_connections=900", "-c", "fsync=off", ports=(5432,), extra=[
             "-v", f"{ctx.tmp_root}:{ctx.tmp_root}",
             "-v", f"{resources}:{resources}:ro",
-            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=postgres"])
+            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_INITDB_ARGS=--no-sync",
+            "-e", "POSTGRES_DB=postgres"])
         services.wait_for("PostgreSQL", lambda: subprocess.run(
             ["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
             capture_output=True).returncode == 0, 120)
@@ -184,12 +184,12 @@ def service_fixture_names(path, biglake):
     return tuple(f"svc:{n}" for n in names)
 
 
-def service_factories(biglake):
-    factories = {}
-    for name in ("minio", "azurite", "iceberg", "ollama", "kev", "postgres", "clickhouse",
-                 "iceberg-data", "resources", "biglake"):
-        factories[f"svc:{name}"] = (lambda n: lambda ctx: ServicesFixture(ctx, [n]))(name)
-    return factories
+class ServiceFactories(dict):
+    def __missing__(self, name):
+        service = name.removeprefix("svc:")
+        if service == name:
+            raise KeyError(name)
+        return lambda ctx: ServicesFixture(ctx, [service])
 
 
 def _runner_failure(log):
@@ -214,7 +214,8 @@ def _runner_failure(log):
 
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):
     argv = [runner_binary(ctx), rel, "--host", server.host, "--port", str(server.port),
-            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60"]
+            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60",
+            "--retry-scale", f"{ctx.config.slowdown:g}"]
     if server.ssl_port:
         argv += ["--ssl-port", str(server.ssl_port)]
     if env.get("PGSOCKETDIR"):
@@ -258,8 +259,8 @@ def changes_the_server(path):
     return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
 
 
-def unit_timeout(args, timeout, path, env=None):
-    return timeout + retry_seconds(path, env or {}) if args.override else timeout
+def unit_timeout(ctx, args, timeout, path, env=None):
+    return timeout + retry_seconds(path, env or {}) * ctx.config.slowdown if args.override else timeout
 
 
 def check_out_corpus(ctx):
@@ -299,10 +300,10 @@ def sqllogic_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, path)
             if CORPUS not in rel:
-                inference = [f for f in fixtures if f in INFERENCE_CPUS]
-                cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
+                inference = [f for f in fixtures if f in INFERENCE_FIXTURES]
+                cpus = 1 + services.INFERENCE_CPUS * len(inference)
                 if inference:
                     timeout = max(timeout, INFERENCE_TIMEOUT)
                 units.append(Unit(uid, suite_of(path, "sqllogic"),
@@ -343,7 +344,7 @@ def postgres_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, path)
             units.append(Unit(uid, "postgres", _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
                               cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
                               timeout=timeout, group=f"postgres:{rel}"))
@@ -371,7 +372,7 @@ def duck_units(ctx, args, skips):
         except ValueError as e:
             raise SystemExit(str(e))
         units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
-                          timeout=unit_timeout(args, timeout, path), group=f"duck:{rel}",
+                          timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
                           fixtures=fixtures))
     return units
 
@@ -379,7 +380,7 @@ def duck_units(ctx, args, skips):
 def _duck_run(ctx, args, rel):
     def run(r):
         argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
-                "--shutdown-timeout", "60"]
+                "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
         if args.override:
             argv += ["--override"]
         out = r.outcome(r.exec(argv, env=THREADS, cwd=sqllogic_dir(ctx)))
@@ -422,7 +423,7 @@ def _shared_run(ctx, args, rel, engine, fixture, label, part=None):
             pool.release(i)
         out = r.outcome(res)
         crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"shared serened died during this unit: {crash}", signature=crash)
         if out.status == FAILED and not out.signature:
             out.detail = _runner_failure(r.log) or out.detail
@@ -462,7 +463,7 @@ def recovery_units(ctx, args, skips):
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, 60.0 if rel.endswith(".test_slow") else 10.0)
-        timeout = unit_timeout(args, timeout, path, RECOVERY_RETRY)
+        timeout = unit_timeout(ctx, args, timeout, path, RECOVERY_RETRY)
         units.append(Unit(uid, suite_of(path, "recovery"), _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
                           fixtures=fixtures, cost=cost, timeout=timeout))
     return units
@@ -497,7 +498,7 @@ def _recovery_run(ctx, args, rel):
 
 
 def fixture_factories(ctx, args):
-    factories = service_factories(args.biglake)
+    factories = ServiceFactories()
     if args.server:
         factories["servers"] = lambda c: ExternalServer(args.server, args.server_ssl_port)
         factories["pgref"] = lambda c: ExternalServer(args.server, args.server_ssl_port)

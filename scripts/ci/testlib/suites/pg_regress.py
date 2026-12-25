@@ -19,9 +19,14 @@ def results_dir(ctx, target):
     return ctx.out_dir / "pg-regress" / target
 
 
+def schedule(ctx):
+    services.check_out(ctx.root, "third_party/postgres")
+    return regress.schedule(regress.REGRESS)
+
+
 def pg_regress_units(ctx, args, skips):
     units = []
-    for test in regress.schedule(regress.REGRESS):
+    for test in schedule(ctx):
         uid = f"pg-regress:{test}"
         skip = skipped(skips, uid)
         if skip:
@@ -35,7 +40,7 @@ def pg_regress_units(ctx, args, skips):
 
 def postgres_units(ctx, args, skips):
     units = []
-    for i, test in enumerate(regress.schedule(regress.REGRESS)):
+    for i, test in enumerate(schedule(ctx)):
         uid = f"{POSTGRES_UNITS}{test}"
         skip = skipped(skips, uid)
         if skip:
@@ -91,10 +96,11 @@ def _postgres_run(ctx, args, test):
         pg = services.ServiceSet(log_dir=r.dir / "services", prefix="pgregress")
         try:
             image = f"serenedb/serenedb-test-postgres:{services.fixture_image_tag('postgres')}"
-            name = pg.run("postgres", image, ports=(5432,), extra=[
-                "--user", f"{uid}:{gid}", "-v", f"{passwd}:/etc/passwd:ro", "--tmpfs", "/var/lib/postgresql:size=4g",
+            name = pg.run("postgres", image, "-c", "fsync=off", ports=(5432,), extra=[
+                "--user", f"{uid}:{gid}", "-v", f"{passwd}:/etc/passwd:ro",
                 "-v", f"{r.tmp}:{r.tmp}",
-                "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_INITDB_ARGS=--no-locale --encoding=UTF8"])
+                "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                "-e", "POSTGRES_INITDB_ARGS=--no-locale --encoding=UTF8 --no-sync"])
             services.wait_for("PostgreSQL", lambda: subprocess.run(
                 ["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
                 capture_output=True).returncode == 0, 120)

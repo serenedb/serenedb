@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -97,16 +96,18 @@ EXPLAIN (SQL) SELECT i,k FROM (SELECT i,1 k FROM composition_input) q ORDER BY k
 sql	<REGEX>:.*ORDER BY r[0-9]+[.]c1 ASC NULLS LAST, r[0-9]+[.]c0 ASC NULLS LAST$
 
 # NULL grouping keys remain eligible for composition.
+# serened sends an untyped NULL to a client as text, as PostgreSQL does, so the export casts it to VARCHAR
 query
 EXPLAIN (SQL) SELECT k,count(*) FROM (SELECT NULL k FROM composition_input) q GROUP BY k;
 ----
-sql	<REGEX>:^SELECT NULL AS k, .*GROUP BY NULL$
+sql	<REGEX>:^SELECT CAST[(]NULL AS VARCHAR[)] AS k, .*GROUP BY NULL$
 
 # Ordering must retain the reference: ORDER BY NULL can be rejected by the binder.
+# serened sends an untyped NULL to a client as text, as PostgreSQL does, so a cast to VARCHAR wraps the ordered query
 query
 EXPLAIN (SQL) SELECT i,k FROM (SELECT i,NULL k FROM composition_input) q ORDER BY k,i;
 ----
-sql	<REGEX>:.*ORDER BY r[0-9]+[.]c1 ASC NULLS LAST, r[0-9]+[.]c0 ASC NULLS LAST$
+sql	<REGEX>:.*ORDER BY r[0-9]+[.]c1 ASC NULLS LAST, r[0-9]+[.]c0 ASC NULLS LAST[)] AS r[0-9]+[(]c0, c1[)]$
 
 # HAVING and QUALIFY retain the aggregate/window evaluation boundary.
 query
@@ -131,10 +132,11 @@ EXPLAIN (SQL) SELECT * FROM (SELECT DISTINCT i FROM composition_input) q;
 sql	<!REGEX>:.*[(]SELECT.*[(]SELECT.*
 
 # Small repeated aggregates compose, but large aggregate arguments must not grow the SQL tree.
+# serened's export reads a table of which no column is needed through (SELECT 1 FROM ...), so one subquery is the scan's
 query
 EXPLAIN (SQL) SELECT n+n+n FROM (SELECT count(*) n FROM composition_input) q;
 ----
-sql	<!REGEX>:.*[(]SELECT.*
+sql	<!REGEX>:.*[(]SELECT.*[(]SELECT.*
 
 query
 EXPLAIN (SQL) SELECT n+n+n FROM (SELECT sum(length(lower(lower(lower(lower(lower(s))))))) n FROM composition_input) q;

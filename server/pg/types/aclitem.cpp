@@ -21,6 +21,8 @@
 #include "pg/types/aclitem.h"
 
 #include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string>
@@ -28,22 +30,20 @@
 #include "catalog/cluster.h"
 #include "connector/common.h"
 #include "pg/catalog/utils/acl.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {
 
-struct AclitemInputState final : InputState {
+struct AclitemInputState final : irs::pg::InputState {
   explicit AclitemInputState(duckdb::ClientContext* context)
     : roles{catalog::RolesOf(context)} {}
 
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> roles;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<AclitemInputState>(parameters.context.get());
+  return std::make_unique<AclitemInputState>(parameters.context.get());
 }
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
@@ -72,7 +72,8 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 void RegisterAclitem(duckdb::CastFunctionSet& casts) {
-  RegisterTextInput(casts, ACLITEM(), TextToAclitem, InitAclitemInput);
+  irs::pg::RegisterTextInput(casts, irs::pg::ACLITEM(), TextToAclitem,
+                             InitAclitemInput);
 }
 
 }  // namespace sdb::pg

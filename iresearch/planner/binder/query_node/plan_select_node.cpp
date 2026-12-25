@@ -18,6 +18,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <bit>
 
 namespace duckdb {
@@ -201,7 +202,7 @@ idx_t SplitOffset(std::vector<std::unique_ptr<BoundResultModifier>> &modifiers) 
 	auto &limit = modifiers.back()->Cast<BoundLimitModifier>();
 	if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
 	    limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-		const auto rows = MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
+		const auto rows = std::min(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
 		                           NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()));
 		auto read = std::make_unique<BoundLimitModifier>();
 		read->limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));

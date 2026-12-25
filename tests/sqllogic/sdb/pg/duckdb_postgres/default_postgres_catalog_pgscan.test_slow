@@ -33,13 +33,11 @@ CREATE SUBSCRIPTION pgdc_sub CONNECTION 'host=127.0.0.1 port=1' PUBLICATION pgdc
 db error: ERROR: CREATE SUBSCRIPTION is not supported by a postgres catalog
 
 
-query
+statement error
 WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a.n + 1 FROM x AS a JOIN x AS b ON a.n = b.n WHERE a.n < 3) SELECT n FROM x ORDER BY n;
 ----
-n
-1
-2
-3
+db error: ERROR: recursive reference to query "x" must not appear more than once
+
 
 statement error
 REINDEX INDEX pgdc_missing_idx;

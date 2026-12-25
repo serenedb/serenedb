@@ -241,7 +241,7 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 			auto catalog = path.GetSchema() == "$user" ? optional_ptr<Catalog>()
 			                                           : Catalog::GetCatalogEntry(retriever, path.GetSchema());
 			const bool schema_only = set_type == CatalogSetPathType::SET_SCHEMAS && catalog &&
-			                         (catalog->Compatibility() == SqlCompatibility::POSTGRES ||
+			                         (catalog->IsSereneDBCatalog() ||
 			                          catalog->GetAttached().ForeignServer().IsValid());
 			if (catalog && !schema_only && retriever.Shows(catalog->GetAttached())) {
 				auto default_schema = catalog->GetDefaultSchema();
@@ -293,7 +293,7 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 		}
 		auto has_system_schemas = [&](const Identifier &name) {
 			auto database = db_manager.GetDatabase(context, name);
-			return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+			return database && database->GetCatalog().IsSereneDBCatalog();
 		};
 		if (!has_system_schemas(new_paths[0].GetCatalog())) {
 			for (auto &home : default_paths) {
@@ -599,11 +599,11 @@ static Identifier TemporarySchema(ClientContext &context) {
 static bool PostgresDatabase(ClientContext &context, const Identifier &name) {
 	if (context.transaction.HasActiveTransaction()) {
 		if (auto database = MetaTransaction::Get(context).GetReferencedDatabase(name)) {
-			return database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+			return database->GetCatalog().IsSereneDBCatalog();
 		}
 	}
 	auto database = DatabaseManager::Get(context).GetDatabase(name);
-	return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+	return database && database->GetCatalog().IsSereneDBCatalog();
 }
 
 void CatalogSearchPath::SetPathsInternal(std::vector<CatalogSearchEntry> new_paths) {

@@ -85,7 +85,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 connection c_ved user=efa_vedernikoff password=efa_pw
 statement error
-SELECT "Columns" FROM sniff_csv('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
+SELECT columns FROM sniff_csv('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
@@ -116,7 +116,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 statement ok
-CREATE VIEW efa_sniffed AS SELECT "Columns" AS sniffed FROM sniff_csv('${__TEST_DIR__}/efa_numbers.csv');
+CREATE VIEW efa_sniffed AS SELECT columns AS sniffed FROM sniff_csv('${__TEST_DIR__}/efa_numbers.csv');
 
 
 statement ok

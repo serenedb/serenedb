@@ -300,7 +300,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	BindingAlias cte_alias(statement.ctename);
 	auto &recursive_types = is_using_key && !union_all ? result.types : internal_types;
 	right_binder->bind_context.AddCTEBinding(setop_index, std::move(cte_alias), result.names, recursive_types);
-	if (!is_using_key && Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES) {
+	if (!is_using_key) {
 		right_binder->bind_context.GetCTEBinding(BindingAlias(ctename))->recursive_term = right_binder.get();
 	}
 

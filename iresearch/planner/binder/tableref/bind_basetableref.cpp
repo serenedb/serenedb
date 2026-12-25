@@ -112,7 +112,7 @@ void Binder::SetSearchPath(const SchemaCatalogEntry &schema) {
 
 void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner) {
 	auto search_path = GetSearchPath(catalog, schema, true);
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+	if (catalog.IsSereneDBCatalog()) {
 		search_path.emplace(search_path.begin(), catalog.GetName(), "pg_catalog");
 		if (auto default_schema = catalog.GetDefaultSchema(); default_schema && *default_schema != schema) {
 			search_path.emplace(search_path.begin() + 2, catalog.GetName(), *default_schema);
@@ -208,7 +208,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		    IsFilePath(full_path) &&
 		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
 			auto &fs = FileSystem::GetFileSystem(context);
-			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
+			if (fs.FileExists(full_path)) {
 				throw BinderException(
 				    "No reader can read the file \"%s\"\n* If this file is a supported file "
 				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",

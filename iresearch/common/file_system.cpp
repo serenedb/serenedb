@@ -886,18 +886,6 @@ std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(const std::string &name
 	throw NotImplementedException("%s: Can't extract a sub system on a non-virtual file system", GetName());
 }
 
-void FileSystem::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	throw NotImplementedException("%s: Can't disable file systems on a non-virtual file system", GetName());
-}
-
-bool FileSystem::SubSystemIsDisabled(const std::string &name) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
-}
-
-bool FileSystem::IsDisabledForPath(const std::string &path) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
-}
-
 std::vector<std::string> FileSystem::ListSubSystems() {
 	throw NotImplementedException("%s: Can't list sub systems on a non-virtual file system", GetName());
 }

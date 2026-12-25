@@ -925,39 +925,51 @@ std::optional<Proc> FindProc(const Session& session, uint64_t oid) {
   return function ? std::optional{ProcOf(*function)} : std::nullopt;
 }
 
-std::vector<Proc> FindProcs(const Session& session,
-                            const duckdb::QualifiedName& name,
-                            const std::vector<duckdb::LogicalType>* types) {
-  std::vector<Proc> procs;
-  const auto add = [&](Proc proc) {
-    if (absl::c_none_of(procs, [&](const Proc& other) {
-          return absl::c_equal(other.Types(), proc.Types());
-        })) {
-      procs.push_back(std::move(proc));
-    }
-  };
+template<typename Is>
+std::optional<Proc> FindProcIf(const Session& session,
+                               const duckdb::QualifiedName& name,
+                               const std::vector<duckdb::LogicalType>* types,
+                               Is&& is) {
   const auto& builtins = BuiltinFunctions::Get();
-  const auto add_builtins = [&](const Object* object) {
-    for (const auto index : builtins.Named(name.name)) {
-      if (const auto& function = builtins.All()[index];
-          function.object == object) {
-        add(ProcOf(function));
-      }
-    }
+  std::optional<Proc> proc;
+  const auto find_builtin = [&](const Object* object) {
+    return absl::c_any_of(builtins.Named(name.name), [&](uint32_t index) {
+      const auto& function = builtins.All()[index];
+      return function.object == object && is(proc.emplace(ProcOf(function)));
+    });
   };
   if (!name.temporary && name.place.empty() &&
       (name.schema.empty() ||
-       name.schema == irs::StaticStrings::kPgCatalogSchema)) {
-    add_builtins(nullptr);
+       name.schema == irs::StaticStrings::kPgCatalogSchema) &&
+      find_builtin(nullptr)) {
+    return proc;
   }
-  for (const auto* found :
-       session.lookup.FindFunctions({.name = name}, {.types = types})) {
-    if (catalog::IsBuiltin(found->header.oid)) {
-      add_builtins(found);
-    } else if (session.Sees(*found)) {
-      add(ProcOf(*found));
-    }
-  }
+  const auto functions =
+    session.lookup.FindFunctions({.name = name}, {.types = types});
+  const bool found = absl::c_any_of(functions, [&](const Object* function) {
+    return catalog::IsBuiltin(function->header.oid)
+             ? find_builtin(function)
+             : session.Sees(*function) && is(proc.emplace(ProcOf(*function)));
+  });
+  return found ? proc : std::nullopt;
+}
+
+struct NamedProcs {
+  std::optional<Proc> first;
+  bool several = false;
+};
+
+NamedProcs FindProcs(const Session& session,
+                     const duckdb::QualifiedName& name) {
+  NamedProcs procs;
+  const auto second =
+    FindProcIf(session, name, nullptr, [&](const Proc& proc) {
+      if (!procs.first) {
+        procs.first = proc;
+      }
+      return !absl::c_equal(procs.first->Types(), proc.Types());
+    });
+  procs.several = static_cast<bool>(second);
   return procs;
 }
 
@@ -983,16 +995,11 @@ std::optional<Proc> FindSignature(const Session& session,
                                   const duckdb::QualifiedName& name,
                                   std::span<const duckdb::idx_t> types) {
   const auto logical = LogicalTypes(session, types);
-  for (const auto* exactly : {&logical, decltype(&logical){}}) {
-    auto procs = FindProcs(session, name, exactly);
-    const auto it = absl::c_find_if(procs, [&](const Proc& proc) {
-      return absl::c_equal(proc.Types(), types);
-    });
-    if (it != procs.end()) {
-      return std::move(*it);
-    }
-  }
-  return std::nullopt;
+  const auto is_same = [&](const Proc& proc) {
+    return absl::c_equal(proc.Types(), types);
+  };
+  auto proc = FindProcIf(session, name, &logical, is_same);
+  return proc ? proc : FindProcIf(session, name, nullptr, is_same);
 }
 
 bool ProcIsVisible(const Session& session, const Proc& proc) {
@@ -1002,9 +1009,8 @@ bool ProcIsVisible(const Session& session, const Proc& proc) {
 }
 
 bool IsOnlyProc(const Session& session, const Proc& proc) {
-  const auto procs =
-    FindProcs(session, duckdb::QualifiedName{proc.name}, nullptr);
-  return procs.size() == 1 && procs.front().oid == proc.oid;
+  const auto procs = FindProcs(session, duckdb::QualifiedName{proc.name});
+  return procs.first && !procs.several && procs.first->oid == proc.oid;
 }
 
 template<typename Name>
@@ -1041,19 +1047,19 @@ std::optional<uint64_t> ProcIn(const Session& session, std::string_view text,
   if (!name) {
     return std::nullopt;
   }
-  const auto procs = FindProcs(session, *name, nullptr);
-  if (procs.empty()) {
+  const auto procs = FindProcs(session, *name);
+  if (!procs.first) {
     return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                                            ERR_MSG("function \"", text,
                                                    "\" does not exist")));
   }
-  if (procs.size() > 1) {
+  if (procs.several) {
     return Miss(
       soft_error,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
                      ERR_MSG("more than one function named \"", text, "\"")));
   }
-  return procs.front().oid;
+  return procs.first->oid;
 }
 
 struct WrittenSignature {
@@ -1475,6 +1481,14 @@ OutText RegOut(const Session& session, RegKind kind, uint64_t oid) {
     case RegKind::Namespace:
       return NamespaceOut(session, oid);
   }
+}
+
+std::string_view RegTexts::Of(RegKind kind, uint64_t oid) {
+  auto& known = _known[oid % _known.size()];
+  if (known.oid != oid || known.kind != kind || oid == kInvalidOid) {
+    known = {.oid = oid, .kind = kind, .text = RegOut(_session, kind, oid)};
+  }
+  return AsView(known.text);
 }
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,

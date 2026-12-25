@@ -1795,9 +1795,8 @@ struct XmlRender {
 struct RegRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(sdb::pg::RegOut(
-      *args.context->caches->session, args.reg,
-      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
+    out.append(args.context->caches->reg_texts->Of(
+      args.reg, static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
   }
 };
 
@@ -2203,8 +2202,8 @@ class TextBuilder {
 
   void AttachSession() {
     auto& caches = Caches(_context);
-    if (!caches.session) {
-      caches.session.emplace(sdb::pg::MakeSession(_context.client));
+    if (!caches.reg_texts) {
+      caches.reg_texts.emplace(*_context.client, nullptr);
     }
   }
 

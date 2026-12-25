@@ -20,7 +20,6 @@
 
 #include "pg/types/reg.h"
 
-#include <array>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
@@ -44,9 +43,11 @@ struct RegInputState final : irs::pg::InputState {
   Session session;
 };
 
-struct WrittenReg {
-  int64_t oid = 0;
-  duckdb::string_t text;
+struct RegOutputState final : duckdb::FunctionLocalState {
+  RegOutputState(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : texts{context, scope} {}
+
+  RegTexts texts;
 };
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
@@ -56,7 +57,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRegOutput(
   duckdb::CastLocalStateParameters& parameters) {
-  return std::make_unique<SessionState>(*parameters.context, parameters.scope);
+  return std::make_unique<RegOutputState>(*parameters.context,
+                                          parameters.scope);
 }
 
 template<RegKind Kind>
@@ -82,19 +84,11 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
 template<RegKind Kind>
 bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& session = parameters.local_state->Cast<SessionState>().session;
-  std::array<WrittenReg, 64> written{};
+  auto& texts = parameters.local_state->Cast<RegOutputState>().texts;
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t oid) {
-      auto& same = written[static_cast<uint64_t>(oid) % written.size()];
-      if (same.oid != oid || oid == 0) {
-        const auto text = RegOut(session, Kind, static_cast<uint64_t>(oid));
-        same = {
-          .oid = oid,
-          .text = duckdb::StringVector::AddString(result, AsView(text)),
-        };
-      }
-      return same.text;
+      return duckdb::StringVector::AddString(
+        result, texts.Of(Kind, static_cast<uint64_t>(oid)));
     });
   return true;
 }

@@ -46,7 +46,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/utils/session.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
 
 namespace irs::pg {
 
@@ -77,7 +77,7 @@ using TypesSerializationCache =
 
 struct SerializationCaches {
   TypesSerializationCache types;
-  std::optional<sdb::pg::Session> session;
+  std::optional<sdb::pg::RegTexts> reg_texts;
 };
 
 struct SerializationSettings {

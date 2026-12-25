@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -53,6 +54,24 @@ std::string TypeIdentity(const Session& session, uint64_t oid);
 std::string ProcIdentity(const Session& session, uint64_t oid);
 
 OutText RegOut(const Session& session, irs::pg::RegKind kind, uint64_t oid);
+
+class RegTexts final {
+ public:
+  RegTexts(duckdb::ClientContext& context, const catalog::RunScope* scope)
+    : _session{context, scope} {}
+
+  std::string_view Of(irs::pg::RegKind kind, uint64_t oid);
+
+ private:
+  struct Known {
+    uint64_t oid = 0;
+    irs::pg::RegKind kind{};
+    OutText text;
+  };
+
+  const Session _session;
+  std::array<Known, 64> _known;
+};
 
 std::optional<uint64_t> RegIn(const Session& session, irs::pg::RegKind kind,
                               std::string_view text,

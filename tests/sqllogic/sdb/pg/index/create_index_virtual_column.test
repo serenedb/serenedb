@@ -42,6 +42,7 @@ CREATE INDEX civc_temp_rowid ON civc_temp (rowid);
 ----
 <REGEX>:.*cannot create an index on the virtual column.*rowid.*
 
+
 # A table can't check it or compute a column from it
 statement error
 CREATE TABLE civc_check (a INTEGER, CHECK (ctid IS NOT NULL));

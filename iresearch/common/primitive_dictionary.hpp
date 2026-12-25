@@ -60,14 +60,14 @@ public:
 	//! PrimitiveDictionary is a fixed-size linear probing hash table for primitive types
 	//! It is used to dictionary-encode data in, e.g., Parquet files
 	PrimitiveDictionary(Allocator &allocator_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
-	    : allocator(allocator_p), maximum_size(maximum_size_p), size(0),
+	    : allocator(allocator_p), maximum_size(std::min<idx_t>(maximum_size_p, MAXIMUM_POSSIBLE_SIZE)), size(0),
 	      maximum_capacity(std::bit_ceil(maximum_size * LOAD_FACTOR)),
 	      capacity(std::min(maximum_capacity, INITIAL_CAPACITY)), capacity_mask(capacity - 1),
 	      maximum_target_capacity(maximum_target_capacity_p),
 	      allocated_dictionary(allocator.Allocate(capacity * sizeof(primitive_dictionary_entry_t))),
 	      allocated_target(allocator.Allocate(std::is_same<TGT, string_t>::value
 	                                              ? std::min(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
-	                                              : maximum_capacity * sizeof(TGT))),
+	                                              : capacity * sizeof(TGT))),
 	      target_stream(allocated_target.get(), allocated_target.GetSize()),
 	      dictionary(reinterpret_cast<primitive_dictionary_entry_t *>(allocated_dictionary.get())), full(false) {
 		Clear();
@@ -200,6 +200,18 @@ private:
 		dictionary = grown_dictionary;
 		capacity = grown_capacity;
 		capacity_mask = grown_mask;
+		if constexpr (!std::is_same_v<TGT, string_t>) {
+			GrowTarget(capacity * sizeof(TGT));
+		}
+	}
+
+	void GrowTarget(idx_t target_capacity) {
+		auto grown = allocator.Allocate(target_capacity);
+		const auto position = target_stream.GetPosition();
+		memcpy(grown.get(), allocated_target.get(), position);
+		allocated_target = std::move(grown);
+		target_stream = MemoryStream(allocated_target.get(), allocated_target.GetSize());
+		target_stream.SetPosition(position);
 	}
 
 	//! Write a value to the target data (if source is not string)
@@ -230,18 +242,9 @@ private:
 				// Bound by maximum capacity
 				new_target_capacity = std::min(new_target_capacity, maximum_target_capacity);
 			}
-			auto new_allocated_target = allocator.Allocate(new_target_capacity);
-
-			// Copy over data and replace
 			const auto old_ptr = allocated_target.get();
-			const auto new_ptr = new_allocated_target.get();
-			memcpy(new_ptr, old_ptr, allocated_target.GetSize());
-			allocated_target = std::move(new_allocated_target);
-
-			// Also replace the stream
-			MemoryStream new_target_stream(allocated_target.get(), allocated_target.GetSize());
-			new_target_stream.SetPosition(target_stream.GetPosition());
-			target_stream = std::move(new_target_stream);
+			GrowTarget(new_target_capacity);
+			const auto new_ptr = allocated_target.get();
 
 			// Recompute string pointers from old to new buffer
 			for (idx_t i = 0; i < capacity; i++) {

@@ -1178,13 +1178,12 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 }
 
 ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_false_positive_ratio) {
-	// aim for hit ratio of 0.01%
 	// see http://tfk.mit.edu/pdf/bloom.pdf
-	double f = bloom_filter_false_positive_ratio;
-	double k = 8.0;
-	double n = LossyNumericCast<double>(num_entries);
-	double m = -k * n / std::log(1 - std::pow(f, 1 / k));
-	auto b = std::max<idx_t>(std::bit_ceil(LossyNumericCast<idx_t>(m / k)) / 32, 1);
+	constexpr double k = 8.0;
+	const double f = std::min(bloom_filter_false_positive_ratio, 1.0);
+	const double n = LossyNumericCast<double>(num_entries);
+	const double bytes = std::min(-n / std::log1p(-std::pow(f, 1 / k)), LossyNumericCast<double>(MAXIMUM_SIZE));
+	const auto b = std::max<idx_t>(std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / sizeof(ParquetBloomBlock), 1);
 
 	D_ASSERT(std::has_single_bit(b));
 

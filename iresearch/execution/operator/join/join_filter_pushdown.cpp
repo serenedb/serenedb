@@ -58,9 +58,9 @@ static bool JoinIsLikelyExternal(ClientContext &context, const PhysicalCompariso
 	for (auto &type : op.children[1].get().GetTypes()) {
 		row_width += GetTypeIdSize(type.InternalType());
 	}
-	const auto build_size = op.children[1].get().estimated_cardinality * row_width;
 	const auto memory_budget = BufferManager::GetBufferManager(context).GetMaxMemory();
-	return build_size > memory_budget / JoinFilterPushdownConfig::LIKELY_IN_MEMORY_BUILD_MEMORY_FRACTION;
+	return op.children[1].get().estimated_cardinality >
+	       memory_budget / JoinFilterPushdownConfig::LIKELY_IN_MEMORY_BUILD_MEMORY_FRACTION / row_width;
 }
 
 //! Whether to accumulate bloom filters during Sink. Only an external join needs that: its finalize only ever

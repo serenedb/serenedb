@@ -345,7 +345,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 | `STRING_DICTIONARY_PAGE_SIZE_LIMIT` | `1073741824` | The largest size in bytes of the dictionary of a text column, from 1 to 1073741824. |
 | `DATA_PAGE_SIZE_LIMIT` | `104857600` | The largest size in bytes of a data page before compression, from 1 to 104857600. |
 | `WRITE_BLOOM_FILTER` | `true` | Writes bloom filters for the column chunks that have a dictionary. |
-| `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through. A lower ratio makes larger filters. |
+| `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through. A lower ratio makes larger filters, up to 128 MiB for a column chunk. |
 | `WRITE_TIMESTAMP_AS_INT96` | `false` | Writes timestamps as 96-bit `INT96` values, which SereneDB reads back as timestamps. |
 | `TIMESTAMP_IS_ADJUSTED_TO_UTC` | `auto` | Marks timestamp columns as UTC. `auto` marks only `timestamptz` columns. With `true`, a `timestamp` column reads back as `timestamptz`. |
 | `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet geometry type, and `NONE` writes the Parquet geometry type alone. |

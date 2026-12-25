@@ -168,7 +168,8 @@ BloomFilter::ReadView BloomFilter::GetReadView() const {
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
-	const idx_t min_bits = std::max(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
+	const idx_t keys = std::min(number_of_rows, MAX_NUM_SECTORS << LOG_SECTOR_SIZE);
+	const idx_t min_bits = std::max(MIN_NUM_BITS, keys * MIN_NUM_BITS_PER_KEY);
 	return std::min(std::bit_ceil(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
 }
 

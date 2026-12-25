@@ -277,7 +277,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			bind_data->enable_bloom_filters = CopyOptionBool(option_values, option_name);
 		} else if (option_name == "bloom_filter_false_positive_ratio") {
 			auto val = option_values[0].GetValue<double>();
-			if (val <= 0) {
+			if (!(val > 0)) {
 				throw BinderException("bloom_filter_false_positive_ratio must be greater than 0");
 			}
 			bind_data->bloom_filter_false_positive_ratio = val;

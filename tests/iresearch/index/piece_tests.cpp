@@ -38,8 +38,10 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/storage_info.hpp>
+#include <iresearch/utils/conjunction_acceptor.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
+#include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <numeric>
 #include <random>
@@ -678,11 +680,11 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
     }
     return terms;
   };
-  for (const bool bytes : {false, true}) {
-    SCOPED_TRACE(testing::Message("bytes ") << bytes);
+  for (const auto unit : {TextUnit::Character, TextUnit::Byte}) {
+    SCOPED_TRACE(testing::Message("unit ") << static_cast<int>(unit));
     const auto fuzzy = MakeLevenshteinAcceptor(
       description, kEmptyStringView<byte_type>,
-      ViewCast<byte_type>(std::string_view{"cat1"}), bytes);
+      ViewCast<byte_type>(std::string_view{"cat1"}), unit);
     const auto prefix = MakeLevenshteinPrefixAcceptor(fuzzy);
     const auto expected = walk(*flushed[0].Fields(kKeyword).front(), *fuzzy);
     EXPECT_FALSE(expected.empty());
@@ -691,6 +693,93 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
     EXPECT_FALSE(starting.empty());
     EXPECT_EQ(starting, walk(*piece->Fields(kKeyword).front(), *prefix));
   }
+}
+
+TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
+  constexpr std::string_view kParts[]{
+    "a", "b", "ab", "ba", "\xC3\xA9", "\xC3", "\x80", "\xF0\x9F\x98\x80",
+  };
+  std::mt19937 rng{7};
+  const auto draw = [&](size_t least, size_t most) {
+    std::string text;
+    for (size_t n = least + rng() % (most - least + 1); n != 0; --n) {
+      text += kParts[rng() % std::size(kParts)];
+    }
+    return text;
+  };
+  std::vector<ReplayToken> tokens(3000);
+  for (auto& token : tokens) {
+    token = {draw(1, 9), 1, 0, 0};
+  }
+  ReplayStream stream;
+  stream.Reset(&tokens);
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(1);
+  {
+    auto doc = trx.Insert();
+    ASSERT_TRUE(::tests::InsertField(
+      doc, ReplayField{kKeyword, kKeywordFeatures, &stream}));
+  }
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  std::vector<std::string> terms;
+  for (auto it = field.iterator(); it->next();) {
+    terms.emplace_back(ViewCast<char>(it->value()));
+  }
+  ASSERT_LT(1000, terms.size());
+
+  size_t found = 0;
+  const auto check = [&](const auto& acceptor) {
+    using Matched = std::vector<std::pair<std::string, byte_type>>;
+    Matched expected;
+    for (const auto& term : terms) {
+      byte_type distance{};
+      if (acceptor.Matches(ViewCast<byte_type>(std::string_view{term}),
+                           distance)) {
+        expected.emplace_back(term, distance);
+      }
+    }
+    Matched walked;
+    auto it = field.iterator(acceptor);
+    const auto* payload = irs::get<PayAttr>(*it);
+    while (it->next()) {
+      walked.emplace_back(ViewCast<char>(it->value()), payload->value[0]);
+    }
+    EXPECT_EQ(expected, walked);
+    found += walked.size();
+  };
+  for (size_t round = 0; round != 200; ++round) {
+    const auto target = draw(0, 5);
+    const auto prefix = draw(0, 2);
+    const auto distance = static_cast<uint8_t>(round % 4);
+    const bool transpositions = rng() % 2 == 0;
+    const auto unit = rng() % 2 == 0 ? TextUnit::Character : TextUnit::Byte;
+    SCOPED_TRACE(testing::Message("Target: '")
+                 << target << "', prefix: '" << prefix << "', distance: "
+                 << size_t{distance} << ", transpositions: " << transpositions
+                 << ", unit: " << static_cast<int>(unit));
+    const auto fuzzy = MakeLevenshteinAcceptor(
+      DefaultPDP(distance, transpositions),
+      ViewCast<byte_type>(std::string_view{prefix}),
+      ViewCast<byte_type>(std::string_view{target}), unit);
+    const auto check_both = [&]<typename A>(const std::shared_ptr<A>& any) {
+      any->Visit([&]<typename Typed>(const Typed& typed) {
+        check(typed);
+        if (const auto dfa = FuzzyConjunctionOf<Typed>::Make(
+              std::shared_ptr<const Typed>{any, &typed})) {
+          check(*dfa);
+        }
+      });
+    };
+    check_both(fuzzy);
+    check_both(MakeLevenshteinPrefixAcceptor(fuzzy));
+  }
+  EXPECT_LT(1000, found);
 }
 
 TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {

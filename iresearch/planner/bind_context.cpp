@@ -51,6 +51,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
 namespace {
@@ -519,18 +520,26 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
 std::vector<Identifier> BindContext::GetSimilarBindings(
   const Identifier& column_name) {
   std::vector<std::pair<std::string, double>> scores;
+  double best = 0;
   for (const auto& binding : bindings_list) {
     for (idx_t i = 0; i < binding->GetColumnCount(); ++i) {
       if (binding->IsHidden(i)) {
         continue;
       }
       auto name = binding->WrittenName(i);
-      const auto rating = StringUtil::SimilarityRating(name, column_name);
+      const auto cutoff = std::min(best, StringUtil::kSimilarityThreshold);
+      const auto similarity = irs::JaroSimilarity(
+        irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, name,
+        column_name.GetIdentifierName(), cutoff);
+      if (similarity < cutoff) {
+        continue;
+      }
+      best = std::max(best, similarity);
       scores.emplace_back(
         GetMatchingBindings(binding->GetColumnNames()[i]).size() > 1
           ? absl::StrCat(binding->GetAlias().GetIdentifierName(), ".", name)
           : std::move(name),
-        rating);
+        similarity);
     }
   }
   return StringsToIdentifiers(StringUtil::TopNStrings(std::move(scores)));

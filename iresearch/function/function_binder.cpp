@@ -45,6 +45,7 @@
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
 namespace {
@@ -274,7 +275,9 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
   const auto lower = absl::AsciiStrToLower(name.GetIdentifierName());
   std::vector<std::pair<std::string, double>> scores;
   for (const auto option : options.GetNames()) {
-    const auto score = StringUtil::SimilarityRating(option, lower);
+    const auto score =
+      irs::JaroSimilarity(irs::JaroMetric::JaroWinkler,
+                          irs::TextUnit::Character, option, lower, kSimilar);
     if (score >= kSimilar) {
       scores.emplace_back(option, score);
     }

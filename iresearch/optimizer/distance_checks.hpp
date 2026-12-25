@@ -20,15 +20,19 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
+#include <memory>
+
+#include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
 
-struct BitParallelLevenshtein {
-	static constexpr idx_t MAX_PATTERN_SIZE = 64;
-	static idx_t Distance(ExpressionState &state, const char *pattern, idx_t pattern_size, const char *text,
-	                      idx_t text_size);
+class DistanceChecks final : public LogicalOperatorVisitor {
+ public:
+  void VisitOperator(LogicalOperator& op) final;
+
+ private:
+  std::unique_ptr<Expression> VisitReplace(
+    BoundFunctionExpression& expr, std::unique_ptr<Expression>* expr_ptr) final;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

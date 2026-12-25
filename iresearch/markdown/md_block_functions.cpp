@@ -588,9 +588,10 @@ namespace {
 
 std::string_view OwnTextToMarkdown(const MdBlockView &block, bool line_start, std::string &escaped) {
 	const bool is_text = block.element_type == Vocab::INLINE_TEXT;
-	const bool is_plain = is_text || block.element_type == Vocab::INLINE_IMAGE ||
-	                      block.element_type == Vocab::TYPE_HEADING;
-	if (!is_plain || (!block.encoding.empty() && block.encoding != Vocab::ENCODING_TEXT)) {
+	const bool holds_text = is_text || block.element_type == Vocab::INLINE_IMAGE ||
+	                        block.element_type == Vocab::TYPE_HEADING;
+	if (!holds_text || (!block.encoding.empty() && block.encoding != Vocab::ENCODING_TEXT) ||
+	    markdown_utils::IsPlainMarkdown(block.content, is_text && line_start)) {
 		return block.content;
 	}
 	escaped = markdown_utils::EscapeMarkdownText(block.content, is_text && line_start);

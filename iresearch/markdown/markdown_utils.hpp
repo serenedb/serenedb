@@ -261,6 +261,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 std::string NormalizeMarkdown(std::string_view markdown_str);
 
 bool NeedsMarkdownEscape(std::string_view text, bool line_start);
+bool IsPlainMarkdown(std::string_view text, bool line_start);
 std::string EscapeMarkdownText(std::string_view text, bool line_start);
 std::string LinkToMarkdown(std::string_view label, std::string_view address, std::string_view title);
 std::string ImageToMarkdown(std::string_view label, std::string_view address, std::string_view title);

@@ -1284,6 +1284,8 @@ MarkdownTable ReadGfmTable(cmark_node *node, absl::FunctionRef<std::string(cmark
 constexpr std::string_view kBlanks = " \t";
 
 const ByteSet kLineEnds("\r\n");
+const ByteSet kBrackets("[]");
+const ByteSet kLineStartMarkup(" \t0123456789#-=+|:[>~");
 const ByteSet kTextMarkup("\\`*_[]<&\r\n");
 const ByteSet kAddressMarkup("\\&\r\n");
 const ByteSet kEnclosedAddressMarkup("\\&<>\r\n");
@@ -1414,7 +1416,8 @@ std::string LabelAndTarget(std::string_view label, std::string_view address, std
 } // namespace
 
 std::string LinkToMarkdown(std::string_view label, std::string_view address, std::string_view title) {
-	if (title.empty() && IsAutolink(address) && label == EscapeMarkdownText(address, false)) {
+	if (title.empty() && label.size() >= address.size() && IsAutolink(address) &&
+	    label == EscapeMarkdownText(address, false)) {
 		return absl::StrCat("<", address, ">");
 	}
 	return LabelAndTarget(label, address, title);
@@ -1470,12 +1473,20 @@ std::string HeadingToMarkdown(idx_t level, std::string_view content) {
 // goes to an inline child instead, where the writer will escape it correctly.
 // Same information either way; only the representation differs.
 bool NeedsMarkdownEscape(std::string_view text, bool line_start) {
-	return text.starts_with('#') || text.starts_with('>') || text.contains('[') || text.contains(']') ||
-	       EscapeMarkdownText(text, line_start) != text;
+	return text.starts_with('#') || text.starts_with('>') ||
+	       (!IsPlainMarkdown(text, line_start) &&
+	        (kBrackets.In(text) || EscapeMarkdownText(text, line_start) != text));
+}
+
+bool IsPlainMarkdown(std::string_view text, bool line_start) {
+	return !kTextMarkup.In(text) && !(line_start && kLineStartMarkup.In(text.substr(0, 1)));
 }
 
 std::string EscapeMarkdownText(std::string_view text, bool line_start) {
-	const bool brackets = !IsBalanced(text, '[', ']') || text.contains("](");
+	if (IsPlainMarkdown(text, line_start)) {
+		return std::string(text);
+	}
+	const bool brackets = kBrackets.In(text) && (!IsBalanced(text, '[', ']') || text.contains("]("));
 	std::string out;
 	out.resize_and_overwrite(2 * text.size(), [&](char *data, size_t) {
 		char *begin = data;
@@ -1981,16 +1992,26 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 	default: {
 		const char *type_string = cmark_node_get_type_string(c);
 		if (type_string && strcmp(type_string, "table") == 0) {
-			const auto table = ReadGfmTable(c);
-			const auto formatted = ReadFormattedTable(c);
+			bool has_markup = false;
+			const auto table = ReadGfmTable(c, [&](cmark_node *cell) {
+				std::string text;
+				if (!SingleTextChild(cell, text, false)) {
+					has_markup = true;
+					text = CellText(cell);
+				}
+				return text;
+			});
 			b.block_type = Vocab::TYPE_TABLE;
 			b.encoding = Vocab::ENCODING_JSON;
 			b.content = TableJson(table);
 			const bool is_aligned =
 			    absl::c_any_of(table.alignments, [](std::string_view alignment) { return alignment != "left"; });
-			if (is_aligned || formatted.headers != table.headers || formatted.rows != table.rows) {
-				b.attributes[std::string(kTableMarkdown)] =
-				    TableToMarkdown(formatted.headers, formatted.rows, formatted.alignments);
+			if (is_aligned || has_markup) {
+				const auto formatted = has_markup ? ReadFormattedTable(c) : table;
+				if (is_aligned || formatted.headers != table.headers || formatted.rows != table.rows) {
+					b.attributes[std::string(kTableMarkdown)] =
+					    TableToMarkdown(formatted.headers, formatted.rows, formatted.alignments);
+				}
 			}
 			break;
 		}

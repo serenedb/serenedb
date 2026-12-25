@@ -20,8 +20,7 @@ AlterScalarFunctionInfo::AlterScalarFunctionInfo(AlterScalarFunctionType type, c
     : AlterInfo(AlterType::ALTER_SCALAR_FUNCTION, data.GetQualifiedName(), data.if_not_found),
       alter_scalar_function_type(type) {
 }
-AlterScalarFunctionInfo::~AlterScalarFunctionInfo() {
-}
+AlterScalarFunctionInfo::~AlterScalarFunctionInfo() = default;
 
 CatalogType AlterScalarFunctionInfo::GetCatalogType() const {
 	return CatalogType::SCALAR_FUNCTION_ENTRY;
@@ -99,8 +98,7 @@ AddScalarFunctionOverloadInfo::AddScalarFunctionOverloadInfo(const AlterEntryDat
 	this->allow_internal = true;
 }
 
-AddScalarFunctionOverloadInfo::~AddScalarFunctionOverloadInfo() {
-}
+AddScalarFunctionOverloadInfo::~AddScalarFunctionOverloadInfo() = default;
 
 std::unique_ptr<AlterInfo> AddScalarFunctionOverloadInfo::Copy() const {
 	return std::make_unique<AddScalarFunctionOverloadInfo>(

@@ -24,8 +24,4 @@ void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
 	}
 }
 
-std::thread::id ThreadUtil::GetThreadId() {
-	return std::this_thread::get_id();
-}
-
 } // namespace duckdb

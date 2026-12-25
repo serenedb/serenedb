@@ -19,8 +19,7 @@ class SchemaCatalogEntry;
 class StandardEntry : public InCatalogEntry {
 public:
 	StandardEntry(CatalogType type, SchemaCatalogEntry &schema, Catalog &catalog, Identifier name, idx_t oid = 0);
-	~StandardEntry() override {
-	}
+	~StandardEntry() override = default;
 
 	std::shared_ptr<SchemaInfo> schema_info;
 

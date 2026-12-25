@@ -1,14 +1,14 @@
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/arrow/ipc/file_format.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -136,7 +136,7 @@ void ArrowStreamWriter::InitSchema(const ArrowSchema &schema_p, const std::vecto
 	}
 	if (size_metadata) {
 		// Reserve space for the longest totals before writing any record batches
-		const auto max_size = absl::StrCat(NumericLimits<int64_t>::Maximum());
+		const auto max_size = absl::StrCat(std::numeric_limits<int64_t>::max());
 		SetSchemaMetadata(schema.get(), {{kTotalCompressedSize, max_size}, {kTotalUncompressedSize, max_size}});
 	}
 	ArrowBatchStatsInit(
@@ -217,7 +217,7 @@ void ArrowStreamWriter::WriteFooter() {
 	serializer->SerializeFooter(std::move(footer_schema), blocks);
 	auto footer = serializer->GetHeader();
 	footer_size_bytes = Value::UBIGINT(NumericCast<uint64_t>(footer.size));
-	const auto footer_size = BSwapIfBE(NumericCast<int32_t>(footer.size));
+	const auto footer_size = absl::little_endian::FromHost(NumericCast<int32_t>(footer.size));
 	auto batch = file->StartBatch();
 	batch.WriteData(footer.data.get(), footer.size);
 	batch.WriteData(const_data_ptr_cast(&footer_size), sizeof(footer_size));

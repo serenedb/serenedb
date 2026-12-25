@@ -272,7 +272,7 @@ private:
 
 	static idx_t MergeThreads(ClientContext &context, const SortedRunMerger &merger) {
 		if (!merger.external) {
-			return NumericLimits<idx_t>::Maximum();
+			return std::numeric_limits<idx_t>::max();
 		}
 		idx_t run_bytes = 0;
 		for (const auto &run : merger.sorted_runs) {

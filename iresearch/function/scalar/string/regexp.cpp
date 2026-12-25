@@ -55,8 +55,7 @@ RegexpBaseBindData::RegexpBaseBindData(duckdb_re2::RE2::Options options, std::st
     : options(options), constant_string(std::move(constant_string_p)), constant_pattern(constant_pattern) {
 }
 
-RegexpBaseBindData::~RegexpBaseBindData() {
-}
+RegexpBaseBindData::~RegexpBaseBindData() = default;
 
 bool RegexpBaseBindData::Equals(const FunctionData &other_p) const {
 	auto &other = other_p.Cast<RegexpBaseBindData>();

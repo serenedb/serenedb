@@ -155,7 +155,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
             const auto element = elements[list.offset + i];
             out = element.IsValid()
                     ? std::to_chars(out, data + size, element.GetValue()).ptr
-                    : std::ranges::copy(kNull, out).out;
+                    : absl::c_copy(kNull, out);
           }
           return out - data;
         });

@@ -265,6 +265,10 @@ void AppendPrintfInteger(std::string &out, PrintfInteger value, const PrintfSpec
 
 void AppendPrintfString(std::string &out, std::string_view value, const PrintfSpecs &specs) {
 	const idx_t limit = specs.precision >= 0 ? static_cast<idx_t>(specs.precision) : value.size();
+	if (specs.width == 0) {
+		out += limit < value.size() ? value.substr(0, Utf8CharacterOffset(value.data(), value.size(), limit)) : value;
+		return;
+	}
 	const auto [size, characters] = Utf8PrefixCount(limit, value.data(), value.size());
 	AppendPadded(out, specs, characters, [&](std::string &target) { target += value.substr(0, size); });
 }

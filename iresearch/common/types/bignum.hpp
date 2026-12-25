@@ -188,14 +188,14 @@ struct BignumCastToVarchar {
 
 struct BignumToDoubleCast {
 	template <typename SRC, typename DST>
-	static bool Operation(SRC input, DST &result) {
+	static bool Operation(const SRC &input, DST &result) {
 		return Bignum::BignumToDouble(input, result);
 	}
 };
 
 struct BignumToIntCast {
 	template <typename SRC, typename DST>
-	static bool Operation(SRC input, DST &result) {
+	static bool Operation(const SRC &input, DST &result) {
 		return Bignum::BignumToInt(input, result);
 	}
 };

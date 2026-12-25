@@ -50,7 +50,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
 template <class OP>
 struct VectorTryCastOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
 		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))) {
 			return output;

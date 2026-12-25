@@ -42,7 +42,7 @@ struct BindingAlias {
 	//! Whether the (possibly less specific) `other` reference matches this (fully-qualified) binding alias
 	bool Matches(const BindingAlias &other) const;
 	bool MatchesQualification(const Identifier &other_catalog, std::span<const Identifier> other_schema_path) const;
-	bool operator==(const BindingAlias &other) const;
+	bool operator==(const BindingAlias &other) const = default;
 	std::string ToString() const;
 
 private:

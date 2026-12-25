@@ -102,7 +102,7 @@ private:
 	std::vector<idx_t> candidate_source_columns;
 	bool has_materialized_varchar = false;
 	//! Shared-ownership storage for non-inlined finalized strings; emitted vectors hold references to it
-	buffer_ptr<AuxiliaryDataSet> string_arena;
+	std::shared_ptr<AuxiliaryDataSet> string_arena;
 	//! The heap inside string_arena's holder; only the single-threaded commit writes to it
 	optional_ptr<StringHeap> string_heap;
 	idx_t string_live_bytes = 0;

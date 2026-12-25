@@ -2,7 +2,6 @@
 
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include <string>
 #include "iresearch/common/types/date.hpp"

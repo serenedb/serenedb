@@ -31,8 +31,7 @@ public:
 	    : ParseInfo(TYPE), type(type), on_conflict(OnCreateConflict::ERROR_ON_CONFLICT), temporary(false),
 	      internal(false), qualified_name(std::move(catalog_p), std::move(schema), Identifier()) {
 	}
-	~CreateInfo() override {
-	}
+	~CreateInfo() override = default;
 
 	//! The to-be-created catalog type
 	CatalogType type;

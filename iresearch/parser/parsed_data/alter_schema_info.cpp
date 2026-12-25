@@ -18,8 +18,7 @@ AlterSchemaInfo::AlterSchemaInfo(AlterSchemaType alter_schema_type, const AlterE
     : AlterInfo(AlterType::ALTER_SCHEMA, data.qualified_name, data.if_not_found), alter_schema_type(alter_schema_type) {
 }
 
-AlterSchemaInfo::~AlterSchemaInfo() {
-}
+AlterSchemaInfo::~AlterSchemaInfo() = default;
 
 CatalogType AlterSchemaInfo::GetCatalogType() const {
 	return CatalogType::SCHEMA_ENTRY;
@@ -60,8 +59,7 @@ SetSchemaOptionsInfo::SetSchemaOptionsInfo(const AlterEntryData &data,
     : AlterSchemaInfo(AlterSchemaType::SET_SCHEMA_OPTIONS, data), options(std::move(options)) {
 }
 
-SetSchemaOptionsInfo::~SetSchemaOptionsInfo() {
-}
+SetSchemaOptionsInfo::~SetSchemaOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options_copy;
@@ -90,8 +88,7 @@ ResetSchemaOptionsInfo::ResetSchemaOptionsInfo(const AlterEntryData &data, ident
     : AlterSchemaInfo(AlterSchemaType::RESET_SCHEMA_OPTIONS, data), options(std::move(options)) {
 }
 
-ResetSchemaOptionsInfo::~ResetSchemaOptionsInfo() {
-}
+ResetSchemaOptionsInfo::~ResetSchemaOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
 	return std::make_unique<ResetSchemaOptionsInfo>(GetAlterEntryData(), options);

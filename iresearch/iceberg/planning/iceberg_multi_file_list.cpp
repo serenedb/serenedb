@@ -25,8 +25,7 @@ IcebergMultiFileList::IcebergMultiFileList(std::unique_ptr<IcebergScanPlanner> p
     : planner(std::move(planner_p)), delete_execution(std::move(delete_execution_p)) {
 }
 
-IcebergMultiFileList::~IcebergMultiFileList() {
-}
+IcebergMultiFileList::~IcebergMultiFileList() = default;
 
 IcebergScanPlanner &IcebergMultiFileList::GetScanPlanner() {
 	return *planner;

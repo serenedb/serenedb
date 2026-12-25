@@ -1645,9 +1645,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(std::
 		auto limit_val = limit.limit_val.GetConstantValue();
 		if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
 		    !TryAddOperator::Operation(limit_val, limit.offset_val.GetConstantValue(), limit_val)) {
-			limit_val = NumericLimits<idx_t>::Maximum();
+			limit_val = std::numeric_limits<idx_t>::max();
 		}
-		limit_val = std::min<idx_t>(limit_val, idx_t(NumericLimits<int64_t>::Maximum()));
+		limit_val = std::min<idx_t>(limit_val, idx_t(std::numeric_limits<int64_t>::max()));
 		auto upper_bound = std::make_unique<BoundConstantExpression>(int64_t(limit_val));
 		condition = BoundComparisonExpression::Create(ExpressionType::COMPARE_LESSTHANOREQUALTO, row_num_ref->Copy(),
 		                                              std::move(upper_bound));

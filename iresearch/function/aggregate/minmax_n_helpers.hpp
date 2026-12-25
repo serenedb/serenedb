@@ -3,7 +3,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include <utility>
 #include "iresearch/common/types/string_type.hpp"
@@ -15,6 +15,7 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "pdqsort.h"
+#include <bit>
 #include <new>
 
 namespace duckdb {
@@ -69,7 +70,7 @@ struct HeapEntry<string_t> {
 		// Short path for first assignment
 		if (allocated_data == nullptr) {
 			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
-			auto new_capacity = NextPowerOfTwo(new_size);
+			auto new_capacity = std::bit_ceil(idx_t {new_size});
 			if (new_capacity > string_t::MAX_STRING_SIZE) {
 				throw ObjectSizeException("Resulting string/blob too large!");
 			}
@@ -84,7 +85,7 @@ struct HeapEntry<string_t> {
 		if (capacity < new_val.GetSize()) {
 			auto old_size = capacity;
 			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
-			auto new_capacity = NextPowerOfTwo(new_size);
+			auto new_capacity = std::bit_ceil(idx_t {new_size});
 			if (new_capacity > string_t::MAX_STRING_SIZE) {
 				throw ObjectSizeException("Resulting string/blob too large!");
 			}

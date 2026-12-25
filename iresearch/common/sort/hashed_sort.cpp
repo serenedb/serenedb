@@ -13,6 +13,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
 #include <algorithm>
+#include <bit>
 
 namespace duckdb {
 
@@ -187,7 +188,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 	}
 
 	const auto memory_per_thread = PhysicalOperator::GetMaxThreadMemory(client);
-	const auto thread_pages = PreviousPowerOfTwo(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
+	const auto thread_pages = std::bit_floor(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
 	while (max_bits < 8 && (thread_pages >> max_bits) > 1) {
 		++max_bits;
 	}

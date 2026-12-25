@@ -12,6 +12,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
+
 namespace duckdb {
 
 // Recursive iterations often produce small batches. Aim for about half a vector of input per worker
@@ -149,7 +151,7 @@ void PhysicalRecursiveCTE::StartRecursiveEpoch(ExecutionContext &context,
 			union_state.InitializeSharedOutputAppend();
 		}
 	} else if (mode == RecursiveCTEMode::UNION && progress.max_worker_count > 1) {
-		const auto partition_count = std::min<idx_t>(NextPowerOfTwo(progress.max_worker_count), 4);
+		const auto partition_count = std::min<idx_t>(std::bit_ceil(progress.max_worker_count), 4);
 		gstate.Cast<RecursiveCTEUnionState>().PromoteDistinctState(context.client, partition_count);
 	}
 

@@ -27,13 +27,14 @@
 #include <absl/synchronization/mutex.h>
 
 #include <chrono>
+#include <thread>
 
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor &executor_p) : executor(executor_p) {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
 	D_ASSERT(executor.driver == std::thread::id());
-	executor.driver = ThreadUtil::GetThreadId();
+	executor.driver = std::this_thread::get_id();
 }
 
 Executor::DriverScope::~DriverScope() {
@@ -50,7 +51,7 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (driver == ThreadUtil::GetThreadId()) {
+		if (driver == std::this_thread::get_id()) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).

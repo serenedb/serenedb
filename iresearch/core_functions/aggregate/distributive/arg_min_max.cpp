@@ -10,6 +10,8 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -40,7 +42,7 @@ struct ArgMinMaxValueAssign<string_t> {
 			if (alloc_size >= len) {
 				ptr = target.GetDataWriteable();
 			} else {
-				alloc_size = UnsafeNumericCast<idx_t>(NextPowerOfTwo(len));
+				alloc_size = std::bit_ceil(len);
 				ptr = char_ptr_cast(aggregate_input_data.allocator.Allocate(alloc_size));
 			}
 			memcpy(ptr, new_value.GetData(), len);
@@ -535,7 +537,7 @@ std::unique_ptr<FunctionData> BindDecimalArgMinMax(BindAggregateFunctionInput &i
 	// To avoid a combinatorial explosion, cast the ordering argument to one from the list
 	auto by_types = ArgMaxByTypes();
 	idx_t best_target = DConstants::INVALID_INDEX;
-	int64_t lowest_cost = NumericLimits<int64_t>::Maximum();
+	int64_t lowest_cost = std::numeric_limits<int64_t>::max();
 	for (idx_t i = 0; i < by_types.size(); ++i) {
 		// Before falling back to casting, check for a physical type match for the by_type
 		if (by_types[i].InternalType() == by_type.InternalType()) {

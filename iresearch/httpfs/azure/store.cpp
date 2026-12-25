@@ -21,6 +21,7 @@
 #include "iresearch/httpfs/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -90,9 +91,8 @@ bool CultureLess(std::string_view lhs, std::string_view rhs) noexcept {
 }
 
 std::string BlockId(uint32_t index) {
-  const char bytes[] = {
-    static_cast<char>(index >> 24), static_cast<char>(index >> 16),
-    static_cast<char>(index >> 8), static_cast<char>(index)};
+  char bytes[sizeof(index)];
+  absl::big_endian::Store32(bytes, index);
   return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 

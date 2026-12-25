@@ -1,6 +1,6 @@
 #include "iresearch/optimizer/remove_redundant_order_keys.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"

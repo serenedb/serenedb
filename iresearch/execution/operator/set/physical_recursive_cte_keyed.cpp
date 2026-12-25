@@ -142,7 +142,7 @@ RecursiveCTEFinalizedValues::RecursiveCTEFinalizedValues(ClientContext &context,
 	if (has_materialized_varchar) {
 		auto heap_holder = std::make_unique<StringHeapHolder>(allocator);
 		string_heap = heap_holder->heap;
-		string_arena = make_buffer<AuxiliaryDataSet>();
+		string_arena = std::make_shared<AuxiliaryDataSet>();
 		string_arena->data.push_back(std::move(heap_holder));
 	}
 	// The candidate-reuse paths skip the commit finalization and scatter each aggregate's first input instead.
@@ -479,7 +479,7 @@ void RecursiveCTEFinalizedValues::MaybeCompact(GroupedAggregateHashTable &target
 		}
 	}
 	string_heap = fresh_holder->heap;
-	string_arena = make_buffer<AuxiliaryDataSet>();
+	string_arena = std::make_shared<AuxiliaryDataSet>();
 	string_arena->data.push_back(std::move(fresh_holder));
 	string_live_bytes = live_bytes;
 	string_garbage_bytes = 0;

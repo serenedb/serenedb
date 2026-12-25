@@ -39,8 +39,7 @@ class BufferManager {
 public:
 	BufferManager() {
 	}
-	virtual ~BufferManager() {
-	}
+	virtual ~BufferManager() = default;
 
 public:
 	DUCKDB_API static BufferManager &GetBufferManager(DatabaseInstance &db);

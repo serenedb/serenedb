@@ -132,7 +132,7 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 	if (!column_stats) {
 		return StatsValue::UNKNOWN;
 	}
-	if (!stats.partition_row_group->MinMaxIsExact(storage_index) || stats.partition_row_group->HasPendingWrites()) {
+	if (!stats.partition_row_group->MinMaxIsExact(storage_index)) {
 		return StatsValue::UNKNOWN;
 	}
 	if (!column_stats->CanHaveNoNull()) {
@@ -326,7 +326,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 					return;
 				}
 				auto column_stats = prg->GetColumnStatistics(storage_index);
-				if (!column_stats || !prg->MinMaxIsExact(storage_index) || prg->HasPendingWrites()) {
+				if (!column_stats || !prg->MinMaxIsExact(storage_index)) {
 					// a partition the statistics cannot settle is scanned
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
 					break;

@@ -34,8 +34,7 @@ PhysicalRecursiveCTE::PhysicalRecursiveCTE(PhysicalPlan &physical_plan, Identifi
 	children.push_back(bottom);
 }
 
-PhysicalRecursiveCTE::~PhysicalRecursiveCTE() {
-}
+PhysicalRecursiveCTE::~PhysicalRecursiveCTE() = default;
 
 idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 	return metrics_invocations.fetch_add(1) + 1;

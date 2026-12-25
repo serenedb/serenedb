@@ -13,6 +13,7 @@
 #include "iresearch/storage/statistics/stats_writer.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ bool StringStatsData::HasMinStringLength() const {
 	if (!has_min_string_length) {
 		return false;
 	}
-	return min_string_length != NumericLimits<uint32_t>::Maximum();
+	return min_string_length != std::numeric_limits<uint32_t>::max();
 }
 
 BaseStatistics StringStats::CreateUnknown(LogicalType type) {
@@ -45,7 +46,7 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
 	auto &string_data = GetDataUnsafe(result);
 	string_data.max_string_length = 0;
 	string_data.has_max_string_length = true;
-	string_data.min_string_length = NumericLimits<uint32_t>::Maximum();
+	string_data.min_string_length = std::numeric_limits<uint32_t>::max();
 	string_data.has_min_string_length = true;
 	string_data.total_string_length = 0;
 	string_data.has_total_string_length = true;
@@ -310,7 +311,7 @@ public:
 		if (min_str_len == StringStatsData::MAXIMUM_MIN_STRING_LENGTH) {
 			// we know the min string length is >= MAXIMUM_MIN_STRING_LENGTH
 			// return UINT_MAX to indicate this
-			return NumericLimits<uint32_t>::Maximum();
+			return std::numeric_limits<uint32_t>::max();
 		}
 		if (min_str_len == 0) {
 			throw InternalException("GetMinStringLength() called but min string length is not set");
@@ -375,8 +376,8 @@ void StringStats::Serialize(const BaseStatistics &stats, Serializer &serializer)
 void StringStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) {
 	auto &string_data = GetDataUnsafe(base);
 	auto max_string_length =
-	    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", NumericLimits<uint32_t>::Maximum());
-	if (max_string_length == NumericLimits<uint32_t>::Maximum()) {
+	    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", std::numeric_limits<uint32_t>::max());
+	if (max_string_length == std::numeric_limits<uint32_t>::max()) {
 		string_data.has_max_string_length = false;
 	} else {
 		string_data.has_max_string_length = true;
@@ -438,7 +439,7 @@ struct StringData {
 
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
-			auto next_capacity = NextPowerOfTwo(value.GetSize());
+			auto next_capacity = std::bit_ceil(value.GetSize());
 			data = std::make_unique_for_overwrite<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
@@ -600,7 +601,7 @@ void StringStats::Merge(BaseStatistics &stats, const StatsWriter<string_t> &stat
 }
 
 FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-                                                array_ptr<const Value> constants) {
+                                                std::span<const Value> constants) {
 	D_ASSERT(stats.CanHaveNoNull());
 	for (auto &constant_value : constants) {
 		D_ASSERT(constant_value.type() == stats.GetType());

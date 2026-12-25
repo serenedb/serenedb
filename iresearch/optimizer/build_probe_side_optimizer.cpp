@@ -22,6 +22,7 @@
 #include "iresearch/main/settings.hpp"
 
 #include <absl/algorithm/container.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -213,7 +214,7 @@ double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types, con
 		});
 	}
 
-	// There is also a cost of NextPowerOfTwo(count * 2) * sizeof(ht_entry_t) per tuple in the hash table
+	// There is also a cost of std::bit_ceil(count * 2) * sizeof(ht_entry_t) per tuple in the hash table
 	// This is a not a smooth cost function, so instead we do the average, which is ~3 * sizeof(ht_entry_t)
 	row_width += 3 * sizeof(ht_entry_t);
 

@@ -25,7 +25,7 @@ static idx_t CapMinMaxDistinctCount(uint64_t distinct_count, idx_t base_table_ca
 		return 0;
 	}
 	auto capped_distinct_count = std::min<idx_t>(distinct_count, base_table_cardinality);
-	return capped_distinct_count == NumericLimits<idx_t>::Maximum() ? 0 : capped_distinct_count;
+	return capped_distinct_count == std::numeric_limits<idx_t>::max() ? 0 : capped_distinct_count;
 }
 
 static idx_t GetMinMaxSpanDistinctCount(uint64_t span, idx_t base_table_cardinality) {

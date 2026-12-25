@@ -20,6 +20,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -170,7 +172,7 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
 	string_t value;
 	bool is_set;
-	//! Must be wide enough for NextPowerOfTwo(MAX_STRING_SIZE), which does not fit in a uint32_t
+	//! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
@@ -183,7 +185,7 @@ struct BaseMinMaxStringState {
 			if (alloc_size >= len) {
 				ptr = value.GetDataWriteable();
 			} else {
-				alloc_size = NextPowerOfTwo(len);
+				alloc_size = std::bit_ceil(len);
 				ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
 			}
 			memcpy(ptr, input.GetData(), len);

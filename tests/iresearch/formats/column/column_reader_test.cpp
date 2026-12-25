@@ -6293,8 +6293,8 @@ TEST_F(ColumnReaderTest, VariantNullAndLeftover) {
   ExpectVariantValuesEqual(expected, ScanVariantAll(*col, r.Ctx()));
 }
 
-// Sparse Gather of a VARIANT column across row-group boundaries (forces the
-// SeekVariantRg skip-to-position path), with shredding on.
+// Sparse Gather of a VARIANT column across row-group boundaries, with shredding
+// on.
 TEST_F(ColumnReaderTest, VariantGatherSparse) {
   SetShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -8313,6 +8313,61 @@ TEST_F(ColumnReaderTest, GeometryBlocksOfARangeEndWithTheirLastBlock) {
   EXPECT_EQ(col.GatherCursor(state), 0);
 }
 
+void AddStoredBlocks(const irs::ColumnReader& col,
+                     std::vector<std::pair<uint64_t, uint64_t>>& out) {
+  for (const auto& block : col.DataBlocks()) {
+    if (block.byte_size != 0) {
+      out.emplace_back(block.file_offset, block.byte_size);
+    }
+  }
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    AddStoredBlocks(sub.column, out);
+  });
+}
+
+TEST_F(ColumnReaderTest, WholeRowGroupsOfShapesListTheirCoordinates) {
+  SetGeometryShreddingSize(Db(), 0);
+  constexpr uint32_t kRgSize = 2048;
+  constexpr uint64_t kRows = 2 * kRgSize;
+  for (const std::string_view shape :
+       {"LINESTRING (%d 0, 1 %d)", "MULTIPOINT (%d 0, 1 %d)",
+        "POLYGON ((%d 0, 1 %d, 2 2, 0 0))",
+        "MULTIPOLYGON (((%d 0, 1 %d, 2 2, 0 0)))"}) {
+    SCOPED_TRACE(shape);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(
+      Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+      absl::StrCat("SELECT CASE WHEN i % 7 > 0 THEN printf('", shape,
+                   "', i, i)::GEOMETRY END FROM range(", kRows, ") t(i)"),
+      kRgSize, expected, {.compression = COMPRESSION_UNCOMPRESSED});
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+    const auto& col = *r.Column(kGeometryId);
+    ASSERT_NE(col.ShreddedGeometry(), nullptr);
+    std::vector<std::pair<uint64_t, uint64_t>> stored;
+    AddStoredBlocks(col, stored);
+    absl::c_sort(stored);
+    auto all = BlocksOfRows(col, 0, kRows - 1);
+    EXPECT_EQ(all.end, kRows);
+    absl::c_sort(all.ranges);
+    EXPECT_EQ(all.ranges, stored);
+
+    const auto first = BlocksOfRows(col, 0, kRgSize - 1);
+    const auto second = BlocksOfRows(col, kRgSize, kRows - 1);
+    EXPECT_EQ(first.end, kRgSize);
+    EXPECT_EQ(second.end, kRows);
+    auto both = first.ranges;
+    both.append_range(second.ranges);
+    absl::c_sort(both);
+    both.erase(std::ranges::unique(both).begin(), both.end());
+    EXPECT_EQ(both, stored);
+
+    EXPECT_LT(BlocksOfRows(col, 0, 99).ranges.size(), first.ranges.size());
+    EXPECT_LT(BlocksOfRows(col, 1, kRgSize - 1).ranges.size(),
+              first.ranges.size());
+  }
+}
+
 TEST_F(ColumnReaderTest, UpdatedColumnsListTheBlocksOfTheirBase) {
   SetGeometryShreddingSize(Db(), 0);
   struct Case {
@@ -8337,6 +8392,9 @@ TEST_F(ColumnReaderTest, UpdatedColumnsListTheBlocksOfTheirBase) {
     const irs::PatchedColumnReader patched{
       col, MergePatch(nullptr, c.type, {140},
                       [&](uint64_t) { return duckdb::Value{c.type}; })};
+    EXPECT_EQ(patched.PointReadsDecodeFrames(), col.PointReadsDecodeFrames());
+    EXPECT_EQ(patched.PointReadsDecodeFrames(),
+              c.type == duckdb::LogicalType::GEOMETRY());
     for (const auto& [first, last] :
          {std::pair<uint64_t, uint64_t>{0, 799},
           std::pair<uint64_t, uint64_t>{100, 600},

@@ -718,6 +718,7 @@ PatchedColumnReader::PatchedColumnReader(
   _array_size = base.ArraySize();
   _cache_id = base.CacheId();
   _in_memory = base.InMemory();
+  _frame_point_reads = base.PointReadsDecodeFrames();
   if (!_blocks.empty()) {
     return;
   }

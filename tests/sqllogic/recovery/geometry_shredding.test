@@ -163,6 +163,14 @@ id	g
 4010	NULL
 
 
+query
+SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (2, 1001) ORDER BY id;
+----
+id	g
+2	POINT (2 -2)
+1001	POINT (1 1)
+
+
 statement ok
 DELETE FROM gs_points WHERE id BETWEEN 2000 AND 2099;
 

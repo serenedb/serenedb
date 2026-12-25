@@ -1157,6 +1157,17 @@ class ListColumnReader final : public ColumnReader {
     FinishStats(std::move(stats));
   }
 
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         std::vector<duckdb::FileRange>& out) const final {
+    const auto end = ColumnReader::CollectBlocks(first, last, out);
+    if (first == 0 && last >= _row_count - 1) {
+      for (const auto& child : _children) {
+        child->CollectBlocks(0, child->RowCount() - 1, out);
+      }
+    }
+    return end;
+  }
+
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
                      duckdb::idx_t count) const final {
     NewOutputVector(s);

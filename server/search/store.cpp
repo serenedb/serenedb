@@ -883,7 +883,7 @@ ResultWithTime Store::CleanupUnsafe() {
                 running.published);
   transactions.AdvanceEpoch();
   if (FreeVersions()) {
-    transactions.GarbageQueued();
+    transactions.RequestCollect();
   }
   auto result = RemoveReleased();
   SDB_PARK_ONCE_ON_FAILURE("search_cleanup_after_remove");

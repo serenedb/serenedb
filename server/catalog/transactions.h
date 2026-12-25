@@ -211,14 +211,16 @@ class Transactions final {
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void PlaceLeft() noexcept;
 
-  Tick Acquire(std::atomic<Tick>& slot) const noexcept;
+  Tick Acquire(std::atomic<Tick>& slot) noexcept;
   void Ended(Tick snapshot) noexcept;
 
   Tick Oldest() const noexcept {
     return _oldest.load(std::memory_order_acquire);
   }
   Tick RefreshOldest() ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  void GarbageQueued() noexcept;
+  void GarbageQueued(Tick commit) noexcept {
+    _garbage_commit.fetch_max(commit, std::memory_order_relaxed);
+  }
   void CollectGarbage();
   void RequestCollect() noexcept;
 
@@ -240,7 +242,7 @@ class Transactions final {
     return _safe_epoch.load(std::memory_order_acquire);
   }
   WalkCounters& SharedWalks() const noexcept { return _shared_walks; }
-  void AdvanceEpoch() ABSL_LOCKS_EXCLUDED(_walk_mutex);
+  bool AdvanceEpoch() ABSL_LOCKS_EXCLUDED(_walk_mutex);
 
  private:
   enum class CollectState : uint8_t {
@@ -292,9 +294,9 @@ class Transactions final {
   uint32_t _next_session_block ABSL_GUARDED_BY(_walk_mutex) = 0;
   std::atomic<bool> _marked{false};
   std::atomic<Tick> _oldest{0};
-  std::atomic<uint64_t> _garbage_queued{0};
-  std::atomic<uint64_t> _garbage_seen{0};
-  std::atomic<bool> _garbage_pending{false};
+  std::atomic<Tick> _garbage_commit{0};
+  std::atomic<Tick> _collected_commit{0};
+  std::atomic<Tick> _awaits_below{0};
   std::atomic<CollectState> _collect_state{CollectState::Idle};
   absl::Mutex _objects_mutex;
   mutable absl::Mutex _sequence_mutex;

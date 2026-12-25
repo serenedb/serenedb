@@ -715,7 +715,7 @@ void Transaction::Commitment::Finish(const Transactions::Placed& placed,
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_publish");
   if (ChangesTemporary()) {
-    transactions.GarbageQueued();
+    transactions.GarbageQueued(placed.commit);
   }
   transactions.Publish(placed.commit, ChangesObjects(), true);
   writes.Finish();

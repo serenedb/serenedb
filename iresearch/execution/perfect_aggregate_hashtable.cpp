@@ -339,36 +339,49 @@ void PerfectAggregateHashTable::TrackBound(idx_t column, const GroupLimit &group
 	bound_groups = group_limit.filter_groups;
 	bound_counts_nulls = group_limit.filter_counts_nulls;
 	bound_descends = group_limit.filter->comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-	bound_value_groups.resize(idx_t(1) << required_bits[column]);
+	bound_value_count = idx_t(1) << required_bits[column];
+	if (grouping_columns > 1) {
+		bound_value_groups.resize(bound_value_count);
+	}
 }
 
-optional_idx PerfectAggregateHashTable::NextBoundValue(idx_t value) const {
-	while (true) {
-		value = bound_descends ? value + 1 : value - 1;
-		if (value == 0 || value >= bound_value_groups.size()) {
-			return optional_idx();
-		}
-		if (bound_value_groups[value] > 0) {
-			return value;
-		}
+idx_t PerfectAggregateHashTable::FindFirstBound(idx_t counted_nulls) {
+	groups_within_bound = counted_nulls;
+	idx_t bound = bound_descends ? bound_value_count : 0;
+	idx_t groups = 0;
+	while (groups == 0 || groups_within_bound < bound_groups) {
+		bound = bound_descends ? bound - 1 : bound + 1;
+		groups = GroupsOfValue(bound);
+		groups_within_bound += groups;
 	}
+	return bound;
 }
 
 optional_idx PerfectAggregateHashTable::TakeNewBound() {
-	if (groups_within_bound < bound_groups || bound_value_groups.empty()) {
+	const auto counted_nulls = bound_counts_nulls ? GroupsOfValue(0) : 0;
+	if (bound_groups == 0 || groups_within_bound < bound_groups || groups_within_bound == counted_nulls) {
 		return optional_idx();
 	}
-	auto bound =
-	    tracked_bound.IsValid() ? tracked_bound : NextBoundValue(bound_descends ? 0 : bound_value_groups.size());
-	while (bound.IsValid() && groups_within_bound - bound_value_groups[bound.GetIndex()] >= bound_groups) {
-		const auto next = NextBoundValue(bound.GetIndex());
-		if (!next.IsValid()) {
+	if (!tracked_bound.IsValid()) {
+		tracked_bound = FindFirstBound(counted_nulls);
+		return tracked_bound;
+	}
+	auto bound = tracked_bound.GetIndex();
+	while (true) {
+		const auto remaining = groups_within_bound - GroupsOfValue(bound);
+		if (remaining < bound_groups || remaining == counted_nulls) {
 			break;
 		}
-		groups_within_bound -= bound_value_groups[bound.GetIndex()];
-		bound = next;
+		groups_within_bound = remaining;
+		do {
+			bound = bound_descends ? bound + 1 : bound - 1;
+		} while (GroupsOfValue(bound) == 0);
 	}
-	return std::exchange(tracked_bound, bound) == bound ? optional_idx() : bound;
+	if (bound == tracked_bound.GetIndex()) {
+		return optional_idx();
+	}
+	tracked_bound = bound;
+	return tracked_bound;
 }
 
 Value PerfectAggregateHashTable::BoundValue(idx_t bound, const LogicalType &type) {

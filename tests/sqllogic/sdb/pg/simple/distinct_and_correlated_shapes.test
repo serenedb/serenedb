@@ -467,6 +467,22 @@ n
 0
 
 
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k DESC NULLS FIRST LIMIT 1;
+----
+k	n
+NULL	2000
+
+
+query
+SELECT DISTINCT k FROM skewed ORDER BY k DESC NULLS FIRST LIMIT 3;
+----
+k
+NULL
+999
+998
+
+
 statement ok
 DROP TABLE skewed;
 

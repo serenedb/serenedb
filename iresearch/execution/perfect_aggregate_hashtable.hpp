@@ -78,7 +78,8 @@ protected:
 
 	ClusteredAggrState clustered_state;
 
-	std::vector<idx_t> bound_value_groups;
+	std::vector<uint32_t> bound_value_groups;
+	idx_t bound_value_count = 0;
 	idx_t bound_column = 0;
 	idx_t bound_shift = 0;
 	idx_t bound_groups = 0;
@@ -92,15 +93,20 @@ private:
 		return value == 0 ? bound_counts_nulls : value == bound || IsTighterBound(value, bound);
 	}
 	void AddBoundGroup(idx_t value) {
-		bound_value_groups[value]++;
+		if (!bound_value_groups.empty()) {
+			bound_value_groups[value]++;
+		}
 		if (value == 0 ? bound_counts_nulls
 		               : !tracked_bound.IsValid() || IsWithinBound(value, tracked_bound.GetIndex())) {
 			groups_within_bound++;
 		}
 	}
-	optional_idx NextBoundValue(idx_t value) const;
+	idx_t GroupsOfValue(idx_t value) const {
+		return bound_value_groups.empty() ? group_is_set[value] : bound_value_groups[value];
+	}
+	idx_t FindFirstBound(idx_t counted_nulls);
 	idx_t BoundColumnValue(idx_t group) const {
-		return (group >> bound_shift) & (bound_value_groups.size() - 1);
+		return (group >> bound_shift) & (bound_value_count - 1);
 	}
 	//! Try adding a chunk using the clustered aggregation path. Returns false if not applicable.
 	bool AddChunkClustered(uintptr_t *address_data, DataChunk &payload);
@@ -108,7 +114,7 @@ private:
 		const auto state = data + group * tuple_size;
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
-			if (!bound_value_groups.empty()) {
+			if (bound_groups > 0) {
 				AddBoundGroup(BoundColumnValue(group));
 			}
 			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;

@@ -11,7 +11,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
 

@@ -379,6 +379,16 @@ id	status	body
 3	s3	b4953
 
 
+# NULLs that come first pass the filter of the scan, so the table of the first groups drops the other rows itself.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC NULLS FIRST LIMIT 3;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=500) Groups: #0; Top: 3; Order By: #0 DESC
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: ((day IS NULL) OR Dynamic Filter (day >= ?))
+
+
 statement ok
 CREATE TABLE ev_nested AS SELECT i % 50 AS id, {'a': {'x': i % 9, 'text': 'a' || i}, 'b': {'z': i % 7, 'text': 'b' || i}} AS doc FROM range(1000) r(i);
 

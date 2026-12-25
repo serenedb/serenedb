@@ -301,7 +301,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	if (CanUsePerfectHashAggregate(context, op, required_bits) &&
+	const bool filters_table = filters_scan && op.removes_duplicates && op.group_limit.filter_counts_nulls;
+	if (!filters_table && CanUsePerfectHashAggregate(context, op, required_bits) &&
 	    (!drops_groups || filters_scan || HasSmallPerfectHashTable(required_bits))) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),

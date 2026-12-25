@@ -934,6 +934,14 @@ TEST_P(StringDistanceTest, distances_up_to_the_largest_integer_are_exact) {
   expect({.insertion = kLarge}, "", "", 0);
   expect({.insertion = kLarge, .substitution = 1}, "b", a, kTotal - kLarge + 1);
   expect({.substitution = kLarge}, a, b, kTotal);
+  constexpr int64_t kDeletion = 3 * (int64_t{1} << 61);
+  expect({.insertion = 1,
+          .deletion = kDeletion,
+          .substitution = 1,
+          .swap = kDeletion / 2 + 1},
+         "BxyzA", "AuvB", kDeletion + 4);
+  expect({.insertion = 1, .substitution = 1, .swap = 2}, "BxyA", "AB",
+         irs::kImpossible);
   EXPECT_EQ(kTotal,
             irs::LargestEditDistance({.substitution = kLarge}, kSize, kSize));
   EXPECT_EQ(kLargest,

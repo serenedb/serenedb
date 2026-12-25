@@ -332,8 +332,28 @@ equal	different	below	huge
 
 # Bounds that don't fit into 64 bits
 
+statement ok
+CREATE TABLE far AS SELECT * FROM (VALUES (1, 'kitten', 'sitting', 3::DECIMAL(38, 0)), (2, 'kitten', 'sitting', 99999999999999999999999::DECIMAL(38, 0)), (3, 'kitten', 'sitting', (-99999999999999999999999)::DECIMAL(38, 0)), (4, 'kitten', 'sitting', 18446744073709551616::DECIMAL(38, 0)), (5, 'kitten', 'sitting', 18446744073709551619::DECIMAL(38, 0)), (6, 'kitten', 'sitting', NULL)) t(i, a, b, m)
+
 query
-SELECT i, levenshtein(a, 'sitting') <= m AS at_most, levenshtein(a, 'sitting') > m AS above, levenshtein(a, 'sitting') = m AS equal FROM (VALUES (1, 'kitten', 3::HUGEINT), (2, 'kitten', 99999999999999999999999::HUGEINT), (3, 'kitten', (-99999999999999999999999)::HUGEINT), (4, 'kitten', 18446744073709551616::HUGEINT), (5, 'kitten', 18446744073709551619::HUGEINT), (6, 'kitten', NULL)) t(i, a, m) ORDER BY i
+EXPLAIN SELECT levenshtein(a, b) <= m, levenshtein(b, a) > m, damerau_levenshtein(a, b) = m FROM far
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────────────────╮
+│ Projections:                                      │
+│ levenshtein_distance(a, b, max := m) <= m,        │
+│ levenshtein_distance(b, a, max := m) > m,         │
+│ damerau_levenshtein_distance(a, b, max := m) = m  │
+│ ~6 rows                                           │
+╰─────────────────────────┬─────────────────────────╯
+╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
+│ Table: far                                        │
+│ Projections: a, b, m                              │
+│ ~6 rows                                           │
+╰───────────────────────────────────────────────────╯
+
+query
+SELECT i, levenshtein(a, b) <= m AS at_most, levenshtein(b, a) > m AS above, damerau_levenshtein(a, b) = m AS equal FROM far ORDER BY i
 ----
 i	at_most	above	equal
 1	t	f	t

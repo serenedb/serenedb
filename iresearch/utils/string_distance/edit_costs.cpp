@@ -18,12 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/numeric/int128.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
@@ -43,6 +46,12 @@ constexpr uint64_t kNoPath = std::numeric_limits<int64_t>::max();
 constexpr uint64_t CostOf(int64_t cost) noexcept {
   return cost == kNotAllowed ? kNoPath : static_cast<uint64_t>(cost);
 }
+
+enum class Swaps : uint8_t {
+  None,
+  Small,
+  Large,
+};
 
 struct LastSeen {
   uint64_t* before;
@@ -66,6 +75,10 @@ class GenericPair {
  public:
   GenericPair(const EditCosts& costs, duckdb::ClientContext* context) noexcept
     : _costs{costs},
+      _fitting_units{
+        (std::numeric_limits<uint64_t>::max() - kNoPath - CostOf(costs.swap)) /
+        std::max(
+          {CostOf(costs.insertion), CostOf(costs.deletion), uint64_t{1}})},
       _budget{context},
       _units{context, _inline_units},
       _table{context, _inline_table},
@@ -83,7 +96,7 @@ class GenericPair {
       unit, a, b, _units, [](size_t, size_t) { return size_t{0}; },
       [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
                          std::span<uint64_t>) {
-        return Resolve(_costs.swap != kNotAllowed, [&]<bool kSwaps> {
+        return Resolve(SwapsOf(x.size() + y.size()), [&]<Swaps kSwaps> {
           return y.size() <= x.size()
                    ? Fill<kSwaps>(x, y, CostOf(_costs.deletion),
                                   CostOf(_costs.insertion))
@@ -94,9 +107,18 @@ class GenericPair {
   }
 
  private:
-  template<bool kSwaps, typename Unit>
+  Swaps SwapsOf(uint64_t units) const noexcept {
+    if (_costs.swap == kNotAllowed) {
+      return Swaps::None;
+    }
+    return units <= _fitting_units ? Swaps::Small : Swaps::Large;
+  }
+
+  template<Swaps kSwaps, typename Unit>
   int64_t Fill(std::span<const Unit> rows, std::span<const Unit> columns,
                uint64_t row_cost, uint64_t column_cost) {
+    using Sum =
+      std::conditional_t<kSwaps == Swaps::Large, absl::uint128, uint64_t>;
     const uint64_t substitution = CostOf(_costs.substitution);
     const auto swap = static_cast<uint64_t>(_costs.swap);
     const size_t width = columns.size() + 1;
@@ -106,7 +128,8 @@ class GenericPair {
     auto* const column_ids = reinterpret_cast<uint32_t*>(
       table + WordsFor<uint32_t>(Ids<Unit>::Values(columns.size())));
     uint32_t distinct = 0;
-    for (size_t column = 0; kSwaps && column < columns.size(); ++column) {
+    for (size_t column = 0; kSwaps != Swaps::None && column < columns.size();
+         ++column) {
       uint32_t& id = ids[columns[column]];
       distinct += id == 0;
       id = id == 0 ? distinct : id;
@@ -133,12 +156,13 @@ class GenericPair {
         uint64_t cost = std::min(
           {above[column - 1] + (equal ? 0 : substitution),
            above[column] + row_cost, cells[column - 1] + column_cost, kNoPath});
-        if constexpr (kSwaps) {
+        if constexpr (kSwaps != Swaps::None) {
           const auto& seen = last_seen[column_ids[column - 1]];
           if (matched != 0 && seen.row != 0) {
-            cost = std::min(cost, seen.before[matched - 1] + swap +
-                                    (row - seen.row - 1) * row_cost +
-                                    (column - matched - 1) * column_cost);
+            const auto swapped = Sum{seen.before[matched - 1]} + swap +
+                                 Sum{row - seen.row - 1} * row_cost +
+                                 Sum{column - matched - 1} * column_cost;
+            cost = swapped < cost ? static_cast<uint64_t>(swapped) : cost;
           }
           matched = equal ? column : matched;
         }
@@ -146,7 +170,7 @@ class GenericPair {
       }
       _budget.Spend(width);
       std::swap(above, cells);
-      if constexpr (kSwaps) {
+      if constexpr (kSwaps != Swaps::None) {
         auto& seen = last_seen[ids.Find(unit)];
         std::swap(seen.before, cells);
         seen.row = ids.Find(unit) == 0 ? 0 : row;
@@ -157,6 +181,7 @@ class GenericPair {
   }
 
   EditCosts _costs;
+  uint64_t _fitting_units;
   InterruptBudget _budget;
   std::array<uint64_t, kInlineWords> _inline_units;
   std::array<uint64_t, TableWords<char16_t>(kWordBits)> _inline_table;

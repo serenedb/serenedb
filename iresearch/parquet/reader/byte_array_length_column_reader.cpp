@@ -23,7 +23,15 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(idx_t, const 
 		return nullptr;
 	}
 	auto &column = columns[column_index];
-	return LengthStats(column.meta_data.statistics, &column);
+	auto &statistics = column.meta_data.statistics;
+	auto result = LengthStats(statistics, &column);
+	if (statistics.__isset.null_count && statistics.null_count == 0) {
+		result->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+	}
+	if (statistics.__isset.null_count && statistics.null_count == column.meta_data.num_values) {
+		result->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+	}
+	return result;
 }
 
 std::unique_ptr<BaseStatistics>
@@ -48,12 +56,6 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const d
 	auto result = NumericStats::CreateUnknown(LogicalType::BIGINT);
 	NumericStats::SetMin(result, Value::BIGINT(NumericCast<int64_t>(min_length)));
 	NumericStats::SetMax(result, Value::BIGINT(NumericCast<int64_t>(max_length)));
-	if (statistics.__isset.null_count && statistics.null_count == 0) {
-		result.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
-	}
-	if (column && statistics.__isset.null_count && statistics.null_count == column->meta_data.num_values) {
-		result.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
-	}
 	return result.ToUnique();
 }
 

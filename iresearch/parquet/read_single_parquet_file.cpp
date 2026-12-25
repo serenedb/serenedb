@@ -154,16 +154,19 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 	result->parquet_types = return_types;
 	if (file_input.expected_bind_data) {
 		auto &expected = file_input.expected_bind_data->Cast<ReadSingleParquetFileData>();
-		for (auto &[column, pushed] : expected.projection_expressions) {
-			auto &name = expected.parquet_names[column];
+		identifier_map_t<idx_t> positions;
+		if (!expected.projection_expressions.empty()) {
 			for (idx_t i = 0; i < names.size(); i++) {
-				if (names[i] != name) {
-					continue;
-				}
-				result->AddProjectionExpression(i, pushed.expression, pushed.input);
-				return_types[i] = pushed.expression.return_type;
-				break;
+				positions.try_emplace(names[i], i);
 			}
+		}
+		for (auto &[column, pushed] : expected.projection_expressions) {
+			const auto position = positions.find(expected.parquet_names[column]);
+			if (position == positions.end()) {
+				continue;
+			}
+			result->AddProjectionExpression(position->second, pushed.expression, pushed.input);
+			return_types[position->second] = pushed.expression.return_type;
 		}
 	}
 	if (!file_input.schema_only) {
@@ -523,7 +526,6 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 	if (!function || function->kind != ExpressionFilter::ColumnFunction::Kind::BYTE_LENGTH) {
 		return false;
 	}
-	const auto &length_input = function->input;
 	auto &bind_data = input.get.bind_data->CastNoConst<MultiFileBindData>();
 	// Don't do pushdown on custom schema users like Iceberg, or when the schemas of several files are unified
 	if (!bind_data.reader_bind.schema.empty() || !bind_data.union_readers.empty()) {
@@ -552,28 +554,28 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 		return false;
 	}
 	auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-	if (bind_data.file_list->GetExpandResult() == FileExpandResult::MULTIPLE_FILES &&
-	    data.options.schema_bind_data.get() != reader.bind_data.get()) {
+	if (data.options.schema_bind_data != reader.bind_data) {
 		return false;
 	}
-	auto &parquet_data = reader.bind_data->Cast<ReadSingleParquetFileData>();
-	if (idx >= parquet_data.parquet_types.size() || idx >= bind_data.types.size() || idx >= reader.types.size()) {
+	auto &shared = reader.bind_data->Cast<ReadSingleParquetFileData>();
+	if (idx >= shared.parquet_types.size() || idx >= bind_data.types.size() || idx >= reader.types.size()) {
 		return false;
 	}
-	if (length_input->GetReturnType().id() == LogicalTypeId::VARCHAR &&
-	    parquet_data.options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
+	if (function->input->GetReturnType().id() == LogicalTypeId::VARCHAR &&
+	    shared.options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
 		return false;
+	}
+	if (!input.get.has_pushed_projection) {
+		auto own = std::make_shared<ReadSingleParquetFileData>(shared);
+		own->SetBindReader(shared.TakeBindReader());
+		data.options.schema_bind_data = own;
+		reader.bind_data = std::move(own);
 	}
 
 	const LogicalType type = LogicalType::BIGINT;
 	const ParquetReaderProjectionExpression expression {ParquetReaderProjectionExpressionType::BYTE_LENGTH, type};
-	auto own = std::make_shared<ReadSingleParquetFileData>(parquet_data);
-	own->SetBindReader(parquet_data.TakeBindReader());
-	own->AddProjectionExpression(idx, expression, parquet_data.parquet_types[idx]);
-	if (data.options.schema_bind_data.get() == reader.bind_data.get()) {
-		data.options.schema_bind_data = own;
-	}
-	reader.bind_data = std::move(own);
+	auto &parquet_data = reader.bind_data->Cast<ReadSingleParquetFileData>();
+	parquet_data.AddProjectionExpression(idx, expression, parquet_data.parquet_types[idx]);
 	bind_data.types[idx] = type;
 	bind_data.columns[idx].type = type;
 	// the reader of the file was bound before the expression was pushed down - update its types

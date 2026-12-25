@@ -490,9 +490,9 @@ statement ok
 COPY (SELECT 'abc' || i AS s, repeat('x', i::INTEGER) AS t FROM range(5) r(i)) TO '${__TEST_DIR__}/scalar_fn_cse.parquet' (FORMAT PARQUET);
 
 query
-EXPLAIN SELECT sum(octet_length(s)), count(octet_length(s)), sum(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(s)), count(octet_length(s)), sum(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
 ----
-physical_plan	<!REGEX>:.*octet_length.*
+physical_plan	UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), count_star(), sum(#1)\n  PARQUET_SCAN (est=5) Function: PARQUET_SCAN; Projections: octet_length(s), octet_length(t)\n
 
 query
 SELECT sum(octet_length(s)), count(octet_length(s)), sum(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
@@ -521,9 +521,9 @@ abc4	4
 abc4	4
 
 query
-EXPLAIN SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+EXPLAIN (FORMAT compact) SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
 ----
-physical_plan	<!REGEX>:.*octet_length.*
+physical_plan	PARQUET_SCAN (est=5) Function: PARQUET_SCAN; Projections: octet_length(s), octet_length(t), octet_length(t)\n
 
 query
 SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet' ORDER BY ALL;
@@ -535,14 +535,9 @@ SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/s
 4	4	4
 
 query
-EXPLAIN SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+EXPLAIN (FORMAT compact) SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
 ----
-physical_plan	<REGEX>:.*octet_length\(s\).*
-
-query
-EXPLAIN SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
-----
-physical_plan	<!REGEX>:.*octet_length\(t\).*
+physical_plan	PROJECTION (est=5) Projections: s, octet_length(s), #1, #1\n  PARQUET_SCAN (est=5) Function: PARQUET_SCAN; Projections: s, octet_length(t)\n
 
 query
 SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet' ORDER BY ALL;
@@ -554,14 +549,9 @@ abc3	4	3	3
 abc4	4	4	4
 
 query
-EXPLAIN SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+EXPLAIN (FORMAT compact) SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
 ----
-physical_plan	<REGEX>:.*octet_length\(s\).*
-
-query
-EXPLAIN SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
-----
-physical_plan	<!REGEX>:.*octet_length\(t\).*
+physical_plan	UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0), sum(#1), sum(#2), count_star()\n  PROJECTION (est=5) Projections: s, octet_length(s), #1\n    PARQUET_SCAN (est=5) Function: PARQUET_SCAN; Projections: s, octet_length(t)\n
 
 query
 SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
@@ -717,3 +707,51 @@ SELECT count(*) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing
 WHERE octet_length("X1") > 4;
 ----
 1
+
+# a strict read checks the text it reads: lengths do not need the text
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet' WHERE "X1" <> '';
+----
+2
+
+query
+SELECT sum(strlen("X1")) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet';
+----
+16
+
+statement error Invalid string encoding found in Parquet file
+SELECT "X1" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet' WHERE "X1" <> ''
+
+# pages that promise fewer lengths than they have values
+statement ok
+COPY (SELECT 'v' || range AS s FROM range(6)) TO '${__TEST_DIR__}/scalar_fn_delta_whole.parquet'
+(FORMAT PARQUET, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1, COMPRESSION uncompressed);
+
+statement ok
+COPY (SELECT unhex(replace(hex(content), '80100806', '80100805')) AS content FROM read_blob('${__TEST_DIR__}/scalar_fn_delta_whole.parquet'))
+TO '${__TEST_DIR__}/scalar_fn_delta_short.parquet' (FORMAT BLOB);
+
+statement error DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte array lengths
+SELECT sum(octet_length(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_short.parquet'
+
+statement ok
+COPY (SELECT CASE WHEN range % 3 <> 0 THEN 'v' || range END AS s FROM range(9)) TO '${__TEST_DIR__}/scalar_fn_delta_nulls_whole.parquet'
+(FORMAT PARQUET, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1, COMPRESSION uncompressed);
+
+statement ok
+COPY (SELECT unhex(replace(hex(content), '80100806', '80100805')) AS content FROM read_blob('${__TEST_DIR__}/scalar_fn_delta_nulls_whole.parquet'))
+TO '${__TEST_DIR__}/scalar_fn_delta_nulls_short.parquet' (FORMAT BLOB);
+
+statement error DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte array lengths
+SELECT sum(octet_length(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_nulls_short.parquet'
+
+# the same length under two names is one output of the scan
+query
+SELECT sum(strlen(s)), max(octet_length(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_whole.parquet' WHERE s <> '';
+----
+12	2
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(strlen(s)), max(octet_length(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_whole.parquet' WHERE s <> '';
+----
+physical_plan	UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), max(#0)\n  PARQUET_SCAN (est=6) Function: PARQUET_SCAN; Projections: strlen(s)\n

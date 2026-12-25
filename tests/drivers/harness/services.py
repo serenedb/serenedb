@@ -42,8 +42,10 @@ SUFFIX_SERVICES = {
     "_chscan": ("clickhouse",),
 }
 DEPENDS = {"iceberg": ("minio",)}
-DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
+ICEBERG_DATA = "${RESOURCES}/tests/iceberg"
 TEST_RESOURCES = "tests/resources"
+TEST_RESOURCES_USE = re.compile(r"""[${]TEST_RESOURCES\b|\bTEST_RESOURCES\s*(?:[+/]|,\s*f?["'])""")
+TEST_RESOURCES_DIRECTORY = re.compile(r"""\bTEST_RESOURCES\}?(?:\s*\+\s*f?["'])?/(\w+)""")
 DUCKDB_S3_BUCKETS = ("test-bucket", "test-bucket-2", "test-bucket-public")
 DUCKDB_S3_PRESIGNED = {
     "S3_SMALL_CSV_PRESIGNED_URL": ("phonenumbers.csv", "duckdb/data/csv/phonenumbers.csv"),
@@ -52,16 +54,48 @@ DUCKDB_S3_PRESIGNED = {
 }
 DUCKDB_AZURE_CONTAINERS = (("testing-private", None), ("testing-public", "blob"), ("writes", None))
 DUCKDB_POSTGRES_FIXTURES = ("all_pg_types.sql", "decimals.sql", "other.sql")
+INFERENCE_CPUS = min(8, os.cpu_count() or 8)
+MAX_CPU_SHARES = 262144
 
 
-def check_out(root, submodule):
+def check_out(root, submodule, directory=None):
+    partial = directory and not os.environ.get("CI")
     lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
+
+    def git(*args, cwd=root, **kwargs):
+        return subprocess.run(["git", "-C", str(cwd), *args], **{"check": True, **kwargs})
+
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        subprocess.run(["git", "-C", str(root), "submodule", "update", "--init", "--checkout", "--depth=1",
-                        submodule], check=True)
-        subprocess.run(["git", "-C", str(Path(root) / submodule), "checkout-index", "--all", "--force", "--quiet"],
-                       check=True)
+        path = Path(root) / submodule
+        if partial and not _cloned(git, submodule):
+            url = git("config", "-f", ".gitmodules", f"submodule.{submodule}.url", capture_output=True,
+                      text=True).stdout.strip()
+            git("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
+            git("submodule", "absorbgitdirs", submodule)
+            git("sparse-checkout", "set", "--cone", directory, cwd=path)
+        git("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
+        if directory:
+            sparse = git("sparse-checkout", "list", cwd=path, check=False, capture_output=True, text=True)
+            if sparse.returncode == 0 and not partial:
+                git("sparse-checkout", "disable", cwd=path)
+            elif sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
+                git("sparse-checkout", "add", directory, cwd=path)
+        git("checkout-index", "--all", "--force", "--quiet", cwd=path)
+
+
+def _cloned(git, submodule):
+    git_dir = git("rev-parse", "--path-format=absolute", "--git-path", f"modules/{submodule}", capture_output=True,
+                  text=True).stdout.strip()
+    return Path(git_dir).exists()
+
+
+def resources_read_in(path, text):
+    directories = TEST_RESOURCES_DIRECTORY.findall(text)
+    if len(directories) != len(TEST_RESOURCES_USE.findall(text)):
+        raise ValueError(f"{path}: a test names the directory of tests/resources it reads right after the variable: "
+                         "${TEST_RESOURCES}/<directory>/ in SQL, {TEST_RESOURCES}/<directory>/ in python")
+    return [f"resources/{directory}" for directory in sorted(set(directories))]
 
 
 def fixture_image_tag(name):
@@ -85,7 +119,7 @@ def services_for_test(path):
         text = Path(path).read_text(errors="replace")
     except OSError:
         return found
-    return found + [service for marker, service in DATA_SERVICES.items() if marker in text]
+    return found + (["iceberg-data"] if ICEBERG_DATA in text else []) + resources_read_in(path, text)
 
 
 def with_dependencies(names):
@@ -106,6 +140,10 @@ def _tag():
 def _owner_args():
     owner = os.environ.get("SDB_DOCKER_OWNER")
     return ["--label", f"serenedb.owner={owner}"] if owner else []
+
+
+def _inference_args(threads_variable):
+    return ["--cpu-shares", str(MAX_CPU_SHARES), "-e", f"{threads_variable}={INFERENCE_CPUS}"]
 
 
 def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
@@ -231,15 +269,15 @@ class ServiceSet:
     def start(self, names):
         for name in with_dependencies(names):
             if name not in self.started:
-                getattr(self, "_start_" + name.replace("-", "_"))()
+                if name.startswith("resources/"):
+                    check_out(REPO, TEST_RESOURCES, name.removeprefix("resources/"))
+                else:
+                    getattr(self, "_start_" + name.replace("-", "_"))()
                 self.started.add(name)
         return dict(self.env)
 
     def _start_iceberg_data(self):
         subprocess.run([str(REPO / "scripts" / "ensure_iceberg_fixture.sh")], check=True)
-
-    def _start_resources(self):
-        check_out(REPO, TEST_RESOURCES)
 
     def _start_biglake(self):
         self.env.update(biglake_env())
@@ -264,7 +302,7 @@ class ServiceSet:
             _docker("exec", name, "mc", "mb", f"local/{b}")
         _docker("exec", name, "mc", "version", "enable", "local/test-bucket")
         _docker("exec", name, "mc", "anonymous", "set", "download", "local/test-bucket-public")
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb")
         e = self.env
         for var, (key, source) in DUCKDB_S3_PRESIGNED.items():
             if source:
@@ -290,7 +328,7 @@ class ServiceSet:
     def _provision_duckdb_azure(self, port):
         for container, access in DUCKDB_AZURE_CONTAINERS:
             _azurite_create_container(self.host, port, container, access)
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_azure")
         data = REPO / TEST_RESOURCES / "duckdb_azure" / "data"
         for path in sorted(p for p in data.rglob("*") if p.is_file()):
             body = path.read_bytes()
@@ -298,7 +336,7 @@ class ServiceSet:
                 _azurite_put_blob(self.host, port, container, str(path.relative_to(data)), body)
 
     def _start_iceberg(self):
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_iceberg")
         minio = self.containers["minio"]
         name = self._run("iceberg", ICEBERG_REST_IMAGE, ports=(8181,), extra=[
             "--ulimit", "nofile=65536:65536",
@@ -338,7 +376,7 @@ class ServiceSet:
 
     def _start_ollama(self):
         image = f"serenedb/serenedb-test-ollama:{fixture_image_tag('ollama')}"
-        name = self._run("ollama", image, ports=(11434,))
+        name = self._run("ollama", image, ports=(11434,), extra=_inference_args("LLAMA_ARG_THREADS"))
         _wait("Ollama", lambda: _docker("exec", name, "ollama", "list",
                                        check=False).returncode == 0, 60)
         model = os.environ.get("OLLAMA_MODEL", "all-minilm")
@@ -359,7 +397,7 @@ class ServiceSet:
                         OLLAMA_MODEL=model, OLLAMA_CHAT_MODEL=chat)
 
     def _start_kev(self):
-        name = self._run("kev", KEV_IMAGE, ports=(8009,))
+        name = self._run("kev", KEV_IMAGE, ports=(8009,), extra=_inference_args("OMP_NUM_THREADS"))
         probe = "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8009/v1/models')"
         _wait("Kev", lambda: _docker("exec", name, "python", "-c", probe,
                                     check=False).returncode == 0, 180)
@@ -394,13 +432,13 @@ class ServiceSet:
         for db in ("postgis", "postgresscanner"):
             psql("postgres", f"CREATE DATABASE {db} TEMPLATE template0 LOCALE 'C.UTF-8'")
         psql("postgis", "CREATE EXTENSION postgis")
-        check_out(REPO, TEST_RESOURCES)
+        check_out(REPO, TEST_RESOURCES, "duckdb_postgres")
         for fixture in DUCKDB_POSTGRES_FIXTURES:
             psql("postgresscanner", data=(REPO / TEST_RESOURCES / "duckdb_postgres" / "test" / fixture).read_bytes())
 
     def _start_clickhouse(self):
         fixtures_sql = FIXTURES / "clickhouse" / "01_init.sql"
-        name = self._run("clickhouse", CLICKHOUSE_IMAGE, ports=(9000,), extra=[
+        name = self._run("clickhouse", CLICKHOUSE_IMAGE, ports=(8123,), extra=[
             "-e", "CLICKHOUSE_SKIP_USER_SETUP=1",
             "--health-cmd", 'clickhouse-client --query "SELECT 1"',
             "--health-interval", "5s", "--health-timeout", "3s", "--health-retries", "3",
@@ -419,8 +457,16 @@ class ServiceSet:
             return out.isdigit() and int(out) >= 3
 
         _wait("clickhouse fixtures", loaded, 60)
-        port = self._port(name, 9000)
-        _wait("clickhouse native protocol", lambda: _clickhouse_answers(self.host, port), 60)
+        port = self._port(name, 8123)
+
+        def answering():
+            try:
+                with urllib.request.urlopen(f"http://{self.host}:{port}/ping", timeout=3) as r:
+                    return r.status == 200
+            except Exception:
+                return False
+
+        _wait("clickhouse http interface", answering, 60)
         self.env.update(CHHOST=self.host, CHPORT=port, CHUSER="default")
 
     def logs(self):
@@ -510,29 +556,6 @@ def _s3_presign(host, port, bucket, key, access, secret, region="us-east-1", exp
     to_sign = f"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{hashlib.sha256(request.encode()).hexdigest()}"
     return f"http://{host}:{port}{path}?{query}&X-Amz-Signature=" + \
         hmac.new(signing, to_sign.encode(), hashlib.sha256).hexdigest()
-
-
-def _clickhouse_answers(host, port):
-    def uv(n):
-        out = bytearray()
-        while True:
-            b = n & 0x7F
-            n >>= 7
-            out.append(b | 0x80 if n else b)
-            if not n:
-                return bytes(out)
-
-    def us(s):
-        b = s.encode()
-        return uv(len(b)) + b
-
-    try:
-        with socket.create_connection((host, int(port)), 2) as s:
-            s.sendall(uv(0) + us("readycheck") + uv(24) + uv(8) + uv(54448) + us("default")
-                      + us("default") + us(""))
-            return bool(s.recv(1))
-    except OSError:
-        return False
 
 
 def biglake_env():

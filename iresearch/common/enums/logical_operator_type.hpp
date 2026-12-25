@@ -114,6 +114,10 @@ enum class LogicalOperatorType : uint8_t {
 	LOGICAL_CONNECT = 183,
 	LOGICAL_DISCONNECT = 184,
 	LOGICAL_EXTERNAL_RESOURCE = 185,
+	LOGICAL_DISCARD = 186,
+	LOGICAL_CHECKPOINT = 187,
+	LOGICAL_EXECUTE_JOB = 188,
+	LOGICAL_REINDEX = 189,
 
 	// -----------------------------
 	// Secrets

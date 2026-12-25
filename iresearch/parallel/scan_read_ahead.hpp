@@ -53,9 +53,75 @@ private:
 	StateWithBlockableTasks parked_scan;
 };
 
+class HeldMemory {
+public:
+	explicit HeldMemory(idx_t budget_p) : budget(budget_p) {
+	}
+
+	bool TryHold(idx_t bytes) {
+		auto current = held.load(std::memory_order_relaxed);
+		while (current == 0 || current + bytes <= budget) {
+			if (held.compare_exchange_weak(current, current + bytes, std::memory_order_relaxed)) {
+				return true;
+			}
+		}
+		return false;
+	}
+	void Release(idx_t bytes) {
+		held.fetch_sub(bytes, std::memory_order_relaxed);
+	}
+
+	std::atomic<idx_t> waiting_jobs {0};
+
+private:
+	const idx_t budget;
+	std::atomic<idx_t> held {0};
+};
+
+class MemoryHold {
+public:
+	MemoryHold() = default;
+	MemoryHold(const MemoryHold &) = delete;
+	MemoryHold &operator=(const MemoryHold &) = delete;
+	~MemoryHold() {
+		Release();
+	}
+
+	bool TryGrow(HeldMemory &memory_p, idx_t more) {
+		if (!memory_p.TryHold(more)) {
+			return false;
+		}
+		memory = memory_p;
+		bytes += more;
+		return true;
+	}
+	void Release() {
+		if (memory) {
+			memory->Release(bytes);
+			memory = nullptr;
+			bytes = 0;
+		}
+	}
+
+private:
+	optional_ptr<HeldMemory> memory;
+	idx_t bytes = 0;
+};
+
 //! Base of the job types driven by ScanReadAhead
 struct ScanReadAheadJob {
 	virtual ~ScanReadAheadJob();
+
+	bool TryAdmit() {
+		if (!waits_for) {
+			return true;
+		}
+		if (!hold.TryGrow(*waits_for, waits_for_bytes)) {
+			return false;
+		}
+		waits_for->waiting_jobs.fetch_sub(1, std::memory_order_relaxed);
+		return true;
+	}
 
 	//! Settle in-flight I/O
 	void SettleIO() {
@@ -72,6 +138,9 @@ struct ScanReadAheadJob {
 	std::shared_ptr<ReadAheadJobCompletion> io_completion;
 	//! Total bytes of scheduled I/O for this job
 	idx_t io_bytes = 0;
+	MemoryHold hold;
+	optional_ptr<HeldMemory> waits_for;
+	idx_t waits_for_bytes = 0;
 
 private:
 	ScanReadAheadJob() = default;
@@ -107,16 +176,13 @@ public:
 		states.pop_back();
 		return state;
 	}
-	//! Take every pooled state
-	std::vector<std::unique_ptr<STATE>> TakeAll() {
-		absl::MutexLock guard(lock);
-		return std::move(states);
-	}
 
 private:
 	absl::Mutex lock;
 	std::vector<std::unique_ptr<STATE>> states ABSL_GUARDED_BY(lock);
 };
+
+enum class ScanReadAheadProduce : uint8_t { DONE, SKIPPED };
 
 //! Outcome of ScanReadAhead::AcquireJob
 enum class ScanReadAheadAcquire : uint8_t {
@@ -129,19 +195,21 @@ enum class ScanReadAheadAcquire : uint8_t {
 //! Job state is held in a ScanReadAheadJobWrapper, callers claim jobs back with unique_ptr_cast.
 class ScanReadAhead {
 public:
-	ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p,
+	static constexpr idx_t ROW_GROUP_JOB_BYTES = 16ULL * 1024 * 1024;
+
+	ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p, idx_t min_job_bytes_p,
 	              std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p);
 	~ScanReadAhead();
 
 	//! Create the read-ahead driver from the read_ahead_depth setting, returns null when read-ahead is disabled.
 	//! -1 means automatic mode, unlimited depth with the backlog bounded by a temp-memory reservation.
-	static std::unique_ptr<ScanReadAhead> Create(ClientContext &context);
+	static std::unique_ptr<ScanReadAhead> Create(ClientContext &context, idx_t min_job_bytes);
 
 public:
 	//! Claims the next job and schedules its I/O, filling io_tasks when the I/O was detached to the pool.
-	//! Returns null when there are no more jobs to produce.
 	//! The callback must assign the job's batch index, densely from 0 in claim order.
-	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(std::vector<std::unique_ptr<AsyncTask>> &io_tasks)>;
+	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(
+	    std::vector<std::unique_ptr<AsyncTask>> &io_tasks, ScanReadAheadProduce &outcome)>;
 
 	//! Settle the claimed job's scheduled I/O, blocking until it completed, and release its budget charge
 	void WaitForJob(ScanReadAheadJob &job);
@@ -162,9 +230,13 @@ public:
 	bool TryRunPendingTask();
 	//! Throw the first error recorded on the async executor, if there is one
 	void ThrowIfError();
+	void Resume() {
+		done = false;
+	}
 	//! Cancel the tasks that have not started yet and wait for the ones that are running. The scheduled closures
 	//! reference the scan they were scheduled for, so they must not outlive it
 	void CancelAndDrain();
+	void SkipBatch(idx_t batch_index);
 
 private:
 	//! Settles the reservation taken by TryReserveSlot
@@ -183,13 +255,14 @@ private:
 	};
 
 	//! Try to produce one job into the queue.
-	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule);
+	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule, bool &produced_ready);
+	void AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Check if scan is done, i.e., no more jobs to do
 	bool IsDone() const;
 	//! Whether any thread holds a reserved slot it has not pushed a job for yet
 	bool HasActiveProducers() const;
-	//! Pop the oldest queued job
-	std::unique_ptr<ScanReadAheadJob> ClaimJob();
+	//! Pop the oldest queued job, unless it has to wait for memory that other threads hold
+	std::unique_ptr<ScanReadAheadJob> ClaimJob(bool &waits_for_memory);
 	//! Mark the scan as done, i.e., no more jobs to produce
 	void SetDone();
 	//! Whether jobs are held back from admission, used to detect gaps in the batch indexes on exhaustion
@@ -208,6 +281,7 @@ private:
 	ClientContext &context;
 	//! Maximum number of jobs scheduled ahead of decoding, unlimited in the -1 auto mode
 	const idx_t read_ahead_depth;
+	const idx_t min_job_bytes;
 	//! Async memory governor
 	std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor;
 	//! Maximum file-opens scheduled ahead of decoding on the async pool

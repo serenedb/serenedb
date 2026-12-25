@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Assertion trigger on rename column
+
+statement ok
+CREATE TABLE t1 (c1 INT, c2 INT);
+
+statement ok
+CREATE INDEX i0 ON t1 (c2);
+
+statement ok
+START TRANSACTION;
+
+# serened drops NOT NULL of an indexed column, as PostgreSQL does
+statement ok
+ALTER TABLE t1 ALTER c2 DROP NOT NULL;
+
+# the transaction goes on after the statement above, so the rename succeeds, as in PostgreSQL
+statement ok
+ALTER TABLE t1 RENAME c1 TO c3;
+
+statement ok
+ROLLBACK;

@@ -52,6 +52,9 @@ PEGTransformerFactory::TransformDescribeSelect(PEGTransformer &transformer, cons
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransformer &transformer,
                                                                  const ShowType &show_or_describe,
                                                                  const QualifiedName &qualified_name) {
+	if (qualified_name.Name().empty()) {
+		throw ParserException("Empty schema name not supported");
+	}
 	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = ShowType::SHOW_FROM;
 	if (!IsInvalidCatalog(qualified_name.Catalog())) {
@@ -156,8 +159,9 @@ static std::unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, std::opt
 
 	auto target = std::move(*describe_target);
 	if (target.is_table_name) {
-		// "DESCRIBE 'literal'": the string names the table directly.
-		showref->SetTableName(target.table_name);
+		auto relation = std::make_unique<BaseTableRef>();
+		relation->SetTable(target.table_name);
+		SetDescribeQuery(*showref, std::move(relation));
 		return showref;
 	}
 
@@ -232,6 +236,9 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PE
 
 DescribeTarget PEGTransformerFactory::TransformDescribeStringLiteral(PEGTransformer &transformer,
                                                                      const std::string &string_literal) {
+	if (string_literal.empty()) {
+		throw ParserException("Expected a table name, but got an empty string");
+	}
 	DescribeTarget result;
 	result.is_table_name = true;
 	result.table_name = Identifier(string_literal);

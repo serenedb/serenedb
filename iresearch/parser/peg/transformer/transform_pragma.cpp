@@ -5,48 +5,8 @@
 
 namespace duckdb {
 std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformPragmaStatement(PEGTransformer &transformer,
-                                                std::unique_ptr<SQLStatement> pragma_assign_or_function) {
-	return pragma_assign_or_function;
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const Identifier &setting_name,
-                                             std::vector<std::unique_ptr<ParsedExpression>> variable_list) {
-	// Rule: PragmaAssign <- SettingName '=' Expression
-	auto result = std::make_unique<PragmaStatement>();
-	auto &info = *result->info;
-	info.name = setting_name;
-	if (variable_list.size() != 1) {
-		throw ParserException("PRAGMA statement with assignment should contain exactly one parameter");
-	}
-	auto &expr = variable_list[0];
-	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr->Cast<ColumnRefExpression>();
-		if (!colref.IsQualified()) {
-			info.parameters.emplace_back(ConstantExpression::String(colref.GetColumnName().GetIdentifierName()));
-		} else {
-			info.parameters.emplace_back(ConstantExpression::String(expr->ToString()));
-		}
-	} else {
-		info.parameters.emplace_back(std::move(expr));
-	}
-	// SQLite does not distinguish between:
-	// "PRAGMA table_info='integers'"
-	// "PRAGMA table_info('integers')"
-	// for compatibility, any pragmas that match the SQLite ones are parsed as calls
-	identifier_set_t sqlite_compat_pragmas {"table_info"};
-	if (sqlite_compat_pragmas.find(info.name) != sqlite_compat_pragmas.end()) {
-		return std::move(result);
-	}
-	auto set_statement = std::make_unique<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);
-	return std::move(set_statement);
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformPragmaFunction(PEGTransformer &transformer, const Identifier &pragma_name,
-                                               std::optional<std::vector<std::unique_ptr<ParsedExpression>>> pragma_parameters) {
-	// Rule: PragmaFunction <- PragmaName PragmaParameters?
+PEGTransformerFactory::TransformPragmaStatement(PEGTransformer &transformer, const Identifier &pragma_name,
+                                                std::optional<std::vector<std::unique_ptr<ParsedExpression>>> pragma_parameters) {
 	auto result = std::make_unique<PragmaStatement>();
 	result->info->name = pragma_name;
 	if (!pragma_parameters) {

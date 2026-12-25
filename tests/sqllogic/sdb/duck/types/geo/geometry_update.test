@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -18,12 +17,21 @@ statement ok
 CHECKPOINT
 
 # Now lets do it with shredding enabled
+# DuckDB runs this part on a database of its own, which the import left out, so the file drops the first part's table
+statement ok
+DROP TABLE t
+
 statement ok
 CREATE TABLE t (id INT, geo GEOMETRY)
 
-onlyif duckdb
-statement ok
+# serened has no setting geometry_minimum_shredding_size: its docs on settings list none
+statement error
 SET geometry_minimum_shredding_size = 0;
+----
+db error: ERROR: unrecognized configuration parameter "geometry_minimum_shredding_size"
+
+Did you mean: "variant_minimum_shredding_size"
+
 
 statement ok
 INSERT INTO t VALUES (1, NULL), (2, 'POINT(1.0 2.0)')

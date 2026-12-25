@@ -8,6 +8,7 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -375,7 +376,7 @@ LogicalType MacroFunction::ResultType() const {
 }
 
 LogicalType MacroFunction::WithoutTypmod(const LogicalType &type, optional_ptr<ClientContext> context) {
-	if (type.HasAlias()) {
+	if (type.HasAlias() || ExtensionTypeInfo::GetCatalogOid(type).IsValid()) {
 		return type;
 	}
 	if (type.id() == LogicalTypeId::DECIMAL) {
@@ -437,6 +438,10 @@ void MacroFunction::CopyProperties(MacroFunction &other) const {
 }
 
 std::string MacroFunction::ToSQL() const {
+	std::string returns;
+	if (type == MacroType::SCALAR_MACRO && return_types.size() == 1 && !IsVoid(return_types[0])) {
+		returns = absl::StrCat(" RETURNS ", return_types[0].ToString());
+	}
 	idx_t param_idx = 0;
 	return absl::StrCat("(",
 	                    absl::StrJoin(parameters, ", ",
@@ -452,7 +457,7 @@ std::string MacroFunction::ToSQL() const {
 			                                  absl::StrAppend(out, " := ", it->second->ToString());
 		                                  }
 	                                  }),
-	                    ") AS ");
+	                    ")", returns, " AS ");
 }
 
 } // namespace duckdb

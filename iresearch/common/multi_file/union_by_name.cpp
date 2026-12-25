@@ -1,6 +1,6 @@
 #include "iresearch/common/multi_file/union_by_name.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
+#include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
@@ -10,8 +10,8 @@ class UnionByReaderTask : public BaseExecutorTask {
 public:
 	UnionByReaderTask(TaskExecutor &executor, ClientContext &context, const std::vector<OpenFileInfo> &files,
 	                  std::atomic<idx_t> &next_file, std::vector<std::shared_ptr<BaseUnionData>> &readers,
-	                  BaseFileReaderOptions &options, MultiFileOptions &file_options,
-	                  MultiFileReader &multi_file_reader, MultiFileReaderInterface &interface)
+	                  TableFunctionFileReaderOptions &options, MultiFileOptions &file_options,
+	                  MultiFileReader &multi_file_reader, TableFunctionMultiFileWrapper &interface)
 	    : BaseExecutorTask(executor), context(context), files(files), next_file(next_file), readers(readers),
 	      options(options), file_options(file_options), multi_file_reader(multi_file_reader), interface(interface) {
 	}
@@ -35,18 +35,17 @@ private:
 	const std::vector<OpenFileInfo> &files;
 	std::atomic<idx_t> &next_file;
 	std::vector<std::shared_ptr<BaseUnionData>> &readers;
-	BaseFileReaderOptions &options;
+	TableFunctionFileReaderOptions &options;
 	MultiFileOptions &file_options;
 	MultiFileReader &multi_file_reader;
-	MultiFileReaderInterface &interface;
+	TableFunctionMultiFileWrapper &interface;
 };
 
-std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &files,
-                                                         std::vector<LogicalType> &union_col_types,
-                                                         std::vector<Identifier> &union_col_names,
-                                                         BaseFileReaderOptions &options, MultiFileOptions &file_options,
-                                                         MultiFileReader &multi_file_reader,
-                                                         MultiFileReaderInterface &interface) {
+std::vector<std::shared_ptr<BaseUnionData>>
+UnionByName::UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &files,
+                       std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
+                       TableFunctionFileReaderOptions &options, MultiFileOptions &file_options,
+                       MultiFileReader &multi_file_reader, TableFunctionMultiFileWrapper &interface) {
 	std::vector<std::shared_ptr<BaseUnionData>> union_readers;
 	union_readers.resize(files.size());
 	for (auto &file : files) {
@@ -54,7 +53,7 @@ std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(ClientContext
 	}
 
 	std::atomic<idx_t> next_file {0};
-	const auto num_tasks = MinValue<idx_t>(files.size(), TaskScheduler::QueryThreads(context));
+	const auto num_tasks = std::min<idx_t>(files.size(), TaskScheduler::QueryThreads(context));
 	TaskExecutor executor(context);
 	// schedule tasks for all files
 	for (idx_t task_idx = 0; task_idx < num_tasks; task_idx++) {

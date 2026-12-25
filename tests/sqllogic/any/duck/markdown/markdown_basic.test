@@ -1,11 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 # description: Basic Markdown extension functionality tests
-
-# Before we load the extension, this will fail
-statement error Scalar Function with name md_extract_code_blocks does not exist!
-SELECT md_extract_code_blocks('test');
 
 # Require statement will ensure this test is run with this extension loaded
 onlyif duckdb

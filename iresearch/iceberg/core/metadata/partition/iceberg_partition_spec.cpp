@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 
 #include <absl/algorithm/container.h>
@@ -61,6 +62,7 @@ IcebergPartitionSpec IcebergPartitionSpec::ParseFromJson(const rest_api_objects:
 		    "Cannot parse partition spec %d with missing field IDs: %d missing of %d fields", result.spec_id,
 		    missing_field_ids, fields.size());
 	}
+	irs::containers::ReserveMore(result.fields, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		optional_idx assigned_field_id;
 		if (assign_field_ids) {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 
 # description: Test storage bitpacking, but simple and for hugeints
@@ -26,8 +25,9 @@ INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0,10000) tbl(i);
 statement ok
 checkpoint
 
+# ORDER BY gives both engines the rows in the order the INSERTs wrote them: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-select a from test limit 5;
+select a from test order by a = 13371337, id::INTEGER limit 5;
 ----
 -1234567891011121314151617180000
 -1234567891011121314151617180001
@@ -35,8 +35,9 @@ select a from test limit 5;
 -1234567891011121314151617180003
 -1234567891011121314151617180004
 
+# as above
 query rowsort
-select a from test limit 5 offset 12000;
+select a from test order by a = 13371337, id::INTEGER limit 5 offset 12000;
 ----
 13371337
 13371337

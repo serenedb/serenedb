@@ -245,6 +245,7 @@ LogicalType IcebergDataFile::PartitionStructType(const std::map<idx_t, LogicalTy
 	if (partition_field_id_to_type.empty()) {
 		return LogicalType::SQLNULL;
 	} else {
+		children.reserve(partition_field_id_to_type.size());
 		for (auto &it : partition_field_id_to_type) {
 			children.emplace_back(absl::StrCat("r", it.first), it.second);
 		}
@@ -693,6 +694,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 
 	auto extended_partition_info = data_file.GetExtendedPartitionInfo(table_metadata, target_schema);
 	child_list_t<Value> partition;
+	partition.reserve(extended_partition_info.size() + 2);
 	// partition: struct(...)
 	children.emplace_back("partition", PartitionStructType(extended_partition_info));
 	partition.emplace_back("__duckdb_field_id", Value::INTEGER(PARTITION));
@@ -801,6 +803,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	child_list_t<Value> metadata_values;
 	constexpr const char *required_keys[] = {"schema",         "schema-id", "partition-spec", "partition-spec-id",
 	                                         "format-version", "content"};
+	metadata_values.reserve(std::size(required_keys));
 	for (auto key : required_keys) {
 		auto entry = manifest_metadata.find(key);
 		if (entry == manifest_metadata.end()) {
@@ -838,7 +841,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	copy.copy_to_get_written_statistics(context, *bind_data, *global_state, stats);
 
 	for (idx_t offset = 0; offset < manifest_entries.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
 		if (offset > 0) {
 			chunk.Reset();
 		}

@@ -11,6 +11,7 @@
 #include "iresearch/duckdb.hpp"
 
 namespace duckdb {
+class BuiltinFunctions;
 
 typedef ScalarFunction (*get_scalar_function_t)();
 typedef ScalarFunctionSet (*get_scalar_function_set_t)();
@@ -34,13 +35,9 @@ struct StaticFunctionDefinition {
 	get_window_function_set_t get_window_function_set;
 };
 
-class Catalog;
-struct CatalogTransaction;
-
 struct FunctionList {
 	static const StaticFunctionDefinition *GetInternalFunctionList();
-	static void RegisterFunctions(Catalog &catalog, CatalogTransaction transaction);
-	static void RegisterExtensionFunctions(ExtensionLoader &db, const StaticFunctionDefinition *functions);
+	static void RegisterFunctions(BuiltinFunctions &builtins, const StaticFunctionDefinition *functions);
 };
 
 } // namespace duckdb

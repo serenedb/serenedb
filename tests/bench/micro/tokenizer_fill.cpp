@@ -121,6 +121,32 @@ const std::vector<std::string>& CjkCorpus() {
   return corpus;
 }
 
+const std::vector<std::string>& ProseCorpus() {
+  static const auto corpus = [] {
+    const char* sentences[] = {
+      "The quick brown fox jumps over the lazy dog. ",
+      "Mr. Smith arrived at 3.30 p.m. and left early! ",
+      "Did the U.S. delegation agree?\n",
+      "Быстрая коричневая лиса прыгает через ленивую собаку. ",
+      "日本語のテキストを分割する。中文测试文本分词性能。",
+      "\"Quoted,\" she said. (Parenthetical.) Next one.\r\n\r\n",
+      "Ελληνικό κείμενο για δοκιμή; Τέλος.\xE2\x80\xA9",
+      "Crème brûlée, naïve café, résumé e\xCC\x81te\xCC\x81.\n\n",
+    };
+    std::vector<std::string> out;
+    out.reserve(kValues);
+    for (size_t i = 0; i < kValues; ++i) {
+      std::string v;
+      for (size_t s = 0; s < 6; ++s) {
+        v += sentences[(i * 5 + s * 3) % 8];
+      }
+      out.push_back(std::move(v));
+    }
+    return out;
+  }();
+  return corpus;
+}
+
 const std::vector<std::string>& TextMixedCorpus() {
   static const auto corpus = [] {
     auto out = TextCorpus();
@@ -864,7 +890,7 @@ void BM_FillResolve(benchmark::State& state, Factory make, CorpusFn corpus_fn) {
   auto stream = MakeBound(make);
   const auto values = AsValues(corpus_fn());
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  TermDictionary dict{arena, IResourceManager::gNoop};
+  TermDictionary dict{arena};
   size_t consumed = 0;
   struct ResolveSink final : TokenConsumer, StoreSink {
     ResolveSink(TermDictionary& d, size_t& c) : dict(d), c(c) {
@@ -917,6 +943,12 @@ Tokenizer::ptr MakeNormLower() {
   NormalizingTokenizer::Options opts;
   opts.locale = duckdb::text::Locale::FromName("en");
   opts.case_convert = Case::Lower;
+  return NormalizingTokenizer::Make(std::move(opts), tests::MakeCtx());
+}
+
+Tokenizer::ptr MakeNormNfc() {
+  NormalizingTokenizer::Options opts;
+  opts.locale = duckdb::text::Locale::FromName("en");
   return NormalizingTokenizer::Make(std::move(opts), tests::MakeCtx());
 }
 
@@ -1374,6 +1406,14 @@ Tokenizer::ptr MakeTextGrapheme() {
     tests::MakeCtx());
 }
 
+template<TextTokenizer::Options::Separate Separate>
+Tokenizer::ptr MakeTextSeparate() {
+  return TextTokenizer::Make({.separate = Separate,
+                              .accept = TextTokenizer::Options::Accept::Any,
+                              .convert = Case::None},
+                             tests::MakeCtx());
+}
+
 Tokenizer::ptr MakeIcuText() {
   return IcuTextTokenizer::Make(
     {.locale = duckdb::text::Locale::FromName("en_US")}, tests::MakeCtx());
@@ -1810,6 +1850,28 @@ BENCHMARK_CAPTURE(BM_Fill, text_unicode, &MakeText, &TextUnicodeCorpus)
   ->Unit(benchmark::kMillisecond);
 TOKENIZER_BENCH(text_grapheme, MakeTextGrapheme, TextCorpus);
 TOKENIZER_BENCH(text_grapheme_cjk, MakeTextGrapheme, CjkCorpus);
+BENCHMARK_CAPTURE(BM_Fill, text_grapheme_prose, &MakeTextGrapheme, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, text_sentence,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Sentence>,
+                  &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, text_line,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Line>,
+                  &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(
+  BM_Fill, text_paragraph,
+  &MakeTextSeparate<TextTokenizer::Options::Separate::Paragraph>, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_nfc_prose, &MakeNormNfc, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_lower_prose, &MakeNormLower, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_fold_prose, &MakeNormFold, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_nfd_prose, &MakeNormNfd, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
 TOKENIZER_BENCH(icu_text, MakeIcuText, TextCorpus);
 BENCHMARK_CAPTURE(BM_Fill, icu_text_unicode, &MakeIcuText, &TextUnicodeCorpus)
   ->Unit(benchmark::kMillisecond);

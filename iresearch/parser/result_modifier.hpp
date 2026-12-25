@@ -89,12 +89,12 @@ public:
 	LimitModifier() : ResultModifier(ResultModifierType::LIMIT_MODIFIER) {
 	}
 
+	//! Limit type (row count or percentage)
+	LimitValueType limit_type = LimitValueType::ROW_COUNT;
 	//! LIMIT
 	std::unique_ptr<ParsedExpression> limit;
 	//! OFFSET
 	std::unique_ptr<ParsedExpression> offset;
-	//! Limit type (row count or percentage)
-	LimitValueType limit_type = LimitValueType::ROW_COUNT;
 
 public:
 	bool Equals(const ResultModifier &other) const override;

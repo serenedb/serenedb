@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/compatibility/system-table-compatibility
-title: pg_catalog
+title: "pg_catalog: supported PostgreSQL system tables"
+sidebar_label: pg_catalog
 description: "See which PostgreSQL system tables and views SereneDB supports in pg_catalog and information_schema, and which ones are empty stubs."
 split: headings
 sidebar_position: 1
@@ -168,7 +169,7 @@ name:
 | collations | 🟡 |  |
 | collation_character_set_applicability | 🟡 |  |
 | column_column_usage | 🟡 |  |
-| column_domain_usage | 🟡 |  |
+| column_domain_usage | 🟢 |  |
 | column_options | 🟡 |  |
 | column_privileges | 🟢 |  |
 | column_udt_usage | 🟢 |  |
@@ -176,7 +177,7 @@ name:
 | constraint_column_usage | 🟢 |  |
 | constraint_table_usage | 🟢 |  |
 | data_type_privileges | 🟢 |  |
-| domain_constraints | 🟡 |  |
+| domain_constraints | 🟢 |  |
 | domain_udt_usage | 🟢 |  |
 | domains | 🟢 |  |
 | element_types | 🟢 |  |

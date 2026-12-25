@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/compatibility
-title: Compatibility
+title: "PostgreSQL compatibility: wire, SQL, catalog"
+sidebar_label: Compatibility
 description: "Overview of SereneDB's PostgreSQL compatibility: the wire protocol, the SQL dialect and the pg_catalog system tables, with links to the details."
 sidebar_position: 6
 split: page
 ---
 
-# Compatibility
+# PostgreSQL compatibility: wire, SQL, catalog
 
 SereneDB uses PostgreSQL's SQL parser and speaks the PostgreSQL wire protocol (version 3.0). Most PostgreSQL clients, drivers and tools connect without any code changes. The SQL dialect covers the majority of day-to-day PostgreSQL syntax — data types, DML, DDL, transactions and functions.
 
@@ -18,6 +19,8 @@ That said, SereneDB is a different engine built from scratch. Some PostgreSQL fe
 See [PostgreSQL Compatibility](./sql.md) for a detailed breakdown of supported statements and functions, together with the [behavioral differences](./sql.md#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL, and [Data Type Compatibility](./data-types.md) for every PostgreSQL type.
 
 A file that cannot be opened, read or written, whether by `COPY`, a file reader such as `read_csv`, `ATTACH` or a search index, fails with the SQLSTATE PostgreSQL gives the operating system's error: `58P01` (`undefined_file`) when the file or its directory does not exist, `42501` (`insufficient_privilege`) when permission is denied and `53100` (`disk_full`) when the disk is full. Any other I/O failure, including a file pattern that matches no file, fails with `58030` (`io_error`).
+
+[Error codes](../error-codes.md) lists the SQLSTATE codes SereneDB returns and the errors that get another code than in PostgreSQL.
 
 ## SQL Dialect
 

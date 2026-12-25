@@ -11,7 +11,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include <map>
-#include "iresearch/common/types/string.hpp"
+#include <string>
+#include <string_view>
 
 namespace duckdb {
 class ClientContext;
@@ -59,8 +60,5 @@ public:
 	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
 
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
-
-private:
-	std::map<ErrorType, std::string> custom_errors;
 };
 } // namespace duckdb

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 statement error
@@ -7,8 +6,9 @@ SELECT CAST(strftime(TIMESTAMP '1-1-1 0:00:00',340282346638528859811704183484516
 <REGEX>:.*No function matches.*add explicit type casts.*
 
 
+# the cast names DuckDB's default width, DECIMAL(18,3): serened's DECIMAL without one is DECIMAL(38,10), as its docs say
 query
-SELECT '552.123242346e+11'::DECIMAL;
+SELECT '552.123242346e+11'::DECIMAL(18,3);
 ----
 55212324234600.000
 

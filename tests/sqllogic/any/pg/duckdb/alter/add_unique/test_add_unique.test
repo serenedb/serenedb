@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: ALTER TABLE ADD UNIQUE must enforce uniqueness
 
 statement ok
@@ -49,13 +48,15 @@ INSERT INTO r VALUES (1), (1);
 statement ok
 CREATE TABLE g(a INT, g INT GENERATED ALWAYS AS (a + 1));
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE g ADD UNIQUE (g);
 ----
-db error: ERROR: unique constraints on virtual generated columns are not supported
+<REGEX>:.*(unique constraints on virtual generated columns are not supported|cannot create a UNIQUE constraint on a generated column: g).*
 
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE g ADD PRIMARY KEY (g);
 ----
-db error: ERROR: primary keys on virtual generated columns are not supported
+<REGEX>:.*(primary keys on virtual generated columns are not supported|cannot create a PRIMARY KEY on a generated column: g).*

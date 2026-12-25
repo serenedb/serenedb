@@ -1,6 +1,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -116,9 +117,9 @@ private:
 			} else if (c == 'f') {
 				argument += '\f';
 			} else if (c == 'x' && position < line.size() && absl::ascii_isxdigit(line[position])) {
-				int value = duckdb::StringUtil::GetHexValue(line[position++]);
+				int value = absl::HexDigitValue(line[position++]);
 				if (position < line.size() && absl::ascii_isxdigit(line[position])) {
-					value = value * 16 + duckdb::StringUtil::GetHexValue(line[position++]);
+					value = value * 16 + absl::HexDigitValue(line[position++]);
 				}
 				argument += static_cast<char>(value);
 			} else if (IsOctalDigit(c)) {
@@ -424,6 +425,10 @@ MetadataResult RunBackslashCommand(ShellState &state, const std::string &command
 		PrintInfo(text);
 		return MetadataResult::SUCCESS;
 	}
+	if (command == "e" && state.safe_mode) {
+		state.Print(PrintOutput::STDERR, "\\e cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
+	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {
 			state.Print(PrintOutput::STDERR, absl::StrCat(context, ": missing required argument\n"));
@@ -510,7 +515,12 @@ int ShellState::DoBackslashCommand(std::string_view text, std::string_view query
 	std::string command;
 	std::string argument;
 	while (line.NextCommand(command)) {
-		auto result = RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
+		auto result = MetadataResult::FAIL;
+		try {
+			result = RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
+		} catch (const std::exception &ex) {
+			PrintDatabaseError(ErrorData(ex));
+		}
 		if (result == MetadataResult::EXIT) {
 			return 2;
 		}
@@ -563,7 +573,7 @@ bool ShellState::SetPrintOption(const std::string &name, const char *value, bool
 			} else {
 				return fail(absl::StrCat("format \"", value,
 				                         "\" is not supported; use a psql format (aligned, unaligned, "
-				                         "wrapped, csv, html, latex) or a duckdb mode (",
+				                         "wrapped, csv, html, latex) or a shell mode (",
 				                         DuckDBModeNames(), ")"));
 			}
 			cMode = mode;

@@ -18,6 +18,7 @@
 namespace duckdb {
 class ClientContext;
 class ClientContextLock;
+class ImportStatement;
 class SQLStatement;
 struct PragmaInfo;
 //! Preprocesses parsed statements: expands pragmas, unpacks multi-statements, and wraps in transactions
@@ -42,5 +43,6 @@ private:
 	void ExpandTruncate(MultiStatement &multi_statement) const;
 	void ResolveAddColumn(MultiStatement &multi_statement) const;
 	void ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const;
+	std::vector<std::unique_ptr<SQLStatement>> ExpandImport(const ImportStatement &import) const;
 };
 } // namespace duckdb

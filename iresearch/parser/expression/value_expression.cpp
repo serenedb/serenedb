@@ -15,7 +15,6 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 
 #include <cmath>
@@ -23,35 +22,35 @@
 namespace duckdb {
 
 std::unique_ptr<ConstantExpression> ConstantExpression::FromLiteral(Literal literal) {
-	return std::make_unique<ConstantExpression>(std::move(literal));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return std::move(literal); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Null() {
-	return FromLiteral(Literal::Null());
+	return std::make_unique<ConstantExpression>(std::in_place, [] { return Literal::Null(); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Boolean(bool value) {
-	return FromLiteral(Literal::Boolean(value));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Boolean(value); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
-	return FromLiteral(Literal::Integer(value));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Integer(value); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
-	return FromLiteral(Literal::Number(text));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Number(text); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::String(std::string text) {
-	return FromLiteral(Literal::String(std::move(text)));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::String(std::move(text)); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Hex(std::string text) {
-	return FromLiteral(Literal::Hex(std::move(text)));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Hex(std::move(text)); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text) {
-	return FromLiteral(Literal::Bit(std::move(text)));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Bit(std::move(text)); });
 }
 
 //! Whether binding the literal yields exactly this value (same type, same contents)
@@ -363,7 +362,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
+		return LiteralOrCast(Literal::Hex(absl::BytesToHexString<true>(StringValue::Get(value))), value);
 	}
 	case LogicalTypeId::BIT:
 		return LiteralOrCast(Literal::Bit(value.ToString()), value);

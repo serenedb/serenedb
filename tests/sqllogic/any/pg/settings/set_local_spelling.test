@@ -1,0 +1,99 @@
+# A session SET overrides an earlier SET LOCAL of the same setting, however each of them spells the name.
+
+control substitution on
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL search_path = 'pg_catalog';
+
+
+statement ok
+SET "Search_Path" = 'public';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('search_path') AS search_path;
+----
+search_path
+public
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL set_local_spelling.x = 'a';
+
+
+statement ok
+SET "Set_Local_Spelling".X = 'b';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('set_local_spelling.x') AS x;
+----
+x
+b
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET "Set_Local_Spelling".x = 'c';
+
+
+statement ok
+SET LOCAL set_local_spelling.X = 'd';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('set_local_spelling.x') AS x;
+----
+x
+c
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET set_local_spelling.x = 'e';
+
+
+statement ok
+SET SET_LOCAL_SPELLING.X = 'f';
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('set_local_spelling.x') AS x;
+----
+x
+c
+
+
+statement ok
+RESET search_path;

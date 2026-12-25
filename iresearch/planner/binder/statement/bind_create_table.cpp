@@ -267,18 +267,22 @@ void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpressi
 	});
 }
 
-std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
+static std::unique_ptr<ParsedExpression> QualifySchemaExpression(ClientContext &context, const SchemaCatalogEntry &schema,
                                                             std::unique_ptr<ParsedExpression> expression) {
-	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES ||
-	    table.ParentCatalog().IsTemporaryCatalog()) {
+	auto &catalog = schema.ParentCatalog();
+	if (catalog.Compatibility() != SqlCompatibility::POSTGRES || catalog.IsTemporaryCatalog()) {
 		return expression;
 	}
-	CatalogEntryRetriever table_scope(NoCheck, context);
-	table_scope.SetTableSearchPath(table.ParentSchema(context));
+	CatalogEntryRetriever schema_scope(NoCheck, context);
+	schema_scope.SetTableSearchPath(schema);
 	ForEachName(
-	    table_scope, *expression,
-	    [&](TableExpressionName use) { use.Rename(FullName(use.entry, table.ParentCatalog())); }, true);
+	    schema_scope, *expression, [&](TableExpressionName use) { use.Rename(FullName(use.entry, catalog)); }, true);
 	return expression;
+}
+
+std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
+                                                            std::unique_ptr<ParsedExpression> expression) {
+	return QualifySchemaExpression(context, table.ParentSchema(context), std::move(expression));
 }
 
 static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target,
@@ -309,6 +313,17 @@ void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &inf
 	}
 }
 
+static std::unique_ptr<ParsedExpression> DomainDefaultValue(ClientContext &context, const LogicalType &type) {
+	auto domain = TypeCatalogEntry::TryGetDomain(context, type);
+	if (!domain) {
+		return nullptr;
+	}
+	if (!domain->domain_info->default_value) {
+		return std::make_unique<CastExpression>(type, ConstantExpression::Null());
+	}
+	return QualifySchemaExpression(context, domain->ParentSchema(context), domain->domain_info->default_value->Copy());
+}
+
 std::unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientContext &context,
                                                                   const TableCatalogEntry &table,
                                                                   const ColumnDefinition &column) {
@@ -318,6 +333,9 @@ std::unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientCon
 std::unique_ptr<ParsedExpression> Binder::QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
                                                            const ColumnDefinition &column) {
 	if (!column.HasDefaultValue()) {
+		if (auto domain_default = DomainDefaultValue(context, column.Type())) {
+			return domain_default;
+		}
 		return ConstantExpression::FromValue(Value(column.Type()));
 	}
 	return QualifyTableExpression(context, table, column.DefaultValue().Copy());
@@ -703,6 +721,10 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			BindLogicalType(col.TypeMutable());
 			table_binding->SetColumnType(i.index, col.Type());
 		}
+		if (col.Category() == TableColumnType::GENERATED_VIRTUAL && TypeCatalogEntry::ContainsDomain(col.Type())) {
+			throw NotImplementedException("virtual generated column \"%s\" cannot have a domain type",
+			                              col.Name().GetIdentifierName());
+		}
 
 		bound_indices.insert(i);
 	}
@@ -748,6 +770,12 @@ void Binder::BindDefaultValues(const ColumnList &columns, std::vector<std::uniqu
 			ConstantBinder default_value_binder(*binder, context, "DEFAULT value");
 			default_value_binder.target_type = column.Type();
 			bound_default = default_value_binder.Bind(default_copy);
+		} else if (auto domain_default = DomainDefaultValue(context, column.Type())) {
+			auto domain_binder = CreateBinder(context, this);
+			domain_binder->SetCatalogLookupCallback(nullptr);
+			ConstantBinder default_value_binder(*domain_binder, context, "DEFAULT value");
+			default_value_binder.target_type = column.Type();
+			bound_default = default_value_binder.Bind(domain_default);
 		} else {
 			// no default value specified: push a default value of constant null
 			bound_default = std::make_unique<BoundConstantExpression>(Value(column.Type()));
@@ -1108,40 +1136,6 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 	}
 }
 
-static bool NamesUserType(const LogicalType &type, idx_t oid) {
-	if (type.HasExtensionInfo()) {
-		auto &properties = type.GetExtensionInfo()->properties;
-		auto entry = properties.find(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		if (entry != properties.end()) {
-			return entry->second.GetValue<idx_t>() == oid;
-		}
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		for (auto &child : StructType::GetChildTypes(type)) {
-			if (NamesUserType(child.second, oid)) {
-				return true;
-			}
-		}
-		return false;
-	case LogicalTypeId::UNION:
-		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-			if (NamesUserType(UnionType::GetMemberType(type, i), oid)) {
-				return true;
-			}
-		}
-		return false;
-	case LogicalTypeId::LIST:
-		return NamesUserType(ListType::GetChildType(type), oid);
-	case LogicalTypeId::ARRAY:
-		return NamesUserType(ArrayType::GetChildType(type), oid);
-	case LogicalTypeId::MAP:
-		return NamesUserType(MapType::KeyType(type), oid) || NamesUserType(MapType::ValueType(type), oid);
-	default:
-		return false;
-	}
-}
-
 static bool NamesPendingSerialSequence(BoundCreateTableInfo &info, const Identifier &column) {
 	IdentifierEquality equals(info.Base().columns.IsCaseSensitive());
 	for (auto &serial : info.serial_sequences) {
@@ -1159,12 +1153,41 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
                                                              AlterBindMode bind_mode) {
 	auto result = std::make_unique<BoundCreateTableInfo>(schema, std::move(info));
 	auto &base = result->Base();
-	const auto previous_dependencies = std::move(base.dependencies);
 	base.dependencies = LogicalDependencyList();
 	auto &dependencies = base.dependencies;
 	dependencies.AddDependency(schema);
 	auto &catalog = schema.ParentCatalog();
 	base.columns.SetCaseSensitive(catalog.IsCaseSensitive());
+	auto depend_on = [&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
+		if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
+			return;
+		}
+
+		if (entry.type == CatalogType::TYPE_ENTRY && entry.internal) {
+			// Don't register dependencies on internal types
+			return;
+		}
+
+		LogicalDependency dependency(entry);
+		if (subdependency.alter != AlterTableType::INVALID) {
+			dependency.subdependencies.insert(subdependency);
+		}
+		dependencies.AddDependency(dependency);
+	};
+	auto bind_column_type = [&](Binder &type_binder, ColumnDefinition &column) {
+		result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
+		type_binder.BindLogicalType(column.TypeMutable());
+		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+			return;
+		}
+		auto transaction = catalog.GetCatalogTransaction(context);
+		TypeCatalogEntry::ForEachUserType(column.Type(), [&](idx_t oid) {
+			auto entry = catalog.LookupOwner(transaction, oid);
+			if (entry && entry->type == CatalogType::TYPE_ENTRY) {
+				depend_on(*entry);
+			}
+		});
+	};
 
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	if (base.query) {
@@ -1192,6 +1215,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 				}
 			}
 			ColumnList new_columns(false, base.columns.IsCaseSensitive());
+			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
@@ -1201,6 +1225,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(case_sensitive),
 			                       IdentifierEquality(case_sensitive));
 			identifier_set_t used(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+			used.reserve(names.size());
+			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {
@@ -1215,50 +1241,19 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
-			auto &column = base.columns.GetColumnMutable(PhysicalIndex(i));
-			type_binder->BindLogicalType(column.TypeMutable());
+			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
 
 	} else {
-		SetCatalogLookupCallback([&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
-			if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
-				return;
-			}
-
-			if (entry.type == CatalogType::TYPE_ENTRY && entry.internal) {
-				// Don't register dependencies on internal types
-				return;
-			}
-
-			LogicalDependency dependency(entry);
-			if (subdependency.alter != AlterTableType::INVALID) {
-				dependency.subdependencies.insert(subdependency);
-			}
-			dependencies.AddDependency(dependency);
-		});
+		SetCatalogLookupCallback(depend_on);
 
 		// Bind all physical column types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
-		const bool column_types_are_dependencies = catalog.Compatibility() == SqlCompatibility::POSTGRES;
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
-			auto &column = base.columns.GetColumnMutable(PhysicalIndex(i));
-			result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
-			type_binder->BindLogicalType(column.TypeMutable());
-			if (!column_types_are_dependencies) {
-				continue;
-			}
-			for (auto &previous : previous_dependencies.Set()) {
-				if (previous.entry.type != CatalogType::TYPE_ENTRY || !NamesUserType(column.Type(), previous.oid)) {
-					continue;
-				}
-				EntryLookupInfo lookup(
-				    CatalogType::TYPE_ENTRY,
-				    QualifiedName::FromCatalogSchema(previous.catalog, previous.entry.schema_path, previous.entry.name));
-				type_binder->EntryRetriever().GetEntry(AclMode::NoRights, lookup, OnEntryNotFound::RETURN_NULL);
-			}
+			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
 
 		VerifyCompressionType(context, *result);

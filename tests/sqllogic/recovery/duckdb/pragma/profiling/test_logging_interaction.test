@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -7,10 +6,10 @@ control substitution on
 # description: Test profiling all operator types.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profile_attach.json';
+SET profiling_output = '${__TEST_DIR__}/profile_attach.json';
 
 statement ok
 CREATE DATABASE my_db;
@@ -18,8 +17,9 @@ CREATE DATABASE my_db;
 statement ok
 USE my_db;
 
+# serened logs to stdout by default, which sdb_logs can't read, as its docs say
 statement ok
-call enable_logging(level='DEBUG');
+call enable_logging(level='DEBUG', storage='memory');
 
 statement ok
 CREATE TABLE small AS FROM range(100);

@@ -20,24 +20,24 @@ class MacroFunctionBuilder;
 class FunctionBuilder {
 public:
 	template <class CALLBACK>
-	static void RegisterScalar(ExtensionLoader &loader, const char *name, CALLBACK &&callback);
+	static void RegisterScalar(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
 
 	template <class CALLBACK>
-	static void RegisterAggregate(ExtensionLoader &loader, const char *name, CALLBACK &&callback);
+	static void RegisterAggregate(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
 
 	template <class CALLBACK>
-	static void RegisterMacro(ExtensionLoader &loader, const char *name, CALLBACK &&callback);
+	static void RegisterMacro(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
 
 	// TODO:
-	static void AddTableFunctionDocs(ExtensionLoader &loader, const char *name, const char *desc, const char *example,
+	static void AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc, const char *example,
 	                                 const InsertionOrderPreservingMap<std::string> &tags);
 
 	static std::string RemoveIndentAndTrailingWhitespace(const char *str);
 
 private:
-	static void Register(ExtensionLoader &loader, const char *name, ScalarFunctionBuilder &builder);
-	static void Register(ExtensionLoader &loader, const char *name, AggregateFunctionBuilder &builder);
-	static void Register(ExtensionLoader &loader, const char *name, MacroFunctionBuilder &builder);
+	static void Register(BuiltinFunctions &loader, const char *name, ScalarFunctionBuilder &builder);
+	static void Register(BuiltinFunctions &loader, const char *name, AggregateFunctionBuilder &builder);
+	static void Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder);
 };
 
 //------------------------------------------------------------------------------
@@ -238,7 +238,7 @@ inline void AggregateFunctionBuilder::CanThrowErrors() {
 //------------------------------------------------------------------------------
 
 template <class CALLBACK>
-void FunctionBuilder::RegisterScalar(ExtensionLoader &loader, const char *name, CALLBACK &&callback) {
+void FunctionBuilder::RegisterScalar(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
 	ScalarFunctionBuilder builder(name);
 	callback(builder);
 
@@ -246,14 +246,14 @@ void FunctionBuilder::RegisterScalar(ExtensionLoader &loader, const char *name, 
 }
 
 template <class CALLBACK>
-void FunctionBuilder::RegisterAggregate(ExtensionLoader &loader, const char *name, CALLBACK &&callback) {
+void FunctionBuilder::RegisterAggregate(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
 	AggregateFunctionBuilder builder(name);
 	callback(builder);
 	Register(loader, name, builder);
 }
 
 template <class CALLBACK>
-void FunctionBuilder::RegisterMacro(ExtensionLoader &loader, const char *name, CALLBACK &&callback) {
+void FunctionBuilder::RegisterMacro(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
 	MacroFunctionBuilder builder;
 	callback(builder);
 	Register(loader, name, builder);

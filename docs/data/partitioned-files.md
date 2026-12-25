@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/data_import_and_export/partitioning/hive_partitioning
     - /docs/data_import_and_export/partitioning/partitioned_writes
-title: Partitioned files
+title: "Hive partitioning: read and write in SQL"
+sidebar_label: Partitioned files
 description: "Read and write Hive partitioned datasets in folders named key=value, use the folder names as columns, and skip files with filters on them."
 sidebar_position: 2
 split: headings
@@ -189,7 +190,7 @@ Three options allow it. `OVERWRITE` deletes all files in the folder first, on lo
 
 <a id="appending"></a>
 
-`APPEND` keeps the files that are there and writes each new file under a random UUID name, so no existing file is replaced. The new rows of January 2026 land beside the old ones:
+`APPEND` keeps the files that are there and writes each new file under a random UUID name, so no existing file is replaced. A [scheduled job](../analytics/scheduled-jobs.md#archive-old-rows-to-parquet) can archive old rows this way every day. The new rows of January 2026 land beside the old ones:
 
 <SqlLogicTest id="data/partitioned-files/append" />
 

@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -18,6 +19,7 @@ static Value GetFieldIdValue(const IcebergColumnDefinition &column) {
 		return column_value;
 	}
 	child_list_t<Value> values;
+	values.reserve(column.GetChildCount() + 1);
 	values.emplace_back("__duckdb_field_id", std::move(column_value));
 	for (idx_t i = 0; i < column.GetChildCount(); i++) {
 		auto child = column.GetChild(i);
@@ -32,6 +34,7 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(const rest_a
 	auto res = std::make_shared<IcebergTableSchema>();
 	D_ASSERT(schema.object_1.schema_id);
 	res->schema_id = *schema.object_1.schema_id;
+	irs::containers::ReserveMore(res->columns, schema.struct_type.fields.size());
 	for (auto &field : schema.struct_type.fields) {
 		res->columns.push_back(IcebergColumnDefinition::ParseStructField(*field));
 	}
@@ -188,6 +191,7 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::Copy() const {
 	res->schema_id = schema_id;
 	res->last_column_id = last_column_id;
 	res->identifier_field_ids = identifier_field_ids;
+	irs::containers::ReserveMore(res->columns, columns.size());
 	for (auto &column : columns) {
 		res->columns.push_back(column->Copy());
 	}
@@ -214,6 +218,7 @@ const LogicalType &IcebergTableSchema::GetColumnTypeFromFieldId(idx_t field_id) 
 }
 
 void IcebergTableSchema::GetFieldIdValues(child_list_t<Value> &values) const {
+	irs::containers::ReserveMore(values, columns.size());
 	for (auto &column : columns) {
 		values.emplace_back(column->name, GetFieldIdValue(*column));
 	}

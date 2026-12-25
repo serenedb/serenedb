@@ -23,7 +23,7 @@
 
 namespace duckdb {
 struct MultiFileReader;
-struct MultiFileReaderInterface;
+class TableFunctionMultiFileWrapper;
 
 //! The bind data for the multi-file reader, obtained through MultiFileReader::BindReader
 struct MultiFileReaderBindData {
@@ -80,7 +80,7 @@ struct MultiFileBindData : public TableFunctionData {
 	std::unique_ptr<TableFunctionData> bind_data;
 	std::shared_ptr<MultiFileList> file_list;
 	std::unique_ptr<MultiFileReader> multi_file_reader;
-	std::unique_ptr<MultiFileReaderInterface> interface;
+	std::unique_ptr<TableFunctionMultiFileWrapper> interface;
 	std::vector<MultiFileColumnDefinition> columns;
 	MultiFileReaderBindData reader_bind;
 	MultiFileOptions file_options;
@@ -130,16 +130,15 @@ struct MultiFileBindData : public TableFunctionData {
 //! Per-file data for the multi file reader
 struct MultiFileReaderData {
 	// Create data for an unopened file
-	explicit MultiFileReaderData(const OpenFileInfo &file_to_be_opened)
-	    : reader(nullptr), file_state(MultiFileFileState::UNOPENED), file_mutex(std::make_unique<absl::Mutex>()),
-	      file_to_be_opened(file_to_be_opened) {
+	explicit MultiFileReaderData(OpenFileInfo file_to_be_opened_p)
+	    : reader(nullptr), file_state(MultiFileFileState::UNOPENED), file_to_be_opened(std::move(file_to_be_opened_p)) {
 	}
 	// Create data for an existing reader
 	explicit MultiFileReaderData(std::shared_ptr<BaseFileReader> reader_p)
-	    : reader(std::move(reader_p)), file_state(MultiFileFileState::OPEN), file_mutex(std::make_unique<absl::Mutex>()) {
+	    : reader(std::move(reader_p)), file_state(MultiFileFileState::OPEN) {
 	}
 	// Create data for an existing reader
-	explicit MultiFileReaderData(std::shared_ptr<BaseUnionData> union_data_p) : file_mutex(std::make_unique<absl::Mutex>()) {
+	explicit MultiFileReaderData(std::shared_ptr<BaseUnionData> union_data_p) {
 		if (union_data_p->reader) {
 			reader = std::move(union_data_p->reader);
 			file_state = MultiFileFileState::OPEN;
@@ -156,7 +155,7 @@ struct MultiFileReaderData {
 	//! Flag to indicate the file is being opened
 	MultiFileFileState file_state;
 	//! Mutexes to wait for the file when it is being opened
-	std::unique_ptr<absl::Mutex> file_mutex;
+	absl::Mutex file_mutex;
 	//! Options for opening the file
 	std::shared_ptr<BaseUnionData> union_data;
 	//! The constants that should be applied at the various positions
@@ -200,6 +199,13 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	//! Atomic because a cancelled file open settles it while the scheduling thread may hold the lock.
 	std::atomic<bool> error_opening_file {false};
 	std::atomic<idx_t> claim_budget {DConstants::INVALID_INDEX};
+	std::atomic<idx_t> files_wanted {DConstants::INVALID_INDEX};
+	idx_t files_taken = 0;
+	idx_t files_done = 0;
+	bool one_row_files = false;
+	bool shares_mapping = false;
+	idx_t run_files = 1;
+	std::unique_ptr<HeldMemory> held_memory;
 	//! Signalled when an async file open settles, waking the threads waiting for the front file
 	absl::CondVar async_open_settled;
 
@@ -268,9 +274,8 @@ enum class MultiFileDecodeResult : uint8_t {
 
 //! Outcome of claiming the next scan job from the current file
 enum class MultiFileClaimResult : uint8_t {
-	CLAIMED,   //! the current file's next unit of work (e.g. a parquet row group)
-	EXHAUSTED, //! the scan is exhausted
-	WAIT_OPEN  //! the current file is still being opened
+	CLAIMED,  //! the current file's next unit of work (e.g. a parquet row group)
+	EXHAUSTED //! the scan is exhausted
 };
 
 enum class FileClaim : uint8_t { CLAIMED, DONE, RETRY };
@@ -283,6 +288,11 @@ struct MultiFileScanJobState {
 	optional_ptr<MultiFileReaderData> reader_data;
 	//! Index of the file this job belongs to
 	idx_t file_index = DConstants::INVALID_INDEX;
+	std::unique_ptr<MultiFileReaderData> own_data;
+	std::vector<OpenFileInfo> run;
+	idx_t run_begin = 0;
+	idx_t run_position = 0;
+	std::vector<std::shared_ptr<BaseFileReader>> retired;
 	//! The scan state the job's I/O and decoding operate on, declared last so it is destroyed before the reader
 	std::unique_ptr<LocalTableFunctionState> scan_state;
 };
@@ -308,8 +318,8 @@ public:
 	ExpressionExecutor executor;
 	//! Number of rows scanned by this thread (for profiling)
 	idx_t rows_scanned = 0;
-	//! FinalizeScan may have no job, here's a special batch index for it
-	optional_idx finalize_batch_index;
+	idx_t rows_before_job = 0;
+	std::unique_ptr<LocalTableFunctionState> spare_state;
 };
 
 struct MultiFileLookupWorkspace {

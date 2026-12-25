@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/string_cast.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/numeric_cast.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
@@ -12,7 +11,6 @@
 
 namespace duckdb {
 
-#if !DUCKDB_SMALLER_BINARY(unchecked_numeric_casts)
 struct UncheckedNumericCast {
 	template <class SRC, class DST>
 	static DST Operation(SRC input) {
@@ -29,17 +27,14 @@ static std::unique_ptr<BaseStatistics> PropagateNumericCastStatistics(CastStatis
 	}
 	return result;
 }
-#endif
 
 template <class SRC, class DST>
 static BoundCastInfo GetNumericCast() {
 	auto result = BoundCastInfo(&VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::NumericTryCast>);
-#if !DUCKDB_SMALLER_BINARY(unchecked_numeric_casts)
 	if constexpr (std::is_integral<SRC>::value && std::is_integral<DST>::value && !std::is_same<SRC, bool>::value &&
 	              !std::is_same<DST, bool>::value) {
 		result.SetStatisticsCallback(PropagateNumericCastStatistics<SRC, DST>);
 	}
-#endif
 	return result;
 }
 

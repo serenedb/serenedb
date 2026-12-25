@@ -1,0 +1,37 @@
+control substitution on
+
+# description: A CTE whose body unions early-stopping readers of other CTEs returns its rows and does not hang
+
+statement ok
+SET max_execution_time = 60000 * ${SDB_SLOWDOWN};
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)),
+     e AS MATERIALIZED (SELECT i FROM range(1000000) r(i)),
+     c AS MATERIALIZED ((SELECT i FROM d LIMIT 1) UNION ALL (SELECT i FROM e LIMIT 1))
+SELECT (SELECT count(*) FROM (SELECT i FROM c LIMIT 1)) AS c1,
+       (SELECT count(*) FROM (SELECT i FROM c LIMIT 1)) AS c2,
+       (SELECT count(*) FROM (SELECT i FROM d LIMIT 1)) AS d,
+       (SELECT count(*) FROM (SELECT i FROM e LIMIT 1)) AS e;
+----
+c1	c2	d	e
+1	1	1	1
+
+statement ok
+SET preserve_insertion_order = false;
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)),
+     c AS MATERIALIZED ((SELECT i FROM d LIMIT 1) UNION ALL (SELECT i FROM range(100000) s(i)) LIMIT 3)
+SELECT count(*) FROM ((SELECT i FROM c LIMIT 1) UNION ALL (SELECT i FROM c LIMIT 1) LIMIT 2) q;
+----
+count
+2
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)),
+     c AS MATERIALIZED (SELECT i FROM ((SELECT i FROM d LIMIT 1) UNION ALL (SELECT i FROM d LIMIT 1) UNION ALL (SELECT i FROM d LIMIT 2)) LIMIT 4)
+SELECT count(*) FROM ((SELECT i FROM c LIMIT 1) UNION ALL (SELECT i FROM c LIMIT 1) UNION ALL (SELECT i FROM d LIMIT 1)) q;
+----
+count
+3

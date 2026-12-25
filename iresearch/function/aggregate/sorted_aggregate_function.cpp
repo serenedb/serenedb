@@ -19,7 +19,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <utility>
 
 namespace duckdb {
 
@@ -346,8 +348,6 @@ struct SortedAggregateFunction {
 				FlushAccumulated(order_bind, accumulated, finalize_state, context, sink);
 			}
 		}
-		//	Release the state - the rows are freed with the arena allocator
-		state.linked_list = LinkedList();
 	}
 
 	static void Finalize(Vector &states, AggregateFinalizeInputData &finalize_input_data, Vector &result, idx_t count,
@@ -380,6 +380,22 @@ struct SortedAggregateFunction {
 		auto finalize = aggr.GetCallbacks().GetStateFinalizeCallback();
 		AggregateStateInput state_input(aggr, bind_info);
 		data_ptr_t agg_state_ptr = agg_state.data();
+		bool has_inner = false;
+		const auto create_inner = [&] {
+			initialize(state_input, &agg_state_ptr, 1);
+			has_inner = true;
+		};
+		const auto destroy_inner = [&] {
+			if (std::exchange(has_inner, false) && destructor) {
+				destructor(agg_state_vec, aggr_bind_info, 1);
+			}
+		};
+		const auto finalize_inner = [&](const idx_t group) {
+			agg_state_vec.SetVectorType(states.GetVectorType());
+			finalize(agg_state_vec, aggr_bind_info, result, 1, group + offset);
+			destroy_inner();
+		};
+		absl::Cleanup destroy_on_error = destroy_inner;
 
 		auto sdata = states.Values<SortedAggregateState *>();
 
@@ -431,7 +447,7 @@ struct SortedAggregateFunction {
 			auto global_source = sort->GetGlobalSourceState(client, *global_sink);
 			auto local_source = sort->GetLocalSourceState(context, *global_source);
 
-			initialize(state_input, &agg_state_ptr, 1);
+			create_inner();
 			for (;;) {
 				OperatorSourceInput source {*global_source, *local_source, interrupt};
 				scanned.Reset();
@@ -444,16 +460,10 @@ struct SortedAggregateFunction {
 				while (consumed < scanned.size()) {
 					//	Find the next aggregate that needs data
 					for (; !state_unprocessed[sorted]; ++sorted) {
-						// Finalize a single value at the next offset
-						agg_state_vec.SetVectorType(states.GetVectorType());
-						finalize(agg_state_vec, aggr_bind_info, result, 1, sorted + offset);
-						if (destructor) {
-							destructor(agg_state_vec, aggr_bind_info, 1);
-						}
-
-						initialize(state_input, &agg_state_ptr, 1);
+						finalize_inner(sorted);
+						create_inner();
 					}
-					const auto input_count = MinValue(state_unprocessed[sorted], scanned.size() - consumed);
+					const auto input_count = std::min(state_unprocessed[sorted], scanned.size() - consumed);
 					for (column_t col_idx = 0; col_idx < scanned.ColumnCount(); ++col_idx) {
 						sliced.data[col_idx].Slice(scanned.data[col_idx], consumed, consumed + input_count);
 					}
@@ -477,12 +487,7 @@ struct SortedAggregateFunction {
 			}
 
 			//	Finalize the last state for this sort
-			agg_state_vec.SetVectorType(states.GetVectorType());
-			finalize(agg_state_vec, aggr_bind_info, result, 1, sorted + offset);
-			if (destructor) {
-				destructor(agg_state_vec, aggr_bind_info, 1);
-			}
-			++sorted;
+			finalize_inner(sorted++);
 
 			//	Stop if we are done
 			if (finalized >= count) {
@@ -496,15 +501,8 @@ struct SortedAggregateFunction {
 		}
 
 		for (; sorted < count; ++sorted) {
-			initialize(state_input, &agg_state_ptr, 1);
-
-			// Finalize a single value at the next offset
-			agg_state_vec.SetVectorType(states.GetVectorType());
-			finalize(agg_state_vec, aggr_bind_info, result, 1, sorted + offset);
-
-			if (destructor) {
-				destructor(agg_state_vec, aggr_bind_info, 1);
-			}
+			create_inner();
+			finalize_inner(sorted);
 		}
 
 		result.Verify();

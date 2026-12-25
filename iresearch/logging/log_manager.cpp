@@ -50,14 +50,6 @@ RegisteredLoggingContext LogManager::RegisterLoggingContext(LoggingContext &cont
 	return RegisterLoggingContextInternal(context);
 }
 
-bool LogManager::RegisterLogStorage(const std::string &name, std::shared_ptr<LogStorage> &storage) {
-	if (registered_log_storages.find(name) != registered_log_storages.end()) {
-		return false;
-	}
-	registered_log_storages.insert({name, std::move(storage)});
-	return true;
-}
-
 Logger &LogManager::GlobalLogger() {
 	return *global_logger;
 }
@@ -118,7 +110,8 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
-	if (log_level == LogLevel::LOG_WARNING && Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
+	if (log_level == LogLevel::LOG_WARNING && context.context.scope != LogContextScope::DATABASE &&
+	    Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
 		throw InvalidInputException(log_message);
 	} else {
 		absl::MutexLock lck(lock);
@@ -189,6 +182,13 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_
 	SetLogStorageInternal(db, storage_name);
 }
 
+void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_name, std::shared_ptr<LogStorage> storage) {
+	absl::MutexLock lck(lock);
+	custom_storage_name = absl::AsciiStrToLower(storage_name);
+	custom_storage = std::move(storage);
+	SetLogStorageInternal(db, storage_name);
+}
+
 void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
 	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 
@@ -212,8 +212,8 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 		log_storage = std::make_shared<StdOutLogStorage>(db);
 	} else if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
 		log_storage = std::make_shared<FileLogStorage>(db);
-	} else if (registered_log_storages.find(storage_name_to_lower) != registered_log_storages.end()) {
-		log_storage = registered_log_storages[storage_name_to_lower];
+	} else if (custom_storage && storage_name_to_lower == custom_storage_name) {
+		log_storage = custom_storage;
 	} else {
 		throw InvalidInputException("Log storage '%s' is not yet registered", storage_name);
 	}
@@ -241,7 +241,7 @@ void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_lo
 
 		new_config.enabled_log_types.insert(lookup->name);
 
-		min_log_level = MinValue(min_log_level, lookup->level);
+		min_log_level = std::min(min_log_level, lookup->level);
 	}
 
 	new_config.level = min_log_level;
@@ -303,6 +303,7 @@ void LogManager::RegisterDefaultLogTypes() {
 	RegisterLogType(std::make_unique<DefaultLogType>());
 	RegisterLogType(std::make_unique<FileSystemLogType>());
 	RegisterLogType(std::make_unique<HTTPLogType>());
+	RegisterLogType(std::make_unique<HTTPFSInfoLogType>());
 	RegisterLogType(std::make_unique<QueryLogType>());
 	RegisterLogType(std::make_unique<PhysicalOperatorLogType>());
 	RegisterLogType(std::make_unique<MetricsLogType>());

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 control comparemode duckdb
 
@@ -15,20 +14,40 @@ SELECT 1;
 ----
 1
 
-statement ok
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
 USE main
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
 
-statement ok
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
 USE MAIN
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
 
-statement ok
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
 USE "main"
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
 
-statement ok
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
 USE trampoline_use_catalog.main
+----
+db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
 
-statement ok
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
 USE "trampoline_use_catalog"."main"
+----
+db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
+
 
 statement ok
 USE "my""db"

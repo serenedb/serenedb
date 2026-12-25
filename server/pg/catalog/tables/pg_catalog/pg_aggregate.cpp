@@ -18,9 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/pg/types/mapping.hpp>
+
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -42,7 +43,7 @@ class PgAggregate final : public SystemTableScan<kPgAggregateSql> {
     Col<"aggkind">([](const auto&) { return 'n'; }),
     Col<"aggfinalmodify">([](const auto&) { return 'r'; }),
     Col<"aggmfinalmodify">([](const auto&) { return 'r'; }),
-    Col<"aggtranstype">([](const auto&) { return kInternal; }));
+    Col<"aggtranstype">([](const auto&) { return irs::pg::kInternal; }));
 
   void Row(const BuiltinFunction& function) {
     if (function.kind == 'a') {

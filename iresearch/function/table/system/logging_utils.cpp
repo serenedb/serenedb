@@ -4,12 +4,12 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -102,11 +102,14 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 	// on every later flush (end-of-query and shutdown included).
 	if (absl::AsciiStrToLower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
 		auto current_storage = absl::AsciiStrToLower(context.db->GetLogManager().GetConfig().storage);
+		auto path_entry = result->storage_config.find("path");
+		bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
+		                       !path_entry->second.ToString().empty();
+		if (has_usable_path) {
+			FileLogStorage::VerifyPath(path_entry->second.ToString());
+		}
 		// Already-active file storage keeps its existing path; only guard a fresh switch.
 		if (current_storage != LogConfig::FILE_STORAGE_NAME) {
-			auto path_entry = result->storage_config.find("path");
-			bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
-			                       !path_entry->second.ToString().empty();
 			if (!has_usable_path) {
 				throw InvalidInputException(
 				    "Cannot enable 'file' log storage without a valid path. Provide one via storage_path, "
@@ -183,8 +186,7 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(disable_fun);
 
 	auto truncate_fun =
-	    TableFunction(Identifier(absl::StrCat("truncate_", set.SystemObjectName("logs").GetIdentifierName())), {},
-	                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	    TableFunction(Identifier("truncate_sdb_logs"), {}, TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

@@ -2,6 +2,7 @@
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
 #include <algorithm>
@@ -43,6 +44,7 @@ void CopyOutputLifecycle::Cleanup() {
 		directories_to_remove = std::move(created_directories);
 	}
 
+	TaskScheduler::InterruptScope held;
 	auto &fs = FileSystem::GetFileSystem(context);
 	if (!files_to_remove.empty()) {
 		try {

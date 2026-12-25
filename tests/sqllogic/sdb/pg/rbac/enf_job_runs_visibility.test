@@ -27,7 +27,7 @@ CREATE JOB ejr_job AFTER 1 HOUR SUSPENDED AS SELECT 1;
 
 connection c_kostya user=ejr_kostya password=ejr_pw
 statement ok
-CALL execute_job('ejr_job');
+EXECUTE JOB ejr_job;
 
 
 connection c_kostya user=ejr_kostya password=ejr_pw

@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -32,7 +33,7 @@ std::string MergeQueryNode::ToString() const {
 	return absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString(),
 	                    join_condition ? " ON " : " USING (",
 	                    join_condition ? join_condition->ToString()
-	                                   : absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()),
+	                                   : absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()),
 	                    join_condition ? "" : ")", action_list, returning_list.empty() ? "" : " RETURNING ",
 	                    SelectListToString(returning_list));
 }

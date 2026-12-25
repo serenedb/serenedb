@@ -99,15 +99,15 @@ DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SET log_query_path = '${__TEST_DIR__}/esp_queries.log';
+SET profiling_output = '${__TEST_DIR__}/esp_queries.json';
 ----
-db error: ERROR: permission denied to set parameter "log_query_path"
+db error: ERROR: permission denied to set parameter "profiling_output"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement ok
-ALTER ROLE esp_vedernikoff SET null_order = 'nulls_first';
+ALTER ROLE esp_vedernikoff SET default_null_order = 'nulls_first';
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
@@ -283,7 +283,7 @@ DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examin
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 query
-SELECT count(*) AS shown FROM pg_settings WHERE name IN ('temp_directory', 'secret_directory', 'profile_output', 'profiling_output');
+SELECT count(*) AS shown FROM pg_settings WHERE name IN ('temp_directory', 'secret_directory', 'profiling_output');
 ----
 shown
 0
@@ -326,9 +326,9 @@ SET SESSION default_null_order = 'nulls_first';
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SET debug_force_external = true;
+SET debug_iceberg_enable_equality_deletes = true;
 ----
-db error: ERROR: permission denied to set parameter "debug_force_external"
+db error: ERROR: permission denied to set parameter "debug_iceberg_enable_equality_deletes"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
@@ -378,7 +378,6 @@ compaction_floor_segment_bytes
 compaction_interval
 compaction_max_segments
 compaction_max_segments_bytes
-copy_csv_header_default
 createrole_self_grant
 DateStyle
 default_collation
@@ -418,7 +417,6 @@ max_parallel_workers_per_gather
 max_streaming_buffer_size
 merge_join_threshold
 nested_loop_join_threshold
-null_order
 operator_memory_limit
 order_by_non_integer_literal
 ordered_aggregate_threshold
@@ -472,14 +470,12 @@ segment_docs_max
 segment_memory_max
 standard_conforming_strings
 statement_timeout
-streaming_buffer_size
 synchronize_seqscans
 threads
 TimeZone
 tracked_metrics
 transaction_isolation
 transaction_timeout
-worker_threads
 xmloption
 
 

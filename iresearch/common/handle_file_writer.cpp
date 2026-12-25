@@ -42,15 +42,16 @@ bool HandleFileWriter::Append(const_data_ptr_t data, idx_t nr_bytes) {
 	return true;
 }
 
-void HandleFileWriter::Close() {
+std::string HandleFileWriter::Close() {
 	if (!handle) {
-		return;
+		return {};
 	}
 	if (unhinted != 0) {
 		handle->HintWriteback(written - unhinted, unhinted);
 	}
 	handle->Close();
 	handle.reset();
+	return {};
 }
 
 void HandleFileWriter::Abort() noexcept {

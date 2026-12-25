@@ -2118,7 +2118,7 @@ TEST(TokenPhraseIndexTest, seeks_within_and_past_the_checked_batch) {
   ASSERT_EQ(1U, prepared.size());
   const auto cursor = prepared.Execute(0);
   ASSERT_NE(nullptr, cursor);
-  constexpr auto kFirst = irs::doc_limits::min();
+  constexpr auto kFirst = irs::doc_limits::kMin;
   EXPECT_EQ(kFirst, cursor->Next());
   EXPECT_EQ(kFirst + 2, cursor->Next());
   EXPECT_EQ(kFirst + 5, cursor->Seek(kFirst + 5));
@@ -2147,7 +2147,7 @@ TEST(TokenPhraseIndexTest, table_filters_narrow_count_and_top) {
     "quick brown",     "brown quick",
     "quick brown fox", "quick brown quick brown",
     "quick x brown",   "quick brown"};
-  constexpr auto kFirst = irs::doc_limits::min();
+  constexpr auto kFirst = irs::doc_limits::kMin;
   const auto end = static_cast<irs::doc_id_t>(kFirst + docs.size());
   for (const bool freq : {true, false}) {
     SCOPED_TRACE(freq);
@@ -2158,8 +2158,7 @@ TEST(TokenPhraseIndexTest, table_filters_narrow_count_and_top) {
     const auto filter =
       PhraseOn(kPlainId, Phrase("quick brown"), Tokens<DenseWords>());
     irs::BM25 scorer;
-    MaxMemoryCounter counter;
-    tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+    tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
     ASSERT_EQ(1U, prepared.size());
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
@@ -2189,8 +2188,7 @@ struct Top {
 Top TopOf(const Index& index, const irs::Filter& filter,
           const irs::Scorer& scorer, bool prune,
           irs::detail::TableFilter* table = nullptr, size_t k = tests::kTop) {
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+  tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
@@ -2208,7 +2206,7 @@ Top TopOf(const Index& index, const irs::Filter& filter,
                                .prune = prune,
                                .bounds = true,
                                .k = static_cast<uint32_t>(k)});
-    top->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+    top->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
   }
   Top out{.reached = collector.TotalMatches()};
   for (size_t j = 0; j != collector.AcceptedCount(); ++j) {
@@ -2276,7 +2274,7 @@ TEST(TokenPhraseIndexTest, pruned_top_prunes_only_anchor_bounded_phrases) {
     {std::move(skip), true},     {std::move(set), true},
     {std::move(gap), false},     {std::move(sloppy), false},
   };
-  DeadRange table{irs::doc_limits::min(), irs::doc_limits::min() + 100};
+  DeadRange table{irs::doc_limits::kMin, 100};
   for (const auto& [options, prunes] : cases) {
     SCOPED_TRACE(Describe(options));
     const auto checked =
@@ -2329,7 +2327,7 @@ TEST(TokenPhraseIndexTest, pruned_top_prunes_unboosted_positional_expansions) {
     {std::move(gap), true},
     {std::move(fuzzy), false},
   };
-  DeadRange table{irs::doc_limits::min(), irs::doc_limits::min() + 100};
+  DeadRange table{irs::doc_limits::kMin, 100};
   for (const auto& [options, prunes] : cases) {
     SCOPED_TRACE(Describe(options));
     const auto positional = Lowered(PhraseOn(kPositionalId, options));
@@ -2427,7 +2425,7 @@ TEST(TokenPhraseIndexTest, pruned_top_matches_full_ranking_on_random_phrases) {
   const auto docs = RandomDocs(kWords, 4000);
   const irs::BM25 scorer;
   const Index index{docs, std::type_identity<DenseWords>{}, Bounded(scorer)};
-  DeadRange table{irs::doc_limits::min() + 200, irs::doc_limits::min() + 900};
+  DeadRange table{200, 900};
   constexpr size_t kTops[] = {1, tests::kTop, 50};
   std::mt19937 rng{1013};
   size_t pruned = 0;

@@ -69,9 +69,9 @@ enum class Modifier {
 struct ParserContext {
   struct Field {
     irs::field_id id{irs::field_limits::invalid()};
+    bool bytes{false};
     irs::DictRef dict;
     irs::analysis::Tokenizer* tokenizer{nullptr};
-    bool bytes{false};
   };
 
   class FieldProvider {
@@ -84,13 +84,14 @@ struct ParserContext {
   irs::field_id default_field_id{irs::field_limits::invalid()};
   irs::DictRef default_dict;
   bool default_bytes{false};
+  bool has_gap{false};
+  Modifier last_mod{Modifier::None};
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;
   irs::ValueAnalyzer value_analyzer;
   std::optional<irs::ValueTokens<irs::TokenLayout::TermsPos>> value_tokens;
   std::string error_message;
-  Modifier last_mod{Modifier::None};
   size_t fuzzy_max_terms = 50;
 
   irs::ByPhrase* phrase{nullptr};
@@ -99,7 +100,6 @@ struct ParserContext {
   std::string_view fn_other;
   size_t offs_min{0};
   size_t offs_max{0};
-  bool has_gap{false};
 
   ParserContext(irs::BooleanFilter& root, irs::field_id field_id,
                 irs::DictRef dict, irs::analysis::Tokenizer& tokenizer)

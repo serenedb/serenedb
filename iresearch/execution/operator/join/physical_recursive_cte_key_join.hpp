@@ -74,10 +74,10 @@ public:
 private:
 	PhysicalRecursiveCTEStateScan &state_scan;
 	bool state_on_left;
+	bool has_null_safe_comparisons = false;
 	std::vector<idx_t> state_key_indices;
 	std::vector<idx_t> probe_key_indices;
 	std::vector<ExpressionType> key_comparisons;
-	bool has_null_safe_comparisons = false;
 	std::vector<idx_t> left_projection_map;
 	std::vector<idx_t> right_projection_map;
 	std::vector<std::unique_ptr<Expression>> probe_key_normalizers;

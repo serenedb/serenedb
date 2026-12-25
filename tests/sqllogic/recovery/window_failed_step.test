@@ -1,0 +1,33 @@
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE TABLE steps AS SELECT i, i % 5003 AS p, (i * 7919) % 1000003 AS v FROM range(600000) t(i);
+
+
+statement ok
+SET sdb_faults = 'shared_step_fails';
+
+
+statement error intentional debug error
+SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY p ORDER BY v) AS r FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(m) FROM (SELECT max(v) OVER (ORDER BY i ROWS BETWEEN v % 1000 PRECEDING AND CURRENT ROW) AS m FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(c) FROM (SELECT count(DISTINCT v % 5000) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT max(r) AS largest, count(*) AS rows FROM (SELECT row_number() OVER (PARTITION BY p ORDER BY v) AS r FROM steps);
+----
+largest	rows
+120	600000

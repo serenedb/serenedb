@@ -15,10 +15,17 @@ namespace duckdb {
 // Extension Type Info
 //===--------------------------------------------------------------------===//
 
+static bool HasBaseOid(optional_ptr<ExtensionTypeInfo> info) {
+	return info && info->properties.contains(ExtensionTypeInfo::BASE_OID_PROPERTY);
+}
+
 bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr<ExtensionTypeInfo> rhs) {
 	// Either both are null, or both are the same, so they are equal
 	if (lhs.get() == rhs.get()) {
 		return true;
+	}
+	if (HasBaseOid(lhs) != HasBaseOid(rhs)) {
+		return false;
 	}
 	// If one is null, then we cant compare them
 	if (lhs == nullptr || rhs == nullptr) {
@@ -31,7 +38,7 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 	// Compare modifiers
 	const auto &lhs_mods = lhs->modifiers;
 	const auto &rhs_mods = rhs->modifiers;
-	const auto common_mods = MinValue(lhs_mods.size(), rhs_mods.size());
+	const auto common_mods = std::min(lhs_mods.size(), rhs_mods.size());
 	for (idx_t i = 0; i < common_mods; i++) {
 		// If the types are not strictly equal, they are not equal
 		auto &lhs_val = lhs_mods[i].value;
@@ -74,6 +81,26 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 
 	// All ok!
 	return true;
+}
+
+static optional_idx GetOidProperty(const LogicalType &type, const char *name) {
+	auto info = type.GetExtensionInfo();
+	if (!info) {
+		return optional_idx();
+	}
+	auto entry = info->properties.find(name);
+	if (entry == info->properties.end()) {
+		return optional_idx();
+	}
+	return entry->second.GetValue<idx_t>();
+}
+
+optional_idx ExtensionTypeInfo::GetCatalogOid(const LogicalType &type) {
+	return GetOidProperty(type, CATALOG_OID_PROPERTY);
+}
+
+optional_idx ExtensionTypeInfo::GetBaseOid(const LogicalType &type) {
+	return GetOidProperty(type, BASE_OID_PROPERTY);
 }
 
 //===--------------------------------------------------------------------===//

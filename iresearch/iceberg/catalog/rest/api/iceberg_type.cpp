@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 
 #include "iresearch/common/string_util.hpp"
@@ -15,26 +16,13 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 static std::string ConvertBlobDefault(const string_t &str) {
-	std::string result;
-	result.resize(str.GetSize() * 2);
-	idx_t str_idx = 0;
-	auto data = str.GetData();
-	auto len = str.GetSize();
-	for (idx_t i = 0; i < len; i++) {
-		auto byte_a = (data[i] >> 4) & 0x0F;
-		auto byte_b = data[i] & 0x0F;
-		D_ASSERT(byte_a >= 0 && byte_a < 16);
-		D_ASSERT(byte_b >= 0 && byte_b < 16);
-		// non-ascii characters are rendered as hexadecimal (e.g. \x00)
-		result[str_idx++] = Blob::HEX_TABLE[byte_a];
-		result[str_idx++] = Blob::HEX_TABLE[byte_b];
-	}
-	return result;
+	return absl::BytesToHexString<true>(str.AsView());
 }
 
 std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
@@ -259,14 +247,14 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType &type) {
 	case LogicalTypeId::STRUCT: {
 		int32_t result = 1;
 		for (auto &child : StructType::GetChildTypes(type)) {
-			result = MaxValue(result, MinimumFormatVersion(child.second));
+			result = std::max(result, MinimumFormatVersion(child.second));
 		}
 		return result;
 	}
 	case LogicalTypeId::LIST:
 		return MinimumFormatVersion(ListType::GetChildType(type));
 	case LogicalTypeId::MAP:
-		return MaxValue(MinimumFormatVersion(MapType::KeyType(type)), MinimumFormatVersion(MapType::ValueType(type)));
+		return std::max(MinimumFormatVersion(MapType::KeyType(type)), MinimumFormatVersion(MapType::ValueType(type)));
 	default:
 		return 1;
 	}
@@ -323,6 +311,7 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 		rest_type.struct_type->type = "struct";
 		auto &children = StructType::GetChildTypes(type);
 
+		irs::containers::ReserveMore(rest_type.struct_type->fields, children.size());
 		for (idx_t i = 0; i < children.size(); i++) {
 			auto &child = children[i];
 			auto &child_name = child.first;

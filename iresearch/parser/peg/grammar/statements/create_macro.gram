@@ -5,7 +5,7 @@ MacroKeyword <- 'MACRO'
 FunctionKeyword <- 'FUNCTION'
 ProcedureKeyword <- 'PROCEDURE'
 
-MacroDefinition <- Parens(MacroParameters?) FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody) FunctionDecorator*
+MacroDefinition <- Parens(MacroParameters?) ReturnsClause? FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody) FunctionDecorator*
 
 AsMacroBody <- 'AS' MacroDefinitionBody
 AtomicMacroBody <- 'BEGIN' 'ATOMIC' SelectStatementInternal ';'? 'END'
@@ -23,13 +23,15 @@ SimpleParameter <- TypeFuncName Type?
 ScalarMacroDefinition <- Expression
 TableMacroDefinition <- 'TABLE' SelectStatementInternal
 
-FunctionDecorator <- ReturnsClause / VolatilityKeyword / StrictClause / LanguageClause / SecurityClause / CostClause / RowsClause / ParallelClause / LeakproofClause / AlterRoleConfig
-
-ReturnsClause <- 'RETURNS' (ReturnsTable / ReturnsNull / SetofType / Type)
+ReturnsClause <- 'RETURNS' (ReturnsTable / SetofType / Type)
 ReturnsTable <- 'TABLE' Parens(List(ColIdType))
-ReturnsNull <- 'NULL' 'ON' 'NULL' 'INPUT'
+
+FunctionDecorator <- VolatilityKeyword / StrictClause / LanguageClause / SecurityClause / CostClause / RowsClause / ParallelClause / LeakproofClause / AlterRoleConfig
+
 VolatilityKeyword <- 'IMMUTABLE' / 'STABLE' / 'VOLATILE'
-StrictClause <- 'STRICT' / ('CALLED' 'ON' 'NULL' 'INPUT')
+StrictClause <- 'STRICT' / ReturnsNull / CalledOnNull
+ReturnsNull <- 'RETURNS' 'NULL' 'ON' 'NULL' 'INPUT'
+CalledOnNull <- 'CALLED' 'ON' 'NULL' 'INPUT'
 LanguageClause <- 'LANGUAGE' Identifier
 SecurityClause <- 'EXTERNAL'? 'SECURITY' ('DEFINER' / 'INVOKER')
 CostClause <- 'COST' NumberLiteral

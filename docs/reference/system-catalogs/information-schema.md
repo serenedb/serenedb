@@ -4,7 +4,8 @@ redirect_from:
 - /docs/sql/meta/information_schema
 - /docs/preview/sql/meta/information_schema
 - /docs/stable/sql/meta/information_schema
-title: "information_schema: list tables, columns and constraints"
+title: "information_schema: list tables and columns"
+sidebar_label: information_schema
 description: "Query the information_schema views in SereneDB to list the tables, columns and constraints of a database with standard SQL. Every view and its columns."
 sidebar_position: 2
 split: headings
@@ -312,7 +313,7 @@ Columns: `udt_catalog`, `udt_schema`, `udt_name`, `attribute_name`, `ordinal_pos
 
 ### domains
 
-The five domains of the [column types](#column-types) above, and each type created with `CREATE TYPE` as another type or as a `UNION`, such as `CREATE TYPE quantity AS INTEGER`. SereneDB has no `CREATE DOMAIN`. A column declared with such a type shows the type it stands for, and its `domain_name` is empty.
+The five domains of the [column types](#column-types) above, each domain created with [`CREATE DOMAIN`](../sql/statements/create-domain.md), and each type created with `CREATE TYPE` as another type or as a `UNION`, such as `CREATE TYPE quantity AS INTEGER`. A column declared with such a type or with a domain over a built-in type shows the type it stands for, and its `domain_name` is empty.
 
 Columns: `domain_catalog`, `domain_schema`, `domain_name`, `data_type`, `character_maximum_length`, `character_octet_length`, `character_set_catalog`, `character_set_schema`, `character_set_name`, `collation_catalog`, `collation_schema`, `collation_name`, `numeric_precision`, `numeric_precision_radix`, `numeric_scale`, `datetime_precision`, `interval_type`, `interval_precision`, `domain_default`, `udt_catalog`, `udt_schema`, `udt_name`, `scope_catalog`, `scope_schema`, `scope_name`, `maximum_cardinality`, `dtd_identifier`
 
@@ -324,13 +325,13 @@ Columns: `udt_catalog`, `udt_schema`, `udt_name`, `domain_catalog`, `domain_sche
 
 ### column_domain_usage
 
-The columns whose type is a domain, for the domains the role owns. Only the columns of `information_schema` itself have such types.
+The columns whose type is a domain, for the domains the role owns: the columns of `information_schema` itself and the columns of a domain over an enum or a composite type. A column of a domain over a built-in type has the base type, so it is not listed.
 
 Columns: `domain_catalog`, `domain_schema`, `domain_name`, `table_catalog`, `table_schema`, `table_name`, `column_name`
 
 ### domain_constraints
 
-Always empty.
+The constraints of the domains created with `CREATE DOMAIN`, for the domains the role owns or may use.
 
 Columns: `constraint_catalog`, `constraint_schema`, `constraint_name`, `domain_catalog`, `domain_schema`, `domain_name`, `is_deferrable`, `initially_deferred`
 

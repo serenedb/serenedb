@@ -32,8 +32,6 @@ public:
 public:
 	bool TryGetConnection(PostgresPoolConnection &connection);
 
-	static void ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter);
-
 protected:
 	std::unique_ptr<PostgresConnection> CreateNewConnection() override;
 	bool CheckConnectionHealthy(PostgresConnection &conn) override;

@@ -1,0 +1,183 @@
+# A view whose clauses follow a parenthesized query that has its own keeps its rows through EXPORT and IMPORT DATABASE.
+
+control substitution on
+
+
+statement ok
+CREATE DATABASE vsm_src;
+
+
+statement ok
+USE vsm_src;
+
+
+statement ok
+CREATE TABLE vsm AS SELECT x FROM range(1, 6) t(x);
+
+
+statement ok
+CREATE VIEW vsm_offset AS (SELECT x FROM vsm ORDER BY x LIMIT 3) OFFSET 1;
+
+
+statement ok
+CREATE VIEW vsm_reorder AS (SELECT x FROM vsm ORDER BY x LIMIT 3) ORDER BY x DESC LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsm_sorted AS (SELECT x FROM vsm ORDER BY x DESC LIMIT 2) ORDER BY x;
+
+
+statement ok
+CREATE VIEW vsm_thrice AS ((SELECT x FROM vsm ORDER BY x LIMIT 4) OFFSET 1) LIMIT 2;
+
+
+statement ok
+CREATE VIEW vsm_setop AS (SELECT x FROM vsm UNION SELECT 9 ORDER BY x DESC LIMIT 3) OFFSET 1;
+
+
+statement ok
+CREATE VIEW vsm_cte AS (WITH c AS (SELECT x FROM vsm) SELECT x FROM c ORDER BY x LIMIT 3) OFFSET 1;
+
+
+statement ok
+CREATE VIEW vsm_plain AS SELECT x FROM vsm ORDER BY x LIMIT 3 OFFSET 1;
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_offset;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_reorder;
+----
+xs
+3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_sorted;
+----
+xs
+4 5
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_thrice;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_setop;
+----
+xs
+5 4
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_cte;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_plain;
+----
+xs
+2 3 4
+
+
+query
+SELECT pg_get_viewdef('vsm_offset'::regclass) AS definition;
+----
+definition
+(SELECT x FROM public.vsm ORDER BY x LIMIT 3) OFFSET 1;
+
+
+query
+SELECT pg_get_viewdef('vsm_plain'::regclass) AS definition;
+----
+definition
+SELECT x FROM public.vsm ORDER BY x LIMIT 3 OFFSET 1;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/vsm';
+
+
+statement ok
+CREATE DATABASE vsm_dst;
+
+
+statement ok
+USE vsm_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/vsm';
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_offset;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_reorder;
+----
+xs
+3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_sorted;
+----
+xs
+4 5
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_thrice;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_setop;
+----
+xs
+5 4
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_cte;
+----
+xs
+2 3
+
+
+query
+SELECT string_agg(x::TEXT, ' ') AS xs FROM vsm_plain;
+----
+xs
+2 3 4
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE vsm_src;
+
+
+statement ok
+DROP DATABASE vsm_dst;

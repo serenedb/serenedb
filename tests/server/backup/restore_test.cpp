@@ -100,7 +100,9 @@ class RestoreTest : public ::testing::Test {
     {
       const auto fs = duckdb::FileSystem::CreateLocal();
       catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
-      log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
+      log.Replay(
+        [](std::span<uint8_t>, duckdb::StorageVersion) { return false; },
+        &Whole);
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(Payload('A')));
       const auto b = log.Append(Bytes(Half('B')));

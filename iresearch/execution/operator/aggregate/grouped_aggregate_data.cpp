@@ -1,5 +1,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include "iresearch/parallel/task_scheduler.hpp"
+
 namespace duckdb {
 
 idx_t GroupedAggregateData::GroupCount() const {
@@ -10,10 +12,49 @@ const std::vector<std::vector<ProjectionIndex>> &GroupedAggregateData::GetGroupi
 	return grouping_functions;
 }
 
+namespace {
+
+bool HasUncollatedComparison(const LogicalType &type, bool collated) {
+	if (StructType::IsStruct(type)) {
+		for (auto &child : StructType::GetChildTypes(type)) {
+			if (HasUncollatedComparison(child.second, collated && !type.HasAlias())) {
+				return true;
+			}
+		}
+		return false;
+	}
+	switch (type.id()) {
+	case LogicalTypeId::INTERVAL:
+	case LogicalTypeId::TIME_TZ:
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::VARIANT:
+		return !collated;
+	case LogicalTypeId::LIST:
+		return HasUncollatedComparison(ListType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::ARRAY:
+		return HasUncollatedComparison(ArrayType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::MAP:
+		return HasUncollatedComparison(MapType::KeyType(type), false) ||
+		       HasUncollatedComparison(MapType::ValueType(type), false);
+	case LogicalTypeId::UNION:
+		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
+			if (HasUncollatedComparison(UnionType::GetMemberType(type, i), false)) {
+				return true;
+			}
+		}
+		return false;
+	default:
+		return false;
+	}
+}
+
+} // namespace
+
 bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
                                           const std::vector<std::unique_ptr<Expression>> &aggregates,
                                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions) {
-	if (groups.empty() || grouping_sets.size() != 1 || has_grouping_functions) {
+	if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions ||
+	    (!grouping_sets.empty() && grouping_sets[0].size() != groups.size())) {
 		return false;
 	}
 	for (auto &aggregate : aggregates) {
@@ -23,6 +64,23 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 		}
 	}
 	return true;
+}
+
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
+	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || limit <= group_count / TaskScheduler::QueryThreads(context);
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const std::vector<std::unique_ptr<Expression>> &keys) {
+	for (auto &key : keys) {
+		if (!SortKeysMatchValues(key->GetReturnType())) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const LogicalType &type) {
+	return !HasUncollatedComparison(type, true);
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

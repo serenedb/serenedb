@@ -28,7 +28,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/optimizer/in_clause_rewriter.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 
@@ -605,6 +605,9 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(TableFilterSet &tab
 	}
 	auto &column_ref = func.GetChildren()[0]->Cast<BoundColumnRefExpression>();
 	auto &constant_value_expr = func.GetChildren()[1]->Cast<BoundConstantExpression>();
+	if (constant_value_expr.GetValue().IsNull()) {
+		return FilterPushdownResult::NO_PUSHDOWN;
+	}
 	auto prefix_string = StringValue::Get(constant_value_expr.GetValue());
 	if (prefix_string.empty()) {
 		// empty prefix - skip
@@ -615,7 +618,7 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(TableFilterSet &tab
 	auto lower_bound = CreateComparisonExpression(*func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO,
 	                                              Value(prefix_string));
 	table_filters.PushFilter(filter_idx, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-	if (Utf8Proc::FindNextLegalUTF8(prefix_string)) {
+	if (irs::utf8_utils::FindNextLegalUtf8(prefix_string)) {
 		auto upper_bound =
 		    CreateComparisonExpression(*func.GetChildren()[0], ExpressionType::COMPARE_LESSTHAN, Value(prefix_string));
 		table_filters.PushFilter(filter_idx, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
@@ -647,7 +650,7 @@ static bool GetCaseInsensitivePrefixBounds(const std::string &prefix, std::strin
 			break;
 		}
 	}
-	return !min_prefix.empty() && Utf8Proc::FindNextLegalUTF8(max_prefix);
+	return !min_prefix.empty() && irs::utf8_utils::FindNextLegalUtf8(max_prefix);
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(TableFilterSet &table_filters,
@@ -740,7 +743,7 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(TableFilterSet &table
 	auto lower_bound =
 	    CreateComparisonExpression(*func.GetChildren()[0], ExpressionType::COMPARE_GREATERTHANOREQUALTO, Value(prefix));
 	table_filters.PushFilter(proj_index, std::make_unique<ExpressionFilter>(std::move(lower_bound)));
-	if (Utf8Proc::FindNextLegalUTF8(prefix)) {
+	if (irs::utf8_utils::FindNextLegalUtf8(prefix)) {
 		auto upper_bound =
 		    CreateComparisonExpression(*func.GetChildren()[0], ExpressionType::COMPARE_LESSTHAN, Value(prefix));
 		table_filters.PushFilter(proj_index, std::make_unique<ExpressionFilter>(std::move(upper_bound)));
@@ -1307,7 +1310,7 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression &expr) {
 }
 
 FilterResult FilterCombiner::AddFilter(Expression &expr) {
-	if (expr.HasParameter()) {
+	if (expr.HasParameter() || expr.IsVolatile()) {
 		return FilterResult::UNSUPPORTED;
 	}
 	if (expr.IsFoldable()) {
@@ -1430,6 +1433,9 @@ FilterResult FilterCombiner::AddFilter(Expression &expr) {
  */
 FilterResult FilterCombiner::AddTransitiveFilters(BoundFunctionExpression &comparison, bool is_root) {
 	if (!IsGreaterThan(comparison.GetExpressionType()) && !IsLessThan(comparison.GetExpressionType())) {
+		return FilterResult::UNSUPPORTED;
+	}
+	if (comparison.IsVolatile()) {
 		return FilterResult::UNSUPPORTED;
 	}
 	// get the LHS and RHS nodes

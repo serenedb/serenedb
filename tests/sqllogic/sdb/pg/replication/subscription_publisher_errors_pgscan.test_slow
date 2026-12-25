@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS spe_pg_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS spe_pg_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -53,19 +62,19 @@ CREATE TABLE spe_more (id INTEGER PRIMARY KEY);
 
 
 statement error
-CREATE SUBSCRIPTION spe_remote CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_remote_pub;
+CREATE SUBSCRIPTION spe_remote CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION spe_remote_pub;
 ----
 db error: ERROR: relation "public.spe_remote_only" does not exist
 
 
 statement error
-CREATE SUBSCRIPTION spe_taken CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_pub WITH (slot_name = 'spe_taken');
+CREATE SUBSCRIPTION spe_taken CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION spe_pub WITH (slot_name = 'spe_taken');
 ----
 db error: ERROR: could not create replication slot "spe_taken": replication slot "spe_taken" already exists
 
 
 statement ok
-CREATE SUBSCRIPTION spe_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_pub, spe_missing WITH (slot_name = 'spe_main');
+CREATE SUBSCRIPTION spe_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION spe_pub, spe_missing WITH (slot_name = 'spe_main');
 
 
 query ok retry 120 backoff 250ms
@@ -163,3 +172,12 @@ CALL postgres_execute('spe_pg_${__DATABASE__}', 'DROP TABLE spe_items, spe_more,
 
 statement ok
 DETACH spe_pg_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

@@ -23,18 +23,13 @@
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
@@ -56,12 +51,6 @@ struct JobsState final : duckdb::GlobalTableFunctionState {
 struct JobRunsState final : duckdb::GlobalTableFunctionState {
   std::vector<JobRunRecord> runs;
   size_t offset = 0;
-};
-
-struct ExecuteJobData final : duckdb::TableFunctionData {
-  explicit ExecuteJobData(catalog::JobCatalogEntry& job_p) : job{job_p} {}
-
-  catalog::JobCatalogEntry& job;
 };
 
 duckdb::Value OptionalTimestamp(bool valid, duckdb::timestamp_t value) {
@@ -260,50 +249,14 @@ void JobRunsExecute(duckdb::ClientContext& context,
   output.SetCardinalityUnsafe(count);
 }
 
-std::unique_ptr<duckdb::FunctionData> ExecuteJobBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  return_types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  names.emplace_back("Success");
-  if (input.inputs[0].IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("Job name cannot be NULL"));
-  }
-  const auto name = input.binder->BindTableName(duckdb::QualifiedName::Parse(
-    duckdb::StringValue::Get(input.inputs[0]),
-    duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context)));
-  auto entry = input.binder->EntryRetriever().GetEntry(
-    duckdb::AclMode::Own,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::JOB_ENTRY, name},
-    duckdb::OnEntryNotFound::THROW_EXCEPTION);
-  return std::make_unique<ExecuteJobData>(
-    entry->Cast<catalog::JobCatalogEntry>());
-}
-
-void ExecuteJobExecute(duckdb::ClientContext& context,
-                       duckdb::TableFunctionInput& input,
-                       duckdb::DataChunk& output) {
-  auto* scheduler = JobScheduler::Instance();
-  if (!scheduler) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Jobs run only in the server"));
-  }
-  scheduler->Execute(context, input.bind_data->Cast<ExecuteJobData>().job);
-}
-
 }  // namespace
 
 void RegisterJobFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(
+  duckdb::BuiltinFunctions loader{db};
+  loader.AddFunction(
     duckdb::TableFunction{"sdb_jobs", {}, JobsExecute, JobsBind, JobsInit});
-  loader.RegisterFunction(duckdb::TableFunction{
+  loader.AddFunction(duckdb::TableFunction{
     "sdb_job_runs", {}, JobRunsExecute, JobRunsBind, JobRunsInit});
-  loader.RegisterFunction(duckdb::TableFunction{"execute_job",
-                                                {duckdb::LogicalType::VARCHAR},
-                                                ExecuteJobExecute,
-                                                ExecuteJobBind});
 }
 
 }  // namespace sdb::connector

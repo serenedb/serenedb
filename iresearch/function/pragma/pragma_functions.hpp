@@ -27,6 +27,5 @@ std::string PragmaShowTables(ClientContext &context, std::string_view catalog = 
 std::string PragmaShowTablesExpanded(ClientContext &context);
 std::string PragmaShowDatabases(ClientContext &context);
 std::string PragmaShowVariables(ClientContext &context);
-std::string PragmaShow(std::string_view table_name);
 
 } // namespace duckdb

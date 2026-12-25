@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -59,32 +58,37 @@ endloop
 
 # Statistics should propagate
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('year', d)) s FROM dates LIMIT 1);
 ----
-1992-01-01 00:00:00	2022-01-01 00:00:00	f	t
+"1992-01-01 00:00:00"	"2022-01-01 00:00:00"	false	true
 
+# as above
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('quarter', d)) s FROM dates LIMIT 1);
 ----
-1992-10-01 00:00:00	2022-01-01 00:00:00	f	t
+"1992-10-01 00:00:00"	"2022-01-01 00:00:00"	false	true
 
+# as above
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('month', d)) s FROM dates LIMIT 1);
 ----
-1992-12-01 00:00:00	2022-01-01 00:00:00	f	t
+"1992-12-01 00:00:00"	"2022-01-01 00:00:00"	false	true
 
+# as above
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('day', d)) s FROM dates LIMIT 1);
 ----
-1992-12-02 00:00:00	2022-01-01 00:00:00	f	t
+"1992-12-02 00:00:00"	"2022-01-01 00:00:00"	false	true
 
 foreach daypart millennium century decade year quarter month week day
 
+# as above
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(date_trunc('${daypart}', d)) s FROM timestamps LIMIT 1);
 ----
--Infinity	Infinity	f	t
+"-infinity"	"infinity"	false	true
 
 endloop
 

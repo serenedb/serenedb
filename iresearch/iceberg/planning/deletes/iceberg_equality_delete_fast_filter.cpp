@@ -78,7 +78,7 @@ static bool AddDeleteFile(GroupedAggregateHashTable &hash_table, const std::vect
 	slice.InitializeEmpty(types);
 	Vector addresses(LogicalType::POINTER);
 	for (idx_t offset = 0; offset < count; offset += STANDARD_VECTOR_SIZE) {
-		auto end = MinValue<idx_t>(offset + STANDARD_VECTOR_SIZE, count);
+		auto end = std::min<idx_t>(offset + STANDARD_VECTOR_SIZE, count);
 		slice.Reset();
 		slice.Slice(groups, offset, end);
 		hash_table.FindOrCreateGroups(slice, addresses);
@@ -133,6 +133,10 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 		std::vector<idx_t> sources;
 		std::vector<int32_t> field_ids;
 		std::vector<LogicalType> types;
+		columns.reserve(fields.size());
+		field_ids.reserve(fields.size());
+		sources.reserve(fields.size());
+		types.reserve(fields.size());
 		for (auto &field : fields) {
 			columns.push_back(field.target_index);
 			sources.push_back(field.source_index);

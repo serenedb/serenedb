@@ -36,13 +36,13 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_queue.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <map>
@@ -57,7 +57,6 @@ namespace {
 constexpr int64_t kRows = 10'000'000;
 #ifdef __linux__
 constexpr char kWorkerThreadName[] = "sdb_worker";
-constexpr char kBlockingThreadName[] = "sdb_blocking";
 #endif
 
 std::atomic<size_t> gRunning{0};
@@ -113,12 +112,12 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
 }
 
 void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
-  duckdb::ExtensionLoader loader{*con.context->db, "duckdb_threads_test"};
-  loader.RegisterFunction(std::move(function));
+  duckdb::BuiltinFunctions builtins{*con.context->db};
+  builtins.AddFunction(std::move(function));
 }
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   const auto threads = scheduler.NumberOfThreads();
   duckdb::Connection con{db};
@@ -417,56 +416,6 @@ bool WaitFor(const std::function<bool()>& condition) {
   return true;
 }
 
-TEST(DuckDBScheduler, WorkerThreadsAreNamedForWhetherTheyWait) {
-#ifdef __linux__
-  const auto name = [] {
-    char text[16] = {};
-    pthread_getname_np(pthread_self(), text, sizeof(text));
-    return std::string{text};
-  };
-  auto db = SchedulerDB(2);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
-  std::array<std::string, 5> names;
-  std::atomic<pid_t> background_tid{0};
-  std::atomic<int> done{0};
-  auto foreground = scheduler.CreateProducer(
-    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(*foreground, std::make_shared<FunctionTask>([&] {
-    names[0] = name();
-    {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      names[1] = name();
-    }
-    names[2] = name();
-    ++done;
-  }));
-  auto background = scheduler.CreateProducer(
-    scheduler.CreateAccount(duckdb::SchedulerClass::BACKGROUND));
-  scheduler.ScheduleTask(*background, std::make_shared<FunctionTask>([&] {
-    names[3] = name();
-    {
-      duckdb::TaskScheduler::BlockingScope nested;
-    }
-    names[4] = name();
-    background_tid = gettid();
-    ++done;
-  }));
-  ASSERT_TRUE(WaitFor([&] { return done == 2; }));
-  EXPECT_EQ(names[0], kWorkerThreadName);
-  EXPECT_EQ(names[1], kBlockingThreadName);
-  EXPECT_EQ(names[2], kWorkerThreadName);
-  EXPECT_EQ(names[3], kBlockingThreadName);
-  EXPECT_EQ(names[4], kBlockingThreadName);
-  EXPECT_TRUE(WaitFor([&] {
-    const auto threads = Threads();
-    const auto thread = threads.find(std::to_string(background_tid.load()));
-    return thread != threads.end() && thread->second.name == kWorkerThreadName;
-  }));
-#else
-  GTEST_SKIP() << "Requires Linux thread names";
-#endif
-}
-
 TEST(DuckDBScheduler, QueryAloneIsNotInterrupted) {
   auto db = SchedulerDB(4);
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
@@ -495,7 +444,7 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
 }
 
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   const auto threads = scheduler.NumberOfThreads();
   duckdb::Connection con{db};

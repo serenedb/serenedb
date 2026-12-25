@@ -21,12 +21,13 @@ public:
 public:
 	PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &ids,
 	                   PhysicalTableScan &source, TableFunction lookup, std::vector<idx_t> row_id_columns,
-	                   std::vector<std::string> key_names, idx_t estimated_cardinality);
+	                   std::vector<std::string> key_names, bool ordered, idx_t estimated_cardinality);
 
 	TableFunction lookup;
 	std::vector<idx_t> row_id_columns;
 	std::vector<std::string> key_names;
 	std::vector<idx_t> output_columns;
+	const bool ordered;
 
 public:
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
@@ -42,7 +43,9 @@ public:
 
 public:
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
+	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
 
@@ -50,10 +53,10 @@ public:
 		return true;
 	}
 	bool ParallelSink() const override {
-		return false;
+		return !ordered;
 	}
 	bool SinkOrderDependent() const override {
-		return true;
+		return ordered;
 	}
 
 	void FetchBatches(ExecutionContext &context, GlobalSinkState &sink) const;

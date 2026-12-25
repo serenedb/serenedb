@@ -370,6 +370,16 @@ def generate_subclass_copy(entry):
             '}',
         ]
 
+    if class_name == 'ConstantExpression':
+        return [
+            'std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
+            '\tStackDepth::Check();',
+            '\tauto copy = std::make_unique<ConstantExpression>(std::in_place, [&] { return literal; });',
+            '\tcopy->CopyBase(*this);',
+            '\treturn std::move(copy);',
+            '}',
+        ]
+
     lines = [f'std::unique_ptr<ParsedExpression> {class_name}::Copy() const {{', '\tStackDepth::Check();']
     lines.append(f'\tauto copy = std::unique_ptr<{class_name}>(new {class_name}());')
 
@@ -394,7 +404,6 @@ ENUM_TYPES = frozenset(
         'WindowBoundary',
         'WindowExcludeMode',
         'SubqueryType',
-        'LambdaSyntaxType',
     }
 )
 

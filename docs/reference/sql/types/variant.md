@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/variant
-title: Variant
-description: "Store values of mixed types in one VARIANT column. Check each value's type with variant_typeof, extract nested fields, and read or write VARIANT in Parquet."
+title: "VARIANT type: values of mixed types"
+sidebar_label: Variant
+description: "Store values of mixed types in one VARIANT column. Check each value's type with variant_typeof, extract nested fields and read or write it in Parquet."
 split: headings
 sidebar_position: 10
 ---
@@ -22,6 +23,8 @@ Parquet files can hold [`VARIANT` columns](https://github.com/apache/parquet-for
 A `VARIANT` column can hold values of different types across rows:
 
 <SqlLogicTest id="reference/sql/types/variant/example_001" />
+
+A `VARIANT` column can hold `DECIMAL` values of different widths and scales. Each value keeps its scale when converted to text.
 
 ### Checking the Type of a Value
 

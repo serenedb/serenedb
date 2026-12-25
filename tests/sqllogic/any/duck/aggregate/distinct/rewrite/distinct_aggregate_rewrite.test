@@ -230,4 +230,4 @@ SELECT currval('distinct_rewrite_seq_grouping_sets');
 3
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';

@@ -36,6 +36,8 @@
 #include "iresearch/optimizer/rule/in_clause_simplification.hpp"
 #include "iresearch/optimizer/rule/join_dependent_filter.hpp"
 #include "iresearch/optimizer/rule/list.hpp"
+#include "iresearch/main/builtins.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/sampling_pushdown.hpp"
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
@@ -50,7 +52,7 @@
 #include "iresearch/optimizer/partitioned_execution.hpp"
 #include "iresearch/optimizer/window_self_join.hpp"
 #include "iresearch/optimizer/row_number_rewriter.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/outer_join_simplification.hpp"
 #include "iresearch/optimizer/partial_aggregate_pushdown.hpp"
 #include "iresearch/optimizer/projection_pullup.hpp"
@@ -78,8 +80,7 @@ namespace duckdb {
 
 Optimizer::Optimizer(Binder &binder, ClientContext &context)
     : context(context), binder(binder), rewriter(context),
-      enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)),
-      optimizer_extensions(OptimizerExtension::Iterate(context)) {
+      enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {
 	AddExpressionRules(rewriter);
 }
 
@@ -196,29 +197,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 			absl::AsciiStrToLower(&timer_name);
 			optimizer_timer = profiler.StartTimerInternal(std::move(timer_name));
 		}
-		// Fire anchored Before-rules registered for this built-in pass.
-		for (auto &ext : optimizer_extensions) {
-			if (!ext.rule || ext.anchor != type || ext.where != OptimizerHookPosition::Before) {
-				continue;
-			}
-			OptimizerExtensionInput input {GetContext(), *this, ext.optimizer_info.get()};
-			ext.rule(input, plan);
-			if (plan) {
-				Verify(*plan);
-			}
-		}
 		callback();
-		// Fire anchored After-rules registered for this built-in pass.
-		for (auto &ext : optimizer_extensions) {
-			if (!ext.rule || ext.anchor != type || ext.where != OptimizerHookPosition::After) {
-				continue;
-			}
-			OptimizerExtensionInput input {GetContext(), *this, ext.optimizer_info.get()};
-			ext.rule(input, plan);
-			if (plan) {
-				Verify(*plan);
-			}
-		}
 	}
 	if (plan) {
 		Verify(*plan);
@@ -226,7 +205,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 }
 
 void Optimizer::Verify(LogicalOperator &op) {
-	LogicalPlanVerifier::Verify(context, op);
+	LogicalPlanVerifier::Verify(op);
 }
 
 // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a
@@ -390,6 +369,9 @@ void Optimizer::RunBuiltInOptimizers() {
 	default:
 		break;
 	}
+	OptimizerPassInput input {GetContext(), *this};
+	RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING, [&]() { RunSearchConstantFolding(input, plan); });
+
 	// determine which secure views may expose the statistics of their contents - this runs before any rewrites so
 	// that the filters the optimizer pushes into a view are not mistaken for the view restricting its own rows
 	LogicalSecureView::AnalyzeStatistics(*plan);
@@ -420,6 +402,8 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = filter_pullup.Rewrite(std::move(plan));
 	});
 
+	RunOptimizer(OptimizerType::SEARCH_CALL_REWRITE, [&]() { RunSearchCallRewrite(input, plan); });
+
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
 		FilterPushdown filter_pushdown(*this, true, FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
@@ -427,6 +411,8 @@ void Optimizer::RunBuiltInOptimizers() {
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));
 	});
+
+	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { RunSearchScanFinish(input, plan); });
 
 	if (!CTEContainsDML(*plan)) {
 		FilterStatisticsOptimizer filter_statistics(*this);
@@ -521,8 +507,12 @@ void Optimizer::RunBuiltInOptimizers() {
 	});
 
 	RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&]() {
-		JoinElimination join_elimination;
-		plan = join_elimination.Optimize(std::move(plan));
+		bool removed_join;
+		do {
+			JoinElimination join_elimination;
+			plan = join_elimination.Optimize(std::move(plan));
+			removed_join = join_elimination.RemovedJoin();
+		} while (removed_join);
 	});
 
 	RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&]() {
@@ -675,15 +665,15 @@ void Optimizer::RunBuiltInOptimizers() {
 		partitioned_execution.Optimize(plan);
 	});
 
-	// perform join filter pushdown after the dust has settled
+	// Generate join filters before row-number and scan-expression rewrites.
 	RunOptimizer(OptimizerType::JOIN_FILTER_PUSHDOWN, [&]() {
 		JoinFilterPushdownOptimizer join_filter_pushdown(*this);
-		join_filter_pushdown.VisitOperator(*plan);
+		join_filter_pushdown.Optimize(*plan);
 	});
 
 	// Rewrite ROW_NUMBER() OVER() window functions to use the row_number virtual column
 	RunOptimizer(OptimizerType::ROW_NUMBER_REWRITER, [&]() {
-		RowNumberRewriter window_rewriter;
+		RowNumberRewriter window_rewriter(context);
 		plan = window_rewriter.Optimize(std::move(plan));
 	});
 
@@ -698,6 +688,10 @@ void Optimizer::RunBuiltInOptimizers() {
 		ScalarFnPushdown fn_pushdown(context);
 		plan = fn_pushdown.Optimize(std::move(plan));
 	});
+
+	RunOptimizer(OptimizerType::POSTGRES_PUSHDOWN, [&]() { RunPostgresPushdown(input, plan); });
+	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { RunSpatialJoin(input, plan); });
+	RunOptimizer(OptimizerType::CLICKHOUSE_PUSHDOWN, [&]() { RunClickHousePushdown(input, plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(std::unique_ptr<LogicalOperator> plan_p) {
@@ -720,32 +714,7 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(std::unique_ptr<LogicalOper
 
 	this->plan = std::move(plan_p);
 
-	for (auto &pre_optimizer_extension : optimizer_extensions) {
-		if (pre_optimizer_extension.anchor != OptimizerType::INVALID) {
-			continue; // anchored: fires inside RunOptimizer instead
-		}
-		RunOptimizer(OptimizerType::EXTENSION, [&]() {
-			OptimizerExtensionInput input {GetContext(), *this, pre_optimizer_extension.optimizer_info.get()};
-			if (pre_optimizer_extension.pre_optimize_function) {
-				CTEFilterPusher::ClearDependencies(*plan);
-				pre_optimizer_extension.pre_optimize_function(input, plan);
-			}
-		});
-	}
-
 	RunBuiltInOptimizers();
-
-	for (auto &optimizer_extension : optimizer_extensions) {
-		if (optimizer_extension.anchor != OptimizerType::INVALID) {
-			continue; // anchored: fires inside RunOptimizer instead
-		}
-		RunOptimizer(OptimizerType::EXTENSION, [&]() {
-			OptimizerExtensionInput input {GetContext(), *this, optimizer_extension.optimizer_info.get()};
-			if (optimizer_extension.optimize_function) {
-				optimizer_extension.optimize_function(input, plan);
-			}
-		});
-	}
 
 	if (binder.GetStatementProperties().always_require_rebind) {
 		VisitPreparedStatements(*plan, [](const LogicalOperator &, PreparedStatementData &prepared) {

@@ -13,7 +13,7 @@ const SelectStatement &UnsupportedIcebergViewEntry::GetQuery() {
 	throw BinderException("Cannot query Iceberg view %s: %s", name, reason);
 }
 
-void UnsupportedIcebergViewEntry::BindView(ClientContext &context, BindViewAction action) {
+void UnsupportedIcebergViewEntry::BindView(ClientContext &context) {
 	GetQuery();
 }
 

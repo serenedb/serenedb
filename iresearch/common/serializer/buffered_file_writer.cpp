@@ -51,7 +51,7 @@ void BufferedFileWriter::Overflow(const_data_ptr_t source, idx_t write_size) {
 		throw InternalException("Cannot write to the closed file \"%s\"", path);
 	}
 	const auto fill = [&] {
-		const auto chunk = MinValue(write_size, WindowRoom());
+		const auto chunk = std::min(write_size, WindowRoom());
 		if (checksummed) {
 			ChecksumWindow();
 			window_checksum =
@@ -103,14 +103,15 @@ void BufferedFileWriter::Flush() {
 	CloseWindow();
 }
 
-void BufferedFileWriter::Close() {
+std::string BufferedFileWriter::Close() {
 	if (!writer) {
-		return;
+		return {};
 	}
 	Flush();
-	writer->Close();
+	auto version_tag = writer->Close();
 	writer.reset();
 	handle = nullptr;
+	return version_tag;
 }
 
 void BufferedFileWriter::Sync() {

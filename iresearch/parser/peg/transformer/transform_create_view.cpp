@@ -77,9 +77,7 @@ void PEGTransformerFactory::WrapRecursiveView(std::unique_ptr<CreateViewInfo> &i
 		outer_select->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
 	}
 
-	auto table_description = TableDescription(
-	    QualifiedName(info->GetQualifiedName().Catalog(), info->GetQualifiedName().Schema(), info->GetViewName()));
-	outer_select->from_table = std::make_unique<BaseTableRef>(table_description);
+	outer_select->from_table = std::make_unique<BaseTableRef>(TableDescription(QualifiedName(info->GetViewName())));
 
 	auto outer_select_statement = std::make_unique<SelectStatement>();
 	outer_select_statement->node = std::move(outer_select);
@@ -106,6 +104,9 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 	if (create_secure) {
 		info->security_type = ViewSecurityType::SECURE_VIEW;
 	}
+	if (create_recursive && !insert_column_list) {
+		throw ParserException("CREATE RECURSIVE VIEW requires a column list");
+	}
 	if (insert_column_list) {
 		info->aliases = StringsToIdentifiers(*insert_column_list);
 	}
@@ -118,8 +119,7 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				std::string value;
 				if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
 					auto &literal = argument.Cast<ConstantExpression>().GetLiteral();
-					int64_t number;
-					value = literal.IsNull() ? "true" : literal.TryGetInt64(number) ? std::to_string(number) : literal.text;
+					value = literal.IsNull() ? "true" : literal.holds_magnitude ? literal.ToString() : literal.text;
 				} else if (argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
 				           !argument.Cast<ColumnRefExpression>().IsQualified()) {
 					value = argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();

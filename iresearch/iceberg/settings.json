@@ -1,0 +1,100 @@
+[
+  {
+    "name": "__iceberg_unsafe_struct_null_default_interp",
+    "description": "DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.",
+    "type": "VARCHAR",
+    "scope": "global",
+    "default_value": null,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "debug_iceberg_enable_equality_deletes",
+    "description": "DANGEROUS TESTING-ONLY SETTING: when enabled, a DELETE on a v2 or v3 Iceberg table whose WHERE clause is a pure conjunction of equality predicates writes an Iceberg equality-delete file. Used to exercise the equality-delete read path.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true,
+    "is_debug": true
+  },
+  {
+    "name": "iceberg_default_format_version",
+    "description": "The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_equality_delete_fast_filter",
+    "description": "Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_logging_post_body_truncate_limit",
+    "description": "Maximum number of characters of a REST catalog POST body to include in Iceberg log messages. Bodies longer than this are truncated with a trailing '... (truncated)' marker. Set to 0 to omit the body.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "10000",
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_metadata_log_clock_skew_ms",
+    "description": "Clock-skew allowance in milliseconds when iceberg_use_metadata_log is enabled. Table metadata up to this far after transaction start is considered visible. Set to 0 for strict timestamp comparisons.",
+    "type": "BIGINT",
+    "scope": "global",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_test_force_token_expiry",
+    "description": "DEBUG SETTING: force OAuth2 token expiry for testing automatic refresh",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_unsafe_skip_puffin_verification",
+    "description": "Skip structural Puffin verification for deletion-vector files. This unsafe compatibility option permits reading invalid bare-blob files written by DuckDB Iceberg 1.5.3.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_use_metadata_log",
+    "description": "Use metadata-log to select table metadata as of the transaction start for snapshot isolation. Disable to accept the latest table metadata resolved by the transaction instead",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "iceberg_use_server_side_scan_planning",
+    "description": "Whether or not to use server-side scanning planning (if available)",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "unsafe_enable_version_guessing",
+    "description": "Enable globbing the filesystem (if possible) to find the latest version metadata. This could result in reading an uncommitted version.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  }
+]

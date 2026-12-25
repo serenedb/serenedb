@@ -102,6 +102,8 @@ public:
 
 	//! Work on tasks until all tasks are finished. Throws an exception if any error occurred while executing the tasks.
 	void WorkOnTasks();
+	//! As WorkOnTasks, unless [interrupts] fire first: false then, and the tasks left go on
+	bool WorkOnTasks(InterruptListeners *interrupts);
 	//! Work on tasks until all tasks are finished. Cancels nothing and does not throw: an error stays recorded.
 	void Join();
 	//! Cancel tasks that have not started yet and work on tasks until all tasks are finished. Does not throw.

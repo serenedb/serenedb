@@ -2,6 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -235,6 +236,7 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 		// column_ids positionally -- the two spaces differ on non-identity scans.
 		auto bindings = get.GetColumnBindings();
 		std::vector<ColumnIndex> new_ids;
+		new_ids.reserve(projection_map.size());
 		for (auto pos : projection_map) {
 			new_ids.push_back(get.GetColumnIndex(bindings[pos]));
 		}
@@ -265,6 +267,7 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	std::vector<LogicalProjection *> above_projs;
 	above_projs.push_back(&top_proj);
 
+	irs::containers::ReserveMore(above_projs, proj_chain.size() - 1);
 	for (idx_t layer = 1; layer < proj_chain.size(); layer++) {
 		auto &prev_proj = *proj_chain[layer - 1];
 		auto &curr_proj = *proj_chain[layer];
@@ -307,7 +310,7 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	}
 }
 
-void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerExtensionInput &input,
+void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerPassInput &input,
                                         std::unique_ptr<LogicalOperator> &op) {
 	if (!config.enabled) {
 		return;

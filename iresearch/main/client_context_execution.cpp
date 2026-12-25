@@ -58,6 +58,7 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/planner/planner.hpp"
@@ -89,7 +90,10 @@ bool IsQuery(const SQLStatement& statement) {
   switch (statement.type) {
     case StatementType::SELECT_STATEMENT:
       return !ShowsSetting(*statement.Cast<SelectStatement>().node);
-    case StatementType::SET_STATEMENT:
+    case StatementType::SET_STATEMENT: {
+      const auto& set = statement.Cast<SetStatement>();
+      return set.scope == SetScope::VARIABLE && set.set_type == SetType::SET;
+    }
     case StatementType::VARIABLE_SET_STATEMENT:
     case StatementType::PRAGMA_STATEMENT:
     case StatementType::PREPARE_STATEMENT:

@@ -27,8 +27,8 @@ statement ok
 COPY '${__TEST_DIR__}/copy_file_*.csv' TO '${__TEST_DIR__}/copy_file_glob' (FORMAT parquet, PARTITION_BY (a));
 
 query
-SELECT a, count(*) FROM '${__TEST_DIR__}/copy_file_glob/*/*.parquet' GROUP BY a ORDER BY a;
+SELECT a, count(*) AS n FROM '${__TEST_DIR__}/copy_file_glob/*/*.parquet' GROUP BY a ORDER BY a;
 ----
-a	count
+a	n
 1	2
 2	2

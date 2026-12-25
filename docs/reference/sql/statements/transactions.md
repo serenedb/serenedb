@@ -73,7 +73,7 @@ SereneDB's concurrency model guarantees snapshot isolation. Transactions that vi
 
 Two of [PostgreSQL's transaction isolation levels](https://www.postgresql.org/docs/current/transaction-iso.html) exist:
 
--   `REPEATABLE READ`, the default: the transaction reads one snapshot, taken by its first statement that reads or writes a table, to its end.
+-   `REPEATABLE READ`, the default: the transaction reads one snapshot to its end, taken by its first query or change. `SET` and `SHOW` of a setting take none.
 -   `READ COMMITTED`: each statement sees the data committed before it started, and the transaction's own changes. From the transaction's first DDL statement on, it keeps one snapshot to its end.
 
 Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.

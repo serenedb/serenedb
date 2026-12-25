@@ -652,10 +652,8 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	// Word count (approximate)
 	bool in_word = false;
 	for (const char c : markdown_str) {
-		const bool is_space = std::isspace(static_cast<unsigned char>(c)) != 0;
-		if (!is_space && !in_word) {
-			stats.word_count++;
-		}
+		const bool is_space = absl::ascii_isspace(c);
+		stats.word_count += !is_space && !in_word;
 		in_word = !is_space;
 	}
 

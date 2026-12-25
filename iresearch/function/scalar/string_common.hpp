@@ -41,7 +41,7 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 	return n - continuation;
 }
 
-inline idx_t Utf8CharacterOffset(const char *data, idx_t size, idx_t chars) {
+IRS_FORCE_INLINE inline idx_t Utf8CharacterOffset(const char *data, idx_t size, idx_t chars) {
 	auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
 	if (ascii == chars) {
 		return chars;
@@ -58,7 +58,7 @@ inline idx_t Utf8CharacterOffset(const char *data, idx_t size, idx_t chars) {
 	return size;
 }
 
-inline std::pair<idx_t, idx_t> Utf8PrefixCount(const idx_t len, const char *data, const idx_t size) {
+IRS_FORCE_INLINE inline std::pair<idx_t, idx_t> Utf8PrefixCount(const idx_t len, const char *data, const idx_t size) {
 	if (size <= len) {
 		return std::pair<idx_t, idx_t>(size, Utf8CharacterCount(data, size));
 	}

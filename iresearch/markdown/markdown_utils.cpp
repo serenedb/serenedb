@@ -1284,13 +1284,14 @@ MarkdownTable ReadGfmTable(cmark_node *node, absl::FunctionRef<std::string(cmark
 constexpr std::string_view kBlanks = " \t";
 
 const ByteSet kLineEnds("\r\n");
-const ByteSet kAddressBreaks = [] {
-	ByteSet breaks(" \x7F");
-	breaks.AddRange('\0', '\x1F');
-	return breaks;
+const ByteSet kAddressSpecials = [] {
+	ByteSet specials(" ()<>\\&\x7F");
+	specials.AddRange('\0', '\x1F');
+	return specials;
 }();
 const ByteSet kBrackets("[]");
-const ByteSet kParentheses("()");
+const ByteSet kCodeSpanSpecials("` \r\n");
+const ByteSet kHeadingSpecials("#\r\n");
 const ByteSet kLineStartMarkup(" \t0123456789#-=+|:[>~");
 const ByteSet kTextMarkup("\\`*_[]<&\r\n");
 const ByteSet kAddressMarkup("\\&\r\n");
@@ -1408,9 +1409,13 @@ std::string MarkdownFence(std::string_view code, char mark, idx_t shortest) {
 }
 
 std::string LabelAndTarget(std::string_view label, std::string_view address, std::string_view title) {
+	if (title.empty() && !kAddressSpecials.In(address)) {
+		return absl::StrCat("[", label, "](", address, ")");
+	}
 	const bool enclosed = address.starts_with('<') || (address.empty() && !title.empty()) ||
-	                      kAddressBreaks.In(address) ||
-	                      (kParentheses.In(address) && !IsBalanced(address, '(', ')'));
+	                      !IsBalanced(address, '(', ')') || absl::c_any_of(address, [](char c) {
+		                      return absl::ascii_isspace(c) || absl::ascii_iscntrl(c);
+	                      });
 	std::string out = absl::StrCat("[", label, enclosed ? "](<" : "](");
 	AppendEscaped(out, address, enclosed ? kEnclosedAddressMarkup : kAddressMarkup);
 	if (enclosed) {
@@ -1440,6 +1445,9 @@ std::string ImageToMarkdown(std::string_view label, std::string_view address, st
 }
 
 std::string CodeSpanToMarkdown(std::string_view code) {
+	if (!kCodeSpanSpecials.In(code)) {
+		return absl::StrCat("`", code, "`");
+	}
 	const auto fence = MarkdownFence(code, '`', 1);
 	const bool is_blank = code.find_first_not_of(' ') == std::string_view::npos;
 	const bool padded = fence.size() > 1 || (!is_blank && code.front() == ' ' && code.back() == ' ');
@@ -1460,9 +1468,14 @@ std::string CodeBlockToMarkdown(std::string_view info, std::string_view code) {
 }
 
 std::string HeadingToMarkdown(idx_t level, std::string_view content) {
+	content = absl::StripTrailingAsciiWhitespace(content);
 	std::string out(level, '#');
+	if (!kHeadingSpecials.In(content)) {
+		absl::StrAppend(&out, " ", content);
+		return out;
+	}
 	out += ' ';
-	AppendEscaped(out, absl::StripTrailingAsciiWhitespace(content), kLineEnds);
+	AppendEscaped(out, content, kLineEnds);
 	const auto text_end = out.find_last_not_of('#');
 	if (text_end + 1 < out.size() && absl::ascii_isblank(out[text_end])) {
 		out.insert(out.size() - 1, 1, '\\');

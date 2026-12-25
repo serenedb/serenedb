@@ -15,6 +15,10 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#include <algorithm>
+#include <type_traits>
 
 namespace duckdb {
 
@@ -47,11 +51,72 @@ hash_t CombineHashScalar(hash_t a, hash_t b) {
 	return a ^ b;
 }
 
+constexpr idx_t kStringsAhead = 16;
+
+template <bool HAS_RSEL, class T>
+class StringPrefetch {
+public:
+	StringPrefetch(const T *values, const SelectionVector *rsel, const SelectionVector *sel, const ValidityMask &mask,
+	               idx_t count)
+	    : _values(values), _rsel(rsel), _sel(sel), _mask(mask), _count(count), _scattered(IsScattered()) {
+	}
+
+	IRS_FORCE_INLINE void Before(idx_t i) const {
+		if constexpr (std::is_same_v<T, string_t>) {
+			if (!_scattered) {
+				return;
+			}
+			__builtin_prefetch(_values + IndexOf(std::min(i + 2 * kStringsAhead, _count - 1)));
+			const auto ahead = IndexOf(std::min(i + kStringsAhead, _count - 1));
+			if (_mask.RowIsValid(ahead)) {
+				const auto &value = _values[ahead];
+				const auto *bytes = IRS_UNPREDICTABLE(value.IsInlined()) ? value.GetPrefix() : value.GetPointer();
+				__builtin_prefetch(bytes);
+				__builtin_prefetch(bytes + value.GetSize());
+			}
+		}
+	}
+
+private:
+	IRS_FORCE_INLINE idx_t IndexOf(idx_t i) const {
+		return _sel->get_index(HAS_RSEL ? _rsel->get_index_unsafe(i) : i);
+	}
+
+	bool IsScattered() const {
+		if constexpr (std::is_same_v<T, string_t>) {
+			const auto far_apart = [](const void *left, const void *right) {
+				const auto distance = reinterpret_cast<uintptr_t>(right) - reinterpret_cast<uintptr_t>(left);
+				return distance + READ_WITHIN_PAGE_BYTES > 2 * READ_WITHIN_PAGE_BYTES;
+			};
+			const auto points = [&](idx_t index) { return _mask.RowIsValid(index) && !_values[index].IsInlined(); };
+			for (idx_t i = 1; i < kStringsAhead && kStringsAhead < _count; i++) {
+				const auto left = IndexOf(i - 1);
+				const auto right = IndexOf(i);
+				if (far_apart(_values + left, _values + right) ||
+				    (points(left) && points(right) &&
+				     far_apart(_values[left].GetPointer(), _values[right].GetPointer()))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	const T *_values;
+	const SelectionVector *_rsel;
+	const SelectionVector *_sel;
+	const ValidityMask &_mask;
+	idx_t _count;
+	bool _scattered;
+};
+
 template <bool HAS_RSEL, bool HAS_SEL_VECTOR, class T, bool INPUT_IS_ALREADY_HASH>
 void TightLoopHash(const T *__restrict ldata, hash_t *__restrict result_data, const SelectionVector *rsel, idx_t count,
                    const SelectionVector *__restrict sel_vector, const ValidityMask &mask) {
+	const StringPrefetch<HAS_RSEL, T> prefetch(ldata, rsel, sel_vector, mask, count);
 	if (mask.CanHaveNull()) {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
 			auto idx = HAS_SEL_VECTOR ? sel_vector->get_index_unsafe(ridx) : ridx;
 			result_data[ridx] = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
@@ -59,6 +124,7 @@ void TightLoopHash(const T *__restrict ldata, hash_t *__restrict result_data, co
 		}
 	} else {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
 			auto idx = HAS_SEL_VECTOR ? sel_vector->get_index_unsafe(ridx) : ridx;
 			result_data[ridx] =
@@ -362,8 +428,10 @@ template <bool HAS_RSEL, class T, bool INPUT_IS_ALREADY_HASH>
 void TightLoopCombineHashConstant(const T *__restrict ldata, hash_t constant_hash, hash_t *__restrict hash_data,
                                   const SelectionVector *rsel, idx_t count,
                                   const SelectionVector *__restrict sel_vector, const ValidityMask &mask) {
+	const StringPrefetch<HAS_RSEL, T> prefetch(ldata, rsel, sel_vector, mask, count);
 	if (mask.CanHaveNull()) {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
 			auto idx = sel_vector->get_index(ridx);
 			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
@@ -372,6 +440,7 @@ void TightLoopCombineHashConstant(const T *__restrict ldata, hash_t constant_has
 		}
 	} else {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
 			auto idx = sel_vector->get_index(ridx);
 			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx]) : duckdb::Hash<T>(ldata[idx]);
@@ -384,8 +453,10 @@ template <bool HAS_RSEL, bool HAS_SEL, class T, bool INPUT_IS_ALREADY_HASH>
 static inline void TightLoopCombineHash(const T *__restrict ldata, hash_t *__restrict const hash_data,
                                         const SelectionVector *__restrict const rsel, const idx_t count,
                                         const SelectionVector *__restrict const sel_vector, const ValidityMask &mask) {
+	const StringPrefetch<HAS_RSEL, T> prefetch(ldata, rsel, sel_vector, mask, count);
 	if (mask.CanHaveNull()) {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
 			auto idx = HAS_SEL ? sel_vector->get_index_unsafe(ridx) : ridx;
 			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
@@ -394,6 +465,7 @@ static inline void TightLoopCombineHash(const T *__restrict ldata, hash_t *__res
 		}
 	} else {
 		for (idx_t i = 0; i < count; i++) {
+			prefetch.Before(i);
 			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
 			auto idx = HAS_SEL ? sel_vector->get_index_unsafe(ridx) : ridx;
 			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx]) : duckdb::Hash<T>(ldata[idx]);

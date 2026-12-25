@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE names (k INT, name TEXT);
+
+statement ok
+INSERT INTO names SELECT i, CASE WHEN i < 2100 OR i % 7 = 0 THEN NULL WHEN i % 5 = 0 THEN '' WHEN i % 3 = 0 THEN 'n' || i % 1000 ELSE repeat('=', i % 97) || ' name ' || i % 3000 END FROM generate_series(1, 9000) AS s(i);
+
+statement ok
+CREATE TABLE facts (k INT, x INT);
+
+statement ok
+INSERT INTO facts SELECT (i * 7919) % 9001, i % 3 FROM generate_series(1, 30000) AS s(i);
+
+query
+SELECT count(*), count(name), sum(length(name)), sum(c) FROM (SELECT n.name, count(*) AS c FROM facts f JOIN names n ON f.k = n.k GROUP BY n.name) t;
+----
+count	count	sum	sum
+3957	3956	185112	29997
+
+query
+SELECT count(*), count(name), sum(length(name)), sum(c) FROM (SELECT name, count(*) AS c FROM names GROUP BY name) t;
+----
+count	count	sum	sum
+3957	3956	185112	9000
+
+query
+SELECT count(*), count(name), sum(length(name)), sum(c) FROM (SELECT n.name, f.x, count(*) AS c FROM facts f JOIN names n ON f.k = n.k GROUP BY n.name, f.x) t;
+----
+count	count	sum	sum
+11871	11868	555336	29997
+
+query
+SELECT count(*), count(name), sum(length(name)), sum(x) FROM (SELECT DISTINCT f.x, n.name FROM facts f JOIN names n ON f.k = n.k) t;
+----
+count	count	sum	sum
+11871	11868	555336	11871
+
+query
+SELECT count(*), sum(l.k), sum(r.k) FROM (SELECT n.name, n.k FROM facts f JOIN names n ON f.k = n.k WHERE f.x = 1) l JOIN names r ON l.name = r.name;
+----
+count	sum	sum
+1560566	8660396996	8661819391
+
+query
+SELECT count(*), count(name) FROM names n WHERE NOT EXISTS (SELECT 1 FROM facts f JOIN names b ON f.k = b.k WHERE f.x = 2 AND b.name = n.name);
+----
+count	count
+3085	0
+
+query
+SELECT r, count(*), count(name), sum(length(name)) FROM (SELECT DISTINCT v.r, n.name FROM (VALUES (1), (15), (16), (17), (32), (33), (48)) AS v(r) JOIN facts f ON f.x = 0 AND f.k <= v.r * 100 JOIN names n ON n.k = 2100 + f.k * 8 % 6900) t GROUP BY r ORDER BY r;
+----
+r	count	count	sum
+1	70	69	2837
+15	883	882	39986
+16	933	932	42546
+17	979	978	45286
+32	991	990	46087
+33	991	990	46087
+48	991	990	46087

@@ -1609,6 +1609,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(std::
 		break;
 	}
 	if (TryLiftProjectionAboveLimit(plan)) {
+		InvalidateAccessCache();
 		return PushDownCorrelatedNode(plan, propagate_null_values, std::move(state));
 	}
 	std::unique_ptr<LogicalOrder> order_by = nullptr;

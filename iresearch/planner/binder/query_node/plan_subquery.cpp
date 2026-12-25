@@ -1267,7 +1267,11 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(std::unique_
 		}
 		operator_replacements.Merge(NormalizeJoinConditionOperands(op_ptr));
 	}
+	const auto *before_unnest = op_ptr.get();
 	operator_replacements.Merge(PlanLateralUnnest(binder, op_ptr));
+	if (op_ptr.get() != before_unnest) {
+		needs_planning.clear();
+	}
 	output_validation.Validate(*op_ptr, operator_replacements);
 	return operator_replacements;
 }
@@ -1333,6 +1337,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(std:
 
 	BindingReplacementGraph pair_replacements;
 	if (TryRewritePairDependentJoinCondition(binder, op_ptr, pair_replacements)) {
+		needs_planning.clear();
 		operator_replacements.Merge(pair_replacements);
 		auto recursive_replacements = PlanOperator(op_ptr);
 		operator_replacements.Merge(recursive_replacements);

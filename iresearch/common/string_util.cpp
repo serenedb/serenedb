@@ -469,7 +469,7 @@ std::vector<std::string> StringUtil::TopNStrings(const std::vector<std::pair<std
 
 struct LevenshteinArray {
 	LevenshteinArray(idx_t len1, idx_t len2) : len1(len1) {
-		dist = std::make_unique<idx_t[]>(len1 * len2);
+		dist = std::make_unique_for_overwrite<idx_t[]>(len1 * len2);
 	}
 
 	idx_t &Score(idx_t i, idx_t j) {
@@ -762,10 +762,12 @@ void StringUtil::URLEncodeBuffer(const char *input, idx_t input_size, char *outp
 }
 
 std::string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
-	idx_t result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLEncodeBuffer(input.data(), input.size(), result_data.get(), encode_slash);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLEncodeSize(input.data(), input.size(), encode_slash), [&](char *data, size_t n) {
+		URLEncodeBuffer(input.data(), input.size(), data, encode_slash);
+		return n;
+	});
+	return result;
 }
 
 template <class OP>
@@ -806,10 +808,11 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	idx_t result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLDecodeBuffer(input.data(), input.size(), result_data.get(), plus_to_space);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLDecodeSize(input.data(), input.size(), plus_to_space),
+	                            [](char *, size_t n) { return n; });
+	URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
+	return result;
 }
 
 } // namespace duckdb

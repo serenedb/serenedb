@@ -143,12 +143,14 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
     source, result, count, [&](duckdb::list_entry_t list) {
       text.clear();
       for (duckdb::idx_t i = 0; i < list.length; ++i) {
+        if (i != 0) {
+          text.push_back(' ');
+        }
         const auto element = elements[list.offset + i];
-        const std::string_view separator = i == 0 ? "" : " ";
         if (element.IsValid()) {
-          absl::StrAppend(&text, separator, element.GetValue());
+          absl::StrAppend(&text, element.GetValue());
         } else {
-          absl::StrAppend(&text, separator, "NULL");
+          text += "NULL";
         }
       }
       return heap.AddString(text);

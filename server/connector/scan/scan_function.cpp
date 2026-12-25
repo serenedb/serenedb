@@ -309,7 +309,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->vector_scorer = ss.score.vector ? &*ss.score.vector : nullptr;
   state->top_k = ss.score.top_k;
   state->top_offset = ss.score.top_n_consumed ? ss.score.top_offset : 0;
-  if (!state->top_k && ss.score.AppliesTopK()) {
+  if (!state->top_k && ss.score.top_k_expr) {
     EvaluateTopK(context, ss, *state);
   }
   if (state->top_k) {
@@ -658,9 +658,13 @@ void IResearchSetScanOrder(
     }
     return;
   }
+  const auto is_volatile = [](const auto& expression) {
+    return expression && expression->IsVolatile();
+  };
   if (!options->single_order_key ||
       (!options->row_limit.IsValid() && !options->row_limit_expression) ||
-      bd.score.HasTopK()) {
+      is_volatile(options->row_limit_expression) ||
+      is_volatile(options->row_offset_expression) || bd.score.HasTopK()) {
     return;
   }
   const auto take_limit = [&] {

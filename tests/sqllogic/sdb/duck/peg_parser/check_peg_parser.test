@@ -1,0 +1,40 @@
+# description: check_peg_parser accepts text the grammar matches to its end and rejects any other
+
+query
+CALL check_peg_parser('SELECT a.b FROM t; ; SELECT 1')
+----
+success
+
+query
+CALL check_peg_parser('')
+----
+success
+
+statement error
+CALL check_peg_parser('SELECT 1 FROM')
+----
+db error: ERROR: Failed to parse query "SELECT 1 FROM" - did not consume all tokens (got to token 0 - SELECT)
+Tokens:
+ 0:SELECT
+ 1:1
+ 2:FROM
+ 3:
+
+
+statement error
+CALL check_peg_parser('SELECT 1; SELEC 2')
+----
+db error: ERROR: Failed to parse query "SELECT 1; SELEC 2" - did not consume all tokens (got to token 3 - SELEC)
+Tokens:
+ 0:SELECT
+ 1:1
+ 2:;
+ 3:SELEC
+ 4:2
+ 5:
+
+
+statement error
+CALL check_peg_parser(NULL)
+----
+db error: ERROR: check_peg_parser first parameter cannot be NULL

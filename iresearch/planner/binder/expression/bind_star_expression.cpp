@@ -473,6 +473,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		// LIST of VARCHAR parameters <- this is a set of columns
 		TableFunctionBinder binder(*this, context);
 		auto child = star->Expression()->Copy();
+		ExpressionBinder::RejectArrowLambda(*child);
 		auto result = binder.Bind(child);
 		if (!result->IsFoldable()) {
 			// cannot resolve parameters here

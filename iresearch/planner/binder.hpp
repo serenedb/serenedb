@@ -52,6 +52,8 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 //! fwd declare
 namespace duckdb_re2 {
 class RE2;
@@ -321,8 +323,7 @@ public:
 	DUCKDB_API static std::shared_ptr<Binder> CreateBinder(ClientContext &context, optional_ptr<Binder> parent = nullptr,
 	                                                  BinderType binder_type = BinderType::REGULAR_BINDER);
 	static std::vector<QualifiedName> TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table);
-	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
-	                                 const IdentifierEquality &equals);
+	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence);
 	static Identifier FreeSequenceName(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                   const Identifier &table, const Identifier &column);
 	static std::string SequenceText(const QualifiedName &name);
@@ -365,7 +366,8 @@ public:
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
 	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
-	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+	                                                   bool inherit_default);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
@@ -830,8 +832,8 @@ private:
 	bool TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result);
 
 	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
-	BindingAlias RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
-	                                  const Identifier &column_name, const std::string &join_side);
+	UsingColumn RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
+	                                 const Identifier &column_name, const std::string &join_side);
 
 	void ExpandStarExpressions(std::vector<std::unique_ptr<ParsedExpression>> &select_list,
 	                           std::vector<std::unique_ptr<ParsedExpression>> &new_select_list);
@@ -875,9 +877,17 @@ private:
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
 	                                 const ColumnDefinition &column);
+	//! Unmaps the columns that are DEFAULT in every row, if the server fills them in
+	static void OmitRemoteDefaults(const TableCatalogEntry &table, const std::vector<LogicalIndex> &named_column_map,
+	                               std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
+	//! Drops the values of the unmapped columns and returns the mapped ones
+	static std::vector<PhysicalIndex> EraseOmitted(const IndexVector<idx_t, PhysicalIndex> &column_index_map,
+	                                               std::vector<std::unique_ptr<Expression>> &values);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
 	                               optional_ptr<ExpressionListRef> values_list,
-	                               const std::vector<LogicalIndex> &named_column_map);
+	                               const std::vector<LogicalIndex> &named_column_map,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	std::unique_ptr<LogicalOperator> ResolveInputProjection(LogicalInsert &insert,
 	                                                   const IndexVector<idx_t, PhysicalIndex> &column_index_map,
@@ -902,7 +912,8 @@ private:
 	                const RelationChecks &target, bool inserts_checked);
 
 	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
-	                                                 std::unique_ptr<TableRef> source);
+	                                                 std::unique_ptr<TableRef> source,
+	                                                 const IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);

@@ -6,17 +6,17 @@ control substitution on
 # description: Test merge queue and repartitioning
 
 statement ok
-PRAGMA memory_limit='400M'
+SET memory_limit='400M'
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 SET temp_directory='${__TEST_DIR__}/temp.tmp'
 
 # Force PhysicalAsOfJoin
 statement ok
-PRAGMA asof_loop_join_threshold = 0;
+SET asof_loop_join_threshold = 0;
 
 query
 WITH build AS (

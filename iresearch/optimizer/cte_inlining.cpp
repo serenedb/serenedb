@@ -286,8 +286,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 		return result;
 	};
 	if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
-		const bool postgres = Catalog::DefaultCompatibility(optimizer.context) == SqlCompatibility::POSTGRES;
-		if (postgres && SubtreeIsVolatile(*cte.children[0])) {
+		if (SubtreeIsVolatile(*cte.children[0])) {
 			return kept;
 		}
 		// this CTE is referenced multiple times, but we are not allowed to materialize it

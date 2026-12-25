@@ -1,0 +1,111 @@
+# a signature names an untyped parameter by ANY, or by unknown as the catalog shows it, in every statement that takes one
+statement ok
+CREATE MACRO sig(x) AS 'untyped', (x INTEGER) AS 'integer', (x, y INTEGER) AS 'mixed';
+
+query
+SELECT oid::regprocedure FROM pg_proc WHERE proname = 'sig' ORDER BY oid::regprocedure::text;
+----
+oid
+sig(integer)
+sig(unknown)
+sig(unknown,integer)
+
+statement ok
+COMMENT ON FUNCTION sig(unknown) IS 'takes anything';
+
+query
+SELECT obj_description('sig(unknown)'::regprocedure, 'pg_proc');
+----
+obj_description
+takes anything
+
+statement ok
+REVOKE EXECUTE ON FUNCTION sig(ANY, INTEGER) FROM PUBLIC;
+
+query
+SELECT oid::regprocedure, proacl IS NOT NULL AS restricted FROM pg_proc WHERE proname = 'sig' ORDER BY oid::regprocedure::text;
+----
+oid	restricted
+sig(integer)	f
+sig(unknown)	f
+sig(unknown,integer)	t
+
+statement ok
+ALTER FUNCTION sig(ANY) RENAME TO renamed;
+
+query
+SELECT renamed(1), sig(1);
+----
+renamed	sig
+untyped	integer
+
+# the parameter's name and mode may come along
+statement ok
+DROP FUNCTION renamed(IN x ANY), sig(x unknown, y INTEGER);
+
+query
+SELECT oid::regprocedure FROM pg_proc WHERE proname IN ('renamed', 'sig');
+----
+oid
+sig(integer)
+
+# a type of that name in a schema stays a type
+statement ok
+CREATE SCHEMA types;
+
+statement ok
+CREATE TYPE types.unknown AS ENUM ('a');
+
+statement ok
+CREATE MACRO named(x types.unknown) AS 'enum', (x) AS 'untyped';
+
+statement ok
+DROP MACRO named(types.unknown);
+
+query
+SELECT named('a');
+----
+named
+untyped
+
+statement error
+DROP MACRO named(unknown[]);
+----
+<REGEX>:.*Type with name unknown does not exist.*
+
+
+statement error
+DROP MACRO named(unknown(3));
+----
+<REGEX>:.*Type with name unknown does not exist.*
+
+
+# a list of table macros, with and without a signature
+statement ok
+CREATE MACRO rows_a(x) AS TABLE SELECT x AS v;
+
+statement ok
+CREATE MACRO rows_b(x) AS TABLE (SELECT 'untyped' AS v), (x INTEGER) AS TABLE (SELECT 'integer' AS v);
+
+statement ok
+DROP MACRO TABLE rows_a, rows_b(ANY);
+
+statement error
+DROP MACRO TABLE rows_a, rows_b(ANY);
+----
+db error: ERROR: could not find a function named "rows_a"
+
+
+query
+SELECT v FROM rows_b(1);
+----
+v
+integer
+
+statement ok
+DROP MACRO TABLE IF EXISTS rows_a, rows_b(ANY), rows_b(INTEGER);
+
+statement error
+DROP MACRO TABLE rows_b(INTEGER);
+----
+db error: ERROR: function rows_b(INTEGER) does not exist

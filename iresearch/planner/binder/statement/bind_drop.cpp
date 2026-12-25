@@ -147,8 +147,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		} else {
 			const EntryLookupInfo lookup(info.type, object.name);
 			entry = entry_retriever.Find(AclMode::Drop, lookup, OnEntryNotFound::RETURN_NULL).entry;
-			if (catalog && catalog->Compatibility() == SqlCompatibility::POSTGRES &&
-			    Catalog::InRelationNamespace(info.type)) {
+			if (catalog && catalog->IsSereneDBCatalog() && Catalog::InRelationNamespace(info.type)) {
 				RequireRelationKind(entry_retriever, info.type, object.name, entry);
 			}
 			if (!entry && info.if_not_found == OnEntryNotFound::THROW_EXCEPTION) {

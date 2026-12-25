@@ -105,7 +105,7 @@ normal:
 separator:
 	entry.resize(quoted_size + absl::StripTrailingAsciiWhitespace(std::string_view(entry).substr(quoted_size)).size());
 	if (entry.empty()) {
-		throw ParserException("Unexpected dot - empty CatalogSearchEntry");
+		throw ParserException("Empty schema name in \"%s\"", input);
 	}
 	if (schema.empty()) {
 		// if we parse one entry it is the schema
@@ -125,9 +125,6 @@ separator:
 	}
 	goto normal;
 final:
-	if (schema.empty()) {
-		throw ParserException("Unexpected end of entry - empty CatalogSearchEntry");
-	}
 	return CatalogSearchEntry(Identifier(std::move(catalog)), Identifier(std::move(schema)));
 }
 
@@ -244,7 +241,7 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 			auto catalog = path.GetSchema() == "$user" ? optional_ptr<Catalog>()
 			                                           : Catalog::GetCatalogEntry(retriever, path.GetSchema());
 			const bool schema_only = set_type == CatalogSetPathType::SET_SCHEMAS && catalog &&
-			                         (catalog->Compatibility() == SqlCompatibility::POSTGRES ||
+			                         (catalog->IsSereneDBCatalog() ||
 			                          catalog->GetAttached().ForeignServer().IsValid());
 			if (catalog && !schema_only && retriever.Shows(catalog->GetAttached())) {
 				auto default_schema = catalog->GetDefaultSchema();
@@ -296,7 +293,7 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 		}
 		auto has_system_schemas = [&](const Identifier &name) {
 			auto database = db_manager.GetDatabase(context, name);
-			return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+			return database && database->GetCatalog().IsSereneDBCatalog();
 		};
 		if (!has_system_schemas(new_paths[0].GetCatalog())) {
 			for (auto &home : default_paths) {
@@ -602,11 +599,11 @@ static Identifier TemporarySchema(ClientContext &context) {
 static bool PostgresDatabase(ClientContext &context, const Identifier &name) {
 	if (context.transaction.HasActiveTransaction()) {
 		if (auto database = MetaTransaction::Get(context).GetReferencedDatabase(name)) {
-			return database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+			return database->GetCatalog().IsSereneDBCatalog();
 		}
 	}
 	auto database = DatabaseManager::Get(context).GetDatabase(name);
-	return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+	return database && database->GetCatalog().IsSereneDBCatalog();
 }
 
 void CatalogSearchPath::SetPathsInternal(std::vector<CatalogSearchEntry> new_paths) {

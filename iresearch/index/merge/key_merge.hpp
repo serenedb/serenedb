@@ -70,7 +70,7 @@ class KeyOrder {
   };
 
   KeyOrder(MergeDocMap& doc_map, const std::vector<SortKey>& spec,
-           duckdb::ObjectCache* cache, bool presorted = true)
+           const duckdb::GlobalObjectCache::Scope* cache, bool presorted = true)
     : _doc_map{doc_map}, _spec{spec}, _cache{cache}, _presorted{presorted} {}
 
   KeyOrder(const KeyOrder&) = delete;
@@ -127,7 +127,7 @@ class KeyOrder {
 
   MergeDocMap& _doc_map;
   const std::vector<SortKey>& _spec;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   bool _presorted;
   bool _permuted = false;
   uint64_t _rows = 0;

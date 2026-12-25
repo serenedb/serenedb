@@ -46,6 +46,7 @@ public:
 	//! Whether the inputs to all expression are non-NULL
 	TupleDataValidityType distinct_validity;
 	GroupLimit group_limit;
+	bool removes_duplicates = false;
 
 public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;

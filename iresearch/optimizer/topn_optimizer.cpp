@@ -197,6 +197,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
 	group_limit.filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
+	group_limit.filter_groups = total;
 	group_limit.drops_most_groups = group_limit.filter && KeepsFewGroups(context, *aggregate, total);
 	if (group_limit.filter) {
 		RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
@@ -223,14 +224,17 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		}
 	}
 	const auto group = leading.GetIndex();
-	if (group < aggregate->groups.size()) {
+	idx_t total;
+	if (group < aggregate->groups.size() && TryAddOperator::Operation(op.limit, op.offset, total)) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
 		group_limit.filter_column = group;
 		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
+		group_limit.filter_groups = total;
+		group_limit.filter_counts_nulls = first.null_order == OrderByNullType::NULLS_FIRST;
 		group_limit.drops_most_groups = (group_limit.filter || ordered_groups.size() == aggregate->groups.size()) &&
-		                                KeepsFewGroups(context, *aggregate, op.limit + op.offset);
+		                                KeepsFewGroups(context, *aggregate, total);
 	}
 	return true;
 }

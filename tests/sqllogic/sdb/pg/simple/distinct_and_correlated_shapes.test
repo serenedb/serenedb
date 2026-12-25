@@ -394,3 +394,78 @@ k	a
 
 statement ok
 DROP TABLE first_fields;
+
+
+# A key of a VARIANT inside a struct is read from the first row of a group.
+
+statement ok
+CREATE TABLE first_variants(g INT, ts INT, s STRUCT(v VARIANT, n INT));
+
+
+statement ok
+INSERT INTO first_variants SELECT i % 3, i, {'v': {'k': i * 10}::VARIANT, 'n': i} FROM range(6) r(i);
+
+
+query
+SELECT g, variant_extract((first(s ORDER BY ts DESC)).v, 'k')::TEXT AS k FROM first_variants GROUP BY g ORDER BY g;
+----
+g	k
+0	30
+1	40
+2	50
+
+
+query
+SELECT g, variant_extract((s).v, 'k')::TEXT AS k FROM (SELECT DISTINCT ON (g) g, s FROM first_variants ORDER BY g, ts) q ORDER BY g;
+----
+g	k
+0	0
+1	10
+2	20
+
+
+statement ok
+DROP TABLE first_variants;
+
+
+# The groups that a LIMIT keeps are complete, also when the scan stops reading the others and most rows belong to few groups.
+
+statement ok
+CREATE TABLE skewed AS SELECT i::INT AS id, CASE WHEN i % 100 = 99 THEN (i / 100 % 1000)::INT WHEN i % 100 = 98 THEN NULL ELSE (i % 10)::INT END AS k FROM range(200000) r(i);
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k LIMIT 3;
+----
+k	n
+0	20002
+1	20002
+2	20002
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k NULLS FIRST LIMIT 2;
+----
+k	n
+NULL	2000
+0	20002
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k DESC NULLS LAST LIMIT 3 OFFSET 1;
+----
+k	n
+998	2
+997	2
+996	2
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, count(*) AS c FROM skewed GROUP BY k LIMIT 5) q WHERE c <> (SELECT count(*) FROM skewed s WHERE s.k IS NOT DISTINCT FROM q.k);
+----
+n
+0
+
+
+statement ok
+DROP TABLE skewed;

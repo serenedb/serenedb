@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/planner/group_limit.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/common/reference_map.hpp"
 
@@ -74,6 +75,7 @@ public:
 	bool SinkOrderDependent() const override {
 		return false;
 	}
+	void LimitGroups(GroupLimit limit);
 
 public:
 	//! The group types
@@ -86,6 +88,7 @@ public:
 	std::vector<Value> group_minima;
 	//! The number of bits we need to completely cover each of the groups
 	std::vector<idx_t> required_bits;
+	GroupLimit group_limit;
 
 	reference_map_t<const Expression, size_t> filter_indexes;
 };

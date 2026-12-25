@@ -301,11 +301,12 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	if (!filters_scan && CanUsePerfectHashAggregate(context, op, required_bits) &&
-	    (!drops_groups || HasSmallPerfectHashTable(required_bits))) {
+	if (CanUsePerfectHashAggregate(context, op, required_bits) &&
+	    (!drops_groups || filters_scan || HasSmallPerfectHashTable(required_bits))) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),
 		                                                    std::move(required_bits), op.estimated_cardinality);
+		group_by.Cast<PhysicalPerfectHashAggregate>().LimitGroups(std::move(op.group_limit));
 		group_by.children.push_back(plan);
 		return group_by;
 	}

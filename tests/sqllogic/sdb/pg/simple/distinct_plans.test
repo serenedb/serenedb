@@ -61,8 +61,9 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=500) Groups: #0; Top: 3; Order By: #0 DESC
-  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
+TOP_N (est=3) Top: 3; Order By: day DESC
+  PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
 
 
 query
@@ -363,8 +364,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, (doc).status, (doc).body FROM (SELECT DISTINCT ON (id) id, doc FROM ev_doc) q;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=50) Groups: #0; Aggregates: "\\"first\\"(#1), \\"first\\"(#2)"
-  PROJECTION (est=5000) Projections: id, struct_extract(doc, 'status'), struct_extract(doc, 'body')
+PROJECTION (est=50) Projections: #0, struct_extract(#1, 'status'), struct_extract(#1, 'body')
+  HASH_GROUP_BY (est=50) Groups: #0; Aggregates: "\\"first\\"(#1)"
     IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc
 
 
@@ -388,9 +389,10 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day, kind + 1 AS next FROM ev ORDER BY day, next LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3325) Groups: #0, #1; Top: 3; Order By: #0 ASC, #1 ASC
-  PROJECTION (est=500000) Projections: day, next
-    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
+TOP_N (est=3) Top: 3; Order By: day ASC, next ASC
+  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1
+    PROJECTION (est=500000) Projections: day, next
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
 
 
 query

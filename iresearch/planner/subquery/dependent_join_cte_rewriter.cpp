@@ -6,7 +6,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/planner/subquery/dependent_join_cte_rewriter.hpp"
 
 #include "iresearch/common/enums/optimizer_type.hpp"
@@ -18,7 +17,6 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
@@ -29,6 +27,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -1616,11 +1615,8 @@ std::unique_ptr<GeneratedDomainRef> GeneratedDedupRefEliminator::GetGeneratedDed
 }
 
 static bool ComputesAggregates(const LogicalOperator &op) {
-	return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
-	       !absl::c_all_of(op.expressions, [](const auto &expression) {
-		       return expression->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
-		              expression->template Cast<BoundAggregateExpression>().Function().GetName() == FirstFun::Name;
-	       });
+	return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY && !op.expressions.empty() &&
+	       !op.Cast<LogicalAggregate>().removes_duplicates;
 }
 
 bool GeneratedDedupRefEliminator::RewriteSubtree(std::unique_ptr<LogicalOperator> &op, bool preserve_selected_domain,

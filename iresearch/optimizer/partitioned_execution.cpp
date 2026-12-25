@@ -1,4 +1,5 @@
 #include "iresearch/optimizer/partitioned_execution.hpp"
+#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -516,9 +517,32 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 	replacer.VisitOperator(*root);
 }
 
-void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op) {
+static bool KeepsFirstGroups(const LogicalOperator &op, optional_ptr<const LogicalOperator> limit) {
+	if (!limit || op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return false;
+	}
+	auto &aggregate = op.Cast<LogicalAggregate>();
+	if (aggregate.group_limit.limit.IsValid() || aggregate.group_limit.filter ||
+	    aggregate.group_limit.drops_most_groups) {
+		return true;
+	}
+	return limit->type == LogicalOperatorType::LOGICAL_LIMIT && aggregate.expressions.empty() &&
+	       GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	                                            !aggregate.grouping_functions.empty());
+}
+
+void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op, optional_ptr<const LogicalOperator> limit) {
+	optional_ptr<const LogicalOperator> child_limit;
+	if (op->type == LogicalOperatorType::LOGICAL_LIMIT || op->type == LogicalOperatorType::LOGICAL_TOP_N) {
+		child_limit = *op;
+	} else if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child_limit = limit;
+	}
 	for (auto &child : op->children) {
-		Optimize(child); // Depth-first
+		Optimize(child, child_limit); // Depth-first
+	}
+	if (KeepsFirstGroups(*op, limit)) {
+		return;
 	}
 
 	if (op->EstimateCardinality(optimizer.context) < PartitionedExecutionConfig::MINIMUM_RESULT_CARDINALITY) {

@@ -1,9 +1,7 @@
-#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
@@ -127,34 +125,19 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr
 	return op;
 }
 
-static bool RemovesDuplicates(const LogicalOperator &op) {
-	if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-		return false;
-	}
-	switch (op.children[0]->type) {
-	case LogicalOperatorType::LOGICAL_PROJECTION:
-	case LogicalOperatorType::LOGICAL_UNION:
-	case LogicalOperatorType::LOGICAL_EXCEPT:
-	case LogicalOperatorType::LOGICAL_INTERSECT:
-		return absl::c_all_of(op.expressions, [](const auto &expression) {
-			return expression->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
-			       expression->template Cast<BoundAggregateExpression>().Function().GetName() == FirstFun::Name;
-		});
-	default:
-		return false;
-	}
-}
-
 static bool ReadsOnlyDistinctKeys(const LogicalProjection &proj, const Expression &filter) {
-	if (!RemovesDuplicates(*proj.children[0])) {
+	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
-	const auto group_index = proj.children[0]->Cast<LogicalAggregate>().group_index;
+	auto &aggregate = proj.children[0]->Cast<LogicalAggregate>();
+	if (!aggregate.removes_duplicates) {
+		return false;
+	}
 	bool reads_keys = true;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(filter, [&](const BoundColumnRefExpression &column) {
 		auto &source = *proj.expressions[column.Binding().column_index];
 		reads_keys = reads_keys && source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-		             source.Cast<BoundColumnRefExpression>().Binding().table_index == group_index;
+		             source.Cast<BoundColumnRefExpression>().Binding().table_index == aggregate.group_index;
 	});
 	return reads_keys;
 }

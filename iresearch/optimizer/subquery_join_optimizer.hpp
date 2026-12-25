@@ -59,6 +59,7 @@ private:
 	std::vector<ExpressionType> ComparisonsOfKeys(LogicalComparisonJoin &join);
 	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count, bool only_null_safe_keys = false);
 	void RestrictByNullSafeKeys(std::unique_ptr<LogicalOperator> &op);
+	void RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op);
 	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op);
 
 	Optimizer &optimizer;

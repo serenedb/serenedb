@@ -5,6 +5,7 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
+#include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -1202,22 +1203,29 @@ static std::unique_ptr<Expression> ConstructStructExtractFromPath(ClientContext 
 	std::reference_wrapper<const LogicalType> type_iter(struct_type);
 	std::reference_wrapper<const ColumnIndex> path_iter(path);
 	while (true) {
-		auto child_index = path_iter.get().GetPrimaryIndex();
-		auto &child_types = StructType::GetChildTypes(type_iter.get());
-		D_ASSERT(child_index < child_types.size());
-		auto is_unnamed = StructType::IsUnnamed(type_iter.get());
-
-		type_iter = child_types[child_index].second;
-
 		std::vector<std::unique_ptr<Expression>> arguments(2);
-		arguments[0] = (std::move(target));
-		if (is_unnamed) {
-			arguments[1] = std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(child_index + 1)));
+		arguments[0] = std::move(target);
+		if (type_iter.get().id() == LogicalTypeId::VARIANT) {
+			arguments[1] = std::make_unique<BoundConstantExpression>(Value(path_iter.get().GetFieldName()));
+			target = BindBuiltinScalarFunction(context, VariantExtractFun::Name, std::move(arguments));
 		} else {
-			arguments[1] = std::make_unique<BoundConstantExpression>(Value(child_types[child_index].first));
+			auto child_index = path_iter.get().GetPrimaryIndex();
+			auto &child_types = StructType::GetChildTypes(type_iter.get());
+			D_ASSERT(child_index < child_types.size());
+			auto is_unnamed = StructType::IsUnnamed(type_iter.get());
+
+			type_iter = child_types[child_index].second;
+
+			if (is_unnamed) {
+				arguments[1] =
+				    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(child_index + 1)));
+			} else {
+				arguments[1] = std::make_unique<BoundConstantExpression>(Value(child_types[child_index].first));
+			}
+			// the struct_extract set holds both the key and the index overload, the constant argument selects between
+			// them
+			target = BindBuiltinScalarFunction(context, StructExtractFun::Name, std::move(arguments));
 		}
-		// the struct_extract set holds both the key and the index overload, the constant argument selects between them
-		target = BindBuiltinScalarFunction(context, StructExtractFun::Name, std::move(arguments));
 		if (!path_iter.get().HasChildren()) {
 			break;
 		}
@@ -1392,6 +1400,10 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator &op) {
 			}
 			if (col.supports_pushdown_extract == PushdownExtractSupport::DISABLED) {
 				//! Already explicitly disabled, don't need to check
+				continue;
+			}
+			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+			    child_columns.size() >= StructType::GetChildCount(expr.GetReturnType())) {
 				continue;
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {

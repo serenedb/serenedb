@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
+#include "iresearch/planner/group_limit.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -33,8 +34,15 @@ public:
 		return total_groups;
 	}
 
+	void TrackBound(idx_t column, const GroupLimit &group_limit);
+	optional_idx TakeNewBound();
+	bool IsTighterBound(idx_t bound, optional_idx previous) const {
+		return !previous.IsValid() || (bound_descends ? bound > previous.GetIndex() : bound < previous.GetIndex());
+	}
+	Value BoundValue(idx_t bound, const LogicalType &type);
+
 	//! Scan the HT starting from the scan_position
-	void Scan(idx_t &scan_position, DataChunk &result);
+	void Scan(idx_t &scan_position, DataChunk &result, optional_idx bound = optional_idx());
 
 protected:
 	Vector addresses;
@@ -70,13 +78,31 @@ protected:
 
 	ClusteredAggrState clustered_state;
 
+	std::vector<idx_t> bound_value_groups;
+	idx_t bound_column = 0;
+	idx_t bound_shift = 0;
+	idx_t bound_groups = 0;
+	bool bound_counts_nulls = false;
+	bool bound_descends = false;
+	bool has_new_groups = false;
+
 private:
+	bool IsWithinBound(idx_t value, idx_t bound) const {
+		return value == 0 ? bound_counts_nulls : value == bound || IsTighterBound(value, bound);
+	}
+	idx_t BoundColumnValue(idx_t group) const {
+		return (group >> bound_shift) & (bound_value_groups.size() - 1);
+	}
 	//! Try adding a chunk using the clustered aggregation path. Returns false if not applicable.
 	bool AddChunkClustered(uintptr_t *address_data, DataChunk &payload);
 	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
 		const auto state = data + group * tuple_size;
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
+			if (!bound_value_groups.empty()) {
+				bound_value_groups[BoundColumnValue(group)]++;
+				has_new_groups = true;
+			}
 			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
 		}
 		return state;

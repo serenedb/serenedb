@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/optimizer/build_probe_side_optimizer.hpp"
 #include "iresearch/optimizer/subquery_join_optimizer.hpp"
 
 #include "iresearch/function/aggregate/distributive_functions.hpp"
@@ -130,6 +131,15 @@ public:
 			}
 		}
 		return rows;
+	}
+
+	bool GroupsInnerRows() const {
+		return RowsRead(1) > Rows(1);
+	}
+
+	double Size(idx_t side, idx_t rows) const {
+		join.children[side]->ResolveOperatorTypes();
+		return BuildProbeSideOptimizer::GetBuildSize(join.children[side]->types, rows);
 	}
 
 	optional_ptr<const RelationStats> Statistics(idx_t side) {
@@ -393,10 +403,15 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 		if (HasUniqueKeys(join)) {
 			if (!EndsInWindow(*join.children[1]) || !HasManyOuterRows(optimizer.context, join, 4)) {
 				ConvertToLeftJoin(optimizer.context, join);
+				RestrictGroupedSide(op);
 			}
 		} else if (has_keys && !outer_can_throw && HasSmallerOuterSide(join, estimates)) {
 			RestrictInnerSide(op, estimates.Keys(0));
 		}
+		break;
+	case JoinType::INNER:
+	case JoinType::LEFT:
+		RestrictGroupedSide(op);
 		break;
 	case JoinType::MARK: {
 		const auto key_count = count_repeated_keys(true);
@@ -470,8 +485,9 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin &join) {
 
 bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join, JoinEstimates &estimates) {
 	const auto inner_rows = estimates.RowsRead(1);
-	const auto min_rows = inner_rows > estimates.Rows(1) ? MIN_RESTRICTED_GROUPED_ROWS : MIN_RESTRICTED_ROWS;
-	if (streams_outer_rows || inner_rows < min_rows || estimates.Rows(0) > inner_rows) {
+	const auto min_rows = estimates.GroupsInnerRows() ? MIN_RESTRICTED_GROUPED_ROWS : MIN_RESTRICTED_ROWS;
+	if (streams_outer_rows || inner_rows < min_rows || estimates.Rows(0) > inner_rows ||
+	    estimates.Size(0, estimates.Rows(0)) > estimates.Size(1, inner_rows)) {
 		return false;
 	}
 	std::reference_wrapper<LogicalOperator> outer = *join.children[0];
@@ -494,19 +510,23 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join, Joi
 	return outer_keys <= inner_keys / MIN_INNER_KEYS_PER_OUTER_KEY;
 }
 
-static bool ReadsRecursiveCTE(const LogicalOperator &op) {
+static bool MayBeEndless(const LogicalOperator &op) {
 	return op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE || op.type == LogicalOperatorType::LOGICAL_CTE_REF ||
-	       absl::c_any_of(op.children, [](const auto &child) { return ReadsRecursiveCTE(*child); });
+	       (op.type == LogicalOperatorType::LOGICAL_GET && !op.children.empty()) ||
+	       absl::c_any_of(op.children, [](const auto &child) { return MayBeEndless(*child); });
 }
 
 bool SubqueryJoinOptimizer::HasFewMatchingOuterRows(LogicalComparisonJoin &join, JoinEstimates &estimates) {
 	const auto inner_rows = estimates.Rows(1);
-	if (streams_outer_rows && (in_recursive_step || ReadsRecursiveCTE(*join.children[0]) ||
-	                           estimates.Rows(0) > inner_rows / MIN_INNER_ROWS_PER_MATCHING_ROW)) {
+	const auto outer_rows = estimates.Rows(0);
+	if (streams_outer_rows &&
+	    (in_recursive_step || MayBeEndless(*join.children[0]) ||
+	     estimates.Size(0, outer_rows) > estimates.Size(1, inner_rows) / MIN_INNER_ROWS_PER_MATCHING_ROW)) {
 		return false;
 	}
-	return inner_rows >= MIN_RESTRICTED_ROWS && estimates.Rows(0) <= inner_rows &&
-	       estimates.Rows(0) / MAX_OUTER_ROWS_PER_KEY <= estimates.Keys(0) &&
+	return inner_rows >= MIN_RESTRICTED_ROWS && outer_rows <= inner_rows &&
+	       estimates.Size(0, outer_rows) <= estimates.Size(1, inner_rows) &&
+	       outer_rows / MAX_OUTER_ROWS_PER_KEY <= estimates.Keys(0) &&
 	       estimates.MatchingOuterRows() <= inner_rows / MIN_INNER_ROWS_PER_MATCHING_ROW;
 }
 
@@ -706,6 +726,13 @@ void SubqueryJoinOptimizer::RestrictByNullSafeKeys(std::unique_ptr<LogicalOperat
 	JoinEstimates estimates(optimizer.context, join, true);
 	if (HasSmallerOuterSide(join, estimates)) {
 		RestrictInnerSide(op, estimates.Keys(0), true);
+	}
+}
+
+void SubqueryJoinOptimizer::RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op) {
+	const JoinEstimates estimates(optimizer.context, op->Cast<LogicalComparisonJoin>());
+	if (estimates.GroupsInnerRows() && estimates.Size(0, estimates.Rows(0)) > estimates.Size(1, estimates.Rows(1))) {
+		RestrictByNullSafeKeys(op);
 	}
 }
 

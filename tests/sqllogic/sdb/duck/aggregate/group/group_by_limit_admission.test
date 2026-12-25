@@ -143,7 +143,7 @@ CREATE TABLE days AS SELECT DATE '2024-01-01' + (i // 10000)::INTEGER AS day, i 
 query
 EXPLAIN SELECT day, count(*) FROM days GROUP BY day ORDER BY day DESC LIMIT 3
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3.*Dynamic Filter \(day ?>= ?\?\).*
+physical_plan	<REGEX>:.*Top: 3.*PERFECT_HASH_GROUP_BY.*Dynamic Filter \(day ?>= ?\?\).*
 
 query
 EXPLAIN SELECT day, count(*) FROM days GROUP BY day ORDER BY day DESC LIMIT 50

@@ -49,6 +49,7 @@ std::unique_ptr<LogicalOperator> Binder::PlanDistinct(BoundDistinctModifier &dis
 
 	auto aggregate = std::make_unique<LogicalAggregate>(GenerateTableIndex(), GenerateTableIndex(),
 	                                                    std::vector<std::unique_ptr<Expression>>());
+	aggregate->removes_duplicates = true;
 	irs::containers::FlatHashMap<idx_t, idx_t> column_groups;
 	GroupingSet all_groups;
 	for (auto &target : distinct.target_distincts) {

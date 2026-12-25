@@ -1,7 +1,5 @@
 #pragma once
 
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 
 namespace duckdb {
@@ -17,16 +15,14 @@ public:
 	    : AtomicMatcher(TYPE), mode(mode_p) {
 	}
 
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token || !(token->token_classes & MatcherTokenClass::OPERATOR) ||
-		    (mode == OperatorMatcherMode::GENERIC_PRECEDENCE && HasSpecialPrecedence(token->text))) {
-			return MatcherResult::Failure();
-		}
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return state.AllocateParseResult<OperatorParseResult>(token->text, optional_idx(token->offset),
-		                                                      optional_idx(token->text.size()));
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.token_class == TokenClass::OPERATOR && Accepts(symbol.text);
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		const auto text = state.Consume().text;
+		D_ASSERT(Accepts(text));
+		return state.MakeResult<OperatorParseResult>(text);
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
@@ -37,11 +33,10 @@ public:
 		return "OPERATOR";
 	}
 
-	uint8_t FirstTokenClasses() const override {
-		return MatcherTokenClass::OPERATOR;
-	}
-
 private:
+	bool Accepts(std::string_view operator_name) const {
+		return mode == OperatorMatcherMode::ALL_OPERATORS || !HasSpecialPrecedence(operator_name);
+	}
 	static bool HasSpecialPrecedence(std::string_view operator_name);
 
 	OperatorMatcherMode mode;

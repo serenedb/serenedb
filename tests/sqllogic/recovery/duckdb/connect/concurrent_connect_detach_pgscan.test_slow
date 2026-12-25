@@ -9,6 +9,9 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS remote_
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS guard_db (TYPE postgres);
 
+statement ok
+CALL postgres_execute('guard_db', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
 connection stale
 statement ok
 CONNECT remote_db;
@@ -58,7 +61,7 @@ DETACH remote_db;
 
 onlyif worker=0
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgresscanner' AS remote_db (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS remote_db (TYPE postgres);
 
 onlyif worker=0
 statement ok
@@ -74,10 +77,10 @@ CONNECT remote_db;
 
 onlyif worker>0
 query
-SELECT current_database() AS db, 42 AS answer;
+SELECT current_database() = '${__DATABASE__}' AS replaced, 42 AS answer;
 ----
-db	answer
-postgresscanner	42
+replaced	answer
+t	42
 
 onlyif worker>0
 statement ok

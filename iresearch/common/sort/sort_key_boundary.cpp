@@ -1,12 +1,12 @@
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 
-#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 #include <algorithm>
+#include <mutex>
 
 namespace duckdb {
 
@@ -16,32 +16,43 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
 }
 
 void SortKeyBoundary::Update(string_t new_key) {
-	const absl::MutexLock guard {lock};
-	if (key.HasValue() && !(new_key < string_t(tightest))) {
-		return;
+	{
+		const absl::MutexLock guard {lock};
+		if (key.HasValue() && !(new_key < string_t(tightest))) {
+			return;
+		}
+		tightest.assign(new_key.GetData(), new_key.GetSize());
+		key.Set(tightest);
 	}
-	tightest.assign(new_key.GetData(), new_key.GetSize());
-	key.Set(tightest);
 	if (dynamic_filter) {
 		UpdateFilter();
 	}
 }
 
 void SortKeyBoundary::UpdateFilter() {
-	FlatVector::ValidityMutable(first_value).SetAllValid(1);
-	CreateSortKeyHelpers::DecodeSortKey(string_t(tightest), first_value, 0, first_modifiers);
-	auto value = first_value.GetValue(0);
-	if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
+	uint64_t version = 0;
+	do {
+		const std::unique_lock guard {filter_lock, std::try_to_lock};
+		if (!guard) {
+			return;
+		}
+		SetFilter();
+		version = filter_key.Version();
+	} while (version != key.Version());
+}
+
+void SortKeyBoundary::SetFilter() {
+	if (!filter_key.Refresh(key) || !filter_key) {
 		return;
 	}
-	dynamic_value = value;
-	dynamic_filter->SetValue(std::move(value));
+	FlatVector::ValidityMutable(first_value).SetAllValid(1);
+	CreateSortKeyHelpers::DecodeSortKey(string_t(*filter_key), first_value, 0, first_modifiers);
+	dynamic_filter->SetValue(first_value.GetValue(0));
 }
 
 void SortKeyBoundary::Reset() {
 	const absl::MutexLock guard {lock};
 	key.Reset();
-	dynamic_value = Value();
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
 	}

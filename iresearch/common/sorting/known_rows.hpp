@@ -66,22 +66,23 @@ class KnownRows {
   size_t _unpublished ABSL_GUARDED_BY(_mutex) = 0;
 };
 
-struct SortedBatch {
-  std::vector<duckdb::sel_t> rows;
-  size_t rows_before_last_key = 0;
-};
-
-class BatchSorter {
+class BatchKeys {
  public:
-  BatchSorter(const KeyedRows& columns, size_t limit)
+  BatchKeys(const KeyedRows& columns, size_t limit)
     : _columns{columns},
       _limit{limit},
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
-  SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
-                   ordering::StopCheck check_stop = ordering::kNeverStops);
+  auto Less() const { return _keys.SortKeys().LessFrom(0); }
+
+  std::span<ordering::WordRow> SelectFirst(const duckdb::DataChunk& rows);
+  void Split(std::span<ordering::WordRow> rows,
+             std::span<const size_t> ranks) const;
   std::span<const ordering::WordRow> RowsOfFirstGroups(
     const duckdb::DataChunk& rows);
+  std::vector<duckdb::sel_t> SortFirst(
+    const duckdb::DataChunk& rows, size_t begin,
+    ordering::StopCheck check_stop = ordering::kNeverStops);
 
  private:
   std::span<ordering::WordRow> Load(const duckdb::DataChunk& rows,

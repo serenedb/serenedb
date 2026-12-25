@@ -205,7 +205,8 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	group_limit.order = {order.modifiers};
 	group_limit.filter = std::move(filter);
 	group_limit.filter_column = order.group;
-	RowGroupPruner::OrderScan(context, *aggregate, GroupReference(*aggregate, order.group), order_type, null_type);
+	RowGroupPruner::OrderScan(context, *aggregate, GroupReference(*aggregate, order.group), order_type, null_type,
+	                          total);
 }
 
 bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
@@ -318,7 +319,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 		}
 	}
 	// found pushdown targets! generate dynamic filters
-	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type);
+	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type, type);
 
 	for (auto &target : scans) {
 		auto &get = target.get;

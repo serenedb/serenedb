@@ -34,28 +34,6 @@
 
 namespace irs {
 
-class RunArrays {
- public:
-  using Source = KeyArrays::Source;
-
-  explicit RunArrays(const uint32_t* order) : _order{order} {}
-
-  template<typename Use>
-  void With(const Source& source, Use&& use) const {
-    KeyArrays{}.With(source, [&](auto word_of) {
-      use(
-        [word_of, order = _order](uint64_t at) { return word_of(order[at]); });
-    });
-  }
-
-  const duckdb::string_t* Text(const Source& source, uint64_t at) const {
-    return KeyArrays{}.Text(source, _order[at]);
-  }
-
- private:
-  const uint32_t* _order;
-};
-
 class SortedRuns {
  public:
   SortedRuns(KeyColumns& keys, size_t rows)
@@ -70,7 +48,7 @@ class SortedRuns {
   size_t Merge(std::span<uint32_t> to);
 
  private:
-  using Plan = ordering::KeyPlan<RunArrays>;
+  using Plan = ordering::KeyPlan<KeyArrays>;
 
   class Source {
    public:
@@ -97,9 +75,8 @@ class SortedRuns {
   };
 
   struct Merging {
-    Merging(const KeyColumns::Parts& parts, const uint32_t* order,
-            std::span<const size_t> ends)
-      : plan{RunArrays{order}, parts},
+    Merging(const KeyColumns::Parts& parts, std::span<const size_t> ends)
+      : plan{KeyArrays{}, parts},
         source{plan, ends},
         merge{source, buffers} {}
 

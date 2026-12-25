@@ -265,9 +265,10 @@ struct PrefixRangeFunctionData : public FunctionData {
 //! Runtime dynamic-filter state shared by internal tablefilter functions.
 struct DynamicFilterData {
 public:
-	explicit DynamicFilterData(ExpressionType comparison_type);
+	DynamicFilterData(ExpressionType comparison_type, LogicalType type);
 
 	const ExpressionType comparison_type;
+	const LogicalType type;
 
 	const irs::Published<Value> &Constant() const {
 		return constant;

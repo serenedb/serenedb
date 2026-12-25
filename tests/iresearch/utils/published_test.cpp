@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
+#include <functional>
 #include <iresearch/utils/published.hpp>
 #include <optional>
 #include <string>
@@ -66,6 +67,35 @@ TEST(PublishedTest, AReaderNoticesAReset) {
       EXPECT_FALSE(reader);
     }
   }
+}
+
+TEST(PublishedTest, OnlyAValueThatReplacesTheLastIsSet) {
+  constexpr int kThreads = 4;
+  constexpr int kValues = 5000;
+  irs::Published<int> least;
+  std::vector<std::thread> threads;
+  for (int thread = 0; thread != kThreads; ++thread) {
+    threads.emplace_back([&, thread] {
+      irs::Published<int>::Reader reader;
+      for (int i = kValues; i != 0; --i) {
+        const int value = i * kThreads + thread;
+        least.SetIf(value, std::less<>{});
+        reader.Refresh(least);
+        ASSERT_LE(*reader, value);
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  EXPECT_EQ(kThreads, least.Newest());
+  const auto version = least.Version();
+  least.SetIf(kThreads, std::less<>{});
+  least.SetIf(kThreads + 1, std::less<>{});
+  EXPECT_EQ(version, least.Version());
+  least.Reset();
+  least.SetIf(kThreads + 1, std::less<>{});
+  EXPECT_EQ(kThreads + 1, least.Newest());
 }
 
 TEST(PublishedTest, ThreadsReadWholeValues) {

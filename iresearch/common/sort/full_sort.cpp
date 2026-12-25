@@ -695,7 +695,7 @@ FullSort::FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &o
 	}
 	AddSortColumns(orders);
 
-	sort = CreateSort(client, orders, false);
+	sort = CreateSort(client, orders);
 }
 
 std::unique_ptr<GlobalSinkState> FullSort::GetGlobalSinkState(ClientContext &client) const {

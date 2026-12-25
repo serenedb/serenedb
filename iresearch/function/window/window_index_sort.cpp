@@ -81,9 +81,10 @@ LocalSinkState &WindowIndexSort::AddSink(ExecutionContext &context) {
 }
 
 template <typename F>
-void WindowIndexSort::VisitBlocks(const Step step, F &&visit) {
+void WindowIndexSort::VisitBlocks(ClientContext &client, const Step step, F &&visit) {
 	const auto tasks = Tasks();
 	steps.Run(step, tasks, [&](const idx_t task) {
+		client.InterruptCheck();
 		const auto count = sorted->ChunkCount();
 		const Blocks blocks {task, task * count / tasks, (task + 1) * count / tasks};
 		if (blocks.begin < blocks.end) {
@@ -115,8 +116,8 @@ void WindowIndexSort::Finalize(ExecutionContext &context, InterruptState &interr
 		source.reset();
 		Allocate(sorted->Count());
 	});
-	VisitBlocks(BUILD_BLOCKS, [&](const Blocks &blocks) { BuildBlocks(blocks); });
-	VisitBlocks(FINISH_BLOCKS, [&](const Blocks &blocks) { FinishBlocks(blocks); });
+	VisitBlocks(context.client, BUILD_BLOCKS, [&](const Blocks &blocks) { BuildBlocks(blocks); });
+	VisitBlocks(context.client, FINISH_BLOCKS, [&](const Blocks &blocks) { FinishBlocks(blocks); });
 	steps.Run(FINISH, 1, [&](idx_t) {
 		Finish();
 		for (auto &sink : sinks) {

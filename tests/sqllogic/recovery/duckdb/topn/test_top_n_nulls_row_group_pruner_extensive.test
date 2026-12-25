@@ -154,7 +154,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*[^0-9,]2 rows.*
 
 query
 SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2

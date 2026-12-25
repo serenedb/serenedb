@@ -488,6 +488,33 @@ TEST_F(PresortedMergeTest, LongRunsAreNotReadRowByRow) {
   EXPECT_GT(20000, sources[0]->RowsRead() + sources[1]->RowsRead());
 }
 
+TEST_F(PresortedMergeTest, StretchesLongerThanARead) {
+  constexpr size_t kInputs = 3;
+  constexpr int64_t kRows = 60'000;
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  for (const int64_t stretch : {1500, 5000, 9000}) {
+    SCOPED_TRACE(stretch);
+    std::vector<std::vector<Row>> inputs(kInputs);
+    for (int64_t r = 0; r != kRows; ++r) {
+      inputs[r / stretch % kInputs].push_back({duckdb::Value::BIGINT(r / 3)});
+    }
+    std::vector<std::shared_ptr<ValuesInput>> sources;
+    const auto merge = MakeMerge(keys, inputs, &sources);
+    Partition(*merge, inputs.size(), 1);
+    EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
+    size_t read = 0;
+    for (const auto& source : sources) {
+      read += source->RowsRead();
+    }
+    EXPECT_GE(2 * kRows, read);
+  }
+}
+
+TEST_F(PresortedMergeTest, MorePartitionsThanAChunkOfSamples) {
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  Check(keys, RandomInputs(keys, 2, 9000, 1 << 20, 47), 700);
+}
+
 TEST_F(PresortedMergeTest, ManyAndEmptyInputs) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   Check(keys, RandomInputs(keys, 64, 50, 1000, 7), 4);

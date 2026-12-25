@@ -299,28 +299,20 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(BoundWindowExpressi
 	}
 }
 
-static bool ReadsRowOrder(const BoundWindowExpression &wexpr) {
-	const auto &aggregate = wexpr.AggregateFunction();
-	return !aggregate || aggregate->GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT ||
-	       !wexpr.FramesArePartitions();
-}
-
 WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow &op, ClientContext &client) : op(op), client(client) {
 	D_ASSERT(op.select_list[op.order_idx]->GetExpressionClass() == ExpressionClass::BOUND_WINDOW);
 	auto &wexpr = op.select_list[op.order_idx]->Cast<BoundWindowExpression>();
 
-	bool reads_row_order = false;
 	for (idx_t expr_idx = 0; expr_idx < op.select_list.size(); ++expr_idx) {
 		D_ASSERT(op.select_list[expr_idx]->GetExpressionClass() == ExpressionClass::BOUND_WINDOW);
 		auto &wexpr = op.select_list[expr_idx]->Cast<BoundWindowExpression>();
-		reads_row_order |= ReadsRowOrder(wexpr);
 		auto wexec = WindowExecutorFactory(wexpr, client, shared);
 		executors.emplace_back(std::move(wexec));
 	}
 
 	sort_strategy = SortStrategy::ForWindow(client, wexpr.Partitions(), wexpr.OrderBy(),
 	                                        op.children[0].get().GetTypes(), wexpr.PartitionsStats(), op.partition_info,
-	                                        op.estimated_cardinality, reads_row_order);
+	                                        op.estimated_cardinality);
 	strategy_sink = sort_strategy->GetGlobalSinkState(client);
 
 	for (const auto &expr : WindowSharedExpressions::GetSortedExpressions(shared.coll_shared)) {

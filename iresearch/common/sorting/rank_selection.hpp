@@ -36,6 +36,7 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/parallel_for.hpp"
@@ -179,14 +180,14 @@ class RankSelection {
     if constexpr (kFewValues<T>) {
       const EveryValue parts;
       const std::vector<Share> shares = Split(lists, size, parts, value_of);
-      return SelectInParts(parts, shares, Locate(shares, ranks));
+      return SelectInParts(parts, shares, Locate(SizesOf(shares), ranks));
     } else {
       if (size <= kAlone) {
         return SelectAlone(lists, size, ranks, value_of);
       }
       SampledParts parts{Sample(lists, size, value_of), size, ranks};
       std::vector<Share> shares = Split(lists, size, parts, value_of);
-      std::vector<Place> places = Locate(shares, ranks);
+      const std::vector<Place> places = Locate(SizesOf(shares), ranks);
       if (absl::c_any_of(places, [&](const Place& place) {
             return !parts.IsValue(place.part) && !parts.IsKept(place.part);
           })) {
@@ -244,9 +245,11 @@ class RankSelection {
   std::vector<Share> Split(std::span<const std::span<const From>> lists,
                            size_t size, const Parts& parts,
                            const ValueOf& value_of) const {
+    constexpr size_t kRowsPerPart = 8;
     const Workers workers = QueryWorkers(_context);
+    const size_t share_rows = std::max(kAlone, kRowsPerPart * parts.Size());
     std::vector<Share> shares(
-      std::clamp<size_t>(size / kAlone, 1, workers.width));
+      std::clamp<size_t>(size / share_rows, 1, workers.width));
     ParallelFor(workers, shares.size(), [&](size_t i) {
       Share share{
         .sizes = std::vector<size_t>(parts.Size()),
@@ -271,24 +274,34 @@ class RankSelection {
     return shares;
   }
 
-  std::vector<Place> Locate(std::span<const Share> shares,
-                            std::span<const size_t> ranks) const {
-    const auto size_of = [&](size_t part) {
-      size_t size = 0;
-      for (const Share& share : shares) {
-        size += share.sizes[part];
-      }
-      return size;
-    };
+  std::vector<size_t> SizesOf(std::span<const Share> shares) const {
+    constexpr size_t kPartsTogether = size_t{1} << 12;
+    std::vector<size_t> sizes(shares.front().sizes.size());
+    ParallelFor(QueryWorkers(_context),
+                math::DivCeil64(sizes.size(), kPartsTogether), [&](size_t i) {
+                  const size_t begin = i * kPartsTogether;
+                  const size_t end =
+                    std::min(begin + kPartsTogether, sizes.size());
+                  for (const Share& share : shares) {
+                    for (size_t part = begin; part < end; ++part) {
+                      sizes[part] += share.sizes[part];
+                    }
+                  }
+                });
+    return sizes;
+  }
+
+  static std::vector<Place> Locate(std::span<const size_t> sizes,
+                                   std::span<const size_t> ranks) {
     std::vector<Place> places;
     places.reserve(ranks.size());
     size_t part = 0;
     size_t begin = 0;
-    size_t end = size_of(0);
+    size_t end = sizes[0];
     for (const size_t rank : ranks) {
       while (rank >= end) {
         begin = end;
-        end += size_of(++part);
+        end += sizes[++part];
       }
       places.push_back({part, rank - begin});
     }

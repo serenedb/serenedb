@@ -519,10 +519,11 @@ void WindowDistinctSortTree::Build(ClientContext &context, WindowDistinctAggrega
 
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns(0, count, [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
-		context.InterruptCheck();
-		BuildRuns(level_nr, begin, end, run_length, ldastate);
-	});
+	VisitRuns<false>(0, TaskScheduler::QueryThreads(context),
+	                 [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
+		                 context.InterruptCheck();
+		                 BuildRuns(level_nr, begin, end, run_length, ldastate);
+	                 });
 	steps->Run(tree.size(), 1, [&](idx_t) {
 		auto &zipped_levels = gdastate.zipped_tree.tree;
 		for (idx_t level_nr = 0; level_nr < tree.size(); ++level_nr) {

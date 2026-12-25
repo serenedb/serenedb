@@ -26,7 +26,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <utility>
 
 namespace irs {
@@ -36,9 +38,8 @@ class ABSL_CACHELINE_ALIGNED Published {
  public:
   class Reader;
 
-  bool HasValue() const {
-    return IsOfValue(_version.load(std::memory_order_acquire));
-  }
+  uint64_t Version() const { return _version.load(std::memory_order_acquire); }
+  bool HasValue() const { return IsOfValue(Version()); }
 
   std::optional<T> Newest() const {
     const absl::ReaderMutexLock lock{_mutex};
@@ -46,7 +47,15 @@ class ABSL_CACHELINE_ALIGNED Published {
   }
 
   void Set(T value) {
+    SetIf(std::move(value), [](const T&, const T&) { return true; });
+  }
+
+  template<typename Replaces>
+  void SetIf(T value, Replaces&& replaces) {
     const absl::MutexLock lock{_mutex};
+    if (HasValue() && !replaces(std::as_const(value), std::as_const(_value))) {
+      return;
+    }
     _value = std::move(value);
     _version.store((_version.load(std::memory_order_relaxed) + 1) | 1,
                    std::memory_order_release);
@@ -62,15 +71,16 @@ class ABSL_CACHELINE_ALIGNED Published {
   static bool IsOfValue(uint64_t version) { return version % 2 != 0; }
 
   std::atomic<uint64_t> _version{0};
-  mutable absl::Mutex _mutex;
+  ABSL_CACHELINE_ALIGNED mutable absl::Mutex _mutex;
   T _value ABSL_GUARDED_BY(_mutex);
 };
 
 template<typename T>
 class Published<T>::Reader {
  public:
+  uint64_t Version() const { return _version; }
   bool IsNewest(const Published& published) const {
-    return published._version.load(std::memory_order_acquire) == _version;
+    return published.Version() == _version;
   }
 
   bool Refresh(const Published& published) {
@@ -78,10 +88,19 @@ class Published<T>::Reader {
       return false;
     }
     const absl::ReaderMutexLock lock{published._mutex};
-    _version = published._version.load(std::memory_order_relaxed);
-    if (*this) {
-      _value = published._value;
+    Read(published);
+    return true;
+  }
+
+  bool TryRefresh(const Published& published) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    if (IsNewest(published)) {
+      return false;
     }
+    const std::shared_lock lock{published._mutex, std::try_to_lock};
+    if (!lock) {
+      return false;
+    }
+    Read(published);
     return true;
   }
 
@@ -90,6 +109,14 @@ class Published<T>::Reader {
   const T* operator->() const { return &_value; }
 
  private:
+  void Read(const Published& published)
+    ABSL_SHARED_LOCKS_REQUIRED(published._mutex) {
+    _version = published._version.load(std::memory_order_relaxed);
+    if (*this) {
+      _value = published._value;
+    }
+  }
+
   uint64_t _version = 0;
   T _value;
 };

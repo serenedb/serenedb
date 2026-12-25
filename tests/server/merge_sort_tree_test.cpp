@@ -40,19 +40,20 @@ class Tree : public duckdb::MergeSortTree<T, uint32_t> {
  public:
   using Base = duckdb::MergeSortTree<T, uint32_t>;
 
-  static constexpr idx_t kWholeRuns = ~idx_t{0};
-  static constexpr idx_t kParts = Base::PART_ROWS;
-
-  Tree(std::span<const T> values, idx_t most_rows, size_t threads) {
+  Tree(std::span<const T> values, size_t threads) {
     absl::c_copy(values, this->Allocate(values.size()).begin());
+    const auto build = [this](idx_t level, idx_t begin, idx_t end,
+                              idx_t run_length) {
+      this->BuildRuns(level, begin, end, run_length);
+    };
+    if (threads == 1) {
+      this->template VisitRuns<false>(1, 1, build);
+      return;
+    }
     std::vector<std::jthread> workers;
-    for (size_t i = 0; i < threads; ++i) {
-      workers.emplace_back([this, most_rows] {
-        this->VisitRuns(
-          1, most_rows,
-          [this](idx_t level, idx_t begin, idx_t end, idx_t run_length) {
-            this->BuildRuns(level, begin, end, run_length);
-          });
+    for (size_t i = 0; i < 8; ++i) {
+      workers.emplace_back([this, threads, build] {
+        this->template VisitRuns<true>(1, threads, build);
       });
     }
   }
@@ -68,13 +69,14 @@ T RandomValue(std::mt19937_64& rng, uint64_t distinct) {
 }
 
 template<typename T>
-void CheckRuns(size_t rows, uint64_t distinct) {
-  SCOPED_TRACE(absl::StrCat("rows ", rows, ", distinct ", distinct));
+void CheckRuns(size_t rows, uint64_t distinct, size_t threads) {
+  SCOPED_TRACE(absl::StrCat("rows ", rows, ", distinct ", distinct,
+                            ", threads ", threads));
   std::mt19937_64 rng{rows ^ distinct};
   std::vector<T> values(rows);
   absl::c_generate(values, [&] { return RandomValue<T>(rng, distinct); });
-  const Tree<T> whole{values, Tree<T>::kWholeRuns, 1};
-  const Tree<T> parts{values, Tree<T>::kParts, 8};
+  const Tree<T> whole{values, 1};
+  const Tree<T> parts{values, threads};
   constexpr idx_t kFanout = Tree<T>::FANOUT;
   constexpr idx_t kCascading = Tree<T>::CASCADING;
   ASSERT_EQ(whole.tree.size(), parts.tree.size());
@@ -103,10 +105,12 @@ void CheckRuns(size_t rows, uint64_t distinct) {
 }
 
 TEST(MergeSortTreeTest, RunsMergedInPartsAreTheRunsMergedWhole) {
-  for (const size_t rows : {40000, 262145, 1300000}) {
-    for (const uint64_t distinct : {1UL, 100UL, 4000000000UL}) {
-      CheckRuns<uint32_t>(rows, distinct);
-      CheckRuns<std::tuple<idx_t, idx_t>>(rows, distinct);
+  for (const size_t rows : {900, 5000, 40000, 262145, 1300000}) {
+    for (const size_t threads : {2, 24, 192}) {
+      for (const uint64_t distinct : {1UL, 100UL, 4000000000UL}) {
+        CheckRuns<uint32_t>(rows, distinct, threads);
+        CheckRuns<std::tuple<idx_t, idx_t>>(rows, distinct, threads);
+      }
     }
   }
 }

@@ -194,6 +194,7 @@ class KeyColumns {
   void Reserve(size_t rows);
   void MakeRoom(size_t rows);
   void Append(const duckdb::DataChunk& keys);
+  void Reorder(size_t begin, std::span<const uint32_t> order);
   void DropRows();
   void Clear();
 

@@ -352,23 +352,32 @@ void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
 
 template<typename T, typename Less>
 bool FinishIfOrdered(T* items, size_t n, const Less& less) {
+  constexpr size_t kMostMoves = 8;
   size_t end = 1;
-  while (end < n && !less(items[end], items[end - 1])) {
-    ++end;
-  }
-  if (end >= n) {
-    return true;
-  }
-  if (end != 1) {
-    return false;
-  }
   while (end < n && less(items[end], items[end - 1])) {
     ++end;
   }
-  if (end != n) {
-    return false;
+  if (end >= n) {
+    std::reverse(items, items + n);
+    return true;
   }
-  std::reverse(items, items + n);
+  size_t moves = 0;
+  for (end = 1; end < n; ++end) {
+    if (!less(items[end], items[end - 1])) {
+      continue;
+    }
+    const T item = items[end];
+    size_t at = end;
+    do {
+      items[at] = items[at - 1];
+      --at;
+      ++moves;
+    } while (at != 0 && moves <= kMostMoves && less(item, items[at - 1]));
+    items[at] = item;
+    if (moves > kMostMoves) {
+      return false;
+    }
+  }
   return true;
 }
 

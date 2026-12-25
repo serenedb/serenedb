@@ -141,6 +141,12 @@ struct SortedPiece {
 
 class RowUnit {
  public:
+  enum class Rows : uint8_t {
+    Copied,
+    InBlocks,
+    Collected,
+  };
+
   RowUnit(const RowFormat& format, duckdb::Allocator& allocator);
 
   RowUnit(const RowUnit&) = delete;
@@ -156,7 +162,7 @@ class RowUnit {
   void Append(duckdb::DataChunk& rows, size_t expected_rows, bool streams);
   void Sort();
   uint64_t SortedRow(size_t at) const { return Row(_order[at]); }
-  SortedPiece TakeFirst(size_t count, bool streams, bool in_blocks);
+  SortedPiece TakeFirst(size_t count, bool streams, Rows rows);
   void Clear();
 
   void Shorten(SortedPiece& piece, size_t count);
@@ -191,6 +197,7 @@ class RowUnit {
   RowSlices _slices;
   ordering::SortBuffers _buffers;
   ScratchVector<uint32_t> _order;
+  bool _is_in_order = false;
 };
 
 }  // namespace irs

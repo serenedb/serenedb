@@ -1431,6 +1431,17 @@ idx_t CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, Vector &result, idx
 	return decode_data.position;
 }
 
+void CreateSortKeyHelpers::DecodeSortKeys(const std::span<const string_t> sort_keys, Vector &result,
+                                          const OrderModifiers modifiers) {
+	DecodeSortKeyVectorData vector_data(result.GetType(), modifiers);
+	std::vector<DecodeSortKeyData> decode_data;
+	decode_data.reserve(sort_keys.size());
+	for (const auto &sort_key : sort_keys) {
+		decode_data.emplace_back(sort_key);
+	}
+	DecodeSortKeyRecursive(decode_data.data(), vector_data, result, 0, sort_keys.size());
+}
+
 void CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
                                          const std::vector<OrderModifiers> &modifiers) {
 	DecodeSortKeyData decode_data(sort_key);

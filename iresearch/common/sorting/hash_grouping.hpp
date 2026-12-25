@@ -77,10 +77,10 @@ private:
 
 	enum Step : uint8_t {
 		SAMPLE,
-		ALLOCATE,
+		ALLOCATE_LOCATIONS,
 		LOCATE,
 		CHOOSE,
-		ORDER_BATCHES,
+		PREPARE_GROUPS,
 		GROUP,
 		MERGE,
 		PLACE,
@@ -113,7 +113,8 @@ private:
 
 	bool HasOrder() const;
 	bool TryGroup();
-	void Allocate();
+	void AllocateLocations();
+	void AllocateGroups();
 	void Locate(idx_t unit);
 	bool SortsFaster() const;
 	void OrderBatches();

@@ -215,40 +215,52 @@ void RowUnit::Sort() {
     ordering::KeySorter<BlockValues> sorter{
       BlockValues{Row(0), _format.Width()}, _format.PartsFor(_keys.Ranges()),
       _size};
-    sorter.Sort(0, _size, order, _buffers);
+    _is_in_order = sorter.Sort(0, _size, order, _buffers);
   } else {
-    KeyColumns::Sorter{_keys}.Sort(0, _size, order);
+    _is_in_order = KeyColumns::Sorter{_keys}.Sort(0, _size, order);
   }
 }
 
-SortedPiece RowUnit::TakeFirst(size_t count, bool streams, bool in_blocks) {
+SortedPiece RowUnit::TakeFirst(size_t count, bool streams, Rows rows) {
   constexpr size_t kMostMoved = 512;
   constexpr size_t kBlocks = 8;
   const auto row_of = [&](size_t at) { return SortedRow(at); };
-  const bool stay = _format.RowsStay() && 2 * count > _size && !in_blocks;
+  const bool in_blocks = rows == Rows::InBlocks;
+  const bool stay_together =
+    _is_in_order && count == _size && !_format.RowsStay() && !in_blocks;
+  const bool stay =
+    !stay_together && !in_blocks && 2 * count > _size &&
+    (_format.RowsStay() || rows == Rows::Collected);
   const size_t texts =
     stay || count == _size ? _heap.Used() : _format.HeapBytes(count, row_of);
   const bool moves_texts =
     in_blocks ||
-    (!stay && texts <= std::max(count * kMostMoved, _heap.Used() / 2));
+    (!stay && !stay_together &&
+     texts <= std::max(count * kMostMoved, _heap.Used() / 2));
   const bool holds_words =
+    rows != Rows::Collected &&
     count * _format.Width() + texts > count * ABSL_CACHELINE_SIZE;
   SortedPiece piece;
-  if (stay) {
-    piece.rows = std::exchange(_rows, {});
-    piece.addresses = {_allocator, count};
-    uint64_t* const addresses = piece.addresses.Data();
-    for (size_t i = 0; i < count; ++i) {
-      addresses[i] = row_of(i);
+  if (stay || stay_together) {
+    if (!_format.RowsStay()) {
+      _rows.front().Reallocate(_size * _format.Width());
     }
+    if (stay) {
+      piece.addresses = {_allocator, count};
+      uint64_t* const addresses = piece.addresses.Data();
+      for (size_t i = 0; i < count; ++i) {
+        addresses[i] = row_of(i);
+      }
+    }
+    piece.rows = std::exchange(_rows, {});
   } else if (in_blocks) {
     piece.block_bits = static_cast<uint32_t>(
       std::bit_width(std::max(count / kBlocks, size_t{1})));
     for (size_t begin = 0; begin < count; begin += piece.BlockRows()) {
       const auto block_row = [&](size_t at) { return SortedRow(begin + at); };
-      const size_t rows = std::min(piece.BlockRows(), count - begin);
+      const size_t size = std::min(piece.BlockRows(), count - begin);
       piece.rows.push_back(
-        CopyRows(rows, _format.HeapBytes(rows, block_row), streams, block_row));
+        CopyRows(size, _format.HeapBytes(size, block_row), streams, block_row));
     }
   } else {
     piece.rows.push_back(

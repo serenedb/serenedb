@@ -473,16 +473,36 @@ CREATE TABLE srt_bad (a TIMETZ[2]) SORTED BY (a);
 db error: ERROR: SORTED BY cannot use column "a" of type TIME WITH TIME ZONE[2]
 
 
-statement error
-CREATE TABLE srt_bad (a MAP(INTEGER, TIMETZ)) SORTED BY (a);
-----
-db error: ERROR: SORTED BY cannot use column "a" of type MAP(INTEGER, TIME WITH TIME ZONE)
+statement ok
+CREATE TABLE srt_zones (id INTEGER, a MAP(INTEGER, TIMETZ), b UNION(flags BIT, n INTEGER)) SORTED BY (a, b);
 
 
-statement error
-CREATE TABLE srt_bad (a UNION(flags BIT, n INTEGER)) SORTED BY (a);
+statement ok
+INSERT INTO srt_zones SELECT i, MAP {1: ('10:00:00+0' || i)::TIMETZ}, 10 - i FROM range(6) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_zones;
+
+
+query
+SELECT string_agg(id, ',' ORDER BY a) AS by_map, string_agg(id, ',' ORDER BY b) AS by_union FROM srt_zones;
 ----
-db error: ERROR: SORTED BY cannot use column "a" of type UNION(flags BIT, n INTEGER)
+by_map	by_union
+5,4,3,2,1,0	5,4,3,2,1,0
+
+
+query
+SELECT id FROM srt_zones ORDER BY a LIMIT 3;
+----
+id
+5
+4
+3
+
+
+statement ok
+DROP TABLE srt_zones;
 
 
 control substitution on

@@ -243,9 +243,15 @@ class RowGatherer {
                    std::span<const duckdb::data_ptr_t> next,
                    duckdb::DataChunk& to);
   void GatherColumn(size_t at, const duckdb::SelectionVector& rows,
-                    size_t count, duckdb::DataChunk& to);
+                    size_t count, duckdb::Vector& to);
   void GatherTexts(size_t begin, size_t count, size_t column, size_t words,
                    duckdb::Vector& to);
+  void DecodeColumn(size_t at, size_t order, size_t count, duckdb::Vector& to);
+
+  struct Decoded {
+    uint32_t at;
+    size_t order;
+  };
 
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
@@ -253,6 +259,8 @@ class RowGatherer {
   size_t _fetched = 0;
   std::vector<uint32_t> _sliced;
   std::vector<uint32_t> _nested;
+  std::vector<Decoded> _decoded;
+  duckdb::Vector _encoded{duckdb::LogicalType::BLOB};
   RowSlices _slices;
 };
 

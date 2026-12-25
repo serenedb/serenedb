@@ -796,6 +796,7 @@ inline FrameHeader SegmentFrames(const_data_ptr_t base,
 inline constexpr uint64_t kWalkedRunRows = 4;
 inline constexpr idx_t kRunBurst = 32;
 inline constexpr uint32_t kEntryBatch = 512;
+inline constexpr idx_t kFewRows = 4;
 
 static_assert(STANDARD_VECTOR_SIZE / kWalkedRunRows <= kEntryBatch);
 
@@ -849,6 +850,7 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
   [[no_unique_address]] typename R::Matches matches;
+  bool keeps_few = true;
 };
 
 template<typename R>
@@ -1156,12 +1158,14 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);
       if constexpr (requires(typename R::Value value) {
-                      scan.frames.NarrowBounds(start, start, value, value);
+                      scan.frames.NarrowBounds(start, start, true, value,
+                                               value);
                     }) {
         typename R::Value min;
         typename R::Value max;
         if (verdict == duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE &&
-            scan.frames.NarrowBounds(start, vector_count, min, max)) {
+            scan.frames.NarrowBounds(start, vector_count, scan.keeps_few, min,
+                                     max)) {
           verdict = VerdictOf(scan, scan.value_verdict, segment.stats.GetType(),
                               min, max, checker);
         }
@@ -1198,6 +1202,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     return;
   }
   FilterRows(sel, result, filter_state, vector_count, sel_count);
+  scan.keeps_few = sel_count <= kFewRows;
 }
 
 template<typename R>

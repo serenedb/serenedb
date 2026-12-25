@@ -3,7 +3,9 @@
 statement ok
 SET sdb_faults = 'force_external';
 
-include ../sdb/pg/simple/window_input_order.test
+include ../sdb/pg/simple/window_running_aggregates.test
+
+include ../sdb/pg/simple/window_partitions_without_order.test
 
 include ../any/duck/order/order_constant_keys.test
 

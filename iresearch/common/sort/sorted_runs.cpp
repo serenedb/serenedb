@@ -50,7 +50,9 @@ void SortedRuns::SortRun() {
     return;
   }
   uint32_t* const order = _order.get() + begin;
-  KeyColumns::Sorter{_keys}.Sort(begin, end, order);
+  if (!KeyColumns::Sorter{_keys}.Sort(begin, end, order)) {
+    _keys.Reorder(begin, {order, end - begin});
+  }
   for (size_t i = 0; i < end - begin; ++i) {
     order[i] += static_cast<uint32_t>(begin);
   }
@@ -63,7 +65,7 @@ size_t SortedRuns::Merge(std::span<uint32_t> to) {
     return 0;
   }
   if (!_merging) {
-    _merging.emplace(_keys.KeyParts(), _order.get(), _ends);
+    _merging.emplace(_keys.KeyParts(), _ends);
   }
   auto& next = _merging->next;
   size_t size = 0;

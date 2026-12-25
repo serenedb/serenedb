@@ -115,7 +115,14 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
 
 RowMerge::~RowMerge() {
   constexpr size_t kFewPieces = 64;
-  if (_pieces.size() > kFewPieces) {
+  constexpr size_t kFewBytes = size_t{1} << 26;
+  const auto is_large = [&] {
+    size_t bytes = 0;
+    return absl::c_any_of(_pieces, [&](const SortedPiece& piece) {
+      return (bytes += piece.Bytes()) > kFewBytes;
+    });
+  };
+  if (_pieces.size() > kFewPieces || (_pieces.size() > 1 && is_large())) {
     duckdb::ParallelDestroyTask<SortedPieces>::Schedule(
       duckdb::TaskScheduler::GetScheduler(_context), _pieces.begin(),
       _pieces.end(), _threads);

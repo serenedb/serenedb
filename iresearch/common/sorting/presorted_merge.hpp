@@ -68,11 +68,12 @@ struct PresortedRun {
 using KeyBorder = ordering::Border<ordering::WordRow>;
 
 struct PresortedSamples {
-  std::unique_ptr<KeyChunk> keys;
+  std::vector<std::unique_ptr<KeyChunk>> keys;
   std::vector<uint64_t> rows;
 
   KeyBorder At(size_t input, size_t i) const {
-    return {keys->Item(i), input, rows[i]};
+    return {keys[i / KeyChunk::kRows]->Item(i % KeyChunk::kRows), input,
+            rows[i]};
   }
 };
 
@@ -87,6 +88,8 @@ struct PresortedPartitionState {
 
 class PresortedMergeState {
  public:
+  static constexpr uint64_t kRowsPerRead = STANDARD_VECTOR_SIZE / 2;
+
   PresortedMergeState(
     const KeyLayout& layout,
     std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
@@ -101,6 +104,8 @@ class PresortedMergeState {
    public:
     using Item = ordering::WordRow;
     using Keys = KeyLayout::Keys;
+
+    static constexpr size_t kRowsPerRead = PresortedMergeState::kRowsPerRead;
 
     struct Cursor {
       size_t input;
@@ -128,6 +133,7 @@ class PresortedMergeState {
       return std::max(kLeast, kLeastOfInput * _cursors.size());
     }
 
+    size_t HeldEnd(size_t input, size_t row) const;
     Item At(size_t input, size_t row);
     std::optional<KeyBorder> Ahead(size_t input, size_t begin, size_t row);
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
@@ -155,7 +161,7 @@ class PresortedMergeState {
 
 class PresortedMerge {
  public:
-  static constexpr uint64_t kRowsPerRead = STANDARD_VECTOR_SIZE / 2;
+  static constexpr uint64_t kRowsPerRead = PresortedMergeState::kRowsPerRead;
 
   PresortedMerge(const std::vector<duckdb::LogicalType>& types,
                  const std::vector<duckdb::OrderModifiers>& modifiers,

@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include "iresearch/common/helper.hpp"
 #include <utility>
 #include "iresearch/common/printer.hpp"
@@ -17,6 +19,7 @@
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <memory>
@@ -173,9 +176,9 @@ struct MergeSortTree {
 	static constexpr auto CASCADING = C;
 
 protected:
-	static constexpr idx_t SUBTREE_LEVELS = 3;
 	static constexpr idx_t SUBTREE_ROWS = F * F * F;
-	static constexpr idx_t PART_ROWS = 8 * SUBTREE_ROWS;
+	static constexpr idx_t LEAST_TASK_ROWS = 4 * F * F;
+	static constexpr idx_t MOST_TASK_ROWS = 8 * SUBTREE_ROWS;
 
 	using Bounds = std::array<std::pair<OffsetType, OffsetType>, F>;
 
@@ -184,23 +187,27 @@ protected:
 		steps = std::make_unique<SharedSteps>(step_count);
 	}
 
-	template <typename V>
-	void VisitRuns(const idx_t first_level, const idx_t most_rows, V &&visit) {
+	template <bool CUTS_RUNS, typename V>
+	void VisitRuns(const idx_t first_level, const idx_t threads, V &&visit) {
 		const auto levels = tree.size();
-		steps->Run(0, irs::math::DivCeil64(count, SUBTREE_ROWS), [&](const idx_t subtree) {
-			const auto begin = subtree * SUBTREE_ROWS;
-			const auto end = std::min<idx_t>(begin + SUBTREE_ROWS, count);
+		static_assert(std::has_single_bit(F));
+		const auto share = std::bit_floor(std::clamp(count / threads, LEAST_TASK_ROWS, MOST_TASK_ROWS));
+		const idx_t subtree_levels = share < SUBTREE_ROWS ? 2 : 3;
+		const auto subtree_rows = std::min(share, SUBTREE_ROWS);
+		steps->Run(0, irs::math::DivCeil64(count, subtree_rows), [&](const idx_t subtree) {
+			const auto begin = subtree * subtree_rows;
+			const auto end = std::min<idx_t>(begin + subtree_rows, count);
 			idx_t run_length = first_level ? FANOUT : 1;
-			for (auto level = first_level; level < std::min<idx_t>(levels, SUBTREE_LEVELS + 1); ++level) {
+			for (auto level = first_level; level < std::min<idx_t>(levels, subtree_levels + 1); ++level) {
 				visit(level, begin, end, run_length);
 				run_length *= FANOUT;
 			}
 		});
-		auto run_length = SUBTREE_ROWS;
-		for (idx_t level = SUBTREE_LEVELS + 1; level < levels; ++level) {
+		auto run_length = subtree_levels == 2 ? F * F : SUBTREE_ROWS;
+		for (idx_t level = subtree_levels + 1; level < levels; ++level) {
 			run_length *= FANOUT;
-			const auto rows = std::min(run_length, most_rows);
-			steps->Run(level - SUBTREE_LEVELS, irs::math::DivCeil64(count, rows), [&](const idx_t part) {
+			const auto rows = CUTS_RUNS ? std::min(run_length, share) : run_length;
+			steps->Run(level - subtree_levels, irs::math::DivCeil64(count, rows), [&](const idx_t part) {
 				const auto begin = part * rows;
 				visit(level, begin, std::min<idx_t>(begin + rows, count), run_length);
 			});
@@ -316,10 +323,11 @@ template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
 void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext &context) {
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns(1, PART_ROWS, [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
-		context.InterruptCheck();
-		BuildRuns(level_idx, begin, end, run_length);
-	});
+	VisitRuns<true>(1, TaskScheduler::QueryThreads(context),
+	                [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
+		                context.InterruptCheck();
+		                BuildRuns(level_idx, begin, end, run_length);
+	                });
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>

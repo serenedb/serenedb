@@ -100,7 +100,7 @@ class SortedMerge {
     if constexpr (requires { source.Borders(_borders); }) {
       source.Borders(_borders);
       _has_borders = true;
-      _in_rounds = true;
+      _in_rounds = inputs > 1;
     }
     _cursors.clear();
     _cursors.reserve(inputs);
@@ -511,6 +511,9 @@ class SortedMerge {
         _in_rounds = !StretchesAreCheaper(size, most_stretches);
         _has_tree = false;
         _watch = {};
+        if (_largest_share == size) {
+          return {_taken.data(), size};
+        }
         const std::span spare{RoomFor(_spare, size), size};
         return {RadixSorter<Item, Keys>{_keys}.Sort(_taken.data(), spare, size),
                 size};
@@ -622,18 +625,27 @@ class SortedMerge {
     }
     if (at == 0) {
       const size_t known = _source.Known(cursor.input) - cursor.row;
-      _given = limit.item
-                 ? GallopIndex(
-                     loaded, known,
-                     [&](size_t i) {
-                       const size_t row = cursor.row + i;
-                       return GoesBefore(cursor, _source.At(cursor.input, row),
-                                         row, limit);
-                     },
-                     loaded)
-                 : known;
+      _given = limit.item ? CountStretch(cursor, loaded, known, limit) : known;
     }
     return 0;
+  }
+
+  size_t CountStretch(const Cursor& cursor, size_t loaded, size_t known,
+                      const Limit& limit) {
+    const auto precedes = [&](size_t i) {
+      const size_t row = cursor.row + i;
+      return GoesBefore(cursor, _source.At(cursor.input, row), row, limit);
+    };
+    if constexpr (kReadsAhead) {
+      const size_t held =
+        _source.HeldEnd(cursor.input, cursor.row) - cursor.row;
+      const size_t end = GallopIndex(loaded, held, precedes, loaded);
+      return end == held
+               ? GallopWithin(held, known, Source::kRowsPerRead, precedes)
+               : end;
+    } else {
+      return GallopIndex(loaded, known, precedes, loaded);
+    }
   }
 
   Source& _source;

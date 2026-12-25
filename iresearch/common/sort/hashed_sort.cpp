@@ -18,46 +18,6 @@
 
 namespace duckdb {
 
-class ScanPlaces {
-public:
-	explicit ScanPlaces(std::vector<HashGrouping::Batch> batches);
-
-	void Fill(idx_t row, idx_t count, int64_t *places) const;
-
-private:
-	struct Range {
-		idx_t begin;
-		idx_t place;
-	};
-
-	std::vector<Range> ranges;
-};
-
-ScanPlaces::ScanPlaces(std::vector<HashGrouping::Batch> batches) {
-	absl::c_stable_sort(batches, [](const auto &lhs, const auto &rhs) { return lhs.index < rhs.index; });
-	idx_t place = 0;
-	ranges.reserve(batches.size());
-	for (const auto &batch : batches) {
-		ranges.push_back({batch.begin, place});
-		place += batch.end - batch.begin;
-	}
-	absl::c_sort(ranges, [](const Range &lhs, const Range &rhs) { return lhs.begin < rhs.begin; });
-}
-
-void ScanPlaces::Fill(idx_t row, const idx_t count, int64_t *places) const {
-	const auto after =
-	    absl::c_upper_bound(ranges, row, [](const idx_t lhs, const Range &rhs) { return lhs < rhs.begin; });
-	auto range = NumericCast<idx_t>(after - ranges.begin()) - 1;
-	const auto end = row + count;
-	while (row < end) {
-		const auto range_end = range + 1 == ranges.size() ? end : std::min(end, ranges[range + 1].begin);
-		for (; row < range_end; ++row) {
-			*places++ = NumericCast<int64_t>(ranges[range].place + (row - ranges[range].begin));
-		}
-		++range;
-	}
-}
-
 //===--------------------------------------------------------------------===//
 // HashedSortGroup
 //===--------------------------------------------------------------------===//
@@ -73,7 +33,6 @@ public:
 	Sort &sort;
 	idx_t count = 0;
 	std::vector<HashGrouping::Batch> batches;
-	std::optional<ScanPlaces> places;
 
 	//	Source
 	std::unique_ptr<HashGrouping> grouping;
@@ -464,9 +423,6 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 			continue;
 		}
 
-		if (in_scan_order) {
-			hash_group->places.emplace(hash_group->batches);
-		}
 		if (group_in_memory && partition.SizeInBytes() <= max_group_size) {
 			hash_group->grouping =
 			    std::make_unique<HashGrouping>(client, *this, partition, std::move(hash_group->batches), max_sort_rows,
@@ -672,10 +628,8 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 	std::unique_ptr<LocalSinkState> sort_local;
 	TupleDataScanState scan;
 	DataChunk chunk;
-	DataChunk placed;
 	const auto chunks = partition.ChunkCount();
 	idx_t next = 0;
-	idx_t row = 0;
 	while (true) {
 		const auto begin = hash_group.next_chunk.fetch_add(SCAN_CHUNKS);
 		if (begin >= chunks) {
@@ -685,30 +639,14 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 			sort_local = sort->GetLocalSinkState(context);
 			partition.InitializeScan(scan, partition_ids);
 			partition.InitializeScanChunk(scan, chunk);
-			if (in_scan_order) {
-				auto types = payload_types;
-				types.push_back(LogicalType::BIGINT);
-				std::vector<bool> is_place(types.size());
-				is_place.back() = true;
-				placed.Initialize(gstate.allocator, types, is_place);
-			}
 		}
 		OperatorSinkInput sink {sort_global, *sort_local, finalize.interrupt_state};
 		for (; next < begin; ++next) {
-			row += partition.NextChunk(scan);
+			partition.NextChunk(scan);
 		}
 		for (; next < std::min(begin + SCAN_CHUNKS, chunks); ++next) {
 			partition.Scan(scan, chunk);
-			if (in_scan_order) {
-				placed.Reset();
-				for (idx_t column = 0; column < chunk.ColumnCount(); ++column) {
-					placed.data[column].Reference(chunk.data[column]);
-				}
-				hash_group.places->Fill(row, chunk.size(), FlatVector::GetDataMutable<int64_t>(placed.data.back()));
-				placed.SetChildCardinality(chunk.size());
-			}
-			sort->Sink(context, in_scan_order ? placed : chunk, sink);
-			row += chunk.size();
+			sort->Sink(context, chunk, sink);
 		}
 	}
 	if (!sort_local) {
@@ -781,9 +719,8 @@ HashedSort::Orders HashedSort::GenerateOrderings(const std::vector<std::unique_p
 HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                        const std::vector<BoundOrderByNode> &order_bys, const Types &input_types,
                        const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
-                       bool group_partitions, bool reads_row_order)
+                       bool group_partitions)
     : SortStrategy(input_types), estimated_cardinality(estimated_cardinality), group_partitions(group_partitions),
-      in_scan_order(reads_row_order && order_bys.empty()),
       orders(GenerateOrderings(partition_bys, order_bys, partition_stats)), partition_key_count(partition_bys.size()) {
 	can_bypass_single_key_sort = partition_key_count > 0 && order_bys.empty() && !group_partitions;
 	partition_key_types.reserve(partition_key_count);
@@ -803,7 +740,7 @@ HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<
 		partition_ids.emplace_back(i);
 	}
 
-	sort = CreateSort(client, orders, in_scan_order);
+	sort = CreateSort(client, orders);
 }
 
 std::unique_ptr<GlobalSinkState> HashedSort::GetGlobalSinkState(ClientContext &client) const {

@@ -38,8 +38,8 @@ public:
 	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	//! Whether we can perform the optimization on this operator
 	bool TryOptimize(LogicalOperator &op) const;
-	static bool OrderScan(ClientContext &context, LogicalOperator &child, const BoundColumnRefExpression &key,
-	                      OrderType order_type, OrderByNullType null_order);
+	static bool OrderScan(ClientContext &context, LogicalOperator &groups, const BoundColumnRefExpression &key,
+	                      OrderType order_type, OrderByNullType null_order, idx_t limit);
 	static GroupLimitOrder FindGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate, double needed_part);
 	static double EstimatePartRead(ClientContext &context, LogicalOperator &groups, const ColumnBinding &key,
 	                               const LogicalType &type, const OrderModifiers &modifiers, double needed_part);
@@ -56,7 +56,7 @@ private:
 	                                              const LogicalType &type, StorageIndex &storage_index);
 	// row_limit, row_offset, primary_order, logical_get, logical_limit
 	std::unique_ptr<RowGroupOrderOptions>
-	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset,
+	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset, optional_idx group_limit,
 	                               const BoundOrderByNode &primary_order, const LogicalGet &logical_get,
 	                               const StorageIndex &storage_index, LogicalLimit &logical_limit,
 	                               const bool single_order_key, const bool push_limit) const;

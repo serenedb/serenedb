@@ -33,15 +33,33 @@ inline double DrawsForDistinct(double distinct, double values) {
   return -values * std::log1p(-distinct / values);
 }
 
-inline double ValuesForDistinct(double distinct, double draws, double most) {
+template<typename IsTooFew>
+double LeastValues(double low, double high, const IsTooFew& is_too_few) {
   constexpr size_t kSteps = 48;
-  double low = distinct;
-  double high = most;
   for (size_t step = 0; step < kSteps; ++step) {
     const double middle = std::sqrt(low * high);
-    (ExpectedDistinct(middle, draws) < distinct ? low : high) = middle;
+    (is_too_few(middle) ? low : high) = middle;
   }
   return high;
+}
+
+inline double ValuesForDistinct(double distinct, double draws, double most) {
+  return LeastValues(distinct, most, [&](double values) {
+    return ExpectedDistinct(values, draws) < distinct;
+  });
+}
+
+struct DistinctSeen {
+  double distinct = 0;
+  double draws = 0;
+};
+
+inline double RareValues(const DistinctSeen& before, const DistinctSeen& now,
+                         double most) {
+  return LeastValues(now.distinct, most, [&](double values) {
+    return DrawsForDistinct(now.distinct, values) * before.draws >
+           DrawsForDistinct(before.distinct, values) * now.draws;
+  });
 }
 
 }  // namespace irs

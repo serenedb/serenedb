@@ -638,6 +638,7 @@ void IResearchSetScanOrder(
       .skipped_groups = options->row_group_offset,
       .skipped_null_groups = options->leading_null_group_offset,
       .row_limit = options->row_limit,
+      .group_limit = options->group_limit,
     };
   };
   if (options->row_group_offset != 0 ||

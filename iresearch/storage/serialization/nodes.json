@@ -1880,6 +1880,12 @@
         "name": "single_order_key",
         "type": "bool",
         "default": "true"
+      },
+      {
+        "id": 16485,
+        "name": "group_limit",
+        "type": "optional_idx",
+        "default": "optional_idx()"
       }
     ],
     "constructor": [
@@ -1891,7 +1897,8 @@
       "row_limit",
       "row_group_offset",
       "leading_null_group_offset",
-      "single_order_key"
+      "single_order_key",
+      "group_limit"
     ]
   },
   {

@@ -123,13 +123,16 @@ bool HashGrouping::TryGroup() {
 		return false;
 	}
 	const auto chunk_units = irs::math::DivCeil64(rows.ChunkCount() * STANDARD_VECTOR_SIZE, unit_rows);
-	steps.Run(ALLOCATE, 1, [&](idx_t) { Allocate(); });
+	steps.Run(ALLOCATE_LOCATIONS, 1, [&](idx_t) { AllocateLocations(); });
 	steps.Run(LOCATE, chunk_units, [&](const idx_t unit) { Locate(unit); });
 	steps.Run(CHOOSE, 1, [&](idx_t) { sorts_faster = SortsFaster(); });
 	if (sorts_faster) {
 		return false;
 	}
-	steps.Run(ORDER_BATCHES, 1, [&](idx_t) { OrderBatches(); });
+	steps.Run(PREPARE_GROUPS, 1, [&](idx_t) {
+		AllocateGroups();
+		OrderBatches();
+	});
 	steps.Run(GROUP, units, [&](const idx_t unit) { Group(unit); });
 	steps.Run(MERGE, 1, [&](idx_t) { Merge(); });
 	steps.Run(PLACE, units, [&](const idx_t unit) { Place(unit); });
@@ -148,12 +151,15 @@ bool HashGrouping::TryGroup() {
 	return !sorted_collided;
 }
 
-void HashGrouping::Allocate() {
+void HashGrouping::AllocateLocations() {
+	location_data = BufferAllocator::Get(client).Allocate(count * sizeof(data_ptr_t));
+	locations = reinterpret_cast<data_ptr_t *>(location_data.get());
+}
+
+void HashGrouping::AllocateGroups() {
 	auto &allocator = BufferAllocator::Get(client);
-	location_data = allocator.Allocate(count * sizeof(data_ptr_t));
 	group_data = allocator.Allocate(count * sizeof(uint32_t));
 	ordered_data = allocator.Allocate(count * sizeof(data_ptr_t));
-	locations = reinterpret_cast<data_ptr_t *>(location_data.get());
 	groups = reinterpret_cast<uint32_t *>(group_data.get());
 	ordered = reinterpret_cast<data_ptr_t *>(ordered_data.get());
 	tables.resize(units);

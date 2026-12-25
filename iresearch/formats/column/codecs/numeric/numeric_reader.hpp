@@ -549,7 +549,8 @@ class FrameReader {
   }
 
   IRS_FORCE_INLINE bool NarrowBounds(this auto& self, uint64_t row,
-                                     uint64_t count, T& min, T& max) {
+                                     uint64_t count, bool keeps_few, T& min,
+                                     T& max) {
     if constexpr (!std::remove_reference_t<decltype(self)>::kPacks) {
       return false;
     } else {
@@ -567,12 +568,28 @@ class FrameReader {
       const U mask = block.bits >= kMaxBits<U>
                        ? std::numeric_limits<U>::max()
                        : static_cast<U>((uint64_t{1} << block.bits) - 1);
-      if (mask > (block.delta ? self._bounds_limit / (kBlockValues - 1)
-                              : self._bounds_limit)) {
+      const bool is_narrow =
+        mask <= (block.delta ? self._bounds_limit / (kBlockValues - 1)
+                             : self._bounds_limit);
+      return (is_narrow && self.BlockBounds(row, count, min, max)) ||
+             (keeps_few && self.LeastOfBlocks(row, count, min, max));
+    }
+  }
+
+  IRS_FORCE_INLINE bool LeastOfBlocks(this auto& self, uint64_t row,
+                                      uint64_t count, T& min, T& max) {
+    auto least = std::numeric_limits<T>::max();
+    for (uint64_t at = row - row % kBlockValues, end = row + count; at < end;
+         at += kBlockValues) {
+      const auto block = self.BlockAt(at);
+      if (block.delta) {
         return false;
       }
-      return self.BlockBounds(row, count, min, max);
+      least = std::min(least, std::bit_cast<T>(static_cast<U>(block.base)));
     }
+    min = self.Scaled(std::bit_cast<U>(least));
+    max = std::numeric_limits<T>::max();
+    return true;
   }
 
   IRS_NO_INLINE bool BlockBounds(this auto& self, uint64_t row, uint64_t count,

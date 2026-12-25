@@ -33,8 +33,7 @@ public:
 
 	ClusteredSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	              const Orders &order_bys, const Types &input_types,
-	              const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
-	              bool reads_row_order);
+	              const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality);
 
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const final;
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const final;

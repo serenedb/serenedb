@@ -25,6 +25,7 @@ add_library(
     key_columns_test.cpp
     sort_test.cpp
     rank_selection_test.cpp
+    row_group_order_keys_test.cpp
     top_n_rows_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
@@ -76,6 +77,7 @@ add_library(
     connector/duckdb_search_filter_builder_test.cpp
     connector/duckdb_search_sink_writer_test.cpp
     connector/inet_terms_test.cpp
+    connector/least_keys_test.cpp
     connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp
     connector/pg_serialize_array_test.cpp

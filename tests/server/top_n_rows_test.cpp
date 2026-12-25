@@ -36,6 +36,9 @@
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <string>
@@ -165,6 +168,16 @@ class TopN {
     return rows;
   }
 
+  const irs::KeyedRows& Columns() const { return _columns; }
+
+  std::unique_ptr<duckdb::DataChunk> Batch(const Table& table) const {
+    auto batch = std::make_unique<duckdb::DataChunk>();
+    _columns.Initialize(duckdb::Allocator::DefaultAllocator(), *batch);
+    const auto& rows = *table.chunks.front();
+    _columns.Fill(rows, *OrdersOf(rows), *batch);
+    return batch;
+  }
+
   std::vector<std::string> KeysOf(const Table& table) const {
     std::vector<std::string> keys;
     keys.reserve(table.rows);
@@ -283,21 +296,77 @@ TEST(SortKeyBoundaryTest, ThreadsSeeTighterBounds) {
   EXPECT_FALSE(boundary.Key().HasValue());
   OnThreads(kThreads, [&](size_t worker) {
     BoundReader newest;
+    BoundReader without_waiting;
     std::string last = "~";
     for (size_t i = worker; i < kBounds; i += kThreads) {
       boundary.Update(duckdb::string_t{BoundKey(kBounds - i)});
+      without_waiting.TryRefresh(boundary.Key());
       newest.Refresh(boundary.Key());
       ASSERT_TRUE(newest);
       ASSERT_LE(*newest, last);
+      ASSERT_TRUE(!without_waiting || *newest <= *without_waiting);
       last = *newest;
     }
   });
+  BoundReader without_waiting;
+  EXPECT_TRUE(without_waiting.TryRefresh(boundary.Key()));
+  EXPECT_EQ(*boundary.Key().Newest(), *without_waiting);
+  EXPECT_FALSE(without_waiting.TryRefresh(boundary.Key()));
   EXPECT_LT(*boundary.Key().Newest(), BoundKey(kBounds / 32));
   boundary.Reset();
   EXPECT_FALSE(boundary.Key().HasValue());
   const auto widest = BoundKey(kBounds);
   boundary.Update(duckdb::string_t{widest});
   EXPECT_EQ(widest, *boundary.Key().Newest());
+}
+
+TEST(DynamicFilterTest, OnlyATighterValueReplacesTheLast) {
+  struct Case {
+    duckdb::ExpressionType comparison;
+    int64_t tightest;
+  };
+  for (const auto& [comparison, tightest] :
+       {Case{duckdb::ExpressionType::COMPARE_LESSTHAN, 3},
+        Case{duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO, 3},
+        Case{duckdb::ExpressionType::COMPARE_GREATERTHAN, 9},
+        Case{duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO, 9}}) {
+    duckdb::DynamicFilterData filter{comparison, LogicalType::BIGINT};
+    for (const int64_t value : {5, 7, 3, 9, 4}) {
+      filter.SetValue(Value::BIGINT(value));
+    }
+    filter.SetValue(Value{LogicalType::BIGINT});
+    EXPECT_EQ(Value::BIGINT(tightest), filter.Constant().Newest());
+    filter.Reset();
+    EXPECT_FALSE(filter.Constant().HasValue());
+    filter.SetValue(Value::BIGINT(6));
+    EXPECT_EQ(Value::BIGINT(6), filter.Constant().Newest());
+  }
+}
+
+TEST(SortKeyBoundaryTest, TheFilterEndsWithTheTightestBound) {
+  constexpr size_t kThreads = 8;
+  constexpr int64_t kValues = 20000;
+  const auto filter = std::make_shared<duckdb::DynamicFilterData>(
+    duckdb::ExpressionType::COMPARE_LESSTHAN, LogicalType::BIGINT);
+  const duckdb::OrderModifiers modifiers{duckdb::OrderType::ASCENDING,
+                                         duckdb::OrderByNullType::NULLS_LAST};
+  for (size_t round = 0; round != 20; ++round) {
+    SCOPED_TRACE(round);
+    duckdb::SortKeyBoundary boundary{LogicalType::BIGINT, modifiers, filter};
+    OnThreads(kThreads, [&](size_t worker) {
+      duckdb::Vector value{LogicalType::BIGINT, 1};
+      duckdb::Vector key{LogicalType::BLOB, 1};
+      for (int64_t i = kValues - static_cast<int64_t>(worker); i > 0;
+           i -= kThreads) {
+        value.SetValue(0, Value::BIGINT(i));
+        duckdb::CreateSortKeyHelpers::CreateSortKey(value, 1, modifiers, key);
+        boundary.Update(duckdb::FlatVector::GetData<duckdb::string_t>(key)[0]);
+      }
+    });
+    EXPECT_EQ(1, filter->Constant().Newest()->GetValue<int64_t>());
+    boundary.Reset();
+    EXPECT_FALSE(filter->Constant().HasValue());
+  }
 }
 
 TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
@@ -319,6 +388,64 @@ TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
   boundary.Reset();
   EXPECT_EQ("none", bound_after({{"c", 15}}));
   EXPECT_EQ("d", bound_after({{"d", 1}}));
+}
+
+TEST(BatchKeysTest, FirstRowsAndGroupsOfABatch) {
+  constexpr auto kDescending = duckdb::OrderType::DESCENDING;
+  constexpr auto kNullsFirst = duckdb::OrderByNullType::NULLS_FIRST;
+  const std::vector<std::vector<Order>> orders{
+    {{kNumber}},
+    {{kNumber, kDescending, kNullsFirst}, {kText}},
+    {{kText, kDescending}},
+    {{kList}, {kNumber}},
+  };
+  Rng rng{17};
+  for (const auto& order : orders) {
+    for (const uint64_t distinct : {3, 400, 1'000'000}) {
+      for (const size_t limit : {1, 10, 700, 5000}) {
+        SCOPED_TRACE(absl::StrCat("order ", order[0].column, ", ", distinct,
+                                  " values, limit ", limit));
+        const auto table = MakeTable(STANDARD_VECTOR_SIZE, distinct, rng);
+        const TopN top{order, limit};
+        const auto keys = top.KeysOf(table);
+        auto sorted = keys;
+        absl::c_sort(sorted);
+        const size_t kept = std::min(limit, keys.size());
+        const auto batch = top.Batch(table);
+        irs::BatchKeys of_batch{top.Columns(), limit};
+        const auto key_of = [&](const irs::ordering::WordRow& item) {
+          return keys[item.row];
+        };
+
+        const auto first = of_batch.SelectFirst(*batch);
+        std::vector<std::string> selected;
+        absl::c_transform(first, std::back_inserter(selected), key_of);
+        absl::c_sort(selected);
+        ASSERT_TRUE(std::equal(selected.begin(), selected.end(), sorted.begin(),
+                               sorted.begin() + kept));
+
+        std::vector<std::string> in_order;
+        for (const auto row : of_batch.SortFirst(*batch, 0)) {
+          in_order.push_back(keys[row]);
+        }
+        ASSERT_EQ(selected, in_order);
+
+        const auto groups = of_batch.RowsOfFirstGroups(*batch);
+        std::vector<std::string> of_groups;
+        absl::c_transform(groups, std::back_inserter(of_groups), key_of);
+        absl::c_sort(of_groups);
+        ASSERT_TRUE(std::equal(of_groups.begin(), of_groups.end(),
+                               sorted.begin(),
+                               sorted.begin() + of_groups.size()));
+        if (of_groups.size() != sorted.size()) {
+          ASSERT_LT(of_groups.back(), sorted[of_groups.size()]);
+          of_groups.erase(std::ranges::unique(of_groups).begin(),
+                          of_groups.end());
+          ASSERT_LT(limit, of_groups.size());
+        }
+      }
+    }
+  }
 }
 
 TEST(TopNRowsTest, KeepsTheFirstRowsOfAllThreads) {

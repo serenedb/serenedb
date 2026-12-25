@@ -26,7 +26,9 @@
 #include <absl/container/btree_map.h>
 #include <absl/synchronization/mutex.h>
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -45,9 +47,11 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
+#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/group_limit.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
 
@@ -151,19 +155,47 @@ class LimitedGroups {
   ABSL_CACHELINE_ALIGNED std::atomic<uint64_t> _state{0};
 };
 
+template<typename T>
+class SharedSlots {
+ public:
+  using Slot = std::atomic<T>;
+
+  SharedSlots(duckdb::Allocator& allocator, size_t least_slots)
+    : _mask{std::bit_ceil(least_slots) - 1},
+      _data{allocator.TryAllocateHuge((_mask + 1) * sizeof(Slot))},
+      _slots{reinterpret_cast<Slot*>(_data.get())} {}
+
+  Slot& At(size_t i) const { return _slots[i & _mask]; }
+
+  void ClearTogether() {
+    constexpr size_t kUnitSlots = (size_t{1} << 17) / sizeof(Slot);
+    const size_t slots = _mask + 1;
+    _steps.Run(0, math::DivCeil64(slots, kUnitSlots), [&](size_t unit) {
+      const size_t begin = unit * kUnitSlots;
+      std::uninitialized_value_construct_n(_slots + begin,
+                                           std::min(kUnitSlots, slots - begin));
+    });
+  }
+
+ private:
+  ABSL_CACHELINE_ALIGNED const size_t _mask;
+  duckdb::AllocatedData _data;
+  Slot* const _slots;
+  duckdb::SharedSteps _steps{1};
+};
+
 class CountedGroups : public LimitedGroups {
  public:
   CountedGroups(duckdb::Allocator& allocator, size_t most);
 
+  void Prepare() { _words.ClearTogether(); }
   void Expect(duckdb::hash_t hash) const;
+  void ExpectNew(duckdb::hash_t hash) const;
+  bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
 
  private:
-  using Word = std::atomic<uint64_t>;
-
-  ABSL_CACHELINE_ALIGNED const size_t _mask;
-  duckdb::AllocatedData _data;
-  Word* const _words;
+  SharedSlots<uint64_t> _words;
 };
 
 class SharedGroups : public LimitedGroups {
@@ -171,14 +203,18 @@ class SharedGroups : public LimitedGroups {
   SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
 
   static size_t MostGroups(size_t most, size_t threads);
+
+  void Prepare() { _tags.ClearTogether(); }
+  bool IsUnused() const { return _is_unused.load(std::memory_order_relaxed); }
+  void StayUnused() { _is_unused.store(true, std::memory_order_relaxed); }
   void Expect(duckdb::hash_t hash) const;
+  void ExpectNew(duckdb::hash_t hash) const;
+  bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
   size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
                      duckdb::SelectionVector& sel) const;
 
  private:
-  using Slot = std::atomic<uint16_t>;
-
   static constexpr uint16_t kFree = 0;
   static constexpr uint16_t kRefused = 2;
 
@@ -187,9 +223,8 @@ class SharedGroups : public LimitedGroups {
   }
   static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
 
-  ABSL_CACHELINE_ALIGNED const size_t _mask;
-  duckdb::AllocatedData _data;
-  Slot* const _slots;
+  SharedSlots<uint16_t> _tags;
+  std::atomic<bool> _is_unused{false};
 };
 
 class CountingRound {
@@ -197,6 +232,7 @@ class CountingRound {
   CountingRound(duckdb::Allocator& allocator, size_t limit,
                 duckdb::SortKeyBoundary& boundary);
 
+  void Prepare() { _few.Prepare(); }
   bool IsFull() const { return _is_full.load(std::memory_order_relaxed); }
   void MarkNew(std::span<const duckdb::hash_t> hashes,
                std::span<uint8_t> is_new, std::vector<size_t>& refused);
@@ -382,7 +418,8 @@ class BoundedGroups {
   };
 
   struct NewGroups {
-    SortedBatch sorted;
+    std::span<ordering::WordRow> rows;
+    size_t rows_before_last_key;
     std::string first_key;
     std::string last_key;
   };
@@ -394,11 +431,11 @@ class BoundedGroups {
   bool HasEnoughNewGroups(duckdb::GroupedAggregateHashTable& table) const;
   template<typename Use>
   void VisitKeys(duckdb::GroupedAggregateHashTable& table, Use use);
-  NewGroups SortNewGroups(duckdb::GroupedAggregateHashTable& table);
+  NewGroups FindNewGroups(duckdb::GroupedAggregateHashTable& table);
   void Count(const NewGroups& groups);
-  size_t DistinctGroups(std::span<const duckdb::sel_t> rows);
+  size_t DistinctGroups(std::span<const ordering::WordRow> rows);
   bool CountInRange(const NewGroups& groups);
-  void CountByHash(const SortedBatch& sorted);
+  void CountByHash(std::span<ordering::WordRow> rows);
   void NoteKeys(const NewGroups& groups);
 
   duckdb::Allocator& _allocator;
@@ -429,8 +466,9 @@ class BoundedGroups {
   ScratchVector<duckdb::hash_t> _hashes;
   ScratchVector<duckdb::hash_t> _counted;
   std::vector<GroupCounter::Step> _steps;
+  std::vector<size_t> _ranks;
   std::vector<uint64_t> _seen;
-  BatchSorter _sorter;
+  BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;
@@ -469,7 +507,7 @@ class ChunkPart {
 
 class FirstGroups {
  public:
-  FirstGroups(SharedGroups& first, size_t threads);
+  FirstGroups(SharedGroups& first, size_t threads, size_t expected_rows);
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
@@ -477,12 +515,20 @@ class FirstGroups {
   size_t OfferedRows() const { return _offered; }
 
  private:
+  void AddAndLook(duckdb::GroupedAggregateHashTable& table,
+                  duckdb::DataChunk& groups, duckdb::DataChunk& payload,
+                  const std::vector<duckdb::idx_t>& filter);
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
                 duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                 const std::vector<duckdb::idx_t>& filter);
 
   SharedGroups& _first;
+  const double _least_new_part;
+  std::unique_ptr<duckdb::AggregateHTLookupState> _lookup;
+  size_t _looked_at = 0;
+  size_t _new = 0;
   size_t _offered = 0;
+  size_t _unchecked_chunks = 0;
   GrowingSteps _steps;
   ChunkPart _groups;
   ChunkPart _payload;

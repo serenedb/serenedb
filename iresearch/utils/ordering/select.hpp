@@ -63,8 +63,16 @@ void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit,
   const T* ancestor = nullptr;
   while (n > kSmallSort) {
     if (limit == 0) {
-      std::make_heap(items, items + n, less);
-      std::sort_heap(items, items + n, less);
+      T* const end = items + nth + 1;
+      std::make_heap(items, end, less);
+      for (T* item = end; item != items + n; ++item) {
+        if (less(*item, *items)) {
+          std::pop_heap(items, end, less);
+          std::swap(*item, end[-1]);
+          std::push_heap(items, end, less);
+        }
+      }
+      std::pop_heap(items, end, less);
       return;
     }
     size_t pivot;
@@ -159,6 +167,20 @@ void SelectRows(WordRow* items, size_t n, size_t nth, const Keys& keys) {
   for (WordRow& row : tied) {
     row.word = tied_word;
   }
+}
+
+template<typename Keys>
+void SelectEach(WordRow* items, size_t n, std::span<const size_t> ranks,
+                const Keys& keys, size_t before = 0) {
+  if (ranks.empty()) {
+    return;
+  }
+  const size_t middle = ranks.size() / 2;
+  const size_t nth = ranks[middle] - before;
+  SelectRows(items, n, nth, keys);
+  SelectEach(items, nth, ranks.first(middle), keys, before);
+  SelectEach(items + nth + 1, n - nth - 1, ranks.subspan(middle + 1), keys,
+             before + nth + 1);
 }
 
 }  // namespace irs::ordering

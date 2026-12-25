@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <span>
 
 #include "iresearch/utils/ordering/merge_ranges.hpp"
@@ -34,14 +36,17 @@ namespace detail {
 
 inline constexpr size_t kLeastPieces = 4;
 
+template<typename T>
+using Pieces = absl::InlinedVector<std::span<T>, kLeastPieces>;
+
 template<typename T, typename Less>
-absl::InlinedVector<std::span<T>, kLeastPieces> OrderedPieces(
-  std::span<T> items, Less less) {
-  constexpr size_t kItemsPerPiece = 64;
+Pieces<T> OrderedPieces(std::span<T> items, size_t items_per_piece, Less less) {
+  constexpr size_t kPiecesAhead = 16;
   const size_t n = items.size();
-  absl::InlinedVector<std::span<T>, kLeastPieces> pieces;
+  const size_t least = kLeastPieces + n / (kPiecesAhead * items_per_piece);
+  Pieces<T> pieces;
   for (size_t begin = 0; begin != n;) {
-    if (pieces.size() == kLeastPieces + begin / kItemsPerPiece) {
+    if (pieces.size() >= least + begin / items_per_piece) {
       return {};
     }
     size_t end = begin + 1;
@@ -60,21 +65,54 @@ absl::InlinedVector<std::span<T>, kLeastPieces> OrderedPieces(
   return pieces;
 }
 
+template<typename T>
+std::unique_ptr<T[]> SetAsideForMerge(std::span<T> items, std::span<T> spare,
+                                      Pieces<T>& pieces) {
+  auto& largest = *absl::c_max_element(
+    pieces,
+    [](const auto& lhs, const auto& rhs) { return lhs.size() < rhs.size(); });
+  const size_t rest = items.size() - largest.size();
+  std::unique_ptr<T[]> room;
+  if (rest > spare.size()) {
+    room = std::make_unique_for_overwrite<T[]>(rest);
+  }
+  T* to = room ? room.get() : spare.data();
+  for (auto& piece : pieces) {
+    if (&piece != &largest) {
+      std::copy_n(piece.data(), piece.size(), to);
+      piece = {to, piece.size()};
+      to += piece.size();
+    }
+  }
+  std::copy_backward(largest.begin(), largest.end(), items.end());
+  largest = items.subspan(rest);
+  return room;
+}
+
 }  // namespace detail
 
 template<typename T, typename Keys>
-T* JoinOrderedPieces(T* items, T* spare, size_t n, Keys keys) {
+T* JoinOrderedPieces(T* items, std::span<T> spare, size_t n, Keys keys) {
+  constexpr size_t kItemsPerPiece = 64;
+  constexpr size_t kPiecesInPlace = 64;
+  const bool has_room = n <= spare.size();
   const auto less = keys.LessFrom(0);
-  auto pieces = detail::OrderedPieces(std::span{items, n}, less);
+  auto pieces = detail::OrderedPieces(
+    std::span{items, n}, has_room ? kItemsPerPiece : n / kPiecesInPlace + 1,
+    less);
   if (pieces.size() < 2) {
     return pieces.empty() ? nullptr : items;
   }
+  const auto room =
+    has_room ? nullptr
+             : detail::SetAsideForMerge(std::span{items, n}, spare, pieces);
   UnstableSort(std::span{pieces}, [&](std::span<T> lhs, std::span<T> rhs) {
     return less(lhs.front(), rhs.front()) ||
            (!less(rhs.front(), lhs.front()) && less(lhs.back(), rhs.back()));
   });
-  MergeRanges(std::span<const std::span<T>>{pieces}, spare, keys);
-  return spare;
+  T* const to = has_room ? spare.data() : items;
+  MergeRanges(std::span<const std::span<T>>{pieces}, to, keys);
+  return to;
 }
 
 }  // namespace irs::ordering

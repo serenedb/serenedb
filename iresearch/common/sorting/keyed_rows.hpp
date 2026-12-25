@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -77,6 +78,7 @@ class KeyedRows {
     return _key_modifiers;
   }
   const std::vector<KeyRange>& KeyRanges() const { return _key_ranges; }
+  std::optional<size_t> EncodedOrder(size_t column) const;
 
   void Initialize(duckdb::Allocator& allocator, duckdb::DataChunk& rows) const;
   void Fill(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,

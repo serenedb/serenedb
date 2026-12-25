@@ -14,6 +14,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_replace.h>
 
+#include <span>
+
 namespace duckdb {
 
 class Expression;
@@ -62,6 +64,7 @@ struct CreateSortKeyHelpers {
 	static void CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
 	static bool IsNullSortKey(const_data_ptr_t data, OrderByNullType null_order);
 	static idx_t DecodeSortKey(string_t sort_key, Vector &result, idx_t result_idx, OrderModifiers modifiers);
+	static void DecodeSortKeys(std::span<const string_t> sort_keys, Vector &result, OrderModifiers modifiers);
 	static void DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
 	                          const std::vector<OrderModifiers> &modifiers);
 	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers);

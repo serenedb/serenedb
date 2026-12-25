@@ -253,14 +253,17 @@ bool CollationBinding::PushCollation(ClientContext &context, std::unique_ptr<Exp
 		}
 		return true;
 	}
+	const auto is_sort_key = type == CollationType::SORT_KEY_COLLATIONS;
 	switch (sql_type.id()) {
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
-	case LogicalTypeId::UNION:
 		return PushStructCollation(context, source, sql_type, type);
+	case LogicalTypeId::UNION:
+		return !is_sort_key && PushStructCollation(context, source, sql_type, type);
 	case LogicalTypeId::LIST:
-	case LogicalTypeId::MAP:
 		return PushNestedCollation(context, source, ListType::GetChildType(sql_type), type);
+	case LogicalTypeId::MAP:
+		return !is_sort_key && PushNestedCollation(context, source, ListType::GetChildType(sql_type), type);
 	case LogicalTypeId::ARRAY:
 		return PushNestedCollation(context, source, ArrayType::GetChildType(sql_type), type);
 	default:

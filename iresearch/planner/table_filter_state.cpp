@@ -666,7 +666,7 @@ public:
 
 private:
 	void Refresh() {
-		if (!constant.Refresh(filter_data->Constant())) {
+		if (!constant.TryRefresh(filter_data->Constant())) {
 			return;
 		}
 		if (!constant || constant->type() != column_type) {

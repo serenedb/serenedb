@@ -35,6 +35,7 @@ public:
 	//! How many groups the operators above take, and by which key if not just any
 	GroupLimit group_limit;
 
+	bool LimitSavesRows(idx_t limit) const;
 	void LimitGroups(idx_t limit);
 	void LimitGroups(idx_t limit, idx_t column, OrderModifiers order);
 	bool StopsAtLimit() const {

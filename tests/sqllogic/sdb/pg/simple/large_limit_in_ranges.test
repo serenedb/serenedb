@@ -1,0 +1,90 @@
+# An ORDER BY with a LIMIT of millions of rows over a table stored in that order is sorted range by range. The ranges are chosen
+# early in planning, and what later steps change in the plan must not change the result.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE series WITH (row_group_size = 8192, compaction_interval = 0) AS
+SELECT i AS id, i // 3 AS k, (i * 7919 % 1000)::INTEGER AS v, 'n' || i % 10 AS name FROM range(9000000) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v, k + 1 AS moved FROM series ORDER BY k LIMIT 6000000;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=6000000) Limit: 6000000
+  PROJECTION (est=9000000) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
+    UNION
+      ORDER_BY (est=3932160) Order By: #2 ASC
+        PROJECTION (est=3932160) Projections: CAST(v AS SMALLINT), CAST(moved AS INTEGER), k
+          IRESEARCH_SCAN (est=3932160) Table: series; Projections: v, k; Column Filter: (k < 1310720)
+      ORDER_BY (est=3932160) Order By: #2 ASC
+        PROJECTION (est=3932160) Projections: CAST(v AS SMALLINT), CAST(moved AS INTEGER), k
+          IRESEARCH_SCAN (est=3932160) Table: series; Projections: v, k; Column Filter: ((k >= 1310720) AND (k < 2621440))
+      ORDER_BY (est=1135680) Order By: #2 ASC
+        PROJECTION (est=1135680) Projections: CAST(v AS SMALLINT), CAST(moved AS INTEGER), k
+          IRESEARCH_SCAN (est=1135680) Table: series; Projections: v, k; Column Filter: (k >= 2621440)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT name, k FROM series ORDER BY k DESC, v LIMIT 6000000 OFFSET 100;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=6000000) Limit: 6000000; Offset: 100
+  PROJECTION (est=9000000) Projections: __internal_decompress_string(#0), #1
+    UNION
+      ORDER_BY (est=1135680) Order By: k DESC, #2 ASC
+        PROJECTION (est=1135680) Projections: __internal_compress_string_uinteger(name), k, CAST(v AS SMALLINT)
+          IRESEARCH_SCAN (est=1135680) Table: series; Projections: name, k, v; Column Filter: (k >= 2621440)
+      ORDER_BY (est=3932160) Order By: k DESC, #2 ASC
+        PROJECTION (est=3932160) Projections: __internal_compress_string_uinteger(name), k, CAST(v AS SMALLINT)
+          IRESEARCH_SCAN (est=3932160) Table: series; Projections: name, k, v; Column Filter: ((k >= 1310720) AND (k < 2621440))
+      ORDER_BY (est=3932160) Order By: k DESC, #2 ASC
+        PROJECTION (est=3932160) Projections: __internal_compress_string_uinteger(name), k, CAST(v AS SMALLINT)
+          IRESEARCH_SCAN (est=3932160) Table: series; Projections: name, k, v; Column Filter: (k < 1310720)
+
+
+control substitution on
+
+
+foreach size 3000000 6000000
+
+
+query
+SELECT count(*) = ${size} AS as_many, count(*) FILTER (WHERE k = (place - 1) // 3) = ${size} AS in_order, max(k) = ${size} // 3 - 1 AS to_the_last
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT k, v FROM series ORDER BY k LIMIT ${size}) q) p;
+----
+as_many	in_order	to_the_last
+t	t	t
+
+
+query
+SELECT count(*) = ${size} AS as_many, count(*) FILTER (WHERE moved = (place - 1) // 3 + 1) = ${size} AS in_order, sum(v) = (SELECT sum(v) FROM series WHERE id < ${size}) AS same_rows
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT v, k + 1 AS moved FROM series ORDER BY k LIMIT ${size}) q) p;
+----
+as_many	in_order	same_rows
+t	t	t
+
+
+query
+SELECT count(*) = ${size} AS as_many, count(*) FILTER (WHERE k = 2999999 - (place + 99) // 3) = ${size} AS in_order, count(DISTINCT name) AS names
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT name, k FROM series ORDER BY k DESC, v LIMIT ${size} OFFSET 100) q) p;
+----
+as_many	in_order	names
+t	t	10
+
+
+endloop
+
+
+control substitution off
+
+
+statement ok
+DROP TABLE series;
+
+
+statement ok
+RESET threads;

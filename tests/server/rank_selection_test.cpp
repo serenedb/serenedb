@@ -107,6 +107,14 @@ TEST_F(RankSelectionTest, IntegersOfEveryWidth) {
   CheckEveryMix<int64_t>([&] { return static_cast<int64_t>(_rng()); });
 }
 
+TEST_F(RankSelectionTest, ManySmallIntegersCountedByManyThreads) {
+  std::vector<int16_t> values(1'700'000);
+  absl::c_generate(values, [&] { return static_cast<int16_t>(_rng()); });
+  Check(values);
+  absl::c_generate(values, [&] { return static_cast<int16_t>(_rng() % 3); });
+  Check(values);
+}
+
 TEST_F(RankSelectionTest, FloatingPointsWithNaNAndInfinity) {
   CheckEveryMix<double>([&] {
     switch (_rng() % 8) {

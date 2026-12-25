@@ -240,8 +240,12 @@ RowGatherer::RowGatherer(const RowFormat& format,
   duckdb::TupleDataCollection::InitializeChunkState(
     _state, format.Columns().Types(), std::move(columns));
   for (uint32_t i = 0; i < _state.column_ids.size(); ++i) {
-    const auto type =
-      format.Columns().Types()[_state.column_ids[i]].InternalType();
+    const auto column = _state.column_ids[i];
+    if (const auto order = format.Columns().EncodedOrder(column)) {
+      _decoded.push_back({i, *order});
+      continue;
+    }
+    const auto type = format.Columns().Types()[column].InternalType();
     const bool is_sliced =
       duckdb::TypeIsConstantSize(type) || type == duckdb::PhysicalType::VARCHAR;
     (is_sliced ? _sliced : _nested).push_back(i);
@@ -280,7 +284,10 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
   }
   _fetched = next.size();
   for (const uint32_t i : _nested) {
-    GatherColumn(i, all, count, to);
+    GatherColumn(i, all, count, to.data[i]);
+  }
+  for (const auto& [at, order] : _decoded) {
+    DecodeColumn(at, order, count, to.data[at]);
   }
   to.SetChildCardinality(count);
 }
@@ -308,16 +315,24 @@ void RowGatherer::GatherSlice(size_t begin, size_t count,
     if (const size_t words = _format.Columns().TextWords(column); words != 0) {
       GatherTexts(begin, count, column, words, to.data[i]);
     } else {
-      GatherColumn(i, slice, count, to);
+      GatherColumn(i, slice, count, to.data[i]);
     }
   }
 }
 
 void RowGatherer::GatherColumn(size_t at, const duckdb::SelectionVector& rows,
-                               size_t count, duckdb::DataChunk& to) {
+                               size_t count, duckdb::Vector& to) {
   _format.Rows().Gather(_state.row_locations, rows, count,
-                        _state.column_ids[at], to.data[at], rows,
+                        _state.column_ids[at], to, rows,
                         _state.cached_cast_vectors[at].get());
+}
+
+void RowGatherer::DecodeColumn(size_t at, size_t order, size_t count,
+                               duckdb::Vector& to) {
+  GatherColumn(at, *FlatVector::IncrementalSelectionVector(), count, _encoded);
+  duckdb::CreateSortKeyHelpers::DecodeSortKeys(
+    {FlatVector::GetData<duckdb::string_t>(_encoded), count}, to,
+    _format.Columns().OrderModifiers()[order]);
 }
 
 void RowGatherer::GatherTexts(size_t begin, size_t count, size_t column,

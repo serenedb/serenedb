@@ -21,15 +21,14 @@
 #include "iresearch/common/sorting/known_rows.hpp"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <mutex>
 #include <span>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/select.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -74,8 +73,8 @@ void KnownRows::Reset() {
   _unpublished = 0;
 }
 
-std::span<ordering::WordRow> BatchSorter::Load(const duckdb::DataChunk& rows,
-                                               size_t begin) {
+std::span<ordering::WordRow> BatchKeys::Load(const duckdb::DataChunk& rows,
+                                             size_t begin) {
   SDB_ASSERT(begin < rows.size());
   const auto columns = _columns.Keys();
   for (size_t i = 0; i < columns.size(); ++i) {
@@ -91,60 +90,77 @@ std::span<ordering::WordRow> BatchSorter::Load(const duckdb::DataChunk& rows,
   return items;
 }
 
-std::span<const ordering::WordRow> BatchSorter::RowsOfFirstGroups(
+std::span<ordering::WordRow> BatchKeys::SelectFirst(
   const duckdb::DataChunk& rows) {
+  const auto items = Load(rows, 0);
+  if (items.size() <= _limit) {
+    return items;
+  }
+  ordering::SelectRows(items.data(), items.size(), _limit - 1,
+                       _keys.SortKeys());
+  return items.first(_limit);
+}
+
+void BatchKeys::Split(std::span<ordering::WordRow> rows,
+                      std::span<const size_t> ranks) const {
+  ordering::SelectEach(rows.data(), rows.size(), ranks, _keys.SortKeys());
+}
+
+std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
+  const duckdb::DataChunk& rows) {
+  constexpr size_t kWordBits = 64;
+  constexpr size_t kSeenBits = 16;
+  constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
   const auto items = Load(rows, 0);
   const auto keys = _keys.SortKeys();
   const auto is_less = keys.LessFrom(0);
+  std::array<uint64_t, (size_t{1} << kSeenBits) / kWordBits> seen{};
   size_t groups = 0;
-  size_t sorted = 0;
-  for (size_t window = _limit + 1; sorted != items.size(); window *= 2) {
-    const auto rest = items.subspan(sorted);
-    const auto next = rest.first(std::min(window, items.size()) - sorted);
+  size_t size = 0;
+  for (size_t window = _limit + 1; size != items.size(); window *= 2) {
+    const auto rest = items.subspan(size);
+    const auto next = rest.first(std::min(window, items.size()) - size);
     ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
-    ordering::UnstableSort(next, is_less);
-    for (const size_t end = sorted + next.size(); sorted != end; ++sorted) {
-      groups += sorted == 0 || is_less(items[sorted - 1], items[sorted]);
-      if (groups > _limit) {
-        return items.first(sorted);
-      }
+    for (const ordering::WordRow& item : next) {
+      const uint64_t bit = item.word * kSpread >> (kWordBits - kSeenBits);
+      uint64_t& word = seen[bit / kWordBits];
+      const uint64_t mask = uint64_t{1} << (bit % kWordBits);
+      groups += (word & mask) == 0;
+      word |= mask;
+    }
+    size += next.size();
+    if (groups > _limit) {
+      const auto after = std::partition(
+        items.begin() + size, items.end(),
+        [&, last = items[size - 1]](const ordering::WordRow& item) {
+          return !is_less(last, item);
+        });
+      return {items.begin(), after};
     }
   }
   return items;
 }
 
-SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
-                              ordering::StopCheck check_stop) {
-  const auto loaded = Load(rows, begin);
-  ordering::WordRow* const items = loaded.data();
-  size_t count = loaded.size();
+std::vector<duckdb::sel_t> BatchKeys::SortFirst(
+  const duckdb::DataChunk& rows, size_t begin,
+  ordering::StopCheck check_stop) {
+  const auto items = Load(rows, begin);
   const auto keys = _keys.SortKeys();
-
-  SortedBatch batch;
+  const size_t count = std::min(items.size(), _limit);
   const bool is_in_order =
-    std::ranges::adjacent_find(items, items + count, std::greater_equal{},
-                               &ordering::WordRow::word) == items + count;
-  if (count >= _limit) {
-    if (!is_in_order) {
-      ordering::SelectRows(items, count, _limit - 1, keys);
-    }
-    count = _limit;
+    std::ranges::adjacent_find(items, std::greater_equal{},
+                               &ordering::WordRow::word) == items.end();
+  if (!is_in_order && count != items.size()) {
+    ordering::SelectRows(items.data(), items.size(), count - 1, keys);
   }
   const auto sorted =
-    is_in_order ? std::span{items, count}
-                : _items.Sort(count, keys, check_stop);
-  batch.rows.reserve(count);
+    is_in_order ? items.first(count) : _items.Sort(count, keys, check_stop);
+  std::vector<duckdb::sel_t> order;
+  order.reserve(count);
   for (const ordering::WordRow& item : sorted) {
-    batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));
+    order.push_back(static_cast<duckdb::sel_t>(item.row));
   }
-  const auto item_of = [&](size_t row) { return keys.ItemOf(batch.rows[row]); };
-  batch.rows_before_last_key =
-    is_in_order ? count - 1
-                : PartitionIndex(
-                    0, count - 1,
-                    [&, last = item_of(count - 1), is_less = keys.LessFrom(0)](
-                      size_t row) { return is_less(item_of(row), last); });
-  return batch;
+  return order;
 }
 
 }  // namespace irs

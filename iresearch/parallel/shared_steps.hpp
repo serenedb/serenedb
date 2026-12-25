@@ -24,6 +24,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/relax.hpp"
 
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
@@ -52,17 +53,23 @@ public:
 		} catch (std::exception &ex) {
 			const absl::MutexLock guard(lock);
 			error = ErrorData(ex);
-			step.is_over = true;
+			has_failed.store(true, std::memory_order_relaxed);
+			step.is_over.store(true, std::memory_order_release);
 			throw;
 		}
 
-		{
+		const auto is_last = [&] {
+			return step.finished.fetch_add(finished, std::memory_order_acq_rel) + finished >= units;
+		};
+		if ((finished != 0 || units == 0) && is_last()) {
 			const absl::MutexLock guard(lock);
-			step.finished += finished;
-			step.is_over = step.is_over || step.finished >= units;
+			step.is_over.store(true, std::memory_order_release);
 		}
-		const absl::ReaderMutexLock guard(lock, absl::Condition(&step.is_over));
-		if (error.HasError()) {
+		if (!SpinsUntilOver(step)) {
+			const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
+		}
+		if (has_failed.load(std::memory_order_relaxed)) {
+			const absl::MutexLock guard(lock);
 			error.Throw();
 		}
 	}
@@ -70,12 +77,28 @@ public:
 private:
 	struct Step {
 		std::atomic<idx_t> started {0};
-		idx_t finished = 0;
-		bool is_over = false;
+		std::atomic<idx_t> finished {0};
+		std::atomic<bool> is_over {false};
 	};
+
+	static bool IsOver(const Step *step) {
+		return step->is_over.load(std::memory_order_acquire);
+	}
+
+	static bool SpinsUntilOver(const Step &step) {
+		static constexpr idx_t MOST_SPINS = 256;
+		for (idx_t spin = 0; spin < MOST_SPINS; ++spin) {
+			if (IsOver(&step)) {
+				return true;
+			}
+			irs::Relax();
+		}
+		return false;
+	}
 
 	absl::Mutex lock;
 	std::vector<Step> steps;
+	std::atomic<bool> has_failed {false};
 	ErrorData error ABSL_GUARDED_BY(lock);
 };
 

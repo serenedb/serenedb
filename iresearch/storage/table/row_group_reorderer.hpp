@@ -26,6 +26,11 @@ struct RowGroupOrderKeys {
 	static RowGroupOrderKey Get(const Value &value, OrderType order_type, OrderByNullType null_order);
 	static RowGroupOrderKey Null(OrderByNullType null_order);
 	static bool IsNull(const RowGroupOrderKey &key, OrderByNullType null_order);
+	static bool HoldValuesOf(const LogicalType &type);
+	static Value ValueOf(const RowGroupOrderKey &key, const LogicalType &type, OrderType order_type,
+	                     OrderByNullType null_order);
+	static Value ValueBehind(const RowGroupOrderKey &key, const LogicalType &type, OrderType order_type,
+	                         OrderByNullType null_order);
 };
 
 struct OffsetPruningResult {

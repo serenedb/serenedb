@@ -44,6 +44,7 @@
 #include <iterator>
 #include <optional>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -364,6 +365,87 @@ TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
         words, irs::ordering::OneWord{std::identity{}}, std::less<>{}));
     }
   }
+}
+
+TEST(OrderingTest, FewLongStretchesOfManyItemsArePutTogether) {
+  constexpr size_t kRows = irs::ordering::kMostSpareItems + 200'000;
+  Rng rng{38};
+  std::vector<KeyAndPlace> rows(kRows);
+  for (const size_t stretches : {2, 3, 7, 40}) {
+    for (const uint64_t values : {uint64_t{1000}, ~uint64_t{0}}) {
+      for (const bool has_late_rows : {false, true}) {
+        SCOPED_TRACE(
+          absl::StrCat(stretches, " of ", values, " values, ", has_late_rows));
+        for (size_t row = 0; row < kRows; ++row) {
+          rows[row] = {rng() % values, row};
+        }
+        for (size_t i = 0; i < stretches; ++i) {
+          const size_t begin = has_late_rows
+                                 ? (i == 0 ? 0 : kRows - (stretches - i) * 500)
+                                 : i * kRows / stretches;
+          const size_t end = has_late_rows ? kRows - (stretches - i - 1) * 500
+                                           : (i + 1) * kRows / stretches;
+          const auto part = std::span{rows}.subspan(begin, end - begin);
+          absl::c_sort(part);
+          if (i % 3 == 1) {
+            absl::c_reverse(part);
+          }
+        }
+        ASSERT_NO_FATAL_FAILURE(
+          CheckSorts(rows, irs::ordering::OneWord{[](const KeyAndPlace& row) {
+                       return row.key;
+                     }},
+                     [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+                       return lhs.key < rhs.key;
+                     }));
+      }
+    }
+  }
+}
+
+TEST(OrderingTest, ALongStretchBehindUnorderedItemsIsFound) {
+  constexpr size_t kRows = 100'000;
+  Rng rng{39};
+  std::vector<uint64_t> words(kRows);
+  absl::c_iota(words, uint64_t{1} << 20);
+  std::generate_n(words.begin(), 100, [&] { return rng() % (2 * kRows); });
+  size_t compared = 0;
+  struct CountingKeys : irs::ordering::OneWordKeys {
+    size_t* compared;
+    uint64_t Word(uint64_t item, size_t) const { return item; }
+    auto LessFrom(size_t) const {
+      return [compared = compared](uint64_t lhs, uint64_t rhs) {
+        ++*compared;
+        return lhs < rhs;
+      };
+    }
+  };
+  CountingKeys keys;
+  keys.compared = &compared;
+  std::vector<uint64_t> spare(kRows);
+  const uint64_t* const sorted =
+    irs::ordering::RadixSort(words.data(), std::span{spare}, kRows, keys);
+  EXPECT_EQ(spare.data(), sorted);
+  EXPECT_TRUE(std::is_sorted(sorted, sorted + kRows));
+  EXPECT_LE(kRows, compared);
+  EXPECT_GE(2 * kRows, compared);
+}
+
+TEST(OrderingTest, NearlyOrderedItemsTakeFewComparisons) {
+  constexpr size_t kItems = 100'000;
+  std::vector<uint64_t> items(kItems);
+  absl::c_iota(items, uint64_t{0});
+  for (const size_t place : {10'000, 50'000, 99'998}) {
+    std::swap(items[place], items[place + 1]);
+  }
+  size_t compared = 0;
+  irs::ordering::UnstableSort(std::span{items},
+                              [&](uint64_t lhs, uint64_t rhs) {
+                                ++compared;
+                                return lhs < rhs;
+                              });
+  EXPECT_TRUE(absl::c_is_sorted(items));
+  EXPECT_GE(kItems + 100, compared);
 }
 
 TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
@@ -845,6 +927,72 @@ TEST(OrderingTest, SelectionOfRowsReadsTheWholeKey) {
   }
 }
 
+TEST(OrderingTest, SelectionEndsWhateverTheComparisonAnswers) {
+  constexpr size_t kItems = 20'000;
+  Rng rng{40};
+  for (const size_t nth : {size_t{0}, size_t{700}, kItems / 2, kItems - 1}) {
+    SCOPED_TRACE(nth);
+    std::vector<uint32_t> values(kItems, kItems);
+    uint32_t next = 0;
+    uint32_t candidate = 0;
+    size_t compared = 0;
+    const auto less = [&](uint32_t lhs, uint32_t rhs) {
+      ++compared;
+      if (values[lhs] == kItems && values[rhs] == kItems) {
+        values[lhs == candidate ? lhs : rhs] = next++;
+      }
+      if (values[lhs] == kItems) {
+        candidate = lhs;
+      } else if (values[rhs] == kItems) {
+        candidate = rhs;
+      }
+      return values[lhs] < values[rhs];
+    };
+    std::vector<uint32_t> items(kItems);
+    absl::c_iota(items, uint32_t{0});
+    irs::ordering::Select(items.data(), kItems, nth, std::cref(less));
+    EXPECT_GE(40 * kItems, compared);
+    const uint32_t selected = values[items[nth]];
+    for (size_t i = 0; i < kItems; ++i) {
+      ASSERT_TRUE(i < nth ? values[items[i]] <= selected
+                          : values[items[i]] >= selected)
+        << i;
+    }
+    ASSERT_EQ(kItems, std::set<uint32_t>(items.begin(), items.end()).size());
+  }
+}
+
+TEST(OrderingTest, RowsOfManyRanksAreSelectedAtOnce) {
+  Rng rng{41};
+  for (size_t round = 0; round != 300; ++round) {
+    SCOPED_TRACE(round);
+    const size_t n = 1 + rng() % (round % 4 == 0 ? 5000 : 60);
+    const KeyTable table{rng, n};
+    const auto keys = table.SortedKeys();
+    std::vector<size_t> ranks;
+    for (size_t rank = rng() % 3; rank < n; rank += 1 + rng() % (n / 4 + 1)) {
+      ranks.push_back(rank);
+    }
+    auto items = table.Items();
+    irs::ordering::SelectEach(items.data(), n, ranks, table.Keys());
+    std::set<uint64_t> rows;
+    size_t begin = 0;
+    for (const size_t rank : ranks) {
+      ASSERT_EQ(table.Of(items[rank].row), keys[rank]);
+      for (size_t i = begin; i < rank; ++i) {
+        ASSERT_LE(table.Of(items[i].row), keys[rank]);
+        ASSERT_TRUE(begin == 0 || table.Of(items[i].row) >= keys[begin - 1]);
+      }
+      begin = rank + 1;
+    }
+    for (const WordRow& item : items) {
+      ASSERT_EQ(item.word, table.Keys().ItemOf(item.row).word);
+      rows.insert(item.row);
+    }
+    ASSERT_EQ(n, rows.size());
+  }
+}
+
 TEST(OrderingTest, TopValuesKnowTheWorstKeptValueAfterEveryValue) {
   Rng rng{10};
   for (size_t round = 0; round != 300; ++round) {
@@ -983,8 +1131,14 @@ class PagedRuns {
 
 class RunsReadAhead : public PagedRuns {
  public:
+  static constexpr size_t kRowsPerRead = 64;
+
   RunsReadAhead(const std::vector<Run>& runs, size_t ahead, size_t round_rows)
     : PagedRuns{runs, 0, round_rows}, _ahead{ahead} {}
+
+  size_t HeldEnd(size_t run, size_t begin) const {
+    return std::min(Size(run), begin + kRowsPerRead + _ahead);
+  }
 
   std::optional<irs::ordering::Border<WordRow>> Ahead(size_t run, size_t begin,
                                                       size_t row) const {

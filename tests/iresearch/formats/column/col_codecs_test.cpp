@@ -3287,7 +3287,9 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
         irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
         const auto* col = r.Column(kField);
         ASSERT_NE(col, nullptr);
-        auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp);
+        auto bound = std::make_shared<duckdb::DynamicFilterData>(
+          cmp, shape == Shape::IntegerBound ? duckdb::LogicalType::INTEGER
+                                            : duckdb::LogicalType::VARCHAR);
         auto dynamic = shape == Shape::OverAConstant
                          ? duckdb::CreateDynamicFilterExpression(
                              bound, duckdb::LogicalType::VARCHAR,
@@ -3407,7 +3409,8 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
       if (cmp == Cmp::COMPARE_GREATERTHAN) {
         absl::c_reverse(bounds);
       }
-      auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp);
+      auto bound = std::make_shared<duckdb::DynamicFilterData>(
+        cmp, duckdb::LogicalType::VARCHAR);
       const duckdb::ExpressionFilter filter{
         std::make_unique<duckdb::BoundConjunctionExpression>(
           Cmp::CONJUNCTION_AND,

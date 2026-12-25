@@ -227,6 +227,31 @@ IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred,
   return PartitionIndex(lo, std::min(lo + step - 1, hi), pred);
 }
 
+template<typename Pred>
+size_t GallopWithin(size_t from, size_t hi, size_t error, Pred&& pred) {
+  if (from >= hi || !pred(from)) {
+    return from;
+  }
+  size_t lo = from + 1;
+  for (size_t step = error; hi - lo > error; step *= 2) {
+    const size_t probe = lo + std::min(step, (hi - lo) / 2);
+    if (!pred(probe)) {
+      hi = probe;
+      break;
+    }
+    lo = probe + 1;
+  }
+  while (hi - lo > error) {
+    const size_t middle = lo + (hi - lo) / 2;
+    if (pred(middle)) {
+      lo = middle + 1;
+    } else {
+      hi = middle;
+    }
+  }
+  return lo;
+}
+
 template<size_t N, typename T>
 IRS_FORCE_INLINE T* LeafLowerBound(
   T* first, T* last, const std::remove_const_t<T>& value) noexcept {

@@ -53,7 +53,7 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
     _cut_after{_limit / kCutsPerLimit},
-    _sorter{columns, _limit} {
+    _batch_keys{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
   if (!_shares) {
@@ -139,7 +139,7 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 
 void TopNRows::Share() {
   constexpr size_t kSteps = 16;
-  const auto sorted = _sorter.Sort(_rows, _shared).rows;
+  const auto sorted = _batch_keys.SortFirst(_rows, _shared);
   const size_t step = math::DivCeil64(sorted.size(), kSteps);
   for (size_t begin = 0; begin < sorted.size(); begin += step) {
     const size_t end = std::min(begin + step, sorted.size());

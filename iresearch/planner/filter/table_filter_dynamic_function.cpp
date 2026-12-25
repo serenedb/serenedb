@@ -8,6 +8,7 @@
 
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include <absl/strings/str_cat.h>
+#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 
 #include "iresearch/execution/expression_executor_state.hpp"
@@ -18,14 +19,20 @@
 
 namespace duckdb {
 
-DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p) : comparison_type(comparison_type_p) {
+DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p, LogicalType type_p)
+    : comparison_type(comparison_type_p), type(std::move(type_p)) {
 }
 
 void DynamicFilterData::SetValue(Value val) {
 	if (val.IsNull()) {
 		return;
 	}
-	constant.Set(std::move(val));
+	D_ASSERT(val.type() == type);
+	const auto keeps_smaller = comparison_type == ExpressionType::COMPARE_LESSTHAN ||
+	                           comparison_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+	constant.SetIf(std::move(val), [&](const Value &value, const Value &current) {
+		return keeps_smaller ? ValueOperations::LessThan(value, current) : ValueOperations::GreaterThan(value, current);
+	});
 }
 
 void DynamicFilterData::Reset() {
@@ -90,7 +97,7 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	DynamicFilterLocalState call_state;
 	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
 	auto &local = local_state_ptr ? local_state_ptr->Cast<DynamicFilterLocalState>() : call_state;
-	if (local.newest.Refresh(filter_data.Constant())) {
+	if (local.newest.TryRefresh(filter_data.Constant())) {
 		local.constant.reset();
 		if (local.newest && local.newest->type() == input.GetType()) {
 			local.constant = std::make_unique<Vector>(*local.newest, count_t(count));

@@ -13,6 +13,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <span>
 
@@ -101,9 +103,21 @@ void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit) {
 	}
 }
 
+bool PhysicalPerfectHashAggregate::LimitSavesRows(const idx_t limit) const {
+	static constexpr double ROWS_PER_FOUND_GROUP = 3;
+	static constexpr double LEAST_SAVED_PART = 0.125;
+	const auto rows = children[0].get().estimated_cardinality;
+	const auto groups = std::min(estimated_cardinality, Slots());
+	if (rows <= Slots() || limit >= groups) {
+		return false;
+	}
+	const auto part = static_cast<double>(limit) / static_cast<double>(groups);
+	const auto found = static_cast<double>(limit) * (1 - std::log(part));
+	return ROWS_PER_FOUND_GROUP * found <= static_cast<double>(rows) * (1 - part - LEAST_SAVED_PART);
+}
+
 void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit, const idx_t column, const OrderModifiers order) {
-	if (limit == 0 || limit >= Slots() || children[0].get().estimated_cardinality <= Slots() ||
-	    group_limit.FilterColumn() != column) {
+	if (limit == 0 || group_limit.FilterColumn() != column || !LimitSavesRows(limit)) {
 		return;
 	}
 	group_limit.limit = limit;

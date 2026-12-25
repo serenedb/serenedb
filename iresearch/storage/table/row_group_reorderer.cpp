@@ -8,6 +8,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cmath>
+#include <limits>
+#include <type_traits>
+
 namespace duckdb {
 
 namespace {
@@ -56,6 +60,33 @@ RowGroupOrderKey InWordOrder(RowGroupOrderKey bytes) {
 		word = BSwapIfLE(word);
 	}
 	return bytes;
+}
+
+template <class T>
+bool StepTowards(const OrderType order_type, T &value) {
+	const auto rises = order_type == OrderType::ASCENDING;
+	if constexpr (std::is_floating_point_v<T>) {
+		constexpr auto INFINITE = std::numeric_limits<T>::infinity();
+		const auto end = rises ? INFINITE : -INFINITE;
+		if (std::isnan(value)) {
+			value = INFINITE;
+			return !rises;
+		}
+		if (value == end) {
+			value = std::numeric_limits<T>::quiet_NaN();
+			return rises;
+		}
+		value = std::nextafter(value, end);
+		return true;
+	} else if constexpr (std::is_same_v<T, interval_t>) {
+		return false;
+	} else {
+		if (value == (rises ? NumericLimits<T>::Maximum() : NumericLimits<T>::Minimum())) {
+			return false;
+		}
+		value = rises ? value + T(1) : value - T(1);
+		return true;
+	}
 }
 
 struct RowGroupOffsetEntry {
@@ -303,6 +334,43 @@ RowGroupOrderKey RowGroupOrderKeys::Null(OrderByNullType null_order) {
 bool RowGroupOrderKeys::IsNull(const RowGroupOrderKey &key, OrderByNullType null_order) {
 	const auto first_byte = static_cast<data_t>(key.words[0] >> 56);
 	return CreateSortKeyHelpers::IsNullSortKey(&first_byte, null_order);
+}
+
+bool RowGroupOrderKeys::HoldValuesOf(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::DATE:
+	case LogicalTypeId::TIMESTAMP:
+	case LogicalTypeId::TIMESTAMP_SEC:
+	case LogicalTypeId::TIMESTAMP_MS:
+	case LogicalTypeId::TIMESTAMP_NS:
+	case LogicalTypeId::TIMESTAMP_TZ:
+	case LogicalTypeId::FLOAT:
+	case LogicalTypeId::DOUBLE:
+	case LogicalTypeId::DECIMAL:
+		return true;
+	default:
+		return type.IsIntegral();
+	}
+}
+
+Value RowGroupOrderKeys::ValueOf(const RowGroupOrderKey &key, const LogicalType &type, OrderType order_type,
+                                 OrderByNullType null_order) {
+	D_ASSERT(HoldValuesOf(type));
+	const auto bytes = InWordOrder(key);
+	Vector value(type, 1);
+	CreateSortKeyHelpers::DecodeSortKey(
+	    string_t(const_char_ptr_cast(bytes.words), UnsafeNumericCast<uint32_t>(1 + GetTypeIdSize(type.InternalType()))),
+	    value, 0, OrderModifiers(order_type, null_order));
+	return value.GetValue(0);
+}
+
+Value RowGroupOrderKeys::ValueBehind(const RowGroupOrderKey &key, const LogicalType &type, OrderType order_type,
+                                     OrderByNullType null_order) {
+	const auto value = ValueOf(key, type, order_type, null_order);
+	return VisitPhysicalType(type.InternalType(), [&]<class T>() {
+		auto next = value.GetValueUnsafe<T>();
+		return StepTowards(order_type, next) ? Value::CreateValue<T>(next).WithType(type) : Value(type);
+	});
 }
 
 OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(const OrderByStatistics order_by,

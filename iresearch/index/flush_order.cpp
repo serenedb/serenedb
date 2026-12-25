@@ -55,7 +55,7 @@ std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
   if (keys.empty() || rows < 2) {
     return {};
   }
-  KeyColumns sort{types, modifiers, rows, KeyColumns::TextOwner::Columns};
+  KeyColumns sort{types, modifiers, rows, KeyColumns::TextOwner::Caller};
   duckdb::DataChunk chunk;
   chunk.InitializeEmpty(types);
   for (uint64_t first = 0, c = 0; first < rows; ++c) {
@@ -83,7 +83,8 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
   KeyFootprint keys;
   for (const auto& key : spec) {
     if (const auto* column = columns.StagedColumn(key.column)) {
-      keys.AddColumn(column->Type(), column->StagedBytes());
+      const auto& type = column->Type();
+      keys.AddColumn(type, type.IsNested() ? column->StagedBytes() : 0);
     }
   }
   if (keys.row_bytes == 0) {

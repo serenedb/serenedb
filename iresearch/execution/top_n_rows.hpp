@@ -94,7 +94,7 @@ class TopNRows {
   size_t _rows_at_cut = 0;
   bool _is_cut = false;
 
-  BatchSorter _sorter;
+  BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points;
   size_t _shared = 0;
 };

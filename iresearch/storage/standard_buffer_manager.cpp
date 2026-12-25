@@ -655,7 +655,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	// Append to a few grouped files.
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
 		idx_t eviction_size =
-		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, stored_size);
+		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, tag, block_id, buffer, stored_size);
 		buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(eviction_size, std::memory_order_relaxed);
 		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {

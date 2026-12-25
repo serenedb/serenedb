@@ -21,6 +21,7 @@ class GroupedAggregateData {
 public:
 	// Unpartitioned hash tables become expensive to Combine at large sizes
 	static constexpr idx_t MAXIMUM_UNPARTITIONED_GROUPS = 100000;
+	static constexpr double ROWS_PER_KEPT_GROUP = 5;
 
 	GroupedAggregateData() {
 	}

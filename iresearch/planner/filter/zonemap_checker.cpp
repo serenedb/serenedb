@@ -469,7 +469,7 @@ public:
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
-		if (constant.Refresh(filter_data->Constant())) {
+		if (constant.TryRefresh(filter_data->Constant())) {
 			compiled.reset();
 			if (constant && constant->type() == column_type) {
 				compiled = CompileComparison(filter_data->comparison_type, *constant);

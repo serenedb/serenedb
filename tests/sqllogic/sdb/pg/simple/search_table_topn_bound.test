@@ -1,5 +1,6 @@
 # A Top-N tightens its bound while the scan runs. A scan must not keep what it decided for a frame or a dictionary under an
-# earlier bound: one row group, three frames of 16,384 rows, one thread, so the bound moves at known rows.
+# earlier bound: one row group, three frames of 16,384 rows, one thread, so the bound moves at known rows. The statistics of one
+# row group give the bound of one row before the scan starts, so the queries whose bound moves return two.
 # v rises through the first frame, then falls from 40,000 in the second (all of it above the first frame) and from 50,000 in the
 # third: after the second frame's first vector nothing else of that frame can enter the Top-N. d holds 1,000 values per frame,
 # except that the first frame's later vectors reach 1,999: its second vector lies across the bound the first one left.
@@ -44,20 +45,36 @@ v	BitPacking	1	49152
 
 
 query
-SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
+SELECT v FROM topn_bound ORDER BY v DESC LIMIT 2;
 ----
 v
 50000
+49999
 
 
 query
-SELECT d FROM topn_bound ORDER BY d DESC LIMIT 1;
+SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
 ----
 d
+9999
 9999
 
 
 # 16,384 rows of the first frame, then one vector of 2,048 from each of the other two
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 2;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=2, rows=2, time=0.000000s) Top: 2; Order By: v DESC
+      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_bound; Projections: v
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
+
+
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
 ----
@@ -66,7 +83,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: v DESC
-      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_bound; Projections: v
+      TABLE_SCAN (est=49152, rows=1, time=0.000000s) Table: topn_bound; Projections: v
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
@@ -74,14 +91,14 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 # one vector of 2,048 rows from each frame, and the 1,000 rows of the first frame's second vector that are above 999
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 1;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: d DESC
-      TABLE_SCAN (est=49152, rows=7144, time=0.000000s) Table: topn_bound; Projections: d
+    TOP_N (est=2, rows=2, time=0.000000s) Top: 2; Order By: d DESC
+      TABLE_SCAN (est=49152, rows=7145, time=0.000000s) Table: topn_bound; Projections: d
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: d; Check: optional: Dynamic Filter (d > ?)}

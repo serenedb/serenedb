@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -61,6 +62,7 @@
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/temporary_compression.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <limits>
@@ -191,17 +193,32 @@ Value RandomValue(const LogicalType& type, std::mt19937_64& rng,
       return Value::LIST(child, std::move(values));
     }
     case duckdb::LogicalTypeId::ARRAY: {
+      const auto& child = duckdb::ArrayType::GetChildType(type);
       std::vector<Value> values;
-      for (size_t i = 0; i != 3; ++i) {
-        values.push_back(Value::SMALLINT(static_cast<int16_t>(rng() % 4)));
+      for (size_t i = 0; i != duckdb::ArrayType::GetSize(type); ++i) {
+        values.push_back(RandomValue(child, rng, 4));
       }
-      return Value::ARRAY(LogicalType::SMALLINT, std::move(values));
+      return Value::ARRAY(child, std::move(values));
     }
     case duckdb::LogicalTypeId::STRUCT: {
       duckdb::child_list_t<Value> values;
-      values.emplace_back("a", RandomValue(LogicalType::INTEGER, rng, 4));
-      values.emplace_back("b", RandomValue(LogicalType::VARCHAR, rng, 9));
+      for (const auto& [name, child] :
+           duckdb::StructType::GetChildTypes(type)) {
+        values.emplace_back(name, RandomValue(child, rng, 9));
+      }
       return Value::STRUCT(std::move(values));
+    }
+    case duckdb::LogicalTypeId::MAP: {
+      const auto& key = duckdb::MapType::KeyType(type);
+      const auto& value = duckdb::MapType::ValueType(type);
+      std::vector<Value> keys;
+      std::vector<Value> values;
+      for (uint64_t i = 0; i != draw % 3; ++i) {
+        keys.push_back(
+          Value::BIGINT(static_cast<int64_t>(i)).DefaultCastAs(key));
+        values.push_back(RandomValue(value, rng, 5));
+      }
+      return Value::MAP(key, value, std::move(keys), std::move(values));
     }
     default:
       return Value::BIGINT(static_cast<int64_t>(draw)).DefaultCastAs(type);
@@ -915,6 +932,56 @@ TEST_F(SortTest, RowsMovedWithTheirTexts) {
         orders, {0, 1}, 1);
 }
 
+TEST_F(SortTest, RowsThatComeInOrderKeepTheirTexts) {
+  std::mt19937_64 rng{31};
+  const std::vector<LogicalType> types{
+    LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
+  for (const auto direction :
+       {duckdb::OrderType::ASCENDING, duckdb::OrderType::DESCENDING}) {
+    const std::vector<Order> orders{
+      {1, direction, duckdb::OrderByNullType::NULLS_LAST}};
+    for (const size_t length : {0, 40, 900}) {
+      SCOPED_TRACE(length);
+      const auto table = TableOf(types, 30'000, [&](size_t row, size_t i) {
+        const auto number = static_cast<int64_t>(row / 3);
+        return i == 1 ? Value::BIGINT(direction == duckdb::OrderType::ASCENDING
+                                        ? number
+                                        : -number)
+                      : Value{absl::StrCat(row, std::string(length, 'x'))};
+      });
+      Check(table, orders, {0, 1, 2}, 1);
+      Check(table, orders, {0, 2}, 3);
+    }
+  }
+}
+
+TEST_F(SortTest, NestedKeysThatAreAlsoOutput) {
+  std::mt19937_64 rng{32};
+  const auto numbers = LogicalType::LIST(LogicalType::INTEGER);
+  const std::vector<LogicalType> nested{
+    numbers,
+    LogicalType::LIST(LogicalType::VARCHAR),
+    LogicalType::LIST(LogicalType::DOUBLE),
+    LogicalType::ARRAY(LogicalType::BIGINT, 3),
+    LogicalType::STRUCT({{"a", LogicalType::VARCHAR}, {"b", numbers}}),
+    LogicalType::MAP(LogicalType::INTEGER, LogicalType::VARCHAR),
+  };
+  for (const auto& type : nested) {
+    SCOPED_TRACE(type.ToString());
+    const auto table = MakeTable({LogicalType::UBIGINT, type}, 9000, rng);
+    for (const auto direction :
+         {duckdb::OrderType::ASCENDING, duckdb::OrderType::DESCENDING}) {
+      Check(table, {{1, direction, duckdb::OrderByNullType::NULLS_FIRST}},
+            {0, 1, 1}, 3);
+      Check(table,
+            {{1, direction, duckdb::OrderByNullType::NULLS_LAST},
+             {0, direction, duckdb::OrderByNullType::NULLS_LAST},
+             {1, direction, duckdb::OrderByNullType::NULLS_LAST}},
+            {0, 1}, 1);
+    }
+  }
+}
+
 TEST_F(SortTest, MoreRunsThanAreMergedAtOnce) {
   std::mt19937_64 rng{11};
   Run("SET threads = 2");
@@ -983,6 +1050,101 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
                duckdb::IOException);
+}
+
+TEST(TemporaryCompressionTest, PagesOfEveryCodecAreReadBack) {
+  using Codec = duckdb::TemporaryCompression::Codec;
+  std::vector<uint64_t> page(8192);
+  absl::c_iota(page, uint64_t{1} << 30);
+  const auto* const bytes = duckdb::const_data_ptr_cast(page.data());
+  const size_t size = page.size() * sizeof(uint64_t);
+  size_t last_size = size;
+  for (const auto codec :
+       {Codec::LZ4, Codec::ZSTD_1, Codec::ZSTD_3, Codec::ZSTD_5}) {
+    SCOPED_TRACE(static_cast<int>(codec));
+    std::vector<duckdb::data_t> stored(size);
+    const auto stored_size = duckdb::TemporaryCompression::Compress(
+      codec, bytes, size, stored.data(), stored.size());
+    ASSERT_NE(0, stored_size);
+    EXPECT_GT(last_size, stored_size);
+    last_size = codec == Codec::LZ4 ? stored_size : last_size;
+    EXPECT_EQ(0, duckdb::TemporaryCompression::Compress(codec, bytes, size,
+                                                        stored.data(), 100));
+    ASSERT_NE(0, duckdb::TemporaryCompression::Compress(
+                   codec, bytes, size, stored.data(), stored.size()));
+    std::vector<uint64_t> read(page.size());
+    auto* const to = duckdb::data_ptr_cast(read.data());
+    ASSERT_TRUE(duckdb::TemporaryCompression::Decompress(
+      codec, stored.data(), stored_size, to, size));
+    EXPECT_EQ(page, read);
+    EXPECT_FALSE(duckdb::TemporaryCompression::Decompress(
+      codec, stored.data(), stored_size, to, size - 1));
+  }
+}
+
+class Disk {
+ public:
+  using Codec = duckdb::TemporaryCompression::Codec;
+
+  explicit Disk(Codec weakest) : _compression{weakest} {}
+
+  Codec Write(double ns_per_byte, bool shrinks = true,
+              duckdb::MemoryTag tag = duckdb::MemoryTag::HASH_TABLE) {
+    constexpr size_t kPage = size_t{1} << 18;
+    constexpr std::array<double, 5> kStored{1, 0.7, 0.4, 0.34, 0.32};
+    constexpr std::array<double, 5> kCompress{0, 1, 3, 6, 12};
+    const auto codec = _compression.Choose(tag);
+    const auto level = static_cast<size_t>(codec);
+    const bool shrank = shrinks && codec != Codec::NONE;
+    _compression.Note(tag, codec, shrank, kPage,
+                      static_cast<int64_t>(kCompress[level] * kPage),
+                      static_cast<int64_t>(
+                        ns_per_byte * (shrank ? kStored[level] : 1) * kPage));
+    return codec;
+  }
+
+  Codec MostUsed(double ns_per_byte) {
+    std::array<size_t, 5> used{};
+    for (size_t i = 0; i != 4000; ++i) {
+      ++used[static_cast<size_t>(Write(ns_per_byte))];
+    }
+    return static_cast<Codec>(absl::c_max_element(used) - used.begin());
+  }
+
+ private:
+  duckdb::TemporaryCompression _compression;
+};
+
+TEST(TemporaryCompressionTest, SlowDisksGetStrongerCodecs) {
+  using Codec = Disk::Codec;
+  for (const auto weakest : {Codec::NONE, Codec::LZ4}) {
+    SCOPED_TRACE(static_cast<int>(weakest));
+    Disk disk{weakest};
+    EXPECT_EQ(Codec::LZ4, disk.Write(1));
+    EXPECT_EQ(Codec::LZ4, disk.MostUsed(1));
+    EXPECT_EQ(Codec::ZSTD_1, disk.MostUsed(20));
+    EXPECT_LE(Codec::ZSTD_1, disk.MostUsed(500));
+    EXPECT_EQ(Codec::LZ4, disk.MostUsed(1));
+    EXPECT_EQ(weakest, disk.MostUsed(0.1));
+    EXPECT_EQ(Codec::ZSTD_1, disk.MostUsed(20));
+  }
+}
+
+TEST(TemporaryCompressionTest, DataThatDoesntShrinkIsSeldomTried) {
+  using Codec = Disk::Codec;
+  Disk disk{Codec::LZ4};
+  size_t tried = 0;
+  for (size_t i = 0; i != 1600; ++i) {
+    tried += disk.Write(1, false) != Codec::NONE;
+  }
+  EXPECT_LE(1600 / 16, tried);
+  EXPECT_GE(1600 / 16 + 8, tried);
+  EXPECT_EQ(Codec::LZ4, disk.Write(1, true, duckdb::MemoryTag::WINDOW));
+  while (disk.Write(1) == Codec::NONE) {
+  }
+  for (size_t i = 0; i != 100; ++i) {
+    ASSERT_EQ(Codec::LZ4, disk.Write(1));
+  }
 }
 
 TEST_F(SortTest, OnlyPagesThatDontShrinkAreStoredAsTheyAre) {
@@ -1244,7 +1406,8 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  const auto check = [&](const Table& table, bool streams, bool in_blocks) {
+  using Rows = irs::RowUnit::Rows;
+  const auto check = [&](const Table& table, bool streams, Rows placed) {
     const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
                                         duckdb::OrderByNullType::NULLS_LAST}});
     std::vector<duckdb::idx_t> projection(table.types.size());
@@ -1265,7 +1428,7 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
       unit.Append(rows, table.rows, streams);
     }
     unit.Sort();
-    const auto piece = unit.TakeFirst(unit.Size(), streams, in_blocks);
+    const auto piece = unit.TakeFirst(unit.Size(), streams, placed);
     std::vector<irs::ordering::WordRow> sorted(piece.size);
     for (size_t row = 0; row != sorted.size(); ++row) {
       sorted[row].row = piece.Row(row);
@@ -1286,18 +1449,20 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
   };
   std::mt19937_64 rng{12};
   constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 100;
-  for (const auto& [streams, in_blocks] : std::vector<std::pair<bool, bool>>{
-         {false, false}, {true, false}, {false, true}, {true, true}}) {
+  for (const auto& [streams, placed] :
+       std::vector<std::pair<bool, Rows>>{{false, Rows::Copied},
+                                          {true, Rows::Copied},
+                                          {false, Rows::InBlocks},
+                                          {true, Rows::InBlocks},
+                                          {false, Rows::Collected}}) {
     std::vector<LogicalType> all{LogicalType::UBIGINT};
     for (const auto& type : AllTypes()) {
       SCOPED_TRACE(type.ToString());
-      ASSERT_NO_FATAL_FAILURE(
-        check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), streams,
-              in_blocks));
+      ASSERT_NO_FATAL_FAILURE(check(
+        MakeTable({LogicalType::UBIGINT, type}, kRows, rng), streams, placed));
       all.push_back(type);
     }
-    ASSERT_NO_FATAL_FAILURE(
-      check(MakeTable(all, kRows, rng), streams, in_blocks));
+    ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), streams, placed));
   }
 }
 
@@ -1373,7 +1538,7 @@ TEST_F(SortTest, VectorsAndRowsPackAKeyTheSameWay) {
     irs::RowUnit unit{format, allocator};
     unit.Append(rows, kRows, false);
     unit.Sort();
-    const auto piece = unit.TakeFirst(kRows, false, false);
+    const auto piece = unit.TakeFirst(kRows, false, irs::RowUnit::Rows::Copied);
     const auto plan = format.PlanFor(piece.ranges);
     irs::KeyVectors vectors{columns.KeyTypes(), columns.KeyModifiers(),
                             piece.ranges};

@@ -41,12 +41,7 @@ T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
     SortFew(items, n, keys);
     return items;
   }
-  if (n > spare.size()) {
-    if (detail::FinishIfOrdered(items, n, keys.LessFrom(0))) {
-      return items;
-    }
-  } else if (T* const joined =
-               JoinOrderedPieces(items, spare.data(), n, keys)) {
+  if (T* const joined = JoinOrderedPieces(items, spare, n, keys)) {
     return joined;
   }
   return RadixSorter<T, Keys>{keys, check_stop}.Sort(items, spare, n);

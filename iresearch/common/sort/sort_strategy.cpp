@@ -104,22 +104,11 @@ void SortStrategy::AddSortColumns(std::vector<BoundOrderByNode> &orders) {
 	}
 }
 
-std::unique_ptr<Sort> SortStrategy::CreateSort(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
-                                               const bool in_scan_order) const {
-	std::vector<BoundOrderByNode> keys;
-	keys.reserve(orders.size() + in_scan_order);
-	for (const auto &order : orders) {
-		keys.emplace_back(order.Copy());
-	}
-	auto types = payload_types;
-	std::vector<idx_t> projection_map(types.size());
+std::unique_ptr<Sort> SortStrategy::CreateSort(ClientContext &client,
+                                               const std::vector<BoundOrderByNode> &orders) const {
+	std::vector<idx_t> projection_map(payload_types.size());
 	absl::c_iota(projection_map, 0);
-	if (in_scan_order) {
-		keys.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
-		                  std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, types.size()));
-		types.push_back(LogicalType::BIGINT);
-	}
-	return std::make_unique<Sort>(client, keys, types, projection_map);
+	return std::make_unique<Sort>(client, orders, payload_types, projection_map);
 }
 
 std::vector<idx_t> SortStrategy::GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const {
@@ -141,9 +130,8 @@ SortStrategy::Factory(ClientContext &client, const std::vector<std::unique_ptr<E
 	}
 	if (!partition_bys.empty()) {
 		const bool group_partitions = false;
-		const bool reads_row_order = false;
 		return std::make_unique<HashedSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                                    estimated_cardinality, group_partitions, reads_row_order);
+		                                    estimated_cardinality, group_partitions);
 	}
 	if (!order_bys.empty()) {
 		const bool may_be_ordered = false;
@@ -156,8 +144,7 @@ std::unique_ptr<SortStrategy>
 SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                         const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
                         const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality,
-                        const bool reads_row_order) {
+                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality) {
 	const bool may_be_ordered = partition_info.RequiresBatchIndex() || TaskScheduler::QueryThreads(client) == 1;
 	if (partition_info.RequiresPartitionColumns() || (partition_bys.empty() && order_bys.empty())) {
 		return Factory(client, partition_bys, order_bys, payload_types, partitions_stats, partition_info,
@@ -168,11 +155,11 @@ SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr
 	}
 	if (may_be_ordered) {
 		return std::make_unique<ClusteredSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                                       estimated_cardinality, reads_row_order);
+		                                       estimated_cardinality);
 	}
 	const bool group_partitions = true;
 	return std::make_unique<HashedSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-	                                    estimated_cardinality, group_partitions, reads_row_order);
+	                                    estimated_cardinality, group_partitions);
 }
 
 //===--------------------------------------------------------------------===//

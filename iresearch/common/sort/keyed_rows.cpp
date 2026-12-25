@@ -30,6 +30,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -54,6 +55,16 @@ using duckdb::FlatVector;
 struct TextWordsAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {
   static constexpr size_t Of(size_t words) { return words; }
 };
+
+bool DecodesExactly(const duckdb::LogicalType& type) {
+  return !duckdb::TypeVisitor::Contains(
+    type, [](const duckdb::LogicalType& each) {
+      const auto physical = each.InternalType();
+      return physical == duckdb::PhysicalType::FLOAT ||
+             physical == duckdb::PhysicalType::DOUBLE ||
+             physical == duckdb::PhysicalType::INTERVAL;
+    });
+}
 
 size_t WordsOfTexts(const duckdb::BoundOrderByNode& order) {
   const auto* const stats = order.stats.get();
@@ -136,6 +147,10 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     const auto& order = orders[i];
     const auto& expression = *order.expression;
     const auto& type = expression.GetReturnType();
+    std::optional<size_t> input;
+    if (expression.GetExpressionType() == duckdb::ExpressionType::BOUND_REF) {
+      input = expression.Cast<duckdb::BoundReferenceExpression>().Index();
+    }
     const duckdb::OrderModifiers modifiers{order.type, order.null_order};
     const bool has_null = texts == Texts::Whole || !order.stats ||
                           order.stats->CanHaveNull();
@@ -148,11 +163,10 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
         {.column = column, .is_encoded = true}, duckdb::LogicalType::BLOB,
         {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_FIRST},
         {.shared = {.has_text = true}});
+      if (texts == Texts::Packed && input && DecodesExactly(type)) {
+        column_of[*input] = column;
+      }
       continue;
-    }
-    std::optional<size_t> input;
-    if (expression.GetExpressionType() == duckdb::ExpressionType::BOUND_REF) {
-      input = expression.Cast<duckdb::BoundReferenceExpression>().Index();
     }
     std::optional<size_t> column = input ? column_of[*input] : std::nullopt;
     if (!column) {
@@ -193,6 +207,14 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     _output.push_back(*column_of[input]);
     _output_types.push_back(input_types[input]);
   }
+}
+
+std::optional<size_t> KeyedRows::EncodedOrder(size_t column) const {
+  const auto computed = std::ranges::find(_computed, column, &Column::column);
+  return computed != _computed.end() &&
+             IsEncodedKey(_order_types[computed->from])
+           ? std::optional{computed->from}
+           : std::nullopt;
 }
 
 size_t KeyedRows::AddColumn(const duckdb::LogicalType& type) {

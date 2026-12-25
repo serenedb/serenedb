@@ -90,6 +90,15 @@ const KeyChunk* PresortedMergeState::Source::Held(const Cursor& cursor,
   return held == cursor.chunks.end() ? nullptr : held->get();
 }
 
+size_t PresortedMergeState::Source::HeldEnd(size_t input, size_t row) const {
+  const Cursor& cursor = _cursors[input];
+  uint64_t end = cursor.begin + row;
+  for (const auto& chunk : cursor.chunks) {
+    end = chunk->Holds(end) ? chunk->End() : end;
+  }
+  return end - cursor.begin;
+}
+
 ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
   Cursor& cursor = _cursors[input];
   const uint64_t at = cursor.begin + row;
@@ -250,16 +259,19 @@ void PresortedMerge::Sample(PresortedPartitionState& state,
   }
   auto& reader = state.readers[input];
   reader = _inputs[input]->CreateReader();
-  const uint64_t size = std::min<uint64_t>(
-    {state.max_partitions * kSamplesPerPartition, count, KeyChunk::kRows});
+  const uint64_t size =
+    std::min(state.max_partitions * kSamplesPerPartition, count);
   auto& samples = state.samples[input];
-  samples.keys = _layout.MakeChunk(size);
   samples.rows.reserve(size);
   duckdb::DataChunk rows;
   rows.Initialize(duckdb::Allocator::DefaultAllocator(), _layout.Types(), 1);
   for (uint64_t i = 0; i < size; ++i) {
     const uint64_t row = (2 * i + 1) * count / (2 * size);
-    ReadKeys(_layout, *reader, row, 1, rows, *samples.keys);
+    if (i % KeyChunk::kRows == 0) {
+      samples.keys.push_back(
+        _layout.MakeChunk(std::min(size - i, KeyChunk::kRows)));
+    }
+    ReadKeys(_layout, *reader, row, 1, rows, *samples.keys.back());
     samples.rows.push_back(row);
   }
 }

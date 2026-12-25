@@ -70,6 +70,7 @@
 #include "connector/full_scanner.h"
 #include "connector/offsets_collector.hpp"
 #include "connector/scan/col_filter_verify.h"
+#include "connector/scan/least_keys.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/scan/scan_function.h"
 #include "connector/scan/scan_plan.h"
@@ -360,6 +361,13 @@ struct ScanOrderBound {
   duckdb::RowGroupOrderKey key;
 };
 
+struct ScanKnownKeys {
+  LeastKeys wanted;
+  absl::Mutex lock;
+  LeastKeys least ABSL_GUARDED_BY(lock);
+  irs::Published<duckdb::RowGroupOrderKey> last;
+};
+
 struct TsDictField {
   irs::field_id field_id = irs::field_limits::invalid();
   irs::DictLayout layout = irs::DictLayout::String;
@@ -562,6 +570,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
+  ScanKnownKeys known_keys;
 
   bool Ordered() const noexcept { return ordered; }
 
@@ -673,6 +682,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot private_slot{0};
   uint32_t finished = 0;
   ScanOrderBound order_bound;
+  irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   bool has_unit = false;
   ScanUnit unit;
   uint64_t batch = 0;

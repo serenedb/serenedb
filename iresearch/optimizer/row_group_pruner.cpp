@@ -1,9 +1,13 @@
 #include "iresearch/optimizer/row_group_pruner.hpp"
 
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/operator/add.hpp"
+#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -41,6 +45,41 @@ std::unique_ptr<LogicalOperator> RowGroupPruner::Optimize(std::unique_ptr<Logica
 	return op;
 }
 
+static bool ReturnsEveryGroup(const LogicalOperator &op) {
+	if (op.type == LogicalOperatorType::LOGICAL_DISTINCT) {
+		return op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT;
+	}
+	if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return false;
+	}
+	const auto &aggregate = op.Cast<LogicalAggregate>();
+	return GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	                                            !aggregate.grouping_functions.empty());
+}
+
+static optional_idx GroupsOfRows(const LogicalOperator &op, const optional_idx limit, const optional_idx offset) {
+	idx_t groups;
+	if (!limit.IsValid() || !offset.IsValid() ||
+	    !TryAddOperator::Operation(limit.GetIndex(), offset.GetIndex(), groups) || !ReturnsEveryGroup(op)) {
+		return optional_idx();
+	}
+	return groups;
+}
+
+static bool ReadsRowsOf(const LogicalOperator &op, const LogicalGet &scan) {
+	auto child = op.children[0].get();
+	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child = child->children[0].get();
+	}
+	return child == &scan;
+}
+
+static bool TellGroupsApart(const JoinFilterPushdownColumn &column, const LogicalType &type) {
+	const auto is_the_column =
+	    !column.input_expression || column.input_expression->GetExpressionClass() == ExpressionClass::BOUND_REF;
+	return is_the_column && (type == LogicalType::VARCHAR || RowGroupOrderKeys::HoldValuesOf(type));
+}
+
 bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	optional_idx row_limit;
 	optional_idx row_offset;
@@ -58,6 +97,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	}
 
 	// Only reorder row groups if there are no additional limit operators since they could modify the order
+	optional_idx group_limit;
 	std::reference_wrapper<LogicalOperator> current_op = *logical_order;
 	while (!current_op.get().children.empty()) {
 		if (current_op.get().children.size() > 1) {
@@ -72,6 +112,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 		    op_type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
 		    op_type == LogicalOperatorType::LOGICAL_WINDOW || op_type == LogicalOperatorType::LOGICAL_DISTINCT ||
 		    op_type == LogicalOperatorType::LOGICAL_UNNEST || op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
+			group_limit = GroupsOfRows(current_op, row_limit, row_offset);
 			row_limit.SetInvalid();
 			row_offset.SetInvalid();
 			push_limit = false;
@@ -81,11 +122,14 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 
 	ColumnIndex column_index;
 	const auto &order_key = logical_order->orders[0].expression->Cast<BoundColumnRefExpression>();
-	auto logical_get = FindOrderedScan(
-	    JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*logical_order->children[0], order_key.Binding(), true),
-	    column_index);
+	const auto scans =
+	    JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*logical_order->children[0], order_key.Binding(), true);
+	auto logical_get = FindOrderedScan(scans, column_index);
 	if (!logical_get) {
 		return false;
+	}
+	if (!TellGroupsApart(scans[0].columns[0], order_key.GetReturnType())) {
+		group_limit.SetInvalid();
 	}
 	StorageIndex storage_index;
 	if (!logical_get->TryGetStorageIndex(column_index, storage_index)) {
@@ -117,6 +161,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 			invalidate = true;
 		}
 		if (invalidate) {
+			group_limit.SetInvalid();
 			row_limit.SetInvalid();
 			row_offset.SetInvalid();
 			push_limit = false;
@@ -126,8 +171,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	// We can use the RowGroupReorderer!
 	const auto single_order_key = logical_order->orders.size() == 1;
 	const auto &primary_order = logical_order->orders[0];
-	auto options = CreateRowGroupReordererOptions(row_limit, row_offset, primary_order, *logical_get, storage_index,
-	                                              logical_limit, single_order_key, push_limit);
+	auto options = CreateRowGroupReordererOptions(row_limit, row_offset, group_limit, primary_order, *logical_get,
+	                                              storage_index, logical_limit, single_order_key, push_limit);
 	if (!options) {
 		return false;
 	}
@@ -195,24 +240,28 @@ optional_ptr<LogicalGet> RowGroupPruner::FindOrderedScan(const std::vector<Pushd
 	return logical_get;
 }
 
-bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, const BoundColumnRefExpression &key,
-                               OrderType order_type, OrderByNullType null_order) {
+bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &groups, const BoundColumnRefExpression &key,
+                               OrderType order_type, OrderByNullType null_order, const idx_t limit) {
 	const auto &type = key.GetReturnType();
 	if (!type.IsNumeric() && !type.IsTemporal() && type != LogicalType::VARCHAR) {
 		return false;
 	}
 	ColumnIndex column_index;
-	auto logical_get =
-	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, key.Binding(), true), column_index);
+	const auto scans = JoinFilterPushdownOptimizer::GetBoundFilterTargets(groups, key.Binding(), true);
+	auto logical_get = FindOrderedScan(scans, column_index);
 	StorageIndex storage_index;
 	if (!logical_get || logical_get->row_group_order_options ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {
 		return false;
 	}
+	const auto returns_its_keys = ReturnsEveryGroup(groups) && ReadsRowsOf(groups, *logical_get) &&
+	                              TellGroupsApart(scans[0].columns[0], type);
 	const auto column_type = type == LogicalType::VARCHAR ? OrderByColumnType::STRING : OrderByColumnType::NUMERIC;
 	const auto order_by = order_type == OrderType::ASCENDING ? OrderByStatistics::MIN : OrderByStatistics::MAX;
 	logical_get->SetScanOrder(context, std::make_unique<RowGroupOrderOptions>(storage_index, order_by, order_type, null_order,
-	                                                                   column_type, optional_idx(), 0, 0, false));
+	                                                                   column_type, optional_idx(), 0, 0, false,
+	                                                                   returns_its_keys ? optional_idx(limit)
+	                                                                                    : optional_idx()));
 	return true;
 }
 
@@ -409,7 +458,8 @@ double RowGroupPruner::EstimatePartRead(ClientContext &context, LogicalOperator 
 
 std::unique_ptr<RowGroupOrderOptions>
 RowGroupPruner::CreateRowGroupReordererOptions(const optional_idx row_limit, const optional_idx row_offset,
-                                               const BoundOrderByNode &primary_order, const LogicalGet &logical_get,
+                                               const optional_idx group_limit, const BoundOrderByNode &primary_order,
+                                               const LogicalGet &logical_get,
                                                const StorageIndex &storage_index, LogicalLimit &logical_limit,
                                                const bool single_order_key, const bool push_limit) const {
 	const auto &colref = primary_order.expression->Cast<BoundColumnRefExpression>();
@@ -468,7 +518,7 @@ RowGroupPruner::CreateRowGroupReordererOptions(const optional_idx row_limit, con
 	}
 	return std::make_unique<RowGroupOrderOptions>(storage_index, order_by, order_type, null_order, column_type, combined_limit,
 	                                       NumericCast<uint64_t>(0), NumericCast<uint64_t>(0), single_order_key,
-	                                       std::move(limit_expression), std::move(offset_expression));
+	                                       group_limit, std::move(limit_expression), std::move(offset_expression));
 }
 
 } // namespace duckdb

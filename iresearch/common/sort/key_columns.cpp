@@ -94,15 +94,19 @@ class TextSorter {
       items[i].row = i;
     }
     const auto sorted = SortTexts(texts.data(), _rows, n);
-    _unsorted.assign(texts.begin(), texts.end());
+    static_assert(kMostAtOnce <= ordering::kMostSpareItems);
+    static_assert(sizeof(duckdb::string_t) == sizeof(ordering::WordRow));
+    ordering::WordRow* const unsorted =
+      sorted.data() == items ? items + n : items;
+    std::memcpy(unsorted, texts.data(), n * sizeof(duckdb::string_t));
     for (size_t i = 0; i < n; ++i) {
-      texts[i] = _unsorted[sorted[i].row];
+      std::memcpy(&texts[i], &unsorted[sorted[i].row],
+                  sizeof(duckdb::string_t));
     }
   }
 
  private:
   ordering::SortBuffer<ordering::WordRow> _rows;
-  std::vector<duckdb::string_t> _unsorted;
 };
 
 }  // namespace
@@ -224,6 +228,32 @@ void KeyColumns::Reserve(size_t rows) {
 void KeyColumns::MakeRoom(size_t rows) {
   if (rows > _capacity) {
     Reserve(std::max(rows, _capacity + _capacity / 2));
+  }
+}
+
+void KeyColumns::Reorder(size_t begin, std::span<const uint32_t> order) {
+  const auto reorder = [&]<typename T>(ScratchVector<T>& values,
+                                       ScratchVector<T>& ordered) {
+    if (values.empty()) {
+      return;
+    }
+    T* const from = values.data() + begin;
+    T* const to = RoomFor(ordered, order.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+      to[i] = from[order[i]];
+    }
+    std::copy_n(to, order.size(), from);
+  };
+  ScratchVector<uint64_t> words;
+  ScratchVector<uint8_t> nulls;
+  ScratchVector<duckdb::string_t> texts;
+  for (Column& column : _columns) {
+    for (auto& values : column.words) {
+      reorder(values, words);
+    }
+    reorder(column.null_ranks, nulls);
+    reorder(column.nulls, nulls);
+    reorder(column.texts, texts);
   }
 }
 

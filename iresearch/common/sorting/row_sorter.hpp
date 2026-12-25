@@ -121,6 +121,12 @@ class RowSorter {
     size_t part;
   };
 
+  struct SpillPlan {
+    SortedPieces pieces;
+    SpilledRuns runs;
+    size_t bytes = 0;
+  };
+
   size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
   bool LeavesCache() const {
     return _sorted_bytes.load(std::memory_order_relaxed) >= kSharedCache;
@@ -159,7 +165,7 @@ class RowSorter {
   size_t CountParts(size_t rows, size_t part_rows, size_t per_thread) const;
 
   bool IsFull(const Local& local, size_t chunk_bytes) const;
-  void SortUnit(Local& local);
+  void SortUnit(Local& local, RowUnit::Rows rows);
   size_t CountUnit(Local& local) const;
   void CutPieces(Local& local);
   size_t MissingMemory(const Local& local) const;
@@ -178,14 +184,14 @@ class RowSorter {
   size_t SpillStep() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   SortedPieces TakeSmallPieces() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinPieces(Local& local, SortedPieces pieces);
-  void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  SpillPlan PlanSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  SpillPlan PlanJoin() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void StartJob(SpillPlan plan) ABSL_LOCKS_EXCLUDED(_mutex);
   size_t NotFreed(size_t bytes) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomOnDisk() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::shared_ptr<RunFiles> FilesFor(size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  bool HasFreePart() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Help(Local& local);
   void WritePart(Local& local, const SpillPart& part);
@@ -219,6 +225,7 @@ class RowSorter {
   size_t _used ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilled ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _asked_until ABSL_GUARDED_BY(_mutex) = 0;
   bool _failed ABSL_GUARDED_BY(_mutex) = false;
 };
 

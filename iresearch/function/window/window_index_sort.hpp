@@ -113,7 +113,7 @@ private:
 
 	LocalSinkState &AddSink(ExecutionContext &context);
 	template <typename F>
-	void VisitBlocks(Step step, F &&visit);
+	void VisitBlocks(ClientContext &client, Step step, F &&visit);
 
 	const bool narrow;
 	std::vector<LogicalType> types;

@@ -109,7 +109,7 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpressio
 //! of its own. Computing rather than rewriting is what keeps two tables' columns of the same name
 //! apart, and a struct field behind a qualifier from reading as a column.
 struct HoistedInputRefs {
-	HoistedInputRefs(GeneratedNames &names_p, const case_insensitive_set_t &input_columns_p,
+	HoistedInputRefs(GeneratedNames &names_p, const identifier_set_t &input_columns_p,
 	                 const case_insensitive_set_t &input_tables_p)
 	    : names(names_p), input_columns(input_columns_p), input_tables(input_tables_p) {
 	}
@@ -139,10 +139,10 @@ struct HoistedInputRefs {
 	}
 
 	GeneratedNames &names;
-	const case_insensitive_set_t &input_columns;
+	const identifier_set_t &input_columns;
 	const case_insensitive_set_t &input_tables;
 	//! Keyed by what the reference spells, so that one written twice is computed once
-	case_insensitive_map_t<std::string> columns;
+	irs::containers::NodeHashMap<std::string, std::string> columns;
 	//! The generated names standing for a reference into the input, by what it was written as
 	case_insensitive_map_t<std::string> universal;
 	//! The expressions to add to the subquery the input is reached through
@@ -406,9 +406,9 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 		                      config.after_match_variable);
 	}
 	// a measure is a column of the output, and a table does not have two columns of one name
-	case_insensitive_set_t measure_names;
+	identifier_set_t measure_names;
 	for (auto &expr : config.measures_expression_list) {
-		if (!measure_names.insert(expr->GetAlias().GetIdentifierName()).second) {
+		if (!measure_names.insert(expr->GetAlias()).second) {
 			throw BinderException("MEASURES names \"%s\" twice", expr->GetAlias().GetIdentifierName());
 		}
 	}
@@ -610,19 +610,18 @@ struct MatchRecognizeReportedNames {
 //! query wrote. Only a plain reference to a column of the input names one - an expression is not a
 //! column of the output to begin with - and a column named twice is still reported once.
 static MatchRecognizeReportedNames CollectReportedNames(const MatchRecognizeConfig &config,
-                                                        const case_insensitive_set_t &input_column_names) {
+                                                        const identifier_set_t &input_columns) {
 	MatchRecognizeReportedNames reported;
 	for (auto &expr : config.partition_expressions) {
 		reported.partitions.push_back(expr->GetName());
 	}
-	case_insensitive_set_t seen;
+	identifier_set_t seen;
 	const auto add_leading = [&](const ParsedExpression &expr) {
 		if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
 			return;
 		}
 		auto &column = expr.Cast<ColumnRefExpression>().GetColumnName();
-		const auto &name = column.GetIdentifierName();
-		if (!input_column_names.count(name) || !seen.insert(name).second) {
+		if (!input_columns.contains(column) || !seen.insert(column).second) {
 			return;
 		}
 		reported.leading.push_back(column);
@@ -926,12 +925,14 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	auto input_binder = Binder::CreateBinder(context, this);
 	auto bound_input = input_binder->Bind(*ref.input);
 	// what the columns are called is what the bind context says, not what the table ref bind reports
-	case_insensitive_set_t input_names;
+	identifier_set_t input_column_names;
+	case_insensitive_set_t taken_names;
 	case_insensitive_set_t input_tables;
 	for (auto &binding : input_binder->bind_context.GetBindingsList()) {
 		input_tables.insert(binding->GetAlias().GetIdentifierName());
 		for (auto &name : binding->GetColumnNames()) {
-			input_names.insert(name.GetIdentifierName());
+			input_column_names.insert(name);
+			taken_names.insert(name.GetIdentifierName());
 		}
 	}
 	// a correlated reference is the surrounding query's to resolve, so it is carried out to it
@@ -941,10 +942,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// The matcher's state travels between the select nodes below in a column of its own. Every generated
 	// column is named apart from the input's and from each other, which is also what keeps two stacked
 	// clauses apart.
-	// the output shape below still needs to know which names the input brought, and the generated
-	// names take ownership of the set
-	const case_insensitive_set_t input_column_names = input_names;
-	GeneratedNames names(std::move(input_names));
+	GeneratedNames names(std::move(taken_names));
 	const std::string state_column = names.Reserve("__pattern_window");
 	const std::string spans_column = names.Reserve(absl::StrCat(state_column, "_spans"));
 	HoistedInputRefs input_refs(names, input_column_names, input_tables);

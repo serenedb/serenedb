@@ -348,3 +348,38 @@ SELECT count(*) FROM mr_passthrough MATCH_RECOGNIZE (
  DEFINE A AS true)
 ----
 2
+
+statement ok
+CREATE TABLE mr_letter_case(id INTEGER, a INTEGER, "A" INTEGER)
+
+statement ok
+INSERT INTO mr_letter_case VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300)
+
+query
+FROM mr_letter_case MATCH_RECOGNIZE (
+    ORDER BY id MEASURES first(a) AS fa, first("A") AS fb, last(a) AS la, last("A") AS lb
+    ONE ROW PER MATCH PATTERN (x+) DEFINE x AS true)
+----
+10	100	30	300
+
+query rowsort
+FROM mr_letter_case MATCH_RECOGNIZE (
+    PARTITION BY "A" ORDER BY id MEASURES first(a) AS fa ONE ROW PER MATCH PATTERN (x+) DEFINE x AS true)
+----
+100	10
+200	20
+300	30
+
+query rowsort
+FROM mr_letter_case MATCH_RECOGNIZE (
+    PARTITION BY a ORDER BY "A" ALL ROWS PER MATCH PATTERN (x) DEFINE x AS true)
+----
+10	100	1
+20	200	2
+30	300	3
+
+query
+SELECT m, "M" FROM mr_letter_case MATCH_RECOGNIZE (
+    ORDER BY id MEASURES last(a) AS m, last("A") AS "M" ONE ROW PER MATCH PATTERN (x+) DEFINE x AS true)
+----
+30	300

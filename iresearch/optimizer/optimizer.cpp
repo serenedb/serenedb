@@ -672,7 +672,7 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(std::unique_ptr<LogicalOper
 	if (binder.GetStatementProperties().always_require_rebind) {
 		PlanAgainEveryTime(*plan);
 	}
-	if (auto *uses = context.uses) {
+	if (const auto &uses = context.uses) {
 		if (ReadsPointsOnly(*plan, uses->Data())) {
 			uses->ReadsPointsOnly();
 		}

@@ -184,6 +184,7 @@ public:
 
 	//! Bind the expression at the given depth, returning the bound expression or the error
 	[[nodiscard]] BindResult Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false);
+	[[nodiscard]] BindResult BindParameter(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression);
 
 	//! Entry point for qualifying the column references of the expression
 	static void QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr,
@@ -311,6 +312,10 @@ protected:
 	                                  std::vector<std::unique_ptr<Expression>> children);
 	BindResult BindExpression(ParameterExpression &expr, idx_t depth);
 	BindResult BindExpression(SubqueryExpression &expr, idx_t depth);
+	BindResult BindOverParameter(SubqueryExpression &expr, std::unique_ptr<ParsedExpression> &parameter, idx_t depth);
+	BindResult BindSubquery(SubqueryExpression &expr, std::unique_ptr<Expression> child, idx_t depth);
+	BindResult FinishSubquery(SubqueryExpression &expr, std::shared_ptr<Binder> &&subquery_binder,
+	                          BoundStatement &&node, std::unique_ptr<Expression> &&bound_child, idx_t depth);
 	BindResult BindPositionalReference(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression);
 
 	void TransformCapturedLambdaColumn(std::unique_ptr<Expression> &original, std::unique_ptr<Expression> &replacement,
@@ -341,6 +346,8 @@ protected:
 	virtual BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth);
 	BindResult BindFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	std::unique_ptr<ParsedExpression> PresenceOf(const FunctionExpression &row);
+	void OnlyWherePresent(BindResult &row, std::unique_ptr<ParsedExpression> presence, idx_t depth);
+	BindResult BindOverLambdaSource(FunctionExpression &function, const sdb::catalog::Object &func, idx_t depth);
 	virtual BindResult BindLambdaFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	BindResult BindLambdaFunction(const FunctionExpression &function, const sdb::catalog::Object &func,
 	                              LambdaExpression &lambda_expr, idx_t lambda_expr_idx,

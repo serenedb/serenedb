@@ -99,6 +99,8 @@ class AtClause;
 class BoundAtClause;
 class BoundResultModifier;
 class BoundSelectNode;
+class SelectBinder;
+struct BoundColumnReferenceInfo;
 class BoundTableFunction;
 class ClientContext;
 class CopyFunction;
@@ -778,6 +780,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                               const CopyFunction& function);
 
   BoundStatement BindNode(QueryNode& node);
+  BoundStatement BindMain(QueryNode& node);
+  BoundStatement BindWithCTEs(QueryNode& node);
   BoundStatement BindNode(SelectNode& node);
   BoundStatement BindNode(SetOperationNode& node);
   BoundStatement BindNode(RecursiveCTENode& node);
@@ -787,11 +791,23 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindNode(MergeQueryNode& node, bool inserts_checked = false);
   BoundStatement BindNode(CopyQueryNode& node);
   BoundStatement BindSelectNode(SelectNode& statement,
-                                BoundStatement from_table);
+                                BoundStatement&& from_table);
+  std::vector<bool> NameSelectList(SelectNode& statement,
+                                   BoundSelectNode& result);
+  void QualifyGroups(SelectNode& statement, BoundSelectNode& result);
+  void BindWhere(SelectNode& statement, BoundSelectNode& result);
+  void BindGroups(SelectNode& statement, BoundSelectNode& result);
+  void BindHaving(SelectNode& statement, BoundSelectNode& result);
+  std::vector<BoundColumnReferenceInfo> BindQualify(SelectNode& statement,
+                                                    BoundSelectNode& result);
+  std::vector<LogicalType> BindSelectList(SelectBinder& select_binder,
+                                          SelectNode& statement,
+                                          BoundSelectNode& result,
+                                          const std::vector<bool>& has_alias);
   BoundCTEData PrepareCTE(const Identifier& ctename,
                           CommonTableExpressionInfo& statement,
                           bool continues_chain);
-  BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement child_data);
+  BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement&& child_data);
   std::unique_ptr<LogicalOperator> WithOpenCTEs(
     std::unique_ptr<LogicalOperator> plan, idx_t column_count);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);

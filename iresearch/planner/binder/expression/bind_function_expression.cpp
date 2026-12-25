@@ -51,7 +51,7 @@ using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
 
-void NoteOrder(const ClientContext &context, DefinitionRecorder &recorder, const FunctionExpression &function,
+IRS_NO_INLINE void NoteOrder(const ClientContext &context, DefinitionRecorder &recorder, const FunctionExpression &function,
                const Object &called) {
 	static constexpr std::string_view kSorts[] = {"array_grade_up", "array_sort", "grade_up", "list_grade_up",
 	                                              "list_sort"};
@@ -315,7 +315,7 @@ bool ReadsAsParameterNames(const ParsedExpression &expr, bool takes_value) {
 //! Whether the call passes a lambda, or a list literal holding one, where an overload of the function takes a lambda
 //! source, at the parameter's position or by its name, and no overload that takes a lambda there can take the call by
 //! its positions and names
-bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionSet &functions) {
+IRS_NO_INLINE bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionSet &functions) {
 	auto &args = function.GetArguments();
 	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
@@ -558,6 +558,42 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::PresenceOf(const FunctionExp
 	return nullptr;
 }
 
+IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(BindResult &row, std::unique_ptr<ParsedExpression> presence,
+                                                      idx_t depth) {
+	if (row.HasError()) {
+		return;
+	}
+	ErrorData error;
+	auto is_there =
+	    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
+	is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
+	if (error.HasError()) {
+		row = BindResult(std::move(error));
+		return;
+	}
+	auto missing = std::make_unique<BoundConstantExpression>(Value(row.expression->GetReturnType()));
+	row = BindResult(
+	    std::make_unique<BoundCaseExpression>(std::move(is_there), std::move(row.expression), std::move(missing)));
+}
+
+IRS_NO_INLINE BindResult ExpressionBinder::BindOverLambdaSource(FunctionExpression &function, const Object &func,
+                                                                idx_t depth) {
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+	ErrorData error;
+	for (auto &arg : function.GetArgumentsMutable()) {
+		auto child = IsLambdaArgument(arg) ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
+		                                   : BindChild(arg.GetExpressionMutable(), depth, error);
+		if (!child) {
+			return BindResult(std::move(error));
+		}
+		if (!arg.GetName().empty()) {
+			child->SetAlias(arg.GetName());
+		}
+		arguments.emplace_back(arg.GetName(), std::move(child));
+	}
+	return BindCall(func, std::move(arguments), function.IsOperator(), function.GetQueryLocation());
+}
+
 BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t depth,
                                             std::unique_ptr<ParsedExpression> &expr_ptr) {
 	const auto texts = binder.TextsOfCall();
@@ -591,20 +627,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	switch (kind) {
 	case Kind::ScalarFunction: {
 		if (TakesLambdaSource(function, ScalarsOf(func))) {
-			std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-			ErrorData error;
-			for (auto &arg : function.GetArgumentsMutable()) {
-				auto child = IsLambdaArgument(arg) ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
-				                                   : BindChild(arg.GetExpressionMutable(), depth, error);
-				if (!child) {
-					return BindResult(std::move(error));
-				}
-				if (!arg.GetName().empty()) {
-					child->SetAlias(arg.GetName());
-				}
-				arguments.emplace_back(arg.GetName(), std::move(child));
-			}
-			return BindCall(func, std::move(arguments), function.IsOperator(), function.GetQueryLocation());
+			return BindOverLambdaSource(function, func, depth);
 		}
 		if (function.IsLambdaFunction()) {
 			// A lambda function consumes its argument as a LIST, so a set-returning
@@ -615,20 +638,10 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 		RejectArrowLambdas(function, ScalarsOf(func));
 		auto presence = PresenceOf(function);
 		auto result = BindFunction(function, func, depth);
-		if (!presence || result.HasError()) {
-			return result;
+		if (presence) {
+			OnlyWherePresent(result, std::move(presence), depth);
 		}
-		ErrorData error;
-		auto is_there = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
-		                                                          LogicalType::BOOLEAN);
-		is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
-		if (error.HasError()) {
-			return BindResult(std::move(error));
-		}
-		auto &row = result.expression;
-		auto missing = std::make_unique<BoundConstantExpression>(Value(row->GetReturnType()));
-		return BindResult(
-		    std::make_unique<BoundCaseExpression>(std::move(is_there), std::move(row), std::move(missing)));
+		return result;
 	}
 	case Kind::Aggregate: {
 		// an aggregate belongs to the innermost query level in which one of its arguments resolves a
@@ -934,7 +947,7 @@ BindResult ExpressionBinder::BindAggregate(FunctionExpression &expr, const Objec
 	return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage());
 }
 
-BindResult ExpressionBinder::BindWindow(FunctionExpression &expr, const Object &function, idx_t depth) {
+IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression &expr, const Object &function, idx_t depth) {
 	return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
 }
 

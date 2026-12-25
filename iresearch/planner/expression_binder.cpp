@@ -204,13 +204,37 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpress
 	return result;
 }
 
+static void CarryOver(BindResult &result, QueryLocation location, const Identifier &alias) {
+	if (result.HasError()) {
+		return;
+	}
+	result.expression->SetQueryLocation(location);
+	if (!alias.empty()) {
+		result.expression->SetAlias(alias);
+	}
+}
+
 BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
-	auto query_location = expr->GetQueryLocation();
-	auto alias = expr->GetAlias();
-	BindResult result;
-	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-	    expr->Cast<ColumnRefExpression>().MacroParameter().IsValid() && !MatchesGroup(*expr)) {
+	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &column = expr->Cast<ColumnRefExpression>();
+		if (column.MacroParameter().IsValid() || column.IsMacroArgument()) {
+			return BindParameter(expr, depth, root_expression);
+		}
+	}
+	const auto location = expr->GetQueryLocation();
+	const auto alias = expr->GetAlias();
+	auto result = BindExpression(expr, depth, root_expression);
+	CarryOver(result, location, alias);
+	return result;
+}
+
+IRS_NO_INLINE BindResult ExpressionBinder::BindParameter(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
+                                                         bool root_expression) {
+	const auto location = expr->GetQueryLocation();
+	const auto alias = expr->GetAlias();
+	auto &column = expr->Cast<ColumnRefExpression>();
+	BindResult result;
+	if (column.MacroParameter().IsValid() && !MatchesGroup(*expr)) {
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
 			const auto site = binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()].site;
@@ -226,26 +250,19 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		expr = std::move(resolution.qualified);
 		result = resolution.depth == 0 ? BindExpression(expr, depth, root_expression)
 		                               : DispatchToScope(resolution.depth, expr, depth);
-	}
-	auto &bound_macro_arguments = binder.global_binder_state->bound_macro_arguments;
-	if (!result.expression && !result.HasError() && expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-	    expr->Cast<ColumnRefExpression>().IsMacroArgument() && !expr->Cast<ColumnRefExpression>().IsQualified()) {
-		auto bound = bound_macro_arguments.find(expr->Cast<ColumnRefExpression>().GetColumnName());
-		if (bound != bound_macro_arguments.end()) {
-			result = BindResult(BindMacroArgument(bound->second));
-		}
-	}
-	if (!result.expression && !result.HasError()) {
-		result = BindExpression(expr, depth, root_expression);
-	}
-	if (result.HasError()) {
+		CarryOver(result, location, alias);
 		return result;
 	}
-	// carry the location and alias of the parsed node over to the bound expression
-	result.expression->SetQueryLocation(query_location);
-	if (!alias.empty()) {
-		result.expression->SetAlias(alias);
+	if (column.IsMacroArgument() && !column.IsQualified()) {
+		const auto &arguments = binder.global_binder_state->bound_macro_arguments;
+		if (const auto bound = arguments.find(column.GetColumnName()); bound != arguments.end()) {
+			result = BindResult(BindMacroArgument(bound->second));
+			CarryOver(result, location, alias);
+			return result;
+		}
 	}
+	result = BindExpression(expr, depth, root_expression);
+	CarryOver(result, location, alias);
 	return result;
 }
 

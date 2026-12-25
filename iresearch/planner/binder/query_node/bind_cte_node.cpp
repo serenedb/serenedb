@@ -132,6 +132,33 @@ bool ReadsKnownData(const LogicalOperator& plan,
 
 BoundStatement Binder::BindNode(QueryNode& node) {
   StackDepth::Check();
+  return node.cte_map.map.empty() ? BindMain(node) : BindWithCTEs(node);
+}
+
+BoundStatement Binder::BindMain(QueryNode& node) {
+  switch (node.type) {
+    case QueryNodeType::SELECT_NODE:
+      return BindNode(node.Cast<SelectNode>());
+    case QueryNodeType::RECURSIVE_CTE_NODE:
+      return BindNode(node.Cast<RecursiveCTENode>());
+    case QueryNodeType::SET_OPERATION_NODE:
+      return BindNode(node.Cast<SetOperationNode>());
+    case QueryNodeType::UPDATE_QUERY_NODE:
+      return BindNode(node.Cast<UpdateQueryNode>());
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return BindNode(node.Cast<DeleteQueryNode>());
+    case QueryNodeType::INSERT_QUERY_NODE:
+      return BindNode(node.Cast<InsertQueryNode>());
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return BindNode(node.Cast<MergeQueryNode>());
+    case QueryNodeType::COPY_QUERY_NODE:
+      return BindNode(node.Cast<CopyQueryNode>());
+    default:
+      SDB_UNREACHABLE();
+  }
+}
+
+IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
   std::reference_wrapper<Binder> current = *this;
   std::vector<BoundCTEData> ctes;
   idx_t writes = 0;
@@ -150,29 +177,7 @@ BoundStatement Binder::BindNode(QueryNode& node) {
     ctes.push_back(current.get().PrepareCTE(name, *cte, !ctes.empty()));
     current = *ctes.back().child_binder;
   }
-  auto result = [&] {
-    auto& binder = current.get();
-    switch (node.type) {
-      case QueryNodeType::SELECT_NODE:
-        return binder.BindNode(node.Cast<SelectNode>());
-      case QueryNodeType::RECURSIVE_CTE_NODE:
-        return binder.BindNode(node.Cast<RecursiveCTENode>());
-      case QueryNodeType::SET_OPERATION_NODE:
-        return binder.BindNode(node.Cast<SetOperationNode>());
-      case QueryNodeType::UPDATE_QUERY_NODE:
-        return binder.BindNode(node.Cast<UpdateQueryNode>());
-      case QueryNodeType::DELETE_QUERY_NODE:
-        return binder.BindNode(node.Cast<DeleteQueryNode>());
-      case QueryNodeType::INSERT_QUERY_NODE:
-        return binder.BindNode(node.Cast<InsertQueryNode>());
-      case QueryNodeType::MERGE_QUERY_NODE:
-        return binder.BindNode(node.Cast<MergeQueryNode>());
-      case QueryNodeType::COPY_QUERY_NODE:
-        return binder.BindNode(node.Cast<CopyQueryNode>());
-      default:
-        SDB_UNREACHABLE();
-    }
-  }();
+  auto result = current.get().BindMain(node);
   for (idx_t i = ctes.size(); i > 0; --i) {
     auto& finish = i == 1 ? *this : *ctes[i - 2].child_binder;
     result = finish.FinishCTE(ctes[i - 1], std::move(result));
@@ -336,7 +341,7 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
                                                 rows.types, found);
 }
 
-BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement child) {
+BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement&& child) {
   global_binder_state->open_ctes.erase(cte.index);
   auto& state = *cte.state;
   const bool used =
@@ -347,7 +352,7 @@ BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement child) {
   }
   if (!used) {
     MoveCorrelatedExpressions(*cte.child_binder);
-    return child;
+    return std::move(child);
   }
   cte.child_binder->MergeCorrelatedColumns(
     state.query_binder->correlated_columns);

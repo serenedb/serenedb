@@ -21,6 +21,7 @@
 #include "connector/functions/ts_highlight.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <algorithm>
 #include <cmath>
@@ -313,7 +314,8 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
 }
 
 size_t CharacterStart(std::string_view doc, size_t offset) noexcept {
-  if (offset >= doc.size()) {
+  if (offset >= doc.size() ||
+      !irs::utf8_utils::IsContinuation(doc[offset])) {
     return offset;
   }
   const auto* const begin = irs::ViewCast<irs::byte_type>(doc).data();
@@ -321,7 +323,7 @@ size_t CharacterStart(std::string_view doc, size_t offset) noexcept {
 }
 
 size_t CharacterEnd(std::string_view doc, size_t offset) noexcept {
-  if (offset >= doc.size()) {
+  if (offset >= doc.size() || absl::ascii_isascii(doc[offset])) {
     return offset + 1;
   }
   const auto bytes = irs::ViewCast<irs::byte_type>(doc);

@@ -29,6 +29,13 @@ struct HtmlCharRef {
   uint32_t cp[2] = {0, 0};
 };
 
-HtmlCharRef ParseHtmlCharRef(const char* amp, const char* end) noexcept;
+HtmlCharRef ParseHtmlNumericRef(const char* p, const char* end) noexcept;
+HtmlCharRef ParseHtmlNamedRef(const char* p, const char* end) noexcept;
+
+inline HtmlCharRef ParseHtmlCharRef(const char* amp, const char* end) noexcept {
+  const char* p = amp + 1;
+  return p != end && *p == '#' ? ParseHtmlNumericRef(p + 1, end)
+                               : ParseHtmlNamedRef(p, end);
+}
 
 }  // namespace irs

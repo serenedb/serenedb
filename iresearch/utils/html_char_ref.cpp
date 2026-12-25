@@ -39,7 +39,9 @@ constexpr uint16_t kWindows1252[32] = {
   0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
   0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
 
-HtmlCharRef ParseNumericRef(const char* p, const char* end) noexcept {
+}  // namespace
+
+HtmlCharRef ParseHtmlNumericRef(const char* p, const char* end) noexcept {
   const bool hex = p != end && (*p == 'x' || *p == 'X');
   p += hex;
   const char* const digits = p;
@@ -70,7 +72,7 @@ HtmlCharRef ParseNumericRef(const char* p, const char* end) noexcept {
   return {p != end && *p == ';' ? p + 1 : p, {cp, 0}};
 }
 
-HtmlCharRef ParseNamedRef(const char* p, const char* end) noexcept {
+HtmlCharRef ParseHtmlNamedRef(const char* p, const char* end) noexcept {
   const char* const name = p;
   while (p != end && static_cast<size_t>(p - name) < kMaxName &&
          absl::ascii_isalnum(static_cast<unsigned char>(*p))) {
@@ -88,16 +90,6 @@ HtmlCharRef ParseNamedRef(const char* p, const char* end) noexcept {
     }
   }
   return {};
-}
-
-}  // namespace
-
-HtmlCharRef ParseHtmlCharRef(const char* amp, const char* end) noexcept {
-  const char* p = amp + 1;
-  if (p != end && *p == '#') {
-    return ParseNumericRef(p + 1, end);
-  }
-  return ParseNamedRef(p, end);
 }
 
 }  // namespace irs

@@ -225,9 +225,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		return;
 	case ExpressionClass::COLUMN_REF: {
 		auto &col_ref = expr.Cast<ColumnRefExpression>();
-		// a lambda parameter is always a bare name, so a qualified reference is a column even when its
-		// last component happens to match one - `t.x` inside `lambda x: ...` names the table's column
-		if (!col_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 		if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {

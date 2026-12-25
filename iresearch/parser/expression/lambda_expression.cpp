@@ -1,5 +1,6 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -64,13 +65,10 @@ identifier_set_t LambdaExpression::ParameterNames() const {
 }
 
 bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
-                                         const Identifier &parameter_name) {
-	for (const auto &level : lambda_params) {
-		if (level.find(parameter_name) != level.end()) {
-			return true;
-		}
-	}
-	return false;
+                                         const ColumnRefExpression &reference) {
+	return absl::c_any_of(lambda_params, [&](const identifier_set_t &level) {
+		return level.contains(reference.ColumnNames().front());
+	});
 }
 
 std::string LambdaExpression::ToString() const {

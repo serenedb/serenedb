@@ -29,6 +29,8 @@ public:
 	//! Returns a STRUCT_PACK function expression
 	std::unique_ptr<ParsedExpression> CreateStructPack(ColumnRefExpression &col_ref);
 
+	std::unique_ptr<ParsedExpression> QualifyLambdaParameter(const ColumnRefExpression &col_ref);
+
 	//! Returns a qualified column reference from a column name
 	std::unique_ptr<ParsedExpression> QualifyColumnName(const ParsedExpression &expr, const Identifier &column_name,
 	                                               ErrorData &error);
@@ -41,7 +43,7 @@ public:
 	void QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
 	                        const bool within_function_expression = false);
 
-	CatalogEntryLookup QualifyFunction(FunctionExpression &function);
+	CatalogEntryLookup QualifyFunction(FunctionExpression &function, const std::vector<identifier_set_t> &lambda_params);
 
 private:
 	Binder &binder;

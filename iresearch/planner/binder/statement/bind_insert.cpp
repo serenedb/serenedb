@@ -274,7 +274,7 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		}
 
 		// Don't qualify lambda parameters.
-		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 

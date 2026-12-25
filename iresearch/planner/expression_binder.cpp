@@ -27,20 +27,7 @@ ExpressionBinder::ExpressionBinder(Binder &binder, ClientContext &context) : bin
 ExpressionBinder::~ExpressionBinder() = default;
 
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
-	if (col_ref.IsMacroArgument()) {
-		return true;
-	}
-	if (col_ref.IsQualified()) {
-		return false;
-	}
-	if (lambda_bindings) {
-		for (auto &binding : *lambda_bindings) {
-			if (binding.HasMatchingBinding(col_ref.GetColumnName())) {
-				return true;
-			}
-		}
-	}
-	return false;
+	return col_ref.IsMacroArgument() || QualifyLambdaParameter(col_ref);
 }
 
 BindResult ExpressionBinder::BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position) {

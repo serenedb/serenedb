@@ -12,6 +12,9 @@
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <ranges>
+#include <span>
+
 #include <absl/algorithm/container.h>
 
 namespace duckdb {
@@ -99,6 +102,41 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExp
 	return std::make_unique<FunctionExpression>("struct_pack", std::move(child_expressions));
 }
 
+namespace {
+
+bool HasField(const LogicalType &type, const Identifier &name) {
+	switch (type.id()) {
+	case LogicalTypeId::STRUCT:
+		return absl::c_any_of(StructType::GetChildTypes(type), [&](const auto &field) { return field.first == name; });
+	case LogicalTypeId::UNION:
+		return absl::c_any_of(std::views::iota(idx_t(0), UnionType::GetMemberCount(type)),
+		                      [&](idx_t i) { return UnionType::GetMemberName(type, i) == name; });
+	case LogicalTypeId::MAP:
+	case LogicalTypeId::VARIANT:
+		return true;
+	default:
+		return type.IsJSONType();
+	}
+}
+
+} // namespace
+
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyLambdaParameter(const ColumnRefExpression &col_ref) {
+	auto &names = col_ref.ColumnNames();
+	auto parameter = LambdaRefExpression::FindMatchingBinding(lambda_bindings, names.front());
+	if (!parameter || names.size() == 1) {
+		return parameter;
+	}
+	auto &binding = (*lambda_bindings)[parameter->Cast<LambdaRefExpression>().LambdaIndex()];
+	if (!HasField(binding.GetColumnTypes()[binding.GetBindingIndex(names.front())], names[1])) {
+		return nullptr;
+	}
+	for (auto &field : std::span(names).subspan(1)) {
+		parameter = CreateStructExtract(std::move(parameter), field);
+	}
+	return parameter;
+}
+
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpression &expr,
                                                                 const Identifier &column_name, ErrorData &error) {
 	auto using_binding = binder.bind_context.GetUsingBinding(column_name);
@@ -122,21 +160,19 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 		}
 	}
 
-	const bool macro_parameter = expr.Cast<ColumnRefExpression>().MacroParameter().IsValid();
-	if (!macro_parameter) {
+	auto table_binding = binder.bind_context.GetMatchingBinding(column_name, expr);
+	if (table_binding) {
+		return binder.bind_context.CreateColumnReference(table_binding->GetBindingAlias(), column_name);
+	}
+	if (!expr.Cast<ColumnRefExpression>().MacroParameter().IsValid()) {
 		// try binding as a lambda parameter
 		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, column_name);
 		if (lambda_ref) {
 			return lambda_ref;
 		}
-	}
-
-	auto table_binding = binder.bind_context.GetMatchingBinding(column_name, expr);
-	if (table_binding) {
-		return binder.bind_context.CreateColumnReference(table_binding->GetBindingAlias(), column_name);
-	}
-	if (!macro_parameter && binder.macro_binding && binder.macro_binding->HasMatchingBinding(column_name)) {
-		return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), column_name);
+		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(column_name)) {
+			return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), column_name);
+		}
 	}
 
 	// it's not, find candidates and error
@@ -155,7 +191,7 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
 
 		// don't qualify lambda parameters
-		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 
@@ -193,7 +229,7 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 	case ExpressionType::FUNCTION: {
 		auto &function = expr->Cast<FunctionExpression>();
 		if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
-			QualifyFunction(function);
+			QualifyFunction(function, lambda_params);
 		}
 
 		next_within_function_expression = true;
@@ -216,7 +252,8 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 	});
 }
 
-CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function) {
+CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function,
+                                                    const std::vector<identifier_set_t> &lambda_params) {
 	D_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
 	// lookup the function in the catalog
 	QueryErrorContext error_context(function.GetQueryLocation());
@@ -265,7 +302,9 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 		colref =
 		    std::make_unique<ColumnRefExpression>(function.GetQualifiedName().Schema(), function.GetQualifiedName().Catalog());
 	}
-	auto new_colref = QualifyColumnName(*colref, error);
+	const bool lambda_parameter = LambdaExpression::IsLambdaParameter(lambda_params, *colref) ||
+	                              LambdaRefExpression::FindMatchingBinding(lambda_bindings, colref->ColumnNames().front());
+	auto new_colref = lambda_parameter ? nullptr : QualifyColumnName(*colref, error);
 	if (!new_colref) {
 		new_colref = std::move(colref);
 	}
@@ -421,12 +460,12 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefEx
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRefExpression &col_ref,
                                                                         ErrorData &error) {
-	if (!col_ref.IsQualified() && !col_ref.MacroParameter().IsValid()) {
-		if (col_ref.IsMacroArgument()) {
+	if (!col_ref.MacroParameter().IsValid()) {
+		if (!col_ref.IsQualified() && col_ref.IsMacroArgument()) {
 			return col_ref.Copy();
 		}
 		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
+		auto lambda_ref = QualifyLambdaParameter(col_ref);
 		if (lambda_ref) {
 			return lambda_ref;
 		}

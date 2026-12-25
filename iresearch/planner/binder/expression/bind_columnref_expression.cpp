@@ -58,6 +58,11 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefE
 	return qualifier.QualifyColumnName(col_ref, error);
 }
 
+std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyLambdaParameter(const ColumnRefExpression &col_ref) {
+	ColumnQualifier qualifier(binder, lambda_bindings);
+	return qualifier.QualifyLambdaParameter(col_ref);
+}
+
 BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_t depth, bool root_expression,
                                             std::unique_ptr<ParsedExpression> &expr_ptr) {
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||

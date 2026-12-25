@@ -366,8 +366,8 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<P
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
 	QueryErrorContext error_context(function.GetQueryLocation());
 
-	ColumnQualifier qualifier(binder);
-	auto found = qualifier.QualifyFunction(function);
+	ColumnQualifier qualifier(binder, lambda_bindings);
+	auto found = qualifier.QualifyFunction(function, {});
 	if (found.entry) {
 		return found;
 	}

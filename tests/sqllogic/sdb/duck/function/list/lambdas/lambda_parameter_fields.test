@@ -1,0 +1,138 @@
+show-column-names false
+
+statement ok
+CREATE TABLE lpf (k INT, x STRUCT(a INT, b STRUCT(c INT)), l STRUCT(a INT, b STRUCT(c INT))[]);
+
+statement ok
+INSERT INTO lpf VALUES (1, {'a': 100, 'b': {'c': 200}}, [{'a': 1, 'b': {'c': 2}}, {'a': 3, 'b': {'c': 4}}]);
+
+query
+SELECT list_transform(l, lambda x: x.a), list_transform(l, lambda x: x.b.c) FROM lpf;
+----
+{1,3}	{2,4}
+
+query
+SELECT list_transform(l, lambda y: x.a + y.a) FROM lpf;
+----
+{101,103}
+
+query
+SELECT list_transform([{'k': 7}], lambda lpf: lpf.k) FROM lpf;
+----
+{7}
+
+query
+SELECT k FROM lpf WHERE list_contains(list_transform(l, lambda x: x.a), 1);
+----
+1
+
+query
+SELECT k FROM lpf GROUP BY k, l HAVING list_contains(list_transform(l, lambda x: x.a), 1);
+----
+1
+
+query
+SELECT k FROM lpf GROUP BY k, l, x HAVING list_contains(list_transform(l, lambda x: x.a), 1);
+----
+1
+
+query
+SELECT list_transform(l, lambda x: x.a), count(*) FROM lpf GROUP BY list_transform(l, lambda x: x.a) ORDER BY list_transform(l, lambda x: x.a);
+----
+{1,3}	1
+
+query
+SELECT list_transform(l, lambda x: list_transform([{'a': 10}], lambda y: x.a + y.a)) FROM lpf;
+----
+{{11},{13}}
+
+query
+SELECT * FROM range(list_sum(list_transform([{'a': 1}, {'a': 2}], lambda x: x.a))::BIGINT);
+----
+0
+1
+2
+
+query
+SELECT list_transform([MAP {'a': 2}], lambda x: x.a), list_transform([union_value(a := 3)], lambda x: x.a), list_transform([{'a': 4}::VARIANT], lambda x: x.a::INT) FROM lpf;
+----
+{2}	{3}	{4}
+
+query
+SELECT list_transform([1, 2], lambda x: x.a + x) FROM (SELECT 5 AS a) x;
+----
+{6,7}
+
+query
+SELECT list_transform([1, 2], lambda x: x.a + x) FROM lpf;
+----
+{101,102}
+
+query
+SELECT list_transform([{'b': 1}], lambda x: x.a + x.b) FROM (SELECT 5 AS a) x;
+----
+{6}
+
+query
+SELECT list_transform([1, 2], lambda x: x.a + x) FROM (SELECT 5 AS a) x GROUP BY x.a;
+----
+{6,7}
+
+statement error
+SELECT list_transform([1, 2], lambda x: x.a);
+----
+db error: ERROR: Cannot extract field 'a' from expression "x" because it is not a struct, union, map, json or geometry
+
+
+statement ok
+CREATE MACRO lpf_field(x, l) AS list_transform(l, lambda x: x.a);
+
+statement ok
+CREATE MACRO lpf_field_query(x, l) AS (SELECT list_transform(l, lambda x: x.a));
+
+query
+SELECT lpf_field(5, [{'a': 1}]), lpf_field_query({'a': 5}, [{'a': 1}]);
+----
+{1}	{1}
+
+statement ok
+CREATE MACRO lpf_next(v) AS v + 1;
+
+query
+SELECT list_transform(l, lambda x: lpf_next(x.a)) FROM lpf;
+----
+{2,4}
+
+statement ok
+CREATE TABLE lpf_check (x STRUCT(a INT), l STRUCT(a INT)[], CHECK (list_sum(list_transform(l, lambda x: x.a)) > 10));
+
+statement ok
+INSERT INTO lpf_check VALUES ({'a': 1}, [{'a': 100}]);
+
+statement error
+INSERT INTO lpf_check VALUES ({'a': 100}, [{'a': 1}]);
+----
+db error: ERROR: CHECK constraint failed on table "lpf_check" with expression CHECK((list_sum(list_transform(l, (lambda x: x.a))) > 10))
+
+
+statement ok
+CREATE TABLE lpf_alter (x INT, l STRUCT(a INT)[]);
+
+statement ok
+INSERT INTO lpf_alter VALUES (100, [{'a': 1}, {'a': 2}]);
+
+statement ok
+ALTER TABLE lpf_alter ALTER COLUMN l TYPE INT[] USING list_transform(l, lambda x: x.a);
+
+query
+SELECT x, l FROM lpf_alter;
+----
+100	{1,2}
+
+statement ok
+CREATE FUNCTION lpf_function(x INT, l INT[]) RETURNS TEXT LANGUAGE sql AS 'SELECT list_transform(l, lambda y: {''y'': x, ''x'': y})::TEXT';
+
+query
+SELECT lpf_function(5, [1, 2]);
+----
+[{'y': 5, 'x': 1}, {'y': 5, 'x': 2}]

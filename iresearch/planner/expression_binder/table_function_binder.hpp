@@ -27,7 +27,6 @@ public:
 	}
 
 protected:
-	BindResult BindLambdaReference(LambdaRefExpression &expr, idx_t depth);
 	BindResult BindColumnReference(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression);
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false) override;
 

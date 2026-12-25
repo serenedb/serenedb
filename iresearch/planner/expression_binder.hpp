@@ -255,6 +255,7 @@ public:
 	static LogicalType GetExpressionReturnType(const Expression &expr);
 
 	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
+	std::unique_ptr<ParsedExpression> QualifyLambdaParameter(const ColumnRefExpression &col_ref);
 
 	//! Returns true if the function name is an alias for the UNNEST function
 	static bool IsUnnestFunction(const Identifier &function_name);
@@ -353,7 +354,8 @@ protected:
 	                             optional_ptr<const ExpressionBinder> caller);
 	idx_t MacroParameterReferenceFor(MacroCall &call, const ColumnRefExpression &colref, idx_t names);
 	void MaterializeMacroParameters(std::unique_ptr<ParsedExpression> &expr);
-	void UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters);
+	void UnfoldParameterDotCall(FunctionExpression &function, const std::vector<identifier_set_t> &lambda_params,
+	                            DummyBinding &parameters);
 	void AddSqlFunctionParameters(std::unique_ptr<ParsedExpression> &expr, const Identifier &alias,
 	                              const std::vector<Identifier> &names, std::vector<std::unique_ptr<ParsedExpression>> arguments,
 	                              bool sql_function);

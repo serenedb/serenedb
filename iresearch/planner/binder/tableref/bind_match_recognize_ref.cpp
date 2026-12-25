@@ -165,7 +165,7 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
-		if (LambdaExpression::IsLambdaParameter(lambda_parameters, names[0])) {
+		if (LambdaExpression::IsLambdaParameter(lambda_parameters, colref)) {
 			return;
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input

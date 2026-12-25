@@ -16,27 +16,15 @@ TableFunctionBinder::TableFunctionBinder(Binder &binder, ClientContext &context,
       clause(std::move(clause_p)), identifiers_are_strings(identifiers_are_strings_p) {
 }
 
-BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression &expr, idx_t depth) {
-	D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
-	auto &lambda_ref = expr.Cast<LambdaRefExpression>();
-	return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
-}
-
 BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                     bool root_expression) {
 	auto &col_ref = expr_ptr->Cast<ColumnRefExpression>();
-	if (!col_ref.IsQualified()) {
-		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
-		if (lambda_ref) {
-			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
-		}
-
-		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
-			throw ParameterNotResolvedException();
-		}
-	} else if (col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && binder.macro_binding &&
-	           binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
+	auto lambda_parameter = QualifyLambdaParameter(col_ref);
+	if (lambda_parameter) {
+		return BindExpression(lambda_parameter, depth);
+	}
+	if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(col_ref.GetColumnName()) &&
+	    (!col_ref.IsQualified() || col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME))) {
 		throw ParameterNotResolvedException();
 	}
 
@@ -83,8 +71,6 @@ BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression>
                                                bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::LAMBDA_REF:
-		return BindLambdaReference(expr.Cast<LambdaRefExpression>(), depth);
 	case ExpressionClass::COLUMN_REF:
 		return BindColumnReference(expr_ptr, depth, root_expression);
 	case ExpressionClass::SUBQUERY:

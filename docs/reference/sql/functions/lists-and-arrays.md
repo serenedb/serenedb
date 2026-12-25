@@ -772,6 +772,8 @@ When a name inside a lambda could mean more than one thing, it is looked up in t
 - column names
 - macro parameters
 
+The first part of a name such as `x.a` is looked up in the same order, but a parameter `x` is taken only when its value has a field `a`.
+
 In the query below, `x` in the inner lambda is the inner parameter, and the table column is reached through its table name:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/lambda_003" />

@@ -149,10 +149,6 @@ optional_idx ParameterPosition(const ColumnRefExpression &column_ref, DummyBindi
 	return optional_idx();
 }
 
-bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const ColumnRefExpression &column_ref) {
-	return !column_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, column_ref.GetName());
-}
-
 bool ContainsSubquery(const ParsedExpression &expr) {
 	bool found = false;
 	ParsedExpressionIterator::VisitExpressionClass(expr, ExpressionClass::SUBQUERY,
@@ -238,7 +234,7 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 		return true;
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		if (IsLambdaParameter(lambda_params, column_ref)) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref)) {
 			return true;
 		}
 		const bool parameter = ParameterPosition(column_ref, parameters).IsValid();
@@ -319,7 +315,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
 		auto position = ParameterPosition(column_ref, parameters);
-		if (IsLambdaParameter(lambda_params, column_ref) || !position.IsValid()) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref) || !position.IsValid()) {
 			return;
 		}
 		auto parameter = use.parameters.find(column_ref.ColumnNames()[position.GetIndex()]);
@@ -338,7 +334,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	}
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
-		UnfoldParameterDotCall(function, parameters);
+		UnfoldParameterDotCall(function, lambda_params, parameters);
 		auto lookup = LookupMacroFunction(function);
 		std::vector<std::reference_wrapper<const ScalarMacroFunction>> overloads;
 		switch (lookup.kind) {
@@ -632,7 +628,9 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 	return result;
 }
 
-void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters) {
+void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function,
+                                              const std::vector<identifier_set_t> &lambda_params,
+                                              DummyBinding &parameters) {
 	auto &name = function.GetQualifiedName();
 	if (name.Schema().empty() || !parameters.HasMatchingBinding(name.Schema())) {
 		return;
@@ -645,14 +643,15 @@ void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, Dumm
 		column.push_back(name.Catalog());
 	}
 	column.push_back(name.Schema());
-	if (ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, name))) {
+	std::unique_ptr<ParsedExpression> parameter = std::make_unique<ColumnRefExpression>(std::move(column));
+	if (LambdaExpression::IsLambdaParameter(lambda_params, parameter->Cast<ColumnRefExpression>()) ||
+	    ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, name))) {
 		return;
 	}
 	QualifiedName unqualified(name.Name());
 	if (!ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, unqualified))) {
 		return;
 	}
-	std::unique_ptr<ParsedExpression> parameter = std::make_unique<ColumnRefExpression>(std::move(column));
 	auto &arguments = function.GetArgumentsMutable();
 	arguments.insert(arguments.begin(), std::move(parameter));
 	function.SetQualifiedName(std::move(unqualified));
@@ -704,7 +703,7 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 	case ExpressionClass::COLUMN_REF: {
 		// If the expression is a column reference, we replace it with its argument.
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
-		if (col_ref.MacroParameter().IsValid() || IsLambdaParameter(lambda_params, col_ref)) {
+		if (col_ref.MacroParameter().IsValid() || LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 		if (call && in_query) {
@@ -734,7 +733,7 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 	}
 	case ExpressionClass::FUNCTION:
 		if (call && in_query) {
-			UnfoldParameterDotCall(expr->Cast<FunctionExpression>(), *macro_binding);
+			UnfoldParameterDotCall(expr->Cast<FunctionExpression>(), lambda_params, *macro_binding);
 		}
 		break;
 	case ExpressionClass::LAMBDA: {

@@ -590,7 +590,7 @@ void UpdateEsSettings(std::string_view index, std::string_view body,
 std::string EsSettingsJson(std::string_view index, const EsTags& tags) {
   auto settings = StoredSettings(tags);
   settings.try_emplace("number_of_shards", "1");
-  settings.try_emplace("number_of_replicas", "0");
+  settings.try_emplace("number_of_replicas", "1");
   settings.try_emplace("provided_name", std::string{index});
   return Json(settings);
 }

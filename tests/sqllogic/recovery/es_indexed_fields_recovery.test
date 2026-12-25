@@ -1,12 +1,12 @@
 control substitution on
 
 statement ok
-SELECT * FROM es_create_index('esif', '{"mappings":{"properties":{"k":{"type":"keyword"},"i":{"type":"keyword","ignore_above":3},"t":{"type":"text","fields":{"raw":{"type":"keyword","ignore_above":3}}},"n":{"type":"long"},"b":{"type":"boolean"},"off":{"type":"keyword","index":false}}}}');
+SELECT * FROM es_create_index('esif', '{"mappings":{"properties":{"k":{"type":"keyword"},"i":{"type":"keyword","ignore_above":3},"t":{"type":"text","fields":{"raw":{"type":"keyword","ignore_above":3},"w":{"type":"text","analyzer":"whitespace"}}},"n":{"type":"long"},"m":{"type":"long","ignore_malformed":true,"copy_to":"c"},"c":{"type":"keyword"},"b":{"type":"boolean"},"off":{"type":"keyword","index":false}}}}');
 
 
 statement ok
 SELECT * FROM sdb_es_apply_bulk('esif', '{"index":{"_id":"1"}}
-{"k":"abc","i":"abc","t":"abc","n":7,"b":true,"off":"abc"}
+{"k":"abc","i":"abc","t":"abc","n":7,"m":"x","b":true,"off":"abc"}
 ');
 
 
@@ -21,7 +21,7 @@ SELECT 1;
 connection after_crash
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM sdb_es_apply_bulk('esif', '{"index":{"_id":"2"}}
-{"k":"abc","i":"abcd","t":"abcd","n":7,"b":true,"off":"abc","late":"abc"}
+{"k":"abc","i":"abcd","t":"abcd","n":7,"m":"y","b":true,"off":"abc","late":"abc"}
 ');
 
 
@@ -35,7 +35,7 @@ query
 CALL sdb_es_field_types('esif');
 ----
 mappings
-{"properties":{"b":{"type":"boolean","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
+{"properties":{"b":{"type":"boolean","indexed":true},"c":{"type":"keyword","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"m":{"type":"long","copy_to":["c"],"ignore_malformed":true,"indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true},"w":{"type":"text","analyzer":"whitespace","indexed":true,"dictionary":"@@"}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
 
 
 connection after_crash
@@ -60,6 +60,14 @@ SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE sdb_e
 ----
 ids
 2
+
+
+connection after_crash
+query
+SELECT string_agg(_id || c || _ignored::text, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE sdb_es_text(t, 'w') @@ 'abc' OR c = 'y';
+----
+ids
+1x{m},2y{m}
 
 
 connection after_crash

@@ -7963,7 +7963,7 @@ def test_settings(conn, fresh_indices):
         name: {"index": {"codec": "best_compression", "refresh_interval": "30s"}}}
     assert _settings(conn, f"/{name}/_settings/nope") == {}
     assert _settings(conn, f"/{plain}/_settings")[plain] == {"index": {
-        "number_of_replicas": "0", "number_of_shards": "1", "provided_name": plain}}
+        "number_of_replicas": "1", "number_of_shards": "1", "provided_name": plain}}
     assert _settings(conn, "/_settings/index.refresh_interval")[name] == {"index": {"refresh_interval": "30s"}}
     _refused(_request(conn, "GET", "/drv_es_missing/_settings"), "no such index [drv_es_missing]", 404, "index_not_found_exception")
 
@@ -8088,3 +8088,16 @@ def test_parameters_with_effect_refused(conn, fresh_indices, field, reason):
     name = fresh_indices("effect")
     _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"f": {"type": "text", **field}}}}), reason,
              kind="mapper_parsing_exception")
+
+
+@pytest.mark.parametrize("query", [
+    {"match": {"t": "fox"}}, {"term": {"t": "fox"}}, {"terms": {"t": ["fox"]}}, {"match_phrase": {"t": "a fox"}},
+    {"prefix": {"t": "f"}}, {"wildcard": {"t": "f*"}}, {"range": {"t": {"gte": "a"}}}, {"fuzzy": {"t": "fox"}},
+    {"regexp": {"t": "f.*"}}, {"multi_match": {"query": "fox", "fields": ["t"]}},
+    {"simple_query_string": {"query": "fox", "fields": ["t.w"]}}, {"match": {"t.w": "fox"}}])
+def test_text_without_index_is_not_searched(conn, fresh_indices, query):
+    name = fresh_indices("text_off")
+    off = {"type": "text", "index": False}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": {**off, "fields": {"w": off}}}}})[0] == 200
+    _write(conn, name, [{"t": "a fox"}])
+    _refused(_search(conn, name, {"query": query}), "since it is not indexed", kind="query_shard_exception")

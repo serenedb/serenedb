@@ -1,5 +1,4 @@
 #include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/peg/passthrough_dialect.hpp"
 #include "iresearch/parser/peg/matcher_factory.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -90,15 +89,6 @@ CompiledGrammar CompiledGrammar::Create() {
 
 const CompiledGrammar &CompiledGrammar::Base() {
 	static const CompiledGrammar grammar = Create();
-	return grammar;
-}
-
-const CompiledGrammar &CompiledGrammar::Passthrough() {
-	static const CompiledGrammar grammar = [] {
-		auto parsed_grammar = ParsedGrammar::CreateDefault();
-		ApplyPassthroughDialect(parsed_grammar);
-		return Compile(parsed_grammar);
-	}();
 	return grammar;
 }
 

@@ -40,6 +40,7 @@ public:
 	JoinRefType ref_type;
 	//! Whether or not this is an implicit cross join
 	bool is_implicit = false;
+	bool left_per_outer_row = false;
 	//! ASCENDING for BY DISTANCE, DESCENDING for BY SIMILARITY (NEAREST only)
 	OrderType nearest_order_type = OrderType::ASCENDING;
 	//! Whether APPROX was specified (NEAREST only) - defaults to EXACT, currently informational

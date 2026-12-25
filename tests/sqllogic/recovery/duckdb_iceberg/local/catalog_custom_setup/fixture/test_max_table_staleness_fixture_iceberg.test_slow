@@ -25,7 +25,7 @@ ATTACH '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '5 minutes'
+    MAX_STALENESS '5 minutes'
 );
 
 statement ok
@@ -57,8 +57,12 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '10 seconds'
+    MAX_STALENESS '10 seconds'
 );
+
+# an attachment with the same login knows what the one before it has loaded
+statement ok
+call sdb_clear_server_cache('my_datalake');
 
 statement ok
 call truncate_sdb_logs();
@@ -89,8 +93,11 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '4 hours'
+    MAX_STALENESS '4 hours'
 );
+
+statement ok
+call sdb_clear_server_cache('my_datalake');
 
 statement ok
 call truncate_sdb_logs();
@@ -121,8 +128,11 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '10 seconds'
+    MAX_STALENESS '10 seconds'
 );
+
+statement ok
+call sdb_clear_server_cache('my_datalake');
 
 statement ok
 call truncate_sdb_logs();
@@ -156,10 +166,10 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS 'blah blah'
+    MAX_STALENESS 'blah blah'
 );
 ----
-<REGEX>:.*Could not convert string 'blah blah' to INTERVAL.*
+db error: ERROR: invalid value for option "max_staleness": "blah blah"
 
 
 statement error
@@ -168,5 +178,7 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '1000000 years'
+    MAX_STALENESS '1000000 years'
 );
+----
+db error: ERROR: invalid value for option "max_staleness": "1000000 years"

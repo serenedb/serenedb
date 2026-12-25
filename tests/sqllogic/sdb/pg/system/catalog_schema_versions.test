@@ -1,9 +1,8 @@
-# A schema is a versioned CatalogEntry like a table: GRANT, REVOKE, OWNER TO and
-# COMMENT ON chain a new version in the schemas CatalogSet on the writer's own
-# transaction. Other transactions keep reading the committed version until the
-# writer commits, a second writer is refused while the first is pending, and a
-# rollback leaves no trace. The schema's tables live in sets shared by every
-# version, so they stay reachable through all of it, and the oid is kept.
+# A schema has versions like a table: GRANT, REVOKE, OWNER TO and COMMENT ON make
+# a new one in the writer's own transaction. Other transactions keep reading the
+# committed version until the writer commits, of two writers the first to commit
+# wins, and a rollback leaves no trace. The schema's tables stay reachable through
+# all of it, and the oid is kept.
 
 
 statement ok
@@ -234,9 +233,9 @@ t
 
 
 # ---------------------------------------------------------------------------
-# Two writers: every kind of schema alter, and DROP SCHEMA, is refused while
-# another transaction holds a pending version. The refusal ends the statement,
-# not the connection, and each one lands on retry once the holder commits.
+# Two writers: nobody waits, and the first commit wins. The transaction that
+# comes second fails at its COMMIT, whatever kind of change the other one made,
+# and lands when it is repeated.
 
 
 connection s1
@@ -250,31 +249,79 @@ GRANT USAGE ON SCHEMA csv_s TO csv_r2
 
 
 connection s2
-statement error
+statement ok
 REVOKE USAGE ON SCHEMA csv_s FROM csv_r1
+
+
+connection s1
+statement error
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+GRANT USAGE ON SCHEMA csv_s TO csv_r2
 
 
 connection s3
-statement error
+statement ok
 ALTER SCHEMA csv_s OWNER TO csv_owner
+
+
+connection s1
+statement error
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+GRANT USAGE ON SCHEMA csv_s TO csv_r2
 
 
 connection s4
-statement error
+statement ok
 GRANT CREATE ON SCHEMA csv_s TO csv_r3
+
+
+connection s1
+statement error
+COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+GRANT USAGE ON SCHEMA csv_s TO csv_r2
+
+
 connection s5
-statement error
+statement ok
+BEGIN
+
+
+connection s5
+statement ok
 DROP SCHEMA csv_s CASCADE
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
@@ -290,19 +337,11 @@ statement ok
 COMMIT
 
 
-connection s2
-statement ok
-REVOKE USAGE ON SCHEMA csv_s FROM csv_r1
-
-
-connection s3
-statement ok
-ALTER SCHEMA csv_s OWNER TO csv_owner
-
-
-connection s4
-statement ok
-GRANT CREATE ON SCHEMA csv_s TO csv_r3
+connection s5
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
 query
@@ -422,8 +461,8 @@ COMMIT
 
 
 # ---------------------------------------------------------------------------
-# A pending DROP SCHEMA holds the entry too. Until it commits the schema is
-# still there for everyone else, and a rollback hands it back untouched.
+# Until a DROP SCHEMA commits the schema is still there for everyone else, and a
+# rollback hands it back untouched.
 
 
 connection s1
@@ -434,13 +473,6 @@ BEGIN
 connection s1
 statement ok
 DROP SCHEMA csv_s CASCADE
-
-
-connection s2
-statement error
-GRANT USAGE ON SCHEMA csv_s TO csv_r2
-----
-db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
 connection s2
@@ -520,7 +552,9 @@ connection s2
 statement error
 SELECT count(*) FROM csv_new.t
 ----
-db error: ERROR: Table with name "csv_new.t" does not exist because schema "csv_new" does not exist.
+db error: ERROR: relation "csv_new.t" does not exist
+DETAIL: There is no schema, server or database "csv_new" here.
+HINT: Did you mean "csv_s.t"?
 
 
 connection s1

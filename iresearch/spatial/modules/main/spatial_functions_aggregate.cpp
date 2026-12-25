@@ -83,8 +83,7 @@ void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader) {
 		func.SetExample(DOC_EXAMPLE);
 		func.CanThrowErrors();
 
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	FunctionBuilder::RegisterAggregate(loader, "ST_Envelope_Agg", [&](AggregateFunctionBuilder &func) {
@@ -93,8 +92,7 @@ void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader) {
 		func.SetExample(DOC_EXAMPLE);
 		func.CanThrowErrors();
 
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 

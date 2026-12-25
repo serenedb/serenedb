@@ -247,7 +247,6 @@ ScalarFunction StCrsFun::GetFunction() {
 }
 
 static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
 	// Check if the CRS is set in the second argument
@@ -259,7 +258,7 @@ static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) 
 	const auto &crs_str = StringValue::Get(crs_val);
 
 	// Try to convert to identify
-	const auto lookup = CoordinateReferenceSystem::TryIdentify(context, crs_str);
+	const auto lookup = CoordinateReferenceSystem::TryIdentify(crs_str);
 	if (lookup) {
 		bound_function.SetReturnType(LogicalType::GEOMETRY(lookup->GetDefinition()));
 	} else {

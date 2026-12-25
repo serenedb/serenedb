@@ -13,7 +13,7 @@ onlyif serenedb
 statement error
 CREATE TABLE tcr_type (v TYPE);
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 skipif serenedb
@@ -27,7 +27,7 @@ onlyif serenedb
 statement error
 CREATE TEMP TABLE tcr_temp (v TYPE);
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 skipif serenedb
@@ -41,7 +41,7 @@ onlyif serenedb
 statement error
 CREATE TABLE tcr_list (v TYPE[]);
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 skipif serenedb
@@ -55,7 +55,7 @@ onlyif serenedb
 statement error
 CREATE TABLE tcr_ctas AS SELECT NULL::TYPE AS v;
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 skipif serenedb
@@ -69,7 +69,7 @@ onlyif serenedb
 statement error
 ALTER TABLE tcr ADD COLUMN v TYPE;
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 skipif serenedb
@@ -83,7 +83,7 @@ onlyif serenedb
 statement error
 ALTER TABLE tcr ALTER COLUMN a TYPE TYPE USING NULL;
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "a" has pseudo-type type
 
 
 statement ok
@@ -101,7 +101,7 @@ onlyif serenedb
 statement error
 ALTER TABLE tcr_tmp ADD COLUMN v TYPE;
 ----
-db error: ERROR: A table cannot be created with a 'TYPE' column
+db error: ERROR: column "v" has pseudo-type type
 
 
 statement ok

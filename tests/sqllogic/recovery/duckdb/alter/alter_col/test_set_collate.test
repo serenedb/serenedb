@@ -43,5 +43,5 @@ t
 statement error Only VARCHAR columns can have collations!
 ALTER TABLE t ADD COLUMN d INTEGER COLLATE nocase;
 
-statement error Collation with name nonexistent_collation does not exist!
+statement error collation "nonexistent_collation" for encoding "UTF8" does not exist
 ALTER TABLE t ADD COLUMN d VARCHAR COLLATE nonexistent_collation;

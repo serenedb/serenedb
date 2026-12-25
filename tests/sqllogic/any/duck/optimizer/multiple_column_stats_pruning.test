@@ -17,10 +17,10 @@ SELECT count(*) FROM xy WHERE i > j;
 
 # Multi-column filters survive common-subplan canonicalization alongside regular filters
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
-PRAGMA explain_output='all';
+SET explain_output='all';
 
 statement ok
 CREATE TABLE partially_matching AS

@@ -80,9 +80,6 @@ public:
 	bool operator==(const arena_stl_allocator &other) const noexcept {
 		return RefersToSameObject(arena_allocator, other.arena_allocator);
 	}
-	bool operator!=(const arena_stl_allocator &other) const noexcept {
-		return !(*this == other);
-	}
 
 private:
 	//! Need to use std::reference_wrapper because "reference" is already a typedef

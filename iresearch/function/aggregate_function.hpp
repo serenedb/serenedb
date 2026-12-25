@@ -334,7 +334,7 @@ public:
 	aggregate_finalize_t export_aggregate_state = nullptr;
 	aggregate_import_state_t import_aggregate_state = nullptr;
 
-	bool operator==(const AggregateFunctionCallbacks &rhs) const;
+	bool operator==(const AggregateFunctionCallbacks &rhs) const = default;
 };
 
 class AggregateFunctionProperties : public FunctionProperties {
@@ -351,7 +351,7 @@ public:
 	//! Whether an aggregate is holistic (e.g., don't use it for window segment trees...)
 	bool is_holistic = false;
 
-	bool operator==(const AggregateFunctionProperties &rhs) const;
+	bool operator==(const AggregateFunctionProperties &rhs) const = default;
 };
 
 class BaseAggregateFunction {
@@ -604,9 +604,6 @@ public:
 	bool operator==(const AggregateFunction &rhs) const {
 		return callbacks == rhs.callbacks;
 	}
-	bool operator!=(const AggregateFunction &rhs) const {
-		return !(*this == rhs);
-	}
 
 	std::unique_ptr<BoundAggregateExpression> Bind(ClientContext &context, std::vector<std::unique_ptr<Expression>> arguments) const;
 
@@ -715,14 +712,11 @@ public:
 		return sizeof(STATE);
 	}
 
-	template <class...>
-	using initialize_void_t = void;
-
 	//! Detects whether "OP" provides an "Initialize(STATE &)" method
 	template <class STATE, class OP, class = void>
 	struct OperationHasInitialize : std::false_type {};
 	template <class STATE, class OP>
-	struct OperationHasInitialize<STATE, OP, initialize_void_t<decltype(OP::Initialize(std::declval<STATE &>()))>>
+	struct OperationHasInitialize<STATE, OP, std::void_t<decltype(OP::Initialize(std::declval<STATE &>()))>>
 	    : std::true_type {};
 
 	//! Detects whether "OP" provides a "Destroy(STATE &, AggregateInputData &)" method
@@ -730,7 +724,7 @@ public:
 	struct OperationHasDestroy : std::false_type {};
 	template <class STATE, class OP>
 	struct OperationHasDestroy<STATE, OP,
-	                           initialize_void_t<decltype(OP::template Destroy<STATE>(
+	                           std::void_t<decltype(OP::template Destroy<STATE>(
 	                               std::declval<STATE &>(), std::declval<AggregateInputData &>()))>> : std::true_type {
 	};
 
@@ -845,7 +839,6 @@ public:
 	void ReplaceImplementation(const BoundAggregateFunction &function);
 
 	DUCKDB_API bool operator==(const BoundAggregateFunction &rhs) const;
-	DUCKDB_API bool operator!=(const BoundAggregateFunction &rhs) const;
 
 public:
 	//! The function this was bound from. Unaffected by ReplaceImplementation and by later mutation of the bound

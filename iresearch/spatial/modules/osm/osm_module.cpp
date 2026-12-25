@@ -15,20 +15,13 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
 
 namespace {
-//------------------------------------------------------------------------------
-// Utils
-//------------------------------------------------------------------------------
-
-
-int32_t ReadInt32BigEndian(data_ptr_t ptr) {
-	return (ptr[0] << 24) | (ptr[1] << 16) | (ptr[2] << 8) | ptr[3];
-}
-
 //------------------------------------------------------------------------------
 // OSM Table Function
 //------------------------------------------------------------------------------
@@ -189,7 +182,7 @@ public:
 		handle->Read(header_length_be, sizeof(int32_t), offset);
 		offset += sizeof(int32_t);
 
-		const auto header_length = ReadInt32BigEndian(data_ptr_cast(header_length_be));
+		const auto header_length = static_cast<int32_t>(absl::big_endian::Load32(header_length_be));
 
 		// Sanity check
 		if (offset + header_length > file_size) {

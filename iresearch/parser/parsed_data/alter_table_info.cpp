@@ -97,22 +97,20 @@ std::string ChangeOwnershipInfo::ToString() const {
 			return "NONE";
 		}
 		return QualifiedName(GetQualifiedName().Catalog(), owner_schema, owner_name)
-		    .ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+		    .ToString();
 	}();
 	return absl::StrCat("ALTER ", TypeToString(entry_catalog_type), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " OWNED BY ",
+	                    GetQualifiedName().ToString(), " OWNED BY ",
 	                    owner, ";");
 }
 
 //===--------------------------------------------------------------------===//
 // SetCommentInfo
 //===--------------------------------------------------------------------===//
-SetCommentInfo::SetCommentInfo(CatalogType entry_catalog_type, Identifier entry_catalog_p, Identifier entry_schema_p,
-                               Identifier entry_name_p, Value new_comment_value_p, OnEntryNotFound if_not_found)
-    : AlterInfo(AlterType::SET_COMMENT,
-                QualifiedName(std::move(entry_catalog_p), std::move(entry_schema_p), std::move(entry_name_p)),
-                if_not_found),
+SetCommentInfo::SetCommentInfo(CatalogType entry_catalog_type, QualifiedName qualified_name, Value new_comment_value_p,
+                               OnEntryNotFound if_not_found)
+    : AlterInfo(AlterType::SET_COMMENT, std::move(qualified_name), if_not_found),
       entry_catalog_type(entry_catalog_type), comment_value(std::move(new_comment_value_p)) {
 }
 
@@ -122,8 +120,7 @@ CatalogType SetCommentInfo::GetCatalogType() const {
 
 std::unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 	auto result =
-	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
-	                              GetQualifiedName().Name(), comment_value, if_not_found);
+	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName(), comment_value, if_not_found);
 	static_cast<RoutineReference &>(*result) = *this;
 	result->is_domain = is_domain;
 	return std::move(result);
@@ -133,7 +130,7 @@ std::string SetCommentInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("COMMENT ON ",
 	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
 	                    ";");
 }
@@ -165,7 +162,7 @@ std::string SetSchemaInfo::ToString() const {
 	return absl::StrCat("ALTER ",
 	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
 	                    SQLIdentifier::ToString(new_schema), ";");
 }
@@ -238,7 +235,7 @@ static std::string PermissionsTargetToSQL(const AlterPermissionsInfo &info, cons
 	if (info.all_in_schema) {
 		return name.ToString();
 	}
-	auto target = name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	auto target = name.ToString();
 	if (has_func_args) {
 		absl::StrAppend(&target, "(", MacroFunction::ParameterTypesToString(func_parameters), ")");
 	}
@@ -301,8 +298,7 @@ ReplaceDefinitionInfo::ReplaceDefinitionInfo(std::unique_ptr<CreateInfo> definit
 	new_dependencies = std::make_unique<LogicalDependencyList>(definition->dependencies);
 }
 
-ReplaceDefinitionInfo::~ReplaceDefinitionInfo() {
-}
+ReplaceDefinitionInfo::~ReplaceDefinitionInfo() = default;
 
 CatalogType ReplaceDefinitionInfo::GetCatalogType() const {
 	return definition->type;
@@ -514,8 +510,7 @@ AlterTableInfo::AlterTableInfo(AlterTableType type) : AlterInfo(AlterType::ALTER
 AlterTableInfo::AlterTableInfo(AlterTableType type, const AlterEntryData &data)
     : AlterInfo(AlterType::ALTER_TABLE, data.GetQualifiedName(), data.if_not_found), alter_table_type(type) {
 }
-AlterTableInfo::~AlterTableInfo() {
-}
+AlterTableInfo::~AlterTableInfo() = default;
 
 CatalogType AlterTableInfo::GetCatalogType() const {
 	return CatalogType::TABLE_ENTRY;
@@ -531,8 +526,7 @@ RenameColumnInfo::RenameColumnInfo(const AlterEntryData &data, Identifier old_na
 RenameColumnInfo::RenameColumnInfo() : AlterTableInfo(AlterTableType::RENAME_COLUMN) {
 }
 
-RenameColumnInfo::~RenameColumnInfo() {
-}
+RenameColumnInfo::~RenameColumnInfo() = default;
 
 std::unique_ptr<AlterInfo> RenameColumnInfo::Copy() const {
 	return std::make_unique<RenameColumnInfo>(GetAlterEntryData(), old_name, new_name);
@@ -540,7 +534,7 @@ std::unique_ptr<AlterInfo> RenameColumnInfo::Copy() const {
 
 std::string RenameColumnInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME COLUMN ",
+	                    GetQualifiedName().ToString(), " RENAME COLUMN ",
 	                    SQLIdentifier::ToString(old_name), " TO ", SQLIdentifier::ToString(new_name), ";");
 }
 
@@ -555,8 +549,7 @@ RenameFieldInfo::RenameFieldInfo(const AlterEntryData &data, std::vector<Identif
 RenameFieldInfo::RenameFieldInfo() : AlterTableInfo(AlterTableType::RENAME_FIELD) {
 }
 
-RenameFieldInfo::~RenameFieldInfo() {
-}
+RenameFieldInfo::~RenameFieldInfo() = default;
 
 std::unique_ptr<AlterInfo> RenameFieldInfo::Copy() const {
 	return std::make_unique<RenameFieldInfo>(GetAlterEntryData(), column_path, new_name);
@@ -564,7 +557,7 @@ std::unique_ptr<AlterInfo> RenameFieldInfo::Copy() const {
 
 std::string RenameFieldInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME COLUMN ",
+	                    GetQualifiedName().ToString(), " RENAME COLUMN ",
 	                    IdentifierPathToSQL(column_path), " TO ", SQLIdentifier::ToString(new_name), ";");
 }
 
@@ -578,8 +571,7 @@ RenameTableInfo::RenameTableInfo(const AlterEntryData &data, Identifier new_name
     : AlterTableInfo(AlterTableType::RENAME_TABLE, data), new_table_name(std::move(new_name_p)) {
 }
 
-RenameTableInfo::~RenameTableInfo() {
-}
+RenameTableInfo::~RenameTableInfo() = default;
 
 std::unique_ptr<AlterInfo> RenameTableInfo::Copy() const {
 	return std::make_unique<RenameTableInfo>(GetAlterEntryData(), new_table_name);
@@ -587,7 +579,7 @@ std::unique_ptr<AlterInfo> RenameTableInfo::Copy() const {
 
 std::string RenameTableInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME TO ",
+	                    GetQualifiedName().ToString(), " RENAME TO ",
 	                    SQLIdentifier::ToString(new_table_name), ";");
 }
 
@@ -604,8 +596,7 @@ AddColumnInfo::AddColumnInfo(const AlterEntryData &data, ColumnDefinition new_co
       add_column_constraints(add_column_constraints_p), new_column(std::move(new_column_p)) {
 }
 
-AddColumnInfo::~AddColumnInfo() {
-}
+AddColumnInfo::~AddColumnInfo() = default;
 
 std::unique_ptr<AlterInfo> AddColumnInfo::Copy() const {
 	return std::make_unique<AddColumnInfo>(GetAlterEntryData(), new_column.Copy(), if_column_not_exists,
@@ -618,7 +609,7 @@ std::string AddColumnInfo::ToString() const {
 	const bool has_compression = compression != CompressionType::COMPRESSION_AUTO;
 	return absl::StrCat(
 	    "ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ADD COLUMN",
+	    GetQualifiedName().ToString(), " ADD COLUMN",
 	    if_column_not_exists ? " IF NOT EXISTS" : "", " ", SQLIdentifier::ToString(new_column.Name()), " ",
 	    new_column.Type().ToString(), add_column_constraints.add_not_null ? " NOT NULL" : "",
 	    add_column_constraints.add_primary_key ? " PRIMARY KEY"
@@ -642,8 +633,7 @@ AddFieldInfo::AddFieldInfo(const AlterEntryData &data, std::vector<Identifier> c
       column_path(std::move(column_path_p)), new_field(std::move(new_field_p)) {
 }
 
-AddFieldInfo::~AddFieldInfo() {
-}
+AddFieldInfo::~AddFieldInfo() = default;
 
 std::unique_ptr<AlterInfo> AddFieldInfo::Copy() const {
 	return std::make_unique<AddFieldInfo>(GetAlterEntryData(), column_path, new_field.Copy(),
@@ -655,7 +645,7 @@ std::string AddFieldInfo::ToString() const {
 		absl::StrAppend(out, SQLIdentifier::ToString(part), ".");
 	});
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ADD COLUMN ",
+	                    GetQualifiedName().ToString(), " ADD COLUMN ",
 	                    if_field_not_exists ? "IF NOT EXISTS " : "", parents, new_field.ToSQLString(), ";");
 }
 
@@ -670,8 +660,7 @@ RemoveColumnInfo::RemoveColumnInfo(const AlterEntryData &data, std::string remov
     : AlterTableInfo(AlterTableType::REMOVE_COLUMN, data), if_column_exists(if_column_exists), cascade(cascade),
       removed_column(std::move(removed_column)) {
 }
-RemoveColumnInfo::~RemoveColumnInfo() {
-}
+RemoveColumnInfo::~RemoveColumnInfo() = default;
 
 std::unique_ptr<AlterInfo> RemoveColumnInfo::Copy() const {
 	return std::make_unique<RemoveColumnInfo>(GetAlterEntryData(), removed_column.GetIdentifierName(),
@@ -680,7 +669,7 @@ std::unique_ptr<AlterInfo> RemoveColumnInfo::Copy() const {
 
 std::string RemoveColumnInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " DROP COLUMN ",
+	                    GetQualifiedName().ToString(), " DROP COLUMN ",
 	                    if_column_exists ? "IF EXISTS " : "", SQLIdentifier::ToString(removed_column),
 	                    cascade ? " CASCADE" : "", ";");
 }
@@ -696,8 +685,7 @@ RemoveFieldInfo::RemoveFieldInfo(const AlterEntryData &data, std::vector<Identif
     : AlterTableInfo(AlterTableType::REMOVE_FIELD, data), if_column_exists(if_column_exists), cascade(cascade),
       column_path(std::move(column_path_p)) {
 }
-RemoveFieldInfo::~RemoveFieldInfo() {
-}
+RemoveFieldInfo::~RemoveFieldInfo() = default;
 
 std::unique_ptr<AlterInfo> RemoveFieldInfo::Copy() const {
 	return std::make_unique<RemoveFieldInfo>(GetAlterEntryData(), column_path, if_column_exists, cascade);
@@ -705,7 +693,7 @@ std::unique_ptr<AlterInfo> RemoveFieldInfo::Copy() const {
 
 std::string RemoveFieldInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " DROP COLUMN ",
+	                    GetQualifiedName().ToString(), " DROP COLUMN ",
 	                    if_column_exists ? "IF EXISTS " : "", IdentifierPathToSQL(column_path),
 	                    cascade ? " CASCADE" : "", ";");
 }
@@ -722,8 +710,7 @@ ChangeColumnTypeInfo::ChangeColumnTypeInfo(const AlterEntryData &data, std::vect
     : AlterTableInfo(AlterTableType::ALTER_COLUMN_TYPE, data), column_path(std::move(column_path)),
       target_type(std::move(target_type)), expression(std::move(expression)), catalog_oid(catalog_oid_p) {
 }
-ChangeColumnTypeInfo::~ChangeColumnTypeInfo() {
-}
+ChangeColumnTypeInfo::~ChangeColumnTypeInfo() = default;
 
 std::unique_ptr<AlterInfo> ChangeColumnTypeInfo::Copy() const {
 	return std::make_unique<ChangeColumnTypeInfo>(GetAlterEntryData(), column_path, target_type,
@@ -737,7 +724,7 @@ std::string ChangeColumnTypeInfo::ToString() const {
 		collation = type_info.Cast<StringTypeInfo>().collation;
 	}
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    GetQualifiedName().ToString(), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), " TYPE ",
 	                    target_type.IsValid() ? target_type.ToString() : std::string(), collation.empty() ? "" : " COLLATE ",
 	                    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
@@ -755,8 +742,7 @@ SetDefaultInfo::SetDefaultInfo(const AlterEntryData &data, std::vector<Identifie
     : AlterTableInfo(AlterTableType::SET_DEFAULT, data), column_path(std::move(column_path)),
       expression(std::move(new_default)) {
 }
-SetDefaultInfo::~SetDefaultInfo() {
-}
+SetDefaultInfo::~SetDefaultInfo() = default;
 
 std::unique_ptr<AlterInfo> SetDefaultInfo::Copy() const {
 	return std::make_unique<SetDefaultInfo>(GetAlterEntryData(), column_path,
@@ -765,7 +751,7 @@ std::unique_ptr<AlterInfo> SetDefaultInfo::Copy() const {
 
 std::string SetDefaultInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    GetQualifiedName().ToString(), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), expression ? " SET DEFAULT " : " DROP DEFAULT",
 	                    expression ? expression->ToString() : std::string(), ";");
 }
@@ -784,8 +770,7 @@ SetColumnCompressionInfo::SetColumnCompressionInfo(const AlterEntryData &data, I
       compression_level(compression_level_p), column_name(std::move(column_name_p)) {
 }
 
-SetColumnCompressionInfo::~SetColumnCompressionInfo() {
-}
+SetColumnCompressionInfo::~SetColumnCompressionInfo() = default;
 
 std::unique_ptr<AlterInfo> SetColumnCompressionInfo::Copy() const {
 	return std::make_unique<SetColumnCompressionInfo>(GetAlterEntryData(), column_name, compression_type,
@@ -796,7 +781,7 @@ std::string SetColumnCompressionInfo::ToString() const {
 	const bool auto_compression = compression_type == CompressionType::COMPRESSION_AUTO;
 	const bool has_level = !auto_compression && compression_level != 0;
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    GetQualifiedName().ToString(), " ALTER COLUMN ",
 	                    SQLIdentifier::ToString(column_name), " SET COMPRESSION ",
 	                    auto_compression ? "DEFAULT" : CompressionTypeToString(compression_type),
 	                    has_level ? "(compression_level = " : "",
@@ -812,8 +797,7 @@ SetNotNullInfo::SetNotNullInfo() : AlterTableInfo(AlterTableType::SET_NOT_NULL) 
 SetNotNullInfo::SetNotNullInfo(const AlterEntryData &data, std::vector<Identifier> column_path)
     : AlterTableInfo(AlterTableType::SET_NOT_NULL, data), column_path(std::move(column_path)) {
 }
-SetNotNullInfo::~SetNotNullInfo() {
-}
+SetNotNullInfo::~SetNotNullInfo() = default;
 
 std::unique_ptr<AlterInfo> SetNotNullInfo::Copy() const {
 	return std::make_unique<SetNotNullInfo>(GetAlterEntryData(), column_path);
@@ -821,7 +805,7 @@ std::unique_ptr<AlterInfo> SetNotNullInfo::Copy() const {
 
 std::string SetNotNullInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    GetQualifiedName().ToString(), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), " SET NOT NULL;");
 }
 
@@ -834,8 +818,7 @@ DropNotNullInfo::DropNotNullInfo() : AlterTableInfo(AlterTableType::DROP_NOT_NUL
 DropNotNullInfo::DropNotNullInfo(const AlterEntryData &data, std::vector<Identifier> column_path)
     : AlterTableInfo(AlterTableType::DROP_NOT_NULL, data), column_path(std::move(column_path)) {
 }
-DropNotNullInfo::~DropNotNullInfo() {
-}
+DropNotNullInfo::~DropNotNullInfo() = default;
 
 std::unique_ptr<AlterInfo> DropNotNullInfo::Copy() const {
 	return std::make_unique<DropNotNullInfo>(GetAlterEntryData(), column_path);
@@ -843,7 +826,7 @@ std::unique_ptr<AlterInfo> DropNotNullInfo::Copy() const {
 
 std::string DropNotNullInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    GetQualifiedName().ToString(), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), " DROP NOT NULL;");
 }
 
@@ -860,8 +843,7 @@ AlterForeignKeyInfo::AlterForeignKeyInfo(const AlterEntryData &data, Identifier 
       pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)), pk_keys(std::move(pk_keys)),
       fk_keys(std::move(fk_keys)) {
 }
-AlterForeignKeyInfo::~AlterForeignKeyInfo() {
-}
+AlterForeignKeyInfo::~AlterForeignKeyInfo() = default;
 
 std::unique_ptr<AlterInfo> AlterForeignKeyInfo::Copy() const {
 	return std::make_unique<AlterForeignKeyInfo>(GetAlterEntryData(), fk_table, pk_columns, fk_columns,
@@ -881,8 +863,7 @@ AlterViewInfo::AlterViewInfo(AlterViewType type) : AlterInfo(AlterType::ALTER_VI
 AlterViewInfo::AlterViewInfo(AlterViewType type, const AlterEntryData &data)
     : AlterInfo(AlterType::ALTER_VIEW, data.GetQualifiedName(), data.if_not_found), alter_view_type(type) {
 }
-AlterViewInfo::~AlterViewInfo() {
-}
+AlterViewInfo::~AlterViewInfo() = default;
 
 CatalogType AlterViewInfo::GetCatalogType() const {
 	return CatalogType::VIEW_ENTRY;
@@ -896,8 +877,7 @@ RenameViewInfo::RenameViewInfo() : AlterViewInfo(AlterViewType::RENAME_VIEW) {
 RenameViewInfo::RenameViewInfo(const AlterEntryData &data, Identifier new_name_p)
     : AlterViewInfo(AlterViewType::RENAME_VIEW, data), new_view_name(std::move(new_name_p)) {
 }
-RenameViewInfo::~RenameViewInfo() {
-}
+RenameViewInfo::~RenameViewInfo() = default;
 
 std::unique_ptr<AlterInfo> RenameViewInfo::Copy() const {
 	return std::make_unique<RenameViewInfo>(GetAlterEntryData(), new_view_name);
@@ -905,7 +885,7 @@ std::unique_ptr<AlterInfo> RenameViewInfo::Copy() const {
 
 std::string RenameViewInfo::ToString() const {
 	return absl::StrCat("ALTER VIEW ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME TO ",
+	                    GetQualifiedName().ToString(), " RENAME TO ",
 	                    SQLIdentifier::ToString(new_view_name), ";");
 }
 
@@ -918,8 +898,7 @@ AlterIndexInfo::AlterIndexInfo(AlterIndexType type) : AlterInfo(AlterType::ALTER
 AlterIndexInfo::AlterIndexInfo(AlterIndexType type, const AlterEntryData &data)
     : AlterInfo(AlterType::ALTER_INDEX, data.GetQualifiedName(), data.if_not_found), alter_index_type(type) {
 }
-AlterIndexInfo::~AlterIndexInfo() {
-}
+AlterIndexInfo::~AlterIndexInfo() = default;
 
 CatalogType AlterIndexInfo::GetCatalogType() const {
 	return CatalogType::INDEX_ENTRY;
@@ -933,8 +912,7 @@ SetIndexOptionsInfo::SetIndexOptionsInfo() : AlterIndexInfo(AlterIndexType::SET_
 SetIndexOptionsInfo::SetIndexOptionsInfo(const AlterEntryData &data, case_insensitive_map_t<Value> options_p)
     : AlterIndexInfo(AlterIndexType::SET_INDEX_OPTIONS, data), options(std::move(options_p)) {
 }
-SetIndexOptionsInfo::~SetIndexOptionsInfo() {
-}
+SetIndexOptionsInfo::~SetIndexOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> SetIndexOptionsInfo::Copy() const {
 	return std::make_unique<SetIndexOptionsInfo>(GetAlterEntryData(), options);
@@ -945,7 +923,7 @@ std::string SetIndexOptionsInfo::ToString() const {
 		absl::StrAppend(out, SQLString::ToString(option.first), "=", option.second.ToSQLString());
 	});
 	return absl::StrCat("ALTER INDEX ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " SET (", list,
+	                    GetQualifiedName().ToString(), " SET (", list,
 	                    ");");
 }
 
@@ -957,8 +935,7 @@ ResetIndexOptionsInfo::ResetIndexOptionsInfo() : AlterIndexInfo(AlterIndexType::
 ResetIndexOptionsInfo::ResetIndexOptionsInfo(const AlterEntryData &data, identifier_set_t options_p)
     : AlterIndexInfo(AlterIndexType::RESET_INDEX_OPTIONS, data), options(std::move(options_p)) {
 }
-ResetIndexOptionsInfo::~ResetIndexOptionsInfo() {
-}
+ResetIndexOptionsInfo::~ResetIndexOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> ResetIndexOptionsInfo::Copy() const {
 	auto result = std::make_unique<ResetIndexOptionsInfo>(GetAlterEntryData(), options);
@@ -969,7 +946,7 @@ std::unique_ptr<AlterInfo> ResetIndexOptionsInfo::Copy() const {
 std::string ResetIndexOptionsInfo::ToString() const {
 	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
 	return absl::StrCat("ALTER INDEX ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RESET (", list,
+	                    GetQualifiedName().ToString(), " RESET (", list,
 	                    ");");
 }
 
@@ -983,16 +960,15 @@ AddConstraintInfo::AddConstraintInfo(const AlterEntryData &data, std::unique_ptr
     : AlterTableInfo(AlterTableType::ADD_CONSTRAINT, data), constraint(std::move(constraint_p)) {
 }
 
-AddConstraintInfo::~AddConstraintInfo() {
-}
+AddConstraintInfo::~AddConstraintInfo() = default;
 
 std::unique_ptr<AlterInfo> AddConstraintInfo::Copy() const {
 	return std::make_unique<AddConstraintInfo>(GetAlterEntryData(), constraint->Copy());
 }
 
 std::string AddConstraintInfo::ToString() const {
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
-	                    " ADD ", constraint->ToString(), ";");
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
+	                    " ADD ", constraint->NameToString(), constraint->ToString(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1008,8 +984,7 @@ DropConstraintInfo::DropConstraintInfo(AlterEntryData data, std::string constrai
       constraint_name(std::move(constraint_name_p)) {
 }
 
-DropConstraintInfo::~DropConstraintInfo() {
-}
+DropConstraintInfo::~DropConstraintInfo() = default;
 
 std::unique_ptr<AlterInfo> DropConstraintInfo::Copy() const {
 	return std::make_unique<DropConstraintInfo>(GetAlterEntryData(), constraint_name, if_constraint_not_found,
@@ -1017,7 +992,7 @@ std::unique_ptr<AlterInfo> DropConstraintInfo::Copy() const {
 }
 
 std::string DropConstraintInfo::ToString() const {
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    " DROP CONSTRAINT ", if_constraint_not_found ? "IF EXISTS " : "",
 	                    SQLIdentifier::ToString(constraint_name), cascade ? " CASCADE" : "", ";");
 }
@@ -1033,15 +1008,14 @@ RenameConstraintInfo::RenameConstraintInfo(const AlterEntryData &data, std::stri
       new_name(std::move(new_name_p)) {
 }
 
-RenameConstraintInfo::~RenameConstraintInfo() {
-}
+RenameConstraintInfo::~RenameConstraintInfo() = default;
 
 std::unique_ptr<AlterInfo> RenameConstraintInfo::Copy() const {
 	return std::make_unique<RenameConstraintInfo>(GetAlterEntryData(), old_name, new_name);
 }
 
 std::string RenameConstraintInfo::ToString() const {
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    " RENAME CONSTRAINT ", SQLIdentifier::ToString(old_name), " TO ",
 	                    SQLIdentifier::ToString(new_name), ";");
 }
@@ -1059,8 +1033,7 @@ SetTriggerFiringInfo::SetTriggerFiringInfo(const AlterEntryData &data, Identifie
       trigger_name(std::move(trigger_name_p)) {
 }
 
-SetTriggerFiringInfo::~SetTriggerFiringInfo() {
-}
+SetTriggerFiringInfo::~SetTriggerFiringInfo() = default;
 
 std::unique_ptr<AlterInfo> SetTriggerFiringInfo::Copy() const {
 	return std::make_unique<SetTriggerFiringInfo>(GetAlterEntryData(), trigger_name, firing);
@@ -1080,7 +1053,7 @@ std::string SetTriggerFiringInfo::ToString() const {
 		}
 		return {};
 	}();
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    action, trigger_name.empty() ? "ALL" : "",
 	                    trigger_name.empty() ? std::string() : SQLIdentifier::ToString(trigger_name), ";");
 }
@@ -1096,8 +1069,7 @@ SetPartitionedByInfo::SetPartitionedByInfo(const AlterEntryData &data,
     : AlterTableInfo(AlterTableType::SET_PARTITIONED_BY, data), partition_keys(std::move(partition_keys_p)) {
 }
 
-SetPartitionedByInfo::~SetPartitionedByInfo() {
-}
+SetPartitionedByInfo::~SetPartitionedByInfo() = default;
 
 std::unique_ptr<AlterInfo> SetPartitionedByInfo::Copy() const {
 	std::vector<std::unique_ptr<ParsedExpression>> copied_partition_keys;
@@ -1110,7 +1082,7 @@ std::unique_ptr<AlterInfo> SetPartitionedByInfo::Copy() const {
 std::string SetPartitionedByInfo::ToString() const {
 	const bool reset = partition_keys.empty();
 	auto keys = absl::StrJoin(partition_keys, ", ", ToStringFormatter());
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    reset ? " RESET PARTITIONED BY" : " SET PARTITIONED BY (", keys, reset ? "" : ")");
 }
 
@@ -1124,8 +1096,7 @@ SetSortedByInfo::SetSortedByInfo(const AlterEntryData &data, std::vector<OrderBy
     : AlterTableInfo(AlterTableType::SET_SORTED_BY, data), orders(std::move(orders_p)) {
 }
 
-SetSortedByInfo::~SetSortedByInfo() {
-}
+SetSortedByInfo::~SetSortedByInfo() = default;
 
 std::unique_ptr<AlterInfo> SetSortedByInfo::Copy() const {
 	std::vector<OrderByNode> copied_orders;
@@ -1138,7 +1109,7 @@ std::unique_ptr<AlterInfo> SetSortedByInfo::Copy() const {
 std::string SetSortedByInfo::ToString() const {
 	const bool reset = orders.empty();
 	auto keys = absl::StrJoin(orders, ", ", ToStringFormatter());
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    reset ? " RESET SORTED BY" : " SET SORTED BY (", keys, reset ? "" : ")");
 }
 
@@ -1153,8 +1124,7 @@ SetTableOptionsInfo::SetTableOptionsInfo(const AlterEntryData &data,
     : AlterTableInfo(AlterTableType::SET_TABLE_OPTIONS, data), table_options(std::move(table_options)) {
 }
 
-SetTableOptionsInfo::~SetTableOptionsInfo() {
-}
+SetTableOptionsInfo::~SetTableOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> SetTableOptionsInfo::Copy() const {
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> table_options_copy;
@@ -1168,7 +1138,7 @@ std::string SetTableOptionsInfo::ToString() const {
 	auto list = absl::StrJoin(table_options, ", ", [](std::string *out, const auto &entry) {
 		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
 	});
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    " SET (", list, ")");
 }
 
@@ -1182,8 +1152,7 @@ ResetTableOptionsInfo::ResetTableOptionsInfo(const AlterEntryData &data, identif
     : AlterTableInfo(AlterTableType::RESET_TABLE_OPTIONS, data), table_options(std::move(table_options)) {
 }
 
-ResetTableOptionsInfo::~ResetTableOptionsInfo() {
-}
+ResetTableOptionsInfo::~ResetTableOptionsInfo() = default;
 
 std::unique_ptr<AlterInfo> ResetTableOptionsInfo::Copy() const {
 	auto result = std::make_unique<ResetTableOptionsInfo>(GetAlterEntryData(), table_options);
@@ -1193,7 +1162,7 @@ std::unique_ptr<AlterInfo> ResetTableOptionsInfo::Copy() const {
 
 std::string ResetTableOptionsInfo::ToString() const {
 	auto list = absl::StrJoin(table_options, ", ", SQLStringFormatter());
-	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(),
 	                    " RESET (", list, ")");
 }
 

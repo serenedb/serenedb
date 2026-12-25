@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <bit>
 #include <cmath>
 #include <deque>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
@@ -47,6 +48,7 @@
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -358,15 +360,13 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
     duckdb::Value::BIGINT(0));
 }
 
-void SetObjectCacheSize(duckdb::ClientContext& context,
-                        const duckdb::Value& value) {
-  auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
+void SetObjectCacheSize(const duckdb::Value& value) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
     return;
   }
-  cache.SetAutomaticMaxMemory(
-    duckdb::DBConfig::GetConfig(context).options.maximum_memory);
+  cache.SetAutomaticMaxMemory(duckdb::BufferPool::Get().GetMaxMemory());
 }
 
 template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
@@ -1380,15 +1380,16 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::UBIGINT,
-        "Bytes the database's object cache may hold: decoded columnstore "
-        "dictionaries, idle tokenizers and other reusable objects, evicted "
-        "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
-        "Default 0. Server-global; only a superuser may change it.",
+        "Bytes all databases share for cached objects such as decoded "
+        "columnstore dictionaries and idle tokenizers. Each database evicts "
+        "its least recently used objects first. The default 0 uses an eighth "
+        "of memory_limit, at least 256 MB. Only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
-        [](duckdb::ClientContext& context, duckdb::SetScope,
-           duckdb::Value& value) { SetObjectCacheSize(context, value); },
-        [](duckdb::ClientContext& context, duckdb::SetScope) {
-          SetObjectCacheSize(context, duckdb::Value::UBIGINT(0));
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          SetObjectCacheSize(value);
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          SetObjectCacheSize(duckdb::Value::UBIGINT(0));
         },
         duckdb::SetScope::GLOBAL,
       },
@@ -2054,7 +2055,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   if (name == kBlockSizeSetting) {
     auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
     const auto n = result.GetValue<uint32_t>();
-    if (!duckdb::IsPowerOfTwo(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
+    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
         n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

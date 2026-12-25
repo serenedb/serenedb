@@ -391,10 +391,12 @@ three_documents	null_document
 # DOCS_TEST_BODY
 
 query
-SELECT ((JSON '{"field": 42}')->'field') = 42;
+SELECT
+    JSON '{"field": 42}' -> 'field' = 42 AS compared,
+    (JSON '{"field": 42}' -> 'field')::INTEGER + 1 AS cast_value;
 ----
-?column?
-t
+compared	cast_value
+t	43
 
 # DOCS_TEST: example_002
 

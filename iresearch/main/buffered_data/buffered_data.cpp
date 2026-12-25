@@ -25,8 +25,7 @@ BufferedData::BufferedData(Type type, ClientContext &context_p, ResultLifetime l
       format_state(format->InitGlobal(format_context)) {
 }
 
-BufferedData::~BufferedData() {
-}
+BufferedData::~BufferedData() = default;
 
 ResultLifetime BufferedData::Decide(ResultLifetime decision) {
 	D_ASSERT(decision != ResultLifetime::UNDECIDED);

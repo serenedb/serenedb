@@ -62,9 +62,7 @@ public:
 			++ptr;
 			return *this;
 		}
-		bool operator!=(const iterator &other) const {
-			return ptr != other.ptr;
-		}
+		bool operator==(const iterator &other) const = default;
 	};
 
 	iterator begin() {
@@ -133,9 +131,7 @@ public:
 			++ptr;
 			return *this;
 		}
-		bool operator!=(const iterator &other) const {
-			return ptr != other.ptr;
-		}
+		bool operator==(const iterator &other) const = default;
 	};
 
 	iterator begin() {

@@ -2,6 +2,7 @@
 #include "iresearch/common/atomic.hpp"
 
 #include "iresearch/common/assert.hpp"
+#include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
@@ -26,8 +27,7 @@ PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType>
       sort_key_type(TupleDataLayout::GetSortKeyType(this->orders, LogicalType::BLOB, true)) {
 }
 
-PhysicalTopN::~PhysicalTopN() {
-}
+PhysicalTopN::~PhysicalTopN() = default;
 
 //===--------------------------------------------------------------------===//
 // Heaps
@@ -195,7 +195,7 @@ private:
 			}
 		}
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			Store<uint64_t>(BSwapIfLE((&entry.part0)[i]), key_bytes + i * sizeof(uint64_t));
+			absl::big_endian::Store64(key_bytes + i * sizeof(uint64_t), (&entry.part0)[i]);
 		}
 		return string_t(const_char_ptr_cast(key_bytes), UnsafeNumericCast<uint32_t>(SORT_KEY::INLINE_LENGTH));
 	}
@@ -315,7 +315,7 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 template <SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::AddSmallHeap(DataChunk &input) {
 	// insert the sort keys into the priority queue
-	constexpr idx_t BASE_INDEX = NumericLimits<uint32_t>::Maximum();
+	constexpr idx_t BASE_INDEX = std::numeric_limits<uint32_t>::max();
 
 	bool any_added = false;
 	for (idx_t r = 0; r < input.size(); r++) {

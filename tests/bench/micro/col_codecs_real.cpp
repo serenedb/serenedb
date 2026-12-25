@@ -949,7 +949,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
                               Data().type, STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     const auto sel_data =
-      duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+      std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
     duckdb::SelectionVector sel;
     state.ResumeTiming();
     kept = 0;
@@ -1108,7 +1108,7 @@ void Register() {
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
-    CsDb().GetObjectCache().SetMaxMemory(0);
+    duckdb::GlobalObjectCache::Get().SetMaxMemory(0);
   }
   Register();
   benchmark::Initialize(&argc, argv);

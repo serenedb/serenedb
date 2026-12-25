@@ -15,8 +15,7 @@ namespace duckdb {
 //! The TypeMatcher class contains a set of matchers that can be used to pattern match TypeIds for Rules
 class TypeMatcher {
 public:
-	virtual ~TypeMatcher() {
-	}
+	virtual ~TypeMatcher() = default;
 
 	virtual bool Match(const LogicalType &type) = 0;
 };

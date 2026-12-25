@@ -44,7 +44,7 @@ statement error
 PRAGMA table_info = 3
 
 skipif duckdb
-statement error
+statement error syntax error at or near "="
 PRAGMA storage_info = 3
 
 statement ok

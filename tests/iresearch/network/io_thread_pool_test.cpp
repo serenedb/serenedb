@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/time/clock.h>
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -62,6 +63,18 @@ TEST(IoThreadPoolTest, RequestStopWakesAnArmedDelay) {
   EXPECT_TRUE(pool.IsStopping());
   EXPECT_TRUE(std::move(armed).Get());
   EXPECT_TRUE(pool.Delay(std::chrono::hours{1}).Get());
+}
+
+TEST(IoThreadPoolTest, RequestStopReturnsAfterWhatFollowsADelay) {
+  IoThreadPool pool{1};
+  pool.Start();
+  std::atomic_bool followed = false;
+  pool.Delay(std::chrono::hours{1}).DetachInline([&] {
+    absl::SleepFor(absl::Milliseconds(50));
+    followed = true;
+  });
+  pool.RequestStop();
+  EXPECT_TRUE(followed);
 }
 
 TEST(IoThreadPoolTest, DelaysRacingRequestStopAllComplete) {

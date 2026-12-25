@@ -36,8 +36,7 @@ WindowCustomAggregator::WindowCustomAggregator(const BoundWindowExpression &wexp
     : WindowAggregator(wexpr, shared) {
 }
 
-WindowCustomAggregator::~WindowCustomAggregator() {
-}
+WindowCustomAggregator::~WindowCustomAggregator() = default;
 
 class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
 public:

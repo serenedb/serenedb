@@ -22,9 +22,6 @@ enum class NewLineIdentifier : uint8_t {
 
 };
 
-class Serializer;
-class Deserializer;
-
 //! Wrapper for CSV Options that can be manually set by the user
 //! It is important to make this difference for options that can be automatically sniffed AND manually set.
 template <typename T>
@@ -68,17 +65,10 @@ public:
 		return value == other.value;
 	}
 
-	bool operator!=(const CSVOption &other) const {
-		return value != other.value;
-	}
-
 	bool operator==(const T &other) const {
 		return value == other;
 	}
 
-	bool operator!=(const T &other) const {
-		return value != other;
-	}
 	//! Returns CSV Option value
 	inline const T &GetValue() const {
 		return value;
@@ -99,12 +89,6 @@ public:
 	std::string FormatValue() const {
 		return FormatValueInternal(value);
 	}
-
-	//! Serializes CSV Option
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-
-	//! Deserializes CSV Option
-	DUCKDB_API static CSVOption<T> Deserialize(Deserializer &deserializer);
 
 private:
 	//! If this option was manually set by the user

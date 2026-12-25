@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/memory_safety.hpp"
 #include <memory>
 
@@ -31,7 +30,7 @@ public:
 
 	[[gnu::always_inline]] void CheckValid() const {
 		if constexpr (MemorySafety<SAFE>::ENABLED) {
-			if (DUCKDB_UNLIKELY(!ptr)) {
+			if (!ptr) [[unlikely]] {
 				ThrowOptionalPointerNotSet();
 			}
 		}
@@ -70,13 +69,7 @@ public:
 		return ptr;
 	}
 
-	bool operator==(const optional_ptr<T> &rhs) const {
-		return ptr == rhs.ptr;
-	}
-
-	bool operator!=(const optional_ptr<T> &rhs) const {
-		return ptr != rhs.ptr;
-	}
+	bool operator==(const optional_ptr &rhs) const = default;
 
 private:
 	T *ptr;

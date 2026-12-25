@@ -635,6 +635,34 @@ statement error (encoding requires a parameter|argument to option "encoding" mus
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, ENCODING);
 
 
+statement count 1
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/ccsv_force_all.csv' CSV FORCE QUOTE *;
+
+
+statement count 1
+COPY (SELECT 2 AS a, 'y' AS b, 'z' AS c) TO '${__TEST_DIR__}/ccsv_force_some.csv' CSV FORCE QUOTE a, c;
+
+
+statement ok
+TRUNCATE ccsv_lines;
+
+
+statement count 1
+COPY ccsv_lines FROM '${__TEST_DIR__}/ccsv_force_all.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
+
+
+statement count 1
+COPY ccsv_lines FROM '${__TEST_DIR__}/ccsv_force_some.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
+
+
+query
+SELECT l FROM ccsv_lines ORDER BY l;
+----
+l
+"1","x"
+"2",y,"z"
+
+
 statement count 2
 COPY (SELECT * FROM (VALUES ('1,x,y'), ('2,x,y,z,"open')) v(l))
 TO '${__TEST_DIR__}/ccsv_extra_open.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');

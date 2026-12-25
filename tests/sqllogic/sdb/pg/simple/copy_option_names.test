@@ -1,0 +1,68 @@
+# A name in an option of COPY stands for itself, alone or in a list. Inside of an
+# expression it would be the text of the name and not the value of the column.
+
+control substitution on
+
+statement ok
+CREATE TABLE con_orders (id INTEGER, customer TEXT);
+
+statement ok
+INSERT INTO con_orders VALUES (1, 'Ana'), (2, 'Ben');
+
+statement error
+COPY con_orders TO '${__TEST_DIR__}/con_lower' (FORMAT parquet, PARTITION_BY (lower(customer)));
+----
+db error: ERROR: Copy options take names as they are, "customer" cannot be part of an expression
+HINT: Compute the value in the query of the COPY and use the name of its column.
+
+
+statement error
+COPY con_orders TO '${__TEST_DIR__}/con_lower' (FORMAT parquet, PARTITION_BY (id, left(customer, 1)));
+----
+db error: ERROR: Copy options take names as they are, "customer" cannot be part of an expression
+HINT: Compute the value in the query of the COPY and use the name of its column.
+
+
+statement error
+COPY con_orders TO '${__TEST_DIR__}/con_lower' (FORMAT parquet, PARTITION_BY (id + 1));
+----
+db error: ERROR: Copy options take names as they are, "id" cannot be part of an expression
+HINT: Compute the value in the query of the COPY and use the name of its column.
+
+
+statement error
+COPY con_orders TO '${__TEST_DIR__}/con_lower' (FORMAT parquet, PARTITION_BY (customer::VARCHAR));
+----
+db error: ERROR: Copy options take names as they are, "customer" cannot be part of an expression
+HINT: Compute the value in the query of the COPY and use the name of its column.
+
+
+statement error
+COPY con_orders TO '${__TEST_DIR__}/con_quoted.csv' (FORMAT csv, FORCE_QUOTE (lower(customer)));
+----
+db error: ERROR: Copy options take names as they are, "customer" cannot be part of an expression
+HINT: Compute the value in the query of the COPY and use the name of its column.
+
+
+statement count 2
+COPY (SELECT *, lower(customer) AS customer_key FROM con_orders) TO '${__TEST_DIR__}/con_key' (FORMAT parquet, PARTITION_BY (customer_key));
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '') AS file FROM glob('${__TEST_DIR__}/con_key/**') ORDER BY file;
+----
+file
+/con_key/customer_key=ana/data_0.parquet
+/con_key/customer_key=ben/data_0.parquet
+
+statement ok
+SET VARIABLE con_key = 'customer';
+
+statement count 2
+COPY con_orders TO '${__TEST_DIR__}/con_variable' (FORMAT parquet, PARTITION_BY (lower(getvariable('con_key'))));
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '') AS file FROM glob('${__TEST_DIR__}/con_variable/**') ORDER BY file;
+----
+file
+/con_variable/customer=Ana/data_0.parquet
+/con_variable/customer=Ben/data_0.parquet

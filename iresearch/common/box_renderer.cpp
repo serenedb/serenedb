@@ -19,8 +19,7 @@ namespace duckdb {
 BaseResultRenderer::BaseResultRenderer() : invalid_type(LogicalTypeId::INVALID) {
 }
 
-BaseResultRenderer::~BaseResultRenderer() {
-}
+BaseResultRenderer::~BaseResultRenderer() = default;
 
 BaseResultRenderer &BaseResultRenderer::operator<<(char c) {
 	RenderLayout(std::string_view(&c, 1));
@@ -481,7 +480,7 @@ static std::string LowerTypeStringPreservingQuotes(const std::string &str) {
 }
 
 std::string BoxRendererImplementation::RenderType(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.IsNamed()) {
 		return absl::AsciiStrToLower(type.ToString());
 	}
 	switch (type.id()) {

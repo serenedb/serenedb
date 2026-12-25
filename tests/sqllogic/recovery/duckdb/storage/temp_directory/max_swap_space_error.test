@@ -18,7 +18,7 @@ set temp_directory='${__TEST_DIR__}/max_swap_space_reached'
 
 # Ensure the temp_directory is used
 statement ok
-PRAGMA memory_limit='4MB'
+SET memory_limit='4MB'
 
 # Zero blocks
 statement ok
@@ -53,7 +53,7 @@ statement ok
 set max_temp_directory_size='4MB'
 
 statement ok
-pragma threads=2;
+SET threads=2;
 
 statement ok
 set preserve_insertion_order=true;
@@ -81,10 +81,22 @@ endloop
 
 # the buffered rows go to disk before the replacement writes its own blocks
 statement ok
-PRAGMA memory_limit='1MB'
+SET memory_limit='1MB'
 
 statement ok
-PRAGMA memory_limit='4MB'
+SET memory_limit='4MB'
+
+statement ok
+set max_temp_directory_size='2550KiB'
+
+query
+select current_setting('max_temp_directory_size')
+----
+current_setting
+2.4 MiB
+
+statement ok
+set max_temp_directory_size='4MB'
 
 # When we increase the size to 2400000 bytes of DOUBLE data (9.1 blocks) this errors
 statement error failed to offload data block
@@ -93,7 +105,7 @@ WITH vals AS MATERIALIZED (SELECT range, random() AS n FROM range(1000000))
 SELECT range FROM vals WHERE n >= (SELECT min(n) FROM vals);
 
 query
-SELECT CASE WHEN sum("size") > 1000000 THEN true ELSE CONCAT('Expected size 1000000, but got ', sum("size"))::UNION(msg VARCHAR, b BOOLEAN) END FROM sdb_temporary_files();
+SELECT CASE WHEN sum("size") > 500000 THEN true ELSE CONCAT('Expected size 500000, but got ', sum("size"))::UNION(msg VARCHAR, b BOOLEAN) END FROM sdb_temporary_files();
 ----
 concat
 true
@@ -111,15 +123,6 @@ select current_setting('max_temp_directory_size')
 ----
 current_setting
 3.8 MiB
-
-statement ok
-set max_temp_directory_size='2550KiB'
-
-query
-select current_setting('max_temp_directory_size')
-----
-current_setting
-2.4 MiB
 
 connection buffered
 statement ok

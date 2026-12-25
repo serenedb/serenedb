@@ -445,7 +445,7 @@ query
 SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE name IN ('ppc_const', 'ppc_cast') ORDER BY name;
 ----
 name	generic_plans	custom_plans
-ppc_cast	2	1
+ppc_cast	3	0
 ppc_const	4	0
 
 

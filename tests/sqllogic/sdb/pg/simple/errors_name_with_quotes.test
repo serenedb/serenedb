@@ -47,6 +47,12 @@ db error: ERROR: Unknown hive_type: "My r" does not appear to be a partition
 
 
 statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/errors_name_with_quotes.csv', hive_types := {'My r': 5}, hive_partitioning := true);
+----
+db error: ERROR: hive_types: "My r" must be a VARCHAR, instead: 'INTEGER' was provided
+
+
+statement error
 COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/errors_name_with_quotes.parquet' (FORMAT PARQUET, SHREDDING {"No v": 'INTEGER'});
 ----
 db error: ERROR: VARIANT by name "No v" specified in SHREDDING not found. There are no VARIANT columns present.

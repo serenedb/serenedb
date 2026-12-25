@@ -50,9 +50,6 @@ endloop
 
 endloop
 
-statement ok
-SET sdb_faults = '-catalog_append_fails'
-
 # every successful commit added one key and 10000 rows
 query
 SELECT COUNT(*) = 10000 * (SELECT COUNT(*) FROM keys) FROM rows

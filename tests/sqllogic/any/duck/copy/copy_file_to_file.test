@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-COPY (SELECT * FROM (VALUES (1, 'x'), (2, 'y')) t(a, "B")) TO '${__TEST_DIR__}/copy_file_in.csv';
+COPY (SELECT * FROM (VALUES (1, 'x'), (2, 'y')) t(a, "B")) TO '${__TEST_DIR__}/copy_file_in.csv' (HEADER);
 
 statement ok
 COPY '${__TEST_DIR__}/copy_file_in.csv' TO '${__TEST_DIR__}/copy_file_all.parquet';

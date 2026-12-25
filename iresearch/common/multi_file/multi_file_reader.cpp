@@ -438,7 +438,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 			auto type = TypeOfOption(context, children[i]);
 			if (!type) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-				                ERR_MSG("hive_types: ", name, " must be a VARCHAR, instead: '",
+				                ERR_MSG("hive_types: \"", name, "\" must be a VARCHAR, instead: '",
 				                        children[i].type().ToString(), "' was provided"));
 			}
 			options.hive_types_schema[name] = std::move(*type);

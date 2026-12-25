@@ -40,6 +40,6 @@ SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random'
 f	v
 
 query
-SELECT length(prosqlbody) > 0 FROM pg_proc WHERE proname = 'add_default1'
+SELECT prosrc, prosqlbody FROM pg_proc WHERE proname = 'add_default1'
 ----
-t
+a + b	NULL

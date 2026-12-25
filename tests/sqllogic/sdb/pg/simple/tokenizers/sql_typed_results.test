@@ -128,6 +128,20 @@ db error: ERROR: sql: the expression depends on the session
 HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
 
 
+statement error
+CREATE TEXT SEARCH DICTIONARY str_double AS (lambda x: x::DOUBLE)
+----
+db error: ERROR: sql: the expression depends on the session
+HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
+
+
+statement error
+SELECT ts_lexize((lambda x: (x::DOUBLE)::VARCHAR), '0.30000000000000004');
+----
+db error: ERROR: sql: the expression depends on the session
+HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
+
+
 statement ok
 DROP INDEX str_log_idx
 

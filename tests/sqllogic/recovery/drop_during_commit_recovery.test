@@ -1,0 +1,171 @@
+# A drop doesn't wait for a commit or a merge of the same table that is already
+# past its checks: the commit fails as a whole, the merge has nothing to do, and
+# the server starts from what they logged.
+
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+statement ok
+CREATE TABLE ddc (a INT);
+
+statement ok
+CREATE TABLE ddc_kept (a INT);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO ddc VALUES (1);
+
+connection writer
+statement ok
+INSERT INTO ddc_kept VALUES (1);
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_validated';
+
+connection writer
+statement async error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ddc"
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_validated:parked';
+
+connection dropper
+statement ok
+DROP TABLE ddc;
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_validated:release';
+
+wait
+
+connection default
+query
+SELECT count(*) AS n FROM ddc_kept;
+----
+n
+0
+
+# The same with a whole database and a writer that is connected to another one.
+
+connection default
+statement ok
+CREATE DATABASE ddc_db;
+
+connection default
+statement ok
+CREATE TABLE ddc_db.public.ddc_far (a INT);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO ddc_db.public.ddc_far VALUES (1);
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_validated';
+
+connection writer
+statement async error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ddc_far"
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_validated:parked';
+
+connection dropper
+statement ok
+DROP DATABASE ddc_db;
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_validated:release';
+
+wait
+
+# A merge.
+
+connection default
+statement ok
+CREATE TABLE ddc_merged (id BIGINT, v TEXT) WITH (compaction_interval = 0);
+
+connection default
+statement ok
+INSERT INTO ddc_merged SELECT i, 'a' || i FROM generate_series(1, 1000) g(i);
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) ddc_merged;
+
+connection default
+statement ok
+INSERT INTO ddc_merged SELECT i, 'b' || i FROM generate_series(1001, 2000) g(i);
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) ddc_merged;
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) ddc_merged;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+connection dropper
+statement ok
+DROP TABLE ddc_merged;
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+wait
+
+connection writer
+statement ok
+INSERT INTO ddc_kept VALUES (2);
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection default
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT a FROM ddc_kept;
+----
+a
+2
+
+connection after_crash
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'ddc%' ORDER BY relname;
+----
+relname
+ddc_kept

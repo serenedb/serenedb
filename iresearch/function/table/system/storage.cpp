@@ -18,13 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+#include <optional>
+#include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
+#include "catalog/instance_directory.h"
 #include "catalog/relation.h"
-#include "catalog/view.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -34,12 +40,8 @@ namespace duckdb {
 namespace {
 
 struct StorageBindData final : TableFunctionData {
-  StorageBindData(sdb::catalog::CatalogView view,
-                  sdb::catalog::Relation relation)
-    : view{std::move(view)}, relation{std::move(relation)} {}
-
-  sdb::catalog::CatalogView view;
-  sdb::catalog::Relation relation;
+  sdb::catalog::Oid oid = 0;
+  std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   bool details = false;
 };
 
@@ -58,26 +60,21 @@ class ListedSegments : public ListedRows<ListedSegment> {
   std::vector<std::string> _names;
 };
 
-void RequireStorage(const sdb::catalog::Relation& relation) {
-  using sdb::catalog::Kind;
-  const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation);
-  if (!local) {
-    return;
-  }
-  const auto& header = local->object->header;
-  if (header.kind != Kind::Table && header.kind != Kind::Index) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("\"", header.name, "\" is not a table"));
-  }
-}
-
 std::unique_ptr<FunctionData> BindStorage(ClientContext&,
                                           TableFunctionBindInput& input) {
-  auto& binder = *input.binder;
-  auto result = std::make_unique<StorageBindData>(
-    binder.View(), binder.GetNamedRelation(StringValue::Get(input.inputs[0]),
-                                           sdb::catalog::AclMode::NoRights));
-  RequireStorage(result->relation);
+  using sdb::catalog::Kind;
+  auto result = std::make_unique<StorageBindData>();
+  const auto relation = input.binder->GetNamedRelation(
+    StringValue::Get(input.inputs[0]), sdb::catalog::AclMode::NoRights);
+  if (const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation)) {
+    const auto& header = local->object->header;
+    if (header.kind != Kind::Table && header.kind != Kind::Index) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("\"", header.name, "\" is not a table"));
+    }
+    result->oid = header.oid;
+    result->directory = local->directory;
+  }
   const auto it = input.named_parameters.find("include_segment_info");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
@@ -123,8 +120,18 @@ constexpr std::tuple kStorageColumns{
 ListedSegments ListSegments(ClientContext& context,
                             TableFunctionInitInput& input) {
   const auto& data = input.bind_data->Cast<StorageBindData>();
+  if (data.oid == 0) {
+    return ListedSegments{{}, {}};
+  }
+  const auto& version = data.directory ? *data.directory->Version()
+                                       : context.View().VersionOf(data.oid);
+  const sdb::catalog::Relation relation = sdb::catalog::LocalRelation{
+    .version = &version,
+    .object = version.Find(data.oid).get(),
+    .directory = data.directory,
+  };
   std::vector<std::string> names;
-  for (const auto& column : sdb::connector::ColumnsOf(context, data.relation)) {
+  for (const auto& column : sdb::connector::ColumnsOf(context, relation)) {
     if (column.in_row != sdb::connector::RelationColumn::kNotInRow) {
       if (column.in_row >= names.size()) {
         names.resize(column.in_row + 1);
@@ -132,8 +139,7 @@ ListedSegments ListSegments(ClientContext& context,
       names[column.in_row] = column.name;
     }
   }
-  auto segments =
-    sdb::connector::SegmentsOf(context, data.relation, data.details);
+  auto segments = sdb::connector::SegmentsOf(context, relation, data.details);
   std::vector<ListedSegment> rows;
   rows.reserve(segments.size());
   for (auto& segment : segments) {

@@ -31,6 +31,8 @@
 #include <optional>
 #include <type_traits>
 
+#include "connector/functions/es_ip.h"
+
 namespace sdb::network::http {
 namespace {
 
@@ -128,7 +130,21 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
       AppendCast(vector, count, duckdb::LogicalType::DOUBLE);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
-      AppendEpochMillis(vector, count);
+      AppendEach<int64_t>(vector, count, [&](int64_t micros) {
+        _text.Append(micros / 1000 - (micros % 1000 < 0));
+      });
+      return;
+    case duckdb::LogicalTypeId::TIMESTAMP_NS:
+      AppendEach<int64_t>(vector, count,
+                          [&](int64_t nanos) { _text.Append(nanos); });
+      return;
+    // The key of an ip.
+    case duckdb::LogicalTypeId::UHUGEINT:
+      AppendEach<duckdb::uhugeint_t>(
+        vector, count, [&](duckdb::uhugeint_t address) {
+          _text.AppendQuoted(std::string_view{connector::EsIpText(
+            absl::MakeUint128(address.upper, address.lower))});
+        });
       return;
     default:
       AppendCast(vector, count, duckdb::LogicalType::VARCHAR);
@@ -195,12 +211,12 @@ void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
   }
 }
 
-void ColumnTexts::AppendEpochMillis(const duckdb::Vector& vector,
-                                    duckdb::idx_t count) {
+template<typename T, typename Append>
+void ColumnTexts::AppendEach(const duckdb::Vector& vector, duckdb::idx_t count,
+                             Append append) {
   duckdb::UnifiedVectorFormat data;
   vector.ToUnifiedFormat(data);
-  const auto* timestamps =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::timestamp_t>(data);
+  const auto* values = duckdb::UnifiedVectorFormat::GetData<T>(data);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto idx = data.sel->get_index(row);
     if (!data.validity.RowIsValid(idx)) {
@@ -208,8 +224,7 @@ void ColumnTexts::AppendEpochMillis(const duckdb::Vector& vector,
       EndRow(true);
       continue;
     }
-    const auto micros = timestamps[idx].value;
-    _text.Append(micros / 1000 - (micros % 1000 < 0));
+    append(values[idx]);
     EndRow(false);
   }
 }

@@ -138,12 +138,16 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | `scaled_float` | `double precision` | rounded to a multiple of 1 / `scaling_factor` |
 | `boolean` | `boolean` | |
 | `date` | `timestamp without time zone` | stored in UTC |
+| `date_nanos` | `timestamp_ns` | stored in UTC with nanoseconds, from 1970 to 2262-04-11T23:47:16.854775806Z |
+| `ip` | `inet` | IPv4 and IPv6 addresses; `::ffff:1.2.3.4` is `1.2.3.4` |
+| `binary` | `text` | Base64, returned and not searched |
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
 - A `text`, `match_only_text`, `keyword` or `wildcard` field can have subfields of the types `keyword` and `wildcard`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - A number too large for the `scaling_factor` of its `scaled_float` field, more than 9223372036854775807 after the multiplication, fails the document.
+- A `binary` field cannot be searched, sorted or aggregated, and `exists` does not find it. `"doc_values": true` on it fails with `400 mapper_parsing_exception`.
 - `-0.0` equals `0.0` in queries, sorts and aggregations.
 - `ignore_above` on a `keyword` or `wildcard` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
@@ -279,13 +283,13 @@ An index does not have to be declared. The first write creates a missing index, 
 
 ### Date formats
 
-`format` on a `date` field says what its values look like. Separate several formats with `||`; they are tried in order. The default is `strict_date_optional_time||epoch_millis`. A value in another format fails the document.
+`format` on a `date` or `date_nanos` field says what its values look like. Separate several formats with `||`; they are tried in order. The default is `strict_date_optional_time||epoch_millis`, for `date_nanos` `strict_date_optional_time_nanos||epoch_millis`. A value in another format fails the document.
 
 - `strict_date_optional_time` and `iso8601` are ISO 8601 with at least a year: `2026`, `2026-09-01`, `2026-09-01T10:00:00.123+02:00`. The date and the time are separated by a `T`.
 - `epoch_millis` and `epoch_second` are numbers, as JSON numbers or as strings.
 - These names work with and without `strict_` in front: `date`, `date_hour`, `date_hour_minute`, `date_hour_minute_second`, `date_hour_minute_second_fraction`, `date_hour_minute_second_millis`, `date_time`, `date_time_no_millis`, `hour`, `hour_minute`, `hour_minute_second`, `hour_minute_second_millis`, `year`, `year_month`, `year_month_day`. So do `date_optional_time`, `strict_date_optional_time_nanos`, `basic_date`, `basic_date_time` and `basic_date_time_no_millis`.
 - A pattern such as `dd/MMM/yyyy:HH:mm:ss Z` can use `yyyy`, `yy`, `y`, `uuuu`, `MMM` for English month names, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `m`, `ss`, `s`, `S` to `SSSSSSSSS`, `X` to `XXX`, `x` to `xxx`, `Z`, text in single quotes and optional parts in `[` and `]`.
-- Any other format, such as `week_date`, fails with `400 mapper_parsing_exception`. So does the field type `date_nanos`, because a date is stored with microseconds.
+- Any other format, such as `week_date`, fails with `400 mapper_parsing_exception`.
 
 `format` in a `range` query applies to its bounds, and in a `sort` to the `sort` values of the hits.
 
@@ -456,6 +460,9 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `double`, `float`, `half_float`, `scaled_float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
 | `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |
+| `date_nanos` | the same, up to nanoseconds such as `2026-09-01T10:00:00.123456789Z` and `1788256800123.456789` |
+| `ip` | strings with an IPv4 or IPv6 address |
+| `binary` | strings |
 
 `null` leaves the column NULL, and so does an empty string for a number.
 
@@ -748,12 +755,13 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
-- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`. Date math such as `now-30d` fails with `400`.
+- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
 - Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
-- `prefix`, `wildcard` and `regexp` on a field that is a number, a date or a `boolean` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
+- On an `ip` field `term`, `terms`, `match` and `query_string` also take a network such as `10.0.0.0/8` or `2001:db8::/32`, the bounds of a `range` only addresses.
+- `prefix`, `wildcard` and `regexp` on a field that is a number, a date, an `ip` or a `boolean` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
 - Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
 - A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
@@ -896,7 +904,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
 - `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.
-- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a string and for a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
+- Each hit carries its `sort` values, with dates as epoch milliseconds, a `date_nanos` as nanoseconds and booleans as `1` and `0`. A missing value is `null` for a string, an `ip` and a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
@@ -937,7 +945,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 | Type | Parameters | Result |
 |---|---|---|
-| `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
+| `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest. A date is a `key` in epoch milliseconds and a boolean `1` or `0`, both with a `key_as_string` |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
 | `stats` | the same `field` | `count`, `min`, `max`, `avg` and `sum`, for dates and booleans also `min_as_string` and so on |
@@ -950,6 +958,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
+- A `date_nanos` is aggregated by the millisecond.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
 - An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`, except `missing`, which counts every document, and `stats`, which finds none.
 

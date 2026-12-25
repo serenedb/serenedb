@@ -59,7 +59,8 @@ struct EsFieldMapping {
   std::string_view Get(std::string_view parameter) const;
   // Whether the inverted index has the field.
   bool Indexed() const {
-    return type != "constant_keyword" && Get("index") != "false";
+    return type != "constant_keyword" && type != "binary" &&
+           Get("index") != "false";
   }
 };
 
@@ -165,6 +166,7 @@ std::string_view EsColumnType(const duckdb::ColumnDefinition& column);
 struct EsFieldRule {
   enum class Kind : uint8_t {
     Date,
+    Binary,
     HalfFloat,
     ScaledFloat,
     Constant,

@@ -49,6 +49,7 @@
 
 #include "connector/common.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_ip.h"
 #include "connector/functions/es_number.h"
 #include "pg/connection_context.h"
 
@@ -220,19 +221,25 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
   const auto id = vec.GetType().id();
 
   // ES treats an empty string as null for numbers alone.
-  if (id != duckdb::LogicalTypeId::VARCHAR &&
+  if (read.type == JsonType::string && read.text.empty() &&
+      id != duckdb::LogicalTypeId::VARCHAR &&
       id != duckdb::LogicalTypeId::BOOLEAN &&
-      id != duckdb::LogicalTypeId::TIMESTAMP && read.type == JsonType::string &&
-      read.text.empty()) {
+      id != duckdb::LogicalTypeId::TIMESTAMP &&
+      id != duckdb::LogicalTypeId::TIMESTAMP_NS &&
+      id != duckdb::LogicalTypeId::STRUCT) {
     return false;
   }
 
   switch (id) {
     case duckdb::LogicalTypeId::VARCHAR: {
+      if (rule && rule->kind == EsFieldRule::Kind::Binary &&
+          read.type != JsonType::string) {
+        ThrowFieldParseError(index, field, "a Base64 string");
+      }
       const auto text = read.type == JsonType::string
                           ? read.text
                           : ScalarText(value, read.type, index, field);
-      if (rule) [[unlikely]] {
+      if (rule && rule->kind == EsFieldRule::Kind::Constant) [[unlikely]] {
         CheckConstant(*rule, text, index, field);
       }
       SetString(vec, row, text);
@@ -334,6 +341,34 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
         }
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
+      return true;
+    }
+    case duckdb::LogicalTypeId::TIMESTAMP_NS: {
+      const auto text =
+        read.type == JsonType::string ? read.text
+        : read.type == JsonType::number
+          ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
+          : std::string_view{};
+      const auto date = rule->format->ReadNanos(text);
+      if (!date) {
+        ThrowFieldParseError(index, field, "a date in its [format]");
+      }
+      if (const auto problem = EsNanosProblem(date->first); !problem.empty()) {
+        ThrowFieldParseError(
+          index, field,
+          absl::StrCat("a date_nanos, but date[", text, "] ", problem));
+      }
+      duckdb::FlatVector::GetDataMutable<int64_t>(vec)[row] =
+        static_cast<int64_t>(date->first);
+      return true;
+    }
+    case duckdb::LogicalTypeId::STRUCT: {
+      const auto address =
+        read.type == JsonType::string ? ReadEsIp(read.text) : std::nullopt;
+      if (!address) {
+        ThrowFieldParseError(index, field, "an IP string literal");
+      }
+      SetEsIp(vec, row, *address);
       return true;
     }
     default:

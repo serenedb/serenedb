@@ -208,6 +208,11 @@ std::string From(const SearchTarget& target) {
   return From(target, {UnscoredWhere(target.spec)});
 }
 
+// A date_nanos is cut to milliseconds by its column.
+std::string_view AggregatedType(std::string_view type) {
+  return type == "date_nanos" ? "date" : type;
+}
+
 // The documents of a missing or filter aggregation.
 std::string CountedBy(const SearchTarget& target, const Aggregation& agg) {
   const auto where = UnscoredWhere(target.spec);
@@ -696,7 +701,7 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
   if (targets.size() == 1) {
     return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
             UnscoredWhere(targets.front().spec), column,
-            TypeIn(targets.front(), field)};
+            AggregatedType(TypeIn(targets.front(), field))};
   }
   const auto common = FindColumn(targets, field);
   const auto cast = kind == Aggregation::Kind::kValueCount
@@ -716,7 +721,8 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
       kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
       " AS \"_value\" WHERE FALSE");
   }
-  return {absl::StrCat(sql, ") AS t"), {}, "\"_value\"", common.type};
+  return {
+    absl::StrCat(sql, ") AS t"), {}, "\"_value\"", AggregatedType(common.type)};
 }
 
 }  // namespace sdb::network::http::es

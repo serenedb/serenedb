@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/numeric/int128.h>
+
 #include <cstdint>
 #include <iresearch/common/types/timestamp.hpp>
 #include <optional>
@@ -31,6 +33,8 @@ namespace sdb::connector {
 
 inline constexpr std::string_view kEsDateFormat =
   "strict_date_optional_time||epoch_millis";
+inline constexpr std::string_view kEsNanosFormat =
+  "strict_date_optional_time_nanos||epoch_millis";
 inline constexpr std::string_view kEsSlashDateFormat =
   "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
 
@@ -43,6 +47,15 @@ struct EsDate {
 
 std::optional<EsDate> EsDateFromEpochMs(int64_t ms);
 
+// The same for a date_nanos, in nanoseconds since 1970.
+struct EsNanos {
+  absl::int128 first;
+  absl::int128 last;
+};
+
+// Why a date_nanos can't have the value, empty = it can.
+std::string_view EsNanosProblem(absl::int128 value);
+
 // A `format` of Elasticsearch: names and patterns, separated by `||`.
 class EsDateFormat {
  public:
@@ -50,7 +63,9 @@ class EsDateFormat {
 
   bool Read(std::string_view text, duckdb::timestamp_t& out) const;
   std::optional<EsDate> ReadQuery(std::string_view text) const;
+  std::optional<EsNanos> ReadNanos(std::string_view text) const;
   std::string Write(duckdb::timestamp_t value) const;
+  std::string WriteNanos(int64_t value) const;
 
   struct Piece {
     char kind;
@@ -71,6 +86,9 @@ class EsDateFormat {
   };
 
  private:
+  // `nanos` are those after the millisecond.
+  std::string Write(int64_t millis, int64_t nanos) const;
+
   std::vector<Option> _options;
 };
 

@@ -144,6 +144,7 @@ struct SortField {
   bool is_score = false;
   bool descending = false;
   bool by_millisecond = false;
+  bool nanos = false;  // a date_nanos
   // For a date whose sort has a `format`.
   std::optional<connector::EsDateFormat> format = {};
 };

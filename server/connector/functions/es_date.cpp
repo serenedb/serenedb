@@ -56,9 +56,12 @@ struct Fields {
   int32_t minute = 0;
   int32_t second = 0;
   int32_t micros = 0;
+  int32_t nanos = 0;   // after the micros
   int32_t offset = 0;  // in minutes
   // The length of time that the text names.
   int64_t step = Interval::MICROS_PER_DAY;
+  // A date_nanos takes a fraction for a single nanosecond.
+  bool exact = false;
 };
 
 IRS_FORCE_INLINE bool ReadDigits(std::string_view& text, size_t count,
@@ -88,18 +91,25 @@ bool ReadDigits(std::string_view& text, size_t min, size_t max, int32_t& out) {
   return count >= min && ReadDigits(text, count, out);
 }
 
-bool ReadFraction(std::string_view& text, size_t min, size_t max,
-                  int32_t& micros) {
+bool ReadFraction(std::string_view& text, size_t min, size_t max, Fields& out) {
+  constexpr size_t kMicros = 6;
+  constexpr size_t kNanos = 9;
   size_t given = 0;
-  micros = 0;
+  int32_t micros = 0;
+  int32_t nanos = 0;
   for (int32_t digit = 0; given < max && ReadDigits(text, 1, digit); ++given) {
-    if (given < 6) {
-      micros = micros * 10 + digit;
-    }
+    auto& part = given < kMicros ? micros : nanos;
+    part = part * 10 + digit;
   }
-  for (size_t i = given; i < 6; ++i) {
+  for (size_t i = given; i < kMicros; ++i) {
     micros *= 10;
   }
+  for (size_t i = given; i > kMicros && i < kNanos; ++i) {
+    nanos *= 10;
+  }
+  out.micros = micros;
+  out.nanos = nanos;
+  out.exact = true;
   return given >= min;
 }
 
@@ -193,7 +203,7 @@ bool ReadIso(std::string_view text, Fields& out) {
       out.step = Interval::MICROS_PER_SEC;
       if (text.starts_with('.') || text.starts_with(',')) {
         text.remove_prefix(1);
-        if (!ReadFraction(text, 1, 9, out.micros)) {
+        if (!ReadFraction(text, 1, 9, out)) {
           return false;
         }
         out.step = Interval::MICROS_PER_MSEC;
@@ -258,7 +268,7 @@ bool ReadPieces(std::span<const Piece> pieces, std::string_view& text,
         [[fallthrough]];
       case 'S':
         out.step = Interval::MICROS_PER_MSEC;
-        ok = ok && ReadFraction(text, min, max, out.micros);
+        ok = ok && ReadFraction(text, min, max, out);
         break;
       case '[': {
         size_t end = i + 1;
@@ -290,8 +300,7 @@ int64_t FloorMillis(int64_t micros) {
   return micros - (rest < 0 ? rest + Interval::MICROS_PER_MSEC : rest);
 }
 
-// Rounds down to the millisecond, as Elasticsearch keeps dates.
-bool ReadEpoch(std::string_view text, int64_t unit, int64_t& step,
+bool ReadEpoch(std::string_view text, int64_t unit, Fields& fields,
                duckdb::timestamp_t& out) {
   const auto point = std::min(text.find('.'), text.size());
   const auto whole = text.substr(0, point);
@@ -304,16 +313,22 @@ bool ReadEpoch(std::string_view text, int64_t unit, int64_t& step,
       !duckdb::Timestamp::TryFromEpochUnits(units, unit, out.value)) {
     return false;
   }
-  step = unit;
+  fields.step = unit;
   if (point != text.size()) {
     text.remove_prefix(point + 1);
-    int32_t micros = 0;
-    if (!ReadFraction(text, 1, 9, micros) || !text.empty()) {
+    if (!ReadFraction(text, 1, 9, fields) || !text.empty()) {
       return false;
     }
-    const int64_t part = micros / (Interval::MICROS_PER_SEC / unit);
-    out.value = FloorMillis(out.value + (negative ? -part : part));
-    step = Interval::MICROS_PER_MSEC;
+    const auto billionths =
+      int64_t{fields.micros} * Interval::NANOS_PER_MICRO + fields.nanos;
+    const auto part = billionths / (Interval::MICROS_PER_SEC / unit);
+    const auto nanos = negative ? -part : part;
+    const auto after =
+      (nanos % Interval::NANOS_PER_MICRO + Interval::NANOS_PER_MICRO) %
+      Interval::NANOS_PER_MICRO;
+    out.value += (nanos - after) / Interval::NANOS_PER_MICRO;
+    fields.nanos = static_cast<int32_t>(after);
+    fields.step = Interval::MICROS_PER_MSEC;
   }
   return true;
 }
@@ -324,9 +339,9 @@ bool ReadOption(const Option& option, std::string_view text, Fields& fields,
     case Option::Kind::Iso:
       return ReadIso(text, fields) && ToInstant(fields, out);
     case Option::Kind::EpochMillis:
-      return ReadEpoch(text, Interval::MICROS_PER_MSEC, fields.step, out);
+      return ReadEpoch(text, Interval::MICROS_PER_MSEC, fields, out);
     case Option::Kind::EpochSecond:
-      return ReadEpoch(text, Interval::MICROS_PER_SEC, fields.step, out);
+      return ReadEpoch(text, Interval::MICROS_PER_SEC, fields, out);
     case Option::Kind::Pattern:
       return !text.empty() && ReadPieces(option.pieces, text, fields) &&
              text.empty() && fields.year != 0 && ToInstant(fields, out);
@@ -365,8 +380,8 @@ constexpr auto kNamed = std::to_array<Named>({
   {"hour_minute_second", "HH:mm:ss"},
   {"hour_minute_second_millis", "HH:mm:ss.SSS"},
   {"strict_date", "yyyy-MM-dd"},
-  {"strict_date_optional_time_nanos", "yyyy[-MM[-dd['T'HH:mm:ss[F][O]]]]"},
-  {"strict_date_time", "yyyy-MM-dd'T'HH:mm:ss[F]O"},
+  {"strict_date_optional_time_nanos", "yyyy[-MM[-dd['T'HH:mm:ss[f][O]]]]"},
+  {"strict_date_time", "yyyy-MM-dd'T'HH:mm:ss[f]O"},
   {"year", "yyyy"},
   {"year_month", "yyyy-MM"},
   {"year_month_day", "yyyy-MM-dd"},
@@ -400,7 +415,7 @@ constexpr auto kOtherNames = std::to_array<std::string_view>({
 
 bool IsNumber(char kind) { return absl::StrContains("yYMdHmsS", kind); }
 
-// `named` patterns also have F and O.
+// `named` patterns also have F, O and f, a fraction that is written in full.
 std::vector<Piece> ParsePattern(std::string_view format,
                                 std::string_view pattern, bool named) {
   constexpr std::string_view kUnsupported = "the pattern is not supported yet";
@@ -486,6 +501,8 @@ std::vector<Piece> ParsePattern(std::string_view format,
                             : std::nullopt;
         case 'F':
           return named ? std::optional{Piece{'F', 1, 9}} : std::nullopt;
+        case 'f':
+          return named ? std::optional{Piece{'F', 1, 9, 9}} : std::nullopt;
         case 'O':
           return named ? std::optional{Piece{'O', 0, 1}} : std::nullopt;
         default:
@@ -556,6 +573,11 @@ Option ParseOption(std::string_view format) {
   return option;
 }
 
+bool IsEpoch(const Option& option) {
+  return option.kind == Option::Kind::EpochMillis ||
+         option.kind == Option::Kind::EpochSecond;
+}
+
 EsDate WholeStep(duckdb::timestamp_t value, int64_t step) {
   return {value, duckdb::timestamp_t{value.value + step - 1}};
 }
@@ -571,6 +593,16 @@ std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
   return WholeStep(value, Interval::MICROS_PER_MSEC);
 }
 
+std::string_view EsNanosProblem(absl::int128 value) {
+  return value < 0 ? "is before the epoch in 1970 and cannot be stored in "
+                     "nanosecond resolution"
+         // The largest number is infinity in the column.
+         : value >= std::numeric_limits<int64_t>::max()
+           ? "is after 2262-04-11T23:47:16.854775806 and cannot be stored in "
+             "nanosecond resolution"
+           : "";
+}
+
 EsDateFormat::EsDateFormat(std::string_view format) {
   for (const std::string_view option :
        absl::StrSplit(format.empty() ? kEsDateFormat : format, "||")) {
@@ -581,8 +613,33 @@ EsDateFormat::EsDateFormat(std::string_view format) {
 bool EsDateFormat::Read(std::string_view text, duckdb::timestamp_t& out) const {
   return absl::c_any_of(_options, [&](const Option& option) {
     Fields fields;
-    return ReadOption(option, text, fields, out);
+    if (!ReadOption(option, text, fields, out)) {
+      return false;
+    }
+    // Rounds down to the millisecond, as Elasticsearch keeps dates.
+    if (IsEpoch(option)) {
+      out.value = FloorMillis(out.value);
+    }
+    return true;
   });
+}
+
+std::optional<EsNanos> EsDateFormat::ReadNanos(std::string_view text) const {
+  for (const auto& option : _options) {
+    Fields fields;
+    // The digits after the last nanosecond of a millisecond.
+    if (option.kind == Option::Kind::EpochMillis &&
+        text.size() - std::min(text.find('.'), text.size()) > 7) {
+      continue;
+    }
+    if (duckdb::timestamp_t value; ReadOption(option, text, fields, value)) {
+      const auto first =
+        absl::int128{value.value} * Interval::NANOS_PER_MICRO + fields.nanos;
+      const auto step = absl::int128{fields.step} * Interval::NANOS_PER_MICRO;
+      return EsNanos{first, fields.exact ? first : first + step - 1};
+    }
+  }
+  return std::nullopt;
 }
 
 std::optional<EsDate> EsDateFormat::ReadQuery(std::string_view text) const {
@@ -597,12 +654,27 @@ std::optional<EsDate> EsDateFormat::ReadQuery(std::string_view text) const {
 }
 
 std::string EsDateFormat::Write(duckdb::timestamp_t value) const {
+  return Write(FloorMillis(value.value) / Interval::MICROS_PER_MSEC, 0);
+}
+
+std::string EsDateFormat::WriteNanos(int64_t value) const {
+  return Write(value / Interval::NANOS_PER_MSEC,
+               value % Interval::NANOS_PER_MSEC);
+}
+
+std::string EsDateFormat::Write(int64_t millis, int64_t nanos) const {
   const auto& option = _options.front();
-  const auto micros = FloorMillis(value.value);
-  const auto ms = micros / Interval::MICROS_PER_MSEC;
+  const auto trimmed = [](std::string text, size_t least) {
+    while (text.size() > least && text.ends_with('0')) {
+      text.pop_back();
+    }
+    return text;
+  };
   if (option.kind == Option::Kind::EpochMillis) {
-    return absl::StrCat(ms);
+    return nanos == 0 ? absl::StrCat(millis)
+                      : trimmed(absl::StrFormat("%d.%06d", millis, nanos), 0);
   }
+  const auto micros = millis * Interval::MICROS_PER_MSEC;
   duckdb::date_t date;
   duckdb::dtime_t time;
   duckdb::Timestamp::Convert(duckdb::timestamp_t{micros}, date, time);
@@ -615,17 +687,13 @@ std::string EsDateFormat::Write(duckdb::timestamp_t value) const {
   int32_t second = 0;
   int32_t fraction = 0;
   duckdb::Time::Convert(time, hour, minute, second, fraction);
+  // Its nine digits.
+  const auto digits =
+    absl::StrFormat("%03d%06d", fraction / Interval::MICROS_PER_MSEC, nanos);
   if (option.kind == Option::Kind::EpochSecond) {
-    auto text =
-      absl::StrFormat("%d.%03d", (micros - fraction) / Interval::MICROS_PER_SEC,
-                      fraction / Interval::MICROS_PER_MSEC);
-    while (text.ends_with('0')) {
-      text.pop_back();
-    }
-    if (text.ends_with('.')) {
-      text.pop_back();
-    }
-    return text;
+    const auto rest = trimmed(digits, 0);
+    return absl::StrCat((micros - fraction) / Interval::MICROS_PER_SEC,
+                        rest.empty() ? "" : ".", rest);
   }
   if (option.kind == Option::Kind::Iso) {
     return absl::StrFormat("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", year, month,
@@ -667,12 +735,12 @@ std::string EsDateFormat::Write(duckdb::timestamp_t value) const {
         number(second, piece);
         break;
       case 'F':
-        absl::StrAppendFormat(&text, ".%03d",
-                              fraction / Interval::MICROS_PER_MSEC);
+        absl::StrAppend(
+          &text, ".",
+          trimmed(digits.substr(0, std::max<size_t>(3, piece.width)), 3));
         break;
       case 'S':
-        absl::StrAppend(
-          &text, absl::StrFormat("%06d000", fraction).substr(0, piece.max));
+        absl::StrAppend(&text, std::string_view{digits}.substr(0, piece.max));
         break;
       case '[':
       case ']':
@@ -692,7 +760,11 @@ bool ReadEsDate(std::string_view text, duckdb::timestamp_t& out) {
   if (ReadIso(text, fields)) [[likely]] {
     return ToInstant(fields, out);
   }
-  return ReadEpoch(text, Interval::MICROS_PER_MSEC, fields.step, out);
+  if (!ReadEpoch(text, Interval::MICROS_PER_MSEC, fields, out)) {
+    return false;
+  }
+  out.value = FloorMillis(out.value);
+  return true;
 }
 
 std::optional<std::string_view> DetectEsDate(std::string_view text) {

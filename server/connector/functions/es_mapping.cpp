@@ -42,6 +42,7 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/function/scalar_function.hpp>
+#include <iresearch/inet/inet_type.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -125,36 +126,36 @@ struct FieldParameter {
 constexpr auto kFieldParameters = std::to_array<FieldParameter>({
   {"analyzer", "T"},
   {"coerce", "LFSHC"},
-  {"copy_to", "KTLFBDSHUCMOW"},
-  {"doc_values", "KTLFBDSHUCM"},
+  {"copy_to", "KTLFBDSHUCMOWINA"},
+  {"doc_values", "KTLFBDSHUCMINA"},
   {"eager_global_ordinals", "KT"},
   {"fielddata", "T"},
   {"fielddata_frequency_filter", "T"},
-  {"fields", "KTLFBDSHUCMOW"},
-  {"format", "D"},
+  {"fields", "KTLFBDSHUCMOWINA"},
+  {"format", "DN"},
   {"ignore_above", "KW"},
-  {"ignore_malformed", "LFBDSHUC"},
-  {"index", "KTLFBDSHUCM"},
+  {"ignore_malformed", "LFBDSHUCIN"},
+  {"index", "KTLFBDSHUCMIN"},
   {"index_options", "KT"},
   {"index_phrases", "T"},
   {"index_prefixes", "T"},
-  {"locale", "D"},
-  {"meta", "KTLFBDSHUCMOW"},
+  {"locale", "DN"},
+  {"meta", "KTLFBDSHUCMOWINA"},
   {"norms", "KT"},
   {"normalizer", "K"},
-  {"null_value", "KLFBDSHUCW"},
-  {"on_script_error", "KLFBDSH"},
+  {"null_value", "KLFBDSHUCWIN"},
+  {"on_script_error", "KLFBDSHIN"},
   {"position_increment_gap", "T"},
   {"scaling_factor", "C"},
-  {"script", "KLFBD"},
+  {"script", "KLFBDIN"},
   {"search_analyzer", "T"},
   {"search_quote_analyzer", "T"},
   {"similarity", "KT"},
   {"split_queries_on_whitespace", "K"},
-  {"store", "KTLFBDSHUC"},
-  {"synthetic_source_keep", "KTLFBDSHUCMOW"},
+  {"store", "KTLFBDSHUCINA"},
+  {"synthetic_source_keep", "KTLFBDSHUCMOWINA"},
   {"term_vector", "T"},
-  {"time_series_dimension", "KLFBSHU"},
+  {"time_series_dimension", "KLFBSHUI"},
   {"time_series_metric", "LFSHUC"},
   {"value", "O"},
 });
@@ -188,11 +189,19 @@ constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"value", ""},
 });
 
-// Of `text`, where they differ.
-constexpr auto kTextDefaults = std::to_array<FieldParameter>({
-  {"doc_values", "false"},
-  {"index_options", "positions"},
-  {"norms", "true"},
+struct TypeDefault {
+  std::string_view type;
+  std::string_view parameter;
+  std::string_view value;
+};
+
+// Where they differ.
+constexpr auto kTypeDefaults = std::to_array<TypeDefault>({
+  {"binary", "doc_values", "false"},
+  {"date_nanos", "format", kEsNanosFormat},
+  {"text", "doc_values", "false"},
+  {"text", "index_options", "positions"},
+  {"text", "norms", "true"},
 });
 
 constexpr auto kTextParameters = std::to_array<std::string_view>({
@@ -219,14 +228,17 @@ struct TypeEntry {
 };
 
 constexpr auto kEsTypes = std::to_array<TypeEntry>({
+  {"binary", duckdb::LogicalTypeId::VARCHAR, 'A', true},
   {"boolean", duckdb::LogicalTypeId::BOOLEAN, 'B'},
   {"byte", duckdb::LogicalTypeId::TINYINT, 'S'},
   {"constant_keyword", duckdb::LogicalTypeId::VARCHAR, 'O', true},
   {"date", duckdb::LogicalTypeId::TIMESTAMP, 'D'},
+  {"date_nanos", duckdb::LogicalTypeId::TIMESTAMP_NS, 'N'},
   {"double", duckdb::LogicalTypeId::DOUBLE, 'F'},
   {"float", duckdb::LogicalTypeId::FLOAT, 'F'},
   {"half_float", duckdb::LogicalTypeId::FLOAT, 'H', true},
   {"integer", duckdb::LogicalTypeId::INTEGER, 'L'},
+  {"ip", duckdb::LogicalTypeId::STRUCT, 'I', true},
   {"keyword", duckdb::LogicalTypeId::VARCHAR, 'K'},
   {"long", duckdb::LogicalTypeId::BIGINT, 'L'},
   {"match_only_text", duckdb::LogicalTypeId::VARCHAR, 'M', true},
@@ -507,6 +519,10 @@ EsFieldMapping ParseField(std::string_view name,
   ReduceAnalyzers(field);
   if (field.type == "scaled_float" && field.Get("scaling_factor").empty()) {
     RefuseEsMapping("Field [scaling_factor] is required");
+  }
+  if (field.type == "binary" && field.Get("doc_values") == "true") {
+    RefuseEsMapping(absl::StrCat("[doc_values] on the binary field [", name,
+                                 "] is not supported yet"));
   }
   if (!field.fields.empty() && field.type != "keyword" &&
       field.type != "text" && field.type != "match_only_text" &&
@@ -1144,13 +1160,12 @@ std::string_view EsParameterValue(std::string_view parameter,
   const auto named = [&](const FieldParameter& entry) {
     return entry.name == parameter;
   };
-  if (type == "text") {
-    if (const auto it = absl::c_find_if(kTextDefaults, named);
-        it != kTextDefaults.end()) {
-      return it->types;
-    }
-  }
-  return absl::c_find_if(kKeptParameters, named)->types;
+  const auto it = absl::c_find_if(kTypeDefaults, [&](const TypeDefault& entry) {
+    return entry.type == type && entry.parameter == parameter;
+  });
+  return it != kTypeDefaults.end()
+           ? it->value
+           : absl::c_find_if(kKeptParameters, named)->types;
 }
 
 std::string_view EsFieldMapping::Get(std::string_view parameter) const {
@@ -1281,7 +1296,8 @@ void ValidateEsFieldName(std::string_view index, std::string_view name) {
 duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type) {
   if (const auto* const type = FindType(es_type)) {
-    return duckdb::LogicalType{type->column};
+    return es_type == "ip" ? duckdb::make_inet_type()
+                           : duckdb::LogicalType{type->column};
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("Failed to parse mapping: No handler for type [",
@@ -1301,6 +1317,14 @@ std::optional<EsFieldRule> EsFieldRuleOf(
     return format.empty() ? std::nullopt
                           : std::optional<EsFieldRule>{
                               {.kind = Date, .format = EsDateFormat{format}}};
+  }
+  if (es_type == "date_nanos") {
+    return EsFieldRule{.kind = Date,
+                       .format = EsDateFormat{EsParameterValue(
+                         "format", es_type, parameter("format"))}};
+  }
+  if (es_type == "binary") {
+    return EsFieldRule{.kind = Binary};
   }
   if (es_type == "half_float") {
     return EsFieldRule{.kind = HalfFloat};

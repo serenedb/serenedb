@@ -937,7 +937,12 @@ std::string ScrollPageSql(const SearchTarget& target,
 }
 
 void AppendDate(sdb::utils::JsonBuilder& sb,
-                const connector::EsDateFormat& format, int64_t ms) {
+                const connector::EsDateFormat& format, int64_t ms,
+                bool nanos = false) {
+  if (nanos) {
+    sb.AppendQuoted(std::string_view{format.WriteNanos(ms)});
+    return;
+  }
   const auto date = connector::EsDateFromEpochMs(ms);
   SDB_ENSURE(date, "a stored date is in range");
   sb.AppendQuoted(std::string_view{format.Write(date->first)});
@@ -1086,13 +1091,27 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
       int64_t shown = 0;
       const int64_t all =
         rows > 0 ? ColumnValues<int64_t>(*result, 2).front() : 0;
+      std::optional<connector::EsDateFormat> format;
+      if (type == "date") {
+        format.emplace(agg.format);
+      }
       sdb::utils::JsonBuilder bucket_sb;
       for (duckdb::idx_t row = 0; row < rows; ++row) {
         if (row > 0) {
           bucket_sb.AppendRaw(",");
         }
         bucket_sb.AppendRaw(R"({"key":)");
-        bucket_sb.AppendRaw(keys[row]);
+        if (type == "boolean") {
+          bucket_sb.AppendRaw(keys[row] == "true"
+                                ? R"(1,"key_as_string":"true")"
+                                : R"(0,"key_as_string":"false")");
+        } else {
+          bucket_sb.AppendRaw(keys[row]);
+        }
+        if (int64_t ms = 0; format && absl::SimpleAtoi(keys[row], &ms)) {
+          bucket_sb.AppendRaw(R"(,"key_as_string":)");
+          AppendDate(bucket_sb, *format, ms);
+        }
         bucket_sb.AppendRaw(R"(,"doc_count":)");
         const auto count = counts[row];
         shown += count;
@@ -1345,12 +1364,12 @@ void AppendHitFields(const FetchedSources& found, size_t row,
     }
     start("fields", fields[i].name);
     const auto value = found.values[i][row];
-    if (fields[i].type != "date") {
+    if (!fields[i].format) {
       sb.AppendRaw(value);
     } else {
-      int64_t ms = 0;
-      SDB_ENSURE(absl::SimpleAtoi(value, &ms), "a date is a number");
-      AppendDate(sb, *fields[i].format, ms);
+      int64_t number = 0;
+      SDB_ENSURE(absl::SimpleAtoi(value, &number), "a date is a number");
+      AppendDate(sb, *fields[i].format, number, fields[i].type == "date_nanos");
     }
     sb.EndArray();
   }
@@ -1737,7 +1756,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
                          : spec.sort_fields[i].missing);
         } else if (int64_t ms = 0; spec.sort_fields[i].format &&
                                    absl::SimpleAtoi(sorts[i][row], &ms)) {
-          AppendDate(sb, *spec.sort_fields[i].format, ms);
+          AppendDate(sb, *spec.sort_fields[i].format, ms,
+                     spec.sort_fields[i].nanos);
         } else if (const auto value = sorts[i][row];
                    value.ends_with("Infinity")) {
           sb.AppendQuoted(value);

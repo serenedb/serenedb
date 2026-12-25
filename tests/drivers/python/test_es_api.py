@@ -3055,8 +3055,8 @@ def test_metric_values_render_per_type(conn, typed):
     assert '"max_b":{"value":1.0,"value_as_string":"true"}' in raw
     assert '"value_as_string":"2020-01-01T00:00:00.123Z"' in raw
     assert '"count_k":{"value":1}' in raw
-    assert '"buckets":[{"key":true,"doc_count":1}]' in raw
-    assert '"buckets":[{"key":1577836800123,"doc_count":1}]' in raw
+    assert '"buckets":[{"key":1,"key_as_string":"true","doc_count":1}]' in raw
+    assert '"buckets":[{"key":1577836800123,"key_as_string":"2020-01-01T00:00:00.123Z","doc_count":1}]' in raw
     aggs = json.loads(raw)["aggregations"]
     for name, value in (("min_t", 1577836800123.0), ("max_l", 9007199254740992.0)):
         assert aggs[name]["value"] == value and isinstance(aggs[name]["value"], float)
@@ -7884,6 +7884,223 @@ def test_es9_type_mappings_refused(conn, client, fresh_indices, mapping, reason)
     _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"k": {"type": "keyword"}, "f": mapping}}}),
              reason, kind="mapper_parsing_exception")
     assert not client.indices.exists(index=name)
+
+
+@pytest.fixture
+def addresses(client, fresh_indices):
+    name = fresh_indices("ip_types")
+    client.indices.create(index=name, mappings={"properties": {
+        "p": {"type": "ip"}, "u": {"type": "ip", "index": False}, "t": {"type": "text"}, "n": {"type": "long"}}})
+    for n, address in enumerate(["::", "::1", "::1.2.3.4", "0.0.0.0", "1.2.3.4", "::FFFF:1.2.3.5", "255.255.255.255",
+                                 "1:0:0:2:0:0:0:3", "fe80::1%eth0", None], 1):
+        client.index(index=name, id=str(n), document={"p": address, "u": address, "t": "a", "n": n}, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("field", ["p", "u"])
+@pytest.mark.parametrize("clause, ids", [
+    ({"term": "1.2.3.4"}, "5"), ({"term": "::ffff:1.2.3.5"}, "6"), ({"term": "1.2.3.99/24"}, "56"),
+    ({"term": "::/0"}, "123456789"), ({"term": "0.0.0.0/0"}, "4567"), ({"term": "::/64"}, "1234567"),
+    ({"term": "::/96"}, "123"), ({"term": "fe80::/10"}, "9"), ({"term": "1.2.3.4/32"}, "5"),
+    ({"terms": ["::1", "1.2.3.0/24", "1.2.3.4"]}, "256"), ({"match": "::1"}, "2"), ({"match_phrase": "::/127"}, "12"),
+    ({"range": {"gt": "::1", "lte": "1.2.3.4"}}, "345"), ({"range": {"gte": "1.2.3.5"}}, "6789"),
+    ({"range": {"lt": "::1"}}, "1"), ({"range": {"lt": "::"}}, ""),
+    ({"range": {"gt": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}}, ""), ({"range": {"gt": "1.2.3.4", "lt": "1.2.3.5"}}, ""),
+    ({"range": {"gte": None}}, "123456789")])
+def test_es9_ip_queries(conn, addresses, field, clause, ids):
+    kind, value = next(iter(clause.items()))
+    query = {kind: {field: value}}
+    assert _found(conn, addresses, query) == ids
+    assert _found(conn, addresses, {"bool": {"must": [{"match": {"t": "a"}}], "filter": [query]}}) == ids
+    others = "".join(str(n % 10) for n in range(1, 11) if str(n % 10) not in ids)
+    _, answer = _search(conn, addresses, {"size": 20, "query": {"bool": {"must_not": [query]}}})
+    assert sorted(int(hit["_id"]) % 10 for hit in answer["hits"]["hits"]) == sorted(map(int, others))
+
+
+def test_es9_ip_query_strings(conn, addresses):
+    for text, ids in ((r'p:"1.2.3.0/24"', "56"), ("p:[1.2.3.4 TO 1.2.3.5]", "56"), ('"::1"', "2"), ("p:*", "123456789"),
+                      ("foo", "")):
+        assert _found(conn, addresses, {"query_string": {"query": text}}) == ids
+    assert _found(conn, addresses, {"query_string": {"query": "p:foo", "lenient": True}}) == ""
+
+
+def test_es9_ip_values(conn, client, addresses):
+    shown = ["::", "::1", "::102:304", "0.0.0.0", "1.2.3.4", "1.2.3.5", "255.255.255.255", "1:0:0:2::3", "fe80::1"]
+
+    def sort(**more):
+        return [hit["sort"][0] for hit in client.search(index=addresses, **more)["hits"]["hits"]]
+
+    assert sort(sort=["p"]) == [*shown, None]
+    assert sort(sort=[{"p": "desc"}]) == [*shown[::-1], None]
+    assert sort(sort=["p", "n"], search_after=["1.2.3.4", 1]) == [*shown[4:], None]
+    assert sort(sort=["p", "n"], search_after=[None, 1]) == [None]
+    hits = client.search(index=addresses, sort=["n"], fields=["p"], docvalue_fields=["u"])["hits"]["hits"]
+    assert [hit["fields"] for hit in hits[:-1]] == [{"p": [ip], "u": [ip]} for ip in shown] and "fields" not in hits[-1]
+    assert _aggregate(conn, addresses, {"terms": {"field": "p"}})["buckets"] == [
+        {"key": ip, "doc_count": 1} for ip in shown]
+    assert _aggregate(conn, addresses, {"value_count": {"field": "p"}}) == {"value": 9}
+    assert _aggregate(conn, addresses, {"missing": {"field": "p"}}) == {"doc_count": 1}
+
+
+@pytest.mark.parametrize("value", ["01.2.3.4", "1.2.3", "x", "", 5, True, "1.2.3.0/24", "[::1]", "1.2.3.4%", " ::1", "1" * 60])
+def test_es9_ip_refuses(conn, addresses, value):
+    status, answer = _request(conn, "PUT", f"/{addresses}/_doc/99?refresh=true", {"p": value})
+    assert (status, answer["error"]["type"]) == (400, "document_parsing_exception")
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"query": {"term": {"p": "x"}}}, "'x' is not an IP string literal."),
+    ({"query": {"term": {"p": 5}}}, "'5' is not an IP string literal."),
+    ({"query": {"term": {"p": True}}}, "'true' is not an IP string literal."),
+    ({"query": {"range": {"p": {"gte": "1.2.3.0/24"}}}}, "'1.2.3.0/24' is not an IP string literal."),
+    ({"query": {"range": {"p": {"lt": "1.2.3.0/24"}}}}, "'1.2.3.0/24' is not an IP string literal."),
+    ({"query": {"term": {"p": "1.2.3.4/33"}}}, "Illegal prefix length [33] in [1.2.3.4/33]"),
+    ({"query": {"term": {"p": "::ffff:1.2.3.0/120"}}}, "CIDR notation is not allowed with IPv6-mapped IPv4 address"),
+    ({"query": {"prefix": {"p": "1"}}}, "Can only use prefix queries on keyword, text and wildcard fields"),
+    ({"sort": ["p"], "search_after": ["1.2.3.0/24"]}, "'1.2.3.0/24' is not an IP string literal."),
+    ({"aggs": {"a": {"min": {"field": "p"}}}}, "Field [p] of type [ip] is not supported for aggregation [min]")])
+def test_es9_ip_requests_refused(conn, addresses, body, reason):
+    status, answer = _search(conn, addresses, body)
+    assert status == 400 and reason in json.dumps(answer)
+
+
+NANOS = ["2024-01-01T00:00:00.123456789Z", "2024-01-01T00:00:00.123Z", "2024-01-01", 1704067200999,
+         "1704067200123.456788", "1970-01-01T00:00:00.000000001Z", "2024-01-01T01:00:00.5+01:00", None]
+
+
+@pytest.fixture
+def nanos(client, fresh_indices):
+    name = fresh_indices("nanos_types")
+    client.indices.create(index=name, mappings={"properties": {
+        "p": {"type": "date_nanos"}, "n": {"type": "long"}, "d": {"type": "date"},
+        "f": {"type": "date_nanos", "format": "yyyy-MM-dd HH:mm:ss.SSSSSSSSS||epoch_second"}}})
+    for n, value in enumerate(NANOS, 1):
+        client.index(index=name, id=str(n), document={"p": value, "n": n}, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("query, ids", [
+    ({"term": {"p": "2024-01-01T00:00:00.123456789Z"}}, "1"), ({"term": {"p": 1704067200123}}, "125"),
+    ({"term": {"p": "2024-01-01T00:00:00.123Z"}}, "2"), ({"match": {"p": "2024-01-01"}}, "123457"),
+    ({"terms": {"p": ["1970-01-01", "1704067200123.456788"]}}, "56"),
+    ({"range": {"p": {"gt": "2024-01-01T00:00:00.123456788Z"}}}, "147"),
+    ({"range": {"p": {"lte": "2024-01-01T00:00:00.123456788Z"}}}, "2356"),
+    ({"range": {"p": {"lte": "2024-01-01T00:00:00"}}}, "1234567"), ({"range": {"p": {"gt": 1704067200123}}}, "47"),
+    ({"range": {"p": {"gte": "2024", "lt": 1704067200123}}}, "3"), ({"range": {"p": {"gt": "2024"}}}, ""),
+    ({"range": {"p": {"lt": "1704067200.123", "format": "epoch_second"}}}, "36"), ({"exists": {"field": "p"}}, "1234567"),
+    ({"query_string": {"query": "p:[2024-01-01 TO 2024-01-02]"}}, "123457"), ({"query_string": {"query": "1969-01-01"}}, "")])
+def test_es9_date_nanos_queries(conn, nanos, query, ids):
+    assert _found(conn, nanos, query) == ids
+
+
+def test_es9_date_nanos_values(conn, client, nanos):
+    ordered = [("6", 1), ("3", 1704067200000000000), ("2", 1704067200123000000), ("5", 1704067200123456788),
+               ("1", 1704067200123456789), ("7", 1704067200500000000), ("4", 1704067200999000000)]
+
+    def sort(**more):
+        return [(hit["_id"], hit["sort"][0]) for hit in client.search(index=nanos, **more)["hits"]["hits"]]
+
+    assert sort(sort=["p"]) == [*ordered, ("8", 9223372036854775807)]
+    assert sort(sort=[{"p": "desc"}]) == [*ordered[::-1], ("8", 0)]
+    after = [*ordered[4:], ("8", 9223372036854775807)]
+    for cursor in (1704067200123456788, "2024-01-01T00:00:00.123456788Z", "1704067200123.456788"):
+        assert sort(sort=["p", "n"], search_after=[cursor, 5]) == after
+    assert sort(sort=["p", "n"], search_after=[9223372036854775807, 5]) == after[-1:]
+    assert sort(sort=[{"p": "desc"}, "n"], search_after=[0, 5]) == [("8", 0)]
+    for format, texts in (("strict_date_optional_time_nanos", ["2024-01-01T00:00:00.123456789Z", None]),
+                          ("strict_date_optional_time", ["2024-01-01T00:00:00.123Z", None]),
+                          ("date_time", ["2024-01-01T00:00:00.123Z", None]),
+                          ("epoch_millis", ["1704067200123.456789", None]),
+                          ("epoch_second", ["1704067200.123456789", None]), ("SSSSSS", ["123456", None])):
+        found = client.search(index=nanos, query={"terms": {"n": [1, 8]}}, sort=[{"p": {"format": format}}],
+                              docvalue_fields=[{"field": "p", "format": format}])["hits"]["hits"]
+        assert [hit["sort"][0] for hit in found] == texts and found[0]["fields"] == {"p": texts[:1]}
+    first = client.search(index=nanos, query={"term": {"n": 3}}, fields=["p"])["hits"]["hits"][0]
+    assert first["fields"] == {"p": ["2024-01-01T00:00:00.000Z"]} and first["_source"]["p"] == "2024-01-01"
+    assert _aggregate(conn, nanos, {"terms": {"field": "p", "size": 1}})["buckets"] == [
+        {"key": 1704067200123, "key_as_string": "2024-01-01T00:00:00.123Z", "doc_count": 3}]
+    assert _aggregate(conn, nanos, {"max": {"field": "p"}}) == {
+        "value": 1704067200999.0, "value_as_string": "2024-01-01T00:00:00.999Z"}
+    query = {"range": {"p": {"gte": "2024"}}}
+    assert _aggregate(conn, nanos, {"date_histogram": {"field": "p", "calendar_interval": "day"}}, query)["buckets"] == [
+        {"key_as_string": "2024-01-01T00:00:00.000Z", "key": 1704067200000, "doc_count": 6}]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("p", "1969-12-31T23:59:59.999Z"), ("p", -1), ("p", "2262-04-11T23:47:16.854775808Z"), ("p", ""), ("p", "x"), ("p", True),
+    ("p", "2024-01-01T00:00:00.1234567891Z"), ("p", "1704067200123.4567891"), ("p", "2024-01-01T00:00"),
+    ("f", "2024-01-01 00:00:00.123")])
+def test_es9_date_nanos_refuses(conn, nanos, field, value):
+    status, answer = _request(conn, "PUT", f"/{nanos}/_doc/9?refresh=true", {field: value})
+    assert (status, answer["error"]["type"]) == (400, "document_parsing_exception")
+
+
+@pytest.mark.parametrize("body", [
+    {"query": {"term": {"p": "1969-01-01"}}}, {"query": {"range": {"p": {"lt": "2300"}}}}, {"query": {"term": {"p": "x"}}},
+    {"query": {"range": {"p": {"gte": "2024-01-01", "lt": 5}}}}, {"query": {"prefix": {"p": "2024"}}},
+    {"sort": ["p"], "search_after": ["x"]}, {"sort": ["p"], "search_after": [None]}])
+def test_es9_date_nanos_requests_refused(conn, nanos, body):
+    assert _search(conn, nanos, body)[0] == 400
+
+
+def test_the_largest_date_nanos_is_refused(conn, nanos):
+    status, answer = _request(conn, "PUT", f"/{nanos}/_doc/9", {"p": "2262-04-11T23:47:16.854775807Z"})
+    assert status == 400 and "cannot be stored in nanosecond resolution" in json.dumps(answer)
+    for body in ({"query": {"term": {"p": "2262-04-11T23:47:16.854775807Z"}}}, {"query": {"term": {"p": 1.5}}},
+                 {"query": {"match": {"p": {"query": "2262-04-11T23:47:16.854775807Z"}}}},
+                 {"sort": [{"p": "desc"}], "search_after": [9223372036854775807]}):
+        assert _search(conn, nanos, body)[0] == 400
+
+
+def test_es9_date_nanos_mapping(client, fresh_indices):
+    name = fresh_indices("nanos_mapping")
+    client.indices.create(index=name, mappings={"properties": {
+        "a": {"type": "date_nanos", "format": "strict_date_optional_time_nanos||epoch_millis"},
+        "b": {"type": "date_nanos", "format": "strict_date_optional_time||epoch_millis"},
+        "c": {"type": "binary", "doc_values": False}, "d": {"type": "ip", "store": True}}})
+    assert _fields(client, name) == {
+        "a": {"type": "date_nanos"}, "b": {"type": "date_nanos", "format": "strict_date_optional_time||epoch_millis"},
+        "c": {"type": "binary"}, "d": {"type": "ip", "store": True}}
+
+
+def test_es9_a_number_makes_both_bounds_milliseconds(conn, client, fresh_indices):
+    name = fresh_indices("mixed_bounds")
+    client.indices.create(index=name, mappings={"properties": {"d": {"type": "date"}}})
+    for key, value in (("1", "1970-01-01T00:00:02.500Z"), ("2", "1970-01-01T00:00:03Z"), ("3", "2024-06-01")):
+        client.index(index=name, id=key, document={"d": value}, refresh=True)
+    for bounds, ids in (({"gte": "2024", "lte": 3000}, "12"), ({"gte": "2024", "lte": "3000"}, "3"),
+                        ({"gte": "2024", "lte": 3000, "format": "yyyy"}, "3"), ({"gte": 5, "gt": "2023"}, "3"),
+                        ({"gte": None, "lte": 2600}, "1")):
+        assert _found(conn, name, {"range": {"d": bounds}}) == ids
+    assert _search(conn, name, {"query": {"range": {"d": {"gte": "2024-01-01", "lt": 5}}}})[0] == 400
+
+
+@pytest.fixture
+def binaries(client, fresh_indices):
+    name = fresh_indices("binary_type")
+    client.indices.create(index=name, mappings={"properties": {"b": {"type": "binary"}, "k": {"type": "keyword"}}})
+    client.index(index=name, id="1", document={"b": "U29t", "k": "x"}, refresh=True)
+    return name
+
+
+def test_es9_binary(conn, client, binaries):
+    hit = client.search(index=binaries, fields=["*"])["hits"]["hits"][0]
+    assert hit["fields"] == {"b": ["U29t"], "k": ["x"]} and hit["_source"] == {"b": "U29t", "k": "x"}
+    for query, ids in (({"exists": {"field": "b"}}, ""), ({"bool": {"must_not": {"exists": {"field": "b"}}}}, "1"),
+                       ({"query_string": {"query": "U29t"}}, ""), ({"query_string": {"query": "b:U29t"}}, ""),
+                       ({"query_string": {"query": "x"}}, "1")):
+        assert _found(conn, binaries, query) == ids
+    for body in ({"query": {"term": {"b": "U29t"}}}, {"query": {"term": {"b": 5}}}, {"query": {"match": {"b": True}}},
+                 {"query": {"range": {"b": {"gte": "U"}}}}, {"query": {"prefix": {"b": "U"}}}, {"sort": ["b"]},
+                 {"query": {"simple_query_string": {"query": "x", "fields": ["b"]}}}, {"docvalue_fields": ["b"]},
+                 {"aggs": {"a": {"terms": {"field": "b"}}}}):
+        assert _search(conn, binaries, body)[0] == 400
+
+
+def test_a_binary_takes_only_strings(conn, binaries):
+    assert _request(conn, "PUT", f"/{binaries}/_doc/2", {"b": 5})[0] == 400
+    _refused(_request(conn, "PUT", f"/{binaries}/_mapping", {"properties": {"c": {"type": "binary", "doc_values": True}}}),
+             "[doc_values] on the binary field [c] is not supported yet", kind="mapper_parsing_exception")
 
 
 @pytest.fixture

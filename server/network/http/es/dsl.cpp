@@ -49,6 +49,7 @@
 #include "connector/functions/es.h"
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_ip.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_number.h"
 #include "network/http/common.h"
@@ -187,6 +188,8 @@ enum class FieldKind : uint8_t {
   Number,
   Boolean,
   Date,
+  Ip,
+  Binary,
 };
 
 struct Field {
@@ -216,8 +219,14 @@ FieldKind KindOf(std::string_view type) {
   if (type == "boolean") {
     return FieldKind::Boolean;
   }
-  if (type == "date") {
+  if (type == "date" || type == "date_nanos") {
     return FieldKind::Date;
+  }
+  if (type == "ip") {
+    return FieldKind::Ip;
+  }
+  if (type == "binary") {
+    return FieldKind::Binary;
   }
   return FieldKind::Number;
 }
@@ -265,7 +274,9 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
   } else if (it != fields.end()) {
     field.type = it->second.type;
     field.ignore_above = it->second.ignore_above;
-    field.format = it->second.format;
+    field.format = field.type == "date_nanos" && it->second.format.empty()
+                     ? connector::kEsNanosFormat
+                     : std::string_view{it->second.format};
     field.dictionary = it->second.dictionary;
     field.factor = it->second.scaling_factor;
     field.indexed = it->second.indexed && field.kind != FieldKind::Boolean &&
@@ -298,6 +309,8 @@ struct Operand {
   std::string term = {};
   // Why only a term can look for it.
   std::string refused = {};
+  // Of an ip; `first` and `last` are then its places in the order.
+  std::optional<connector::EsIpRange> ip = {};
 
   const std::string& Term() const { return term.empty() ? first : term; }
   bool IsTerm() const { return !term.empty() || first == last; }
@@ -326,18 +339,46 @@ std::optional<connector::EsDate> ReadDate(std::string_view text,
   return ParseFormat(field.format).ReadQuery(text);
 }
 
+std::string NanosSql(int64_t value) {
+  return absl::StrCat("make_timestamp_ns(", value, ")");
+}
+
 std::string DateLiteral(duckdb::timestamp_t value) {
   return absl::StrCat("TIMESTAMP ",
                       SqlLiteral(duckdb::Timestamp::ToString(value)));
 }
 
+bool IsNanos(const Field& field) { return field.type == "date_nanos"; }
+
+Operand NanosOperand(std::string_view text, const connector::EsNanos& date) {
+  const auto literal = [&](absl::int128 value) {
+    if (const auto problem = connector::EsNanosProblem(value);
+        !problem.empty()) {
+      Fail(absl::StrCat("failed to create query: date[", text, "] ", problem),
+           "query_shard_exception");
+    }
+    return NanosSql(static_cast<int64_t>(value));
+  };
+  return {literal(date.first), literal(date.last)};
+}
+
 Operand DateOperand(std::string_view text, const Field& field) {
-  const auto date = ReadDate(text, field);
-  if (!date) {
+  const auto refuse = [&] {
     Fail(absl::StrCat(
            "failed to parse date field [", text, "] with format [",
            field.format.empty() ? connector::kEsDateFormat : field.format, "]"),
          "parse_exception");
+  };
+  if (IsNanos(field)) {
+    const auto date = ParseFormat(field.format).ReadNanos(text);
+    if (!date) {
+      refuse();
+    }
+    return NanosOperand(text, *date);
+  }
+  const auto date = ReadDate(text, field);
+  if (!date) {
+    refuse();
   }
   return {DateLiteral(date->first), DateLiteral(date->last)};
 }
@@ -430,7 +471,65 @@ void RequireValue(const Operand& operand) {
   }
 }
 
+std::string IpKeySql(absl::uint128 address) {
+  return absl::StrCat(address, "::UHUGEINT");
+}
+
+// An address or the ones that start with a prefix, nullopt = it is none.
+std::optional<connector::EsIpRange> ReadIpRange(std::string_view text) {
+  const std::vector<std::string_view> parts = absl::StrSplit(text, '/');
+  const auto address = connector::ReadEsIp(parts.front());
+  if (!address || parts.size() > 2) {
+    return std::nullopt;
+  }
+  if (parts.size() == 1) {
+    return connector::EsIpRange{*address, *address};
+  }
+  const bool v4 = !absl::StrContains(parts.front(), ':');
+  const int bits = v4 ? 32 : 128;
+  int prefix = 0;
+  if (!absl::SimpleAtoi(parts.back(), &prefix) || prefix < 0 || prefix > bits) {
+    Fail(absl::StrCat("failed to create query: Illegal prefix length [",
+                      parts.back(), "] in [", text,
+                      "]. Must be 0-32 for IPv4 ranges, 0-128 for IPv6 ranges"),
+         "query_shard_exception");
+  }
+  if (!v4 && (*address >> 32) == 0xffff) {
+    Fail(absl::StrCat("failed to create query: CIDR notation is not allowed ",
+                      "with IPv6-mapped IPv4 address [", parts.front(), "]"),
+         "query_shard_exception");
+  }
+  const auto rest = prefix == bits
+                      ? absl::uint128{0}
+                      : absl::Uint128Max() >> (128 - (bits - prefix));
+  return connector::EsIpRange{*address & ~rest, *address | rest};
+}
+
+Operand IpOperand(std::string_view text) {
+  const auto refused = absl::StrCat("failed to create query: '", text,
+                                    "' is not an IP string literal.");
+  const auto range = ReadIpRange(text);
+  if (!range) {
+    Fail(refused, "query_shard_exception");
+  }
+  return {
+    .first = IpKeySql(range->first),
+    .last = IpKeySql(range->last),
+    .term = range->first == range->last ? connector::EsIpSql(range->first)
+                                        : std::string{},
+    .refused = absl::StrContains(text, '/') ? refused : std::string{},
+    .ip = range,
+  };
+}
+
 Operand TextOperand(std::string_view text, const Field& field) {
+  if (field.kind == FieldKind::Ip) {
+    return IpOperand(text);
+  }
+  if (field.kind == FieldKind::Binary) {
+    Fail("failed to create query: Binary fields do not support searching",
+         "query_shard_exception");
+  }
   if (field.kind == FieldKind::Date) {
     return DateOperand(text, field);
   }
@@ -481,9 +580,17 @@ Field InFormat(Field field, std::string_view format) {
 
 Operand JsonNumberOperand(JsonValue value, const Field& field) {
   const auto token = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  if (IsNanos(field) && absl::StrContains(token, '.')) {
+    Fail(absl::StrCat("failed to parse date field [", token,
+                      "]: a number is in whole milliseconds"),
+         "parse_exception");
+  }
   if (field.kind == FieldKind::Date) {
     return DateOperand(token,
                        field.in_format ? field : InFormat(field, kEpochMillis));
+  }
+  if (field.kind == FieldKind::Ip || field.kind == FieldKind::Binary) {
+    return TextOperand(token, field);
   }
   if (value.get_number().error() != simdjson::SUCCESS &&
       !IsJsonInteger(token)) {
@@ -505,7 +612,8 @@ Operand ReadOperand(JsonValue value, const Field& field) {
       if (value.get_bool().get(v) != simdjson::SUCCESS) {
         Fail(absl::StrCat("malformed value for [", field.name, "]"));
       }
-      if (field.kind == FieldKind::Number) {
+      if (field.kind == FieldKind::Number || field.kind == FieldKind::Ip ||
+          field.kind == FieldKind::Binary) {
         return TextOperand(v ? "true" : "false", field);
       }
       return JsonOperand(v ? "true" : "false", field);
@@ -883,6 +991,12 @@ Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
                      /*uses_match=*/true);
 }
 
+std::string BetweenSql(const Field& field, const Operand& value) {
+  return value.ip ? connector::EsIpRangeSql(field.sql, *value.ip)
+                  : absl::StrCat(field.sql, " BETWEEN ", value.first, " AND ",
+                                 value.last);
+}
+
 Clause EqualityClause(const Scope& scope, const Field& field,
                       const Operand& value) {
   if (IsConstant(field)) {
@@ -890,8 +1004,7 @@ Clause EqualityClause(const Scope& scope, const Field& field,
   }
   const auto& name = field.sql;
   const auto sql = value.IsTerm() ? EqualitySql(field, value.Term())
-                                  : absl::StrCat(name, " BETWEEN ", value.first,
-                                                 " AND ", value.last);
+                                  : BetweenSql(field, value);
   auto out = FieldClause(scope, field, sql, /*uses_match=*/false);
   const bool rarity =
     field.kind == FieldKind::Boolean ||
@@ -1268,8 +1381,7 @@ std::string AnyValue(const Field& field, std::span<const Operand> values) {
     if (value.IsTerm()) {
       exact.push_back(value.Term());
     } else {
-      options.push_back(
-        absl::StrCat(field.sql, " BETWEEN ", value.first, " AND ", value.last));
+      options.push_back(BetweenSql(field, value));
     }
   }
   if (!exact.empty()) {
@@ -1327,7 +1439,9 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
     return {std::string{kMatchNone}};
   }
   absl::c_for_each(terms, [&](const Operand& term) {
-    RequireValue(term);
+    if (!term.ip) {
+      RequireValue(term);
+    }
     if (field->type == "half_float" && term.term == kInfinite) {
       Fail("failed to create query: [half_float] supports only finite values",
            "query_shard_exception");
@@ -1376,7 +1490,7 @@ Clause ExistsClause(const Scope& scope, std::string_view name) {
     Fail(absl::StrCat("[exists] on [", name, "] is not supported yet"));
   }
   const auto field = FindField(scope.fields, name);
-  if (field.kind == FieldKind::Unmapped) {
+  if (field.kind == FieldKind::Unmapped || field.kind == FieldKind::Binary) {
     return {std::string{kMatchNone}};
   }
   if (IsConstant(field)) {
@@ -1990,6 +2104,24 @@ Clause RangeClause(const Scope& scope, const Field& field,
       (!low || order(*low) >= (low->inclusive ? 0 : 1)) &&
         (!high || order(*high) <= (high->inclusive ? 0 : -1)));
   }
+  if (field.kind == FieldKind::Ip) {
+    connector::EsIpRange range{0, absl::Uint128Max()};
+    if (low) {
+      RequireValue(low->value.operand);
+      range.first = low->value.operand.ip->first;
+    }
+    if (high) {
+      RequireValue(high->value.operand);
+      range.last = high->value.operand.ip->last;
+    }
+    if ((low && !low->inclusive && range.first++ == absl::Uint128Max()) ||
+        (high && !high->inclusive && range.last-- == 0) ||
+        range.first > range.last) {
+      return {std::string{kMatchNone}};
+    }
+    return FieldClause(scope, field, connector::EsIpRangeSql(field.sql, range),
+                       /*uses_match=*/false);
+  }
   const auto& name = field.sql;
   std::vector<std::string> bounds;
   if (low) {
@@ -2027,11 +2159,25 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
     }
     field = FindField(scope.fields, name);
     auto params = Object(Value(entry), "range");
+    bool low_number = false;
+    bool high_number = false;
     for (auto param : params) {
-      if (Key(param) == "format") {
+      const auto key = Key(param);
+      if (key == "format") {
         format = String(Value(param), "format");
-        field = InFormat(*std::move(field), format);
+      } else if (key.starts_with('g') || key.starts_with('l')) {
+        auto bound = Value(param);
+        (key.starts_with('g') ? low_number : high_number) =
+          Type(bound, "range") == simdjson::ondemand::json_type::number;
       }
+    }
+    // A bound that is a number makes the other one milliseconds too.
+    if (format.empty() && field->kind == FieldKind::Date &&
+        (low_number || high_number)) {
+      format = kEpochMillis;
+    }
+    if (!format.empty()) {
+      field = InFormat(*std::move(field), format);
     }
     if (params.reset().error() != simdjson::SUCCESS) {
       Fail("malformed [range]");
@@ -2411,7 +2557,7 @@ class QueryStringClause {
     RefuseReached(_scope.fields, name);
     for (const auto& [mapped, type] : _scope.fields) {
       if (type.type != connector::kEsDisabledType && mapped != "_id" &&
-          (name != "*" || type.target.empty()) &&
+          type.type != "binary" && (name != "*" || type.target.empty()) &&
           MatchesWildcard(mapped, name)) {
         out.emplace_back(FindField(_scope.fields, mapped), boost);
       }
@@ -2678,8 +2824,19 @@ class QueryStringClause {
           return true;
         }
         break;
+      case FieldKind::Ip:
+        return !Lenient() || ReadIpRange(text).has_value();
+      case FieldKind::Binary:
+        return _simple && !Lenient();
       case FieldKind::Date:
-        if (ReadDate(text, field)) {
+        if (IsNanos(field)) {
+          const auto date = ParseFormat(field.format).ReadNanos(text);
+          if (date &&
+              (!Lenient() || (connector::EsNanosProblem(date->first).empty() &&
+                              connector::EsNanosProblem(date->last).empty()))) {
+            return true;
+          }
+        } else if (ReadDate(text, field)) {
           return true;
         }
         if (IsDateMath(field, text)) {
@@ -2921,6 +3078,11 @@ Field SortableField(const FieldTypes& fields, std::string_view name) {
   if (field.type == "match_only_text") {
     Fail("match_only_text fields do not support sorting and aggregations");
   }
+  if (field.kind == FieldKind::Binary) {
+    Fail(absl::StrCat("Can't load fielddata on [", name,
+                      "] because fielddata is unsupported on fields of type "
+                      "[binary]. Use doc values instead."));
+  }
   if (field.kind == FieldKind::Text) {
     Fail(absl::StrCat("Fielddata is disabled on [", name,
                       "]. Text fields are not optimised for operations that "
@@ -2951,8 +3113,12 @@ Field SortedField(const FieldTypes& fields, std::string_view name) {
 }
 
 std::string_view MissingValue(const Field& field, bool descending) {
-  if (field.kind == FieldKind::Keyword || field.kind == FieldKind::Unmapped) {
+  if (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
+      field.kind == FieldKind::Unmapped) {
     return "null";
+  }
+  if (IsNanos(field) && descending) {
+    return "0";
   }
   if (field.type == "unsigned_long") {
     return descending ? "0" : "18446744073709551615";
@@ -2970,6 +3136,9 @@ std::string_view MissingValue(const Field& field, bool descending) {
 // The values that Elasticsearch sorts, aggregates and returns: a scaled_float
 // is its whole number times 1 / factor there, which rounds.
 std::string ValueSql(const Field& field) {
+  if (field.kind == FieldKind::Ip) {
+    return absl::StrCat(connector::kEsIpKeyFunction, "(", field.sql, ")");
+  }
   return field.factor == 0
            ? field.sql
            : absl::StrCat("(round(", field.sql, " * ", DoubleSql(field.factor),
@@ -2993,23 +3162,26 @@ void AddSort(std::string_view name, std::string_view order,
   // one millisecond leave the order to the next field.
   if (!out.sort_fields.empty()) {
     auto& previous = out.sort_fields.back();
-    previous.by_millisecond =
-      FindField(fields, previous.name).kind == FieldKind::Date;
+    previous.by_millisecond = FindField(fields, previous.name).type == "date";
   }
   const auto missing = MissingValue(field, descending);
   // Documents can have the value that stands for a missing one.
   if (field.type == "unsigned_long") {
     field.sql = absl::StrCat("coalesce(", field.sql, ", ", missing, ")");
+  } else if (IsNanos(field) && descending) {
+    field.sql = absl::StrCat("coalesce(", field.sql, ", ", NanosSql(0), ")");
   }
+  auto shown = field.kind == FieldKind::Boolean
+                 ? absl::StrCat(field.sql, "::INTEGER")
+                 : ValueSql(field);
   out.sort_fields.push_back({
     .name = std::string{name},
-    .column = field.sql,
-    .shown = field.kind == FieldKind::Boolean
-               ? absl::StrCat(field.sql, "::INTEGER")
-               : ValueSql(field),
+    .column = field.kind == FieldKind::Ip ? shown : field.sql,
+    .shown = std::move(shown),
     .missing = missing,
     .is_score = name == "_score",
     .descending = descending,
+    .nanos = IsNanos(field),
     .format =
       format.empty() ? std::nullopt : std::optional{ParseFormat(format)},
   });
@@ -3099,7 +3271,7 @@ std::optional<Operand> ReadCursor(JsonValue value, const Field& field,
   constexpr std::string_view kWhat = "search_after";
   const auto type = Type(value, kWhat);
   if (type == simdjson::ondemand::json_type::null) {
-    if (field.kind != FieldKind::Keyword) {
+    if (field.kind != FieldKind::Keyword && field.kind != FieldKind::Ip) {
       Fail(absl::StrCat("[search_after] value at position ", position,
                         " cannot be null for sort field [", field.name, "]"));
     }
@@ -3109,6 +3281,11 @@ std::optional<Operand> ReadCursor(JsonValue value, const Field& field,
   const auto missing = key.missing;
   if (field.kind == FieldKind::Keyword) {
     return TextOperand(text, field);
+  }
+  if (field.kind == FieldKind::Ip) {
+    auto address = TextOperand(text, field);
+    RequireValue(address);
+    return address;
   }
   const auto parse_error = [&] {
     Fail(absl::StrCat("Failed to parse search_after value for field [",
@@ -3120,6 +3297,22 @@ std::optional<Operand> ReadCursor(JsonValue value, const Field& field,
       parse_error();
     }
     return ExactOperand(text);
+  }
+  if (IsNanos(field) && (key.descending || text != missing)) {
+    if (type == simdjson::ondemand::json_type::number) {
+      int64_t nanos = 0;
+      if (!absl::SimpleAtoi(text, &nanos) ||
+          nanos == std::numeric_limits<int64_t>::max()) {
+        parse_error();
+      }
+      return ExactOperand(NanosSql(nanos));
+    }
+    const auto date =
+      (key.format ? *key.format : ParseFormat(field.format)).ReadNanos(text);
+    if (!date) {
+      parse_error();
+    }
+    return ExactOperand(NanosOperand(text, {date->first, date->first}).first);
   }
   if (text == absl::StripSuffix(absl::StripPrefix(missing, "\""), "\"")) {
     return std::nullopt;
@@ -3367,7 +3560,10 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
             counts_missing || agg.kind == Aggregation::Kind::kStats;
           return takes_unmapped && field.kind == FieldKind::Unmapped
                    ? "NULL::DOUBLE"
-                   : ValueSql(field);
+                 // Elasticsearch aggregates them by the millisecond.
+                 : IsNanos(field) ? absl::StrCat("make_timestamp_ms(epoch_ns(",
+                                                 field.sql, ") // 1000000)")
+                                  : ValueSql(field);
         }();
       } else if (param_key == "calendar_interval" &&
                  agg.kind == Aggregation::Kind::kDateHistogram) {
@@ -3397,14 +3593,14 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
-  if (FindField(fields, agg.field).kind == FieldKind::Keyword &&
+  if (const auto field = FindField(fields, agg.field);
+      (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip) &&
       agg.kind != Aggregation::Kind::kTerms &&
       agg.kind != Aggregation::Kind::kValueCount &&
       agg.kind != Aggregation::Kind::kMissing &&
       agg.kind != Aggregation::Kind::kCardinality) {
-    Fail(absl::StrCat("Field [", agg.field,
-                      "] of type [keyword] is not supported for aggregation [",
-                      agg.type, "]"));
+    Fail(absl::StrCat("Field [", agg.field, "] of type [", field.type,
+                      "] is not supported for aggregation [", agg.type, "]"));
   }
   if (agg.kind == Aggregation::Kind::kDateHistogram && agg.interval.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
@@ -3499,7 +3695,8 @@ void AddHitField(const Field& field, std::string_view format, bool doc_value,
                  const FieldTypes& fields, SearchRequest& out) {
   HitField added{
     .name = std::string{field.name},
-    .sql = doc_value ? ValueSql(field) : field.sql,
+    .sql =
+      doc_value || field.kind == FieldKind::Ip ? ValueSql(field) : field.sql,
     .ignoring = doc_value || field.ignore_above.empty()
                   ? std::string{}
                   : fields.find(field.name)->second.column,

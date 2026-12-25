@@ -62,7 +62,10 @@ class ColumnTexts {
   void AppendStrings(const duckdb::Vector& vector, duckdb::idx_t count);
   template<typename Form>
   void AppendValueTexts(const duckdb::Vector& vector, duckdb::idx_t count);
-  void AppendEpochMillis(const duckdb::Vector& vector, duckdb::idx_t count);
+  // Appends every value but null with `append`.
+  template<typename T, typename Append>
+  void AppendEach(const duckdb::Vector& vector, duckdb::idx_t count,
+                  Append append);
   void AppendCast(duckdb::Vector& vector, duckdb::idx_t count,
                   const duckdb::LogicalType& type);
   void EndRow(bool null);

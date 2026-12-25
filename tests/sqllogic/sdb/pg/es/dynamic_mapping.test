@@ -146,8 +146,8 @@ CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic":"sometimes"}}');
 statement error (?i)type \[long\] on field \[t.raw\] is not supported yet
 CALL es_create_index('slt_dyn_bad', '{"mappings":{"properties":{"t":{"type":"text","fields":{"raw":{"type":"long"}}}}}}');
 
-statement error (?i)dynamic template \[s\] is not supported: .*No handler for type \[ip\]
-CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic_templates":[{"s":{"mapping":{"type":"ip"}}}]}}');
+statement error (?i)dynamic template \[s\] is not supported: .*No handler for type \[version\]
+CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic_templates":[{"s":{"mapping":{"type":"version"}}}]}}');
 
 statement ok
 CALL es_create_index('slt_dyn_templates', '{"mappings":{"date_detection":false,"dynamic_templates":[{"s":{"match_mapping_type":"string","mapping":{"type":"keyword"}}}]}}');

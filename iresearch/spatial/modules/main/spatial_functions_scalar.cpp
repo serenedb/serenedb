@@ -3777,15 +3777,15 @@ struct ST_Distance_Sphere {
 //======================================================================================================================
 struct ST_Hilbert {
 	template <typename T>
-	static uint32_t GetCell(const T value, const T min, const T max) {
+	static uint16_t GetCell(const T value, const T min, const T max) {
 		constexpr T last_cell = std::numeric_limits<uint16_t>::max();
-		const auto cell = (value - min) * (last_cell / (max - min));
-		return static_cast<uint32_t>(std::min(std::max(T(0), cell), last_cell));
+		const auto cell = (value - min) * sgl::math::hilbert_scale(min, max);
+		return static_cast<uint16_t>(std::min(std::max(T(0), cell), last_cell));
 	}
 
 	template <typename T>
 	static uint32_t Encode(const T x, const T y, const StructTypeQuaternary<T, T, T, T> &bounds) {
-		return sgl::math::hilbert_encode(16, GetCell(x, bounds.a_val, bounds.c_val),
+		return sgl::math::hilbert_encode(GetCell(x, bounds.a_val, bounds.c_val),
 		                                 GetCell(y, bounds.b_val, bounds.d_val));
 	}
 
@@ -3845,10 +3845,8 @@ struct ST_Hilbert {
 			                                           const auto dx = GetFiniteCenter(bounds.min.x, bounds.max.x);
 			                                           const auto dy = GetFiniteCenter(bounds.min.y, bounds.max.y);
 
-			                                           const auto hx = sgl::math::hilbert_f32_to_u32(dx);
-			                                           const auto hy = sgl::math::hilbert_f32_to_u32(dy);
-
-			                                           return sgl::math::hilbert_encode(16, hx, hy);
+			                                           return sgl::math::hilbert_encode(sgl::math::hilbert_cell(dx),
+			                                                                            sgl::math::hilbert_cell(dy));
 		                                           });
 	}
 
@@ -5167,7 +5165,7 @@ struct ST_NPoints {
 					variant.AddParameter("box", GeoTypes::BOX_2D());
 					variant.SetReturnType(LogicalType::UBIGINT);
 					variant.SetFunction(
-					    ExecuteConstant<StructTypeQuaternary<double, double, double, double>, idx_t(4)>);
+					    ExecuteConstant<StructTypeQuaternary<double, double, double, double>, idx_t(5)>);
 				});
 
 				func.SetDescription(DESCRIPTION);

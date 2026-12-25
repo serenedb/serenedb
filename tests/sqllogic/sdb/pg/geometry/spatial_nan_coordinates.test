@@ -198,7 +198,30 @@ query
 SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative;
 ----
 no_x	no_y	part_of_x	huge	huge_negative
-4294931933	4294958967	t	4294964701	2357198848
+2952769877	2773850453	t	2952753493	1342213802
+
+query
+SELECT ST_Hilbert('POINT(1 2)'::GEOMETRY) AS near_one, ST_Hilbert('POINT(4 8)'::GEOMETRY) AS further, ST_Hilbert('POINT(0.25 0.5)'::GEOMETRY) AS near_zero, ST_Hilbert('POINT(-200 -200)'::GEOMETRY) = ST_Hilbert('POINT(-200 -50)'::GEOMETRY) AS same;
+----
+near_one	further	near_zero	same
+2684349098	2684578474	2326489770	f
+
+# a curve without bounds visits a grid cell by cell, always moving on to a neighbor
+query
+SELECT count(DISTINCT code) AS codes, max(step) AS longest_step
+FROM (SELECT code, abs(x - lag(x) OVER w) + abs(y - lag(y) OVER w) AS step
+      FROM (SELECT x, y, ST_Hilbert(ST_Point(x, y)) AS code FROM range(64, 128) a(x), range(64, 128) b(y)) grid
+      WINDOW w AS (ORDER BY code)) steps;
+----
+codes	longest_step
+4096	1
+
+query
+SELECT ST_Hilbert(5, 5, box) AS on_the_edge, ST_Hilbert(6, 5, box) AS beyond_it, ST_Hilbert('POINT(1e300 5)'::GEOMETRY, box) AS far_away, ST_Hilbert(4, 5, box) AS before_it
+FROM (SELECT ST_Extent('LINESTRING(5 0, 5 10)'::GEOMETRY) AS box) t;
+----
+on_the_edge	beyond_it	far_away	before_it
+1073741823	1073741823	1073741823	1073741823
 
 query
 SELECT ST_Hilbert('LINESTRING(-1e300 0, 1e300 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wider_than_float, ST_Hilbert('LINESTRING(-3e38 0, 3e38 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wide_float,
@@ -234,3 +257,15 @@ FROM (SELECT 'POINT(3 3)'::GEOMETRY AS point, 'LINESTRING(nan nan, 1 1, 2 2)'::G
 ----
 point_line_2d	one_vertex	at_start
 1.4142135623730951	5	0
+
+statement ok
+CREATE TABLE nan_bounds AS SELECT * FROM (VALUES ('POINT Z (1 2 3)'::GEOMETRY), ('POINT Z (nan 5 nan)'::GEOMETRY)) v(geom);
+
+query
+SELECT stats(geom) AS bounds FROM nan_bounds LIMIT 1;
+----
+bounds
+{"extent":{"x_max":Infinity,"x_min":-Infinity,"y_max":5.0,"y_min":2.0,"z_max":Infinity,"z_min":-Infinity},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
+
+statement ok
+DROP TABLE nan_bounds;

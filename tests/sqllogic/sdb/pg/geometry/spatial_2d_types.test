@@ -235,6 +235,13 @@ id	empty	geometry_empty	points	holes
 3	f	f	4	0
 
 query
+SELECT ST_NPoints(box) AS points, ST_NPoints(box::GEOMETRY) AS geometry_points, ST_NumPoints(box) AS alias, ST_NPoints({'min_x': 0, 'min_y': NULL, 'max_x': 1, 'max_y': 1}::BOX_2D) AS unknown, ST_NPoints(NULL::BOX_2D) AS missing
+FROM (SELECT ST_Extent('LINESTRING(0 0, 2 3)'::GEOMETRY) AS box) t;
+----
+points	geometry_points	alias	unknown	missing
+5	5	5	NULL	NULL
+
+query
 SELECT ST_FlipCoordinates(ST_Extent('LINESTRING(1 2, 3 4)'::GEOMETRY)) AS flipped_box, ST_Extent('LINESTRING(0.1 -0.2, 100000 1e300)'::GEOMETRY)::VARCHAR AS box_text;
 ----
 flipped_box	box_text

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -751,9 +752,9 @@ inline uint32_t hilbert_interleave(uint32_t x) {
 	return x;
 }
 
-inline uint32_t hilbert_encode(uint32_t n, uint32_t x, uint32_t y) {
-	x = x << (16 - n);
-	y = y << (16 - n);
+inline uint32_t hilbert_encode(uint16_t cell_x, uint16_t cell_y) {
+	const uint32_t x = cell_x;
+	const uint32_t y = cell_y;
 
 	// Initial prefix scan round, prime with x and y
 	uint32_t a = x ^ y;
@@ -799,21 +800,20 @@ inline uint32_t hilbert_encode(uint32_t n, uint32_t x, uint32_t y) {
 	const uint32_t i0 = x ^ y;
 	const uint32_t i1 = b | (0xFFFF ^ (i0 | a));
 
-	return ((hilbert_interleave(i1) << 1) | hilbert_interleave(i0)) >> (32 - 2 * n);
+	return (hilbert_interleave(i1) << 1) | hilbert_interleave(i0);
 }
 
-inline uint32_t hilbert_f32_to_u32(float f) {
+inline uint16_t hilbert_cell(float f) {
 	if (std::isnan(f)) {
-		return 0xFFFFFFFF;
+		return std::numeric_limits<uint16_t>::max();
 	}
-	uint32_t res;
-	memcpy(&res, &f, sizeof(res));
-	if ((res & 0x80000000) != 0) {
-		res ^= 0xFFFFFFFF;
-	} else {
-		res |= 0x80000000;
-	}
-	return res;
+	const auto bits = std::bit_cast<uint32_t>(f);
+	return static_cast<uint16_t>((std::signbit(f) ? ~bits : bits | 0x80000000) >> 16);
+}
+
+template <typename T>
+T hilbert_scale(T min, T max) {
+	return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : T(0);
 }
 
 } // namespace math

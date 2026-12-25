@@ -371,8 +371,8 @@ public:
 
 	template <class T>
 	T Read() {
-		if (pos + sizeof(T) > end) {
-			throw InvalidInputException("Unexpected end of binary data at position %zu", pos - beg);
+		if (pos + sizeof(T) > end) [[unlikely]] {
+			ThrowEnd("Unexpected");
 		}
 		const auto value = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
@@ -381,29 +381,23 @@ public:
 
 	IRS_FORCE_INLINE std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
-		if (byte_order != 1) {
-			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
-		}
 		const WKBTypeCode type_code(Read<uint32_t>());
-		if (!type_code.HasValidType()) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_code.type_id);
-		}
-		if (!type_code.HasValidVertexType()) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", type_code.vertex_type_id);
+		if (byte_order != 1 || !type_code.HasValidType() || !type_code.HasValidVertexType()) [[unlikely]] {
+			ThrowInvalidHeader(byte_order, type_code);
 		}
 		return {type_code.GetType(), type_code.GetVertexType()};
 	}
 
 	void Skip(size_t size) {
-		if (pos + size > end) {
-			throw InvalidInputException("Skipping beyond end of binary data at position %zu", pos - beg);
+		if (pos + size > end) [[unlikely]] {
+			ThrowEnd("Skipping beyond");
 		}
 		pos += size;
 	}
 
 	const char *Reserve(size_t size) {
-		if (pos + size > end) {
-			throw InvalidInputException("Reserving beyond end of binary data at position %zu", pos - beg);
+		if (pos + size > end) [[unlikely]] {
+			ThrowEnd("Reserving beyond");
 		}
 		auto current_pos = pos;
 		pos += size;
@@ -423,6 +417,20 @@ public:
 	}
 
 private:
+	[[noreturn]] IRS_NO_INLINE void ThrowEnd(const char *action) const {
+		throw InvalidInputException("%s end of binary data at position %zu", action, pos - beg);
+	}
+
+	[[noreturn]] IRS_NO_INLINE static void ThrowInvalidHeader(uint8_t byte_order, WKBTypeCode type_code) {
+		if (byte_order != 1) {
+			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+		}
+		if (!type_code.HasValidType()) {
+			throw InvalidInputException("Unsupported geometry type %d in WKB", type_code.type_id);
+		}
+		throw InvalidInputException("Unsupported geometry flag %d in WKB", type_code.vertex_type_id);
+	}
+
 	const char *beg;
 	const char *pos;
 	const char *end;

@@ -344,10 +344,6 @@ private:
 		return std::isfinite(point.x) && std::isfinite(point.y);
 	}
 
-	static double GetCurveScale(double min, double max) {
-		return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : 0;
-	}
-
 	void SetCurveCodes(std::span<uint64_t> keys) const {
 		std::vector<PointXY<float>> centers(keys.size());
 		Box bounds;
@@ -359,14 +355,14 @@ private:
 			}
 		}
 
-		const auto x_scale = GetCurveScale(bounds.min.x, bounds.max.x);
-		const auto y_scale = GetCurveScale(bounds.min.y, bounds.max.y);
+		const auto x_scale = sgl::math::hilbert_scale<double>(bounds.min.x, bounds.max.x);
+		const auto y_scale = sgl::math::hilbert_scale<double>(bounds.min.y, bounds.max.y);
 		for (size_t i = 0; i < keys.size(); i++) {
 			auto code = std::numeric_limits<uint32_t>::max();
 			if (IsFinite(centers[i])) {
-				const auto x = static_cast<uint32_t>(x_scale * (double {centers[i].x} - bounds.min.x));
-				const auto y = static_cast<uint32_t>(y_scale * (double {centers[i].y} - bounds.min.y));
-				code = sgl::math::hilbert_encode(16, x, y);
+				const auto x = static_cast<uint16_t>(x_scale * (double {centers[i].x} - bounds.min.x));
+				const auto y = static_cast<uint16_t>(y_scale * (double {centers[i].y} - bounds.min.y));
+				code = sgl::math::hilbert_encode(x, y);
 			}
 			keys[i] = uint64_t {code} << 32 | static_cast<uint32_t>(keys[i]);
 		}

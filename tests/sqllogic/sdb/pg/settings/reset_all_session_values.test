@@ -87,15 +87,15 @@ RESET ALL;
 
 
 statement ok
-SET LOCAL default_order = 'desc';
+SET LOCAL default_order = 'asc';
 
 
 query
 SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
 ----
 x
-2
 1
+2
 
 
 statement ok
@@ -106,8 +106,8 @@ query
 SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
 ----
 x
-1
 2
+1
 
 
 statement ok

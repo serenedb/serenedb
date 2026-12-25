@@ -49,7 +49,7 @@ public:
 	const SetScope scope;
 
 private:
-	static void ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
+	static bool ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
 	                        SetScope effective_scope);
 };
 

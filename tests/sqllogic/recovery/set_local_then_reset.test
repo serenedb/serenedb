@@ -1,3 +1,6 @@
+control substitution on
+
+
 statement ok
 SET GLOBAL threads = 4;
 
@@ -13,6 +16,8 @@ SET threads = 2;
 statement ok
 SET async_threads = 3;
 
+
+foreach end ROLLBACK COMMIT
 
 statement ok
 BEGIN;
@@ -38,7 +43,7 @@ RESET ALL;
 
 
 statement ok
-ROLLBACK;
+${end};
 
 
 query
@@ -46,6 +51,8 @@ SELECT current_setting('threads') AS threads, current_setting('async_threads') A
 ----
 threads	async_threads
 2	3
+
+endloop
 
 
 statement ok

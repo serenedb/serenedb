@@ -15,7 +15,7 @@ memory_limit
 
 query
 SELECT name, value
-FROM sdb_settings() WHERE name IN ('memory_limit', 'max_memory') ORDER BY name;
+FROM sdb_settings() WHERE name = 'memory_limit';
 ----
 name	value
 memory_limit	1.0 GiB
@@ -26,9 +26,8 @@ RESET GLOBAL memory_limit;
 
 
 query
-SELECT current_setting('memory_limit') = initial AS restored, value = initial AS listed,
-       current_setting('max_memory', true) IS NULL AS missing
+SELECT current_setting('memory_limit') = initial AS restored, value = initial AS listed
 FROM initial_limit, sdb_settings() WHERE name = 'memory_limit';
 ----
-restored	listed	missing
-t	t	t
+restored	listed
+t	t

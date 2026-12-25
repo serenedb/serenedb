@@ -113,9 +113,6 @@ class Setting:
     def __hash__(self) -> int:
         return hash(self.name)
 
-    def __repr__(self):
-        return f"struct {self.struct_name} -> {self.name}, {self.sql_type}, {self.type}, {self.scope}, {self.description}"
-
     # validate setting name for correct format and uniqueness
     def _get_valid_name(self, name: str) -> str:
         if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', name):

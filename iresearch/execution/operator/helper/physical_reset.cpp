@@ -29,22 +29,26 @@ static bool ResetToStartValue(ClientContext &context, const Identifier &name, Se
 	return true;
 }
 
-void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
+bool PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
                                 SetScope variable_scope) {
 	const Identifier key {option.name};
 	config.CheckLock(key);
 	if (ResetToStartValue(context, key, variable_scope)) {
-		return;
+		return true;
 	}
 
 	const auto &name = key.GetIdentifierName();
 	if (option.IsGeneric()) {
-		auto &client_config = ClientConfig::GetConfig(context);
+		auto &settings = ClientConfig::GetConfig(context).user_settings;
 		const auto setting_index = option.setting_idx.GetIndex();
-		context.OnSettingChange(name, variable_scope, PhysicalSet::SessionValue(context, key, setting_index));
-		if (variable_scope != SetScope::GLOBAL && !client_config.user_settings.IsSet(setting_index)) {
-			return;
+		Value previous;
+		if (variable_scope != SetScope::GLOBAL) {
+			if (!settings.IsSet(setting_index)) {
+				return false;
+			}
+			settings.TryGetSetting(config.user_settings, setting_index, previous);
 		}
+		context.OnSettingChange(name, variable_scope, previous);
 		if (option.set_callback) {
 			SettingCallbackInfo info(context, variable_scope);
 			info.is_reset = true;
@@ -53,14 +57,14 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 			option.set_callback(info, reset_val);
 		}
 		if (variable_scope == SetScope::SESSION || variable_scope == SetScope::LOCAL) {
-			client_config.user_settings.ClearSetting(setting_index);
+			settings.ClearSetting(setting_index);
 		} else {
 			config.ResetGenericOption(setting_index);
 		}
 		if (option.rebind) {
 			PhysicalSet::Rebind(context, variable_scope);
 		}
-		return;
+		return true;
 	}
 	switch (variable_scope) {
 	case SetScope::GLOBAL: {
@@ -77,23 +81,15 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		if (!option.reset_local) {
 			throw CatalogException("option \"%s\" cannot be reset locally", option.name);
 		}
-		if (option.get_local) {
-			context.OnSettingChange(name, variable_scope, option.get_local(context));
-			option.reset_local(context);
-			break;
+		const auto previous = option.get_local ? option.get_local(context) : option.get_setting(context);
+		if (option.get_local && previous.IsNull()) {
+			return false;
 		}
-		// Custom-impl reset: no is_user_set signal available. Wrap with
-		// pre/post equality and fire the handler only if the reset actually
-		// changed the value.
-		Value pre_value;
-		const bool had_pre = context.TryGetCurrentSetting(option.name, pre_value);
 		option.reset_local(context);
-		Value post_value;
-		const bool had_post = context.TryGetCurrentSetting(option.name, post_value);
-		const bool changed = had_pre != had_post || !Value::NotDistinctFrom(pre_value, post_value);
-		if (changed) {
-			context.OnSettingChange(name, variable_scope, pre_value);
+		if (!option.get_local && Value::NotDistinctFrom(previous, option.get_setting(context))) {
+			return false;
 		}
+		context.OnSettingChange(name, variable_scope, previous);
 		break;
 	}
 	default:
@@ -102,6 +98,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 	if (option.rebind) {
 		PhysicalSet::Rebind(context, variable_scope);
 	}
+	return true;
 }
 
 SourceResultType PhysicalReset::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -134,7 +131,9 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 		if (check_as) {
 			Settings::CheckChange(*check_as, name, option->access, variable_scope);
 		}
-		ResetOption(context, config, *option, variable_scope);
+		if (!ResetOption(context, config, *option, variable_scope)) {
+			context.OnSettingChange(name.GetIdentifierName(), variable_scope, Value());
+		}
 		return;
 	}
 	if (Settings::IsCustomName(name)) {

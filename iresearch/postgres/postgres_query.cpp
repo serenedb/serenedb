@@ -5,7 +5,12 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
+#include "iresearch/database_connector/query/query_writer.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
+#include "iresearch/parser/peg/compiled_grammar.hpp"
+#include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/postgres/postgres_parameters.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -96,6 +101,24 @@ static void CastLookupColumnsToVarchar(PostgresBindData &bind_data) {
 	}
 }
 
+static std::string_view StatementText(std::string_view sql) {
+	sql = dbconnector::query::TrimStatement(sql);
+	if (!sql.contains(';') && !sql.contains("--") && (sql.empty() || absl::ascii_isascii(sql.back()))) {
+		return sql;
+	}
+	std::vector<MatcherToken> tokens;
+	HighlightTokenizerBehavior behavior(sql, tokens);
+	CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
+	for (const auto &token : tokens | std::views::reverse | std::views::drop(1)) {
+		if (token.type == TokenType::TERMINATOR ||
+		    (token.type == TokenType::COMMENT && token.token_class != TokenClass::UNTERMINATED)) {
+			continue;
+		}
+		return sql.substr(0, token.offset + token.text.size());
+	}
+	return {};
+}
+
 static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                                     bool lookup) {
@@ -116,13 +139,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	}
 	auto &pg_catalog = catalog.Cast<PostgresCatalog>();
 	auto &transaction = Transaction::Get(context, catalog).Cast<PostgresTransaction>();
-	auto sql = input.inputs[1].GetValue<std::string>();
-	// strip any trailing semicolons
-	absl::StripTrailingAsciiWhitespace(&sql);
-	while (!sql.empty() && sql.back() == ';') {
-		sql.pop_back();
-		absl::StripTrailingAsciiWhitespace(&sql);
-	}
+	std::string sql(StatementText(StringValue::Get(input.inputs[1])));
 
 	bool use_transaction = ExtractFlag(input, "use_transaction", true);
 
@@ -153,12 +170,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	const bool has_schema_query =
 	    !lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
 	if (has_schema_query) {
-		schema_query = schema_it->second.GetValue<std::string>();
-		absl::StripTrailingAsciiWhitespace(&schema_query);
-		while (!schema_query.empty() && schema_query.back() == ';') {
-			schema_query.pop_back();
-			absl::StripTrailingAsciiWhitespace(&schema_query);
-		}
+		schema_query = StatementText(StringValue::Get(schema_it->second));
 	}
 	const std::string &schema_sql = has_schema_query ? schema_query : sql;
 

@@ -35,7 +35,7 @@ query
 CALL sdb_es_field_types('esif');
 ----
 mappings
-{"properties":{"b":{"type":"boolean","indexed":true},"c":{"type":"keyword","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"m":{"type":"long","copy_to":["c"],"ignore_malformed":true,"indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true},"w":{"type":"text","analyzer":"whitespace","indexed":true,"dictionary":"@@"}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
+{"properties":{"b":{"type":"boolean","indexed":true},"c":{"type":"keyword","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"m":{"type":"long","copy_to":["c"],"ignore_malformed":true,"indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true},"w":{"type":"text","analyzer":"whitespace","indexed":true,"dictionary":"whitespace"}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
 
 
 connection after_crash
@@ -67,7 +67,7 @@ query
 SELECT string_agg(_id || c || _ignored::text, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE sdb_es_text(t, 'w') @@ 'abc' OR c = 'y';
 ----
 ids
-1x{m},2y{m}
+1x[m],2y[m]
 
 
 connection after_crash

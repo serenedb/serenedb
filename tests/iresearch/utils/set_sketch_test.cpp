@@ -118,8 +118,8 @@ TEST(set_sketch_test, empty_sets) {
   const auto large = Collect(4096, 0, 100'000);
   for (const auto& none : {unused, empty}) {
     EXPECT_EQ(0, none.Count());
-    EXPECT_FALSE(SetSketch::Jaccard(none, empty).has_value());
-    EXPECT_EQ(0, SetSketch::Jaccard(none, large));
+    EXPECT_FALSE(SetSketch::Jaccard(none, empty));
+    EXPECT_EQ(0, *SetSketch::Jaccard(none, large));
     SetSketch combined;
     combined.Union(none, large);
     EXPECT_EQ(Bytes(large), Bytes(combined));

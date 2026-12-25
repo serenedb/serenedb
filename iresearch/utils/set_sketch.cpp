@@ -90,11 +90,8 @@ void SetSketch::Union(const SetSketch& lhs, const SetSketch& rhs) {
     absl::c_copy(rest.first(added), _hashes.begin() + count);
     count += added;
   }
-  if (count > _limit) {
-    count = _limit;
-    _threshold = _hashes[count];
-  }
   _hashes.resize(count);
+  Trim();
 }
 
 void SetSketch::Intersect(const SetSketch& lhs, const SetSketch& rhs) {
@@ -138,7 +135,7 @@ void SetSketch::Except(const SetSketch& lhs, const SetSketch& rhs) {
 }
 
 uint8_t SetSketch::Pack(const uint64_t* hashes, uint64_t previous,
-                        uint8_t* packed) noexcept {
+                        uint8_t* packed) {
   std::array<uint64_t, kGroup> steps;
   uint64_t bits = 0;
   steps[0] = hashes[0] - previous;
@@ -155,7 +152,7 @@ uint8_t SetSketch::Pack(const uint64_t* hashes, uint64_t previous,
 }
 
 void SetSketch::Unpack(const uint8_t* packed, uint8_t width, uint64_t previous,
-                       uint64_t* hashes) noexcept {
+                       uint64_t* hashes) {
   BitpackingPrimitives::UnPackBlock<uint64_t>(
     reinterpret_cast<duckdb::data_ptr_t>(hashes), packed, width);
   for (size_t i = 0; i != kGroup; ++i) {
@@ -183,7 +180,7 @@ std::span<const uint64_t> SetSketch::Below(uint64_t threshold) const noexcept {
     absl::c_lower_bound(hashes, threshold) - hashes.begin()));
 }
 
-void SetSketch::Start(const SetSketch& lhs, const SetSketch& rhs) {
+void SetSketch::Start(const SetSketch& lhs, const SetSketch& rhs) noexcept {
   SDB_ASSERT(this != &lhs && this != &rhs);
   _limit = std::max(lhs._limit, rhs._limit);
   _threshold = std::min(lhs._threshold, rhs._threshold);
@@ -252,19 +249,11 @@ void SetCollector::Merge(const SetCollector& other, bool take,
 }
 
 void SetCollector::Finish(SetSketch& set) const {
-  auto& hashes = set._hashes;
-  Collect(hashes);
-  absl::c_sort(hashes);
-  set._limit = _limit;
-  set._threshold = Empty() ? SetSketch::kEverything : _threshold;
-  if (hashes.size() > _limit) {
-    set._threshold = hashes[_limit];
-    hashes.resize(_limit);
-  }
-  SDB_ASSERT(set.IsOrdered());
+  set.Assign(_limit, Empty() ? SetSketch::kEverything : _threshold,
+             [&](HashList& hashes) { Collect(hashes); });
 }
 
-void SetCollector::Collect(std::vector<uint64_t>& hashes) const {
+void SetCollector::Collect(HashList& hashes) const {
   hashes.resize(_size + size_t{_slot_count != 0});
   size_t count = 0;
   for (const auto hash : Slots()) {
@@ -290,7 +279,7 @@ void SetCollector::Refill(std::span<const uint64_t> hashes) noexcept {
 }
 
 void SetCollector::MakeRoom(duckdb::ArenaAllocator& arena) {
-  std::vector<uint64_t> hashes;
+  HashList hashes;
   Collect(hashes);
   const auto last = 2 * std::bit_ceil(_limit);
   if (_slot_count < last) {
@@ -314,7 +303,7 @@ void SetCollector::Lower(uint64_t threshold) {
   if (_size == 0) {
     return;
   }
-  std::vector<uint64_t> hashes;
+  HashList hashes;
   Collect(hashes);
   std::erase_if(hashes, [&](uint64_t hash) { return hash >= threshold; });
   Refill(hashes);

@@ -20,21 +20,25 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
 
 class SetSketch final {
  public:
+  using HashList = ScratchVector<uint64_t>;
+
   static constexpr uint32_t kMinLimit = 16;
   static constexpr uint32_t kDefaultLimit = 4096;
   static constexpr uint32_t kMaxLimit = uint32_t{1} << 20;
@@ -57,6 +61,16 @@ class SetSketch final {
   std::span<const uint64_t> Hashes() const noexcept { return _hashes; }
 
   double Count() const noexcept { return Count(_hashes.size(), _threshold); }
+
+  template<typename Collect>
+  void Assign(uint32_t limit, uint64_t threshold, Collect&& collect) {
+    _limit = limit;
+    _threshold = threshold;
+    collect(_hashes);
+    absl::c_sort(_hashes);
+    Trim();
+    SDB_ASSERT(IsOrdered());
+  }
 
   void Union(const SetSketch& lhs, const SetSketch& rhs);
   void Intersect(const SetSketch& lhs, const SetSketch& rhs);
@@ -117,14 +131,12 @@ class SetSketch final {
   }
 
  private:
-  friend class SetCollector;
-
   static constexpr size_t kGroup = 32;
 
   static uint8_t Pack(const uint64_t* hashes, uint64_t previous,
-                      uint8_t* packed) noexcept;
+                      uint8_t* packed);
   static void Unpack(const uint8_t* packed, uint8_t width, uint64_t previous,
-                     uint64_t* hashes) noexcept;
+                     uint64_t* hashes);
 
   template<typename Reader>
   size_t ReadHead(Reader& reader) {
@@ -143,11 +155,18 @@ class SetSketch final {
 
   bool IsOrdered() const noexcept;
   std::span<const uint64_t> Below(uint64_t threshold) const noexcept;
-  void Start(const SetSketch& lhs, const SetSketch& rhs);
+  void Start(const SetSketch& lhs, const SetSketch& rhs) noexcept;
+
+  void Trim() {
+    if (_hashes.size() > _limit) {
+      _threshold = _hashes[_limit];
+      _hashes.resize(_limit);
+    }
+  }
 
   uint32_t _limit = 0;
   uint64_t _threshold = kEverything;
-  std::vector<uint64_t> _hashes;
+  HashList _hashes;
 };
 
 class SetCollector final {
@@ -182,6 +201,8 @@ class SetCollector final {
   void Finish(SetSketch& set) const;
 
  private:
+  using HashList = SetSketch::HashList;
+
   static constexpr uint32_t kFirstSlots = 8;
   static constexpr uint32_t kGrowth = 4;
 
@@ -219,7 +240,7 @@ class SetCollector final {
     return true;
   }
 
-  void Collect(std::vector<uint64_t>& hashes) const;
+  void Collect(HashList& hashes) const;
   void Refill(std::span<const uint64_t> hashes) noexcept;
   void MakeRoom(duckdb::ArenaAllocator& arena);
   void Lower(uint64_t threshold);

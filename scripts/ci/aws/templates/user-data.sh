@@ -31,7 +31,7 @@ rm -f /tmp/amazon-cloudwatch-agent.deb
 
 user_name=ubuntu
 usermod -a -G docker $user_name
-install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci
+install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci /mnt/data/.ccache
 
 ${install_runner}
 

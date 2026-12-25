@@ -39,14 +39,15 @@ class NGramAllSlots {
   static_assert(!Offs || Leaf::kOffsets);
 
   NGramAllSlots(std::span<const PostingMeta> metas,
+                std::span<const PostingPositions> positions,
                 const duckdb::InputFile* doc_in, IndexFeatures layout,
                 const duckdb::InputFile& pos_in,
                 const duckdb::InputFile* pay_in, size_t total_terms)
     : _matcher{metas.size(), total_terms, static_cast<uint32_t>(metas.size())},
       _leaves{metas.size(), [&](uint32_t j) { return metas[j].docs_count; },
               [&](uint32_t j) {
-                return std::forward_as_tuple(metas[j], doc_in, layout, pos_in,
-                                             pay_in);
+                return std::forward_as_tuple(metas[j], positions[j], doc_in,
+                                             layout, pos_in, pay_in);
               },
               [&](uint32_t j, Leaf& leaf) {
                 _matcher.Slot(j) = {leaf.ValueRef(), leaf.Positions()};

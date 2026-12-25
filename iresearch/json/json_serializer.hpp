@@ -111,4 +111,6 @@ public:
 	void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 };
 
+void WriteJSONError(JSONStringWriter &writer, const std::exception &exception);
+
 } // namespace duckdb

@@ -339,6 +339,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
+  PostingPositions positions() const final { return _cursor.Positions(); }
+
  private:
   struct Region {
     uint32_t block;

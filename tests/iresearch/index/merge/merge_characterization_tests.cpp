@@ -408,7 +408,7 @@ void AppendStringRows(const Writer& writer, irs::field_id column, size_t rows,
     for (size_t i = 0; i != count; ++i) {
       auto doc = trx.Insert();
       if (i == 0) {
-        first_row = doc.DocId() - irs::doc_limits::min();
+        first_row = static_cast<uint32_t>(doc.DocId());
         cols = doc.Columns();
       }
       const auto text = value(begin + i);

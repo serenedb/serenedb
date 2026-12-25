@@ -87,8 +87,8 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
 	std::vector<LogicalType> return_types;
 	// Column Names detected
 	buffer_manager->sniffing = true;
-	const idx_t result_size = MinValue<idx_t>(
-	    MaxValue<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
+	const idx_t result_size = std::min<idx_t>(
+	    std::max<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
 
 	auto state_machine = std::make_shared<CSVStateMachine>(options, options.dialect_options.state_machine_options);
 	CsvColumnCounter count_scanner(buffer_manager, state_machine, error_handler, result_size);

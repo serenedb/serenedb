@@ -171,8 +171,12 @@ size_t ExtractRoaring(const uint64_t* words, size_t n, uint32_t offset,
 
 size_t ExtractRoaring512(const uint64_t* words, size_t n, uint32_t offset,
                          uint32_t* out) {
+#if CROARING_COMPILER_SUPPORTS_AVX512
   return roaring::internal::bitset_extract_setbits_avx512(words, n, out, n * 64,
                                                           offset);
+#else
+  return 0;
+#endif
 }
 
 IRS_TARGET_AVX512 size_t ExtractCompress(const uint64_t* words, size_t n,

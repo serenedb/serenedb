@@ -24,27 +24,14 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
-#include <openssl/evp.h>
-#include <openssl/sha.h>
 
 #include <algorithm>
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/utils/hmac.hpp>
-#include <memory>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <vector>
 
 namespace irs::aws {
 namespace {
-
-using Digest = Sha256Digest;
-
-void AppendHex(std::string& out, std::span<const uint8_t> bytes) {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  for (const auto byte : bytes) {
-    out += kDigits[byte >> 4];
-    out += kDigits[byte & 15];
-  }
-}
 
 void AppendValue(std::string& out, std::string_view value) {
   value = absl::StripAsciiWhitespace(value);
@@ -79,11 +66,11 @@ std::array<char, 16> FormatDatetime(absl::Time now) {
   return result;
 }
 
-Digest DeriveKey(std::string_view secret, std::string_view date,
-                 std::string_view region, std::string_view service) {
-  const auto seed = absl::StrCat("AWS4", secret);
-  const auto* bytes = reinterpret_cast<const uint8_t*>(seed.data());
-  auto key = HmacSha256({bytes, seed.size()}, date);
+Digest<Sha256::kDigestSize> DeriveKey(std::string_view secret,
+                                      std::string_view date,
+                                      std::string_view region,
+                                      std::string_view service) {
+  auto key = HmacSha256(AsBytes(absl::StrCat("AWS4", secret)), date);
   key = HmacSha256(key, region);
   key = HmacSha256(key, service);
   return HmacSha256(key, "aws4_request");
@@ -91,10 +78,10 @@ Digest DeriveKey(std::string_view secret, std::string_view date,
 
 }  // namespace
 
-std::array<uint8_t, 32> SigningKeys::Get(std::string_view secret,
-                                         std::string_view date,
-                                         std::string_view region,
-                                         std::string_view service) {
+Digest<Sha256::kDigestSize> SigningKeys::Get(std::string_view secret,
+                                             std::string_view date,
+                                             std::string_view region,
+                                             std::string_view service) {
   const auto scope = absl::StrCat(date, "/", region, "/", service, "/", secret);
   {
     absl::ReaderMutexLock lock{&_mutex};
@@ -156,44 +143,37 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
   }
   absl::StrAppend(&canonical, "\n", names, "\n", payload_hash);
 
-  Digest canonical_hash;
-  SHA256(reinterpret_cast<const unsigned char*>(canonical.data()),
-         canonical.size(), canonical_hash.data());
+  Sha256 canonical_hasher;
+  canonical_hasher.Update(canonical);
+  const auto canonical_hash = ToHex(canonical_hasher.Finish());
   std::string to_sign;
   to_sign.reserve(160);
   absl::StrAppend(&to_sign, "AWS4-HMAC-SHA256\n", datetime, "\n", date, "/",
-                  input.region, "/", input.service, "/aws4_request\n");
-  AppendHex(to_sign, canonical_hash);
+                  input.region, "/", input.service, "/aws4_request\n",
+                  std::string_view{canonical_hash});
 
   const auto key = keys ? keys->Get(credentials.secret_access_key, date,
                                     input.region, input.service)
                         : DeriveKey(credentials.secret_access_key, date,
                                     input.region, input.service);
-  const auto signature = HmacSha256(key, to_sign);
+  const auto signature = ToHex(HmacSha256(key, to_sign));
   auto& authorization = result.authorization;
   authorization.reserve(200 + names.size());
   absl::StrAppend(&authorization,
                   "AWS4-HMAC-SHA256 Credential=", credentials.access_key_id,
                   "/", date, "/", input.region, "/", input.service,
-                  "/aws4_request, SignedHeaders=", names, ", Signature=");
-  AppendHex(authorization, signature);
+                  "/aws4_request, SignedHeaders=", names,
+                  ", Signature=", std::string_view{signature});
   return result;
 }
 
-std::string PayloadHash(std::span<const std::span<const char>> body) {
-  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
-    EVP_MD_CTX_new(), &EVP_MD_CTX_free};
-  EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr);
+std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
+  std::span<const std::span<const char>> body) {
+  Sha256 hash;
   for (const auto& piece : body) {
-    EVP_DigestUpdate(context.get(), piece.data(), piece.size());
+    hash.Update(std::as_bytes(piece));
   }
-  Digest digest;
-  unsigned int size = 0;
-  EVP_DigestFinal_ex(context.get(), digest.data(), &size);
-  std::string result;
-  result.reserve(64);
-  AppendHex(result, digest);
-  return result;
+  return ToHex(hash.Finish());
 }
 
 void AppendUriEncoded(std::string& out, std::string_view value,

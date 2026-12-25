@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test the TABLE_RESOLUTION attach option
@@ -88,19 +83,23 @@ ATTACH '' AS my_datalake (
     URI '${ICEBERG_REST_URL}'
 );
 
+# The default server log is not queryable through sdb_logs_parsed().
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # drop the requests the setup above made, so the counts below only cover the listing
 statement ok
 CALL truncate_sdb_logs();
 
 # the tables are listed, but with no columns resolved they only carry the placeholder
+# information_schema.columns is local. sdb_columns() includes attached Iceberg columns.
+# Match the fixture's private schema in both the listing and the logged URLs.
 query
-SELECT table_name, column_name FROM information_schema.columns
-WHERE table_catalog = 'my_datalake' AND table_schema = 'table_resolution'
+SELECT table_name, column_name FROM sdb_columns()
+WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'
 ORDER BY table_name;
 ----
+table_name	column_name
 tr_alpha	__
 tr_beta	__
 tr_gamma	__
@@ -109,13 +108,15 @@ tr_gamma	__
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%/tables/%';
 ----
+count
 0
 
 query
 SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
-WHERE request.url LIKE '%/namespaces/table_resolution/tables';
+WHERE request.url LIKE '%/namespaces/table_resolution_${__DATABASE__}/tables';
 ----
-1
+?column?
+t
 
 statement ok
 DETACH my_datalake;
@@ -137,14 +138,15 @@ ATTACH '' AS my_datalake (
 );
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # the real columns are reported, not the '__' placeholder
 query
-SELECT table_name, column_name, data_type FROM information_schema.columns
-WHERE table_catalog = 'my_datalake' AND table_schema = 'table_resolution'
-ORDER BY table_name, ordinal_position;
+SELECT table_name, column_name, data_type FROM sdb_columns()
+WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'
+ORDER BY table_name, column_index;
 ----
+table_name	column_name	data_type
 tr_alpha	id	BIGINT
 tr_alpha	name	VARCHAR
 tr_beta	a	INTEGER
@@ -154,8 +156,9 @@ tr_gamma	x	VARCHAR
 
 # each of the three tables was loaded exactly once
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution/tables/tr_%';
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution_${__DATABASE__}/tables/tr_%';
 ----
+count
 3
 
 statement ok
@@ -166,13 +169,15 @@ CALL truncate_sdb_logs();
 query
 SELECT count(*) FROM my_datalake.table_resolution_${__DATABASE__}.tr_alpha;
 ----
+count
 10
 
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.url LIKE '%/namespaces/table_resolution/tables/tr_alpha'
+WHERE request.url LIKE '%/namespaces/table_resolution_${__DATABASE__}/tables/tr_alpha'
   AND contains(map_keys(request.headers), 'X-Iceberg-Access-Delegation');
 ----
+count
 1
 
 # ---------------------------------------------------------------------------
@@ -199,18 +204,24 @@ statement ok
 BEGIN;
 
 statement ok
-SELECT * FROM information_schema.columns WHERE table_catalog = 'my_datalake';
+SELECT * FROM sdb_columns() WHERE database_name = 'my_datalake';
 
 # SHOW ALL TABLES scans every schema twice more (duckdb_tables joined with duckdb_columns)
-statement ok
-SELECT count(*) FROM (SHOW ALL TABLES);
+# SHOW ALL TABLES repeats the scans of sdb_tables and sdb_columns.
+query
+SELECT count(*) FROM (SHOW ALL TABLES)
+WHERE database = 'my_datalake' AND schema = 'table_resolution_${__DATABASE__}';
+----
+count
+3
 
 statement ok
 COMMIT;
 
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution/tables/tr_%';
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution_${__DATABASE__}/tables/tr_%';
 ----
+count
 3
 
 # ---------------------------------------------------------------------------

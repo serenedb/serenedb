@@ -48,11 +48,11 @@ struct NormPiece {
   NormStats planned;
 };
 
-size_t KeepLive(GenericDocsMask& mask, doc_id_t first,
+size_t KeepLive(GenericDocsMask& mask, uint32_t first,
                 std::span<uint32_t> values) {
   size_t kept = 0;
-  VisitLive(mask, first, static_cast<doc_id_t>(first + values.size()),
-            [&](doc_id_t window, std::span<const uint32_t> live) {
+  VisitLive(mask, first, first + values.size(),
+            [&](uint32_t window, std::span<const uint32_t> live) {
               const auto* from = values.data() + (window - first);
               for (const auto offset : live) {
                 values[kept++] = from[offset];
@@ -107,7 +107,7 @@ class PieceCursor {
     }
     const auto& region = piece.reader->Region(piece.region);
     if (planned.min == planned.max) {
-      const uint64_t rows = region.end_doc - region.first_doc;
+      const uint32_t rows = region.end_doc - region.first_doc;
       _repeat = _has_mask
                   ? rows - _mask.CountIn(region.first_doc, region.end_doc)
                   : rows;
@@ -127,7 +127,7 @@ class PieceCursor {
       _repeat -= n;
       return _repeat != 0;
     }
-    const auto n = std::min<size_t>(_end - _doc, kMergeStepRows);
+    const auto n = std::min<uint32_t>(_end - _doc, kMergeStepRows);
     if (values.size() < n) {
       values.resize(n);
     }
@@ -137,7 +137,7 @@ class PieceCursor {
       chunk = chunk.first(KeepLive(_mask, _doc, chunk));
     }
     out.Write(chunk);
-    _doc += static_cast<doc_id_t>(n);
+    _doc += n;
     return _doc != _end;
   }
 
@@ -179,13 +179,13 @@ class OrderedNormInput {
       _doc = _reader->Region(++_region).first_doc;
       return;
     }
-    const auto n = std::min<size_t>(region.end_doc - _doc, kOrderedNormChunk);
+    const auto n = std::min<uint32_t>(region.end_doc - _doc, kOrderedNormChunk);
     if (_values.size() < n) {
       _values.resize(n);
     }
     _reader->Decode(_doc, n, _values.data());
     _end = _has_mask ? KeepLive(_mask, _doc, {_values.data(), n}) : n;
-    _doc += static_cast<doc_id_t>(n);
+    _doc += n;
     _at = 0;
   }
 
@@ -196,7 +196,7 @@ class OrderedNormInput {
   size_t _at = 0;
   size_t _end = 0;
   size_t _region = 0;
-  doc_id_t _doc = doc_limits::min();
+  doc_id_t _doc = doc_limits::kMin;
 };
 
 class ConcatNormItem final : public MergeItem {
@@ -342,7 +342,8 @@ class PermutedNormItem final : public MergeItem {
     }
     if (_row != _permutation.size()) {
       SDB_ASSERT(constant || _live.values.size() == _permutation.size());
-      const auto n = std::min(_permutation.size() - _row, kMergeStepRows);
+      const auto n =
+        std::min<uint64_t>(_permutation.size() - _row, kMergeStepRows);
       if (constant) {
         _writer->WriteRepeated(n, _planned.min);
       } else {

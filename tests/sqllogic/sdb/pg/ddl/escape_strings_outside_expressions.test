@@ -1,0 +1,83 @@
+# An escape string (E'...') is decoded wherever a string literal appears, not only where it is an expression:
+# a comment, a role's expiry, a typed literal and a string that names a column or a table see the decoded text.
+
+statement ok
+CREATE TABLE esc_t (a INTEGER);
+
+statement ok
+COMMENT ON TABLE esc_t IS E'first line\nsecond line';
+
+query
+SELECT comment = 'first line' || chr(10) || 'second line' AS decoded FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'esc_t';
+----
+decoded
+t
+
+statement ok
+COMMENT ON COLUMN esc_t.a IS E'tab\there';
+
+query
+SELECT comment = 'tab' || chr(9) || 'here' AS decoded FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'esc_t' AND column_name = 'a';
+----
+decoded
+t
+
+query
+SELECT DATE E'2020-01-0\061' = DATE '2020-01-01' AS decoded;
+----
+decoded
+t
+
+statement ok
+CREATE ROLE esc_valid VALID UNTIL E'2099\05501\05501 00:00:00+00';
+
+query
+SELECT rolvaliduntil = '2099-01-01 00:00:00+00'::timestamptz AS decoded FROM pg_roles WHERE rolname = 'esc_valid';
+----
+decoded
+t
+
+statement ok
+DROP ROLE esc_valid;
+
+query
+SELECT 1 AS E'col\x41';
+----
+colA
+1
+
+query
+SELECT struct_extract({E'\x61b': 1}, 'ab') AS struct_key;
+----
+struct_key
+1
+
+query
+WITH E'\x63te' AS (SELECT 1 AS a, 2 AS b) SELECT * EXCLUDE (E'\x61') FROM cte;
+----
+b
+2
+
+statement ok
+ALTER TABLE esc_t RENAME TO E'esc_\x75';
+
+query
+SELECT count(*) AS n FROM esc_u;
+----
+n
+0
+
+query
+SELECT column_name FROM (DESCRIBE E'esc_\x75');
+----
+column_name
+a
+
+statement error
+DESCRIBE E'';
+----
+db error: ERROR: Expected a table name, but got an empty string
+
+
+statement ok
+DROP TABLE esc_u;

@@ -115,7 +115,7 @@ void WriteValueAt(irs::ColWriter& columns, irs::doc_id_t doc, irs::field_id id,
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v, 1);
+  cw.Append(static_cast<uint32_t>(doc), v, 1);
 }
 
 void InsertRemovalKey(irs::SegmentWriter::Batch& doc, std::string_view key) {
@@ -194,8 +194,8 @@ void ExpectLiveDocs(const irs::SegmentView& segment, std::string_view ids,
 std::vector<irs::doc_id_t> MaskedIds(const irs::SegmentView& segment) {
   std::vector<irs::doc_id_t> out;
   const auto* masked = segment.Deleted();
-  for (auto doc = irs::doc_limits::min();
-       doc < segment.Docs() + irs::doc_limits::min(); ++doc) {
+  const irs::doc_id_t end = segment.Docs();
+  for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
     if (masked && masked->Contains(doc)) {
       out.push_back(doc);
     }
@@ -521,7 +521,7 @@ TEST_P(SortedIndexTestCase, reader_components) {
   EXPECT_EQ("Z", names.front());
   const auto* mask = full[0].Deleted();
   ASSERT_NE(nullptr, mask);
-  EXPECT_TRUE(mask->Contains(irs::doc_limits::min()));
+  EXPECT_TRUE(mask->Contains(irs::doc_limits::kMin));
 }
 
 TEST_P(SortedIndexTestCase, a_flush_tells_where_each_fed_row_went) {
@@ -539,9 +539,7 @@ TEST_P(SortedIndexTestCase, a_flush_tells_where_each_fed_row_went) {
   EXPECT_EQ((std::vector<std::string>{"f", "e", "d", "c", "b", "a"}), names);
   ASSERT_EQ(kNames.size(), segment.fed_docs.size());
   for (size_t row = 0; row != kNames.size(); ++row) {
-    EXPECT_EQ(kNames[row],
-              names[segment.fed_docs[row] - irs::doc_limits::min()])
-      << row;
+    EXPECT_EQ(kNames[row], names[segment.fed_docs[row]]) << row;
   }
   trx.Abort();
 }
@@ -561,7 +559,7 @@ TEST_P(SortedIndexTestCase, a_flush_in_feed_order_tells_nothing) {
 
 TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr size_t kLimit = size_t{256} << 10;
-  constexpr irs::doc_id_t kDocs = 20000;
+  constexpr uint32_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
   const auto key_bytes =
     duckdb::RowSort::Bytes(
@@ -576,7 +574,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
     const auto dir = MemoryDir();
     const auto writer = OpenWriter(dir, std::move(options));
     auto trx = writer->Session();
-    for (irs::doc_id_t i = 0; i != kDocs; ++i) {
+    for (uint32_t i = 0; i != kDocs; ++i) {
       auto doc = trx.Insert();
       WriteValue(doc, kTypedColumn, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT((int64_t{i} * 7919) % kDocs));
@@ -599,7 +597,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
 
 TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
   constexpr size_t kLimit = size_t{256} << 10;
-  constexpr irs::doc_id_t kDocs = 20000;
+  constexpr uint32_t kDocs = 20000;
   constexpr irs::field_id kKeys = 3;
   std::vector<irs::SortKey> spec;
   for (irs::field_id k = 0; k != kKeys; ++k) {
@@ -616,7 +614,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
   const auto dir = MemoryDir();
   const auto writer = OpenWriter(dir, std::move(options));
   auto trx = writer->Session();
-  for (irs::doc_id_t i = 0; i != kDocs; ++i) {
+  for (uint32_t i = 0; i != kDocs; ++i) {
     auto doc = trx.Insert();
     for (irs::field_id k = 0; k != kKeys; ++k) {
       WriteValue(doc, kTypedColumn + k, duckdb::LogicalType::BIGINT,
@@ -823,7 +821,7 @@ TEST_P(SortedIndexTestCase,
     ASSERT_EQ(2, flushed.size());
     EXPECT_EQ(2, flushed[0].Docs());
     EXPECT_EQ(1, flushed[0].LiveDocs());
-    EXPECT_EQ((std::vector<irs::doc_id_t>{1}), MaskedIds(flushed[0]));
+    EXPECT_EQ((std::vector<irs::doc_id_t>{0}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "A");
     EXPECT_EQ(2, flushed[1].Docs());
     EXPECT_EQ(2, flushed[1].LiveDocs());
@@ -888,7 +886,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
         for (duckdb::idx_t i = 0; i != chunk.size(); ++i) {
           auto doc = trx.Insert();
           if (i == 0) {
-            first = doc.DocId() - irs::doc_limits::min();
+            first = static_cast<uint32_t>(doc.DocId());
           }
           tests::StringField pk{"pk", absl::StrCat(c, "-", i)};
           pk.id = kPkField;
@@ -944,11 +942,11 @@ TEST_P(SortedIndexTestCase,
     ASSERT_EQ(2, flushed.size());
     EXPECT_EQ(13, flushed[0].Docs());
     EXPECT_EQ(9, flushed[0].LiveDocs());
-    EXPECT_EQ((std::vector<irs::doc_id_t>{6, 7, 8, 12}), MaskedIds(flushed[0]));
+    EXPECT_EQ((std::vector<irs::doc_id_t>{5, 6, 7, 11}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "AAAAAMMNB", kUnsorted);
     EXPECT_EQ(20, flushed[1].Docs());
     EXPECT_EQ(11, flushed[1].LiveDocs());
-    EXPECT_EQ((std::vector<irs::doc_id_t>{1, 2, 3, 4, 5, 6, 7, 18, 20}),
+    EXPECT_EQ((std::vector<irs::doc_id_t>{0, 1, 2, 3, 4, 5, 6, 17, 19}),
               MaskedIds(flushed[1]));
     ExpectLiveDocs(flushed[1], "GKKKKKKKKLH", kUnsorted);
     CompactAndCheck(*writer, by_name);
@@ -1080,11 +1078,11 @@ TEST_P(SortedIndexTestCase,
     ASSERT_EQ(2, flushed.size());
     EXPECT_EQ(3, flushed[0].Docs());
     EXPECT_EQ(2, flushed[0].LiveDocs());
-    EXPECT_EQ((std::vector<irs::doc_id_t>{1}), MaskedIds(flushed[0]));
+    EXPECT_EQ((std::vector<irs::doc_id_t>{0}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "AC", "CG");
     EXPECT_EQ(4, flushed[1].Docs());
     EXPECT_EQ(2, flushed[1].LiveDocs());
-    EXPECT_EQ((std::vector<irs::doc_id_t>{2, 3}), MaskedIds(flushed[1]));
+    EXPECT_EQ((std::vector<irs::doc_id_t>{1, 2}), MaskedIds(flushed[1]));
     ExpectLiveDocs(flushed[1], "FG", "CG");
     CompactAndCheck(*writer, kByNameDescThenKey);
     const auto merged = writer->GetSnapshot();

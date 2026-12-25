@@ -90,7 +90,9 @@ GrantFunctionTarget <- GrantRoutineKind List(RoutineSignature)
 RoutineSignature <- QualifiedName FuncArgSignature?
 GrantRoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
 FuncArgSignature <- Parens(List(FuncArg)?)
-FuncArg <- (FuncArgMode? FunctionName Type) / (FuncArgMode? Type)
+FuncArg <- (FuncArgMode? FunctionName FuncArgType) / (FuncArgMode? FuncArgType)
+FuncArgType <- UntypedFuncArg / Type
+UntypedFuncArg <- 'ANY'
 FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
 InArgMode <- 'IN'
 OutArgMode <- 'OUT'

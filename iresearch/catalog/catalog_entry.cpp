@@ -205,8 +205,8 @@ void InCatalogEntry::Verify(Catalog &catalog_p) {
 
 QualifiedName InCatalogEntry::Qualify(std::vector<Identifier> schema_path, const Identifier &entry_name) const {
 	auto result = QualifiedName::FromCatalogSchema(catalog.GetName(), std::move(schema_path), entry_name);
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-		result.ShowMainSchema();
+	if (catalog.Compatibility() == SqlCompatibility::DUCK) {
+		result.HideMainSchema();
 	}
 	return result;
 }

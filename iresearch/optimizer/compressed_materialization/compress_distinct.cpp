@@ -23,6 +23,11 @@ void CompressedMaterialization::CompressDistinct(std::unique_ptr<LogicalOperator
 		}
 	}
 
+	const auto filtered_target = distinct.group_limit.FilterColumn();
+	if (filtered_target.IsValid()) {
+		GetReferencedBindings(*distinct_targets[filtered_target.GetIndex()], referenced_bindings);
+	}
+
 	// Create info for compression
 	CompressedMaterializationInfo info(*op, {0}, referenced_bindings);
 

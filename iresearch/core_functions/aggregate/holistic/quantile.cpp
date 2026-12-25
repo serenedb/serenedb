@@ -5,7 +5,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -155,7 +154,7 @@ interval_t QuantileCast::Operation(const dtime_t &src, Vector &result) {
 
 template <>
 string_t QuantileCast::Operation(const string_t &src, Vector &result) {
-	return StringVector::AddStringOrBlob(result, src);
+	return StringVector::CopyBlob(result, src);
 }
 
 //===--------------------------------------------------------------------===//
@@ -205,39 +204,24 @@ struct QuantileScalarOperation : public QuantileOperation {
 		auto &rmask = FlatVector::ValidityMutable(result);
 
 		const auto &quantile = bind_data.quantiles[0];
-		if (gstate && gstate->HasTree()) {
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				rdata[ridx] = gstate->GetWindowState().template WindowScalar<RESULT_TYPE, DISCRETE>(
-				    partition.context.client, data, frames, n, result, quantile);
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                                DISCRETE ? 1 : 2, window_state.prevs);
+		for (idx_t ridx = 0; ridx < count; ++ridx) {
+			const auto &frames = subframes_per_row[ridx];
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
 			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				//	Update the skip list
-				window_state.UpdateSkip(data, frames, included);
-
-				// Find the position(s) needed
-				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                        frames, n, result, quantile);
-
-				//	Save the previous state for next time
-				window_state.prevs = frames;
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				rmask.Set(ridx, false);
+				continue;
 			}
+
+			rdata[ridx] = tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile)
+			                   : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(n, result, quantile,
+			                                                                              bind_data.desc);
 		}
 	}
 };
@@ -384,33 +368,27 @@ struct QuantileListOperation : QuantileOperation {
 		// Result is a constant LIST<RESULT_TYPE> with a fixed length
 		auto &lmask = FlatVector::ValidityMutable(list);
 
-		if (gstate && gstate->HasTree()) {
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				gstate->GetWindowState().template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                   frames, n, list, lidx, bind_data);
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree =
+		    gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                  bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
+		for (idx_t lidx = 0; lidx < count; ++lidx) {
+			const auto &frames = subframes_per_row[lidx];
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
 			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				window_state.UpdateSkip(data, frames, included);
-				window_state.template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data, frames, n, list,
-				                                                       lidx, bind_data);
-				window_state.prevs = frames;
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				lmask.Set(lidx, false);
+				continue;
 			}
+
+			WriteQuantileList<CHILD_TYPE>(list, lidx, bind_data, [&](const QuantileValue &quantile, Vector &result) {
+				return tree ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile)
+				            : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(n, result, quantile,
+				                                                                      bind_data.desc);
+			});
 		}
 	}
 };
@@ -461,7 +439,6 @@ struct QuantileListFallback : QuantileOperation {
 template <class OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(quantile_types)
 	case PhysicalType::INT8:
 		return OP::template GetFunction<int8_t>(type);
 	case PhysicalType::INT16:
@@ -480,7 +457,6 @@ AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 		return OP::template GetFunction<interval_t>(type);
 	case PhysicalType::VARCHAR:
 		return OP::template GetFunction<string_t>(type);
-#endif
 	default:
 		return OP::GetFallback(type);
 	}
@@ -493,10 +469,8 @@ struct ScalarDiscreteQuantile {
 		using OP = QuantileScalarOperation<true>;
 		auto fun = QuantileBufferingAggregate<STATE, INPUT_TYPE, OP>(type, type);
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::Window<STATE, INPUT_TYPE, INPUT_TYPE>);
 		fun.SetWindowInitCallback(OP::WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -536,10 +510,8 @@ struct ListDiscreteQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -661,10 +633,8 @@ struct ScalarContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };
@@ -678,10 +648,8 @@ struct ListContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };

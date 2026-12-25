@@ -116,7 +116,7 @@ idx_t ScanDuckDBElement(std::string_view text, idx_t pos, const MATCH &match, ch
                         idx_t &escape_at) {
 	constexpr idx_t SCALAR_BYTES = 16;
 	while (true) {
-		const idx_t scalar_end = MinValue<idx_t>(text.size(), pos + SCALAR_BYTES);
+		const idx_t scalar_end = std::min<idx_t>(text.size(), pos + SCALAR_BYTES);
 		while (pos < scalar_end && !DuckDBElementByte(text[pos], stop_a, stop_b)) {
 			pos++;
 		}
@@ -367,6 +367,7 @@ bool SplitPostgresArray(std::string_view body, char delimiter, EMIT &&emit) {
 	while (true) {
 		pos = SkipArraySpace(body, pos);
 		const idx_t begin = pos;
+		idx_t escaped_end = begin;
 		bool group = false;
 		if (pos < size && body[pos] == '{') {
 			group = true;
@@ -379,14 +380,15 @@ bool SplitPostgresArray(std::string_view body, char delimiter, EMIT &&emit) {
 				if (pos >= size || body[pos] == delimiter) {
 					break;
 				}
-				pos = pos + 1 < size ? pos + 2 : pos + 1;
+				pos = std::min(pos + 2, size);
+				escaped_end = pos;
 			}
 		}
 		if (pos == DConstants::INVALID_INDEX) {
 			return false;
 		}
-		pos = MinValue(pos, size);
-		emit(absl::StripTrailingAsciiWhitespace(body.substr(begin, pos - begin)), group);
+		const auto blank = absl::StripTrailingAsciiWhitespace(body.substr(escaped_end, pos - escaped_end));
+		emit(body.substr(begin, escaped_end + blank.size() - begin), group);
 		pos = SkipArraySpace(body, pos);
 		if (pos >= size) {
 			return true;

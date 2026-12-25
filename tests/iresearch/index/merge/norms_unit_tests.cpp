@@ -109,7 +109,7 @@ std::vector<uint32_t> DecodeAll(const irs::NormColumnReader& column,
     const auto& region = column.Region(r);
     for (auto doc = region.first_doc; doc != region.end_doc;) {
       const auto n = std::min<irs::doc_id_t>(region.end_doc - doc, 4096);
-      column.Decode(doc, n, values.data() + (doc - irs::doc_limits::min()));
+      column.Decode(doc, n, values.data() + doc);
       doc += n;
     }
   }
@@ -229,12 +229,11 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
                    ? input.reader->Norms(norm_column)
                    : nullptr;
     const auto& id_map = input.remap.id_map;
-    for (irs::doc_id_t doc = irs::doc_limits::min(); doc < id_map.size();
-         ++doc) {
+    for (uint32_t doc = 0; doc != id_map.size(); ++doc) {
       if (irs::doc_limits::eof(id_map[doc])) {
         continue;
       }
-      const auto row = id_map[doc] - irs::doc_limits::min();
+      const uint32_t row = id_map[doc];
       ASSERT_EQ(i, inputs[row]);
       const auto want = norms ? norms->Get(doc) : 0;
       ASSERT_EQ(want, actual[row]) << "input " << i << " doc " << doc;
@@ -270,8 +269,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
     starts.push_back(live.size());
     auto norms = input->Norms(NormColumnOf(*input));
     ASSERT_NE(nullptr, norms);
-    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= input->Docs();
-         ++doc) {
+    for (uint32_t doc = 0; doc != input->Docs(); ++doc) {
       live.push_back(norms->Get(doc));
     }
   }

@@ -17,6 +17,8 @@ struct RegrState {
 };
 
 struct RegrAvgFunction {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
 		target.sum += source.sum;

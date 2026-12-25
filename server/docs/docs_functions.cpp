@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 
 #include <algorithm>
 #include <array>
@@ -539,13 +538,12 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
 
 std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   duckdb::ClientContext&, duckdb::ReplacementScanInput& input) {
-  if (!absl::EqualsIgnoreCase(input.schema_name,
-                              irs::StaticStrings::kDocsSchema)) {
+  if (input.name.Schema() != irs::StaticStrings::kDocsSchema) {
     return nullptr;
   }
+  const auto& name = input.name.Name();
   const auto table = absl::c_find_if(kTables, [&](const Table& candidate) {
-    return candidate.arguments.empty() &&
-           absl::EqualsIgnoreCase(candidate.name, input.table_name);
+    return candidate.arguments.empty() && name == candidate.name;
   });
   if (table == kTables.end()) {
     return nullptr;

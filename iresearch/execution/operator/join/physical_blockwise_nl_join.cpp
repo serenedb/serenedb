@@ -20,7 +20,10 @@ PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(PhysicalPlan &physical_plan, Lo
 	children.push_back(right);
 	// MARK and SINGLE joins not handled
 	D_ASSERT(join_type != JoinType::MARK);
-	D_ASSERT(join_type != JoinType::SINGLE);
+	if (join_type == JoinType::SINGLE) {
+		throw NotImplementedException("Unimplemented type %s for blockwise nested loop join!",
+		                              magic_enum::enum_name(join_type));
+	}
 }
 
 //===--------------------------------------------------------------------===//

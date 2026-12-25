@@ -198,7 +198,7 @@ struct ArrowScanGlobalState : public GlobalTableFunctionState {
 
 struct ArrowToDuckDBConversion {
 	static void SetValidityMask(Vector &vector, ArrowArray &array, idx_t chunk_offset, idx_t size,
-	                            int64_t parent_offset, int64_t nested_offset, bool add_null = false);
+	                            int64_t parent_offset, int64_t nested_offset);
 
 	static void ColumnArrowToDuckDBRunEndEncoded(Vector &vector, const ArrowArray &array, idx_t chunk_offset,
 	                                             ArrowArrayScanState &array_state, idx_t size,

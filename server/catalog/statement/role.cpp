@@ -78,8 +78,8 @@ std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
 }
 
 std::vector<RoleEdge> EdgesOf(const Change& change, Oid member) {
-  std::vector<RoleEdge> edges{
-    std::from_range, change.View().Stored().Roles().EdgesOf(member)};
+  std::vector<RoleEdge> edges{std::from_range,
+                              change.View().Stored().Roles().EdgesOf(member)};
   change.ForEachChanged(
     Kind::Membership, [&](const Object* before, const Object* after) {
       const auto edge =

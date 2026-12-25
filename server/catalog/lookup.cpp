@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <iresearch/common/name_lookup.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -35,10 +36,10 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/jaro_winkler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/string_distance.hpp>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -1091,8 +1092,9 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
   const Object* closest = nullptr;
   version.ForEachIn(
     scope, set, [&](std::string_view name, const ObjectPtr& object) {
-      const auto similarity =
-        irs::JaroWinklerSimilarity(absl::AsciiStrToLower(name), written);
+      const auto similarity = irs::JaroSimilarity(
+        irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+        absl::AsciiStrToLower(name), written, std::max(score, best.score));
       if (similarity > score && _names.Sees(*object)) {
         score = similarity;
         closest = object.get();
@@ -1110,8 +1112,9 @@ void Search::Compare(const SchemaPlace& in, NameSet set,
   const auto& state =
     _context.Transaction().Remote(_context, *in.server).State();
   ForEachKnownRemote(state, set, in.name, [&](std::string_view name) {
-    const auto similarity =
-      irs::JaroWinklerSimilarity(absl::AsciiStrToLower(name), written);
+    const auto similarity = irs::JaroSimilarity(
+      irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+      absl::AsciiStrToLower(name), written, std::max(score, best.score));
     if (similarity > score || (similarity == score && name < closest)) {
       score = similarity;
       closest = name;

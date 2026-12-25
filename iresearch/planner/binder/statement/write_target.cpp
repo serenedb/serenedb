@@ -58,9 +58,9 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/jaro_winkler.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
 namespace {
@@ -228,8 +228,9 @@ uint32_t WriteTarget::Get(std::string_view column) const {
     if (known.StartsWith(kHiddenColumn)) {
       continue;
     }
-    const auto similarity = irs::JaroWinklerSimilarity(
-      absl::AsciiStrToLower(known.GetIdentifierName()), written);
+    const auto similarity = irs::JaroSimilarity(
+      irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+      absl::AsciiStrToLower(known.GetIdentifierName()), written, best);
     if (similarity > best) {
       best = similarity;
       nearest = known;

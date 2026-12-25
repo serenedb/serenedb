@@ -4,9 +4,12 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -17,7 +20,7 @@ public:
 
 	case_insensitive_map_t<Value> storage_config;
 	LogConfig config;
-	vector<string> log_types_to_set;
+	std::vector<std::string> log_types_to_set;
 };
 
 static void EnableLogging(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -43,13 +46,13 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	}
 }
 
-static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs.size() > 1) {
 		throw InvalidInputException("EnableLogging: expected 0 or 1 parameter");
 	}
 
-	auto result = make_uniq<EnableLoggingBindData>();
+	auto result = std::make_unique<EnableLoggingBindData>();
 
 	bool storage_isset = false;
 
@@ -59,7 +62,7 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 			if (param.second.IsNull()) {
 				throw InvalidInputException("EnableLogging: level cannot be NULL");
 			}
-			result->config.level = EnumUtil::FromString<LogLevel>(param.second.ToString());
+			result->config.level = EnumFromString<LogLevel>(param.second.ToString());
 		} else if (key == "storage") {
 			storage_isset = true;
 			result->config.storage = param.second.ToString();
@@ -97,13 +100,16 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 	// File logging requires a path. Reject switching to file storage without one before mutating any
 	// state, so the active storage is preserved instead of becoming a path-less storage that throws
 	// on every later flush (end-of-query and shutdown included).
-	if (StringUtil::Lower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
-		auto current_storage = StringUtil::Lower(context.db->GetLogManager().GetConfig().storage);
+	if (absl::AsciiStrToLower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
+		auto current_storage = absl::AsciiStrToLower(context.db->GetLogManager().GetConfig().storage);
+		auto path_entry = result->storage_config.find("path");
+		bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
+		                       !path_entry->second.ToString().empty();
+		if (has_usable_path) {
+			FileLogStorage::VerifyPath(path_entry->second.ToString());
+		}
 		// Already-active file storage keeps its existing path; only guard a fresh switch.
 		if (current_storage != LogConfig::FILE_STORAGE_NAME) {
-			auto path_entry = result->storage_config.find("path");
-			bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
-			                       !path_entry->second.ToString().empty();
 			if (!has_usable_path) {
 				throw InvalidInputException(
 				    "Cannot enable 'file' log storage without a valid path. Provide one via storage_path, "
@@ -115,10 +121,10 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 	// Process positional params
 	if (!input.inputs.empty()) {
 		if (input.inputs[0].type() == LogicalType::VARCHAR) {
-			result->log_types_to_set.push_back(input.inputs[0].GetValue<string>());
+			result->log_types_to_set.push_back(input.inputs[0].GetValue<std::string>());
 		} else if (input.inputs[0].type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 			for (const auto &child : ListValue::GetChildren(input.inputs[0])) {
-				result->log_types_to_set.push_back(child.GetValue<string>());
+				result->log_types_to_set.push_back(child.GetValue<std::string>());
 			}
 		} else {
 			throw BinderException("Unexpected type positional parameter to enable_logging");
@@ -141,20 +147,20 @@ static void TruncateLogs(ClientContext &context, TableFunctionInput &data, DataC
 	context.db->GetLogManager().TruncateLogStorage();
 }
 
-static unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return std::move(make_uniq<EnableLoggingBindData>());
+	return std::make_unique<EnableLoggingBindData>();
 }
 
-static unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return make_uniq<EnableLoggingBindData>();
+	return std::make_unique<EnableLoggingBindData>();
 }
 
 void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
@@ -179,8 +185,8 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	disable_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(disable_fun);
 
-	auto truncate_fun = TableFunction(Identifier("truncate_" + set.SystemObjectName("logs").GetIdentifierName()), {},
-	                                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	auto truncate_fun =
+	    TableFunction(Identifier("truncate_sdb_logs"), {}, TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

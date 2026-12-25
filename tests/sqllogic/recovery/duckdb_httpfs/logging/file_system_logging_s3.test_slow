@@ -1,0 +1,105 @@
+# The _s3 suffix starts MinIO to serve the original customer.csv bytes without GitHub redirects.
+control substitution on
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/csv/customer.csv'))
+TO 's3://test-bucket-public/${__DATABASE__}/customer.csv' (FORMAT BLOB);
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# The recovery server logs to stdout by default, which sdb_logs cannot read.
+statement ok
+SET logging_storage='memory';
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+set logging_level='trace';
+
+# SereneDB omits CSV headers by default. Both one-row writes need the header to span four bytes.
+statement ok
+COPY (SELECT 1 as a) TO '${__TEST_DIR__}/test.csv' (HEADER);
+
+statement ok
+FROM '${__TEST_DIR__}/test.csv'
+
+statement ok
+SET threads=1
+
+# Note: regex for test stability
+query
+SELECT scope, type, log_level, regexp_replace(message, '\"path\":.*test.csv"', '"test.csv"')
+FROM sdb_logs
+WHERE type = 'FileSystem' AND message NOT LIKE '%"op":"WRITE"%'
+ORDER BY timestamp
+----
+scope	type	log_level	regexp_replace
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"CLOSE"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"READ","bytes":"4","pos":"0"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"CLOSE"}
+
+query
+SELECT sum(bytes), min(pos), max(pos + bytes)
+FROM sdb_logs_parsed('FileSystem')
+WHERE op = 'WRITE' AND parse_filename(path) = 'test.csv'
+----
+sum	min	max
+4	0	4
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv'
+
+# Only the fixture address and database prefix vary between runs. Keep the filename and exact byte range.
+query
+SELECT scope, type, log_level, replace(message, 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/', '')
+FROM sdb_logs
+WHERE type = 'FileSystem' AND message ILIKE '%HTTPFileSystem%'
+ORDER BY timestamp
+----
+scope	type	log_level	replace
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"customer.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"customer.csv","op":"READ","bytes":"1276","pos":"0"}
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"customer.csv","op":"CLOSE"}
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Finishing an upload and releasing its handle must produce a single CLOSE.
+statement ok
+COPY (SELECT 1 AS a) TO 's3://test-bucket/${__DATABASE__}/write.csv' (HEADER);
+
+query
+SELECT op, bytes, pos FROM sdb_logs_parsed('FileSystem')
+WHERE path = 's3://test-bucket/${__DATABASE__}/write.csv'
+ORDER BY timestamp
+----
+op	bytes	pos
+OPEN	NULL	NULL
+WRITE	4	0
+CLOSE	NULL	NULL

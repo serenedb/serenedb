@@ -22,14 +22,4 @@ enum class IndexConstraintType : uint8_t {
 	FOREIGN = 3  // index is an index built to enforce a FOREIGN KEY constraint
 };
 
-//===--------------------------------------------------------------------===//
-// Index Types
-//===--------------------------------------------------------------------===//
-// NOTE: deprecated. Still necessary to read older duckdb files.
-enum class DeprecatedIndexType : uint8_t {
-	INVALID = 0,    // invalid index type
-	ART = 1,        // Adaptive Radix Tree
-	EXTENSION = 100 // Extension index
-};
-
 } // namespace duckdb

@@ -17,11 +17,11 @@ namespace duckdb {
 
 MonotonePreimageRule::MonotonePreimageRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match a comparison between a foldable constant and a unary function of some expression
-	auto op = make_uniq<ComparisonExpressionMatcher>();
+	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->policy = SetMatcher::Policy::UNORDERED;
-	op->matchers.push_back(make_uniq<FoldableConstantMatcher>());
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	op->matchers.push_back(std::move(func));
 	root = std::move(op);
@@ -71,7 +71,7 @@ static bool EvalFunc(ClientContext &context, const BoundFunctionExpression &func
                      int64_t i, Value &out) {
 	auto clone = func.Copy();
 	auto &clone_func = clone->Cast<BoundFunctionExpression>();
-	clone_func.GetChildrenMutable()[0] = make_uniq<BoundConstantExpression>(Value::Numeric(col_type, i));
+	clone_func.GetChildrenMutable()[0] = std::make_unique<BoundConstantExpression>(Value::Numeric(col_type, i));
 	return ExpressionExecutor::TryEvaluateFoldable(context, clone_func, out) && !out.IsNull();
 }
 
@@ -145,13 +145,13 @@ static int64_t LastTruePrefix(PRED pred, int64_t lo, int64_t hi, bool &ok) {
 	return l;
 }
 
-static unique_ptr<Expression> MakeColComparison(ExpressionType type, const BoundColumnRefExpression &col,
+static std::unique_ptr<Expression> MakeColComparison(ExpressionType type, const BoundColumnRefExpression &col,
                                                 const LogicalType &col_type, int64_t bound) {
 	return BoundComparisonExpression::Create(type, col.Copy(),
-	                                         make_uniq<BoundConstantExpression>(Value::Numeric(col_type, bound)));
+	                                         std::make_unique<BoundConstantExpression>(Value::Numeric(col_type, bound)));
 }
 
-unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                    bool &changes_made, bool is_root) {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[1].get();
@@ -301,8 +301,8 @@ unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, vector<r
 	}
 
 	// clamp to the finite domain
-	a = MaxValue<int64_t>(a, dom_lo);
-	b = MinValue<int64_t>(b, dom_hi);
+	a = std::max<int64_t>(a, dom_lo);
+	b = std::min<int64_t>(b, dom_hi);
 
 	if (a > b) {
 		// empty preimage. On types with ±infinity, f(±inf) is NULL (not false), so returning a plain
@@ -320,8 +320,8 @@ unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, vector<r
 	if (!need_lower && !need_upper) {
 		return nullptr; // no narrowing
 	}
-	unique_ptr<Expression> lower;
-	unique_ptr<Expression> upper;
+	std::unique_ptr<Expression> lower;
+	std::unique_ptr<Expression> upper;
 	if (need_lower) {
 		lower = MakeColComparison(ExpressionType::COMPARE_GREATERTHANOREQUALTO, col, col_type, a);
 	}
@@ -329,7 +329,7 @@ unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, vector<r
 		upper = MakeColComparison(ExpressionType::COMPARE_LESSTHANOREQUALTO, col, col_type, b);
 	}
 	if (lower && upper) {
-		return make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(lower),
+		return std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(lower),
 		                                             std::move(upper));
 	}
 	return lower ? std::move(lower) : std::move(upper);

@@ -26,40 +26,40 @@ public:
 	IndexCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateIndexInfo &info);
 
 	//! The SQL of the CREATE INDEX statement
-	string sql;
+	std::string sql;
 	//! Additional index options
 	case_insensitive_map_t<Value> options;
 
 	//! The index type (ART, B+-tree, Skip-List, ...)
-	string index_type;
+	std::string index_type;
 	//! The index constraint type
 	IndexConstraintType index_constraint_type;
 	//! The column ids of the indexed table
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	//! The set of expressions to index by
-	vector<unique_ptr<ParsedExpression>> expressions;
-	vector<unique_ptr<ParsedExpression>> parsed_expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> parsed_expressions;
 	//! The partial-index predicate (CREATE INDEX ... WHERE <predicate>)
-	unique_ptr<ParsedExpression> where_clause;
+	std::unique_ptr<ParsedExpression> where_clause;
 	//! The opclass per indexed column; empty string means none was specified
-	vector<string> column_opclasses;
+	std::vector<std::string> column_opclasses;
 	//! Per-column opclass options, parallel to column_opclasses
-	vector<std::optional<case_insensitive_map_t<Value>>> column_opclass_options;
+	std::vector<std::optional<case_insensitive_map_t<Value>>> column_opclass_options;
 	idx_t table_oid;
 
 public:
 	//! Returns the CreateIndexInfo
-	unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
 	//! Returns the original CREATE INDEX SQL
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 
 	virtual Identifier GetSchemaName() const = 0;
 	virtual Identifier GetTableName() const = 0;
 	virtual optional_ptr<CatalogEntry> GetRelation(CatalogTransaction transaction) const;
-	virtual void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state) const {
+	void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state) const {
 	}
 	virtual bool ScanColumnSegmentInfo(const QueryContext &context, ColumnSegmentInfoScanState &state,
-	                                   vector<ColumnSegmentInfo> &result) const {
+	                                   std::vector<ColumnSegmentInfo> &result) const {
 		return false;
 	}
 

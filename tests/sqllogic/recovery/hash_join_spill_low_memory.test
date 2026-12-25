@@ -1,0 +1,28 @@
+# description: a hash join whose build side spills under a low memory limit returns its rows
+
+statement ok
+CREATE TABLE hjslm_t AS SELECT i % 400000 AS k, repeat('y', 20 + i % 30) || i AS v FROM range(1600000) r(i);
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET memory_limit = '150MB';
+
+query
+SELECT count(*) AS n, sum(length(x.v)) AS len FROM hjslm_t x JOIN hjslm_t y ON x.k = y.k AND x.v = y.v;
+----
+n	len
+1600000	65288790
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET memory_limit = '60MB';
+
+query
+SELECT count(*) AS n, sum(length(x.v)) AS len FROM hjslm_t x JOIN hjslm_t y ON x.k = y.k AND x.v = y.v;
+----
+n	len
+1600000	65288790

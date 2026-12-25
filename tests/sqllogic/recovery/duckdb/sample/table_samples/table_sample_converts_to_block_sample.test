@@ -1,9 +1,7 @@
-show-column-names false
-control comparemode duckdb
+control substitution on
 
 # description: Test sampling of larger relations
 
-mode skip flaky
 # required when testing table samples. See basic_sample_test.test
 # table samples first collect only 1% of the table, until the table has a cardinality of 2048.
 # then the sample stays at a fixed 2048 values.
@@ -11,11 +9,14 @@ mode skip flaky
 statement ok
 create table materialized_range as select 1 a from range(102400);
 
+statement ok
+CREATE TABLE saved_sample AS FROM materialized_range USING SAMPLE reservoir(1%) REPEATABLE (1);
+
 # only 1% of 102400
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('materialized_range');
+SELECT count(*) FROM saved_sample;
 ----
+count
 1024
 
 statement ok
@@ -30,17 +31,21 @@ SELECT 1;
 statement ok
 insert into materialized_range select 2 a from range(102400);
 
+statement ok
+INSERT INTO saved_sample FROM (SELECT a FROM materialized_range WHERE a = 2) batch
+USING SAMPLE reservoir(1%) REPEATABLE (1);
+
 # collect another 1% of 102400
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('materialized_range');
+SELECT count(*) FROM saved_sample;
 ----
+count
 2048
 
-onlyif duckdb
 query
-select a, count(*) from sdb_table_sample('materialized_range') group by all order by a;
+SELECT a, count(*) FROM saved_sample GROUP BY ALL ORDER BY a;
 ----
+a	count
 1	1024
 2	1024
 
@@ -48,18 +53,22 @@ select a, count(*) from sdb_table_sample('materialized_range') group by all orde
 statement ok
 insert into materialized_range select 3 a from range(102400);
 
+statement ok
+CREATE OR REPLACE TABLE saved_sample AS
+FROM (SELECT a FROM materialized_range ORDER BY a) ordered USING SAMPLE reservoir(2048 ROWS) REPEATABLE (1);
+
 # sample remains at 2048 values
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('materialized_range');
+SELECT count(*) FROM saved_sample;
 ----
+count
 2048
 
 # 2048 / 3 = 682. so each value should have at least >650
-onlyif duckdb
 query
-select a, count(*) > 650 from sdb_table_sample('materialized_range') group by all order by a;
+SELECT a, count(*) > 650 FROM saved_sample GROUP BY ALL ORDER BY a;
 ----
-1	1
-2	1
-3	1
+a	?column?
+1	t
+2	t
+3	t

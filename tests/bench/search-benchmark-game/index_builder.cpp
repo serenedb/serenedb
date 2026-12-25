@@ -31,9 +31,9 @@
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
 #include <optional>
@@ -56,10 +56,10 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{::irs::DuckDBEngine::Instance().instance(),
-         MakeDirectory(duckdb::FileSystem::GetFileSystem(
-                         ::irs::DuckDBEngine::Instance().instance()),
-                       path)},
+    _dir{
+      ::irs::Runtime::Get().Db(),
+      MakeDirectory(
+        duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)},
     _options{
       .scorer = _scorer.get(),
       .fields = tests::FieldOptions({}, opts.row_group_size),

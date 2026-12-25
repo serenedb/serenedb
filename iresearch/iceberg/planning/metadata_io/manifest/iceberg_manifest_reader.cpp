@@ -1,12 +1,13 @@
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 
 namespace duckdb {
 
@@ -42,15 +43,15 @@ static T ReadRequiredField(const char *name, const ENTRY &entry) {
 }
 
 template <class T, class ENTRY>
-static optional<T> ReadOptionalField(const ENTRY &entry) {
+static std::optional<T> ReadOptionalField(const ENTRY &entry) {
 	if (entry.IsValid()) {
 		return entry.GetValueUnsafe();
 	}
 	return std::nullopt;
 }
 
-static unordered_map<int32_t, Value> GetBounds(const IntStringMapEntries::ValueEntry &entry) {
-	unordered_map<int32_t, Value> parsed_bounds;
+static irs::containers::NodeHashMap<int32_t, Value> GetBounds(const IntStringMapEntries::ValueEntry &entry) {
+	irs::containers::NodeHashMap<int32_t, Value> parsed_bounds;
 	if (!entry.IsValid()) {
 		return parsed_bounds;
 	}
@@ -68,8 +69,8 @@ static unordered_map<int32_t, Value> GetBounds(const IntStringMapEntries::ValueE
 	return parsed_bounds;
 }
 
-static unordered_map<int32_t, int64_t> GetCounts(const char *name, const IntIntMapEntries::ValueEntry &entry) {
-	unordered_map<int32_t, int64_t> parsed_counts;
+static irs::containers::NodeHashMap<int32_t, int64_t> GetCounts(const char *name, const IntIntMapEntries::ValueEntry &entry) {
+	irs::containers::NodeHashMap<int32_t, int64_t> parsed_counts;
 	if (!entry.IsValid()) {
 		return parsed_counts;
 	}
@@ -87,9 +88,9 @@ static unordered_map<int32_t, int64_t> GetCounts(const char *name, const IntIntM
 }
 
 template <class T>
-static vector<T> GetListTemplated(const char *name,
+static std::vector<T> GetListTemplated(const char *name,
                                   const typename VectorIterator<VectorListType<T>>::ValueEntry &entry) {
-	vector<T> result;
+	std::vector<T> result;
 	if (!entry.IsValid()) {
 		return result;
 	}
@@ -103,16 +104,16 @@ static vector<T> GetListTemplated(const char *name,
 	return result;
 }
 
-static vector<int32_t> GetEqualityIds(const Int32ListEntries::ValueEntry &entry) {
+static std::vector<int32_t> GetEqualityIds(const Int32ListEntries::ValueEntry &entry) {
 	return GetListTemplated<int32_t>("equality_ids", entry);
 }
 
-static vector<int64_t> GetSplitOffsets(const Int64ListEntries::ValueEntry &entry) {
+static std::vector<int64_t> GetSplitOffsets(const Int64ListEntries::ValueEntry &entry) {
 	return GetListTemplated<int64_t>("split_offsets", entry);
 }
 
-void ManifestReader::ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &partition_field_id_to_type,
-                               IcebergManifestReaderInput &input, vector<IcebergManifestEntry> &result) {
+void ManifestReader::ReadChunk(DataChunk &chunk, const std::map<idx_t, LogicalType> &partition_field_id_to_type,
+                               IcebergManifestReaderInput &input, std::vector<IcebergManifestEntry> &result) {
 	idx_t count = chunk.size();
 	auto &partition_spec = input.partition_spec;
 	auto &manifest_format_version = input.metadata.format_version;
@@ -181,9 +182,9 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &
 	auto sort_order_id_entries = sort_order_id.Values<int32_t>();
 
 	optional_ptr<Vector> content;
-	optional<Int32Entries> content_entries;
+	std::optional<Int32Entries> content_entries;
 	optional_ptr<Vector> referenced_data_file;
-	optional<StringEntries> referenced_data_file_entries;
+	std::optional<StringEntries> referenced_data_file_entries;
 	if (table_format_version >= 2) {
 		content = data_file_entries[entry_index++];
 		content_entries.emplace(content->Values<int32_t>());
@@ -193,16 +194,16 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &
 	}
 
 	optional_ptr<Vector> first_row_id;
-	optional<Int64Entries> first_row_id_entries;
+	std::optional<Int64Entries> first_row_id_entries;
 	if (table_format_version >= 3) {
 		first_row_id = data_file_entries[entry_index++];
 		first_row_id_entries.emplace(first_row_id->Values<int64_t>());
 	}
 	optional_ptr<Vector> content_offset;
-	optional<Int64Entries> content_offset_entries;
+	std::optional<Int64Entries> content_offset_entries;
 
 	optional_ptr<Vector> content_size_in_bytes;
-	optional<Int64Entries> content_size_in_bytes_entries;
+	std::optional<Int64Entries> content_size_in_bytes_entries;
 	if (table_format_version >= 3) {
 		content_offset = data_file_entries[entry_index++];
 		content_size_in_bytes = data_file_entries[entry_index++];
@@ -210,25 +211,27 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &
 		content_size_in_bytes_entries.emplace(content_size_in_bytes->Values<int64_t>());
 	}
 
-	vector<std::pair<int32_t, reference<Vector>>> partition_vectors;
+	std::vector<std::pair<int32_t, std::reference_wrapper<Vector>>> partition_vectors;
 	if (partition.GetType().id() != LogicalTypeId::SQLNULL) {
 		auto &partition_children = StructVector::GetEntries(partition);
 		D_ASSERT(partition_children.size() == partition_field_id_to_type.size());
 		idx_t child_index = 0;
+		partition_vectors.reserve(partition_field_id_to_type.size());
 		for (auto &it : partition_field_id_to_type) {
 			partition_vectors.emplace_back(it.first, partition_children[child_index++]);
 		}
 	}
 
 	//! Conversion logic
+	irs::containers::ReserveMore(result, count);
 	for (idx_t i = 0; i < count; i++) {
 		IcebergManifestEntry entry;
 
 		entry.status = (IcebergManifestEntryStatusType)ReadRequiredField<int32_t>("status", status_entries[i]);
 
 		auto &data_file = entry.data_file;
-		data_file.file_path = ReadRequiredField<string_t>("file_path", file_path_entries[i]).GetString();
-		data_file.file_format = ReadRequiredField<string_t>("file_format", file_format_entries[i]).GetString();
+		data_file.file_path = ReadRequiredField<string_t>("file_path", file_path_entries[i]).AsView();
+		data_file.file_format = ReadRequiredField<string_t>("file_format", file_format_entries[i]).AsView();
 		data_file.record_count = ReadRequiredField<int64_t>("record_count", record_count_entries[i]);
 		data_file.file_size_in_bytes = ReadRequiredField<int64_t>("file_size_in_bytes", file_size_in_bytes_entries[i]);
 

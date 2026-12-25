@@ -32,7 +32,7 @@ constexpr const idx_t PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE;
 
 class ParquetPagePayloadBuffer : public AsyncWriteBuffer {
 public:
-	ParquetPagePayloadBuffer(idx_t size_p, unique_ptr<MemoryStream> temp_writer_p, AllocatedData compressed_buf_p)
+	ParquetPagePayloadBuffer(idx_t size_p, std::unique_ptr<MemoryStream> temp_writer_p, AllocatedData compressed_buf_p)
 	    : size(size_p), temp_writer(std::move(temp_writer_p)), compressed_buf(std::move(compressed_buf_p)) {
 		D_ASSERT(temp_writer || compressed_buf.IsSet());
 	}
@@ -51,7 +51,7 @@ public:
 
 private:
 	idx_t size;
-	unique_ptr<MemoryStream> temp_writer;
+	std::unique_ptr<MemoryStream> temp_writer;
 	AllocatedData compressed_buf;
 };
 
@@ -72,12 +72,12 @@ static PageWriteInformation CreateDictionaryPageWriteInformation(idx_t uncompres
 }
 
 PrimitiveColumnWriter::PrimitiveColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema,
-                                             vector<Identifier> schema_path)
+                                             std::vector<Identifier> schema_path)
     : ColumnWriter(writer, std::move(column_schema), std::move(schema_path)) {
 }
 
-unique_ptr<ColumnWriterState> PrimitiveColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
-	auto result = make_uniq<PrimitiveColumnWriterState>(writer, row_group, row_group.columns.size());
+std::unique_ptr<ColumnWriterState> PrimitiveColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
+	auto result = std::make_unique<PrimitiveColumnWriterState>(writer, row_group, row_group.columns.size());
 	RegisterToRowGroup(row_group);
 	return std::move(result);
 }
@@ -94,7 +94,7 @@ void PrimitiveColumnWriter::RegisterToRowGroup(duckdb_parquet::RowGroup &row_gro
 	writer.Append(row_group.columns, column_chunk);
 }
 
-unique_ptr<ColumnWriterPageState> PrimitiveColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
+std::unique_ptr<ColumnWriterPageState> PrimitiveColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
                                                                              idx_t page_idx) {
 	return nullptr;
 }
@@ -114,7 +114,7 @@ void PrimitiveColumnWriter::Prepare(ColumnWriterState &state_p, ColumnWriterStat
 	HandleDefineLevels(state, parent, validity, count, MaxDefine(), MaxDefine() - 1);
 
 	idx_t vector_index = 0;
-	reference<PageInformation> page_info_ref = state.page_info.back();
+	std::reference_wrapper<PageInformation> page_info_ref = state.page_info.back();
 	col_chunk.meta_data.num_values += NumericCast<int64_t>(vcount);
 
 	const idx_t page_size_limit = writer.DataPageSizeLimit();
@@ -163,7 +163,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 		auto &page_info = state.page_info[page_idx];
 		if (page_info.row_count == 0) {
 			D_ASSERT(page_idx + 1 == state.page_info.size());
-			state.page_info.erase_at(page_idx);
+			state.page_info.erase(state.page_info.begin() + page_idx);
 			break;
 		}
 		PageWriteInformation write_info;
@@ -179,9 +179,9 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 		hdr.data_page_header.definition_level_encoding = Encoding::RLE;
 		hdr.data_page_header.repetition_level_encoding = Encoding::RLE;
 
-		write_info.temp_writer = make_uniq<MemoryStream>(
+		write_info.temp_writer = std::make_unique<MemoryStream>(
 		    BufferAllocator::Get(writer.GetContext()),
-		    MaxValue<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
+		    std::max<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
 		write_info.write_count = page_info.empty_count;
 		write_info.max_write_count = page_info.row_count;
 		write_info.page_state = InitializePageState(state, page_idx);
@@ -197,7 +197,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 }
 
 void PrimitiveColumnWriter::WriteLevels(Allocator &allocator, WriteStream &temp_writer,
-                                        const unsafe_vector<uint16_t> &levels, idx_t max_value, idx_t offset,
+                                        const std::vector<uint16_t> &levels, idx_t max_value, idx_t offset,
                                         idx_t count, optional_idx null_count) {
 	// For definition levels: the column is REQUIRED, nothing to encode.
 	// For repetition levels: the column is not repeated, every value appears exactly once, nothing to encode.
@@ -290,8 +290,8 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState &state) {
 	}
 }
 
-unique_ptr<ColumnWriterStatistics> PrimitiveColumnWriter::InitializeStatsState() {
-	return make_uniq<ColumnWriterStatistics>();
+std::unique_ptr<ColumnWriterStatistics> PrimitiveColumnWriter::InitializeStatsState() {
+	return std::make_unique<ColumnWriterStatistics>();
 }
 
 idx_t PrimitiveColumnWriter::GetRowSize(const Vector &vector, const idx_t index,
@@ -310,7 +310,7 @@ void PrimitiveColumnWriter::Write(ColumnWriterState &state_p, Vector &vector, id
 			throw InternalException("Writes are not correctly aligned!?");
 		}
 		auto &temp_writer = *write_info.temp_writer;
-		idx_t write_count = MinValue<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
+		idx_t write_count = std::min<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
 		D_ASSERT(write_count > 0);
 
 		WriteVector(temp_writer, state.stats_state.get(), write_info.page_state.get(), vector, offset,
@@ -460,7 +460,7 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState &state_p) {
 		D_ASSERT(!write_info.prepared_payload);
 
 		write_info.prepared_header = writer.PrepareWrite(write_info.page_header);
-		auto payload_buffer = make_uniq<ParquetPagePayloadBuffer>(
+		auto payload_buffer = std::make_unique<ParquetPagePayloadBuffer>(
 		    write_info.compressed_size, std::move(write_info.temp_writer), std::move(write_info.compressed_buf));
 		write_info.prepared_payload = writer.PrepareWriteData(std::move(payload_buffer));
 	}
@@ -518,7 +518,7 @@ idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState &state) {
 	throw InternalException("This page does not have a dictionary");
 }
 
-void PrimitiveColumnWriter::WriteDictionary(PrimitiveColumnWriterState &state, unique_ptr<MemoryStream> temp_writer,
+void PrimitiveColumnWriter::WriteDictionary(PrimitiveColumnWriterState &state, std::unique_ptr<MemoryStream> temp_writer,
                                             idx_t row_count) {
 	D_ASSERT(temp_writer);
 	D_ASSERT(temp_writer->GetPosition() > 0);
@@ -563,7 +563,7 @@ void PrimitiveColumnWriter::WriteDictionary(PrimitiveColumnWriterState &state,
 	state.write_info.insert(state.write_info.begin(), std::move(write_info));
 }
 
-idx_t PrimitiveColumnWriter::FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) {
+idx_t PrimitiveColumnWriter::FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) {
 	idx_t schema_idx = schemas.size();
 
 	auto &schema = column_schema;

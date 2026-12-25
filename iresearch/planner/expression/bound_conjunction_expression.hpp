@@ -18,30 +18,30 @@ public:
 
 public:
 	explicit BoundConjunctionExpression(ExpressionType type);
-	BoundConjunctionExpression(ExpressionType type, unique_ptr<Expression> left, unique_ptr<Expression> right);
+	BoundConjunctionExpression(ExpressionType type, std::unique_ptr<Expression> left, std::unique_ptr<Expression> right);
 
 	//! Returns a lone child as is
-	static unique_ptr<Expression> Create(ExpressionType type, vector<unique_ptr<Expression>> children);
+	static std::unique_ptr<Expression> Create(ExpressionType type, std::vector<std::unique_ptr<Expression>> children);
 
 public:
-	const vector<unique_ptr<Expression>> &GetChildren() const {
+	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
 		return children;
 	}
-	vector<unique_ptr<Expression>> &GetChildrenMutable() {
+	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
 		return children;
 	}
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 
 	bool PropagatesNullValues() const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 private:
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 };
 } // namespace duckdb

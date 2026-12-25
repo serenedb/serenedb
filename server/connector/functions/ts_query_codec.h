@@ -24,10 +24,9 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/common/unique_ptr.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,6 +36,7 @@ namespace duckdb {
 class ClientContext;
 class Expression;
 class Vector;
+struct RecursiveUnifiedVectorFormat;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -48,8 +48,6 @@ inline constexpr duckdb::idx_t kTSQuerySlopChild = 3;
 inline constexpr duckdb::idx_t kTSQueryScorerChild = 4;
 inline constexpr duckdb::idx_t kTSQueryMergeChild = 5;
 inline constexpr duckdb::idx_t kTSQueryMinMatchChild = 6;
-
-inline constexpr int64_t kMaxSlop = std::numeric_limits<uint16_t>::max();
 
 bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out);
 
@@ -121,13 +119,16 @@ using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
 
 void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
 
+void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
+                         duckdb::idx_t row, TSQueryTextWrite write);
+
 std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
                                         std::string& scratch);
 
 std::optional<duckdb::Value> TryFoldTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
 
-duckdb::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
+std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   std::string_view text, duckdb::ClientContext& context);
 
 }  // namespace sdb::connector

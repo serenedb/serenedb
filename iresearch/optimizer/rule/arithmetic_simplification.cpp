@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -11,20 +10,20 @@ namespace duckdb {
 
 ArithmeticSimplificationRule::ArithmeticSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on an OperatorExpression that has a ConstantExpression as child
-	auto op = make_uniq<FunctionExpressionMatcher>();
-	op->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
-	op->matchers.push_back(make_uniq<ExpressionMatcher>());
+	auto op = std::make_unique<FunctionExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	op->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
 	static const case_insensitive_set_view_t arithmetic_functions {"+", "-", "*", "/", "//"};
-	op->function = make_uniq<ManyFunctionMatcher>(&arithmetic_functions);
+	op->function = std::make_unique<ManyFunctionMatcher>(&arithmetic_functions);
 	// and only with numeric results
-	op->type = make_uniq<NumericTypeMatcher>();
-	op->matchers[0]->type = make_uniq<NumericTypeMatcher>();
-	op->matchers[1]->type = make_uniq<NumericTypeMatcher>();
+	op->type = std::make_unique<NumericTypeMatcher>();
+	op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();
+	op->matchers[1]->type = std::make_unique<NumericTypeMatcher>();
 	root = std::move(op);
 }
 
-unique_ptr<Expression> ArithmeticSimplificationRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                            bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant = bindings[1].get().Cast<BoundConstantExpression>();
@@ -33,7 +32,7 @@ unique_ptr<Expression> ArithmeticSimplificationRule::Apply(LogicalOperator &op, 
 	(void)root;
 	// any arithmetic operator involving NULL is always NULL
 	if (constant.GetValue().IsNull()) {
-		return make_uniq<BoundConstantExpression>(Value(root.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(root.GetReturnType()));
 	}
 	auto &func_name = root.Function().GetName();
 	if (func_name == "/") {
@@ -78,9 +77,6 @@ unique_ptr<Expression> ArithmeticSimplificationRule::Apply(LogicalOperator &op, 
 				// divide by 1, replace with non-constant child
 				return Expression::PreserveReturnType(root.GetReturnType(),
 				                                      std::move(root.GetChildrenMutable()[1 - constant_child]));
-			} else if (constant.GetValue() == 0 && !Settings::Get<ErrorOnDivisionByZeroSetting>(rewriter.context)) {
-				// divide by 0, replace with NULL
-				return make_uniq<BoundConstantExpression>(Value(root.GetReturnType()));
 			}
 		}
 	} else {

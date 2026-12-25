@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/unordered_map.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/segment_reader.hpp>
@@ -42,6 +41,7 @@
 #include <vector>
 
 #include "connector/term_dict.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -49,7 +49,7 @@ namespace {
 using DeleteMask = IcebergObserve::DeleteMask;
 using EqRow = std::pair<uint64_t, int64_t>;
 using DeadRows = roaring::api::roaring64_bitmap_t;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
+using DeletionVector = irs::containers::NodeHashMap<int32_t, roaring::Roaring>;
 
 constexpr int64_t kMinRow = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxRow = std::numeric_limits<int64_t>::max();
@@ -173,10 +173,6 @@ std::pair<T, T> Bounds(const duckdb::BaseStatistics& stats) {
           duckdb::NumericStats::GetMax<T>(stats)};
 }
 
-irs::doc_id_t DocAt(uint64_t row) {
-  return static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
-}
-
 template<typename T>
 class KeyHalf {
  public:
@@ -269,7 +265,7 @@ class SegmentRemoves {
       if (!_docs) {
         _docs = &_removal.Group(_index);
       }
-      _docs->AddRange(DocAt(_range_begin), DocAt(_range_end));
+      _docs->AddRange(_range_begin, _range_end);
     }
     _range_begin = _range_end = 0;
   }

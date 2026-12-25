@@ -154,7 +154,7 @@ class HitBatcher {
   duckdb::Vector& Scratch(Column& c);
   duckdb::Vector& PkOut();
   uint64_t Row(duckdb::idx_t i) const noexcept {
-    return _docs[i] - irs::doc_limits::min();
+    return static_cast<uint32_t>(_docs[i]);
   }
   // Row-group window end for a group starting at `row`: the segment's row-group
   // boundary (if any) capped to a single output vector.

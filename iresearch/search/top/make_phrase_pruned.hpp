@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
@@ -71,7 +72,7 @@ UnionMember::ptr PhraseMaker<M, Query>::Member(const Query& query,
                                                const Context& ctx) {
   return BuildPrunedPhrase<M, UnionMember::ptr>(
     query, ctx, []<typename Slots>(auto&&... args) -> UnionMember::ptr {
-      auto member = memory::make_managed<PhraseUnionMember<Slots>>(
+      auto member = std::make_unique<PhraseUnionMember<Slots>>(
         std::forward<decltype(args)>(args)...);
       if (!member->Bounded()) {
         return {};
@@ -85,7 +86,7 @@ PrunedClause::ptr PhraseMaker<M, Query>::Clause(const Query& query,
                                                 const Context& ctx) {
   return BuildPrunedPhrase<M, PrunedClause::ptr>(
     query, ctx, []<typename Slots>(auto&&... args) -> PrunedClause::ptr {
-      return memory::make_managed<PrunedClauseImpl<PhrasePrunedClause<Slots>>>(
+      return std::make_unique<PrunedClauseImpl<PhrasePrunedClause<Slots>>>(
         std::forward<decltype(args)>(args)...);
     });
 }

@@ -94,7 +94,7 @@ TEST_P(Format13TestCase, open_10_with_13) {
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -152,7 +152,7 @@ TEST_P(Format13TestCase, formats_13) {
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -180,7 +180,7 @@ TEST_P(Format13TestCase, formats_13) {
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(

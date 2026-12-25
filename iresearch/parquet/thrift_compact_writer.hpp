@@ -8,8 +8,9 @@
 
 #pragma once
 
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/parquet/thrift_compact_reader.hpp"
 
@@ -72,6 +73,7 @@ public:
 		Varint(EncodingUtil::ZigZagEncode(value));
 	}
 	void Double(double value) {
+		value = BSwapIfBE(value);
 		Append(&value, sizeof(value));
 	}
 	void Binary(std::string_view value) {
@@ -79,7 +81,7 @@ public:
 		Append(value.data(), value.size());
 	}
 
-	string Release() {
+	std::string Release() {
 		return std::move(bytes);
 	}
 
@@ -97,7 +99,7 @@ private:
 		bytes.append(static_cast<const char *>(data), size);
 	}
 
-	string bytes;
+	std::string bytes;
 	int16_t last_id = 0;
 	idx_t depth = 0;
 	int16_t last_ids[ThriftCompactReader::MAX_DEPTH];
@@ -105,7 +107,7 @@ private:
 
 //! The bytes of a struct of parquet_types.h in Thrift's compact protocol
 template <class T>
-string ThriftSerialize(const T &object) {
+std::string ThriftSerialize(const T &object) {
 	ThriftCompactWriter writer;
 	ThriftWrite(writer, object);
 	return writer.Release();

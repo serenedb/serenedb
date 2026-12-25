@@ -76,9 +76,9 @@ struct SereneDBCreateIndexInfo final : duckdb::CreateIndexInfo {
     return delta_files.empty() ? ReindexPass::Rebuild : ReindexPass::Delta;
   }
 
-  duckdb::unique_ptr<duckdb::CreateInfo> Copy() const final {
+  std::unique_ptr<duckdb::CreateInfo> Copy() const final {
     auto base = duckdb::CreateIndexInfo::Copy();
-    auto result = duckdb::make_uniq<SereneDBCreateIndexInfo>(
+    auto result = std::make_unique<SereneDBCreateIndexInfo>(
       std::move(base->Cast<duckdb::CreateIndexInfo>()));
     result->source_index = source_index;
     result->delta_files = delta_files;
@@ -122,16 +122,16 @@ class SereneDBPhysicalCreateIndex final : public duckdb::PhysicalOperator {
 
   SereneDBPhysicalCreateIndex(
     duckdb::PhysicalPlan& plan, duckdb::CatalogEntry& relation,
-    duckdb::idx_t database_id, duckdb::unique_ptr<duckdb::CreateIndexInfo> info,
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> bound_expressions,
+    duckdb::idx_t database_id, std::unique_ptr<duckdb::CreateIndexInfo> info,
+    std::vector<std::unique_ptr<duckdb::Expression>> bound_expressions,
     duckdb::SchemaCatalogEntry& schema_entry,
     duckdb::idx_t estimated_cardinality);
 
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const final;
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -153,8 +153,8 @@ class SereneDBPhysicalCreateIndex final : public duckdb::PhysicalOperator {
   // Not const: the build reads and publishes into the relation's own storage.
   duckdb::CatalogEntry& _relation;
   duckdb::idx_t _database_id;
-  duckdb::unique_ptr<duckdb::CreateIndexInfo> _info;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> _bound_expressions;
+  std::unique_ptr<duckdb::CreateIndexInfo> _info;
+  std::vector<std::unique_ptr<duckdb::Expression>> _bound_expressions;
 
   duckdb::optional_ptr<const SereneDBCreateIndexInfo> Extras() const noexcept {
     return dynamic_cast<const SereneDBCreateIndexInfo*>(_info.get());

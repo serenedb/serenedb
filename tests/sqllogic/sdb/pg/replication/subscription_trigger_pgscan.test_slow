@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rtrg_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rtrg_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -41,7 +50,7 @@ ALTER TABLE rtrg_child ENABLE REPLICA TRIGGER rtrg_replica;
 
 
 statement ok
-CREATE SUBSCRIPTION rtrg_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rtrg_pub WITH (slot_name = 'rtrg_sub');
+CREATE SUBSCRIPTION rtrg_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rtrg_pub WITH (slot_name = 'rtrg_sub');
 
 
 query ok retry 240 backoff 250ms
@@ -90,3 +99,12 @@ CALL postgres_execute('rtrg_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rtrg
 
 statement ok
 DETACH rtrg_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

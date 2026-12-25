@@ -42,9 +42,11 @@
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -252,7 +254,7 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
     static_cast<uint64_t>(live_docs * kDefaultFilterSelectivity), 1U);
 }
 
-duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
+std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
   const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
@@ -279,7 +281,7 @@ duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
                   ? EstimateFilterMatchCount(*req.having_filter, rows, {})
                   : rows;
   }
-  return duckdb::make_uniq<duckdb::NodeStatistics>(estimate);
+  return std::make_unique<duckdb::NodeStatistics>(estimate);
 }
 
 const duckdb::ColumnDefinition* FindColumnById(
@@ -292,13 +294,15 @@ const duckdb::ColumnDefinition* FindColumnById(
   return nullptr;
 }
 
-duckdb::unique_ptr<ScanBindData> MakeTableScanBindData(
+std::unique_ptr<ScanBindData> MakeTableScanBindData(
   duckdb::TableCatalogEntry& table, ScanEntryKind kind,
   std::string lookup_label) {
-  auto data = duckdb::make_uniq<ScanBindData>();
+  auto data = std::make_unique<ScanBindData>();
   data->relation.table_entry = &table;
   data->relation.kind = kind;
   data->lookup.label = std::move(lookup_label);
+  data->columns.ids.reserve(table.GetColumns().LogicalColumnCount());
+  data->columns.types.reserve(table.GetColumns().LogicalColumnCount());
   for (const auto& column : table.GetColumns().Logical()) {
     data->columns.ids.emplace_back(TableColumnId(column));
     data->columns.types.emplace_back(column.Type());
@@ -306,12 +310,12 @@ duckdb::unique_ptr<ScanBindData> MakeTableScanBindData(
   return data;
 }
 
-duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
+std::unique_ptr<ScanBindData> MakeViewScanBindData(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view,
   const duckdb::case_insensitive_map_t<duckdb::Value>& index_options) {
   auto view_info = view.GetInfo();
   const auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
-  auto data = duckdb::make_uniq<ScanBindData>();
+  auto data = std::make_unique<ScanBindData>();
   auto& spec = data->view.emplace();
   spec.id = view.oid;
   spec.name = view.name.GetIdentifierName();
@@ -326,6 +330,9 @@ duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
   } else {
     data->lookup.label = "view";
   }
+  irs::containers::ReserveMore(data->columns.ids, view_base.names.size());
+  irs::containers::ReserveMore(data->columns.types, view_base.names.size());
+  irs::containers::ReserveMore(spec.column_names, view_base.names.size());
   for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
     data->columns.ids.emplace_back(i);
     data->columns.types.emplace_back(view_base.types[i]);
@@ -372,7 +379,7 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
   if (vs.quant == irs::VectorQuantization::None) {
     return 0.f;
   }
-  const auto z = GetDoubleSetting(context, "sdb_ann_rescore_width");
+  const auto z = irs::GetDoubleSetting(context, "sdb_ann_rescore_width");
   return z < 0.0 ? AutoRescoreWidth(vs.quant, vs.nb_bits, vs.kind)
                  : static_cast<float>(z);
 }
@@ -395,7 +402,7 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
   return f;
 }
 
-duckdb::unique_ptr<ScanBindData> BindIndexScan(
+std::unique_ptr<ScanBindData> BindIndexScan(
   duckdb::ClientContext& context, const catalog::InvertedIndexEntry& entry) {
   auto host = entry.GetRelation(entry.catalog.GetCatalogTransaction(context));
   if (!host) {
@@ -435,7 +442,7 @@ duckdb::unique_ptr<ScanBindData> BindIndexScan(
   return data;
 }
 
-duckdb::unique_ptr<ScanBindData> BindSearchTable(
+std::unique_ptr<ScanBindData> BindSearchTable(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry) {
   auto data =
     MakeTableScanBindData(entry, ScanEntryKind::SearchTable, "search");
@@ -469,12 +476,12 @@ uint32_t ClampCandidates(double pool, double k, uint64_t live) noexcept {
 void RefreshVectorKnobs(VectorScorerOptions& vs,
                         duckdb::ClientContext& context) {
   const auto count = [&](std::string_view name) {
-    const auto n = GetSignedIntSetting(context, name);
+    const auto n = irs::GetSignedIntSetting(context, name);
     return n < 0 ? 0 : static_cast<uint32_t>(n);
   };
   const auto mode = [&]<typename E>(std::string_view name, E fallback) {
     static constexpr auto kNames = magic_enum::enum_names<E>();
-    const auto i = GetEnumSetting(context, name, kNames);
+    const auto i = irs::GetEnumSetting(context, name, kNames);
     return i < kNames.size() ? static_cast<E>(i) : fallback;
   };
   vs.nprobe = count("sdb_ivf_search_nprobe");
@@ -484,7 +491,7 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   vs.hnsw_filter_mode = mode("sdb_hnsw_filter_mode", irs::HnswFilterMode::Auto);
   vs.hnsw_column_filter =
     mode("sdb_hnsw_column_filter", irs::HnswColumnFilter::Auto);
-  vs.exact = GetBoolSetting(context, "sdb_ann_force_exact");
+  vs.exact = irs::GetBoolSetting(context, "sdb_ann_force_exact");
   vs.rescore_width = AnnRescoreWidth(context, vs);
 }
 
@@ -635,13 +642,13 @@ bool ScanBindData::IsPointRead() const {
   return PinsKeyValue(*this, KeyKinds::All);
 }
 
-duckdb::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
+std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   duckdb::ClientContext& context) const {
   if (ts_dict.Active()) {
     return TsDictEstimation(context, *this);
   }
   if (PinsKeyValue(*this, KeyKinds::Unique)) {
-    return duckdb::make_uniq<duckdb::NodeStatistics>(1, 1);
+    return std::make_unique<duckdb::NodeStatistics>(1, 1);
   }
   const auto live = Read(context).version->LiveDocs();
   const auto* filter = search.filter.get();
@@ -650,19 +657,20 @@ duckdb::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
                                       KeyTermFields(*this, KeyKinds::Unique))
            : live;
   if (IsPointRead()) {
-    return duckdb::make_uniq<duckdb::NodeStatistics>(estimate);
+    return std::make_unique<duckdb::NodeStatistics>(estimate);
   }
-  return duckdb::make_uniq<duckdb::NodeStatistics>(estimate, live);
+  return std::make_unique<duckdb::NodeStatistics>(estimate, live);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
+std::unique_ptr<duckdb::FunctionData> ScanBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  duckdb::vector<duckdb::Identifier> path;
+  std::vector<duckdb::Identifier> path;
+  path.reserve(input.inputs.size());
   for (const auto& part : input.inputs) {
     path.emplace_back(part.GetValue<std::string>());
   }
@@ -702,10 +710,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
   return data;
 }
 
-duckdb::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
-                                            const duckdb::Identifier& catalog,
-                                            duckdb::idx_t oid,
-                                            ScanEntryKind kind) {
+std::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
+                                         const duckdb::Identifier& catalog,
+                                         duckdb::idx_t oid,
+                                         ScanEntryKind kind) {
   auto& base =
     duckdb::Catalog::GetCatalog(context, catalog).Cast<catalog::BaseCatalog>();
   auto entry = base.LookupOid(base.GetCatalogTransaction(context), oid);
@@ -722,7 +730,7 @@ duckdb::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
 
 duckdb::TableFunction BindSearchTableScan(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
+  std::unique_ptr<duckdb::FunctionData>& bind_data) {
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
@@ -792,8 +800,8 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
       optimizer::SubstituteParameters(e->Copy(), /*with_values=*/true));
   };
   DeferredBuild out;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> conjuncts;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> index_only;
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
+  std::vector<std::unique_ptr<duckdb::Expression>> index_only;
   conjuncts.reserve(claim.conjuncts.size());
   const bool keeps_columns =
     scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments();
@@ -812,11 +820,11 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
       row.types.push_back(ref->GetReturnType());
     }
     row.filter =
-      duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(form->expr));
+      std::make_unique<duckdb::ExpressionFilter>(std::move(form->expr));
     out.dual_filters.push_back(std::move(row));
     return true;
   };
-  const auto to_index = [&](duckdb::unique_ptr<duckdb::Expression> conjunct) {
+  const auto to_index = [&](std::unique_ptr<duckdb::Expression> conjunct) {
     if (keeps_columns && !keep_column_form(*conjunct)) {
       index_only.push_back(conjunct->Copy());
     }

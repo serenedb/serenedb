@@ -5,10 +5,10 @@
 
 namespace duckdb {
 
-void LookupTaskOutput::ResetFound(ClientContext &context, const vector<LogicalType> &types, idx_t count) {
+void LookupTaskOutput::ResetFound(ClientContext &context, const std::vector<LogicalType> &types, idx_t count) {
 	if (found.ColumnCount() == 0 || found.GetCapacity() < count) {
 		found.Destroy();
-		found.Initialize(context, types, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		found.Initialize(context, types, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		found_rows.resize(found.GetCapacity());
 	}
 	found.Reset();
@@ -29,7 +29,7 @@ namespace {
 
 class LookupTask : public BaseExecutorTask {
 public:
-	LookupTask(TaskExecutor &executor, idx_t task, idx_t count, atomic<idx_t> &next,
+	LookupTask(TaskExecutor &executor, idx_t task, idx_t count, std::atomic<idx_t> &next,
 	           const std::function<void(idx_t, idx_t)> &step)
 	    : BaseExecutorTask(executor), task(task), count(count), next(next), step(step) {
 	}
@@ -43,24 +43,25 @@ public:
 		return next < count ? TaskExecutionResult::TASK_NOT_FINISHED : TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "LookupTask";
 	}
 
 private:
 	idx_t task;
 	idx_t count;
-	atomic<idx_t> &next;
+	std::atomic<idx_t> &next;
 	const std::function<void(idx_t, idx_t)> &step;
 };
 
 } // namespace
 
-void RunLookupTasks(ClientContext &context, idx_t tasks, idx_t count, const std::function<void(idx_t, idx_t)> &step) {
-	TaskExecutor executor(context);
-	atomic<idx_t> next {0};
+void RunLookupTasks(ClientContext &context, idx_t tasks, idx_t count, const std::function<void(idx_t, idx_t)> &step,
+                    TaskSchedulerType pool) {
+	TaskExecutor executor(context, pool);
+	std::atomic<idx_t> next {0};
 	for (idx_t t = 0; t < tasks; t++) {
-		executor.ScheduleTask(make_uniq<LookupTask>(executor, t, count, next, step));
+		executor.ScheduleTask(std::make_unique<LookupTask>(executor, t, count, next, step));
 	}
 	executor.WorkOnTasks();
 }

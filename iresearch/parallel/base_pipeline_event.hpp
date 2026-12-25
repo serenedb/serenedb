@@ -16,7 +16,7 @@ namespace duckdb {
 //! A BasePipelineEvent is used as the basis of any event that belongs to a specific pipeline
 class BasePipelineEvent : public Event {
 public:
-	explicit BasePipelineEvent(shared_ptr<Pipeline> pipeline);
+	explicit BasePipelineEvent(std::shared_ptr<Pipeline> pipeline);
 	explicit BasePipelineEvent(Pipeline &pipeline);
 
 	void PrintPipeline() override {
@@ -24,7 +24,7 @@ public:
 	}
 
 	//! The pipeline that this event belongs to
-	shared_ptr<Pipeline> pipeline;
+	std::shared_ptr<Pipeline> pipeline;
 };
 
 } // namespace duckdb

@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
@@ -14,17 +13,17 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 
 namespace duckdb {
 
-unique_ptr<ParquetAnalyzeSchemaState> VariantColumnWriter::AnalyzeSchemaInit() {
+std::unique_ptr<ParquetAnalyzeSchemaState> VariantColumnWriter::AnalyzeSchemaInit() {
 	if (child_writers.size() == 2 && !is_analyzed) {
-		return make_uniq<VariantAnalyzeSchemaState>();
+		return std::make_unique<VariantAnalyzeSchemaState>();
 	}
 	//! Variant is already shredded explicitly, no need to analyze
 	return nullptr;
@@ -43,7 +42,7 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData &state, UnifiedVariantVecto
 
 	if (type_id == VariantLogicalType::OBJECT) {
 		if (!state.object_data) {
-			state.object_data = make_uniq<ObjectAnalyzeData>();
+			state.object_data = std::make_unique<ObjectAnalyzeData>();
 		}
 		auto &object_data = *state.object_data;
 
@@ -53,12 +52,12 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData &state, UnifiedVariantVecto
 			auto child_key_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
 
 			auto &key = variant.GetKey(row, child_key_index);
-			auto &child_state = object_data.fields[key.GetString()];
+			auto &child_state = object_data.fields[key.AsView()];
 			AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
 		}
 	} else if (type_id == VariantLogicalType::ARRAY) {
 		if (!state.array_data) {
-			state.array_data = make_uniq<ArrayAnalyzeData>();
+			state.array_data = std::make_unique<ArrayAnalyzeData>();
 		}
 		auto &array_data = *state.array_data;
 		auto nested_data = VariantUtils::DecodeNestedData(variant, row, values_index);

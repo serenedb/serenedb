@@ -13,7 +13,7 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/catalog/schema_info.hpp"
 #include "iresearch/catalog/similar_catalog_entry.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/transaction/transaction.hpp"
 
 namespace duckdb {
@@ -53,26 +53,26 @@ public:
 public:
 	SchemaCatalogEntry(Catalog &catalog, CreateSchemaInfo &info,
 	                   optional_ptr<SchemaCatalogEntry> parent_schema = nullptr,
-	                   shared_ptr<SchemaInfo> schema_info = nullptr);
+	                   std::shared_ptr<SchemaInfo> schema_info = nullptr);
 	~SchemaCatalogEntry() override;
 
 public:
-	unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
 
 	//! The full path of this schema (its parent chain outermost first, ending with this schema's own name)
-	vector<Identifier> GetSchemaPath() const;
+	std::vector<Identifier> GetSchemaPath() const;
 	//! The path of the schemas containing this one, empty for a top-level schema
-	vector<Identifier> GetParentSchemaPath() const;
-	vector<Identifier> GetParentSchemaPath(CatalogTransaction transaction) const;
+	std::vector<Identifier> GetParentSchemaPath() const;
+	std::vector<Identifier> GetParentSchemaPath(CatalogTransaction transaction) const;
 	idx_t ParentSchemaOid() const override {
 		return schema_info->parent ? schema_info->parent->oid : 0;
 	}
 	//! The schema path formatted as a SQL name, without the catalog.
-	DUCKDB_API string GetSchemaName() const;
+	DUCKDB_API std::string GetSchemaName() const;
 	//! The fully qualified name of an entry in this schema: [catalog, schema path..., entry_name]
 	QualifiedName GetQualifiedName(const Identifier &entry_name) const;
 
-	const shared_ptr<SchemaInfo> &GetSchemaInfo() const {
+	const std::shared_ptr<SchemaInfo> &GetSchemaInfo() const {
 		return schema_info;
 	}
 
@@ -90,7 +90,7 @@ public:
 	//! Visit the committed schema tree in the same order.
 	DUCKDB_API void ScanSchemaTree(const std::function<void(SchemaCatalogEntry &)> &callback);
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 
 	//! Creates an index with the given name in the schema
 	virtual optional_ptr<CatalogEntry> CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,
@@ -143,7 +143,7 @@ public:
 	//! Lookup an entry in the schema
 	DUCKDB_API virtual optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction,
 	                                                          const EntryLookupInfo &lookup_info) = 0;
-	DUCKDB_API virtual SimilarCatalogEntry GetSimilarEntry(CatalogTransaction transaction,
+	DUCKDB_API SimilarCatalogEntry GetSimilarEntry(CatalogTransaction transaction,
 	                                                       const EntryLookupInfo &lookup_info);
 
 	DUCKDB_API optional_ptr<CatalogEntry> GetEntry(CatalogTransaction transaction, CatalogType type,
@@ -160,6 +160,6 @@ public:
 	CatalogTransaction GetCatalogTransaction(ClientContext &context);
 
 protected:
-	shared_ptr<SchemaInfo> schema_info;
+	std::shared_ptr<SchemaInfo> schema_info;
 };
 } // namespace duckdb

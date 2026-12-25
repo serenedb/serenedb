@@ -11,10 +11,13 @@
 #include "iresearch/common/types/vector_buffer.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
+
+#include <absl/strings/str_join.h>
+#include <ranges>
 
 namespace duckdb {
 
@@ -122,21 +125,15 @@ void VectorBuffer::SetVectorType(VectorType vector_type) {
 	throw InternalException("VectorBuffer does not support SetVectorType");
 }
 
-string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
+std::string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
-	string retval;
-	for (idx_t i = 0; i < count; i++) {
-		retval += GetValue(type, i).ToString();
-		if (i < count - 1) {
-			retval += ", ";
-		}
-	}
-	return retval;
+	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ",
+	                     [&](std::string *out, idx_t i) { out->append(GetValue(type, i).ToString()); });
 }
 
-string VectorBuffer::ToString(const LogicalType &type) const {
+std::string VectorBuffer::ToString(const LogicalType &type) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
@@ -161,7 +158,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, V
 	case VectorType::SHREDDED_VECTOR:
 		return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
 	default:
-		throw SerializationException("Unsupported vector type %s for deserialization", EnumUtil::ToString(vector_type));
+		throw SerializationException("Unsupported vector type %s for deserialization", magic_enum::enum_name(vector_type));
 	}
 }
 
@@ -307,8 +304,8 @@ void VectorBuffer::Copy(const Vector &source_p, const SelectionVector &source_se
 	}
 	// traverse vector types until we have a flat / constant vector as source
 	SelectionVector owned_sel;
-	const_reference<SelectionVector> sel_ref(source_sel);
-	const_reference<Vector> source_ref(source_p);
+	std::reference_wrapper<const SelectionVector> sel_ref(source_sel);
+	std::reference_wrapper<const Vector> source_ref(source_p);
 	bool finished = false;
 	while (!finished) {
 		auto &source = source_ref.get();

@@ -1,8 +1,13 @@
 #include "iresearch/parser/tableref/joinref.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <array>
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -22,71 +27,46 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
 	}
 }
 
-string JoinRef::ToString() const {
-	string result;
-	if (!is_implicit) {
-		result += "(";
-	}
-	result += left->ToString() + " ";
-	switch (ref_type) {
-	case JoinRefType::REGULAR:
-		if (JoinTypeUsesStandardSyntax(type)) {
-			result += EnumUtil::ToString(type) + " JOIN ";
-		} else {
-			result += "JOIN BY (TYPE " + EnumUtil::ToString(type) + ") ";
-		}
-		break;
-	case JoinRefType::NATURAL:
-		result += "NATURAL ";
-		result += EnumUtil::ToString(type) + " JOIN ";
-		break;
-	case JoinRefType::ASOF:
-		result += "ASOF ";
-		result += EnumUtil::ToString(type) + " JOIN ";
-		break;
-	case JoinRefType::CROSS:
-		result += is_implicit ? ", " : "CROSS JOIN ";
-		break;
-	case JoinRefType::POSITIONAL:
-		result += "POSITIONAL JOIN ";
-		break;
-	case JoinRefType::DEPENDENT:
-		result += "DEPENDENT JOIN ";
-		break;
-	case JoinRefType::NEAREST:
-		result += EnumUtil::ToString(type) + " JOIN ";
-		break;
-	}
-	result += right->ToString();
-	if (ref_type == JoinRefType::NEAREST) {
-		result += nearest_approx ? " APPROX" : " EXACT";
-		result += " NEAREST " + to_string(nearest_count);
-		result += nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ";
-		result += ranking_expression->ToString();
-		if (!is_implicit) {
-			result += ")";
-		}
-		return result;
-	}
-	if (condition) {
-		D_ASSERT(using_columns.empty());
-		result += " ON (";
-		result += condition->ToString();
-		result += ")";
-	} else if (!using_columns.empty()) {
-		result += " USING (";
-		for (idx_t i = 0; i < using_columns.size(); i++) {
-			if (i > 0) {
-				result += ", ";
+std::string JoinRef::ToString() const {
+	const auto type_name = magic_enum::enum_name(type);
+	const auto [join_prefix, join_type, join_suffix] = [&]() -> std::array<std::string_view, 3> {
+		switch (ref_type) {
+		case JoinRefType::REGULAR:
+			if (JoinTypeUsesStandardSyntax(type)) {
+				return {"", type_name, " JOIN "};
 			}
-			result += SQLIdentifier(using_columns[i]);
+			return {"JOIN BY (TYPE ", type_name, ") "};
+		case JoinRefType::NATURAL:
+			return {"NATURAL ", type_name, " JOIN "};
+		case JoinRefType::ASOF:
+			return {"ASOF ", type_name, " JOIN "};
+		case JoinRefType::CROSS:
+			return {"", "", is_implicit ? ", " : "CROSS JOIN "};
+		case JoinRefType::POSITIONAL:
+			return {"", "", "POSITIONAL JOIN "};
+		case JoinRefType::DEPENDENT:
+			return {"", "", "DEPENDENT JOIN "};
+		case JoinRefType::NEAREST:
+			return {"", type_name, " JOIN "};
 		}
-		result += ")";
+		return {};
+	}();
+	if (ref_type == JoinRefType::NEAREST) {
+		return absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ", join_prefix, join_type, join_suffix,
+		                    right->ToString(), nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
+		                    nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
+		                    ranking_expression->ToString(), is_implicit ? "" : ")");
 	}
-	if (!is_implicit) {
-		result += ")";
-	}
-	return result;
+	D_ASSERT(!condition || using_columns.empty());
+	const bool has_using = !condition && !using_columns.empty();
+	return absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ", join_prefix, join_type, join_suffix,
+	                    right->ToString(),
+	                    condition   ? " ON ("
+	                    : has_using ? " USING ("
+	                                : "",
+	                    condition ? condition->ToString() : std::string(),
+	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : std::string(),
+	                    condition || has_using ? ")" : "", is_implicit ? "" : ")");
 }
 
 bool JoinRef::Equals(const TableRef &other_p) const {
@@ -108,12 +88,13 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 	}
 	return left->Equals(*other.left) && right->Equals(*other.right) &&
 	       ParsedExpression::Equals(condition, other.condition) &&
-	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type;
+	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type &&
+	       ref_type == other.ref_type;
 }
 
-unique_ptr<TableRef> JoinRef::Copy() {
+std::unique_ptr<TableRef> JoinRef::Copy() {
 	StackDepth::Check();
-	auto copy = make_uniq<JoinRef>(ref_type);
+	auto copy = std::make_unique<JoinRef>(ref_type);
 	copy->left = left->Copy();
 	copy->right = right->Copy();
 	if (condition) {
@@ -121,7 +102,6 @@ unique_ptr<TableRef> JoinRef::Copy() {
 	}
 	copy->type = type;
 	copy->ref_type = ref_type;
-	copy->alias = alias;
 	copy->using_columns = using_columns;
 	copy->delim_flipped = delim_flipped;
 	for (auto &col : duplicate_eliminated_columns) {
@@ -134,19 +114,8 @@ unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_count = nearest_count;
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
+	CopyProperties(*copy);
 	return std::move(copy);
-}
-
-JoinRefType JoinRef::SerializedRefType(Serializer &serializer) const {
-	// The NEAREST properties are only written from v2.0.0 onwards - rather than silently dropping them (and turning
-	// the join into something else entirely), refuse to serialize to an older storage version
-	if (ref_type == JoinRefType::NEAREST && !serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		throw SerializationException(
-		    "Cannot serialize a NEAREST BY join to storage version \"%s\" - NEAREST BY requires storage version "
-		    "\"v2.0.0\" or newer",
-		    serializer.GetOptions().storage_compatibility.duckdb_version);
-	}
-	return ref_type;
 }
 
 } // namespace duckdb

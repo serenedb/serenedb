@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
@@ -24,7 +25,6 @@ enum class QueryNodeType : uint8_t {
 	SET_OPERATION_NODE = 2,
 	BOUND_SUBQUERY_NODE = 3,
 	RECURSIVE_CTE_NODE = 4,
-	CTE_NODE = 5,
 	UPDATE_QUERY_NODE = 7,
 	DELETE_QUERY_NODE = 8,
 	INSERT_QUERY_NODE = 9,
@@ -38,10 +38,10 @@ class CommonTableExpressionMap {
 public:
 	CommonTableExpressionMap();
 
-	InsertionOrderPreservingMap<unique_ptr<CommonTableExpressionInfo>, Identifier, identifier_map_t<idx_t>> map;
+	InsertionOrderPreservingMap<std::unique_ptr<CommonTableExpressionInfo>, Identifier, identifier_map_t<idx_t>> map;
 
 public:
-	string ToString() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const;
 	static CommonTableExpressionMap Deserialize(Deserializer &deserializer);
@@ -57,23 +57,24 @@ public:
 	//! The type of the query node, either SetOperation or Select
 	QueryNodeType type;
 	//! The set of result modifiers associated with this query node
-	vector<unique_ptr<ResultModifier>> modifiers;
+	std::vector<std::unique_ptr<ResultModifier>> modifiers;
 	//! CTEs (used by SelectNode and SetOperationNode)
 	CommonTableExpressionMap cte_map;
 
 public:
 	//! Convert the query node to a string
-	virtual string ToString() const = 0;
+	virtual std::string ToString() const = 0;
 
 	virtual bool Equals(const QueryNode *other) const;
 
 	//! Create a copy of this QueryNode
-	virtual unique_ptr<QueryNode> Copy() const = 0;
+	virtual std::unique_ptr<QueryNode> Copy() const = 0;
 
-	string ResultModifiersToString() const;
+	std::string WithResultModifiers(std::string text) const;
+	static std::string SelectListToString(const std::vector<std::unique_ptr<ParsedExpression>> &select_list);
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 
 protected:
 	//! Copy base QueryNode properties from another expression to this one,

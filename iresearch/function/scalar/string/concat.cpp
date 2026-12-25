@@ -11,6 +11,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -26,7 +30,7 @@ struct ConcatFunctionData : public FunctionData {
 
 public:
 	bool Equals(const FunctionData &other_p) const override;
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 };
 
 bool ConcatFunctionData::Equals(const FunctionData &other_p) const {
@@ -34,16 +38,16 @@ bool ConcatFunctionData::Equals(const FunctionData &other_p) const {
 	return return_type == other.return_type && is_operator == other.is_operator;
 }
 
-unique_ptr<FunctionData> ConcatFunctionData::Copy() const {
-	return make_uniq<ConcatFunctionData>(return_type, is_operator);
+std::unique_ptr<FunctionData> ConcatFunctionData::Copy() const {
+	return std::make_unique<ConcatFunctionData>(return_type, is_operator);
 }
 
 void StringConcatFunction(DataChunk &args, Vector &result, bool null_if_any_null) {
 	// iterate over the vectors to count how large the final string will be
 	idx_t constant_lengths = 0;
 	bool constant_null = false;
-	vector<idx_t> result_lengths(args.size(), 0);
-	vector<bool> row_null(null_if_any_null ? args.size() : 0, false);
+	std::vector<idx_t> result_lengths(args.size(), 0);
+	std::vector<bool> row_null(null_if_any_null ? args.size() : 0, false);
 	for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
 		const auto &input = args.data[col_idx];
 		D_ASSERT(input.GetType().InternalType() == PhysicalType::VARCHAR);
@@ -134,15 +138,25 @@ void StringConcatFunction(DataChunk &args, Vector &result, bool null_if_any_null
 	}
 }
 
+string_t ConcatInlined(const string_t &a, const string_t &b) {
+	D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
+	constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
+	const auto appended = std::bit_cast<__uint128_t>(b) >> LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
+	return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() + appended);
+}
+
 void ConcatOperator(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t a, string_t b) {
-		    auto a_data = a.GetData();
-		    auto b_data = b.GetData();
+	    args.data[0], args.data[1], result, [&](const string_t &a, const string_t &b) {
 		    auto a_length = a.GetSize();
 		    auto b_length = b.GetSize();
 
 		    auto target_length = a_length + b_length;
+		    if (target_length <= string_t::INLINE_LENGTH) {
+			    return ConcatInlined(a, b);
+		    }
+		    auto a_data = a.GetData();
+		    auto b_data = b.GetData();
 		    auto target = StringVector::EmptyString(result, target_length);
 		    auto target_data = target.GetDataWriteable();
 
@@ -164,7 +178,7 @@ struct ListConcatInputData {
 };
 
 template <class T>
-void ListConcatTyped(const vector<ListConcatInputData> &input_data, const vector<bool> &row_invalid, Vector &result,
+void ListConcatTyped(const std::vector<ListConcatInputData> &input_data, const std::vector<bool> &row_invalid, Vector &result,
                      idx_t count) {
 	idx_t total = 0;
 	for (idx_t r = 0; r < count; r++) {
@@ -178,7 +192,7 @@ void ListConcatTyped(const vector<ListConcatInputData> &input_data, const vector
 			}
 		}
 	}
-	vector<VectorIterator<T>> child_values;
+	std::vector<VectorIterator<T>> child_values;
 	child_values.reserve(input_data.size());
 	for (auto &input : input_data) {
 		child_values.emplace_back(input.child_vec.template Values<T>());
@@ -228,7 +242,7 @@ void ListConcatTyped(const vector<ListConcatInputData> &input_data, const vector
 void ListConcatFunction(DataChunk &args, ExpressionState &state, Vector &result, bool is_operator) {
 	auto count = args.size();
 
-	vector<ListConcatInputData> input_data;
+	std::vector<ListConcatInputData> input_data;
 	for (const auto &input : args.data) {
 		if (!is_operator && input.GetType().id() == LogicalTypeId::SQLNULL) {
 			// LIST_CONCAT ignores NULL values
@@ -238,7 +252,7 @@ void ListConcatFunction(DataChunk &args, ExpressionState &state, Vector &result,
 	}
 
 	// the || operator yields NULL when every input is NULL, while list_concat skips NULLs
-	vector<bool> row_invalid(count, is_operator);
+	std::vector<bool> row_invalid(count, is_operator);
 	if (is_operator) {
 		for (auto &input : input_data) {
 			for (idx_t r = 0; r < count; r++) {
@@ -329,8 +343,8 @@ void SetArgumentType(BoundScalarFunction &bound_function, const LogicalType &typ
 	bound_function.SetReturnType(type);
 }
 
-unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunction &bound_function,
-                                        vector<unique_ptr<Expression>> &arguments, bool is_operator) {
+std::unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunction &bound_function,
+                                        std::vector<std::unique_ptr<Expression>> &arguments, bool is_operator) {
 	LogicalType child_type = LogicalType::SQLNULL;
 	bool all_null = true;
 	for (auto &arg : arguments) {
@@ -351,17 +365,13 @@ unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunct
 			next_type = ArrayType::GetChildType(return_type);
 			break;
 		default: {
-			string type_list;
+			std::string type_list;
 			for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
-				if (!type_list.empty()) {
-					if (arg_idx + 1 == arguments.size()) {
-						// last argument
-						type_list += " and ";
-					} else {
-						type_list += ", ";
-					}
-				}
-				type_list += arguments[arg_idx]->GetReturnType().ToString();
+				absl::StrAppend(&type_list,
+				                type_list.empty()                    ? ""
+				                : arg_idx + 1 == arguments.size() ? " and "
+				                                                    : ", ",
+				                arguments[arg_idx]->GetReturnType().ToString());
 			}
 			throw BinderException(*arg, "Cannot concatenate types %s - an explicit cast is required", type_list);
 		}
@@ -375,16 +385,16 @@ unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunct
 	if (all_null) {
 		// all arguments are NULL
 		SetArgumentType(bound_function, LogicalTypeId::SQLNULL);
-		return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+		return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 	}
 	auto list_type = LogicalType::LIST(child_type);
 
 	SetArgumentType(bound_function, list_type);
-	return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+	return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 }
 
-unique_ptr<FunctionData> BindConcatFunctionInternal(ClientContext &context, BoundScalarFunction &bound_function,
-                                                    vector<unique_ptr<Expression>> &arguments, bool is_operator) {
+std::unique_ptr<FunctionData> BindConcatFunctionInternal(ClientContext &context, BoundScalarFunction &bound_function,
+                                                    std::vector<std::unique_ptr<Expression>> &arguments, bool is_operator) {
 	bool list_concat = false;
 	bool all_null = true;
 	bool has_unknown = false;
@@ -425,41 +435,41 @@ unique_ptr<FunctionData> BindConcatFunctionInternal(ClientContext &context, Boun
 	if (all_null) {
 		if (is_operator) {
 			SetArgumentType(bound_function, LogicalTypeId::SQLNULL);
-			return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+			return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 		}
 
 		const auto &func_args = bound_function.GetArguments();
 		if (!func_args.empty() &&
 		    (func_args[0].id() == LogicalTypeId::LIST || func_args[0].id() == LogicalTypeId::ARRAY)) {
 			SetArgumentType(bound_function, LogicalTypeId::SQLNULL);
-			return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+			return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 		}
 
 		SetArgumentType(bound_function, LogicalTypeId::VARCHAR);
-		return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+		return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 	}
 	auto return_type = all_blob && has_blob ? LogicalType::BLOB : LogicalType::VARCHAR;
 
 	// we can now assume that the input is a string or castable to a string
 	SetArgumentType(bound_function, return_type);
-	return make_uniq<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
+	return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(), is_operator);
 }
 
-unique_ptr<FunctionData> BindConcatFunction(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindConcatFunction(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	return BindConcatFunctionInternal(context, bound_function, arguments, false);
 }
 
-unique_ptr<FunctionData> BindConcatOperator(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindConcatOperator(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	return BindConcatFunctionInternal(context, bound_function, arguments, true);
 }
 
-unique_ptr<BaseStatistics> ListConcatStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ListConcatStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto stats = child_stats[0].ToUnique();
 	for (idx_t i = 1; i < child_stats.size(); i++) {

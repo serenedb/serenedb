@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-PhysicalPositionalJoin::PhysicalPositionalJoin(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalPositionalJoin::PhysicalPositionalJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperator &left, PhysicalOperator &right,
                                                idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::POSITIONAL_JOIN, std::move(types), estimated_cardinality) {
@@ -27,7 +27,7 @@ public:
 
 	ColumnDataCollection rhs;
 	ColumnDataAppendState append_state;
-	mutex rhs_lock;
+	absl::Mutex rhs_lock;
 
 	bool initialized;
 	ColumnDataScanState scan_state;
@@ -35,7 +35,7 @@ public:
 	idx_t source_count;
 	idx_t source_offset;
 	bool exhausted;
-	atomic<idx_t> rows_scanned;
+	std::atomic<idx_t> rows_scanned;
 
 	void InitializeScan();
 	idx_t Refill();
@@ -44,14 +44,14 @@ public:
 	void GetData(DataChunk &output);
 };
 
-unique_ptr<GlobalSinkState> PhysicalPositionalJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<PositionalJoinGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalPositionalJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<PositionalJoinGlobalState>(context, *this);
 }
 
 SinkResultType PhysicalPositionalJoin::Sink(ExecutionContext &context, DataChunk &chunk,
                                             OperatorSinkInput &input) const {
 	auto &sink = input.global_state.Cast<PositionalJoinGlobalState>();
-	lock_guard<mutex> client_guard(sink.rhs_lock);
+	absl::MutexLock client_guard(sink.rhs_lock);
 	sink.rhs.Append(sink.append_state, chunk);
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -107,7 +107,7 @@ idx_t PositionalJoinGlobalState::CopyData(DataChunk &output, const idx_t count, 
 		for (idx_t target_offset = 0; target_offset < count;) {
 			const auto needed = count - target_offset;
 			const auto available = exhausted ? needed : (source_count - source_offset);
-			const auto copy_count = MinValue(needed, available);
+			const auto copy_count = std::min(needed, available);
 			const auto source_end = source_offset + copy_count;
 			for (idx_t i = 0; i < source.ColumnCount(); ++i) {
 				VectorOperations::Copy(source.data[i], output.data[col_offset + i], source_end, source_offset,
@@ -123,7 +123,7 @@ idx_t PositionalJoinGlobalState::CopyData(DataChunk &output, const idx_t count, 
 }
 
 void PositionalJoinGlobalState::Execute(DataChunk &input, DataChunk &output) {
-	lock_guard<mutex> client_guard(rhs_lock);
+	absl::MutexLock client_guard(rhs_lock);
 
 	// Reference the input and assume it will be full
 	const auto col_offset = input.ColumnCount();
@@ -139,7 +139,7 @@ void PositionalJoinGlobalState::Execute(DataChunk &input, DataChunk &output) {
 
 	output.SetChildCardinality(count);
 	const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-	rows_scanned.store(scanned + MinValue(count, rhs.Count() - scanned), std::memory_order_relaxed);
+	rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned), std::memory_order_relaxed);
 }
 
 OperatorResultType PhysicalPositionalJoin::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -153,7 +153,7 @@ OperatorResultType PhysicalPositionalJoin::Execute(ExecutionContext &context, Da
 // Source
 //===--------------------------------------------------------------------===//
 void PositionalJoinGlobalState::GetData(DataChunk &output) {
-	lock_guard<mutex> client_guard(rhs_lock);
+	absl::MutexLock client_guard(rhs_lock);
 
 	InitializeScan();
 	Refill();
@@ -166,7 +166,7 @@ void PositionalJoinGlobalState::GetData(DataChunk &output) {
 
 	//	LHS is all NULL
 	const auto col_offset = output.ColumnCount() - source.ColumnCount();
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, source_count - source_offset);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, source_count - source_offset);
 	for (idx_t i = 0; i < col_offset; ++i) {
 		auto &vec = output.data[i];
 		ConstantVector::SetNull(vec, count_t(count));
@@ -176,7 +176,7 @@ void PositionalJoinGlobalState::GetData(DataChunk &output) {
 	CopyData(output, count, col_offset);
 	output.SetChildCardinality(count);
 	const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-	rows_scanned.store(scanned + MinValue(count, rhs.Count() - scanned), std::memory_order_relaxed);
+	rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned), std::memory_order_relaxed);
 }
 
 SourceResultType PhysicalPositionalJoin::GetDataInternal(ExecutionContext &context, DataChunk &result,
@@ -190,7 +190,7 @@ SourceResultType PhysicalPositionalJoin::GetDataInternal(ExecutionContext &conte
 ProgressData PhysicalPositionalJoin::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
 	auto &sink = sink_state->Cast<PositionalJoinGlobalState>();
 	ProgressData progress;
-	progress.total = double(MaxValue<idx_t>(sink.rhs.Count(), 1));
+	progress.total = double(std::max<idx_t>(sink.rhs.Count(), 1));
 	progress.done = sink.rhs.Count() == 0 ? 1.0 : double(sink.rows_scanned.load(std::memory_order_relaxed));
 	return progress;
 }
@@ -207,7 +207,7 @@ void PhysicalPositionalJoin::BuildPipelines(Pipeline &current, MetaPipeline &met
 	PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalPositionalJoin::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalPositionalJoin::GetSources() const {
 	auto result = children[0].get().GetSources();
 	if (IsSource()) {
 		result.push_back(*this);

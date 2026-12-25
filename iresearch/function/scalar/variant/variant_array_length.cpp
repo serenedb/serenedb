@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-static void WriteArrayLengthsResult(const optional<VariantNode> &node, VectorWriter<uint64_t> &length_writer) {
+static void WriteArrayLengthsResult(const std::optional<VariantNode> &node, VectorWriter<uint64_t> &length_writer) {
 	if (!node) {
 		length_writer.WriteNull();
 		return;

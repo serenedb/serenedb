@@ -16,7 +16,6 @@
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/common/enum_util.hpp"
 
 namespace duckdb {
 
@@ -25,15 +24,15 @@ public:
 	explicit SetOpAliasGatherer(SelectBindState &bind_state_p) : bind_state(bind_state_p) {
 	}
 
-	void GatherAliases(BoundStatement &stmt, const vector<idx_t> &reorder_idx);
-	void GatherSetOpAliases(SetOperationType setop_type, const vector<Identifier> &names,
-	                        vector<BoundStatement> &bound_children, const vector<idx_t> &reorder_idx);
+	void GatherAliases(BoundStatement &stmt, const std::vector<idx_t> &reorder_idx);
+	void GatherSetOpAliases(SetOperationType setop_type, const std::vector<Identifier> &names,
+	                        std::vector<BoundStatement> &bound_children, const std::vector<idx_t> &reorder_idx);
 
 private:
 	SelectBindState &bind_state;
 };
 
-void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const vector<idx_t> &reorder_idx) {
+void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const std::vector<idx_t> &reorder_idx) {
 	if (stmt.extra_info.setop_type != SetOperationType::NONE) {
 		GatherSetOpAliases(stmt.extra_info.setop_type, stmt.names, stmt.extra_info.bound_children, reorder_idx);
 		return;
@@ -78,8 +77,8 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const vector<idx_t>
 	}
 }
 
-void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const vector<Identifier> &stmt_names,
-                                            vector<BoundStatement> &bound_children, const vector<idx_t> &reorder_idx) {
+void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const std::vector<Identifier> &stmt_names,
+                                            std::vector<BoundStatement> &bound_children, const std::vector<idx_t> &reorder_idx) {
 	// create new reorder index
 	if (setop_type == SetOperationType::UNION_BY_NAME) {
 		auto &setop_names = stmt_names;
@@ -91,7 +90,7 @@ void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const v
 
 		// use new reorder index
 		for (auto &child : bound_children) {
-			vector<idx_t> new_reorder_idx;
+			std::vector<idx_t> new_reorder_idx;
 			auto &child_names = child.names;
 			for (idx_t col_idx = 0; col_idx < child_names.size(); col_idx++) {
 				auto &col_name = child_names[col_idx];
@@ -110,10 +109,10 @@ void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const v
 	}
 }
 
-static void GatherAliases(BoundSetOperationNode &root, vector<BoundStatement> &child_statements,
+static void GatherAliases(BoundSetOperationNode &root, std::vector<BoundStatement> &child_statements,
                           SelectBindState &bind_state) {
 	SetOpAliasGatherer gatherer(bind_state);
-	vector<idx_t> reorder_idx;
+	std::vector<idx_t> reorder_idx;
 	for (idx_t i = 0; i < root.names.size(); i++) {
 		reorder_idx.push_back(i);
 	}
@@ -122,7 +121,7 @@ static void GatherAliases(BoundSetOperationNode &root, vector<BoundStatement> &c
 
 void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 	D_ASSERT(result.setop_type == SetOperationType::UNION_BY_NAME);
-	vector<identifier_map_t<ProjectionIndex>> node_name_maps;
+	std::vector<identifier_map_t<ProjectionIndex>> node_name_maps;
 	identifier_set_t global_name_set;
 
 	// Build a name_map to use to check if a name exists
@@ -183,12 +182,6 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 				}
 			}
 		}
-		// compute the final type for each column
-		if (!CanContainNulls()) {
-			if (ExpressionBinder::ContainsNullType(result_type)) {
-				result_type = ExpressionBinder::ExchangeNullType(result_type);
-			}
-		}
 		result.types.push_back(result_type);
 	}
 
@@ -198,7 +191,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		return;
 	}
 	// If reorder is required, generate the expressions for each node
-	vector<vector<unique_ptr<Expression>>> reorder_expressions;
+	std::vector<std::vector<std::unique_ptr<Expression>>> reorder_expressions;
 	reorder_expressions.resize(result.bound_children.size());
 	for (idx_t i = 0; i < new_size; ++i) {
 		auto &col_name = result.names[i];
@@ -207,16 +200,16 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 			auto &child_name_map = node_name_maps[child_idx];
 			// check if the column exists in this child node
 			auto entry = child_name_map.find(col_name);
-			unique_ptr<Expression> expr;
+			std::unique_ptr<Expression> expr;
 			if (entry == child_name_map.end()) {
 				// the column does not exist - push a `NULL`
-				expr = make_uniq<BoundConstantExpression>(Value(result.types[i]));
+				expr = std::make_unique<BoundConstantExpression>(Value(result.types[i]));
 			} else {
 				// the column exists - reference it
 				auto col_idx_in_child = entry->second;
 				auto &child_col_type = child.types[col_idx_in_child];
 				auto root_idx = child.plan->GetRootIndex();
-				expr = make_uniq<BoundColumnRefExpression>(child_col_type, ColumnBinding(root_idx, col_idx_in_child));
+				expr = std::make_unique<BoundColumnRefExpression>(child_col_type, ColumnBinding(root_idx, col_idx_in_child));
 			}
 			reorder_expressions[child_idx].push_back(std::move(expr));
 		}
@@ -226,12 +219,12 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		auto &child = result.bound_children[child_idx];
 		auto &child_reorder_expressions = reorder_expressions[child_idx];
 		// if we have re-order expressions push a projection
-		vector<LogicalType> child_types;
+		std::vector<LogicalType> child_types;
 		for (auto &expr : child_reorder_expressions) {
 			child_types.push_back(expr->GetReturnType());
 		}
 		auto child_projection =
-		    make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(child_reorder_expressions));
+		    std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(child_reorder_expressions));
 		child_projection->children.push_back(std::move(child.plan));
 		child.plan = std::move(child_projection);
 		child.types = std::move(child_types);
@@ -271,8 +264,8 @@ static bool ModifiersReferenceColumns(const SetOperationNode &statement) {
 	return false;
 }
 
-static void GatherSetOpBinders(vector<BoundStatement> &children, vector<shared_ptr<Binder>> &binders,
-                               vector<reference<Binder>> &result) {
+static void GatherSetOpBinders(std::vector<BoundStatement> &children, std::vector<std::shared_ptr<Binder>> &binders,
+                               std::vector<std::reference_wrapper<Binder>> &result) {
 	for (auto &child_binder : binders) {
 		result.push_back(*child_binder);
 	}
@@ -334,11 +327,11 @@ static bool SetOpNeedsOrderWrap(const SetOperationNode &statement) {
 	return false;
 }
 
-static unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &statement) {
+static std::unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &statement) {
 	auto inner = statement.Copy();
 	auto &inner_setop = inner->Cast<SetOperationNode>();
-	auto outer = make_uniq<SelectNode>();
-	vector<unique_ptr<ResultModifier>> inner_modifiers;
+	auto outer = std::make_unique<SelectNode>();
+	std::vector<std::unique_ptr<ResultModifier>> inner_modifiers;
 	for (auto &modifier : inner_setop.modifiers) {
 		if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
 			inner_modifiers.push_back(std::move(modifier));
@@ -347,10 +340,10 @@ static unique_ptr<SelectNode> WrapSetOpForOrdering(const SetOperationNode &state
 		}
 	}
 	inner_setop.modifiers = std::move(inner_modifiers);
-	auto subquery = make_uniq<SelectStatement>();
+	auto subquery = std::make_unique<SelectStatement>();
 	subquery->node = std::move(inner);
-	outer->select_list.push_back(make_uniq<StarExpression>());
-	outer->from_table = make_uniq<SubqueryRef>(std::move(subquery));
+	outer->select_list.push_back(std::make_unique<StarExpression>());
+	outer->from_table = std::make_unique<SubqueryRef>(std::move(subquery));
 	return outer;
 }
 
@@ -375,7 +368,6 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	}
 	for (auto &child : statement.children) {
 		auto child_binder = Binder::CreateBinder(context, this);
-		child_binder->SetCanContainNulls(true);
 		if (statement.setop_type == SetOperationType::INTERSECT && statement.setop_all) {
 			child_binder->recursive_reference_scope = RecursiveReferenceScope::INTERSECT;
 		} else if (statement.setop_type == SetOperationType::EXCEPT &&
@@ -409,17 +401,12 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 				auto &child_types = result.bound_children[child_idx].types;
 				result_type = LogicalType::ForceMaxLogicalType(context, result_type, child_types[i]);
 			}
-			if (!CanContainNulls()) {
-				if (ExpressionBinder::ContainsNullType(result_type)) {
-					result_type = ExpressionBinder::ExchangeNullType(result_type);
-				}
-			}
 			result.types.push_back(result_type);
 		}
 	}
 
 	if (!statement.setop_all) {
-		statement.modifiers.insert(statement.modifiers.begin(), make_uniq<DistinctModifier>());
+		statement.modifiers.insert(statement.modifiers.begin(), std::make_unique<DistinctModifier>());
 		if (statement.setop_type == SetOperationType::UNION ||
 		    statement.setop_type == SetOperationType::UNION_BY_NAME) {
 			result.setop_all = true;
@@ -429,7 +416,7 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	SelectBindState bind_state;
 	if (!statement.modifiers.empty()) {
 		// handle the ORDER BY/DISTINCT clauses
-		vector<reference<Binder>> binders;
+		std::vector<std::reference_wrapper<Binder>> binders;
 		if (ModifiersReferenceColumns(statement)) {
 			GatherSetOpBinders(result.bound_children, result.child_binders, binders);
 			GatherAliases(result, result.bound_children, bind_state);

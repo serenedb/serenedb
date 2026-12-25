@@ -1,10 +1,13 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -16,6 +19,7 @@ static Value GetFieldIdValue(const IcebergColumnDefinition &column) {
 		return column_value;
 	}
 	child_list_t<Value> values;
+	values.reserve(column.GetChildCount() + 1);
 	values.emplace_back("__duckdb_field_id", std::move(column_value));
 	for (idx_t i = 0; i < column.GetChildCount(); i++) {
 		auto child = column.GetChild(i);
@@ -26,10 +30,11 @@ static Value GetFieldIdValue(const IcebergColumnDefinition &column) {
 
 } // namespace
 
-shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(const rest_api_objects::Schema &schema) {
-	auto res = make_shared_ptr<IcebergTableSchema>();
+std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(const rest_api_objects::Schema &schema) {
+	auto res = std::make_shared<IcebergTableSchema>();
 	D_ASSERT(schema.object_1.schema_id);
 	res->schema_id = *schema.object_1.schema_id;
+	irs::containers::ReserveMore(res->columns, schema.struct_type.fields.size());
 	for (auto &field : schema.struct_type.fields) {
 		res->columns.push_back(IcebergColumnDefinition::ParseStructField(*field));
 	}
@@ -50,8 +55,8 @@ rest_api_objects::Schema IcebergTableSchema::ToRESTObject() const {
 	return rest_api_objects::Schema::FromJSON(parsed_doc->GetRoot());
 }
 
-void IcebergTableSchema::PopulateSourceIdMap(unordered_map<uint64_t, ColumnIndex> &source_to_column_id,
-                                             const vector<unique_ptr<IcebergColumnDefinition>> &columns,
+void IcebergTableSchema::PopulateSourceIdMap(irs::containers::NodeHashMap<uint64_t, ColumnIndex> &source_to_column_id,
+                                             const std::vector<std::unique_ptr<IcebergColumnDefinition>> &columns,
                                              optional_ptr<ColumnIndex> parent) {
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &column = columns[i];
@@ -72,7 +77,7 @@ void IcebergTableSchema::PopulateSourceIdMap(unordered_map<uint64_t, ColumnIndex
 }
 
 const IcebergColumnDefinition &
-IcebergTableSchema::GetFromColumnIndex(const vector<unique_ptr<IcebergColumnDefinition>> &columns,
+IcebergTableSchema::GetFromColumnIndex(const std::vector<std::unique_ptr<IcebergColumnDefinition>> &columns,
                                        const ColumnIndex &column_index, idx_t depth) {
 	auto &child_indexes = column_index.GetChildIndexes();
 	auto &selected_index = depth ? child_indexes[depth - 1] : column_index;
@@ -94,8 +99,8 @@ IcebergTableSchema::GetFromColumnIndex(const vector<unique_ptr<IcebergColumnDefi
 	return GetFromColumnIndex(column->GetChildren(), column_index, depth + 1);
 }
 
-const unordered_map<uint64_t, ColumnIndex> &IcebergTableSchema::GetSourceIdMap() const {
-	lock_guard<mutex> guard(source_id_map_lock);
+const irs::containers::NodeHashMap<uint64_t, ColumnIndex> &IcebergTableSchema::GetSourceIdMap() const {
+	absl::MutexLock guard(source_id_map_lock);
 	if (!source_id_map_populated) {
 		PopulateSourceIdMap(source_to_column_id, columns, nullptr);
 		source_id_map_populated = true;
@@ -103,7 +108,7 @@ const unordered_map<uint64_t, ColumnIndex> &IcebergTableSchema::GetSourceIdMap()
 	return source_to_column_id;
 }
 
-optional<ColumnIndex> IcebergTableSchema::TryGetColumnIndexByFieldId(idx_t field_id) const {
+std::optional<ColumnIndex> IcebergTableSchema::TryGetColumnIndexByFieldId(idx_t field_id) const {
 	auto &source_to_column_id = GetSourceIdMap();
 	auto it = source_to_column_id.find(field_id);
 	if (it == source_to_column_id.end()) {
@@ -129,7 +134,7 @@ const IcebergColumnDefinition &IcebergTableSchema::GetColumnByFieldId(idx_t fiel
 }
 
 optional_ptr<const IcebergColumnDefinition>
-IcebergTableSchema::GetFromPath(const vector<Identifier> &path, optional_ptr<optional_idx> name_offset) const {
+IcebergTableSchema::GetFromPath(const std::vector<Identifier> &path, optional_ptr<optional_idx> name_offset) const {
 	D_ASSERT(!path.empty());
 
 	optional_ptr<const IcebergColumnDefinition> result;
@@ -143,7 +148,7 @@ IcebergTableSchema::GetFromPath(const vector<Identifier> &path, optional_ptr<opt
 	if (!result) {
 		return nullptr;
 	}
-	reference<const IcebergColumnDefinition> res(*result);
+	std::reference_wrapper<const IcebergColumnDefinition> res(*result);
 	for (idx_t i = 1; i < path.size(); i++) {
 		auto &column = res.get();
 		if (column.type.id() == LogicalTypeId::VARIANT) {
@@ -153,7 +158,7 @@ IcebergTableSchema::GetFromPath(const vector<Identifier> &path, optional_ptr<opt
 			}
 			throw InvalidInputException(
 			    "Column path %s points to child of variant column %s - but no name_offset is provided",
-			    StringUtil::Join(IdentifiersToStrings(path), "."), res.get().name);
+			    absl::StrJoin(path, ".", IdentifierNameFormatter()), res.get().name);
 		}
 		auto next_child = column.GetChild(path[i].GetIdentifierName());
 		if (!next_child) {
@@ -164,7 +169,7 @@ IcebergTableSchema::GetFromPath(const vector<Identifier> &path, optional_ptr<opt
 	return res.get();
 }
 
-optional_ptr<IcebergColumnDefinition> IcebergTableSchema::GetMutableFromPath(const vector<Identifier> &path,
+optional_ptr<IcebergColumnDefinition> IcebergTableSchema::GetMutableFromPath(const std::vector<Identifier> &path,
                                                                              optional_ptr<optional_idx> names_offset) {
 	auto res = GetFromPath(path, names_offset);
 	if (!res) {
@@ -176,24 +181,25 @@ optional_ptr<IcebergColumnDefinition> IcebergTableSchema::GetMutableFromPath(con
 }
 
 void IcebergTableSchema::InvalidateSourceIdMap() {
-	lock_guard<mutex> guard(source_id_map_lock);
+	absl::MutexLock guard(source_id_map_lock);
 	source_to_column_id.clear();
 	source_id_map_populated = false;
 }
 
-shared_ptr<IcebergTableSchema> IcebergTableSchema::Copy() const {
-	auto res = make_shared_ptr<IcebergTableSchema>();
+std::shared_ptr<IcebergTableSchema> IcebergTableSchema::Copy() const {
+	auto res = std::make_shared<IcebergTableSchema>();
 	res->schema_id = schema_id;
 	res->last_column_id = last_column_id;
 	res->identifier_field_ids = identifier_field_ids;
+	irs::containers::ReserveMore(res->columns, columns.size());
 	for (auto &column : columns) {
 		res->columns.push_back(column->Copy());
 	}
 	return res;
 }
 
-shared_ptr<IcebergTableSchema> IcebergTableSchema::RemoveColumn(const string &name, optional_idx &column_id) const {
-	auto res = make_shared_ptr<IcebergTableSchema>();
+std::shared_ptr<IcebergTableSchema> IcebergTableSchema::RemoveColumn(const std::string &name, optional_idx &column_id) const {
+	auto res = std::make_shared<IcebergTableSchema>();
 	res->schema_id = schema_id;
 	res->last_column_id = last_column_id;
 	res->identifier_field_ids = identifier_field_ids;
@@ -212,6 +218,7 @@ const LogicalType &IcebergTableSchema::GetColumnTypeFromFieldId(idx_t field_id) 
 }
 
 void IcebergTableSchema::GetFieldIdValues(child_list_t<Value> &values) const {
+	irs::containers::ReserveMore(values, columns.size());
 	for (auto &column : columns) {
 		values.emplace_back(column->name, GetFieldIdValue(*column));
 	}

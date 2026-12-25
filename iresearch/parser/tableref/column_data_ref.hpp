@@ -21,23 +21,23 @@ public:
 
 public:
 	explicit ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collection_p,
-	                       vector<Identifier> expected_names = vector<Identifier>());
+	                       std::vector<Identifier> expected_names = std::vector<Identifier>());
 
 public:
 	//! The set of expected names
-	vector<Identifier> expected_names;
+	std::vector<Identifier> expected_names;
 	//! (Optionally) the owned collection
 	optionally_owned_ptr<ColumnDataCollection> collection;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a ColumnDataRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 
 } // namespace duckdb

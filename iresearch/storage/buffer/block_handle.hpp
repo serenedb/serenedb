@@ -12,7 +12,8 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/file_buffer.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
+#include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -29,9 +30,10 @@ class BufferHandle;
 class BufferManager;
 class DatabaseInstance;
 class BlockHandle;
+class InterruptListeners;
 struct EvictionQueue;
 
-using BlockLock = unique_lock<mutex>;
+using BlockLock = std::unique_lock<absl::Mutex>;
 
 //! The name of the bytes a block holds, the same in every process that reads them: a copy of an evicted block that
 //! has a name outlives the block, and a later block with the same name reads it instead of fetching the bytes again
@@ -53,9 +55,9 @@ struct BlockCopyName {
 		return high == other.high && low == other.low;
 	}
 	//! 32 hex digits
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 	//! Parses what ToString returns, and nothing else
-	DUCKDB_API static bool TryParse(const string &text, BlockCopyName &result);
+	DUCKDB_API static bool TryParse(const std::string &text, BlockCopyName &result);
 };
 
 struct BlockCopyNameHash {
@@ -64,7 +66,7 @@ struct BlockCopyNameHash {
 	}
 };
 
-class ABSL_CACHELINE_ALIGNED BlockMemory : public enable_shared_from_this<BlockMemory> {
+class ABSL_CACHELINE_ALIGNED BlockMemory : public std::enable_shared_from_this<BlockMemory> {
 	friend class BufferPool;
 	friend struct EvictionQueue;
 
@@ -72,7 +74,7 @@ public:
 	BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, MemoryTag tag_p, idx_t block_alloc_size);
 	BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, MemoryTag tag_p, idx_t block_alloc_size,
 	            FileBufferType buffer_type_p, DestroyBufferUpon destroy_buffer_upon_p);
-	BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, MemoryTag tag_p, unique_ptr<FileBuffer> buffer_p,
+	BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, MemoryTag tag_p, std::unique_ptr<FileBuffer> buffer_p,
 	            DestroyBufferUpon destroy_buffer_upon_p, idx_t size_p, BufferPoolReservation &&reservation);
 	~BlockMemory();
 
@@ -92,6 +94,9 @@ public:
 	//! Locks the memory block.
 	BlockLock GetLock() {
 		return BlockLock(lock);
+	}
+	BlockLock TryGetLock() {
+		return BlockLock(lock, std::try_to_lock);
 	}
 	//! Verification-only: ensure that the lock matches this memory's lock.
 	void VerifyMutex(BlockLock &l) const {
@@ -164,6 +169,10 @@ public:
 		return loading.load(std::memory_order_acquire) != 0;
 	}
 	void WaitForLoad();
+	//! Waits until the block is not loading: false when [interrupts] fire first
+	bool WaitForLoad(InterruptListeners *interrupts);
+	//! Wakes the waits on the block's load so that each checks its interrupt again
+	void Kick();
 	void FinishLoad();
 	//! Adds a reader without the block lock, if the block is loaded.
 	bool TryPinLoaded() {
@@ -183,22 +192,25 @@ public:
 		return true;
 	}
 	//! Called once the block handle is gone: readers that remain keep the memory alive, the last one frees it.
-	void Orphan(BlockLock &l, const shared_ptr<BlockMemory> &self) {
+	void Orphan(BlockLock &l, const std::shared_ptr<BlockMemory> &self) {
 		VerifyMutex(l);
 		if (readers.fetch_or(ORPHANED, std::memory_order_seq_cst) & READERS) {
 			orphan_owner = self;
+		} else {
+			Release(l);
 		}
 	}
+	void Release(BlockLock &l);
 	//! Hands over the memory's ownership of itself, taken by the last reader of an orphaned block.
-	shared_ptr<BlockMemory> TakeOrphanOwner(BlockLock &l) {
+	std::shared_ptr<BlockMemory> TakeOrphanOwner(BlockLock &l) {
 		VerifyMutex(l);
 		return std::move(orphan_owner);
 	}
 	//! The block handle, while it exists.
-	shared_ptr<BlockHandle> GetOwner() const {
+	std::shared_ptr<BlockHandle> GetOwner() const {
 		return owner.lock();
 	}
-	void SetOwner(const shared_ptr<BlockHandle> &owner_p) {
+	void SetOwner(const std::shared_ptr<BlockHandle> &owner_p) {
 		owner = owner_p;
 	}
 	//! Returns the memory tag.
@@ -210,12 +222,12 @@ public:
 		return buffer_type;
 	}
 	//! Returns a reference to the unique file buffer pointer while holding the block lock.
-	unique_ptr<FileBuffer> &GetBuffer(BlockLock &l) {
+	std::unique_ptr<FileBuffer> &GetBuffer(BlockLock &l) {
 		VerifyMutex(l);
 		return GetBuffer();
 	}
 	//! Returns a reference to the unique file buffer pointer.
-	unique_ptr<FileBuffer> &GetBuffer() {
+	std::unique_ptr<FileBuffer> &GetBuffer() {
 		return buffer;
 	}
 	//! The buffer and its data, read on the reader word's cache line by a reader that pinned the loaded block.
@@ -226,7 +238,7 @@ public:
 		return loaded_data;
 	}
 	//! Sets the file buffer.
-	void SetBuffer(unique_ptr<FileBuffer> buffer_p) {
+	void SetBuffer(std::unique_ptr<FileBuffer> buffer_p) {
 		buffer = std::move(buffer_p);
 	}
 	//! Marks the block as used since eviction last passed it.
@@ -239,9 +251,9 @@ public:
 	bool TakeReferenced() {
 		return referenced.load(std::memory_order_relaxed) && referenced.exchange(false, std::memory_order_relaxed);
 	}
-	//! Whether the block is loaded and nobody pins it, read without the block lock.
+	//! Whether the block is loaded, has its handle and nobody pins it, read without the block lock.
 	bool IsUnpinnedAndLoaded() const {
-		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED)) == LOADED;
+		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED | ORPHANED)) == LOADED;
 	}
 	//! Set the buffer destruction policy.
 	void SetDestroyBufferUpon(DestroyBufferUpon destroy_buffer_upon_p) {
@@ -319,7 +331,7 @@ public:
 	//! The state here can change if the block lock is held.
 	//! However, this method does not hold the block lock.
 	bool CanUnload() const;
-	unique_ptr<FileBuffer> UnloadAndTakeBlock(BlockLock &l, QueryContext context = QueryContext());
+	std::unique_ptr<FileBuffer> UnloadAndTakeBlock(BlockLock &l, QueryContext context = QueryContext());
 	void Unload(BlockLock &l, QueryContext context = QueryContext());
 
 private:
@@ -328,28 +340,30 @@ private:
 	//! The block id of the block.
 	const block_id_t block_id;
 	//! The block-level lock.
-	mutex lock;
+	absl::Mutex lock;
 	//! Whether the block is loaded or unloaded.
-	atomic<BlockState> state;
+	std::atomic<BlockState> state;
 	//! The reader word, on a cache line of its own: concurrent readers of a block write it, and the fields they
 	//! read stay shared.
-	ABSL_CACHELINE_ALIGNED atomic<int32_t> readers;
+	ABSL_CACHELINE_ALIGNED std::atomic<int32_t> readers;
 	//! Whether the block was unpinned again since eviction last passed it.
-	atomic<bool> referenced {false};
+	std::atomic<bool> referenced {false};
 	static constexpr uint8_t CLAIMED = 1;
 	static constexpr uint8_t AWAITED = 2;
-	atomic<uint8_t> loading {0};
+	//! Added to an awaited load word by each Kick, whose bits above AWAITED count kicks
+	static constexpr uint8_t KICKED = 4;
+	std::atomic<uint8_t> loading {0};
 	//! The file buffer type.
 	const FileBufferType buffer_type;
 	//! When to destroy the data buffer.
-	atomic<DestroyBufferUpon> destroy_buffer_upon;
+	std::atomic<DestroyBufferUpon> destroy_buffer_upon;
 	//! The buffer and its data while the block is loaded, set before the reader word says so.
 	FileBuffer *loaded_buffer = nullptr;
 	data_ptr_t loaded_data = nullptr;
 	//! The memory tag.
 	ABSL_CACHELINE_ALIGNED const MemoryTag tag;
 	//! A pointer to the loaded data, if any.
-	unique_ptr<FileBuffer> buffer;
+	std::unique_ptr<FileBuffer> buffer;
 	//! The eviction queue the loaded block is in, its stripe and slot there, and the memory it counts there; guarded
 	//! by that stripe's lock.
 	optional_ptr<EvictionQueue> queue;
@@ -357,29 +371,29 @@ private:
 	idx_t queue_slot = 0;
 	idx_t queue_bytes = 0;
 	//! The block handle of this memory.
-	weak_ptr<BlockHandle> owner;
+	std::weak_ptr<BlockHandle> owner;
 	//! Set when the block handle went away while readers remained; the last reader releases it.
-	shared_ptr<BlockMemory> orphan_owner;
-	atomic<bool> has_temporary_file {false};
-	atomic<idx_t> used_size {DConstants::INVALID_INDEX};
+	std::shared_ptr<BlockMemory> orphan_owner;
+	std::atomic<bool> has_temporary_file {false};
+	std::atomic<idx_t> used_size {DConstants::INVALID_INDEX};
 	BlockCopyName copy_name;
 	//! The memory usage of the block when loaded.
 	//! Determines the memory to reserve when pinning/loading an unloaded block.
-	atomic<idx_t> memory_usage;
+	std::atomic<idx_t> memory_usage;
 	//! The current memory reservation/usage.
 	BufferPoolReservation memory_charge;
 	//! Swizzled memory pointers.
 	const char *unswizzled;
 	//! The eviction queue index, currently only FileBufferType::MANAGED_BUFFER.
-	atomic<idx_t> eviction_queue_idx;
+	std::atomic<idx_t> eviction_queue_idx;
 };
 
-class ABSL_CACHELINE_ALIGNED BlockHandle : public enable_shared_from_this<BlockHandle> {
+class ABSL_CACHELINE_ALIGNED BlockHandle : public std::enable_shared_from_this<BlockHandle> {
 public:
 	BlockHandle(BlockManager &block_manager, block_id_t block_id, MemoryTag tag, idx_t block_alloc_size);
 	BlockHandle(BlockManager &block_manager, block_id_t block_id, MemoryTag tag, FileBufferType buffer_type,
 	            DestroyBufferUpon destroy_buffer_upon, idx_t size);
-	BlockHandle(BlockManager &block_manager, block_id_t block_id, MemoryTag tag, unique_ptr<FileBuffer> buffer,
+	BlockHandle(BlockManager &block_manager, block_id_t block_id, MemoryTag tag, std::unique_ptr<FileBuffer> buffer,
 	            DestroyBufferUpon destroy_buffer_upon, idx_t size, BufferPoolReservation &&reservation);
 	~BlockHandle();
 
@@ -416,9 +430,9 @@ public:
 	}
 
 public:
-	BufferHandle LoadFromBuffer(BlockLock &l, data_ptr_t data, unique_ptr<FileBuffer> reusable_buffer,
+	BufferHandle LoadFromBuffer(BlockLock &l, data_ptr_t data, std::unique_ptr<FileBuffer> reusable_buffer,
 	                            BufferPoolReservation reservation);
-	BufferHandle Load(QueryContext context, unique_ptr<FileBuffer> buffer = nullptr);
+	BufferHandle Load(QueryContext context, std::unique_ptr<FileBuffer> buffer = nullptr);
 
 private:
 	//! The block manager, which loads the block.
@@ -435,7 +449,7 @@ private:
 	const block_id_t block_id;
 
 	//! Pointer to the underlying memory of the block.
-	const shared_ptr<BlockMemory> memory_p;
+	const std::shared_ptr<BlockMemory> memory_p;
 	//! Memory for fast access to the block memory.
 	BlockMemory &memory;
 };

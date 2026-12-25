@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Test write-write conflict with a DROP and an ALTER
+
+statement ok
+CREATE TABLE tbl1 (id INT);
+
+statement ok
+CREATE SEQUENCE seq;
+
+statement ok
+CREATE TABLE tbl2 (
+	id INT DEFAULT nextval('seq')
+);
+
+# serened's OWNED BY names a column of the table, as PostgreSQL's does
+statement ok
+ALTER SEQUENCE seq OWNED BY tbl1.id;
+
+connection con1
+statement ok
+START TRANSACTION;
+
+connection con1
+statement ok
+DROP TABLE tbl1 CASCADE;
+
+connection con2
+statement ok
+START TRANSACTION;
+
+# This fails because a newer version of 'seq' exists, as a DELETED_ENTRY
+# because of the 'DROP TABLE tbl1 CASCADE'
+# serened's OWNED BY names a column, as above, and serened words the conflict its own way
+connection con2
+statement error
+ALTER SEQUENCE seq OWNED BY tbl2.id;
+----
+db error: ERROR: could not serialize access due to concurrent update of "seq"
+
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+COMMIT;

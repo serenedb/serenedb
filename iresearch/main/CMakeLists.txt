@@ -1,17 +1,15 @@
-add_subdirectory(extension)
-add_subdirectory(http)
 add_subdirectory(profiler)
 add_subdirectory(secret)
 add_subdirectory(settings)
 add_subdirectory(buffered_data)
 
-add_library(duckdb_main_builtin_extensions OBJECT builtin_extensions.cpp)
+add_library(duckdb_main_builtins OBJECT builtins.cpp)
 target_compile_definitions(
-  duckdb_main_builtin_extensions
+  duckdb_main_builtins
   PRIVATE $<$<BOOL:${IRESEARCH_BENCH}>:IRESEARCH_BENCH>
           $<$<BOOL:${SDB_TPC_EXTENSIONS}>:SDB_TPC_EXTENSIONS>)
 set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES}
-                     $<TARGET_OBJECTS:duckdb_main_builtin_extensions>)
+                     $<TARGET_OBJECTS:duckdb_main_builtins>)
 
 add_library_unity(
   duckdb_main
@@ -36,7 +34,6 @@ add_library_unity(
   error_manager.cpp
   external_resource_type_registry.cpp
   external_resources_manager.cpp
-  extension_callback_manager.cpp
   prepared_statement.cpp
   prepared_statement_data.cpp
   query_profiler.cpp

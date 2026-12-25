@@ -11,7 +11,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 #include <bit>
 #include <span>
@@ -62,7 +62,7 @@ private:
 
 	DUCKDB_API static bool PollNow() noexcept;
 
-	static inline atomic<uint32_t> epoch {1};
+	static inline std::atomic<uint32_t> epoch {1};
 	static inline thread_local PollState poll_state {
 	    .trusted = 0, .interval = PollState::MIN_BYTES, .faults = 0, .epoch = 0};
 };
@@ -118,9 +118,9 @@ private:
 		return (~uint64_t(0) >> (BITS - 1 - hi + lo)) << lo;
 	}
 
-	unique_ptr<atomic<uint64_t>[]> bits;
+	std::unique_ptr<std::atomic<uint64_t>[]> bits;
 	idx_t pages = 0;
-	mutable atomic<uint32_t> epoch {0};
+	mutable std::atomic<uint32_t> epoch {0};
 };
 
 } // namespace duckdb

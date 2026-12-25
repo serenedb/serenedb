@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-static void RevertFilterPullup(LogicalProjection &proj, vector<unique_ptr<Expression>> &expressions) {
-	unique_ptr<LogicalFilter> filter = make_uniq<LogicalFilter>();
+static void RevertFilterPullup(LogicalProjection &proj, std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::unique_ptr<LogicalFilter> filter = std::make_unique<LogicalFilter>();
 	for (idx_t i = 0; i < expressions.size(); ++i) {
 		filter->expressions.push_back(std::move(expressions[i]));
 	}
@@ -17,7 +17,7 @@ static void RevertFilterPullup(LogicalProjection &proj, vector<unique_ptr<Expres
 	proj.children[0] = std::move(filter);
 }
 
-static void ReplaceExpressionBinding(vector<unique_ptr<Expression>> &proj_expressions, Expression &expr,
+static void ReplaceExpressionBinding(std::vector<std::unique_ptr<Expression>> &proj_expressions, Expression &expr,
                                      TableIndex proj_table_idx) {
 	if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		bool found_proj_col = false;
@@ -47,14 +47,14 @@ static void ReplaceExpressionBinding(vector<unique_ptr<Expression>> &proj_expres
 }
 
 void FilterPullup::ProjectSetOperation(LogicalProjection &proj) {
-	vector<unique_ptr<Expression>> copy_proj_expressions;
+	std::vector<std::unique_ptr<Expression>> copy_proj_expressions;
 	// copying the project expressions, it's useful whether we should revert the filter pullup
 	for (idx_t i = 0; i < proj.expressions.size(); ++i) {
 		copy_proj_expressions.push_back(proj.expressions[i]->Copy());
 	}
 
 	// Replace filter expression bindings, when need we add new columns into the copied projection expression
-	vector<unique_ptr<Expression>> changed_filter_expressions;
+	std::vector<std::unique_ptr<Expression>> changed_filter_expressions;
 	for (idx_t i = 0; i < filters_expr_pullup.size(); ++i) {
 		auto copy_filter_expr = filters_expr_pullup[i]->Copy();
 		ReplaceExpressionBinding(copy_proj_expressions, (Expression &)*copy_filter_expr, proj.table_index);
@@ -75,9 +75,9 @@ void FilterPullup::ProjectSetOperation(LogicalProjection &proj) {
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPullup::PullupProjection(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
-	op->children[0] = Rewrite(std::move(op->children[0]));
+	RewriteChild(*op, 0);
 	if (!filters_expr_pullup.empty()) {
 		auto &proj = op->Cast<LogicalProjection>();
 		for (auto &expr : filters_expr_pullup) {
@@ -87,17 +87,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupProjection(unique_ptr<LogicalOpe
 				return op;
 			}
 		}
-		// INTERSECT, EXCEPT, and DISTINCT
-		if (!can_add_column) {
-			// special treatment for operators that cannot add columns, e.g., INTERSECT, EXCEPT, and DISTINCT
-			ProjectSetOperation(proj);
-			return op;
-		}
-
-		for (idx_t i = 0; i < filters_expr_pullup.size(); ++i) {
-			auto &expr = (Expression &)*filters_expr_pullup[i];
-			ReplaceExpressionBinding(proj.expressions, expr, proj.table_index);
-		}
+		ProjectSetOperation(proj);
 	}
 	return op;
 }

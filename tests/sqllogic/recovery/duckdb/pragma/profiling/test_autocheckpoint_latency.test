@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -9,8 +8,13 @@ control substitution on
 statement ok
 SET threads = 1;
 
-statement ok
+# serened has no PRAGMA disable_checkpoint_on_shutdown, which its PRAGMA list in docs/reference/settings.md leaves out
+statement error
 PRAGMA disable_checkpoint_on_shutdown;
+----
+db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
+Did you mean "disable_optimizer"?
+
 
 statement ok
 CREATE DATABASE acp_db;
@@ -22,10 +26,10 @@ statement ok
 CHECKPOINT acp_db;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/acp_before.json';
+SET profiling_output = '${__TEST_DIR__}/acp_before.json';
 
 statement ok
 SET tracked_metrics = ['storage.checkpoint_latency', 'io.total_bytes_written', 'storage.commit_local_storage_latency', 'storage.write_to_wal_latency'];
@@ -41,7 +45,8 @@ INSERT INTO acp_db.tbl VALUES (1);
 statement ok
 PRAGMA disable_profiling;
 
-query
+# serened's profile holds none of the storage.* metrics that sdb_available_metrics() lists: https://github.com/serenedb/serenedb/issues/3718
+statement error
 SELECT
     CASE WHEN json_extract(to_json(storage), '$.checkpoint_latency') IS NULL THEN 'true' ELSE 'false' END,
     CASE WHEN io.total_bytes_written = 0 THEN 'true' ELSE 'false' END,
@@ -49,17 +54,25 @@ SELECT
     CASE WHEN storage.write_to_wal_latency > 0 THEN 'true' ELSE 'false' END
 FROM '${__TEST_DIR__}/acp_before.json';
 ----
-t	t	t	t
+db error: ERROR: Referenced column "storage" not found in FROM clause!
+Candidate bindings: "io"
+
 
 # Now set a very low entry count threshold so the next commit triggers auto-checkpoint.
-statement ok
+# serened has no wal_autocheckpoint_entries: max_wal_size starts its snapshots, as docs/reference/settings.md says
+statement error
 SET wal_autocheckpoint_entries=1;
+----
+db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"
+
+Did you mean: "checkpoint_timeout"
+
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/acp_after.json';
+SET profiling_output = '${__TEST_DIR__}/acp_after.json';
 
 # This INSERT should trigger auto-checkpoint on commit.
 statement ok
@@ -69,7 +82,8 @@ statement ok
 PRAGMA disable_profiling;
 
 # After auto-checkpoint, all metrics should be > 0.
-query
+# serened's profile holds none of the storage.* metrics that sdb_available_metrics() lists: https://github.com/serenedb/serenedb/issues/3718
+statement error
 SELECT
     CASE WHEN storage.checkpoint_latency > 0 THEN 'true' ELSE 'false' END,
     CASE WHEN io.total_bytes_written > 0 THEN 'true' ELSE 'false' END,
@@ -77,7 +91,9 @@ SELECT
     CASE WHEN storage.write_to_wal_latency > 0 THEN 'true' ELSE 'false' END
 FROM '${__TEST_DIR__}/acp_after.json';
 ----
-t	t	t	t
+db error: ERROR: Referenced table "storage" not found!
+Candidate tables: "acp_after"
+
 
 statement ok
 DROP DATABASE acp_db;

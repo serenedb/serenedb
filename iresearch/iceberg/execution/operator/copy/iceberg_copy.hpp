@@ -16,20 +16,20 @@ public:
 
 struct IcebergPhysicalCopy : public PhysicalOperator {
 public:
-	IcebergPhysicalCopy(PhysicalPlan &plan, vector<LogicalType> types, idx_t estimated_cardinality)
+	IcebergPhysicalCopy(PhysicalPlan &plan, std::vector<LogicalType> types, idx_t estimated_cardinality)
 	    : PhysicalOperator(plan, PhysicalOperatorType::EXTENSION, std::move(types), estimated_cardinality) {
 	}
 
 	// Keep bind data alive throughout execution (contains metadata and schema)
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 
 public:
 	// Sink interface
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 
 	bool IsSink() const override {
 		return true;
@@ -49,8 +49,8 @@ public:
 	}
 
 public:
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 struct IcebergLogicalCopy : public LogicalExtensionOperator {
@@ -63,7 +63,7 @@ public:
 	void ResolveTypes();
 
 public:
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 };
 
 } // namespace duckdb

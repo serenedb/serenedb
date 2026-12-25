@@ -6,8 +6,8 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionExpression &between,
-                                                                  unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionExpression &between,
+                                                                  std::unique_ptr<Expression> &expr_ptr) {
 	// propagate in all the children
 	auto &input = BoundBetweenExpression::InputMutable(between);
 	auto &lower_bound = BoundBetweenExpression::LowerBoundMutable(between);
@@ -32,11 +32,11 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionE
 	if (lower_prune == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
 	    upper_prune == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
 		// both filters are always true: replace the between expression with a constant true
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 	} else if (lower_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-	           upper_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
+	           (upper_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE && !lower_bound->IsVolatile())) {
 		// either one of the filters is always false: replace the between expression with a constant false
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 	} else if (lower_prune == FilterPropagateResult::FILTER_FALSE_OR_NULL ||
 	           upper_prune == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
 		// one comparison is false or null: the result is false or null only if the other comparison cannot be false
@@ -45,7 +45,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionE
 		auto other_prune = lower_prune == FilterPropagateResult::FILTER_FALSE_OR_NULL ? upper_prune : lower_prune;
 		if (other_prune == FilterPropagateResult::FILTER_ALWAYS_TRUE ||
 		    other_prune == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-			vector<unique_ptr<Expression>> children;
+			std::vector<std::unique_ptr<Expression>> children;
 			children.push_back(std::move(input));
 			children.push_back(std::move(false_bound));
 			expr_ptr = ExpressionRewriter::ConstantOrNull(context, std::move(children), Value::BOOLEAN(false));
@@ -53,7 +53,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionE
 	} else if (lower_prune == FilterPropagateResult::FILTER_TRUE_OR_NULL &&
 	           upper_prune == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
 		// both filters are true or null: replace with a true or null
-		vector<unique_ptr<Expression>> children;
+		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(input));
 		children.push_back(std::move(lower_bound));
 		children.push_back(std::move(upper_bound));

@@ -1,0 +1,155 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/function/window/window_count_aggregator.hpp"
+
+#include "iresearch/function/aggregate/distributive_function_utils.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/window/window_shared_expressions.hpp"
+#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/wavelet_matrix.hpp"
+
+#include <array>
+
+namespace duckdb {
+
+class WindowCountGlobalState : public WindowAggregatorGlobalState {
+public:
+	WindowCountGlobalState(ClientContext &client, const WindowCountAggregator &aggregator, const idx_t group_count)
+	    : WindowAggregatorGlobalState(client, aggregator, 0), counts_all(!aggr.filter && aggregator.child_idx.empty()) {
+		if (!counts_all) {
+			counted = irs::RankBitVector {group_count};
+		}
+	}
+
+	idx_t Count(const idx_t begin, const idx_t end) const {
+		if (begin >= end) {
+			return 0;
+		}
+		return counts_all ? end - begin : counted.Rank1(end) - counted.Rank1(begin);
+	}
+
+	const bool counts_all;
+	irs::RankBitVector counted;
+};
+
+class WindowCountLocalState : public WindowAggregatorLocalState {
+public:
+	using WindowAggregatorLocalState::WindowAggregatorLocalState;
+};
+
+bool WindowCountAggregator::IsCount(const BoundAggregateFunction &function) {
+	const auto update = function.GetStateUpdateCallback();
+	return update == CountStarFun::GetFunction().GetStateUpdateCallback() ||
+	       update == CountFunctionBase::GetFunction().GetStateUpdateCallback();
+}
+
+bool WindowCountAggregator::CanAggregate(const BoundWindowExpression &wexpr, const WindowAggregationMode mode) {
+	return wexpr.AggregateFunction() && mode < WindowAggregationMode::COMBINE && !wexpr.Distinct() &&
+	       IsCount(*wexpr.AggregateFunction());
+}
+
+WindowCountAggregator::WindowCountAggregator(const BoundWindowExpression &wexpr, WindowSharedExpressions &shared)
+    : WindowAggregator(wexpr) {
+	for (auto &child : wexpr.GetChildren()) {
+		child_idx.emplace_back(shared.RegisterSink(child));
+	}
+}
+
+std::unique_ptr<GlobalSinkState> WindowCountAggregator::GetGlobalState(ClientContext &client, const idx_t group_count,
+                                                                       const ValidityMask &) const {
+	return std::make_unique<WindowCountGlobalState>(client, *this, group_count);
+}
+
+std::unique_ptr<LocalSinkState> WindowCountAggregator::GetLocalState(ExecutionContext &context,
+                                                                     const GlobalSinkState &) const {
+	return std::make_unique<WindowCountLocalState>(context);
+}
+
+void WindowCountAggregator::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
+                                 const idx_t input_idx, optional_ptr<SelectionVector> filter_sel, const idx_t filtered,
+                                 OperatorSinkInput &sink) {
+	auto &gstate = sink.global_state.Cast<WindowCountGlobalState>();
+	if (gstate.counts_all) {
+		return;
+	}
+
+	std::array<uint64_t, STANDARD_VECTOR_SIZE / 64 + 1> words {};
+	const auto shift = input_idx % 64;
+	const auto add = [&](const idx_t row) {
+		words[(shift + row) / 64] |= uint64_t(1) << ((shift + row) % 64);
+	};
+
+	const auto count = filter_sel ? filtered : sink_chunk.size();
+	UnifiedVectorFormat argument;
+	if (!child_idx.empty()) {
+		sink_chunk.data[child_idx[0]].ToUnifiedFormat(argument);
+	}
+	for (idx_t i = 0; i < count; ++i) {
+		const auto row = filter_sel ? filter_sel->get_index(i) : i;
+		if (child_idx.empty() || argument.validity.RowIsValid(argument.sel->get_index(row))) {
+			add(row);
+		}
+	}
+	for (idx_t w = 0; w < words.size(); ++w) {
+		if (words[w]) {
+			gstate.counted.AddToWord(input_idx / 64 + w, words[w]);
+		}
+	}
+}
+
+void WindowCountAggregator::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
+                                     OperatorSinkInput &sink) {
+	auto &gstate = sink.global_state.Cast<WindowCountGlobalState>();
+	absl::MutexLock guard(gstate.lock);
+	if (!gstate.finalized && !gstate.counts_all) {
+		gstate.counted.Finish();
+	}
+	++gstate.finalized;
+}
+
+void WindowCountAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result,
+                                     const idx_t count, const idx_t row_idx, OperatorSinkInput &sink) const {
+	const auto &gstate = sink.global_state.Cast<WindowCountGlobalState>();
+	const auto begins = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
+	const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
+	const auto peer_begins = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
+	const auto peer_ends = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
+	auto results = FlatVector::GetDataMutable<int64_t>(result);
+	for (idx_t i = 0; i < count; ++i) {
+		auto rows = gstate.Count(begins[i], ends[i]);
+		if (exclude_mode != WindowExcludeMode::NO_OTHER) {
+			const auto count_within = [&](const idx_t begin, const idx_t end) {
+				return gstate.Count(std::max(begins[i], begin), std::min(ends[i], end));
+			};
+			const auto row = row_idx + i;
+			const auto current = count_within(row, row + 1);
+			if (exclude_mode == WindowExcludeMode::CURRENT_ROW) {
+				rows -= current;
+			} else {
+				rows -= count_within(peer_begins[i], peer_ends[i]);
+				rows += exclude_mode == WindowExcludeMode::TIES ? current : 0;
+			}
+		}
+		results[i] = UnsafeNumericCast<int64_t>(rows);
+	}
+}
+
+} // namespace duckdb

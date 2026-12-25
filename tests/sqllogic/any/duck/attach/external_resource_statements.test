@@ -22,6 +22,24 @@ DESTROY EXTERNAL RESOURCE nope;
 <REGEX>:.*not registered.*
 
 
+# ATTACH and CONNECT take a registered resource or make one for the session.
+statement error no external resource named "nope" is registered
+ATTACH TO EXTERNAL RESOURCE nope AS r (READ_ONLY true);
+
+statement error unknown resource type "aws:ec2:quack"
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (SPOT, REGION 'eu-west-1') AS r (READ_ONLY true);
+
+statement error no external resource named "nope" is registered
+CONNECT TO EXTERNAL RESOURCE nope (READ_ONLY true);
+
+statement error unknown resource type "aws:ec2:quack"
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (REGION 'eu-west-1');
+
+# without an alias in between, a second option list could be the resource's or the connection's
+statement error the option list belongs to the resource, so the connection cannot take one of its own
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (REGION 'eu-west-1') (READ_ONLY true);
+
+
 # SHOW lists the (locally registered) resources — empty here, so it just succeeds.
 statement ok
 SHOW EXTERNAL RESOURCES;

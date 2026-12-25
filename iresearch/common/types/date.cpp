@@ -7,6 +7,10 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include <cstring>
 #include <cctype>
 
@@ -185,9 +189,9 @@ date_t Date::FromDate(int32_t year, int32_t month, int32_t day) {
 }
 
 bool Date::ParseDoubleDigit(const char *buf, idx_t len, idx_t &pos, int32_t &result) {
-	if (pos < len && StringUtil::CharacterIsDigit(buf[pos])) {
+	if (pos < len && absl::ascii_isdigit(buf[pos])) {
 		result = buf[pos++] - '0';
-		if (pos < len && StringUtil::CharacterIsDigit(buf[pos])) {
+		if (pos < len && absl::ascii_isdigit(buf[pos])) {
 			result = (buf[pos++] - '0') + result * 10;
 		}
 		return true;
@@ -197,13 +201,13 @@ bool Date::ParseDoubleDigit(const char *buf, idx_t len, idx_t &pos, int32_t &res
 
 bool Date::IsSpecialText(const char *buf, idx_t len) {
 	idx_t pos = 0;
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 	if (pos < len && buf[pos] == '-') {
 		pos++;
 	}
-	return pos < len && StringUtil::CharacterIsAlpha(buf[pos]);
+	return pos < len && absl::ascii_isalpha(buf[pos]);
 }
 
 bool Date::TryConvertDateSpecial(const char *buf, idx_t len, idx_t &pos, const DateSpecial &s) {
@@ -211,7 +215,7 @@ bool Date::TryConvertDateSpecial(const char *buf, idx_t len, idx_t &pos, const D
 	auto special = s.str;
 	for (; p < len && *special; ++p) {
 		const auto s = *special++;
-		if (!s || StringUtil::CharacterToLower(buf[p]) != s) {
+		if (!s || absl::ascii_tolower(buf[p]) != s) {
 			return false;
 		}
 	}
@@ -223,21 +227,21 @@ bool Date::TryConvertDateSpecial(const char *buf, idx_t len, idx_t &pos, const D
 }
 
 bool Date::TryParseEra(const char *buf, idx_t len, bool &bc) {
-	if (len < 2 || (len > 2 && StringUtil::CharacterIsAlpha(buf[2]))) {
+	if (len < 2 || (len > 2 && absl::ascii_isalpha(buf[2]))) {
 		return false;
 	}
-	const auto first = StringUtil::CharacterToLower(buf[0]);
-	const auto second = StringUtil::CharacterToLower(buf[1]);
+	const auto first = absl::ascii_tolower(buf[0]);
+	const auto second = absl::ascii_tolower(buf[1]);
 	bc = first == 'b' && second == 'c';
 	return bc || (first == 'a' && second == 'd');
 }
 
 bool Date::TryCutEra(const char *buf, idx_t &len, bool &bc) {
 	auto end = len;
-	while (end > 0 && StringUtil::CharacterIsSpace(buf[end - 1])) {
+	while (end > 0 && absl::ascii_isspace(buf[end - 1])) {
 		end--;
 	}
-	if (end < 3 || !StringUtil::CharacterIsSpace(buf[end - 3]) || !TryParseEra(buf + end - 2, 2, bc)) {
+	if (end < 3 || !absl::ascii_isspace(buf[end - 3]) || !TryParseEra(buf + end - 2, 2, bc)) {
 		return false;
 	}
 	len = end - 3;
@@ -260,7 +264,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	int sep;
 
 	// skip leading spaces
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 
@@ -274,7 +278,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 			return DateCastResult::ERROR_INCORRECT_FORMAT;
 		}
 	}
-	if (!StringUtil::CharacterIsDigit(buf[pos])) {
+	if (!absl::ascii_isdigit(buf[pos])) {
 		// Check for special values
 		if (TryConvertDateSpecial(buf, len, pos, PINF)) {
 			result = yearneg ? date_t::ninfinity() : date_t::infinity();
@@ -284,7 +288,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 			return DateCastResult::ERROR_INCORRECT_FORMAT;
 		}
 		// skip trailing spaces - parsing must be strict here
-		while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+		while (pos < len && absl::ascii_isspace(buf[pos])) {
 			pos++;
 		}
 		special = true;
@@ -292,7 +296,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	}
 	// first parse the year
 	idx_t year_length = 0;
-	for (; pos < len && StringUtil::CharacterIsDigit(buf[pos]); pos++) {
+	for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++) {
 		if (year >= 100000000) {
 			return DateCastResult::ERROR_RANGE;
 		}
@@ -348,12 +352,12 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	// check for an optional trailing " (BC)", or a " BC" or " AD"
 	bool era = false;
 	bool era_bc = false;
-	if (len - pos >= 5 && StringUtil::CharacterIsSpace(buf[pos]) && buf[pos + 1] == '(' &&
-	    StringUtil::CharacterToLower(buf[pos + 2]) == 'b' && StringUtil::CharacterToLower(buf[pos + 3]) == 'c' &&
+	if (len - pos >= 5 && absl::ascii_isspace(buf[pos]) && buf[pos + 1] == '(' &&
+	    absl::ascii_tolower(buf[pos + 2]) == 'b' && absl::ascii_tolower(buf[pos + 3]) == 'c' &&
 	    buf[pos + 4] == ')') {
 		era = era_bc = true;
 		pos += 5;
-	} else if (len - pos >= 3 && StringUtil::CharacterIsSpace(buf[pos]) &&
+	} else if (len - pos >= 3 && absl::ascii_isspace(buf[pos]) &&
 	           TryParseEra(buf + pos + 1, len - pos - 1, era_bc)) {
 		era = true;
 		pos += 3;
@@ -371,7 +375,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	// in strict mode, check remaining string for non-space characters
 	if (strict) {
 		// skip trailing spaces
-		while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+		while (pos < len && absl::ascii_isspace(buf[pos])) {
 			pos++;
 		}
 		// check position. if end was not reached, non-space chars remaining
@@ -380,7 +384,7 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 		}
 	} else {
 		// in non-strict mode, check for any direct trailing digits
-		if (pos < len && StringUtil::CharacterIsDigit(buf[pos])) {
+		if (pos < len && absl::ascii_isdigit(buf[pos])) {
 			return DateCastResult::ERROR_INCORRECT_FORMAT;
 		}
 	}
@@ -391,22 +395,20 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	return Date::TryFromDate(year, month, day, result) ? DateCastResult::SUCCESS : DateCastResult::ERROR_RANGE;
 }
 
-string Date::FormatError(const string &str) {
-	return StringUtil::Format("invalid date field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD)",
-	                          str);
+std::string Date::FormatError(std::string_view str) {
+	return absl::StrCat("invalid date field format: \"", str, "\", expected format is (YYYY-MM-DD)");
 }
 
-string Date::RangeError(const string &str) {
-	return StringUtil::Format("date field value out of range: \"%s\"", str);
+std::string Date::RangeError(std::string_view str) {
+	return absl::StrCat("date field value out of range: \"", str, "\"");
 }
 
-string Date::RangeError(string_t str) {
-	return RangeError(str.GetString());
+std::string Date::RangeError(string_t str) {
+	return RangeError(str.AsView());
 }
 
-string Date::FormatError(string_t str) {
-	return FormatError(str.GetString());
+std::string Date::FormatError(string_t str) {
+	return FormatError(str.AsView());
 }
 
 date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
@@ -415,22 +417,22 @@ date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
 	bool special = false;
 	switch (TryConvertDate(buf, len, pos, result, special, strict)) {
 	case DateCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(string(buf, len)));
+		throw ConversionException(FormatError(std::string_view(buf, len)));
 	case DateCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(string(buf, len)));
+		throw ConversionException(RangeError(std::string_view(buf, len)));
 	case DateCastResult::SUCCESS:
 		break;
 	}
 	return result;
 }
 
-date_t Date::FromString(const string &str, bool strict) {
+date_t Date::FromString(const std::string &str, bool strict) {
 	return Date::FromCString(str.c_str(), str.size(), strict);
 }
 
-string Date::ToString(date_t date) {
+std::string Date::ToString(date_t date) {
 	char buffer[DateToStringCast::MAX_LENGTH];
-	return string(buffer, DateToStringCast::Write(date, buffer));
+	return std::string(buffer, DateToStringCast::Write(date, buffer));
 }
 
 bool Date::IsLeapYear(int32_t year) {

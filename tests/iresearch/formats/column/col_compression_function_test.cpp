@@ -35,6 +35,7 @@
 #include <iresearch/formats/column/codecs/text/string_layout.hpp>
 #include <iresearch/formats/column/codecs/text/string_tuning.hpp>
 #include <iresearch/formats/column/codecs/tuning.hpp>
+#include <iresearch/formats/column/col_file_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/column/list_ingest.hpp>
@@ -667,8 +668,8 @@ TEST_F(ColCompressionFunctionTest,
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0),
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::DOUBLE(10)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);

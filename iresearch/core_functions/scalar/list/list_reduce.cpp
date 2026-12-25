@@ -25,7 +25,7 @@ struct ListReduceLocalState final : public FunctionLocalState {
 
 struct ReduceExecuteInfo {
 	ReduceExecuteInfo(LambdaFunctions::LambdaInfo &info, ClientContext &context, ExpressionExecutor &expr_executor)
-	    : context(context), left_slice(make_uniq<Vector>(Vector::Ref(*info.child_vector))),
+	    : context(context), left_slice(std::make_unique<Vector>(Vector::Ref(*info.child_vector))),
 	      expr_executor(expr_executor), index_vector(LogicalType::BIGINT, 1),
 	      finished(info.result.GetType(), info.row_count) {
 		if (info.has_initial) {
@@ -78,7 +78,7 @@ struct ReduceExecuteInfo {
 			input_types.push_back(info.columns[i].GetType());
 		}
 
-		accumulator_cast = make_uniq<Vector>(info.lambda_expr->GetReturnType(), info.row_count);
+		accumulator_cast = std::make_unique<Vector>(info.lambda_expr->GetReturnType(), info.row_count);
 	};
 
 	void AppendFinished(Vector &source, const SelectionVector &source_sel, const SelectionVector &rows,
@@ -91,7 +91,7 @@ struct ReduceExecuteInfo {
 		} else {
 			Vector selected(source, source_sel, count);
 			Vector cast(finished.GetType(), count);
-			string error;
+			std::string error;
 			if (!VectorOperations::DefaultTryCast(selected, cast, count, &error)) {
 				throw InvalidInputException("Failed to cast value: %s", error);
 			}
@@ -115,12 +115,12 @@ struct ReduceExecuteInfo {
 
 	ValidityMask active_rows;
 	ClientContext &context;
-	unique_ptr<Vector> left_slice;
-	unique_ptr<Vector> accumulator_cast;
+	std::unique_ptr<Vector> left_slice;
+	std::unique_ptr<Vector> accumulator_cast;
 	ExpressionExecutor &expr_executor;
 	optional_ptr<LambdaCaptures> captures;
 	Vector index_vector;
-	vector<LogicalType> input_types;
+	std::vector<LogicalType> input_types;
 
 	idx_t initial_value_offset = 1;
 	SelectionVector left_sel;
@@ -132,7 +132,7 @@ struct ReduceExecuteInfo {
 	SelectionVector finished_source;
 	SelectionVector finished_rows;
 	SelectionVector initial_rows;
-	vector<idx_t> null_rows;
+	std::vector<idx_t> null_rows;
 };
 
 void ReferenceAccumulator(ReduceExecuteInfo &execute_info, Vector &target, Vector &source, const idx_t count,
@@ -247,7 +247,7 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo &execute_info, LambdaFun
 
 	// add the other columns
 	// skip the initial value if there is one
-	vector<Vector> slices;
+	std::vector<Vector> slices;
 	const idx_t initial_offset = info.has_initial ? 1 : 0;
 	if (execute_info.captures) {
 		execute_info.captures->SetRows(execute_info.active_rows_sel, reduced_row_idx, false, 0);
@@ -269,7 +269,7 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo &execute_info, LambdaFun
 
 	// We need to copy the result into left_slice to avoid data loss due to vector.Reference(...).
 	// Otherwise, we only keep the data of the previous iteration alive, not that of previous iterations.
-	execute_info.left_slice = make_uniq<Vector>(result_chunk.data[0].GetType(), reduced_row_idx);
+	execute_info.left_slice = std::make_unique<Vector>(result_chunk.data[0].GetType(), reduced_row_idx);
 	VectorOperations::Copy(result_chunk.data[0], *execute_info.left_slice, reduced_row_idx, 0, 0);
 	return false;
 }
@@ -284,7 +284,7 @@ LogicalType ResolveReduceAccumulatorType(ClientContext &context, const LogicalTy
 	                      initial_type.ToString(), lambda_return_type.ToString());
 }
 
-unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -296,7 +296,7 @@ unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
 
-	unique_ptr<FunctionData> bind_data = LambdaFunctions::ListLambdaPrepareBind(arguments, context, bound_function);
+	std::unique_ptr<FunctionData> bind_data = LambdaFunctions::ListLambdaPrepareBind(arguments, context, bound_function);
 	if (bind_data) {
 		return bind_data;
 	}
@@ -337,7 +337,7 @@ unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 		bound_lambda_expr.SetLambdaExpr(std::move(cast_lambda_expr));
 	}
 	bound_function.SetReturnType(bound_lambda_expr.LambdaExpr()->GetReturnType());
-	auto reduce_bind_data = make_uniq<ListLambdaBindData>(bound_function.GetReturnType(),
+	auto reduce_bind_data = std::make_unique<ListLambdaBindData>(bound_function.GetReturnType(),
 	                                                      bound_lambda_expr.SharedLambdaExpr(), has_index, has_initial);
 	if (reduce_bind_data->is_volatile) {
 		bound_function.SetVolatile();
@@ -345,7 +345,7 @@ unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 	return std::move(reduce_bind_data);
 }
 
-LogicalType BindReduceChildren(ClientContext &context, const vector<LogicalType> &function_child_types,
+LogicalType BindReduceChildren(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                const idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context) {
 	auto list_child_type = LambdaFunctions::DetermineListChildType(function_child_types[0]);
 	const bool has_initial = function_child_types.size() == 3;
@@ -362,12 +362,12 @@ LogicalType BindReduceChildren(ClientContext &context, const vector<LogicalType>
 	}
 }
 
-LogicalType ListReduceBindLambda(ClientContext &context, const vector<LogicalType> &function_child_types,
+LogicalType ListReduceBindLambda(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                  const idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context) {
 	return BindReduceChildren(context, function_child_types, parameter_idx, bind_lambda_context);
 }
 
-unique_ptr<FunctionLocalState> ListReduceInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> ListReduceInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                         FunctionData *bind_data) {
 	if (!bind_data) {
 		return nullptr;
@@ -375,7 +375,7 @@ unique_ptr<FunctionLocalState> ListReduceInitLocalState(ExpressionState &state, 
 	if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
 		return nullptr;
 	}
-	return make_uniq<ListReduceLocalState>(state, bind_data->Cast<ListLambdaBindData>(), expr);
+	return std::make_unique<ListReduceLocalState>(state, bind_data->Cast<ListLambdaBindData>(), expr);
 }
 
 } // namespace

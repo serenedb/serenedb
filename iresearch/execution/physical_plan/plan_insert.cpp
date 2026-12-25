@@ -59,11 +59,7 @@ bool PhysicalPlanGenerator::UseBatchIndex(ClientContext &context, PhysicalOperat
 		// batch index usage only makes sense if we are using multiple threads
 		return false;
 	}
-	if (!plan.AllSourcesSupportBatchIndex()) {
-		// batch index is not supported
-		return false;
-	}
-	return true;
+	return plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
 }
 
 bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator &plan) {

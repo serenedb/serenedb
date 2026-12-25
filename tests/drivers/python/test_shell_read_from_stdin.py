@@ -213,6 +213,22 @@ class TestReadFromStdin(object):
             'v2'
         ])
 
+    def test_read_stdin_markdown(self, shell):
+        test = (
+            ShellTest(shell)
+            .input_file(f'{TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md')
+            .statement(
+                "select count(*) as documents, bool_and(content::varchar like '%# Hello%') as hello "
+                "from read_markdown('/dev/stdin');"
+            )
+            .add_argument(
+                '-csv',
+                ':memory:'
+            )
+        )
+        result = test.run()
+        result.check_stdout(["documents,hello", "1,true"])
+
     def test_read_stdin_json_auto_recursive_cte(self, shell):
         # FIXME: disabled for now
         return

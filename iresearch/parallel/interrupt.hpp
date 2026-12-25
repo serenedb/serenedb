@@ -10,8 +10,8 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
 #include "iresearch/parallel/task.hpp"
 
 namespace duckdb {
@@ -43,9 +43,9 @@ public:
 	//! Default interrupt state will be set to InterruptMode::NO_INTERRUPTS and throw an error on use of Callback()
 	InterruptState();
 	//! Register the task to be interrupted and set mode to InterruptMode::TASK, the preferred way to handle interrupts
-	explicit InterruptState(weak_ptr<Task> task);
+	explicit InterruptState(std::weak_ptr<Task> task);
 	//! Register signal state and set mode to InterruptMode::BLOCKING, used for code paths without Task.
-	explicit InterruptState(weak_ptr<InterruptDoneSignalState> done_signal);
+	explicit InterruptState(std::weak_ptr<InterruptDoneSignalState> done_signal);
 
 	//! Perform the callback to indicate the Interrupt is over
 	DUCKDB_API void Callback() const;
@@ -59,24 +59,24 @@ protected:
 	//! Current interrupt mode
 	InterruptMode mode;
 	//! Task ptr for InterruptMode::TASK
-	weak_ptr<Task> current_task;
+	std::weak_ptr<Task> current_task;
 	//! Signal state for InterruptMode::BLOCKING
-	weak_ptr<InterruptDoneSignalState> signal_state;
+	std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
 class StateWithBlockableTasks {
 public:
-	void PreventBlocking() DUCKDB_REQUIRES(lock) {
+	void PreventBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		can_block = false;
 	}
 
-	void ResetBlocking() DUCKDB_REQUIRES(lock) {
+	void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		can_block = true;
 		blocked_tasks.clear();
 	}
 
 	//! Add a task to 'blocked_tasks' before returning SourceResultType::BLOCKED (must hold the lock)
-	bool BlockTask(const InterruptState &interrupt_state) DUCKDB_REQUIRES(lock) {
+	bool BlockTask(const InterruptState &interrupt_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		if (can_block) {
 			blocked_tasks.push_back(interrupt_state);
 			return true;
@@ -84,20 +84,20 @@ public:
 		return false;
 	}
 
-	bool CanBlock() const DUCKDB_REQUIRES(lock) {
+	bool CanBlock() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		return can_block;
 	}
 
 	//! Take the blocked tasks so their callbacks can run after releasing the lock
-	vector<InterruptState> TakeBlockedTasks() DUCKDB_REQUIRES(lock) {
-		vector<InterruptState> result;
+	std::vector<InterruptState> TakeBlockedTasks() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+		std::vector<InterruptState> result;
 		result.swap(blocked_tasks);
 		return result;
 	}
 
-	vector<InterruptState> TakeBlockedTasks(idx_t max_count) DUCKDB_REQUIRES(lock) {
-		vector<InterruptState> result;
-		result.reserve(MinValue<idx_t>(max_count, blocked_tasks.size()));
+	std::vector<InterruptState> TakeBlockedTasks(idx_t max_count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+		std::vector<InterruptState> result;
+		result.reserve(std::min<idx_t>(max_count, blocked_tasks.size()));
 		while (result.size() < max_count && !blocked_tasks.empty()) {
 			result.push_back(std::move(blocked_tasks.back()));
 			blocked_tasks.pop_back();
@@ -106,7 +106,7 @@ public:
 	}
 
 	//! Unblock all tasks (must hold the lock)
-	bool UnblockTasks() DUCKDB_REQUIRES(lock) {
+	bool UnblockTasks() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		if (blocked_tasks.empty()) {
 			return false;
 		}
@@ -117,23 +117,23 @@ public:
 		return true;
 	}
 
-	SinkResultType BlockSink(const InterruptState &interrupt_state) DUCKDB_REQUIRES(lock) {
+	SinkResultType BlockSink(const InterruptState &interrupt_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		return BlockTask(interrupt_state) ? SinkResultType::BLOCKED : SinkResultType::FINISHED;
 	}
 
-	SourceResultType BlockSource(const InterruptState &interrupt_state) DUCKDB_REQUIRES(lock) {
+	SourceResultType BlockSource(const InterruptState &interrupt_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		return BlockTask(interrupt_state) ? SourceResultType::BLOCKED : SourceResultType::FINISHED;
 	}
 
 public:
 	//! Global lock
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 
 private:
 	//! Whether we can block tasks
-	bool can_block DUCKDB_GUARDED_BY(lock) = true;
+	bool can_block ABSL_GUARDED_BY(lock) = true;
 	//! Tasks that are currently blocked
-	mutable vector<InterruptState> blocked_tasks DUCKDB_GUARDED_BY(lock);
+	mutable std::vector<InterruptState> blocked_tasks ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

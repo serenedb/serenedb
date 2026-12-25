@@ -392,6 +392,26 @@ def test_invalid_input_sqlstate_not_internal():
         c.close()
 
 
+def test_boolean_option_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute("EXPLAIN (ANALYZE 'maybe') SELECT 1")
+            assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            cur.execute("DROP TABLE IF EXISTS boolean_option_sqlstate")
+            cur.execute("CREATE TABLE boolean_option_sqlstate (a INT)")
+            try:
+                with pytest.raises(psycopg.Error) as ei:
+                    with cur.copy("COPY boolean_option_sqlstate FROM STDIN (FORMAT csv, FREEZE 'maybe')"):
+                        pass
+                assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            finally:
+                cur.execute("DROP TABLE boolean_option_sqlstate")
+    finally:
+        c.close()
+
+
 def test_unknown_guc_sqlstate():
     """An unknown configuration parameter is undefined_object (42704), like
     PG -- not undefined_table (42P01). Applies to SET / RESET /
@@ -618,7 +638,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                ("SELECT * FROM execute_job(NULL)", "22004"),
+                (f'EXECUTE JOB "{job}_missing"', "42P01"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:
@@ -626,6 +646,36 @@ def test_job_error_sqlstates():
                     cur.execute(sql)
                 assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
     finally:
+        c.close()
+
+
+def test_execute_job_prepared_rebinds():
+    prefix = f"jep_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_log (v INTEGER)")
+            cur.execute(f"CREATE JOB {prefix}_self AFTER 1 HOUR AS DROP JOB {prefix}_self")
+            cur.execute(f"EXECUTE JOB {prefix}_self", prepare=True)
+            with pytest.raises(psycopg.Error, match="does not exist"):
+                cur.execute(f"EXECUTE JOB {prefix}_self", prepare=True)
+            cur.execute(
+                f"CREATE JOB {prefix}_replace AFTER 1 HOUR AS CREATE OR REPLACE JOB {prefix}_replace "
+                f"AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (1)")
+            cur.execute(f"EXECUTE JOB {prefix}_replace", prepare=True)
+            cur.execute(f"EXECUTE JOB {prefix}_replace", prepare=True)
+            cur.execute(f"CREATE JOB {prefix}_client AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (2)")
+            cur.execute(f"EXECUTE JOB {prefix}_client", prepare=True)
+            cur.execute(f"DROP JOB {prefix}_client")
+            cur.execute(f"CREATE JOB {prefix}_client AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (3)")
+            cur.execute(f"EXECUTE JOB {prefix}_client", prepare=True)
+            cur.execute(f"SELECT v FROM {prefix}_log ORDER BY v")
+            assert cur.fetchall() == [(1,), (2,), (3,)]
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP JOB IF EXISTS {prefix}_replace")
+            cur.execute(f"DROP JOB IF EXISTS {prefix}_client")
+            cur.execute(f"DROP TABLE IF EXISTS {prefix}_log")
         c.close()
 
 
@@ -1030,9 +1080,12 @@ def test_engine_warning_reaches_the_client_as_a_notice():
     c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
     try:
         with c.cursor() as cur:
-            cur.execute("SET profiling_mode = 'standard'")
+            cur.execute(
+                "VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), "
+                "(NULL::NUMERIC)"
+            )
         assert [s for s, _ in diags] == ["WARNING"], diags
-        assert "profiling_mode setting is deprecated" in diags[0][1], diags
+        assert "Potential loss of decimal precision" in diags[0][1], diags
     finally:
         c.close()
 
@@ -1308,7 +1361,11 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 "COPY (SELECT i AS id, 'row ' || i AS body "
                 f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
             notices.clear()
-            cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
+            cur.execute(f'REINDEX INDEX "{name}_idx"')
+            cur.execute(
+                "SELECT action, files_added, files_changed, files_removed, files_rescanned "
+                "FROM sdb_reindex_runs() WHERE database_name = current_database() "
+                f"AND index_name = '{name}_idx' ORDER BY finish_time DESC LIMIT 1")
             assert cur.fetchall() == [("rebuild", 0, 0, 0, 0)]
         assert len(notices) == 1, notices
         assert "row order is not guaranteed" in notices[0], notices

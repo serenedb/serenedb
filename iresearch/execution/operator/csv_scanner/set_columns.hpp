@@ -13,12 +13,12 @@ namespace duckdb {
 //! This represents the data related to columns that have been set by the user
 //! e.g., from a copy command
 struct SetColumns {
-	SetColumns(const vector<LogicalType> *types_p, const vector<Identifier> *names_p);
+	SetColumns(const std::vector<LogicalType> *types_p, const std::vector<Identifier> *names_p);
 	SetColumns();
 	//! Return Types that were detected
-	const vector<LogicalType> *types = nullptr;
+	const std::vector<LogicalType> *types = nullptr;
 	//! Column Names that were detected
-	const vector<Identifier> *names = nullptr;
+	const std::vector<Identifier> *names = nullptr;
 	//! If columns are set
 	bool IsSet() const;
 	//! How many columns
@@ -27,7 +27,7 @@ struct SetColumns {
 	bool IsCandidateUnacceptable(const idx_t num_cols, bool null_padding, bool ignore_errors,
 	                             bool last_value_always_empty) const;
 
-	string ToString() const;
+	std::string ToString() const;
 };
 
 } // namespace duckdb

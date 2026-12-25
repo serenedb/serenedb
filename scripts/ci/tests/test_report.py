@@ -115,15 +115,22 @@ def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_
     assert outputs.read_text() == "earlier=1\ntests=success\nbench=failure\n"
 
 
-def test_the_coverage_comes_from_the_coverage_job_or_the_dev_results_and_never_a_test_summary(tmp_path):
-    results = tmp_path / "results" / "results-dev-linux-amd64"
-    (results / "test-dev-1of1").mkdir(parents=True)
-    (results / "test-dev-1of1" / "summary.txt").write_text("dev/x86_64 shard 1/1: 9 passed")
-    (results / "coverage-dev").mkdir()
-    (results / "coverage-dev" / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
-    (results / "coverage-dev" / "coverage.json").write_text('{"uncovered": [{"kind": "line"}]}')
-    found = report.load_coverage("", str(tmp_path / "results"))
-    assert found == [{"summary": "coverage dev/x86_64: 90% lines", "uncovered": [{"kind": "line"}]}]
+def test_the_coverage_comes_from_the_coverage_job_and_never_a_test_summary(tmp_path, monkeypatch):
+    shard = tmp_path / "results" / "results-dev-linux-amd64-1of4" / "test-dev-1of4"
+    shard.mkdir(parents=True)
+    (shard / "summary.txt").write_text("dev/x86_64 shard 1/4: 9 passed")
+    job = tmp_path / "coverage" / "coverage-dev-linux-amd64" / "coverage-dev"
+    job.mkdir(parents=True)
+    (job / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
+    (job / "coverage.json").write_text('{"uncovered": [{"kind": "line", "file": "a.cpp", "line": 7}]}')
+    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}}')
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"), "--coverage",
+                                      str(tmp_path / "coverage"), "--out", str(tmp_path / "report.md")])
+    report.main()
+    text = (tmp_path / "report.md").read_text()
+    assert "coverage dev/x86_64: 90% lines" in text and "`a.cpp:7`" in text and "9 passed" not in text
 
 
 GITHUB_COMMENT_LIMIT = 65536

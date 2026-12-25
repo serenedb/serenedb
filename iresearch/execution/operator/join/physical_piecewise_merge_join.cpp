@@ -16,9 +16,9 @@ namespace duckdb {
 
 PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op,
                                                        PhysicalOperator &left, PhysicalOperator &right,
-                                                       vector<JoinCondition> cond, JoinType join_type,
+                                                       std::vector<JoinCondition> cond, JoinType join_type,
                                                        idx_t estimated_cardinality,
-                                                       unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
+                                                       std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
     : PhysicalRangeJoin(physical_plan, op, PhysicalOperatorType::PIECEWISE_MERGE_JOIN, left, right, std::move(cond),
                         join_type, estimated_cardinality, std::move(pushdown_info_p)) {
 	for (auto &join_cond : conditions) {
@@ -66,9 +66,9 @@ public:
 public:
 	MergeJoinGlobalState(ClientContext &client, const PhysicalPiecewiseMergeJoin &op) : op(op) {
 		const auto &rhs_types = op.children[1].get().GetTypes();
-		vector<BoundOrderByNode> rhs_order;
+		std::vector<BoundOrderByNode> rhs_order;
 		rhs_order.emplace_back(op.rhs_orders[0].Copy());
-		table = make_uniq<GlobalSortedTable>(client, rhs_order, rhs_types, op);
+		table = std::make_unique<GlobalSortedTable>(client, rhs_order, rhs_types, op);
 		ResetState(client);
 	}
 
@@ -78,13 +78,13 @@ public:
 
 	void Sink(ExecutionContext &context, DataChunk &input, MergeJoinLocalState &lstate);
 
-	const PhysicalPiecewiseMergeJoin &op;
-	//! The sorted table
-	unique_ptr<GlobalSortedTable> table;
 	//! Should we not bother pushing down filters?
 	bool skip_filter_pushdown = false;
+	const PhysicalPiecewiseMergeJoin &op;
+	//! The sorted table
+	std::unique_ptr<GlobalSortedTable> table;
 	//! The global filter states to push down (if any)
-	unique_ptr<JoinFilterGlobalState> global_filter_state;
+	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 
 private:
 	void ResetState(ClientContext &client) {
@@ -122,7 +122,7 @@ public:
 	//! The local sort state
 	LocalSortedTable table;
 	//! Local state for accumulating filter statistics
-	unique_ptr<JoinFilterLocalState> local_filter_state;
+	std::unique_ptr<JoinFilterLocalState> local_filter_state;
 
 private:
 	void ResetState(MergeJoinGlobalState &gstate) {
@@ -146,14 +146,14 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalPiecewiseMergeJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<MergeJoinGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalPiecewiseMergeJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<MergeJoinGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalPiecewiseMergeJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalPiecewiseMergeJoin::GetLocalSinkState(ExecutionContext &context) const {
 	// We only sink the RHS
 	auto &gstate = sink_state->Cast<MergeJoinGlobalState>();
-	return make_uniq<MergeJoinLocalState>(context, gstate, 1U);
+	return std::make_unique<MergeJoinLocalState>(context, gstate, 1U);
 }
 
 void MergeJoinGlobalState::Sink(ExecutionContext &context, DataChunk &input, MergeJoinLocalState &lstate) {
@@ -198,7 +198,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(Pipeline &pipeline, Event 
                                                       OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<MergeJoinGlobalState>();
 	if (filter_pushdown && !gstate.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
+		filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
 	}
 
 	gstate.table->Finalize(client, input.interrupt_state);
@@ -237,11 +237,11 @@ public:
 
 		//	Sort on the first column
 		lhs_order.emplace_back(op.lhs_orders[0].Copy());
-		lhs_global_table = make_uniq<GlobalSortedTable>(client, lhs_order, op.children[0].get().GetTypes(), op);
+		lhs_global_table = std::make_unique<GlobalSortedTable>(client, lhs_order, op.children[0].get().GetTypes(), op);
 
 		// Set up shared data for multiple predicates
 		sel.Initialize(STANDARD_VECTOR_SIZE);
-		vector<LogicalType> condition_types;
+		std::vector<LogicalType> condition_types;
 		for (auto &order : op.rhs_orders) {
 			rhs_executor.AddExpression(*order.expression);
 			condition_types.push_back(order.expression->GetReturnType());
@@ -265,10 +265,9 @@ public:
 	// Block sorting
 	DataChunk lhs_payload;
 	OuterJoinMarker left_outer;
-	vector<BoundOrderByNode> lhs_order;
-	unique_ptr<GlobalSortedTable> lhs_global_table;
-	unique_ptr<LocalSortedTable> lhs_local_table;
-	SortKeyType sort_key_type;
+	std::vector<BoundOrderByNode> lhs_order;
+	std::unique_ptr<GlobalSortedTable> lhs_global_table;
+	std::unique_ptr<LocalSortedTable> lhs_local_table;
 	TupleDataScanState lhs_scan;
 
 	// Simple scans
@@ -277,14 +276,15 @@ public:
 	// Complex scans
 	bool first_fetch;
 	bool finished;
-	unique_ptr<ExternalBlockIteratorState> lhs_iterator;
-	unique_ptr<ExternalBlockIteratorState> rhs_iterator;
+	SortKeyType sort_key_type;
+	std::unique_ptr<ExternalBlockIteratorState> lhs_iterator;
+	std::unique_ptr<ExternalBlockIteratorState> rhs_iterator;
 	idx_t right_position;
 	idx_t right_chunk_index;
 	idx_t right_base;
 	idx_t prev_left_index;
 	TupleDataChunkState rhs_chunk_state;
-	unique_ptr<SortedRunScanState> rhs_scan_state;
+	std::unique_ptr<SortedRunScanState> rhs_scan_state;
 
 	// Secondary predicate shared data
 	SelectionVector sel;
@@ -337,7 +337,7 @@ public:
 		// sort by join key
 		lhs_global_table->ResetForReuse(context.client);
 		if (!lhs_local_table) {
-			lhs_local_table = make_uniq<LocalSortedTable>(context, *lhs_global_table, 0U);
+			lhs_local_table = std::make_unique<LocalSortedTable>(context, *lhs_global_table, 0U);
 		} else {
 			lhs_local_table->ResetForReuse(context);
 		}
@@ -363,15 +363,15 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalPiecewiseMergeJoin::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<PiecewiseMergeJoinState>(context.client, *this);
+std::unique_ptr<OperatorState> PhysicalPiecewiseMergeJoin::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<PiecewiseMergeJoinState>(context.client, *this);
 }
 
 static inline idx_t SortedChunkNotNull(const idx_t chunk_idx, const idx_t count, const idx_t has_null) {
 	const auto chunk_begin = chunk_idx * STANDARD_VECTOR_SIZE;
-	const auto chunk_end = MinValue(chunk_begin + STANDARD_VECTOR_SIZE, count);
+	const auto chunk_end = std::min(chunk_begin + STANDARD_VECTOR_SIZE, count);
 	const auto not_null = count - has_null;
-	return MinValue(chunk_end, MaxValue(chunk_begin, not_null)) - chunk_begin;
+	return std::min(chunk_end, std::max(chunk_begin, not_null)) - chunk_begin;
 }
 
 static bool MergeJoinStrictComparison(ExpressionType comparison) {
@@ -424,7 +424,7 @@ static idx_t TemplatedMergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, Mer
 
 		// we only care about the BIGGEST value in the RHS
 		// because we want to figure out if the LHS values are less than [or equal] to ANY value
-		const auto r_entry_idx = MinValue<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
+		const auto r_entry_idx = std::min<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
 
 		// now we start from the current lpos value and check if we found a new value that is [<= OR <] the max RHS
 		// value
@@ -459,7 +459,7 @@ static idx_t MergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, MergeJoinGlo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", EnumUtil::ToString(lstate.sort_key_type));
+		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(lstate.sort_key_type));
 	}
 }
 
@@ -469,6 +469,9 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(ExecutionContext &context, Da
 	auto &gstate = sink_state->Cast<MergeJoinGlobalState>();
 
 	state.ResolveJoinKeys(context, input);
+	if (!state.rhs_iterator) {
+		state.InitializeRightScanState(gstate);
+	}
 	auto &lhs_table = *state.lhs_global_table;
 	auto &lhs_keys = state.lhs_local_table->keys;
 
@@ -524,7 +527,7 @@ struct ChunkMergeInfo {
 	//! The left chunk offsets that match
 	SelectionVector lhs;
 	//! The right table offsets that match
-	unsafe_vector<idx_t> rhs;
+	std::vector<idx_t> rhs;
 
 	ChunkMergeInfo(ExternalBlockIteratorState &state, idx_t block_idx, idx_t &entry_idx, idx_t not_null)
 	    : state(state), block_idx(block_idx), not_null(not_null), entry_idx(entry_idx), lhs(STANDARD_VECTOR_SIZE) {
@@ -551,7 +554,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 	while (true) {
 		// Phase 1: bulk-emit known matches (l.entry_idx < prev_left_index already matched current r)
 		if (l.entry_idx < prev_left_index) {
-			const idx_t batch = MinValue(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+			const idx_t batch = std::min(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 			std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, NumericCast<sel_t>(l.entry_idx));
 			r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 			result_count += batch;
@@ -574,7 +577,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 
 			const auto new_boundary = l.entry_idx + NumericCast<idx_t>(new_boundary_itr - search_begin);
 			if (new_boundary > l.entry_idx) {
-				const idx_t batch = MinValue(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+				const idx_t batch = std::min(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 				std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, sel_t(l.entry_idx));
 				r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 				result_count += batch;
@@ -608,7 +611,7 @@ static idx_t MergeJoinComplexBlocks(const SortKeyType &sort_key_type, ChunkMerge
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -791,7 +794,7 @@ public:
 	}
 
 	idx_t Scan(TupleDataLocalScanState &local_scan, DataChunk &chunk) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		const auto result = right_outer_position;
 		payload.Scan(parallel_scan, local_scan, chunk);
 		right_outer_position += chunk.size();
@@ -799,7 +802,7 @@ public:
 	}
 
 	TupleDataCollection &payload;
-	atomic<idx_t> rows_scanned {0};
+	std::atomic<idx_t> rows_scanned {0};
 
 public:
 	idx_t MaxThreads() override {
@@ -807,7 +810,7 @@ public:
 	}
 
 private:
-	mutex lock;
+	absl::Mutex lock;
 	TupleDataParallelScanState parallel_scan;
 	idx_t right_outer_position;
 };
@@ -824,9 +827,9 @@ public:
 	SelectionVector rsel;
 };
 
-unique_ptr<GlobalSourceState> PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext &context) const {
 	auto &gsink = sink_state->Cast<MergeJoinGlobalState>();
-	return make_uniq<PiecewiseJoinGlobalScanState>(*gsink.table->sorted->payload_data);
+	return std::make_unique<PiecewiseJoinGlobalScanState>(*gsink.table->sorted->payload_data);
 }
 
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -838,9 +841,9 @@ ProgressData PhysicalPiecewiseMergeJoin::GetProgress(ClientContext &context, Glo
 	return ProgressData {double(state.rows_scanned.load()), double(total), false};
 }
 
-unique_ptr<LocalSourceState> PhysicalPiecewiseMergeJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalPiecewiseMergeJoin::GetLocalSourceState(ExecutionContext &context,
                                                                              GlobalSourceState &gstate) const {
-	return make_uniq<PiecewiseJoinLocalScanState>(gstate.Cast<PiecewiseJoinGlobalScanState>());
+	return std::make_unique<PiecewiseJoinLocalScanState>(gstate.Cast<PiecewiseJoinGlobalScanState>());
 }
 
 SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(ExecutionContext &context, DataChunk &result,

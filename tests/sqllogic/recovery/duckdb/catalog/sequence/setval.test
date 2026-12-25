@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -333,10 +332,12 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-query
+# currval belongs to the session in serened, as in PostgreSQL (docs/reference/sql/statements/create-sequence.md): the session after the restart has called no nextval
+statement error
 SELECT currval('persisted_seq');
 ----
-42
+db error: ERROR: currval: sequence is not yet defined in this session
+
 
 query
 SELECT nextval('persisted_seq');

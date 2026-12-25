@@ -8,8 +8,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <atomic>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -18,9 +20,8 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/formats/copy_file_writer.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -37,14 +38,11 @@
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
@@ -57,26 +55,25 @@ class Deserializer;
 class ColumnWriterStatistics;
 struct CopyFunctionFileStatistics;
 class ClientContext;
-class EncryptionUtil;
 class GeoParquetFileMetadata;
 class ParquetWriter;
 class PhysicalOperator;
 enum class GeoParquetVersion : uint8_t;
 
 struct PreparedParquetLayout {
-	vector<duckdb_parquet::SchemaElement> schema;
+	std::vector<duckdb_parquet::SchemaElement> schema;
 	ShreddingType shredding_types;
 };
 
 struct PreparedRowGroup {
 	duckdb_parquet::RowGroup row_group;
-	vector<unique_ptr<ColumnWriterState>> states;
+	std::vector<std::unique_ptr<ColumnWriterState>> states;
 	PreparedParquetLayout layout;
-	shared_ptr<ArenaAllocator> arena;
+	std::shared_ptr<ArenaAllocator> arena;
 };
 
 struct ParquetBloomFilterEntry {
-	unique_ptr<ParquetBloomFilter> bloom_filter;
+	std::unique_ptr<ParquetBloomFilter> bloom_filter;
 	idx_t row_group_idx;
 	idx_t column_idx;
 };
@@ -95,28 +92,22 @@ enum class TimeStampIsAdjustedToUTC : uint8_t {
 	ALWAYS_FALSE,
 };
 
-template <>
-const char *EnumUtil::ToChars<TimeStampIsAdjustedToUTC>(TimeStampIsAdjustedToUTC value);
-
-template <>
-TimeStampIsAdjustedToUTC EnumUtil::FromString<TimeStampIsAdjustedToUTC>(std::string_view value);
-
 class ParquetWriteTransformData {
 public:
-	ParquetWriteTransformData(ClientContext &context, const vector<LogicalType> &types,
-	                          vector<unique_ptr<Expression>> expressions);
+	ParquetWriteTransformData(ClientContext &context, const std::vector<LogicalType> &types,
+	                          std::vector<std::unique_ptr<Expression>> expressions);
 
 public:
 	ColumnDataCollection &ApplyTransform(ColumnDataCollection &input);
-	bool MatchesTypes(const vector<LogicalType> &other_types) const;
+	bool MatchesTypes(const std::vector<LogicalType> &other_types) const;
 
 private:
 	//! The buffer to store the transformed chunks of a rowgroup
 	ColumnDataCollection buffer;
 	//! The types used to bind the expressions and initialize the buffer
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The expression(s) to apply to the input chunk
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! The expression executor used to transform the input chunk
 	ExpressionExecutor executor;
 	//! The intermediate chunk to target the transform to
@@ -125,13 +116,13 @@ private:
 
 struct ParquetWriteLocalState : public LocalFunctionData {
 public:
-	explicit ParquetWriteLocalState(ClientContext &context, const vector<LogicalType> &types);
+	explicit ParquetWriteLocalState(ClientContext &context, const std::vector<LogicalType> &types);
 
 public:
 	ColumnDataCollection buffer;
 	ColumnDataAppendState append_state;
 	//! If any of the column writers require a transformation to a different shape, this will be initialized and used
-	unique_ptr<ParquetWriteTransformData> transform_data;
+	std::unique_ptr<ParquetWriteTransformData> transform_data;
 };
 
 struct ParquetWriteGlobalState final : public CopyFileGlobalState {
@@ -141,21 +132,21 @@ public:
 	void SetWrittenStatistics(CopyFunctionFileStatistics &statistics) final;
 
 public:
-	unique_ptr<ParquetWriter> writer;
+	std::unique_ptr<ParquetWriter> writer;
 	optional_ptr<const PhysicalOperator> op;
-	mutex lock;
-	unique_ptr<ColumnDataCollection> combine_buffer;
+	absl::Mutex lock;
+	std::unique_ptr<ColumnDataCollection> combine_buffer;
 	//! If any of the column writers require a transformation to a different shape, this will be initialized and used
-	unique_ptr<ParquetWriteTransformData> transform_data;
+	std::unique_ptr<ParquetWriteTransformData> transform_data;
 };
 
 struct ParquetWriterOptions {
 	//! The file path to use for the written parquet file
-	string file_name;
+	std::string file_name;
 	//! Types of the columns
-	vector<LogicalType> sql_types;
+	std::vector<LogicalType> sql_types;
 	//! Names of the columns
-	vector<string> column_names;
+	std::vector<std::string> column_names;
 	//! The compression codec to use for the written file
 	duckdb_parquet::CompressionCodec::type codec;
 	//! The field-ids to assign to the column(s) and their fields
@@ -163,7 +154,7 @@ struct ParquetWriterOptions {
 	//! The mapping of name->type to shred VARIANT on, set explicitly by the user
 	ShreddingType shredding_types;
 	//! The encryption config for the file we're writing
-	shared_ptr<ParquetEncryptionConfig> encryption_config;
+	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 	//! The maximum amount of items that can be put in a dictionary, per column/field
 	optional_idx dictionary_size_limit;
 	//! The maximum bytes of string-data to put into the dictionary, per column/field
@@ -185,20 +176,20 @@ struct ParquetWriterOptions {
 	//! Whether to adjust timestamp values to UTC when writing
 	TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc;
 	//! Which columns should be marked as 'required' in the written parquet file
-	vector<bool> not_null_columns;
+	std::vector<bool> not_null_columns;
 };
 
 class ParquetWriter {
 public:
 	ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWriterOptions &&options,
-	              const vector<pair<string, string>> &kv_metadata);
+	              const std::vector<std::pair<std::string, std::string>> &kv_metadata);
 	~ParquetWriter();
 
 public:
 	void PrepareRowGroup(ColumnDataCollection &buffer, PreparedRowGroup &result,
-	                     unique_ptr<ParquetWriteTransformData> &transform_data);
+	                     std::unique_ptr<ParquetWriteTransformData> &transform_data);
 	void FlushRowGroup(PreparedRowGroup &row_group);
-	void Flush(ColumnDataCollection &buffer, unique_ptr<ParquetWriteTransformData> &transform_data);
+	void Flush(ColumnDataCollection &buffer, std::unique_ptr<ParquetWriteTransformData> &transform_data);
 	void Finalize();
 
 	static duckdb_parquet::Type::type DuckDBTypeToParquetType(const LogicalType &duckdb_type,
@@ -211,19 +202,19 @@ public:
 		return context;
 	}
 	std::string_view KeepString(std::string_view value) {
-		lock_guard<mutex> guard(arena_lock);
+		absl::MutexLock guard(arena_lock);
 		return ArenaString(*arena, value);
 	}
 	template <class T>
 	void Append(ArenaSpan<T> &list, const T &value) {
-		lock_guard<mutex> guard(arena_lock);
+		absl::MutexLock guard(arena_lock);
 		list.push_back(*arena, value);
 	}
 	template <class T>
-	ArenaSpan<T> KeepList(const vector<T> &values) {
-		lock_guard<mutex> guard(arena_lock);
+	ArenaSpan<T> KeepList(const std::vector<T> &values) {
+		absl::MutexLock guard(arena_lock);
 		auto result = ArenaSpan<T>::Allocate(*arena, values.size());
-		std::copy(values.begin(), values.end(), result.begin());
+		absl::c_copy(values, result.begin());
 		return result;
 	}
 	duckdb_parquet::CompressionCodec::type GetCodec() {
@@ -277,10 +268,10 @@ public:
 	TimeStampIsAdjustedToUTC TimestampIsAdjustedToUTC() const {
 		return options.timestamp_is_adjusted_to_utc;
 	}
-	const string &GetFileName() const {
+	const std::string &GetFileName() const {
 		return options.file_name;
 	}
-	void AnalyzeSchema(ColumnDataCollection &buffer, vector<unique_ptr<ColumnWriter>> &column_writers);
+	void AnalyzeSchema(ColumnDataCollection &buffer, std::vector<std::unique_ptr<ColumnWriter>> &column_writers);
 
 	template <class T>
 	uint32_t Write(const T &object) {
@@ -289,11 +280,11 @@ public:
 	}
 	uint32_t WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size);
 	template <class T>
-	unique_ptr<AsyncWriteBuffer> PrepareWrite(const T &object) {
+	std::unique_ptr<AsyncWriteBuffer> PrepareWrite(const T &object) {
 		return PrepareWriteBytes(ThriftSerialize(object));
 	}
-	unique_ptr<AsyncWriteBuffer> PrepareWriteData(unique_ptr<AsyncWriteBuffer> buffer);
-	uint32_t WriteData(unique_ptr<AsyncWriteBuffer> buffer);
+	std::unique_ptr<AsyncWriteBuffer> PrepareWriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
+	uint32_t WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
 
 	GeoParquetFileMetadata &GetGeoParquetData();
 
@@ -301,18 +292,18 @@ public:
 	                              optional_ptr<duckdb_parquet::Type::type> type = nullptr,
 	                              bool write_timestamp_as_int96 = false);
 
-	void BufferBloomFilter(idx_t col_idx, unique_ptr<ParquetBloomFilter> bloom_filter);
+	void BufferBloomFilter(idx_t col_idx, std::unique_ptr<ParquetBloomFilter> bloom_filter);
 	void SetWrittenStatistics(CopyFunctionFileStatistics &written_stats);
 	void FlushColumnStats(idx_t col_idx, duckdb_parquet::ColumnChunk &chunk,
 	                      optional_ptr<ColumnWriterStatistics> writer_stats);
 	void FlushNestedColumnStats(idx_t schema_idx, idx_t null_count, idx_t num_values);
-	void InitializePreprocessing(unique_ptr<ParquetWriteTransformData> &transform_data);
+	void InitializePreprocessing(std::unique_ptr<ParquetWriteTransformData> &transform_data);
 	void InitializeSchemaElements();
 
 private:
 	void WriteFooter();
-	unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(string bytes);
-	unique_ptr<AsyncWriteBuffer> PrepareEncrypted(const_data_ptr_t data, idx_t size);
+	std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(std::string bytes);
+	std::unique_ptr<AsyncWriteBuffer> PrepareEncrypted(const_data_ptr_t data, idx_t size);
 	void GatherWrittenStatistics(CopyFunctionFileStatistics &written_stats);
 	void InitializeColumnOrders(idx_t unique_columns);
 	void InitializeStatsUnifiers();
@@ -329,26 +320,42 @@ private:
 private:
 	ClientContext &context;
 	ParquetWriterOptions options;
-	shared_ptr<EncryptionUtil> encryption_util;
 
-	unique_ptr<CopyFileWriter> file;
-	unique_ptr<CopyFileWriter::Batch> batch;
+	std::unique_ptr<CopyFileWriter> file;
+	std::unique_ptr<CopyFileWriter::Batch> batch;
 	duckdb_parquet::FileMetaData file_meta_data;
-	vector<duckdb_parquet::SchemaElement> schema;
-	vector<duckdb_parquet::RowGroup> row_groups;
-	vector<duckdb_parquet::KeyValue> key_values;
-	mutex lock;
-	mutex arena_lock;
-	shared_ptr<ArenaAllocator> arena;
-	vector<shared_ptr<ArenaAllocator>> flushed_arenas;
-	unique_ptr<BlockCompressorPool> compressors;
+	std::vector<duckdb_parquet::SchemaElement> schema;
+	std::vector<duckdb_parquet::RowGroup> row_groups;
+	std::vector<duckdb_parquet::KeyValue> key_values;
+	absl::Mutex lock;
+	absl::Mutex arena_lock;
+	std::shared_ptr<ArenaAllocator> arena;
+	std::vector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
+	std::unique_ptr<BlockCompressorPool> compressors;
 
-	vector<unique_ptr<ColumnWriter>> column_writers;
+	std::vector<std::unique_ptr<ColumnWriter>> column_writers;
 
-	unique_ptr<GeoParquetFileMetadata> geoparquet_data;
-	vector<ParquetBloomFilterEntry> bloom_filters;
+	std::unique_ptr<GeoParquetFileMetadata> geoparquet_data;
+	std::vector<ParquetBloomFilterEntry> bloom_filters;
 
-	unique_ptr<ParquetStatsAccumulator> stats_accumulator;
+	std::unique_ptr<ParquetStatsAccumulator> stats_accumulator;
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::TimeStampIsAdjustedToUTC>(duckdb::TimeStampIsAdjustedToUTC value) noexcept {
+	switch (value) {
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_TRUE:
+		return "TRUE";
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_FALSE:
+		return "FALSE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

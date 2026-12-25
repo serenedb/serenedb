@@ -10,7 +10,6 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/fsst.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -23,6 +22,9 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 
 namespace duckdb {
@@ -164,7 +166,7 @@ void Vector::Reinterpret(const Vector &other) {
 		Vector new_vector(this_type, nullptr);
 		new_vector.Reinterpret(DictionaryVector::Child(other));
 		auto &old_dict = buffer->Cast<DictionaryBuffer>();
-		auto new_entry = make_shared_ptr<DictionaryEntry>(std::move(new_vector));
+		auto new_entry = std::make_shared<DictionaryEntry>(std::move(new_vector));
 		// reinterpret re-mints the entry; the id and global flag are one contract and must survive together
 		new_entry->id = old_dict.GetEntry().id;
 		new_entry->global_dictionary = old_dict.GetEntry().global_dictionary;
@@ -173,7 +175,9 @@ void Vector::Reinterpret(const Vector &other) {
 }
 
 void Vector::ConstReference(const Vector &other) const {
-	AssignSharedPointer(buffer, other.buffer);
+	if (buffer != other.buffer) {
+		buffer = other.buffer;
+	}
 }
 
 void Vector::ResetFromCache(const VectorCache &cache) {
@@ -270,7 +274,7 @@ void Vector::Initialize(VectorDataInitialization data_initialize, idx_t capacity
 	}
 }
 
-void Vector::AddAuxiliaryData(unique_ptr<AuxiliaryDataHolder> data) {
+void Vector::AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data) {
 	buffer->AddAuxiliaryData(std::move(data));
 }
 
@@ -283,7 +287,7 @@ void Vector::AddHeapReference(const Vector &other) {
 	if (!auxiliary_data) {
 		return;
 	}
-	AddAuxiliaryData(make_uniq<AuxiliaryDataSetHolder>(auxiliary_data));
+	AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(auxiliary_data));
 }
 
 void Vector::Reserve(idx_t to_reserve_p) {
@@ -331,10 +335,7 @@ Value Vector::GetValue(const Vector &v_p, idx_t index_p) {
 	if (v_p.GetType().HasAlias() || v_p.GetType().HasExtensionInfo()) {
 		value = value.WithType(v_p.GetType());
 	}
-	if (v_p.GetType().id() != LogicalTypeId::LEGACY_AGGREGATE_STATE &&
-	    value.type().id() != LogicalTypeId::LEGACY_AGGREGATE_STATE) {
-		D_ASSERT(v_p.GetType() == value.type());
-	}
+	D_ASSERT(v_p.GetType() == value.type());
 	return value;
 }
 
@@ -343,21 +344,8 @@ Value Vector::GetValue(idx_t index) const {
 }
 
 // LCOV_EXCL_START
-string VectorTypeToString(VectorType type) {
-	switch (type) {
-	case VectorType::FLAT_VECTOR:
-		return "FLAT";
-	case VectorType::SEQUENCE_VECTOR:
-		return "SEQUENCE";
-	case VectorType::DICTIONARY_VECTOR:
-		return "DICTIONARY";
-	case VectorType::CONSTANT_VECTOR:
-		return "CONSTANT";
-	case VectorType::SHREDDED_VECTOR:
-		return "SHREDDED";
-	default:
-		return "UNKNOWN";
-	}
+std::string_view VectorTypeToString(VectorType type) {
+	return absl::StripSuffix(magic_enum::enum_name(type), "_VECTOR");
 }
 
 idx_t Vector::GetDataSize() const {
@@ -365,6 +353,9 @@ idx_t Vector::GetDataSize() const {
 }
 
 idx_t Vector::GetDataSize(idx_t count) const {
+	if (!buffer) {
+		return 0;
+	}
 	return Buffer().GetDataSize(type, count);
 }
 
@@ -375,20 +366,13 @@ idx_t Vector::GetAllocationSize() const {
 	return Buffer().GetAllocationSize();
 }
 
-string Vector::ToString() const {
+std::string Vector::ToString() const {
 	auto count = size();
-	string retval =
-	    VectorTypeToString(GetVectorType()) + " " + GetType().ToString() + ": " + to_string(count) + " = [ ";
-	retval += Buffer().ToString(GetType(), count);
-	retval += "]";
-	return retval;
+	return absl::StrCat(VectorTypeToString(GetVectorType()), " ", GetType().ToString(), ": ", count, " = [ ",
+	                    Buffer().ToString(GetType(), count), "]");
 }
 
 // LCOV_EXCL_STOP
-
-void Vector::Flatten(idx_t count) const {
-	Flatten();
-}
 
 void Vector::Flatten() const {
 	auto new_buffer = Buffer().Flatten(GetType());
@@ -404,10 +388,6 @@ void Vector::Flatten(const SelectionVector &sel, idx_t count) const {
 	}
 }
 
-void Vector::ToUnifiedFormat(idx_t count, UnifiedVectorFormat &format) const {
-	ToUnifiedFormat(format);
-}
-
 void Vector::ToUnifiedFormat(UnifiedVectorFormat &format) const {
 	format.physical_type = GetType().InternalType();
 	auto vtype = GetVectorType();
@@ -417,10 +397,6 @@ void Vector::ToUnifiedFormat(UnifiedVectorFormat &format) const {
 		Flatten();
 	}
 	Buffer().ToUnifiedFormat(format);
-}
-
-void Vector::RecursiveToUnifiedFormat(const Vector &input, idx_t, RecursiveUnifiedVectorFormat &data) {
-	RecursiveToUnifiedFormat(input, data);
 }
 
 void Vector::RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVectorFormat &data) {
@@ -481,7 +457,7 @@ void FillPart(PUT &put, ALLOC &alloc, idx_t size, FILL fill) {
 		fill(target);
 		return;
 	}
-	const auto temp = make_unsafe_uniq_array_uninitialized<data_t>(size);
+	const auto temp = std::make_unique_for_overwrite<data_t[]>(size);
 	fill(temp.get());
 	put(temp.get(), size);
 }
@@ -529,21 +505,6 @@ void WriteFixedSize(Serializer &serializer, PhysicalType physical, std::span<con
 }
 
 void WriteStrings(Serializer &serializer, std::span<const SerializedPart> parts, idx_t count) {
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		size_t at = 0;
-		idx_t row = 0;
-		serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t) {
-			while (row == parts[at].count) {
-				++at;
-				row = 0;
-			}
-			const auto &part = parts[at];
-			const auto idx = part.format.sel->get_index(row++);
-			const auto strings = UnifiedVectorFormat::GetData<string_t>(part.format);
-			list.WriteElement(part.format.validity.RowIsValid(idx) ? strings[idx] : NullValue<string_t>());
-		});
-		return;
-	}
 	const auto for_each = [&](auto &&visit) {
 		for (const auto &part : parts) {
 			const auto strings = UnifiedVectorFormat::GetData<string_t>(part.format);
@@ -613,7 +574,7 @@ void Vector::SerializeParts(Serializer &serializer, const LogicalType &type, std
 		joined.Serialize(serializer);
 		return;
 	}
-	vector<SerializedPart> serialized(parts.size());
+	std::vector<SerializedPart> serialized(parts.size());
 	for (idx_t i = 0; i < parts.size(); i++) {
 		serialized[i].vector = parts[i];
 		serialized[i].count = parts[i]->size();
@@ -629,10 +590,6 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 	auto count = size();
 	UnifiedVectorFormat vdata;
 
-	// serialize compressed vectors to save space, but skip this if serializing into older versions
-	if (!serializer.ShouldSerialize(StorageVersion::V1_3_0)) {
-		compressed_serialization = false;
-	}
 	if (compressed_serialization && GetVectorType() == VectorType::CONSTANT_VECTOR && count >= 1) {
 		serializer.WriteProperty(90, "vector_type", VectorType::CONSTANT_VECTOR);
 		// Resize to 1 so that size() == count == 1 during the recursive call, then restore
@@ -651,7 +608,7 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 		return;
 	}
 
-	if (logical_type.id() == LogicalTypeId::GEOMETRY && serializer.ShouldSerialize(Geometry::VERSION_ADDED)) {
+	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		serializer.WriteProperty<GeometryStorageType>(99, "geometry_format", GeometryStorageType::WKB);
 	}
 
@@ -670,27 +627,12 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		auto geoms = UnifiedVectorFormat::GetData<string_t>(vdata);
 
-		// Are we targeting an older serialization version?
-		if (!serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-			// Serialize data as old-style SPATIAL format
-			string blob;
-			serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
-				auto idx = vdata.sel->get_index(i);
-				if (!vdata.validity.RowIsValid(idx)) {
-					list.WriteElement(NullValue<string_t>());
-				} else {
-					Geometry::ToSpatialGeometry(geoms[idx], blob);
-					list.WriteElement(blob);
-				}
-			});
-		} else {
-			// Serialize as WKB format
-			serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
-				auto idx = vdata.sel->get_index(i);
-				auto wkb = !vdata.validity.RowIsValid(idx) ? NullValue<string_t>() : geoms[idx];
-				list.WriteElement(wkb);
-			});
-		}
+		// Serialize as WKB format
+		serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
+			auto idx = vdata.sel->get_index(i);
+			auto wkb = !vdata.validity.RowIsValid(idx) ? NullValue<string_t>() : geoms[idx];
+			list.WriteElement(wkb);
+		});
 	} else {
 		switch (logical_type.InternalType()) {
 		case PhysicalType::STRUCT: {
@@ -707,7 +649,7 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 			auto list_size = ListVector::GetListSize(*this);
 
 			// serialize the list entries in a flat array
-			auto entries = make_unsafe_uniq_array_uninitialized<list_entry_t>(count);
+			auto entries = std::make_unique_for_overwrite<list_entry_t[]>(count);
 			auto source_array = UnifiedVectorFormat::GetData<list_entry_t>(vdata);
 			for (idx_t i = 0; i < count; i++) {
 				auto idx = vdata.sel->get_index(i);
@@ -751,9 +693,9 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 class StringDeserializeHolder : public AuxiliaryDataHolder {
 public:
 	explicit StringDeserializeHolder(idx_t size) {
-		data = unique_ptr<data_t[]>(new data_t[size]);
+		data = std::unique_ptr<data_t[]>(new data_t[size]);
 	}
-	unique_ptr<data_t[]> data;
+	std::unique_ptr<data_t[]> data;
 };
 
 void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
@@ -772,16 +714,13 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 		return;
 	}
 
-	auto geometry_format = GeometryStorageType::WKB;
-	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
-		// Try to read the geometry format, but default to the old SPATIAL format for older versions that did not
-		// serialize this property
-		geometry_format = deserializer.ReadPropertyWithExplicitDefault<GeometryStorageType>(
-		    99, "geometry_format", GeometryStorageType::SPATIAL);
+	if (logical_type.id() == LogicalTypeId::GEOMETRY &&
+	    deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") != GeometryStorageType::WKB) {
+		throw InternalException("Unsupported geometry format in vector serialization");
 	}
 
 	auto &validity = FlatVector::ValidityMutable(*this);
-	auto validity_count = MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE);
+	auto validity_count = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
 	validity.Reset(validity_count);
 	const auto has_validity_mask = deserializer.ReadProperty<bool>(100, "has_validity_mask");
 	if (has_validity_mask) {
@@ -796,58 +735,34 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 		deserializer.ReadProperty(102, "data", FlatVector::GetDataMutable(*this), column_size);
 	} else if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		auto blobs = FlatVector::GetDataMutable<string_t>(*this);
-
-		if (geometry_format == GeometryStorageType::WKB) {
-			deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-				auto geom = list.ReadElement<string>();
-				if (validity.RowIsValid(i)) {
-					blobs[i] = StringVector::AddStringOrBlob(*this, geom);
-				}
-			});
-		} else if (geometry_format == GeometryStorageType::SPATIAL) {
-			// Try to read old SPATIAL format and convert to new GEOMETRY format
-			deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-				auto blob = list.ReadElement<string>();
-				if (validity.RowIsValid(i)) {
-					Geometry::FromSpatialGeometry(blob, blobs[i], *this);
-				}
-			});
-		} else {
-			throw InternalException("Unsupported geometry format in vector serialization");
-		}
-
+		deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
+			auto geom = list.ReadElement<std::string>();
+			if (validity.RowIsValid(i)) {
+				blobs[i] = StringVector::AddStringOrBlob(*this, geom);
+			}
+		});
 	} else {
 		switch (logical_type.InternalType()) {
 		case PhysicalType::VARCHAR: {
 			auto strings = FlatVector::GetDataMutable<string_t>(*this);
-			auto byte_data_length =
-			    deserializer.ReadPropertyWithExplicitDefault<optional_idx>(107, "byte_data_length", optional_idx());
-			if (byte_data_length.IsValid()) { // new serialization
-				auto length_data_length = count * sizeof(uint32_t);
-				auto length_data = make_unsafe_uniq_array_uninitialized<data_t>(length_data_length);
-				deserializer.ReadProperty(108, "length_data", length_data.get(), length_data_length);
+			auto byte_data_length = deserializer.ReadProperty<optional_idx>(107, "byte_data_length").GetIndex();
+			auto length_data_length = count * sizeof(uint32_t);
+			auto length_data = std::make_unique_for_overwrite<data_t[]>(length_data_length);
+			deserializer.ReadProperty(108, "length_data", length_data.get(), length_data_length);
 
-				auto byte_data_buffer = make_uniq<StringDeserializeHolder>(byte_data_length.GetIndex());
-				// directly read into a string buffer we can glue to the vector
-				deserializer.ReadProperty(109, "byte_data", byte_data_buffer->data.get(), byte_data_length.GetIndex());
-				auto lengths_read_ptr = reinterpret_cast<uint32_t *>(length_data.get());
-				auto byte_read_ptr = reinterpret_cast<const char *>(byte_data_buffer->data.get());
-				StringVector::AddAuxiliaryData(*this, std::move(byte_data_buffer));
+			auto byte_data_buffer = std::make_unique<StringDeserializeHolder>(byte_data_length);
+			// directly read into a string buffer we can glue to the vector
+			deserializer.ReadProperty(109, "byte_data", byte_data_buffer->data.get(), byte_data_length);
+			auto lengths_read_ptr = reinterpret_cast<uint32_t *>(length_data.get());
+			auto byte_read_ptr = reinterpret_cast<const char *>(byte_data_buffer->data.get());
+			StringVector::AddAuxiliaryData(*this, std::move(byte_data_buffer));
 
-				for (idx_t i = 0; i < count; ++i) {
-					if (!validity.RowIsValid(i)) {
-						continue;
-					}
-					strings[i] = string_t(byte_read_ptr, lengths_read_ptr[i]);
-					byte_read_ptr += lengths_read_ptr[i];
+			for (idx_t i = 0; i < count; ++i) {
+				if (!validity.RowIsValid(i)) {
+					continue;
 				}
-			} else { // this is ye olde way of string serialization
-				deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-					auto str = list.ReadElement<string>();
-					if (validity.RowIsValid(i)) {
-						strings[i] = StringVector::AddStringOrBlob(*this, str);
-					}
-				});
+				strings[i] = string_t(byte_read_ptr, lengths_read_ptr[i]);
+				byte_read_ptr += lengths_read_ptr[i];
 			}
 			break;
 		}
@@ -915,10 +830,6 @@ void Vector::FlattenAndSetConstant() {
 		BufferMutable().Cast<VectorStructBuffer>().PrepareChildrenForSetConstant();
 	}
 	SetVectorType(VectorType::CONSTANT_VECTOR);
-}
-
-void Vector::Verify(idx_t) const {
-	Verify();
 }
 
 void Vector::Verify() const {

@@ -1,6 +1,5 @@
 add_subdirectory(allocator)
 add_subdirectory(arrow)
-add_subdirectory(crypto)
 add_subdirectory(enums)
 add_subdirectory(exception)
 add_subdirectory(multi_file)
@@ -31,9 +30,6 @@ add_library_unity(
   compressed_file_system.cpp
   constants.cpp
   checksum.cpp
-  encryption_functions.cpp
-  encryption_state.cpp
-  encryption_types.cpp
   exception.cpp
   exception_format_value.cpp
   explain_value.cpp
@@ -43,10 +39,8 @@ add_library_unity(
   file_system.cpp
   filename_pattern.cpp
   path.cpp
-  fsst.cpp
   gzip_file_system.cpp
   handle_file_writer.cpp
-  hash_functions.cpp
   identifier.cpp
   memory_safety.cpp
   hive_partitioning.cpp
@@ -57,6 +51,7 @@ add_library_unity(
   local_file_system.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
+  enum_util.cpp
   error_data.cpp
   opener_file_system.cpp
   open_file_info.cpp
@@ -70,9 +65,7 @@ add_library_unity(
   string_format.cpp
   message_buffer.cpp
   string_util.cpp
-  ${SDB_GENERATED}/common/enum_util.cpp
   storage_compatibility.cpp
-  symbols.cpp
   render_tree.cpp
   thread_util.cpp
   time_point.cpp

@@ -28,6 +28,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/type_limits.hpp"
+
 namespace irs {
 namespace {
 
@@ -262,8 +264,12 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
 CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
-  : slop{.max = phrase.slop()} {
+  : slop{.max = phrase.slop()},
+    open{absl::c_any_of(phrase, [](const auto& info) {
+      return pos_limits::IsOpenGap(info.offs_max);
+    })} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
+  SDB_ASSERT(!open || slop.max == 0);
   const auto n = static_cast<uint32_t>(WordCount(phrase));
   slots.resize(n);
   std::vector<uint32_t> term_slots;
@@ -328,6 +334,10 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
         MakeTermView(ViewCast<char>(bytes_view{terms[*word_of[i]]}));
     }
   }
+
+  compare_words =
+    n <= kMaxComparedSlots && pattern_slots.empty() &&
+    absl::c_all_of(slots, [](const auto& slot) { return slot.word; });
 
   if (!IsAnchored(phrase)) {
     if (slop.max != 0 && n > 1) {

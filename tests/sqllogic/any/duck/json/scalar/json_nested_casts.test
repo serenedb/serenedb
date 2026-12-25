@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -196,6 +195,7 @@ SELECT * FROM jsons
 statement ok
 create type small_enum as enum ('DUCK_DUCK_ENUM', 'GOOSE');
 
+# the dates, the timestamps and nested_int_array are read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold their extreme values or a ragged list
 query rowsort q0
 select bool,
        tinyint,
@@ -208,14 +208,14 @@ select bool,
        usmallint,
        uint,
        ubigint,
-       date,
+       date::TEXT as date,
        time,
-       timestamp,
-       timestamp_s,
-       timestamp_ms,
+       timestamp::TEXT as timestamp,
+       timestamp_s::TEXT as timestamp_s,
+       timestamp_ms::TEXT as timestamp_ms,
        timestamp_ns,
        time_tz,
-       timestamp_tz,
+       timestamp_tz::TEXT as timestamp_tz,
        float,
        double,
        dec_4_1,
@@ -231,7 +231,7 @@ select bool,
        timestamp_array,
        timestamptz_array,
        varchar_array,
-       nested_int_array,
+       nested_int_array::TEXT[] as nested_int_array,
        struct,
        struct_of_arrays,
        array_of_structs,
@@ -325,8 +325,9 @@ select bool::BOOLEAN as bool,
        map::MAP(VARCHAR, VARCHAR) as map
 from all_types_json
 
+# as above
 query rowsort q0
-select * from roundtrip
+select * replace (date::TEXT as date, timestamp::TEXT as timestamp, timestamp_s::TEXT as timestamp_s, timestamp_ms::TEXT as timestamp_ms, timestamp_tz::TEXT as timestamp_tz, nested_int_array::TEXT[] as nested_int_array) from roundtrip
 ----
 
 # also check that we handle vector types properly

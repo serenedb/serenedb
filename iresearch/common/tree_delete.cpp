@@ -15,14 +15,14 @@ struct PendingDelete {
 	void (*destroy)(void *node);
 };
 
-thread_local vector<PendingDelete> *pending_deletes = nullptr;
+thread_local std::vector<PendingDelete> *pending_deletes = nullptr;
 
 void DeleteIteratively(PendingDelete entry) noexcept {
 	if (pending_deletes) {
 		pending_deletes->push_back(entry);
 		return;
 	}
-	vector<PendingDelete> pending {entry};
+	std::vector<PendingDelete> pending {entry};
 	pending_deletes = &pending;
 	while (!pending.empty()) {
 		auto next = pending.back();

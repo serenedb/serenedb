@@ -8,9 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/table_index.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/container/btree_map.h>
 
@@ -24,14 +26,14 @@ class CTEFilterPusher {
 public:
 	explicit CTEFilterPusher(Optimizer &optimizer);
 	//! Push consumer predicates and eligible join-key restrictions into materialized CTEs.
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	//! Discard planner guarantees before transformations that do not preserve consumer identity.
 	static void ClearDependencies(LogicalOperator &op);
 
 private:
 	struct CTEReference {
 		optional_ptr<LogicalOperator> filter;
-		reference<LogicalCTERef> ref;
+		std::reference_wrapper<LogicalCTERef> ref;
 	};
 	//! CTE info needed for creating OR filters that can be pushed down
 	struct MaterializedCTEInfo {
@@ -42,15 +44,15 @@ private:
 		idx_t definition_end = 0;
 		bool has_filter_dependency;
 
-		vector<reference<LogicalOperator>> Filters();
-		vector<reference<LogicalCTERef>> References() const;
+		std::vector<std::reference_wrapper<LogicalOperator>> Filters();
+		std::vector<std::reference_wrapper<LogicalCTERef>> References() const;
 		bool AllReferencesAreFiltered() const;
 	};
 
 private:
 	//! Find all materialized CTEs and their refs
 	void FindCandidates(LogicalOperator &op);
-	void RefreshDefinition(MaterializedCTEInfo &info, const unordered_set<TableIndex> &referenced_ctes);
+	void RefreshDefinition(MaterializedCTEInfo &info, const irs::containers::NodeHashSet<TableIndex> &referenced_ctes);
 	bool CanPushFilter(MaterializedCTEInfo &info);
 	bool HasValidDependency(const MaterializedCTEInfo &info);
 	//! Creates an OR filter and pushes it into a materialized CTE
@@ -59,8 +61,8 @@ private:
 private:
 	//! The optimizer
 	Optimizer &optimizer;
-	//! Mapping from CTE index to CTE info, order preserving so deepest CTEs are done first
-	InsertionOrderPreservingMap<unique_ptr<MaterializedCTEInfo>> cte_info_map;
+	std::vector<std::unique_ptr<MaterializedCTEInfo>> ctes;
+	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
 	idx_t position = 0;
 	bool refreshing = false;
 };

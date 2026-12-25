@@ -133,8 +133,8 @@ static bool CombineEqualDecimal(LogicalTypeResolver &logical_type_resolver, cons
 	auto extra_width_left = DecimalType::GetWidth(left) - DecimalType::GetScale(left);
 	auto extra_width_right = DecimalType::GetWidth(right) - DecimalType::GetScale(right);
 	auto extra_width =
-	    MaxValue<uint8_t>(NumericCast<uint8_t>(extra_width_left), NumericCast<uint8_t>(extra_width_right));
-	auto scale = MaxValue<uint8_t>(DecimalType::GetScale(left), DecimalType::GetScale(right));
+	    std::max<uint8_t>(NumericCast<uint8_t>(extra_width_left), NumericCast<uint8_t>(extra_width_right));
+	auto scale = std::max<uint8_t>(DecimalType::GetScale(left), DecimalType::GetScale(right));
 	auto width = NumericCast<uint8_t>(extra_width + scale);
 	if (width > DecimalType::MaxWidth()) {
 		// if the resulting decimal does not fit, we truncate the scale
@@ -160,7 +160,7 @@ static bool CombineEqualArray(LogicalTypeResolver &logical_type_resolver, const 
 	if (!logical_type_resolver.Operation(ArrayType::GetChildType(left), ArrayType::GetChildType(right), new_child)) {
 		return false;
 	}
-	auto new_size = MaxValue(ArrayType::GetSize(left), ArrayType::GetSize(right));
+	auto new_size = std::max(ArrayType::GetSize(left), ArrayType::GetSize(right));
 	result = LogicalType::ARRAY(new_child, new_size);
 	return true;
 }
@@ -350,8 +350,8 @@ static bool UnequalMatchesStringLiteral(const LogicalType &left, const LogicalTy
 }
 
 // Rules are matched in order, so the first matching rule wins
-const vector<CombineTypesRule> &DefaultCombineTypesRules() {
-	static const vector<CombineTypesRule> rules = {
+const std::vector<CombineTypesRule> &DefaultCombineTypesRules() {
+	static const std::vector<CombineTypesRule> rules = {
 	    {MatchesNoAlias, CombineNoAliasTypes},
 	    {UnequalMatchesVariant, CombineVariant},
 	    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},

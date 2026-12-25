@@ -20,8 +20,8 @@ struct CreateScalarFunctionInfo : public CreateFunctionInfo {
 	ScalarFunctionSet functions;
 
 public:
-	DUCKDB_API unique_ptr<CreateInfo> Copy() const override;
-	DUCKDB_API unique_ptr<AlterInfo> GetAlterInfo() const override;
+	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;
+	DUCKDB_API std::unique_ptr<AlterInfo> GetAlterInfo() const override;
 };
 
 } // namespace duckdb

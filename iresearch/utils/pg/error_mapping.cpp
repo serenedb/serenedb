@@ -307,9 +307,7 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
                 : "canceling statement due to user request",
   };
   // PG's error Position is a 1-based offset into the query; DuckDB records a
-  // 0-based one in extra_info["position"]. This is a byte offset -- exact for
-  // ASCII; PG counts characters, so a multibyte query would need the query
-  // text to convert it precisely (left as a followup).
+  // 0-based one in extra_info["position"].
   if (auto it = error.ExtraInfo().find("position");
       it != error.ExtraInfo().end()) {
     int pos = 0;

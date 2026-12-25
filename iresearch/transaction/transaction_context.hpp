@@ -78,7 +78,7 @@ private:
 	bool auto_rollback = false;
 	TransactionIsolationLevel isolation_level = TransactionIsolationLevel::REPEATABLE_READ;
 
-	unique_ptr<MetaTransaction> current_transaction;
+	std::unique_ptr<MetaTransaction> current_transaction;
 	ErrorData autocheckpoint_error;
 
 	TransactionContext(const TransactionContext &) = delete;

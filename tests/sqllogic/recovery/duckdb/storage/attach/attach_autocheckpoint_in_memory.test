@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -14,17 +13,13 @@ CREATE DATABASE m;
 statement ok
 CREATE TABLE m.tbl(i INTEGER);
 
-statement error
+# serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+statement ok
 INSERT INTO m.tbl SELECT range::INTEGER FROM range(10);
-----
-<REGEX>:.*Failed to commit.*Checkpoint failed for database "m".*has been invalidated.*In-memory checkpoint aborted.*
 
-
-statement error
+# as above, so m stays valid
+statement ok
 SELECT COUNT(*) FROM m.tbl;
-----
-<REGEX>:.*Database "m" has been invalidated because checkpointing failed. It is an in-memory database, so its data cannot be recovered.*
-
 
 statement ok
 DROP DATABASE m;

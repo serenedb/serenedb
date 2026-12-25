@@ -10,9 +10,9 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -42,15 +42,15 @@ private:
 //! The ManyExpressionTypeMatcher class matches a set of ExpressionTypes
 class ManyExpressionTypeMatcher : public ExpressionTypeMatcher {
 public:
-	explicit ManyExpressionTypeMatcher(vector<ExpressionType> types) : types(std::move(types)) {
+	explicit ManyExpressionTypeMatcher(std::vector<ExpressionType> types) : types(std::move(types)) {
 	}
 
 	bool Match(ExpressionType type) override {
-		return std::find(types.begin(), types.end(), type) != types.end();
+		return absl::c_linear_search(types, type);
 	}
 
 private:
-	vector<ExpressionType> types;
+	std::vector<ExpressionType> types;
 };
 
 //! The ComparisonExpressionTypeMatcher class matches a comparison expression

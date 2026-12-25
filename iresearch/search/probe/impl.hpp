@@ -28,7 +28,6 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 

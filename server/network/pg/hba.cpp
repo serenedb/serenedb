@@ -36,6 +36,7 @@
 #include <netdb.h>
 #include <re2/re2.h>
 
+#include <atomic>
 #include <cstring>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -59,7 +60,7 @@ static_assert(std::size(kConnTypes) == magic_enum::enum_count<ConnType>());
 constexpr std::string_view kMethods[] = {
   "reject", "trust", "reject", "password", "md5", "scram-sha-256",
   "ident",  "peer",  "gss",    "sspi",     "pam", "bsd",
-  "ldap",   "cert",  "radius", "oauth",
+  "ldap",   "cert",  "radius", "oauth",    "jwt",
 };
 static_assert(std::size(kMethods) == magic_enum::enum_count<Method>());
 
@@ -318,8 +319,9 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
   const auto method = rule.method;
   if (name == "map") {
     if (method != Method::Ident && method != Method::Peer &&
-        method != Method::Cert && method != Method::Oauth) {
-      return only_for("ident, peer, gssapi, sspi, cert, and oauth");
+        method != Method::Cert && method != Method::Oauth &&
+        method != Method::Jwt) {
+      return only_for("ident, peer, gssapi, sspi, cert, oauth, and jwt");
     }
     rule.map = std::move(value);
     return true;
@@ -392,6 +394,34 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
                          "build does not load");
     return false;
   }
+  if (name.starts_with("jwt_")) {
+    if (method != Method::Jwt) {
+      return only_for("jwt");
+    }
+    auto& jwt = rule.jwt;
+    if (name == "jwt_jwks_path") {
+      jwt.jwks_path = std::move(value);
+      return true;
+    }
+    if (name == "jwt_jwks_url") {
+      jwt.jwks_url = std::move(value);
+      return true;
+    }
+    if (name == "jwt_matching_claim_key") {
+      jwt.matching_claim_key = std::move(value);
+      return true;
+    }
+    if (name == "jwt_issuers" || name == "jwt_audiences") {
+      auto& list = name == "jwt_issuers" ? jwt.issuers : jwt.audiences;
+      list.clear();
+      if (!SplitList(value, list)) {
+        error =
+          absl::StrCat("could not parse \"", name, "\" list \"", value, "\"");
+        return false;
+      }
+      return true;
+    }
+  }
   if (const auto* option = Find(kUnbuiltOptions, name)) {
     return only_for(option->methods);
   }
@@ -455,6 +485,18 @@ bool CheckRequiredOptions(Rule& rule, std::string& error) {
   if (rule.method == Method::Oauth) {
     return require(!rule.oauth.scope.empty(), "scope") &&
            require(!rule.oauth.issuer.empty(), "issuer");
+  }
+  if (rule.method == Method::Jwt) {
+    const auto& jwt = rule.jwt;
+    if (jwt.jwks_path.empty() && jwt.jwks_url.empty()) {
+      error =
+        "authentication method \"jwt\" requires argument \"jwt_jwks_url\" or "
+        "\"jwt_jwks_path\" to be set";
+      return false;
+    }
+    return require(!jwt.issuers.empty(), "jwt_issuers") &&
+           require(!jwt.audiences.empty(), "jwt_audiences") &&
+           require(!jwt.matching_claim_key.empty(), "jwt_matching_claim_key");
   }
   return true;
 }
@@ -761,9 +803,24 @@ Ruleset ParseLive(std::string_view text, std::string_view file,
   return user;
 }
 
-AuthConfig<Ruleset>& HbaConfig() {
-  static AuthConfig<Ruleset> gConfig{"hba", &ParseLive};
-  return gConfig;
+struct HbaState {
+  AuthConfig<Ruleset> config{"hba", &ParseLive};
+  std::atomic<bool> token_rules{false};
+};
+
+HbaState& Hba() {
+  static HbaState gState;
+  return gState;
+}
+
+AuthConfig<Ruleset>& HbaConfig() { return Hba().config; }
+
+std::string Published(std::string error) {
+  if (error.empty()) {
+    Hba().token_rules.store(HbaConfig().Get()->token_rules,
+                            std::memory_order_relaxed);
+  }
+  return error;
 }
 
 std::vector<std::string> RenderOptions(const Rule& rule) {
@@ -815,6 +872,21 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
     if (!rule.oauth.audience.empty()) {
       options.push_back(absl::StrCat("audience=", rule.oauth.audience));
     }
+  }
+  if (rule.method == Method::Jwt) {
+    const auto& jwt = rule.jwt;
+    if (!jwt.jwks_path.empty()) {
+      options.push_back(absl::StrCat("jwt_jwks_path=", jwt.jwks_path));
+    }
+    if (!jwt.jwks_url.empty()) {
+      options.push_back(absl::StrCat("jwt_jwks_url=", jwt.jwks_url));
+    }
+    options.push_back(
+      absl::StrCat("jwt_issuers=", absl::StrJoin(jwt.issuers, ",")));
+    options.push_back(
+      absl::StrCat("jwt_audiences=", absl::StrJoin(jwt.audiences, ",")));
+    options.push_back(
+      absl::StrCat("jwt_matching_claim_key=", jwt.matching_claim_key));
   }
   return options;
 }
@@ -894,18 +966,6 @@ bool RoleMatches(const AuthToken& token, std::string_view role,
   return token.value == role;
 }
 
-void ResolveHost(const Ruleset& ruleset, const ip::address& client,
-                 HostLookup& host) {
-  for (const auto& rule : ruleset.rules) {
-    if (rule.address.kind == AddrMatcher::Kind::Hostname) {
-      HostName(host, client);
-    } else if (rule.address.kind == AddrMatcher::Kind::SameHost ||
-               rule.address.kind == AddrMatcher::Kind::SameNet) {
-      Interfaces(host);
-    }
-  }
-}
-
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 HostLookup& host, MembershipFn is_member) {
   for (const auto& rule : rules) {
@@ -918,6 +978,18 @@ Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
     }
   }
   return {};
+}
+
+const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
+                      HostLookup& host, MembershipFn is_member,
+                      absl::FunctionRef<bool(const Rule& rule)> wanted) {
+  for (const auto& rule : rules) {
+    if (wanted(rule) && ConnectionMatches(rule, client, host) &&
+        DatabaseMatches(rule.databases, client, is_member)) {
+      return &rule;
+    }
+  }
+  return nullptr;
 }
 
 Ruleset Parse(std::string_view text, std::string_view file,
@@ -935,8 +1007,14 @@ Ruleset Parse(std::string_view text, std::string_view file,
       error = AuthLineError(tokenized, line, message);
       return {};
     }
+    if (!rule.jwt.jwks_path.empty()) {
+      rule.jwt.jwks_path =
+        LocateAuthPath(tokenized.files[line.file], rule.jwt.jwks_path);
+    }
     ruleset.resolves_host |= rule.address.kind != AddrMatcher::Kind::All &&
                              rule.address.kind != AddrMatcher::Kind::Mask;
+    ruleset.token_rules |=
+      rule.method == Method::Oauth || rule.method == Method::Jwt;
   }
   ruleset.files = std::move(tokenized.files);
   return ruleset;
@@ -946,11 +1024,17 @@ std::shared_ptr<const Ruleset> GetHbaRuleset() { return HbaConfig().Get(); }
 
 void SetHbaConfig(std::string path) { HbaConfig().SetPath(std::move(path)); }
 
-std::string SetHbaFromTextString(std::string_view text) {
-  return HbaConfig().Set(text);
+bool HasTokenRules() noexcept {
+  return Hba().token_rules.load(std::memory_order_relaxed);
 }
 
-std::string LoadHbaFile(std::string& text) { return HbaConfig().Load(text); }
+std::string SetHbaFromTextString(std::string_view text) {
+  return Published(HbaConfig().Set(text));
+}
+
+std::string LoadHbaFile(std::string& text) {
+  return Published(HbaConfig().Load(text));
+}
 
 std::vector<RenderedRule> RenderHbaRules(const Ruleset& ruleset) {
   std::vector<RenderedRule> rows;

@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
@@ -17,23 +17,23 @@ namespace ext_arrow {
 
 struct ArrowFieldMetadata {
 	idx_t column_index;
-	vector<pair<string, string>> metadata;
+	std::vector<std::pair<std::string, std::string>> metadata;
 };
 
 struct ArrowStreamWriter {
-	ArrowStreamWriter(const ClientProperties &options, FileSystem &fs, const string &file_path,
-	                  const vector<LogicalType> &logical_types, const ArrowSchema &schema,
-	                  const vector<pair<string, string>> &metadata, const vector<ArrowFieldMetadata> &field_metadata,
+	ArrowStreamWriter(const ClientProperties &options, FileSystem &fs, const std::string &file_path,
+	                  const std::vector<LogicalType> &logical_types, const ArrowSchema &schema,
+	                  const std::vector<std::pair<std::string, std::string>> &metadata, const std::vector<ArrowFieldMetadata> &field_metadata,
 	                  const ArrowIpcCompressionOptions &compression, bool file_format, bool size_metadata);
 
-	void InitSchema(const ArrowSchema &schema, const vector<pair<string, string>> &metadata,
-	                const vector<ArrowFieldMetadata> &field_metadata);
+	void InitSchema(const ArrowSchema &schema, const std::vector<std::pair<std::string, std::string>> &metadata,
+	                const std::vector<ArrowFieldMetadata> &field_metadata);
 
-	void InitOutputFile(FileSystem &fs, const string &file_path);
+	void InitOutputFile(FileSystem &fs, const std::string &file_path);
 
 	void WriteSchema();
 
-	unique_ptr<ColumnDataCollectionSerializer> NewSerializer() const;
+	std::unique_ptr<ColumnDataCollectionSerializer> NewSerializer() const;
 
 	void Flush(ColumnDataCollectionSerializer &serializer);
 
@@ -43,13 +43,13 @@ struct ArrowStreamWriter {
 		return *file;
 	}
 
-	static bool IsSizeMetadataKey(const string &key);
+	static bool IsSizeMetadataKey(const std::string &key);
 
 	//! Describes the type of every field, nested children included, under the
 	//! <type_metadata_namespace>:type keys
-	static void SetTypeMetadata(ArrowSchema &schema, const vector<LogicalType> &types,
-	                            const string &type_metadata_namespace);
-	static bool IsTypeMetadataKey(const string &key, const string &type_metadata_namespace);
+	static void SetTypeMetadata(ArrowSchema &schema, const std::vector<LogicalType> &types,
+	                            const std::string &type_metadata_namespace);
+	static bool IsTypeMetadataKey(const std::string &key, const std::string &type_metadata_namespace);
 
 private:
 	void WriteFooter();
@@ -57,12 +57,12 @@ private:
 	ClientProperties options;
 	Allocator &allocator;
 	ArrowIpcCompressionOptions compression;
-	vector<LogicalType> logical_types;
+	std::vector<LogicalType> logical_types;
 	bool file_format;
 	bool size_metadata;
-	mutex lock;
-	unique_ptr<CopyFileWriter> file;
-	vector<ArrowIpcBlock> blocks;
+	absl::Mutex lock;
+	std::unique_ptr<CopyFileWriter> file;
+	std::vector<ArrowIpcBlock> blocks;
 	idx_t schema_message_size = 0;
 	//! The record batch totals SIZE_METADATA writes and RETURN_STATS reports
 	ArrowBatchStats batch_stats {};

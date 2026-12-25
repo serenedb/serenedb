@@ -71,18 +71,21 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-static unique_ptr<CommonTableExpressionInfo> MakeTriggerValidationCTE(const TableCatalogEntry &table) {
-	auto alias_select = make_uniq<SelectNode>();
-	alias_select->select_list.push_back(make_uniq<StarExpression>());
-	auto alias_table_ref = make_uniq<BaseTableRef>();
+static std::unique_ptr<CommonTableExpressionInfo> MakeTriggerValidationCTE(const TableCatalogEntry &table) {
+	auto alias_select = std::make_unique<SelectNode>();
+	alias_select->select_list.push_back(std::make_unique<StarExpression>());
+	auto alias_table_ref = std::make_unique<BaseTableRef>();
 	alias_table_ref->SetQualifiedName(table.GetQualifiedName(table.name));
 	alias_select->from_table = std::move(alias_table_ref);
-	auto alias_cte = make_uniq<CommonTableExpressionInfo>();
+	auto alias_cte = std::make_unique<CommonTableExpressionInfo>();
 	alias_cte->query_node = std::move(alias_select);
 	return alias_cte;
 }
@@ -113,7 +116,7 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 	for (auto &catalog_name : catalog_names) {
 		auto catalog_ptr = Catalog::GetCatalogEntry(retriever, catalog_name);
 		if (!catalog_ptr || !catalog_ptr->CheckAmbiguousCatalogOrSchema(context, schema) ||
-		    !Catalog::FindSchema(retriever, catalog_name, vector<Identifier>(local.begin(), local.end()),
+		    !Catalog::FindSchema(retriever, catalog_name, std::vector<Identifier>(local.begin(), local.end()),
 		                         OnEntryNotFound::RETURN_NULL)
 		         .schema) {
 			continue;
@@ -122,7 +125,7 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 			return false;
 		}
 		throw BinderException("Ambiguous reference to catalog or schema %s - use a fully qualified path like '%s.%s'",
-		                      schema, SQLIdentifier(catalog_name), SQLIdentifier(schema));
+		                      schema, SQLIdentifier::ToString(catalog_name), SQLIdentifier::ToString(schema));
 	}
 	return true;
 }
@@ -178,7 +181,7 @@ void Binder::SearchSchema(CreateInfo &info) {
 	Identifier catalog = path.front();
 	// the schema components sit between the catalog and the name; skip empty placeholders (e.g. from
 	// QualifiedName(catalog, "", name)) so that "no schema given" applies the default schema below
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	for (idx_t i = 1; i + 1 < path.size(); i++) {
 		if (!path[i].empty()) {
 			schema_path.push_back(path[i]);
@@ -253,7 +256,7 @@ QualifiedName Binder::BindTableName(CatalogEntryRetriever &retriever, const Qual
 	}
 	auto resolved = ResolveCatalog(retriever, name, false);
 	auto &path = resolved.Path();
-	vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
+	std::vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
 	if (schema_path.size() <= 1) {
 		// unqualified, or qualified with a single schema level: keep the (catalog, schema, name) shape so that the
 		// regular search-path based lookup applies
@@ -281,7 +284,7 @@ QualifiedName Binder::BindTableName(const QualifiedName &name) {
 QualifiedName Binder::ResolveSchemaName(CatalogEntryRetriever &retriever, const QualifiedName &name) {
 	auto &path = name.Path();
 	if (path.size() == 2) {
-		return QualifiedName(vector<Identifier> {DatabaseManager::GetDefaultDatabase(retriever.GetContext()), path[0]},
+		return QualifiedName(std::vector<Identifier> {DatabaseManager::GetDefaultDatabase(retriever.GetContext()), path[0]},
 		                     Identifier());
 	}
 	return QualifiedName(ResolveCatalog(retriever, name.Parent()).Path(), Identifier());
@@ -306,7 +309,7 @@ SchemaCatalogEntry &Binder::BindSchema(CreateInfo &info, AclMode use) {
 	// resolve the target into [catalog, schema_path..., name] and fetch the (possibly nested) schema it lives in
 	SearchSchema(info);
 	auto &path = info.GetQualifiedName().Path();
-	vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
+	std::vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
 	if (auto catalog = info.temporary ? nullptr : Catalog::GetCatalogEntry(context, path.front())) {
 		GetStatementProperties().RegisterDBModify(*catalog, context, DatabaseModificationType::CREATE_CATALOG_ENTRY);
 	}
@@ -315,8 +318,8 @@ SchemaCatalogEntry &Binder::BindSchema(CreateInfo &info, AclMode use) {
 	return schema_obj;
 }
 
-void Binder::BindOwnedBy(const vector<Identifier> &path, const Catalog &catalog,
-                         const vector<Identifier> &schema_path) {
+void Binder::BindOwnedBy(const std::vector<Identifier> &path, const Catalog &catalog,
+                         const std::vector<Identifier> &schema_path) {
 	if (path.size() < 2 || catalog.Compatibility() != SqlCompatibility::POSTGRES) {
 		return;
 	}
@@ -414,7 +417,7 @@ NameKind KindOf(CatalogType type) {
 
 class NameQualifier {
 public:
-	explicit NameQualifier(const vector<NameBinding> &resolved) : resolved(resolved) {
+	explicit NameQualifier(const std::vector<NameBinding> &resolved) : resolved(resolved) {
 	}
 
 	void Visit(QueryNode &node) {
@@ -422,7 +425,7 @@ public:
 			Qualify(node.Cast<InsertQueryNode>().qualified_name, NameKind::RELATION, QueryLocation());
 		}
 		ParsedExpressionIterator::EnumerateQueryNodeChildren(
-		    node, [&](unique_ptr<ParsedExpression> &child) { Visit(*child); },
+		    node, [&](std::unique_ptr<ParsedExpression> &child) { Visit(*child); },
 		    [&](TableRef &ref) {
 			    if (ref.type == TableReferenceType::BASE_TABLE && ref.query_location.IsValid()) {
 				    Qualify(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), NameKind::RELATION, ref.query_location);
@@ -508,20 +511,20 @@ private:
 		}
 		auto sequence = QualifiedName::Parse(literal.text, IdentifierCaseMode::LOWERCASE);
 		if (Qualify(sequence, NameKind::SEQUENCE, QueryLocation())) {
-			*argument = ConstantExpression::String(sequence.ToString());
+			*argument = ConstantExpression::String(Binder::SequenceText(sequence));
 		}
 	}
 
-	const vector<NameBinding> &resolved;
+	const std::vector<NameBinding> &resolved;
 };
 
 } // namespace
 
 void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
                       const Identifier &catalog_name, const Identifier &schema_name,
-                      optional_ptr<LogicalDependencyList> dependencies, optional_ptr<vector<NameBinding>> resolved,
-                      bool as_owner, const vector<Identifier> &aliases, vector<LogicalType> &result_types,
-                      vector<Identifier> &result_names) {
+                      optional_ptr<LogicalDependencyList> dependencies, optional_ptr<std::vector<NameBinding>> resolved,
+                      bool as_owner, const std::vector<Identifier> &aliases, std::vector<LogicalType> &result_types,
+                      std::vector<Identifier> &result_names) {
 	auto view_binder = Binder::CreateBinder(context);
 	view_binder->BindAsFunctionBody(lookups);
 	view_binder->BindUnchecked();
@@ -535,7 +538,6 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 			dependencies->AddDependency(entry);
 		});
 	}
-	view_binder->SetCanContainNulls(true);
 
 	if (resolved) {
 		if (view_binder->OwnsSearchPath({}, catalog, optional_idx())) {
@@ -586,12 +588,9 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 			throw BinderException("COPY statements are not allowed as CTE bodies inside a VIEW");
 		}
 	}
-	optional_ptr<LogicalDependencyList> dependencies;
-	if (Settings::Get<EnableViewDependenciesSetting>(context)) {
-		dependencies = base.dependencies;
-	}
+	optional_ptr<LogicalDependencyList> dependencies = base.dependencies;
 	const bool qualify = BindsBodiesAsOwner(catalog);
-	vector<NameBinding> resolved;
+	std::vector<NameBinding> resolved;
 	BindView(context, CheckAs(), *base.query, base.GetQualifiedName().Catalog(), base.GetQualifiedName().Schema(),
 	         dependencies, qualify ? &resolved : nullptr, false, base.aliases, base.types, base.names);
 	if (!qualify) {
@@ -627,10 +626,9 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 	const bool replace = info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
 	auto &existing_macro = existing->Cast<MacroCatalogEntry>();
 	for (auto &overload : existing_macro.macros) {
-		const bool redefined = std::any_of(macro_info.macros.begin(), macro_info.macros.end(),
-		                                   [&](const unique_ptr<MacroFunction> &function) {
-			                                   return function->HasParameterTypes(overload->ParameterTypes());
-		                                   });
+		const bool redefined = absl::c_any_of(macro_info.macros, [&](const std::unique_ptr<MacroFunction> &function) {
+			return function->HasParameterTypes(overload->ParameterTypes());
+		});
 		if (!redefined) {
 			macro_info.macros.push_back(overload->Copy());
 		} else if (!replace) {
@@ -647,7 +645,7 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 	//! Set to identify exact matches in macro overloads
 	struct VectorOfLogicalTypeHash {
-		std::size_t operator()(const vector<LogicalType> &k) const {
+		std::size_t operator()(const std::vector<LogicalType> &k) const {
 			auto hash = std::hash<size_t>()(k.size());
 			for (auto &type : k) {
 				hash = CombineHash(hash, type.Hash());
@@ -657,7 +655,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 	};
 
 	struct VectorOfLogicalTypeEquality {
-		bool operator()(const vector<LogicalType> &a, const vector<LogicalType> &b) const {
+		bool operator()(const std::vector<LogicalType> &a, const std::vector<LogicalType> &b) const {
 			if (a.size() != b.size()) {
 				return false;
 			}
@@ -671,7 +669,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 	};
 
 	using vector_of_logical_type_set_t =
-	    unordered_set<vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
+	    irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
 
 	// Bind the catalog/schema
 	SearchSchema(info);
@@ -680,7 +678,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 	// try to bind each of the included functions
 	vector_of_logical_type_set_t type_overloads;
 	auto &base = info.Cast<CreateMacroInfo>();
-	auto creator = make_uniq<BinderScope>(*this);
+	auto creator = std::make_unique<BinderScope>(*this);
 	BindUnchecked();
 	for (auto &function : base.macros) {
 		Settings::ResolveCurrentValues(context, function->config);
@@ -699,7 +697,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			D_ASSERT(info.type == CatalogType::TABLE_MACRO_ENTRY);
 			auto &table_function = function->Cast<TableMacroFunction>();
 			ParsedExpressionIterator::EnumerateQueryNodeChildren(
-			    *table_function.query_node, [](unique_ptr<ParsedExpression> &child) {
+			    *table_function.query_node, [](std::unique_ptr<ParsedExpression> &child) {
 				    if (child->HasParameter()) {
 					    throw BinderException("Parameter expressions within macro's are not supported!");
 				    }
@@ -722,13 +720,15 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 				continue;
 			}
 
-			ConstantBinder binder(*this, context, StringUtil::Format("Default value for parameter %s", param_name));
+			ConstantBinder binder(*this, context,
+			                      absl::StrCat("Default value for parameter ",
+			                                   SQLQuotedIdentifier::ToString(param_name)));
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
-				auto msg = StringUtil::Format("Default value '%s' for parameter %s is not a constant expression.",
-				                              param_expr->ToString(), param_name);
-				throw BinderException(msg);
+				throw BinderException(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
+				                                   SQLQuotedIdentifier::ToString(param_name),
+				                                   " is not a constant expression."));
 			}
 
 			auto default_val = ExpressionExecutor::EvaluateScalar(context, *bound_default);
@@ -743,7 +743,6 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 
 		auto &dependencies = base.dependencies;
-		const auto should_create_dependencies = Settings::Get<EnableMacroDependenciesSetting>(context);
 		const auto binder_callback = [&dependencies, &catalog](CatalogEntry &entry) {
 			if (!CanDepend(catalog, entry.ParentCatalog())) {
 				return;
@@ -751,9 +750,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			// Register any catalog entry required to bind the macro function
 			dependencies.AddDependency(entry);
 		};
-		if (should_create_dependencies) {
-			SetCatalogLookupCallback(binder_callback);
-		}
+		SetCatalogLookupCallback(binder_callback);
 
 		// Resolve any user type arguments
 		for (idx_t param_idx = 0; param_idx < function->types.size(); param_idx++) {
@@ -773,16 +770,16 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					val_type = LogicalType::INTEGER_LITERAL(value);
 				}
 				if (CastFunctionSet::ImplicitCastCost(context, val_type, type) < 0) {
-					auto msg = StringUtil::Format(
-					    "Default value '%s' for parameter %s cannot be implicitly cast to '%s'.",
-					    function->default_parameters[param_name]->ToString(), param_name, type.ToString());
-					throw BinderException(msg + " Please add an explicit type cast.");
+					throw BinderException(absl::StrCat(
+					    "Default value '", function->default_parameters[param_name]->ToString(), "' for parameter ",
+					    SQLQuotedIdentifier::ToString(param_name), " cannot be implicitly cast to '", type.ToString(),
+					    "'. Please add an explicit type cast."));
 				}
 			}
 		}
 
-		vector<LogicalType> dummy_types;
-		vector<Identifier> dummy_names;
+		std::vector<LogicalType> dummy_types;
+		std::vector<Identifier> dummy_names;
 		// positional parameters
 		for (idx_t param_idx = 0; param_idx < function->parameters.size(); param_idx++) {
 			dummy_types.emplace_back(function->types.empty() ? LogicalType::UNKNOWN : function->types[param_idx]);
@@ -796,9 +793,9 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 
 		auto this_macro_binding =
-		    make_uniq<DummyBinding>(dummy_types, dummy_names, base.GetFunctionName().GetIdentifierName());
+		    std::make_unique<DummyBinding>(dummy_types, dummy_names, base.GetFunctionName().GetIdentifierName());
 		macro_binding = this_macro_binding.get();
-		vector<unique_ptr<ParsedExpression>> parameter_references;
+		std::vector<std::unique_ptr<ParsedExpression>> parameter_references;
 		for (auto &name : dummy_names) {
 			parameter_references.push_back(
 			    bind_context.CreateColumnReference(this_macro_binding->GetBindingAlias(), name));
@@ -807,8 +804,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		ExpressionBinder parameter_binder(*this, context);
 		parameter_binder.macro_binding = this_macro_binding.get();
 		MacroCall call {nullptr, {}};
-		auto reference_parameters = [&](unique_ptr<ParsedExpression> &expr, bool in_query) {
-			vector<identifier_set_t> lambda_params;
+		auto reference_parameters = [&](std::unique_ptr<ParsedExpression> &expr, bool in_query) {
+			std::vector<identifier_set_t> lambda_params;
 			parameter_binder.ReplaceMacroParameters(expr, lambda_params, call, in_query);
 		};
 
@@ -816,7 +813,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		ErrorData error;
 		auto types_compatible = [&](const LogicalType &actual, const LogicalType &expected) -> bool {
 			GetCastFunctionInput input(context);
-			return !MacroFunction::ResultNeedsCast(actual, expected) ||
+			return actual.id() == LogicalTypeId::UNKNOWN || !MacroFunction::ResultNeedsCast(actual, expected) ||
 			       !CastFunctionSet::Get(context).GetCastFunction(actual, expected, input).IsNullCast();
 		};
 		for (auto &return_type : function->return_types) {
@@ -826,9 +823,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (info.type == CatalogType::MACRO_ENTRY) {
 			BoundSelectNode sel_node;
 			SelectBinder binder(*this, context, sel_node);
-			if (should_create_dependencies) {
-				binder.SetCatalogLookupCallback(binder_callback);
-			}
+			binder.SetCatalogLookupCallback(binder_callback);
 
 			// create a copy of the expression because we do not want to alter the original
 			auto expression = function->Cast<ScalarMacroFunction>().expression->Copy();
@@ -840,26 +835,26 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					auto &void_function = function->Cast<ScalarMacroFunction>();
 					if (void_function.query_body) {
 						auto &statement = void_function.expression->Cast<SubqueryExpression>().SubqueryMutable();
-						auto body = make_uniq<SelectStatement>();
+						auto body = std::make_unique<SelectStatement>();
 						body->node = std::move(statement->node);
 						const Identifier body_alias("0_void_body");
-						vector<unique_ptr<ParsedExpression>> row;
-						row.push_back(make_uniq<ColumnRefExpression>(body_alias));
-						vector<unique_ptr<ParsedExpression>> row_hash;
-						row_hash.push_back(make_uniq<FunctionExpression>(Identifier("hash"), std::move(row)));
-						auto no_rows = make_uniq<OperatorExpression>(
+						std::vector<std::unique_ptr<ParsedExpression>> row;
+						row.push_back(std::make_unique<ColumnRefExpression>(body_alias));
+						std::vector<std::unique_ptr<ParsedExpression>> row_hash;
+						row_hash.push_back(std::make_unique<FunctionExpression>(Identifier("hash"), std::move(row)));
+						auto no_rows = std::make_unique<OperatorExpression>(
 						    ExpressionType::OPERATOR_IS_NULL,
-						    make_uniq<FunctionExpression>(Identifier("max"), std::move(row_hash)));
-						auto rows_read = make_uniq<CaseExpression>();
+						    std::make_unique<FunctionExpression>(Identifier("max"), std::move(row_hash)));
+						auto rows_read = std::make_unique<CaseExpression>();
 						rows_read->CaseChecksMutable().push_back(CaseCheck {
-						    std::move(no_rows), make_uniq<CastExpression>(ret_types[0], ConstantExpression::Null())});
-						rows_read->ElseMutable() = make_uniq<CastExpression>(ret_types[0], ConstantExpression::Null());
-						auto result = make_uniq<SelectNode>();
+						    std::move(no_rows), std::make_unique<CastExpression>(ret_types[0], ConstantExpression::Null())});
+						rows_read->ElseMutable() = std::make_unique<CastExpression>(ret_types[0], ConstantExpression::Null());
+						auto result = std::make_unique<SelectNode>();
 						result->select_list.push_back(std::move(rows_read));
-						result->from_table = make_uniq<SubqueryRef>(std::move(body), body_alias);
+						result->from_table = std::make_unique<SubqueryRef>(std::move(body), body_alias);
 						statement->node = std::move(result);
 					} else {
-						void_function.expression = make_uniq<CastExpression>(ret_types[0], ConstantExpression::Null());
+						void_function.expression = std::make_unique<CastExpression>(ret_types[0], ConstantExpression::Null());
 					}
 					expression = void_function.expression->Copy();
 					reference_parameters(expression, false);
@@ -881,12 +876,10 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					if (sub_expr.Subquery() && sub_expr.Subquery()->node) {
 						query_validated = true;
 						auto dummy_binder = CreateBinder(context, this);
-						if (should_create_dependencies) {
-							dummy_binder->SetCatalogLookupCallback(binder_callback);
-						}
+						dummy_binder->SetCatalogLookupCallback(binder_callback);
 						auto query_node = sub_expr.Subquery()->node->Copy();
 						ParsedExpressionIterator::EnumerateQueryNodeChildren(
-						    *query_node, [&dummy_binder](unique_ptr<ParsedExpression> &child) {
+						    *query_node, [&dummy_binder](std::unique_ptr<ParsedExpression> &child) {
 							    ExpressionBinder::QualifyColumnNames(*dummy_binder, child);
 						    });
 						if (ret_types.size() > 1 && function->Cast<ScalarMacroFunction>().query_body) {
@@ -906,13 +899,13 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Actual return type is %s.",
-								                      StringUtil::Lower(resolved.ToString()),
-								                      StringUtil::Lower(bound.types[0].ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()),
+								                      absl::AsciiStrToLower(bound.types[0].ToString()));
 							}
 							if (bound.types.size() != 1) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Final statement must return exactly one column.",
-								                      StringUtil::Lower(resolved.ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()));
 							}
 						}
 					}
@@ -931,8 +924,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (!types_compatible(actual, resolved)) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(resolved.ToString()),
-							                      StringUtil::Lower(actual.ToString()));
+							                      absl::AsciiStrToLower(resolved.ToString()),
+							                      absl::AsciiStrToLower(actual.ToString()));
 						}
 					}
 				}
@@ -942,21 +935,19 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		} else {
 			D_ASSERT(info.type == CatalogType::TABLE_MACRO_ENTRY);
 			auto dummy_binder = CreateBinder(context, this);
-			if (should_create_dependencies) {
-				dummy_binder->SetCatalogLookupCallback(binder_callback);
-			}
+			dummy_binder->SetCatalogLookupCallback(binder_callback);
 
 			// create a copy of the query node because we do not want to alter the original
 			auto query_node = function->Cast<TableMacroFunction>().query_node->Copy();
 			ParsedExpressionIterator::EnumerateQueryNodeChildren(
-			    *query_node, [&dummy_binder, &reference_parameters](unique_ptr<ParsedExpression> &child) {
+			    *query_node, [&dummy_binder, &reference_parameters](std::unique_ptr<ParsedExpression> &child) {
 				    reference_parameters(child, true);
 				    ExpressionBinder::QualifyColumnNames(*dummy_binder, child);
 			    });
 			try {
 				auto &declared = function->return_types;
 				auto bound = dummy_binder->Bind(*query_node);
-				if (should_create_dependencies && catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+				if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
 					ViewColumnDependencies(catalog, dependencies).VisitOperator(*bound.plan);
 				}
 
@@ -971,26 +962,26 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					const bool is_void_return = is_scalar && MacroFunction::IsVoid(declared[0]);
 					// PG checks per-column types first (up to min columns),
 					// then reports column count mismatch.
-					const auto check_count = MinValue(bound.types.size(), declared.size());
+					const auto check_count = std::min(bound.types.size(), declared.size());
 					if (is_scalar && !is_void_return) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(declared[0].ToString()),
-							                      StringUtil::Lower(bound.types[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()),
+							                      absl::AsciiStrToLower(bound.types[0].ToString()));
 						}
 						if (bound.types.size() != 1) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Final statement must return exactly one column.",
-							                      StringUtil::Lower(declared[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()));
 						}
 					} else if (is_table) {
 						for (idx_t i = 0; i < check_count; i++) {
 							if (!types_compatible(bound.types[i], declared[i])) {
 								throw BinderException("return type mismatch in function declared to return record\n"
 								                      "DETAIL: Final statement returns %s instead of %s at column %d.",
-								                      StringUtil::Lower(bound.types[i].ToString()),
-								                      StringUtil::Lower(declared[i].ToString()), i + 1);
+								                      absl::AsciiStrToLower(bound.types[i].ToString()),
+								                      absl::AsciiStrToLower(declared[i].ToString()), i + 1);
 							}
 						}
 						if (bound.types.size() > declared.size()) {
@@ -1012,7 +1003,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (error.HasError() && error.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
 			error.Throw();
 		}
-		if (error.HasError() && should_create_dependencies) {
+		if (error.HasError()) {
 			for (idx_t param_idx = 0; param_idx < parameter_references.size(); param_idx++) {
 				if (dummy_types[param_idx].id() == LogicalTypeId::UNKNOWN) {
 					parameter_references[param_idx] = ConstantExpression::Null();
@@ -1030,7 +1021,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 				} else {
 					auto query_node = function->Cast<TableMacroFunction>().query_node->Copy();
 					ParsedExpressionIterator::EnumerateQueryNodeChildren(
-					    *query_node, [&](unique_ptr<ParsedExpression> &child) { reference_parameters(child, false); });
+					    *query_node, [&](std::unique_ptr<ParsedExpression> &child) { reference_parameters(child, false); });
 					call_binder->Bind(*query_node);
 				}
 			} catch (const std::exception &) { // NOLINT(bugprone-empty-catch)
@@ -1097,7 +1088,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	}
 	// Resolve the base table first — triggers inherit catalog/schema from their table (like Postgres).
 	TableDescription table_description(create_trigger_info.base_table->GetQualifiedName());
-	auto table_ref = make_uniq<BaseTableRef>(table_description);
+	auto table_ref = std::make_unique<BaseTableRef>(table_description);
 	auto bound_table = BindTarget(*table_ref, TableRefUse::UTILITY_TARGET, AclMode::Trigger);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
 		throw BinderException("CREATE TRIGGER requires a base table, not a view or subquery");
@@ -1169,10 +1160,9 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	auto conflicting = table.GetTriggersForEvent(table.ParentCatalog().GetCatalogTransaction(context),
 	                                             create_trigger_info.event_type, opposite_for_each);
 	bool is_replace = create_trigger_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
-	auto has_real_conflict =
-	    std::any_of(conflicting.begin(), conflicting.end(), [&](const_reference<TriggerCatalogEntry> t) {
-		    return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
-	    });
+	auto has_real_conflict = absl::c_any_of(conflicting, [&](std::reference_wrapper<const TriggerCatalogEntry> t) {
+		return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
+	});
 	if (has_real_conflict) {
 		throw NotImplementedException(
 		    "Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported");
@@ -1209,7 +1199,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		create_trigger_info.dependencies.AddDependency(entry, flags);
 	});
 	const bool qualify = BindsBodiesAsOwner(catalog);
-	vector<NameBinding> resolved;
+	std::vector<NameBinding> resolved;
 	if (qualify) {
 		validation_binder->entry_retriever.RecordBindings(catalog.GetName(), resolved);
 	}
@@ -1222,7 +1212,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	}
 	// For FOR EACH ROW: register NEW (INSERT) or OLD (DELETE) as a generic binding so that scope resolution can
 	// resolve NEW.col / OLD.col references.
-	unique_ptr<ExpressionBinder> row_scope_binder;
+	std::unique_ptr<ExpressionBinder> row_scope_binder;
 	if (create_trigger_info.for_each == TriggerForEach::ROW) {
 		if (table.HasGeneratedColumns()) {
 			throw NotImplementedException(
@@ -1231,8 +1221,8 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		if (create_trigger_info.trigger_action->type == QueryNodeType::UPDATE_QUERY_NODE) {
 			throw NotImplementedException("UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported");
 		}
-		vector<Identifier> col_names;
-		vector<LogicalType> col_types;
+		std::vector<Identifier> col_names;
+		std::vector<LogicalType> col_types;
 		for (auto &col : table.GetColumns().Physical()) {
 			col_names.push_back(col.GetName());
 			col_types.push_back(col.GetType());
@@ -1266,6 +1256,79 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		NameQualifier(resolved).Visit(*create_trigger_info.trigger_action);
 	}
 	return schema;
+}
+
+std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info) {
+	auto &schema = BindCreateSchema(*info);
+	return BindCreateTypeInfo(std::move(info), schema);
+}
+
+std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info_p,
+                                                           SchemaCatalogEntry &schema) {
+	auto result = irs::utils::downCast<CreateTypeInfo>(std::move(info_p));
+	auto &info = *result;
+	auto &catalog = schema.ParentCatalog();
+	info.dependencies = LogicalDependencyList();
+	auto &dependencies = info.dependencies;
+	if (info.domain_info) {
+		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+			throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+		}
+		QualifyUserFunctions(schema, *info.domain_info);
+	}
+	SetCatalogLookupCallback([&dependencies, &catalog](CatalogEntry &entry) {
+		if (!CanDepend(catalog, entry.ParentCatalog())) {
+			return;
+		}
+		dependencies.AddDependency(entry);
+	});
+
+	auto type_binder = Binder::CreateBinder(context, *this);
+	type_binder->SetSearchPath(schema);
+	type_binder->BindLogicalType(info.type);
+	RequireStoredTypes(info, catalog);
+	if (!info.domain_info && TypeCatalogEntry::IsDomain(info.type)) {
+		throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
+		                      info.GetTypeName().GetIdentifierName());
+	}
+	if (!info.domain_info) {
+		return result;
+	}
+	if (info.temporary) {
+		throw NotImplementedException("temporary domains are not supported");
+	}
+	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+		throw ParserException("syntax error at or near \"DOMAIN\"");
+	}
+	auto &domain_info = *info.domain_info;
+	if (!info.collation.empty()) {
+		if (info.type.id() != LogicalTypeId::VARCHAR) {
+			throw BinderException("collations are not supported by type %s", info.type.ToString());
+		}
+		ExpressionBinder::TestCollation(context, info.collation);
+
+		auto collated = LogicalType::VARCHAR_COLLATION(info.collation);
+		if (info.type.HasAlias()) {
+			collated = collated.WithAlias(info.type.GetAlias());
+		}
+		if (info.type.HasExtensionInfo()) {
+			collated = collated.WithExtensionInfo(std::make_unique<ExtensionTypeInfo>(*info.type.GetExtensionInfo()));
+		}
+		info.type = collated;
+	}
+	auto base_domain = TypeCatalogEntry::TryGetDomain(context, info.type);
+	if (base_domain && &base_domain->ParentCatalog() != &catalog) {
+		throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
+		                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
+		                              base_domain->ParentSchema(context).name.GetIdentifierName(),
+		                              base_domain->name.GetIdentifierName());
+	}
+	domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
+	if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+		domain_info.default_value = base_domain->domain_info->default_value->Copy();
+	}
+	BindDomainInfo(schema, info.GetTypeName(), domain_info, TypeCatalogEntry::WithoutDomain(info.type), dependencies);
+	return result;
 }
 
 BoundStatement Binder::Bind(CreateStatement &stmt) {
@@ -1328,7 +1391,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			                    authorization ? authorization->oid : CreationOwner(info, catalog));
 		}
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::CREATE_CATALOG_ENTRY);
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SCHEMA, std::move(stmt.info));
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SCHEMA, std::move(stmt.info));
 		break;
 	}
 	case CatalogType::VIEW_ENTRY: {
@@ -1352,7 +1415,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		}
 		BindCreateViewInfo(base);
 		RequireStoredTypes(base, schema.ParentCatalog());
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_VIEW, std::move(stmt.info), &schema);
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_VIEW, std::move(stmt.info), &schema);
 		break;
 	}
 	case CatalogType::SEQUENCE_ENTRY: {
@@ -1364,7 +1427,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			BindOwnedBy(sequence.owned_by, schema.ParentCatalog(), schema_path);
 		}
 		result.plan =
-		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SEQUENCE, std::move(stmt.info), &schema);
+		    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SEQUENCE, std::move(stmt.info), &schema);
 		break;
 	}
 	case CatalogType::TABLE_MACRO_ENTRY:
@@ -1374,7 +1437,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		RequireStoredTypes(*stmt.info, schema.ParentCatalog(), defined);
 		OwnDefinedOverloads(*stmt.info, defined);
 		result.plan =
-		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_MACRO, std::move(stmt.info), &schema);
+		    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_MACRO, std::move(stmt.info), &schema);
 		break;
 	}
 	case CatalogType::INDEX_ENTRY: {
@@ -1386,7 +1449,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 		// Plan the table scan - the table lives in the same (possibly nested) schema as the index.
 		TableDescription table_description(create_index_info.GetQualifiedName().WithName(create_index_info.table));
-		auto table_ref = make_uniq<BaseTableRef>(table_description);
+		auto table_ref = std::make_unique<BaseTableRef>(table_description);
 		auto bound_table = BindTarget(*table_ref, TableRefUse::UTILITY_TARGET, AclMode::Own);
 		auto plan = std::move(bound_table.plan);
 		// Tables go through the LOGICAL_GET; otherwise resolve a view and let its catalog decide.
@@ -1470,7 +1533,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 		// create the logical operator
 		auto &schema = bound_info->schema;
-		auto create_table = make_uniq<LogicalCreateTable>(schema, std::move(bound_info));
+		auto create_table = std::make_unique<LogicalCreateTable>(schema, std::move(bound_info));
 		if (root) {
 			// CREATE TABLE AS
 			return_type = StatementReturnType::CHANGED_ROWS;
@@ -1481,18 +1544,10 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 	}
 	case CatalogType::TYPE_ENTRY: {
 		auto &schema = BindCreateSchema(*stmt.info);
-		auto &create_type_info = stmt.info->Cast<CreateTypeInfo>();
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE, std::move(stmt.info), &schema);
-
-		auto &catalog = Catalog::GetCatalog(context, create_type_info.GetQualifiedName().Catalog());
-		auto &dependencies = create_type_info.dependencies;
-		auto dependency_callback = [&dependencies, &catalog](CatalogEntry &entry) {
-			if (!CanDepend(catalog, entry.ParentCatalog())) {
-				return;
-			}
-			dependencies.AddDependency(entry);
-		};
-		if (create_type_info.query) {
+		if (stmt.info->Cast<CreateTypeInfo>().query) {
+			auto &create_type_info = stmt.info->Cast<CreateTypeInfo>();
+			result.plan =
+			    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE, std::move(stmt.info), &schema);
 			// CREATE TYPE mood AS ENUM (SELECT 'happy')
 			auto query_obj = Bind(*create_type_info.query);
 			auto query = std::move(query_obj.plan);
@@ -1505,21 +1560,19 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			}
 			if (sql_types[0].id() != LogicalType::VARCHAR) {
 				// push a projection casting to varchar
-				vector<unique_ptr<Expression>> select_list;
-				auto ref = make_uniq<BoundColumnRefExpression>(sql_types[0], query->GetColumnBindings()[0]);
+				std::vector<std::unique_ptr<Expression>> select_list;
+				auto ref = std::make_unique<BoundColumnRefExpression>(sql_types[0], query->GetColumnBindings()[0]);
 				auto cast_expr = BoundCastExpression::AddCastToType(*this, std::move(ref), LogicalType::VARCHAR);
 				select_list.push_back(std::move(cast_expr));
-				auto proj = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(select_list));
+				auto proj = std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(select_list));
 				proj->AddChild(std::move(query));
 				query = std::move(proj);
 			}
 
 			result.plan->AddChild(std::move(query));
 		} else {
-			SetCatalogLookupCallback(dependency_callback);
-			// Bind the underlying type
-			BindLogicalType(create_type_info.type);
-			RequireStoredTypes(create_type_info, catalog);
+			result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE,
+			                                              BindCreateTypeInfo(std::move(stmt.info), schema), &schema);
 		}
 		break;
 	}
@@ -1533,8 +1586,8 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		// We need to execute all expressions in the CreateSecretInfo to construct a CreateSecretInput
 		ConstantBinder default_binder(*this, context, "Secret Parameter");
 
-		string provider_string, type_string;
-		vector<string> scope_strings;
+		std::string provider_string, type_string;
+		std::vector<std::string> scope_strings;
 
 		if (info.provider) {
 			auto bound_provider = default_binder.Bind(info.provider);
@@ -1542,14 +1595,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
 			provider_string =
-			    StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
 		}
 		if (info.type) {
 			auto bound_type = default_binder.Bind(info.type);
 			if (bound_type->HasParameter()) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
-			type_string = StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
+			type_string =
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
 		}
 		if (info.scope) {
 			auto bound_scope = default_binder.Bind(info.scope);
@@ -1562,7 +1616,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				scope_strings.push_back(scope.ToString());
 			} else if (scope.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 				for (const auto &item : ListValue::GetChildren(scope)) {
-					scope_strings.push_back(item.GetValue<string>());
+					scope_strings.push_back(item.GetValue<std::string>());
 				}
 			} else if (scope.type().InternalType() == PhysicalType::STRUCT) {
 				// struct expression with empty keys is also allowed for backwards compatibility to when the create
@@ -1573,7 +1627,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 						throw InvalidInputException(
 						    "Invalid input to scope parameter of create secret: only struct of VARCHARs is allowed");
 					}
-					scope_strings.push_back(child.GetValue<string>());
+					scope_strings.push_back(child.GetValue<std::string>());
 				}
 			} else {
 				throw InvalidInputException("Create Secret scope must be of type VARCHAR or LIST(VARCHAR)");
@@ -1606,24 +1660,24 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &create_trigger_info = stmt.info->Cast<CreateTriggerInfo>();
 		auto &schema = BindCreateTriggerInfo(create_trigger_info);
 		result.plan =
-		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TRIGGER, std::move(stmt.info), &schema);
+		    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TRIGGER, std::move(stmt.info), &schema);
 		break;
 	}
 	case CatalogType::JOB_ENTRY: {
 		auto &schema = BindCreateJobInfo(stmt.info->Cast<CreateJobInfo>());
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_JOB, std::move(stmt.info), &schema);
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_JOB, std::move(stmt.info), &schema);
 		break;
 	}
 	case CatalogType::ROLE_ENTRY:
 		BindCreateRole(stmt.info->Cast<CreateRoleInfo>());
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_ROLE, std::move(stmt.info));
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_ROLE, std::move(stmt.info));
 		break;
 	case CatalogType::TABLESPACE_ENTRY: {
 		auto &info = stmt.info->Cast<CreateTablespaceInfo>();
 		const StatementNaming naming {{}, {&info.GetQualifiedName().Name(), 1}};
 		Check<StatementRule::CreateTablespace>(CheckAs()).Require(&naming);
 		info.permissions.owner = info.owner.empty() ? CheckAs().role : BindRole(info.owner)->oid;
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TABLESPACE, std::move(stmt.info));
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TABLESPACE, std::move(stmt.info));
 		break;
 	}
 	case CatalogType::DATABASE_ENTRY: {
@@ -1645,7 +1699,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			                         EntryLookupInfo(CatalogType::TABLESPACE_ENTRY, QualifiedName(info.tablespace)),
 			                         OnEntryNotFound::RETURN_NULL);
 		}
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_DATABASE, std::move(stmt.info));
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_DATABASE, std::move(stmt.info));
 		break;
 	}
 	case CatalogType::FOREIGN_SERVER_ENTRY: {
@@ -1663,7 +1717,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		}
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::CREATE_CATALOG_ENTRY);
 		result.plan =
-		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_FOREIGN_SERVER, std::move(stmt.info));
+		    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_FOREIGN_SERVER, std::move(stmt.info));
 		break;
 	}
 	case CatalogType::SUBSCRIPTION_ENTRY: {
@@ -1679,7 +1733,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			catalog.RequireSubscription(context, role, stmt.info->Cast<CreateSubscriptionInfo>());
 		}
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::CREATE_CATALOG_ENTRY);
-		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SUBSCRIPTION, std::move(stmt.info));
+		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_SUBSCRIPTION, std::move(stmt.info));
 		break;
 	}
 	case CatalogType::TOKENIZER_ENTRY: {
@@ -1692,7 +1746,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		}
 		info.parsed_options.clear();
 		result.plan =
-		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TOKENIZER, std::move(stmt.info), &schema);
+		    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TOKENIZER, std::move(stmt.info), &schema);
 		break;
 	}
 	default:

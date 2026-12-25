@@ -99,3 +99,59 @@ statement error
 SET GLOBAL progress_bar_time = 100;
 ----
 db error: ERROR: option "progress_bar_time" cannot be set globally
+
+
+statement ok
+BEGIN;
+
+
+statement error
+SET GLOBAL hba = 'host all all 0.0.0.0/0 trust';
+----
+db error: ERROR: parameter "hba" is global and cannot be set inside a transaction
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN;
+
+
+statement error
+RESET hba;
+----
+db error: ERROR: parameter "hba" is global and cannot be reset inside a transaction
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS reject_rules FROM pg_hba_file_rules WHERE auth_method = 'reject';
+----
+reject_rules
+1
+
+
+statement ok
+BEGIN;
+
+
+statement error
+SET LOCAL sdb_faults = 'pause_set_role';
+----
+db error: ERROR: parameter "sdb_faults" cannot be set locally
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('sdb_faults') AS faults;
+----
+faults
+(empty)

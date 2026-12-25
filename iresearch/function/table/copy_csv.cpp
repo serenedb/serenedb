@@ -1,7 +1,6 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/csv_writer.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
@@ -32,14 +31,14 @@ namespace duckdb {
 namespace {
 
 struct WriteCSVData final : public CopyRowsBindData {
-	explicit WriteCSVData(const vector<Identifier> &names) {
+	explicit WriteCSVData(const std::vector<Identifier> &names) {
 		options.name_list = names;
 		if (options.dialect_options.state_machine_options.escape == '\0') {
 			options.dialect_options.state_machine_options.escape = options.dialect_options.state_machine_options.quote;
 		}
 	}
 
-	unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
+	std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
 	void WriteHeader(ClientContext &, message::Buffer &out) const final {
 		if (!options.prefix.empty()) {
 			message::Writer writer(out);
@@ -67,7 +66,7 @@ struct WriteCSVData final : public CopyRowsBindData {
 	FileCompressionType Compression() const final {
 		return options.compression;
 	}
-	optional<int64_t> CompressionLevel() const final {
+	std::optional<int64_t> CompressionLevel() const final {
 		return options.compression_level;
 	}
 	std::string_view RowSeparator() const final {
@@ -79,8 +78,8 @@ struct WriteCSVData final : public CopyRowsBindData {
 	}
 
 	CSVReaderOptions options;
-	unique_ptr<CSVWriterOptions> writer_options;
-	vector<unique_ptr<Expression>> cast_expressions;
+	std::unique_ptr<CSVWriterOptions> writer_options;
+	std::vector<std::unique_ptr<Expression>> cast_expressions;
 };
 
 class CSVCopyEncoder final : public CopyRowsEncoder {
@@ -88,7 +87,7 @@ public:
 	CSVCopyEncoder(ClientContext &context, const WriteCSVData &bind)
 	    : zone(TimestampTzZone::ForContext(context)), encoding(bind.Csv()), executor(context, bind.cast_expressions) {
 		encoding.zone = zone.get();
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		for (auto &expression : bind.cast_expressions) {
 			types.push_back(expression->GetReturnType());
 		}
@@ -102,15 +101,15 @@ public:
 	}
 
 private:
-	shared_ptr<const TimestampTzZone> zone;
+	std::shared_ptr<const TimestampTzZone> zone;
 	CsvEncoding encoding;
 	ExpressionExecutor executor;
 	DataChunk cast_chunk;
 	CsvEncodeScratch scratch;
 };
 
-unique_ptr<CopyRowsEncoder> WriteCSVData::MakeEncoder(ClientContext &context) const {
-	return make_uniq<CSVCopyEncoder>(context, *this);
+std::unique_ptr<CopyRowsEncoder> WriteCSVData::MakeEncoder(ClientContext &context) const {
+	return std::make_unique<CSVCopyEncoder>(context, *this);
 }
 
 } // namespace
@@ -135,9 +134,9 @@ void BaseCSVData::Validate(CSVReaderOptions &options) {
 	CheckCopyOptions(CopyDialect::ForDuckDB(true), view);
 }
 
-static vector<unique_ptr<Expression>> CreateCastExpressions(WriteCSVData &bind_data, ClientContext &context,
-                                                            const vector<Identifier> &names,
-                                                            const vector<LogicalType> &sql_types) {
+static std::vector<std::unique_ptr<Expression>> CreateCastExpressions(WriteCSVData &bind_data, ClientContext &context,
+                                                            const std::vector<Identifier> &names,
+                                                            const std::vector<LogicalType> &sql_types) {
 	auto &formats = bind_data.options.write_date_format;
 	const auto format = [&](LogicalTypeId id) {
 		const auto &value = formats[id];
@@ -146,10 +145,10 @@ static vector<unique_ptr<Expression>> CreateCastExpressions(WriteCSVData &bind_d
 	const auto date_format = format(LogicalTypeId::DATE);
 	const auto timestamp_format = format(LogicalTypeId::TIMESTAMP);
 
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	for (idx_t i = 0; i < sql_types.size(); i++) {
 		auto &type = sql_types[i];
-		unique_ptr<Expression> expr = make_uniq<BoundReferenceExpression>(names[i], type, i);
+		std::unique_ptr<Expression> expr = std::make_unique<BoundReferenceExpression>(names[i], type, i);
 		if (auto formatted = BindCopyTimeFormat(context, expr, date_format, timestamp_format)) {
 			expr = std::move(formatted);
 		} else if (ValueTextColumn::Supports(type)) {
@@ -162,9 +161,9 @@ static vector<unique_ptr<Expression>> CreateCastExpressions(WriteCSVData &bind_d
 	return expressions;
 }
 
-static unique_ptr<FunctionData> WriteCSVBind(ClientContext &context, CopyFunctionBindInput &input,
-                                             const vector<Identifier> &names, const vector<LogicalType> &sql_types) {
-	auto bind_data = make_uniq<WriteCSVData>(names);
+static std::unique_ptr<FunctionData> WriteCSVBind(ClientContext &context, CopyFunctionBindInput &input,
+                                             const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
+	auto bind_data = std::make_unique<WriteCSVData>(names);
 
 	// check all the options in the copy info
 	for (auto &[option_name, option_values] : input.info.options) {
@@ -176,7 +175,7 @@ static unique_ptr<FunctionData> WriteCSVBind(ClientContext &context, CopyFunctio
 		bind_data->options.force_quote.resize(names.size(), false);
 	}
 	BaseCSVData::Validate(bind_data->options);
-	bind_data->writer_options = make_uniq<CSVWriterOptions>(bind_data->options);
+	bind_data->writer_options = std::make_unique<CSVWriterOptions>(bind_data->options);
 	if (bind_data->options.suffix.empty()) {
 		bind_data->writer_options->newline_writing_mode = CSVNewLineMode::WRITE_AFTER;
 	}

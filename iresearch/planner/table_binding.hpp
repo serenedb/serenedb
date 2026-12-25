@@ -41,7 +41,7 @@ struct RelationChecks {
 
 //! A Binding represents a binding to a table, table-producing function or subquery with a specified table index.
 struct Binding {
-	Binding(BindingType binding_type, BindingAlias alias, vector<LogicalType> types, vector<Identifier> names,
+	Binding(BindingType binding_type, BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
 	        TableIndex index, bool case_sensitive = false);
 	virtual ~Binding() = default;
 
@@ -62,9 +62,9 @@ public:
 	BindingType GetBindingType();
 	const BindingAlias &GetBindingAlias();
 	TableIndex GetIndex();
-	const vector<LogicalType> &GetColumnTypes();
-	const vector<Identifier> &GetColumnNames();
-	const vector<Identifier> &GetColumnDisplayNames();
+	const std::vector<LogicalType> &GetColumnTypes();
+	const std::vector<Identifier> &GetColumnNames();
+	const std::vector<Identifier> &GetColumnDisplayNames();
 	idx_t GetColumnCount();
 	void SetColumnType(idx_t col_idx, LogicalType type);
 	//! Marks this binding as the NULL-producing side of an outer join
@@ -103,10 +103,10 @@ protected:
 	//! The table index of the binding
 	TableIndex index;
 	//! The types of the bound columns
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! Column names of the subquery
-	vector<Identifier> names;
-	vector<Identifier> display_names;
+	std::vector<Identifier> names;
+	std::vector<Identifier> display_names;
 	//! Name -> index for the names
 	identifier_map_t<column_t> name_map;
 	//! Whether rows of this binding can be NULL-extended by an outer join
@@ -121,7 +121,7 @@ public:
 	static constexpr const BindingType TYPE = BindingType::CATALOG_ENTRY;
 
 public:
-	EntryBinding(BindingAlias alias, vector<LogicalType> types, vector<Identifier> names, TableIndex index,
+	EntryBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index,
 	             StandardEntry &entry);
 	StandardEntry &entry;
 
@@ -136,23 +136,24 @@ public:
 	static constexpr const BindingType TYPE = BindingType::TABLE;
 
 public:
-	TableBinding(BindingAlias alias, vector<LogicalType> types, vector<Identifier> names,
-	             vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
-	             virtual_column_map_t virtual_columns, vector<column_t> row_id_columns = {});
+	TableBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
+	             std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
+	             virtual_column_map_t virtual_columns, std::vector<column_t> row_id_columns = {});
 
 	//! A reference to the set of bound column ids
-	vector<ColumnIndex> &bound_column_ids;
+	std::vector<ColumnIndex> &bound_column_ids;
 	//! The underlying catalog entry (if any)
 	optional_ptr<StandardEntry> entry;
 	//! Virtual columns
 	virtual_column_map_t virtual_columns;
-	vector<column_t> row_id_columns;
+	std::vector<column_t> row_id_columns;
 
 public:
-	unique_ptr<ParsedExpression> ExpandGeneratedColumn(ClientContext &context, const Identifier &column_name);
+	std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(ClientContext &context, const Identifier &column_name);
 	BindResult Bind(ColumnRefExpression &colref, idx_t depth) override;
 	optional_ptr<StandardEntry> GetStandardEntry() override;
 	ErrorData ColumnNotFoundError(const Identifier &column_name) const override;
+	optional_idx RowIdColumn() const;
 
 protected:
 	ColumnBinding GetColumnBinding(column_t column_index);
@@ -160,7 +161,7 @@ protected:
 private:
 	idx_t FindBoundColumn(column_t column_index);
 
-	unordered_map<column_t, idx_t> bound_positions;
+	irs::containers::NodeHashMap<column_t, idx_t> bound_positions;
 	const ColumnIndex *indexed_ids = nullptr;
 	idx_t indexed_count = 0;
 };
@@ -175,10 +176,10 @@ public:
 	static constexpr const char *VALUES_NAME = "0_macro_values_";
 
 public:
-	DummyBinding(vector<LogicalType> types, vector<Identifier> names, string dummy_name);
+	DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names, std::string dummy_name);
 
 	//! Arguments (for macros)
-	vector<unique_ptr<ParsedExpression>> *arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> *arguments;
 	//! The name of the dummy binding
 	Identifier dummy_name;
 
@@ -189,26 +190,26 @@ public:
 	BindResult Bind(LambdaRefExpression &lambda_ref, idx_t depth);
 
 	//! Returns a copy of the col_ref parameter as a parsed expression
-	unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression &col_ref);
+	std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression &col_ref);
 };
 
 enum class CTEType { CAN_BE_REFERENCED, CANNOT_BE_REFERENCED };
 struct CTEBinding;
 
 struct CTEBindState {
-	CTEBindState(Binder &parent_binder, QueryNode &cte_def, const vector<Identifier> &aliases,
+	CTEBindState(Binder &parent_binder, QueryNode &cte_def, const std::vector<Identifier> &aliases,
 	             optional_ptr<const TriggerCatalogEntry> trigger);
 	~CTEBindState();
 
 	Binder &parent_binder;
 	QueryNode &cte_def;
-	const vector<Identifier> &aliases;
+	const std::vector<Identifier> &aliases;
 	optional_ptr<const TriggerCatalogEntry> trigger;
 	idx_t active_binder_count;
-	shared_ptr<Binder> query_binder;
+	std::shared_ptr<Binder> query_binder;
 	BoundStatement query;
-	vector<Identifier> names;
-	vector<LogicalType> types;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
 
 public:
 	bool IsBound() const;
@@ -220,8 +221,8 @@ public:
 	static constexpr const BindingType TYPE = BindingType::CTE;
 
 public:
-	CTEBinding(BindingAlias alias, vector<LogicalType> types, vector<Identifier> names, TableIndex index, CTEType type);
-	CTEBinding(BindingAlias alias, shared_ptr<CTEBindState> bind_state, TableIndex index);
+	CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index, CTEType type);
+	CTEBinding(BindingAlias alias, std::shared_ptr<CTEBindState> bind_state, TableIndex index);
 
 public:
 	bool CanBeReferenced() const;
@@ -235,7 +236,7 @@ public:
 private:
 	CTEType cte_type;
 	idx_t reference_count;
-	shared_ptr<CTEBindState> bind_state;
+	std::shared_ptr<CTEBindState> bind_state;
 };
 
 } // namespace duckdb

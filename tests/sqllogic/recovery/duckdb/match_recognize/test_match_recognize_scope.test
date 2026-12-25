@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -14,8 +13,9 @@ CREATE TABLE wide AS
     FROM range(2000) t(i)
 
 # MATCH_NUMBER() is the matcher's own to supply, so the plan hands the window no column for it
+# serened's sdb_functions() lists the functions of every database of the server: read this database's
 query
-SELECT parameters FROM sdb_functions() WHERE function_name = 'match_recognize'
+SELECT parameters FROM sdb_functions() WHERE function_name = 'match_recognize' AND database_name = current_database()
 ----
 {columns}
 

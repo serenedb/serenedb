@@ -17,3 +17,51 @@ SHOW DateStyle;
 ----
 DateStyle
 ISO, MDY
+
+
+statement ok
+CREATE TABLE datestyle (x INTEGER);
+
+
+query
+SHOW DateStyle;
+----
+DateStyle
+ISO, MDY
+
+
+statement error
+SHOW datestyle_missing;
+----
+db error: ERROR: unrecognized configuration parameter "datestyle_missing"
+
+Did you mean: "DateStyle"
+
+
+statement error
+SHOW public.datestyle;
+----
+db error: ERROR: unrecognized configuration parameter "public.datestyle"
+
+
+statement error
+SHOW TABLE datestyle;
+----
+db error: ERROR: syntax error at or near "TABLE"
+
+
+statement error
+SHOW (SELECT x FROM datestyle);
+----
+db error: ERROR: syntax error at or near "("
+
+
+query
+DESCRIBE datestyle;
+----
+column_name	column_type	null	key	default	extra
+x	INTEGER	YES	NULL	NULL	NULL
+
+
+statement ok
+DROP TABLE datestyle;

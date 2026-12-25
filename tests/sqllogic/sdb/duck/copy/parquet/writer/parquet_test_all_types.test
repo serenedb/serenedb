@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -20,17 +19,19 @@ COPY all_types TO "${__TEST_DIR__}/all_types.parquet" (FORMAT PARQUET);
 # we have to make some replacements to get result equivalence
 # hugeint/uhugeint is stored as double -> we have to cast
 # TIME WITH TIME ZONE is stored as a UTC-adjusted Parquet TIME
+# read as text: a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), and the extended protocol's binary formats can't hold the extreme dates
 query rowsort alltypes
-SELECT * REPLACE (
+SELECT COLUMNS(*)::VARCHAR FROM (SELECT * REPLACE (
 	hugeint::DOUBLE AS hugeint,
 	uhugeint::DOUBLE AS uhugeint,
 	timezone(interval '0 seconds', time_tz) AS time_tz
 )
-FROM all_types
+FROM all_types)
 ----
 
+# as above
 query rowsort alltypes
-SELECT *
+SELECT COLUMNS(*)::VARCHAR
 FROM '${__TEST_DIR__}/all_types.parquet'
 ----
 

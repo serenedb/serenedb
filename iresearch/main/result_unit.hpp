@@ -11,8 +11,8 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
@@ -51,10 +51,10 @@ private:
 //! A unit holding a single buffered chunk.
 class ChunkUnit : public ResultUnit {
 public:
-	DUCKDB_API explicit ChunkUnit(unique_ptr<DataChunk> chunk);
+	DUCKDB_API explicit ChunkUnit(std::unique_ptr<DataChunk> chunk);
 
 public:
-	unique_ptr<DataChunk> chunk;
+	std::unique_ptr<DataChunk> chunk;
 };
 
 } // namespace duckdb

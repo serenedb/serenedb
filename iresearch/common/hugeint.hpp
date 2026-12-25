@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include <stdint.h>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/uhugeint.hpp"
@@ -60,7 +60,7 @@ public:
 		return WithSign(quotient, lhs_sign ^ rhs_sign);
 	}
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	// comparison operators
 	bool operator==(const hugeint_t &rhs) const {

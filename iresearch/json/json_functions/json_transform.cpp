@@ -16,6 +16,7 @@
 #include "iresearch/json/json_direct.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_scan.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -62,25 +63,26 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 }
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
-	unordered_set<string> names;
+	irs::containers::FlatHashSet<std::string_view> names;
+	names.reserve(obj.size);
 	child_list_t<LogicalType> child_types;
+	child_types.reserve(obj.size);
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
-		string key_str(key.GetString());
+		const auto key_str = key.GetString();
 		if (key_str.empty()) {
 			throw BinderException("Empty key in object in JSON structure");
 		}
-		if (names.find(key_str) != names.end()) {
-			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: %s", val);
+		if (!names.insert(key_str).second) {
+			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: ", val);
 		}
-		names.insert(key_str);
 		child_types.emplace_back(key_str, StructureStringToType(val, context));
 	}
 	D_ASSERT(obj.size == names.size());
 	if (child_types.empty()) {
 		throw BinderException("Empty object in JSON structure");
 	}
-	return LogicalType::STRUCT(child_types);
+	return LogicalType::STRUCT(std::move(child_types));
 }
 
 static LogicalType StructureStringToType(const JSONNode &val, ClientContext &context) {
@@ -90,13 +92,13 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 	case JSONValueType::OBJECT:
 		return StructureToTypeObject(val, context);
 	case JSONValueType::STRING:
-		return TransformStringToLogicalType(string(val.GetString()), context);
+		return TransformStringToLogicalType(val.GetString(), context);
 	default:
 		throw BinderException("invalid JSON structure");
 	}
 }
 
-static unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -114,7 +116,7 @@ static unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &input
 		auto &root = JSONCommon::ReadDocument(parser, structure_string);
 		bound_function.SetReturnType(StructureStringToType(root, context));
 	}
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 bool JSONTransform::CastValues(Vector &source, Vector &result, const idx_t count, JSONTransformOptions &options,
@@ -142,7 +144,7 @@ bool JSONTransform::CastValues(Vector &source, Vector &result, const idx_t count
 }
 
 static bool TryOneFormat(const StrpTimeFormat &fmt, bool iso_date, LogicalTypeId type_id, const string_t &input,
-                         Vector &result, idx_t i, string &error_message) {
+                         Vector &result, idx_t i, std::string &error_message) {
 	if (type_id == LogicalTypeId::DATE) {
 		date_t val;
 		if (!(iso_date && FastDate(input.GetData(), input.GetSize(), val)) &&
@@ -168,7 +170,8 @@ static bool FormatStringVector(const Vector &string_vector, Vector &result, cons
 	const auto source_strings = FlatVector::GetData<string_t>(string_vector);
 	const auto &source_validity = FlatVector::Validity(string_vector);
 	auto &target_validity = FlatVector::ValidityMutable(result);
-	vector<bool> iso_dates;
+	std::vector<bool> iso_dates;
+	iso_dates.reserve(formats.size());
 	for (auto &format : formats) {
 		iso_dates.push_back(result_type_id == LogicalTypeId::DATE && IsIsoDateFormat(format));
 	}
@@ -179,7 +182,7 @@ static bool FormatStringVector(const Vector &string_vector, Vector &result, cons
 		if (!source_validity.RowIsValid(i)) {
 			continue;
 		}
-		string error_message;
+		std::string error_message;
 		for (idx_t j = formats.size(); j > 0; j--) {
 			if (TryOneFormat(formats[j - 1], iso_dates[j - 1], result_type_id, source_strings[i], result, i,
 			                 error_message)) {
@@ -196,7 +199,7 @@ static bool FormatStringVector(const Vector &string_vector, Vector &result, cons
 			continue;
 		}
 		bool parsed = false;
-		string error_message;
+		std::string error_message;
 		// Reverse iter formats, beginning at matched_idx until one parses
 		for (idx_t j = parse_limit; j > 0 && !parsed; j--) {
 			parsed = TryOneFormat(formats[j - 1], iso_dates[j - 1], result_type_id, source_strings[i], result, i,
@@ -289,23 +292,23 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
 		document_parser.set_allocator(&memory.callbacks);
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<JSONTransformLocalState>(state.GetContext());
+		return std::make_unique<JSONTransformLocalState>(state.GetContext());
 	}
-	static unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &parameters) {
-		return parameters.context ? make_uniq<JSONTransformLocalState>(*parameters.context)
-		                          : make_uniq<JSONTransformLocalState>(Allocator::DefaultAllocator());
+	static std::unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &parameters) {
+		return parameters.context ? std::make_unique<JSONTransformLocalState>(*parameters.context)
+		                          : std::make_unique<JSONTransformLocalState>(Allocator::DefaultAllocator());
 	}
 
-	vector<JsonDirectNode> nodes;
+	std::vector<JsonDirectNode> nodes;
 	idx_t root = DConstants::INVALID_INDEX;
 	JSONParserBuffers memory;
 	simdjson::ondemand::parser document_parser;
-	vector<char> documents;
-	vector<AllocatedData> rewrites;
+	std::vector<char> documents;
+	std::vector<AllocatedData> rewrites;
 	JSONTransformOptions options {false, false, false, false};
-	unique_ptr<JsonDirectDecoder> decoder;
+	std::unique_ptr<JsonDirectDecoder> decoder;
 };
 
 const char *InPlace(const string_t &input) {
@@ -387,7 +390,7 @@ bool TransformDecoded(const UnifiedVectorFormat &input_data, const string_t *inp
 			                               wrapped, wrapped + padding, i);
 			lstate.rewrites.push_back(std::move(rewrite));
 			if (status == JsonDecodeStatus::SYNTAX) {
-				throw InternalException("JSON that parses does not decode: %s", string(input, size));
+				throw InternalException("JSON that parses does not decode: %s", std::string_view(input, size));
 			}
 		}
 		if (status == JsonDecodeStatus::CONVERSION) {
@@ -421,7 +424,7 @@ bool TransformDirect(const UnifiedVectorFormat &input_data, const string_t *inpu
 				node.fast = JsonDirectFast::NONE;
 			}
 		}
-		lstate.decoder = make_uniq<JsonDirectDecoder>(lstate.nodes, lstate.options, lstate.parser, lstate.writer);
+		lstate.decoder = std::make_unique<JsonDirectDecoder>(lstate.nodes, lstate.options, lstate.parser, lstate.writer);
 	}
 	lstate.options = options;
 	lstate.decoder->Reset(options.delay_error);
@@ -507,39 +510,35 @@ static BoundCastInfo JSONToAnyCastBind(BindCastInput &input, const LogicalType &
 	return BoundCastInfo(JSONToAnyCast, nullptr, JSONTransformLocalState::InitCast);
 }
 
-void JSONFunctions::RegisterJSONTransformCastFunctions(ExtensionLoader &loader) {
+void JSONFunctions::RegisterJSONTransformCastFunctions(BuiltinFunctions &loader) {
 	// JSON can be cast to anything
 	for (const auto &type : LogicalType::AllTypes()) {
-		LogicalType target_type;
-		switch (type.id()) {
-		case LogicalTypeId::STRUCT:
-			target_type = LogicalType::STRUCT({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::TUPLE:
-			target_type = LogicalType::TUPLE({LogicalType::ANY});
-			break;
-		case LogicalTypeId::LIST:
-			target_type = LogicalType::LIST(LogicalType::ANY);
-			break;
-		case LogicalTypeId::MAP:
-			target_type = LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
-			break;
-		case LogicalTypeId::UNION:
-			target_type = LogicalType::UNION({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::ARRAY:
-			target_type = LogicalType::ARRAY(LogicalType::ANY, optional_idx());
-			break;
-		case LogicalTypeId::VARCHAR:
+		if (type.id() == LogicalTypeId::VARCHAR) {
 			// We skip this one here as it's handled in json_functions.cpp
 			continue;
-		default:
-			target_type = type;
 		}
+		const auto target_type = [&]() -> LogicalType {
+			switch (type.id()) {
+			case LogicalTypeId::STRUCT:
+				return LogicalType::STRUCT({{"any", LogicalType::ANY}});
+			case LogicalTypeId::TUPLE:
+				return LogicalType::TUPLE({LogicalType::ANY});
+			case LogicalTypeId::LIST:
+				return LogicalType::LIST(LogicalType::ANY);
+			case LogicalTypeId::MAP:
+				return LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
+			case LogicalTypeId::UNION:
+				return LogicalType::UNION({{"any", LogicalType::ANY}});
+			case LogicalTypeId::ARRAY:
+				return LogicalType::ARRAY(LogicalType::ANY, optional_idx());
+			default:
+				return type;
+			}
+		}();
 		// Going from JSON to another type has the same cost as going from VARCHAR to that type
 		const auto json_to_target_cost =
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), LogicalType::VARCHAR, target_type);
-		loader.RegisterCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind, json_to_target_cost);
+		loader.AddCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind, json_to_target_cost);
 	}
 }
 

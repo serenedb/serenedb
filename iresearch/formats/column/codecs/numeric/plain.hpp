@@ -239,7 +239,7 @@ class PlainReader final : public FrameReader<T> {
     const auto m = this->Meta(f);
     const auto end = this->EndRow(f);
     const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
-    duckdb::shared_ptr<DecodedFrame> held;
+    std::shared_ptr<DecodedFrame> held;
     const uint8_t* view = nullptr;
     if (For() || this->Shuffled()) {
       DecodeInto(m, rows, this->Rows(rows), f);

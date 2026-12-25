@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test arg_min_null and arg_max_null operator
@@ -91,8 +90,9 @@ NULL	NULL
 statement ok
 CREATE TABLE blobs (b BYTEA, a BIGINT);
 
+# serened reads a string as PostgreSQL's bytea input, where \x starts one hex string: from_hex() gives both engines the same bytes
 statement ok
-INSERT INTO blobs VALUES('\xaa\xff\xaa',5), ('\xAA\xFF\xAA\xAA\xFF\xAA',30), ('\xAA\xFF\xAA\xAA\xFF\xAA\xAA\xFF\xAA',20)
+INSERT INTO blobs VALUES(from_hex('aaffaa'),5), (from_hex('AAFFAAAAFFAA'),30), (from_hex('AAFFAAAAFFAAAAFFAA'),20)
 
 query
 select arg_min_null(b,a), arg_max_null(b,a)  from blobs ;

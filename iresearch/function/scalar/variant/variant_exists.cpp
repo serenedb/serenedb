@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-static void WriteExistsResult(const optional<VariantNode> &node, VectorWriter<bool> &existence_writer) {
+static void WriteExistsResult(const std::optional<VariantNode> &node, VectorWriter<bool> &existence_writer) {
 	if (!node) {
 		existence_writer.WriteValue(false);
 		return;

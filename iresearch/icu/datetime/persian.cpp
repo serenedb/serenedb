@@ -2,7 +2,7 @@
 
 #include "iresearch/icu/datetime/grego.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 namespace datetime {
@@ -63,7 +63,7 @@ static bool IsCorrectedYear(int64_t year) {
 	    year > PERSIAN_NON_LEAP_YEARS[std::end(PERSIAN_NON_LEAP_YEARS) - std::begin(PERSIAN_NON_LEAP_YEARS) - 1]) {
 		return false;
 	}
-	return std::binary_search(std::begin(PERSIAN_NON_LEAP_YEARS), std::end(PERSIAN_NON_LEAP_YEARS), int16_t(year));
+	return absl::c_binary_search(PERSIAN_NON_LEAP_YEARS, int16_t(year));
 }
 
 static bool IsPersianLeapYear(int32_t year) {
@@ -206,7 +206,7 @@ static double IndianToJulianDay(int32_t year, int32_t month, int32_t dom) {
 		return julian_day + (dom - 1);
 	}
 	julian_day += leap_month;
-	julian_day += MinValue(month - 2, 5) * 31;
+	julian_day += std::min(month - 2, 5) * 31;
 	if (month >= 8) {
 		julian_day += (month - 7) * 30;
 	}

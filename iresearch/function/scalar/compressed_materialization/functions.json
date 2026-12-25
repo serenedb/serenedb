@@ -63,13 +63,6 @@
         "type": "scalar_function"
     },
     {
-        "name": "__internal_compress_string_hugeint",
-        "parameters": "value",
-        "description": "",
-        "example": "",
-        "type": "scalar_function"
-    },
-    {
         "name": "__internal_compress_geometry_point",
         "parameters": "value",
         "description": "",

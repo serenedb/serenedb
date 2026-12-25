@@ -25,10 +25,14 @@
 
 namespace irs::containers {
 
-template<typename T, typename Hash = typename absl::node_hash_set<T>::hasher,
-         typename Eq = typename absl::node_hash_set<T, Hash>::key_equal,
-         typename Allocator =
-           typename absl::node_hash_set<T, Hash, Eq>::allocator_type>
+template<
+  typename T,
+  typename Hash =
+    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultHash,
+  typename Eq =
+    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultEq,
+  typename Allocator =
+    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultAlloc>
 using NodeHashSet = absl::node_hash_set<T, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

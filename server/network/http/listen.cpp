@@ -35,18 +35,11 @@
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "network/connection.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
 #include "network/http/session.h"
 #include "network/listen_protocol.h"
-
-ABSL_FLAG(std::string, auth_api_key, "",
-          "Static HTTP ApiKey credential as id:key (empty = ApiKey rejected).");
-
-ABSL_FLAG(std::string, auth_bearer_token, "",
-          "Static HTTP Bearer token (empty = Bearer rejected).");
 
 ABSL_FLAG(std::string, http_cors_origins, "",
           "CORS allow-origin list for the HTTP/ES API: comma-separated origins "
@@ -64,27 +57,6 @@ ABSL_FLAG(absl::Duration, http_body_timeout, absl::Seconds(30),
 
 namespace sdb::network {
 namespace {
-
-std::unique_ptr<http::ApiKeyValidator> MakeApiKeyValidator() {
-  const auto api_key = absl::GetFlag(FLAGS_auth_api_key);
-  if (api_key.empty()) {
-    return nullptr;
-  }
-  const auto colon = api_key.find(':');
-  if (colon == std::string::npos) {
-    SDB_FATAL(GENERAL, "--auth_api_key must be 'id:key'");
-  }
-  return std::make_unique<http::FlagApiKeyValidator>(api_key.substr(0, colon),
-                                                     api_key.substr(colon + 1));
-}
-
-std::unique_ptr<http::BearerValidator> MakeBearerValidator() {
-  auto token = absl::GetFlag(FLAGS_auth_bearer_token);
-  if (token.empty()) {
-    return nullptr;
-  }
-  return std::make_unique<http::FlagBearerValidator>(std::move(token));
-}
 
 void SetTimeouts() {
   static constexpr std::chrono::milliseconds kOff{0};
@@ -134,6 +106,11 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
       if (options->schema.empty()) {
         SDB_FATAL(GENERAL, "empty 'schema' in endpoint '", url, "'");
       }
+    } else if (key == "anonymous_role") {
+      options->anonymous_role = PercentDecode(value);
+      if (options->anonymous_role.empty()) {
+        SDB_FATAL(GENERAL, "empty 'anonymous_role' in endpoint '", url, "'");
+      }
     } else if (key == "create_schema") {
       options->create_schema = ParseBoolParam(value, key, url);
     } else if (key == "sslmode") {
@@ -148,10 +125,6 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
     SDB_FATAL(GENERAL,
               "TLS material is not valid on a plaintext http endpoint '", url,
               "' (use https://)");
-  }
-  if (https && spec.proxy != ProxyMode::Off) {
-    SDB_FATAL(GENERAL, "proxy_protocol is not supported on an https listener '",
-              url, "' (the PROXY header precedes the TLS handshake)");
   }
   if (options->apis.empty()) {
     SDB_FATAL(GENERAL, "http endpoint '", url,
@@ -178,39 +151,34 @@ std::shared_ptr<const ListenOptions> ParseHttps(
 class HttpListener final : public AcceptorBase {
  public:
   HttpListener(const ListenContext& context, const ListenSpec& spec)
-    : _ssl{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
+    : _tls{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
                                    : nullptr},
-      _api_keys{MakeApiKeyValidator()},
-      _bearer{MakeBearerValidator()},
       _cors_origins{absl::GetFlag(FLAGS_http_cors_origins)},
       _deps{.router = _router} {
     const auto& options = HttpOptions(spec);
     http::AddRoutes(_router, options.apis);
-    _deps.ssl = _ssl.get();
+    _deps.tls = _tls.get();
     _deps.credentials = context.credentials;
-    _deps.api_keys = _api_keys.get();
-    _deps.bearer = _bearer.get();
     _deps.active = &context.active;
     _deps.max_connections =
       spec.max_connections.value_or(context.max_connections);
     _deps.max_body_bytes = http::MaxBodyBytes(options.apis);
     _deps.login = absl::c_all_of(
       options.apis, [](const http::Api* api) { return api->login; });
+    _deps.run_as = absl::c_any_of(
+      options.apis, [](const http::Api* api) { return api->run_as; });
     _deps.cancel = &context.cancel;
     _deps.sessions = &context.sessions;
     _deps.cors_origins = _cors_origins;
     _deps.database = options.database;
     _deps.schema = options.schema;
+    _deps.anonymous_role = options.anonymous_role;
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
-    if (_ssl) {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Tcp>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
-    LogListening(spec, static_cast<bool>(_ssl));
+    _deps.auth_timeout = AuthTimeout();
+    _acceptor = std::make_shared<Acceptor<HttpSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
+    LogListening(spec, static_cast<bool>(_tls));
   }
 
   void Start() final { _acceptor->Start(); }
@@ -219,9 +187,7 @@ class HttpListener final : public AcceptorBase {
 
  private:
   HttpRouter _router;
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
-  std::unique_ptr<http::ApiKeyValidator> _api_keys;
-  std::unique_ptr<http::BearerValidator> _bearer;
+  std::unique_ptr<ListenerTls> _tls;
   std::string _cors_origins;
   HttpServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;

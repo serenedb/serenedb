@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/types/value.hpp"
 
@@ -8,8 +10,8 @@ namespace duckdb {
 CreateRoleInfo::CreateRoleInfo() : CreateInfo(CatalogType::ROLE_ENTRY, Identifier::InvalidSchema()) {
 }
 
-unique_ptr<CreateInfo> CreateRoleInfo::Copy() const {
-	auto result = make_uniq<CreateRoleInfo>();
+std::unique_ptr<CreateInfo> CreateRoleInfo::Copy() const {
+	auto result = std::make_unique<CreateRoleInfo>();
 	CopyProperties(*result);
 	result->options = options;
 	result->conn_limit = conn_limit;
@@ -23,27 +25,20 @@ unique_ptr<CreateInfo> CreateRoleInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateRoleInfo::ToString() const {
-	auto result =
-	    "CREATE ROLE " + SQLIdentifier(GetQualifiedName().Name()) + " WITH" + RoleOptionsToSQL(options, ~options);
-	if (conn_limit != -1) {
-		result += " CONNECTION LIMIT " + std::to_string(conn_limit);
-	}
-	if (valid_until != 0) {
-		result += " VALID UNTIL " + SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString());
-	}
-	if (!password.empty()) {
-		result += " PASSWORD " + SQLString::ToString(password);
-	}
-	auto members = [&](const char *clause, const vector<RoleSpec> &roles) {
-		if (!roles.empty()) {
-			result += clause + RoleSpec::ToString(roles);
-		}
-	};
-	members(" IN ROLE ", in_roles);
-	members(" ROLE ", role_members);
-	members(" ADMIN ", admin_members);
-	return result + ";";
+std::string CreateRoleInfo::ToString() const {
+	const bool has_limit = conn_limit != -1;
+	const bool has_valid_until = valid_until != 0;
+	const bool has_password = !password.empty();
+	return absl::StrCat(
+	    "CREATE ROLE ", SQLIdentifier::ToString(GetQualifiedName().Name()), " WITH",
+	    RoleOptionsToSQL(options, ~options),
+	    has_limit ? " CONNECTION LIMIT " : "", has_limit ? absl::StrCat(conn_limit) : std::string(),
+	    has_valid_until ? " VALID UNTIL " : "",
+	    has_valid_until ? SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString()) : std::string(),
+	    has_password ? " PASSWORD " : "", has_password ? SQLString::ToString(password) : std::string(),
+	    in_roles.empty() ? "" : " IN ROLE ", RoleSpec::ToString(in_roles), role_members.empty() ? "" : " ROLE ",
+	    RoleSpec::ToString(role_members), admin_members.empty() ? "" : " ADMIN ", RoleSpec::ToString(admin_members),
+	    ";");
 }
 
 } // namespace duckdb

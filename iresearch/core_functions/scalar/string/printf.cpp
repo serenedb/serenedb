@@ -3,23 +3,23 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_format.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 struct FMTPrintf {
-	static void OP(string &result, std::string_view format_str, const vector<FormatArgument> &format_args) {
+	static void OP(std::string &result, std::string_view format_str, const std::vector<FormatArgument> &format_args) {
 		StringFormat::Printf(result, format_str, format_args);
 	}
 };
 
 struct FMTFormat {
-	static void OP(string &result, std::string_view format_str, const vector<FormatArgument> &format_args) {
+	static void OP(std::string &result, std::string_view format_str, const std::vector<FormatArgument> &format_args) {
 		StringFormat::Format(result, format_str, format_args);
 	}
 };
 
-static unique_ptr<FunctionData> BindPrintfFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindPrintfFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	for (idx_t i = 1; i < arguments.size(); i++) {
@@ -80,7 +80,7 @@ struct PrintfArgumentColumn {
 	}
 
 	//! Appends the argument of the row, returns false if it is NULL
-	bool Append(idx_t row, vector<FormatArgument> &result) const {
+	bool Append(idx_t row, std::vector<FormatArgument> &result) const {
 		const auto idx = format.sel->get_index(row);
 		if (!format.validity.RowIsValid(idx)) {
 			return false;
@@ -139,15 +139,15 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 	idx_t count = args.size();
 
 	auto format_data = args.data[0].Values<string_t>();
-	vector<PrintfArgumentColumn> columns;
+	std::vector<PrintfArgumentColumn> columns;
 	columns.reserve(args.ColumnCount() - 1);
 	for (idx_t i = 1; i < args.ColumnCount(); i++) {
 		columns.emplace_back(args.data[i]);
 	}
 
-	vector<FormatArgument> row_args;
+	std::vector<FormatArgument> row_args;
 	row_args.reserve(columns.size());
-	string formatted;
+	std::string formatted;
 	auto result_data = FlatVector::Writer<string_t>(result, count);
 	for (idx_t idx = 0; idx < count; idx++) {
 		auto entry = format_data[idx];
@@ -163,12 +163,12 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		}
 
 		const auto &format_string = entry.GetValue();
-		const std::string_view format_view(format_string.GetData(), format_string.GetSize());
+		const auto format_view = format_string.AsView();
 		FORMAT_FUN::OP(formatted, format_view, row_args);
-		if (!Utf8Proc::IsValid(formatted.c_str(), formatted.size())) {
+		if (!irs::utf8_utils::IsValid(formatted.c_str(), formatted.size())) {
 			throw InvalidInputException("Invalid UTF8 produced by format string \"%s\" - note that %%c writes a "
 			                            "single byte, use chr(...) to write a Unicode code point",
-			                            string(format_view));
+			                            format_view);
 		}
 		result_data.WriteValue(string_t::Safe(formatted));
 	}

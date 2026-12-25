@@ -37,6 +37,7 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs::optimizer {
 namespace {

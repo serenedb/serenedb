@@ -1,0 +1,212 @@
+import struct
+
+from sqllogic_gen import Test
+
+NULL_SHAPE, POINT, POLYLINE, POLYGON, MULTIPOINT, POINTZ = 0, 1, 3, 5, 8, 11
+
+
+def header(shape_type, words, bounds):
+    return (struct.pack(">7i", 9994, 0, 0, 0, 0, 0, words) +
+            struct.pack("<2i8d", 1000, shape_type, *bounds, 0, 0, 0, 0))
+
+
+def coordinates(points):
+    return b"".join(struct.pack("<2d", *point) for point in points)
+
+
+def null():
+    return struct.pack("<i", NULL_SHAPE)
+
+
+def point(x, y):
+    return struct.pack("<i2d", POINT, x, y)
+
+
+def multipoint(points):
+    return struct.pack("<i4di", MULTIPOINT, 0, 0, 0, 0, len(points)) + coordinates(points)
+
+
+def with_parts(shape_type, rings):
+    starts, points = [], []
+    for ring in rings:
+        starts.append(len(points))
+        points += ring
+    return (struct.pack("<i4d2i", shape_type, 0, 0, 0, 0, len(rings), len(points)) +
+            struct.pack(f"<{len(starts)}i", *starts) + coordinates(points))
+
+
+def shapefile(shape_type, contents, bounds=(0, 0, 0, 0)):
+    records, index = b"", b""
+    for number, content in enumerate(contents, 1):
+        index += struct.pack(">2i", (100 + len(records)) // 2, len(content) // 2)
+        records += struct.pack(">2i", number, len(content) // 2) + content
+    return (header(shape_type, (100 + len(records)) // 2, bounds) + records,
+            header(shape_type, 50 + 4 * len(contents), bounds) + index)
+
+
+def dbf(fields, rows):
+    record_size = 1 + sum(width for _, _, width, _ in fields)
+    out = struct.pack("<4sIHH20x", b"\x03\x7d\x01\x01", len(rows), 32 + 32 * len(fields) + 1,
+                      record_size)
+    for name, kind, width, decimals in fields:
+        out += struct.pack("<11sc4x2B14x", name.encode(), kind.encode(), width, decimals)
+    out += b"\x0d"
+    for row in rows:
+        out += b" " + b"".join(value.ljust(width) for value, (_, _, width, _) in zip(row, fields))
+    return out
+
+
+def octal(data):
+    return "".join(f"\\{byte:03o}" for byte in data)
+
+
+t = Test("ST_ReadSHP and shapefile_meta read every shape type, attribute type, "
+         "NULL marker and encoding of the shapefiles they support.")
+t.control("substitution on")
+
+
+CHUNK = 16384
+
+
+def write(name, data):
+    for start in range(0, max(len(data), 1), CHUNK):
+        redirect = ">" if start == 0 else ">>"
+        t.statement(f"printf '{octal(data[start:start + CHUNK])}' {redirect} $__TEST_DIR__/{name}",
+                    kind="system ok")
+
+
+def write_shapefile(base, shape_type, contents, fields, rows, bounds=(0, 0, 0, 0),
+                    extensions=("shp", "shx", "dbf")):
+    shp, shx = shapefile(shape_type, contents, bounds)
+    write(f"{base}.{extensions[0]}", shp)
+    write(f"{base}.{extensions[1]}", shx)
+    write(f"{base}.{extensions[2]}", dbf(fields, rows))
+
+
+def read(base, columns, rest=""):
+    return f"SELECT {columns} FROM ST_ReadSHP('${{__TEST_DIR__}}/{base}.shp'{rest}) ORDER BY n"
+
+
+N = ("n", "N", 4, 0)
+
+t.section("Attributes of every type, their NULL markers, and points with a NULL shape between them.")
+write_shapefile(
+    "pts", POINT, [point(1, 2), null(), point(3.5, -4)],
+    [N, ("name", "C", 10, 0), ("id", "N", 4, 0), ("big", "N", 18, 0), ("val", "N", 12, 3),
+     ("f", "F", 8, 2), ("d", "D", 8, 0), ("l", "L", 1, 0)],
+    [[b"1", b"alpha", b"1", b"123456789012345678", b"2.500", b"+1.25", b"20240229", b"T"],
+     [b"2", b"", b"****", b"", b"", b"x", b"00000000", b"?"],
+     [b"3", b"  caf\xe9", b"-3", b"1.5e3", b"-0.125", b"*", b"", b"y"]],
+    bounds=(1, -4, 3.5, 2))
+t.expect(read("pts", "n, name, id, big, val, f, d, l, ST_AsText(geom) AS geom"),
+         ["n", "name", "id", "big", "val", "f", "d", "l", "geom"],
+         [[1, "alpha", 1, 123456789012345678, 2.5, 1.25, "2024-02-29", "t", "POINT (1 2)"],
+          [2, "NULL", "NULL", "NULL", "NULL", 0, "NULL", "NULL", "NULL"],
+          [3, "café", -3, 1500, -0.125, "NULL", "NULL", "t", "POINT (3.5 -4)"]])
+t.expect("SELECT typeof(n) AS n, typeof(name) AS name, typeof(id) AS id, typeof(big) AS big, "
+         "typeof(val) AS val, typeof(f) AS f, typeof(d) AS d, typeof(l) AS l "
+         "FROM ST_ReadSHP('${__TEST_DIR__}/pts.shp') LIMIT 1",
+         ["n", "name", "id", "big", "val", "f", "d", "l"],
+         [["INTEGER", "VARCHAR", "INTEGER", "BIGINT", "DOUBLE", "DOUBLE", "DATE", "BOOLEAN"]])
+t.expect("SELECT count(*) AS c FROM '${__TEST_DIR__}/pts.shp'", ["c"], [[3]])
+
+t.section("Lines of one part and of several.")
+write_shapefile("lines", POLYLINE,
+                [with_parts(POLYLINE, [[(0, 0), (1, 1)]]),
+                 with_parts(POLYLINE, [[(0, 0), (1, 1)], [(2, 2), (3, 3), (4, 4)]])],
+                [N], [[b"1"], [b"2"]])
+t.expect(read("lines", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
+         [[1, "LINESTRING (0 0, 1 1)"],
+          [2, "MULTILINESTRING ((0 0, 1 1), (2 2, 3 3, 4 4))"]])
+
+t.section("Polygons: a clockwise ring starts a polygon, the rings after it are its holes.")
+square = [(0, 0), (0, 4), (4, 4), (4, 0), (0, 0)]
+hole = [(1, 1), (2, 1), (2, 2), (1, 2), (1, 1)]
+far = [(10, 10), (10, 11), (11, 11), (11, 10), (10, 10)]
+stray = [(20, 20), (21, 20), (21, 21), (20, 21), (20, 20)]
+write_shapefile("polys", POLYGON,
+                [with_parts(POLYGON, [square]),
+                 with_parts(POLYGON, [square, hole]),
+                 with_parts(POLYGON, [square, hole, far]),
+                 with_parts(POLYGON, [stray, square, far]),
+                 with_parts(POLYGON, [hole])],
+                [N], [[b"1"], [b"2"], [b"3"], [b"4"], [b"5"]])
+square_wkt = "(0 0, 0 4, 4 4, 4 0, 0 0)"
+hole_wkt = "(1 1, 2 1, 2 2, 1 2, 1 1)"
+far_wkt = "(10 10, 10 11, 11 11, 11 10, 10 10)"
+t.expect(read("polys", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
+         [[1, f"POLYGON ({square_wkt})"],
+          [2, f"POLYGON ({square_wkt}, {hole_wkt})"],
+          [3, f"MULTIPOLYGON (({square_wkt}, {hole_wkt}), ({far_wkt}))"],
+          [4, f"MULTIPOLYGON (({square_wkt}), ({far_wkt}))"],
+          [5, f"POLYGON ({hole_wkt})"]])
+
+t.section("Multipoints, also without points.")
+write_shapefile("mpts", MULTIPOINT, [multipoint([(1, 2), (3, 4)]), multipoint([])],
+                [N], [[b"1"], [b"2"]])
+t.expect(read("mpts", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
+         [[1, "MULTIPOINT (1 2, 3 4)"], [2, "MULTIPOINT EMPTY"]])
+
+t.section("A file of NULL shapes.")
+write_shapefile("nulls", NULL_SHAPE, [null(), null()], [N], [[b"1"], [b"2"]])
+t.expect(read("nulls", "n, geom IS NULL AS missing"), ["n", "missing"], [[1, "t"], [2, "t"]])
+
+t.section("More shapes than one output chunk takes, read whole, only as shapes, or only as attributes.")
+COUNT = 2100
+write_shapefile("many", POINT, [point(i, -i) for i in range(1, COUNT + 1)], [N],
+                [[str(i).encode()] for i in range(1, COUNT + 1)])
+many = "ST_ReadSHP('${__TEST_DIR__}/many.shp')"
+t.expect(f"SELECT count(*) AS c, sum(n) AS s FROM {many}", ["c", "s"],
+         [[COUNT, COUNT * (COUNT + 1) // 2]])
+t.expect(f"SELECT count(geom) AS c FROM {many}", ["c"], [[COUNT]])
+t.expect(f"SELECT count(*) AS c FROM {many}", ["c"], [[COUNT]])
+t.expect(f"SELECT n, ST_AsText(geom) AS geom FROM {many} WHERE n IN (1, 2048, 2049, {COUNT}) ORDER BY n",
+         ["n", "geom"],
+         [[i, f"POINT ({i} -{i})"] for i in (1, 2048, 2049, COUNT)])
+
+t.section("A .dbf with fewer records than shapes gives the rest no attributes.")
+write_shapefile("fewer", POINT, [point(1, 1), point(2, 2), point(3, 3)], [N, ("v", "N", 4, 0)],
+                [[b"1", b"10"], [b"2", b"20"]])
+t.expect("SELECT v, ST_AsText(geom) AS geom FROM ST_ReadSHP('${__TEST_DIR__}/fewer.shp') "
+         "ORDER BY ST_X(geom)",
+         ["v", "geom"], [[10, "POINT (1 1)"], [20, "POINT (2 2)"], ["NULL", "POINT (3 3)"]])
+
+t.section("Encodings: ISO-8859-1 by default, a .cpg's UTF-8, any other .cpg reads bytes, "
+          "and the encoding argument over both.")
+write_shapefile("utf8", POINT, [point(0, 0)], [N, ("name", "C", 8, 0)], [[b"1", b"caf\xc3\xa9"]])
+write("utf8.cpg", b"UTF-8\n")
+t.expect(read("utf8", "n, name"), ["n", "name"], [[1, "café"]])
+t.expect(read("utf8", "n, name", ", encoding => 'iso-8859-1'"), ["n", "name"], [[1, "cafÃ©"]])
+write_shapefile("codepage", POINT, [point(0, 0)], [N, ("name", "C", 8, 0)], [[b"1", b"ab"]])
+write("codepage.cpg", b"cp1252\n")
+t.expect(read("codepage", "n, name"), ["n", "name"], [[1, r"\\x6162"]])
+t.expect(read("codepage", "n, name", ", encoding => 'utf-8'"), ["n", "name"], [[1, "ab"]])
+t.expect(read("pts", "n, name", ", encoding => 'blob'") + " LIMIT 1", ["n", "name"],
+         [[1, r"\\x616c706861"]])
+
+t.section("Field names that repeat, also the geometry's, get a suffix.")
+write_shapefile("dups", POINT, [point(5, 6)], [("x", "N", 2, 0), ("x", "N", 2, 0), ("geom", "N", 2, 0)],
+                [[b"1", b"2", b"3"]])
+t.expect("SELECT x, x_1, geom, ST_AsText(geom_1) AS shape FROM ST_ReadSHP('${__TEST_DIR__}/dups.shp')",
+         ["x", "x_1", "geom", "shape"], [[1, 2, 3, "POINT (5 6)"]])
+
+t.section("Files with uppercase extensions.")
+write_shapefile("upper", POINT, [point(7, 8)], [N], [[b"1"]], extensions=("SHP", "SHX", "DBF"))
+t.expect(read("upper", "n, ST_AsText(geom) AS geom"), ["n", "geom"], [[1, "POINT (7 8)"]])
+
+t.section("shapefile_meta reads the type, the bounds and the count from each file's header.")
+write_shapefile("meta_z", POINTZ, [], [N], [], bounds=(-1.5, -2.5, 1.5, 2.5))
+t.expect("SELECT regexp_replace(name, '.*/', '') AS file, shape_type, (bounds).min_x AS min_x, "
+         "(bounds).min_y AS min_y, (bounds).max_x AS max_x, (bounds).max_y AS max_y, count "
+         "FROM shapefile_meta('${__TEST_DIR__}/*.shp') "
+         "WHERE regexp_replace(name, '.*/', '') IN ('pts.shp', 'lines.shp', 'polys.shp', 'mpts.shp', "
+         "'nulls.shp', 'meta_z.shp') ORDER BY file",
+         ["file", "shape_type", "min_x", "min_y", "max_x", "max_y", "count"],
+         [["lines.shp", "LINESTRING", 0, 0, 0, 0, 2],
+          ["meta_z.shp", "POINTZ", -1.5, -2.5, 1.5, 2.5, 0],
+          ["mpts.shp", "MULTIPOINT", 0, 0, 0, 0, 2],
+          ["nulls.shp", "NULL", 0, 0, 0, 0, 2],
+          ["polys.shp", "POLYGON", 0, 0, 0, 0, 5],
+          ["pts.shp", "POINT", 1, -4, 3.5, 2, 3]])
+
+t.write()

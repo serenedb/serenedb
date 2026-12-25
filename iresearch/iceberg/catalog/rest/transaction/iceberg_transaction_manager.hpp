@@ -19,8 +19,8 @@ public:
 
 private:
 	IcebergCatalog &ic_catalog;
-	mutex transaction_lock;
-	reference_map_t<Transaction, unique_ptr<IcebergTransaction>> transactions;
+	absl::Mutex transaction_lock;
+	reference_map_t<Transaction, std::unique_ptr<IcebergTransaction>> transactions;
 };
 
 } // namespace duckdb

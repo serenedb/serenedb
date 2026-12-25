@@ -23,14 +23,14 @@ public:
 public:
 	DeleteStatement();
 
-	unique_ptr<DeleteQueryNode> node;
+	std::unique_ptr<DeleteQueryNode> node;
 
 protected:
 	DeleteStatement(const DeleteStatement &other);
 
 public:
-	string ToString() const override;
-	unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
 };
 
 } // namespace duckdb

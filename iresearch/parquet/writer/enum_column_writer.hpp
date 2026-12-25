@@ -13,10 +13,9 @@
 
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
 #include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "parquet_types.h"
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
 
@@ -29,15 +28,15 @@ struct ParquetColumnSchema;
 
 class EnumColumnWriter : public PrimitiveColumnWriter {
 public:
-	EnumColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path_p);
+	EnumColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p);
 	~EnumColumnWriter() override = default;
 
-	unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
+	std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
 	void WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p, ColumnWriterPageState *page_state_p,
 	                 Vector &input_column, idx_t chunk_start, idx_t chunk_end) override;
 
-	unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx) override;
+	std::unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx) override;
 
 	void FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state_p) override;
 
@@ -58,7 +57,7 @@ private:
 
 	uint32_t bit_width;
 	//! Tracks which enum values have actually been written.
-	vector<bool> seen_enum;
+	std::vector<bool> seen_enum;
 };
 
 } // namespace duckdb

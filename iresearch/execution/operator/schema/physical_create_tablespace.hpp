@@ -18,14 +18,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_TABLESPACE;
 
 public:
-	PhysicalCreateTablespace(PhysicalPlan &physical_plan, unique_ptr<CreateTablespaceInfo> info,
+	PhysicalCreateTablespace(PhysicalPlan &physical_plan, std::unique_ptr<CreateTablespaceInfo> info,
 	                         idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_TABLESPACE, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateTablespaceInfo> info;
+	std::unique_ptr<CreateTablespaceInfo> info;
 
 public:
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,

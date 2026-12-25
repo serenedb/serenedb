@@ -6,6 +6,8 @@
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 LateralBinder::LateralBinder(Binder &binder, ClientContext &context) : ExpressionBinder(binder, context) {
@@ -17,7 +19,7 @@ void LateralBinder::ExtractCorrelatedColumns(Expression &expr) {
 		if (bound_colref.Depth() > 0) {
 			// add the correlated column info
 			CorrelatedColumnInfo info(bound_colref);
-			if (std::find(correlated_columns.begin(), correlated_columns.end(), info) == correlated_columns.end()) {
+			if (!absl::c_linear_search(correlated_columns, info)) {
 				correlated_columns.AddColumn(std::move(info)); // TODO is adding to the front OK here?
 			}
 		}
@@ -25,7 +27,7 @@ void LateralBinder::ExtractCorrelatedColumns(Expression &expr) {
 	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { ExtractCorrelatedColumns(child); });
 }
 
-BindResult LateralBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult LateralBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	if (depth == 0) {
 		throw InternalException("Lateral binder can only bind correlated columns");
 	}
@@ -37,7 +39,7 @@ BindResult LateralBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, 
 	return result;
 }
 
-BindResult LateralBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult LateralBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
@@ -51,7 +53,7 @@ BindResult LateralBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr,
 	}
 }
 
-string LateralBinder::UnsupportedAggregateMessage() {
+std::string LateralBinder::UnsupportedAggregateMessage() {
 	return "LATERAL join cannot contain aggregates!";
 }
 
@@ -85,7 +87,7 @@ public:
 	explicit ExpressionDepthReducerRecursive(const CorrelatedColumns &correlated) : correlated_columns(correlated) {
 	}
 
-	void VisitExpression(unique_ptr<Expression> *expression) override {
+	void VisitExpression(std::unique_ptr<Expression> *expression) override {
 		auto &expr = **expression;
 		if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 			ReduceColumnRefDepth(expr.Cast<BoundColumnRefExpression>(), correlated_columns);
@@ -123,12 +125,12 @@ public:
 	}
 
 protected:
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		ReduceColumnRefDepth(expr, correlated_columns);
 		return nullptr;
 	}
 
-	unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		ExpressionDepthReducerRecursive::ReduceExpressionSubquery(expr, correlated_columns);
 		return nullptr;
 	}
@@ -142,14 +144,14 @@ void LateralBinder::ReduceExpressionDepth(LogicalOperator &op, const CorrelatedC
 }
 
 static void AddCorrelation(CorrelatedColumns &columns, CorrelatedColumnInfo info) {
-	if (std::find(columns.begin(), columns.end(), info) == columns.end()) {
+	if (!absl::c_linear_search(columns, info)) {
 		columns.AddColumn(std::move(info));
 	}
 }
 
 class LateralScopeInserter : public LogicalOperatorVisitor {
 public:
-	explicit LateralScopeInserter(const unordered_set<TableIndex> &lateral_bindings)
+	explicit LateralScopeInserter(const irs::containers::NodeHashSet<TableIndex> &lateral_bindings)
 	    : lateral_bindings(lateral_bindings) {
 	}
 
@@ -177,7 +179,7 @@ protected:
 		LogicalOperatorVisitor::VisitOperator(op);
 	}
 
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		if (!NeedsRebase(expr.Binding(), expr.Depth(), scope_depth)) {
 			return nullptr;
 		}
@@ -186,7 +188,7 @@ protected:
 		return nullptr;
 	}
 
-	unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		AdjustCorrelatedColumns(expr.GetBinder()->correlated_columns, scope_depth + 1);
 		if (expr.SubqueryMutable().plan) {
 			CollectLocalBindings(*expr.SubqueryMutable().plan);
@@ -227,14 +229,14 @@ private:
 		}
 	}
 
-	const unordered_set<TableIndex> &lateral_bindings;
-	unordered_set<TableIndex> local_bindings;
+	const irs::containers::NodeHashSet<TableIndex> &lateral_bindings;
+	irs::containers::NodeHashSet<TableIndex> local_bindings;
 	CorrelatedColumns correlated_columns;
 	idx_t scope_depth = 0;
 };
 
 CorrelatedColumns LateralBinder::InsertLateralScope(LogicalOperator &op,
-                                                    const unordered_set<TableIndex> &lateral_bindings) {
+                                                    const irs::containers::NodeHashSet<TableIndex> &lateral_bindings) {
 	LateralScopeInserter inserter(lateral_bindings);
 	return inserter.Insert(op);
 }

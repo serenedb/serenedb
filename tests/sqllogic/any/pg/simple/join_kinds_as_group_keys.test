@@ -1,0 +1,66 @@
+statement ok
+CREATE TABLE join_kind_a (x INTEGER);
+
+statement ok
+CREATE TABLE join_kind_b (x INTEGER);
+
+statement ok
+INSERT INTO join_kind_a VALUES (1), (2);
+
+statement ok
+INSERT INTO join_kind_b VALUES (2), (3);
+
+statement ok
+CREATE TABLE join_kind_t (g INTEGER);
+
+statement ok
+INSERT INTO join_kind_t VALUES (1);
+
+query
+SELECT (SELECT count(*) FROM join_kind_a NATURAL JOIN join_kind_b) AS natural_count
+FROM join_kind_t
+GROUP BY (SELECT count(*) FROM join_kind_a CROSS JOIN join_kind_b);
+----
+natural_count
+1
+
+query
+SELECT (SELECT count(*) FROM join_kind_a CROSS JOIN join_kind_b) AS cross_count
+FROM join_kind_t
+GROUP BY (SELECT count(*) FROM join_kind_a NATURAL JOIN join_kind_b);
+----
+cross_count
+4
+
+query
+SELECT (SELECT count(*) FROM join_kind_a, join_kind_b) AS implicit_cross_count
+FROM join_kind_t
+GROUP BY (SELECT count(*) FROM join_kind_a NATURAL JOIN join_kind_b);
+----
+implicit_cross_count
+4
+
+query
+SELECT (SELECT count(*) FROM join_kind_a NATURAL JOIN join_kind_b) AS natural_count
+FROM join_kind_t
+GROUP BY (SELECT count(*) FROM join_kind_a NATURAL JOIN join_kind_b);
+----
+natural_count
+1
+
+query
+SELECT (SELECT count(*) FROM join_kind_a CROSS JOIN join_kind_b) AS cross_count
+FROM join_kind_t
+GROUP BY (SELECT count(*) FROM join_kind_a, join_kind_b);
+----
+cross_count
+4
+
+statement ok
+DROP TABLE join_kind_a;
+
+statement ok
+DROP TABLE join_kind_b;
+
+statement ok
+DROP TABLE join_kind_t;

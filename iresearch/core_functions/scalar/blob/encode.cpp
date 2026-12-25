@@ -1,8 +1,10 @@
 #include "iresearch/core_functions/scalar/blob_functions.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
+
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -23,23 +25,23 @@ enum class DecodeErrorBehavior : uint8_t {
 DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
 	auto size = specifier_p.GetSize();
 	auto data = specifier_p.GetData();
-	if (StringUtil::CIEquals(data, size, "strict", 6)) {
+	if (absl::EqualsIgnoreCase(std::string_view(data, size), "strict")) {
 		return DecodeErrorBehavior::STRICT;
-	} else if (StringUtil::CIEquals(data, size, "replace", 7)) {
+	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "replace")) {
 		return DecodeErrorBehavior::REPLACE;
-	} else if (StringUtil::CIEquals(data, size, "ignore", 6)) {
+	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
 		return DecodeErrorBehavior::IGNORE;
 	} else {
-		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.GetString());
+		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.AsView());
 	}
 }
 
 struct UnaryBlobDecodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input) {
 		auto input_data = input.GetData();
 		auto input_length = input.GetSize();
-		if (!Utf8Proc::IsValid(input_data, input_length)) {
+		if (!irs::utf8_utils::IsValid(input_data, input_length)) {
 			throw ConversionException(
 			    "Failure in decode: could not convert blob to UTF8 string, the blob "
 			    "contained invalid UTF8 characters. \n"
@@ -60,11 +62,11 @@ void UnaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result
 void BinaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	// decode is also a nop cast, but requires verification if the provided string is actually
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t input, string_t error_option) {
+	    args.data[0], args.data[1], result, [&](const string_t &input, const string_t &error_option) {
 		    auto input_data = input.GetData();
 		    auto input_length = input.GetSize();
 
-		    if (Utf8Proc::IsValid(input_data, input_length)) {
+		    if (irs::utf8_utils::IsValid(input_data, input_length)) {
 			    return input;
 		    }
 		    auto const error_behavior = GetDecodeErrorBehavior(error_option);

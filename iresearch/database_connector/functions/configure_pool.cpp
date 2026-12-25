@@ -5,7 +5,7 @@ namespace functions {
 
 using namespace duckdb;
 
-static Value Lookup(const named_argument_map_t &map, const std::string &key) {
+static Value Lookup(const named_argument_map_t &map, std::string_view key) {
 	auto it = map.find(Identifier(key));
 	if (it == map.end()) {
 		return Value();
@@ -13,7 +13,7 @@ static Value Lookup(const named_argument_map_t &map, const std::string &key) {
 	return it->second;
 }
 
-static std::pair<std::string, bool> LookupString(const named_argument_map_t &map, const std::string &key) {
+static std::pair<std::string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
 	Value val = Lookup(map, key);
 	if (val.IsNull()) {
 		return std::make_pair("", true);
@@ -22,7 +22,7 @@ static std::pair<std::string, bool> LookupString(const named_argument_map_t &map
 	return std::make_pair(std::move(str), false);
 }
 
-static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, const std::string &key) {
+static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, std::string_view key) {
 	Value val = Lookup(map, key);
 	if (val.IsNull()) {
 		return std::make_pair(0, true);
@@ -31,7 +31,7 @@ static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, 
 	return std::make_pair(num, false);
 }
 
-static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, const std::string &key) {
+static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, std::string_view key) {
 	Value val = Lookup(map, key);
 	if (val.IsNull()) {
 		return std::make_pair(false, true);
@@ -41,7 +41,7 @@ static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, const s
 }
 
 static std::pair<dbconnector::pool::AcquireMode, bool> LookupAcquireMode(const named_argument_map_t &map,
-                                                                         const std::string &key) {
+                                                                         std::string_view key) {
 	std::pair<std::string, bool> st_pair = LookupString(map, key);
 	if (st_pair.second) {
 		return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
@@ -67,14 +67,14 @@ ConfigurePool::BindData::BindData(const named_argument_map_t &map)
 	}
 }
 
-static void AddColumn(vector<LogicalType> &return_types, vector<Identifier> &names, const Identifier &col_name,
+static void AddColumn(std::vector<LogicalType> &return_types, std::vector<Identifier> &names, const Identifier &col_name,
                       LogicalType col_type) {
 	names.emplace_back(col_name);
 	return_types.emplace_back(col_type);
 }
 
-unique_ptr<FunctionData> ConfigurePool::Bind(ClientContext &ctx, TableFunctionBindInput &input,
-                                             vector<LogicalType> &return_types, vector<Identifier> &names) {
+std::unique_ptr<FunctionData> ConfigurePool::Bind(ClientContext &ctx, TableFunctionBindInput &input,
+                                             std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	AddColumn(return_types, names, "catalog_name", LogicalType::VARCHAR);
 	AddColumn(return_types, names, "acquire_mode", LogicalType::VARCHAR);
 	AddColumn(return_types, names, "available_connections", LogicalType::UBIGINT);
@@ -93,16 +93,16 @@ unique_ptr<FunctionData> ConfigurePool::Bind(ClientContext &ctx, TableFunctionBi
 	AddColumn(return_types, names, "reaper_thread_period_millis", LogicalType::UBIGINT);
 	AddColumn(return_types, names, "health_check_query", LogicalType::VARCHAR);
 
-	return make_uniq<BindData>(input.named_parameters);
+	return std::make_unique<BindData>(input.named_parameters);
 }
 
-unique_ptr<GlobalTableFunctionState> ConfigurePool::InitGlobalState(ClientContext &ctx, TableFunctionInitInput &input) {
-	return make_uniq<GlobalState>();
+std::unique_ptr<GlobalTableFunctionState> ConfigurePool::InitGlobalState(ClientContext &ctx, TableFunctionInitInput &input) {
+	return std::make_unique<GlobalState>();
 }
 
-unique_ptr<LocalTableFunctionState> ConfigurePool::InitLocalState(ExecutionContext &ctx, TableFunctionInitInput &input,
+std::unique_ptr<LocalTableFunctionState> ConfigurePool::InitLocalState(ExecutionContext &ctx, TableFunctionInitInput &input,
                                                                   GlobalTableFunctionState *globa_state) {
-	return make_uniq<LocalState>();
+	return std::make_unique<LocalState>();
 }
 
 named_parameter_type_map_t ConfigurePool::NamedParameters() {

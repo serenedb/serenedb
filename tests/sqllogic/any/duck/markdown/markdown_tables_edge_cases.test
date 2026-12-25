@@ -226,9 +226,6 @@ FROM (SELECT UNNEST(md_extract_tables_json(
 ----
 {a,b,c}	{{x,y,z}}
 
-# UTF-8 cells survive intact (#32 regression: trailing multi-byte characters
-# were eaten by StringUtil::Trim). Now asserted through the cmark path, which
-# is the one serving tables.
 query
 SELECT t.headers, t.table_data
 FROM (SELECT UNNEST(md_extract_tables_json(

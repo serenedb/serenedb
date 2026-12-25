@@ -1,4 +1,7 @@
 #include "iresearch/postgres/storage/postgres_delete.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -22,13 +25,10 @@ PostgresDelete::PostgresDelete(PhysicalPlan &physical_plan, LogicalOperator &op,
 //===--------------------------------------------------------------------===//
 // States
 //===--------------------------------------------------------------------===//
-string GetDeleteSQL(const PostgresTableEntry &table, const string &ctid_list) {
-	string result;
-	result = "DELETE FROM ";
-	result += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()) + ".";
-	result += PostgresUtils::QuotePostgresIdentifier(table.name.GetIdentifierName());
-	result += " WHERE ctid IN (" + ctid_list + ")";
-	return result;
+std::string GetDeleteSQL(const PostgresTableEntry &table, const std::string &ctid_list) {
+	return absl::StrCat("DELETE FROM ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
+	                    ".", PostgresUtils::QuotePostgresIdentifier(table.name.GetIdentifierName()),
+	                    " WHERE ctid IN (", ctid_list, ")");
 }
 
 class PostgresDeleteGlobalState : public GlobalSinkState {
@@ -37,7 +37,7 @@ public:
 	}
 
 	PostgresTableEntry &table;
-	string ctid_list;
+	std::string ctid_list;
 	idx_t delete_count;
 
 	void Flush(ClientContext &context) {
@@ -46,15 +46,15 @@ public:
 		}
 		auto &transaction = PostgresTransaction::Get(context, table.catalog);
 		transaction.Query(GetDeleteSQL(table, ctid_list));
-		ctid_list = "";
+		ctid_list.clear();
 	}
 };
 
-unique_ptr<GlobalSinkState> PostgresDelete::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresDelete::GetGlobalSinkState(ClientContext &context) const {
 	auto &postgres_table = table.Cast<PostgresTableEntry>();
 
 	auto &transaction = PostgresTransaction::Get(context, postgres_table.catalog);
-	auto result = make_uniq<PostgresDeleteGlobalState>(postgres_table);
+	auto result = std::make_unique<PostgresDeleteGlobalState>(postgres_table);
 	return std::move(result);
 }
 
@@ -68,17 +68,11 @@ SinkResultType PostgresDelete::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto &row_identifiers = chunk.data[row_id_index];
 	auto row_data = FlatVector::GetDataMutable<row_t>(row_identifiers);
 	for (idx_t i = 0; i < chunk.size(); i++) {
-		if (!gstate.ctid_list.empty()) {
-			gstate.ctid_list += ",";
-		}
 		// extract the ctid from the row id
 		auto row_in_page = row_data[i] & 0xFFFF;
 		auto page_index = row_data[i] >> 16;
-		gstate.ctid_list += "'(";
-		gstate.ctid_list += to_string(page_index);
-		gstate.ctid_list += ",";
-		gstate.ctid_list += to_string(row_in_page);
-		gstate.ctid_list += ")'";
+		absl::StrAppend(&gstate.ctid_list, gstate.ctid_list.empty() ? "'(" : ",'(", page_index, ",", row_in_page,
+		                ")'");
 		if (gstate.ctid_list.size() > 3000) {
 			// avoid making too long SQL statements
 			gstate.Flush(context.client);
@@ -113,12 +107,12 @@ SourceResultType PostgresDelete::GetDataInternal(ExecutionContext &context, Data
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string PostgresDelete::GetName() const {
+std::string PostgresDelete::GetName() const {
 	return "PG_DELETE";
 }
 
-InsertionOrderPreservingMap<string> PostgresDelete::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PostgresDelete::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }

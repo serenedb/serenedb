@@ -7,9 +7,10 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -62,7 +63,7 @@ struct IsStateTypeSource
 //! only known after binding (see StateReturnType / StateInputType).
 struct StateLayoutTypeInfo {
 	const LogicalType &return_type;
-	const vector<LogicalType> &argument_types;
+	const std::vector<LogicalType> &argument_types;
 };
 
 //! Resolves a type source marker (StateReturnType or StateInputType<INDEX>) to a LogicalType.
@@ -244,10 +245,36 @@ struct AggregateStateField {
 	OrderType sort_key_order = OrderType::ASCENDING; // only meaningful when kind == SORT_KEY
 	//! For LIST: always holds a single element descriptor (children[0]). A SORT_KEY element means the linked list
 	//! physically stores binary sort keys; any other kind means the elements are stored directly.
-	vector<AggregateStateField> children;
+	std::vector<AggregateStateField> children;
 	//! The segment functions used to read/write the linked list - only set when kind is LIST
 	//! (populated by PopulateListFunctions, which requires the resolved logical type)
 	ListSegmentFunctions list_functions;
+
+	bool IsFixedSize(const LogicalType &type) const {
+		switch (kind) {
+		case AggregateFieldKind::PRIMITIVE:
+			return TypeIsConstantSize(type.InternalType());
+		case AggregateFieldKind::OPTIONAL_VALUE:
+			return children.size() == 1 && children[0].IsFixedSize(type);
+		case AggregateFieldKind::STRUCT: {
+			if (type.id() != LogicalTypeId::STRUCT) {
+				return false;
+			}
+			const auto &types = StructType::GetChildTypes(type);
+			if (types.size() != children.size()) {
+				return false;
+			}
+			for (idx_t i = 0; i < types.size(); ++i) {
+				if (!children[i].IsFixedSize(types[i].second)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		default:
+			return false;
+		}
+	}
 
 	//! The alignment of this field when placed as a struct member, mirroring the C++ struct layout rules.
 	//! For OPTIONAL_VALUE the alignment is that of the wrapped value - the trailing is_set bool does not affect it.
@@ -259,7 +286,7 @@ struct AggregateStateField {
 		if (field_alignment != 0) {
 			return field_alignment;
 		}
-		return MinValue<idx_t>(field_size, 8);
+		return std::min<idx_t>(field_size, 8);
 	}
 
 	//! Shift this field's offsets to place it at `offset` within its parent.
@@ -324,7 +351,7 @@ struct AggregateStateField {
 		if (type.id() == LogicalTypeId::STRUCT) {
 			idx_t alignment = 1;
 			for (const auto &child : StructType::GetChildTypes(type)) {
-				alignment = MaxValue<idx_t>(alignment, GetPhysicalAlignment(child.second));
+				alignment = std::max<idx_t>(alignment, GetPhysicalAlignment(child.second));
 			}
 			return alignment;
 		}
@@ -346,7 +373,7 @@ struct AggregateStateField {
 			return alignof(list_entry_t);
 		default:
 			// the remaining primitive types are at most 4 bytes - their alignment equals their size
-			return MinValue<idx_t>(GetTypeIdSize(type.InternalType()), 8);
+			return std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
 		}
 	}
 
@@ -356,6 +383,7 @@ struct AggregateStateField {
 		}
 		D_ASSERT(field.children.empty());
 		idx_t offset = 0;
+		irs::containers::ReserveMore(field.children, StructType::GetChildTypes(type).size());
 		for (auto &[name, child_type] : StructType::GetChildTypes(type)) {
 			idx_t child_size = GetPhysicalSize(child_type);
 			offset = AlignValue(offset, GetPhysicalAlignment(child_type));
@@ -461,7 +489,7 @@ AggregateStateField BuildStateField() {
 		T::AppendChildren(field, offset);
 		field.field_size = offset; // total physical size of all members
 		for (auto &child : field.children) {
-			field.field_alignment = MaxValue<idx_t>(field.field_alignment, child.GetAlignment());
+			field.field_alignment = std::max<idx_t>(field.field_alignment, child.GetAlignment());
 		}
 	} else if constexpr (HasStructStateType<T>::value) {
 		// T is a concrete C++ struct that declares STATE_TYPE = StructStateType<...>
@@ -517,7 +545,7 @@ struct AggregateStateLayout {
 	AggregateStateField field;
 	idx_t total_state_size = 0;
 	//! Constant values for arguments that must be re-bound with a specific constant rather than only the type
-	unordered_map<idx_t, Value> constant_parameters;
+	irs::containers::NodeHashMap<idx_t, Value> constant_parameters;
 };
 
 } // namespace duckdb

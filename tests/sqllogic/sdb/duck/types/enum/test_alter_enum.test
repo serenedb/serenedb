@@ -1,0 +1,88 @@
+show-column-names false
+
+# description: Alter column type from String to ENUM
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE person (
+    name text
+);
+
+statement ok
+insert into person values ('Pedro'), ('Mark'), ('Hannes'), ('Pedro'), ('Pedro'), ('Mark')
+
+statement ok
+CREATE TYPE name_enum AS ENUM ('Pedro', 'Mark');
+
+#This should error out since we can't do this cast
+statement error
+ALTER TABLE person ALTER name TYPE name_enum
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement ok
+DROP TYPE name_enum
+
+statement ok
+CREATE TYPE name_enum AS ENUM ('Pedro', 'Mark', 'Hannes');
+
+statement ok
+ALTER TABLE person ALTER name TYPE name_enum
+
+query rowsort
+select * from person
+----
+Hannes
+Mark
+Mark
+Pedro
+Pedro
+Pedro
+
+# serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL
+query
+select typeof(name) from person limit 1
+----
+name_enum
+
+# FIXME: dependencies between enums and tables are currently disabled
+# This should not be possible
+# serened keeps the column's dependency on its type and refuses the drop, as PostgreSQL does
+statement error
+DROP TYPE name_enum
+----
+db error: ERROR: cannot drop type name_enum because other objects depend on it
+DETAIL: column name of table person depends on type name_enum
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# We should be able to cast this back to string
+statement ok
+ALTER TABLE person ALTER name TYPE text
+
+query rowsort
+select * from person
+----
+Hannes
+Mark
+Mark
+Pedro
+Pedro
+Pedro
+
+query
+select typeof(name) from person limit 1
+----
+VARCHAR
+
+# Try to cast to bogus enum
+# DuckDB skips this record; serened reports that the type doesn't exist
+statement error
+ALTER TABLE person ALTER name TYPE bogus_name
+----
+db error: ERROR: Type with name bogus_name does not exist!
+Did you mean "bignum"?

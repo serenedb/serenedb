@@ -1,0 +1,137 @@
+statement ok
+CREATE TABLE loj_big (x INTEGER);
+
+
+statement ok
+INSERT INTO loj_big SELECT i FROM generate_series(1, 1000) AS s(i);
+
+
+statement ok
+CREATE TABLE loj_small (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO loj_small VALUES (1, 1), (2, 2), (3, 3);
+
+
+statement ok
+CREATE TABLE loj_huge (v BIGINT);
+
+
+statement ok
+INSERT INTO loj_huge VALUES (9000000000000000000), (9000000000000000000);
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b JOIN (SELECT count(*) AS c FROM loj_small) AS s ON b.x > s.c LIMIT 10) AS q;
+----
+n
+10
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b JOIN (SELECT max(x) AS c FROM loj_small) AS s ON b.x <> s.c LIMIT 10) AS q;
+----
+n
+10
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b LEFT JOIN (SELECT max(x) AS c FROM loj_small) AS s ON b.x = s.c LIMIT 10) AS q;
+----
+n
+10
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b LEFT JOIN (SELECT * FROM loj_small WHERE x > 100) AS s ON b.x = s.x LIMIT 2) AS q;
+----
+n
+2
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b LEFT JOIN loj_small AS s ON s.x IS NULL AND b.x = s.y LIMIT 2) AS q;
+----
+n
+2
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM (SELECT * FROM loj_small WHERE x > 100) AS s RIGHT JOIN loj_big AS b ON b.x = s.x LIMIT 2) AS q;
+----
+n
+2
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT b.x FROM loj_big AS b FULL JOIN (SELECT * FROM loj_small WHERE x > 100) AS s ON b.x = s.x LIMIT 2) AS q;
+----
+n
+2
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT b.x FROM loj_big AS b LEFT JOIN (SELECT * FROM loj_small WHERE x > 100) AS s ON b.x = s.x
+  UNION ALL
+  SELECT x FROM loj_small WHERE x > 100
+  LIMIT 3
+) AS q;
+----
+n
+3
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT s.x FROM loj_small AS s FULL JOIN (VALUES (7)) AS v(x) ON s.x = v.x
+  UNION ALL
+  SELECT s.x FROM loj_small AS s FULL JOIN (VALUES (7)) AS v(x) ON s.x = v.x
+  LIMIT 7
+) AS q;
+----
+n
+7
+
+
+query
+SELECT count(*) AS n
+FROM (
+  SELECT x FROM loj_small WHERE x > 100 GROUP BY GROUPING SETS ((x), ())
+  UNION ALL
+  SELECT x FROM loj_small WHERE x > 100 GROUP BY GROUPING SETS ((x), ())
+  LIMIT 1
+) AS q;
+----
+n
+1
+
+
+query
+SELECT sum(h.v) AS s
+FROM loj_huge AS h LEFT JOIN (SELECT * FROM loj_small WHERE x > 100) AS s ON s.x = h.v;
+----
+s
+18000000000000000000
+
+
+query
+SELECT sum(h.v) AS s
+FROM loj_huge AS h JOIN (SELECT count(*) AS c FROM loj_small WHERE x = 3) AS s ON h.v > s.c;
+----
+s
+18000000000000000000
+
+
+statement ok
+DROP TABLE loj_big, loj_small, loj_huge;

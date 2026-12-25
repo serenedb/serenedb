@@ -26,9 +26,9 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
@@ -50,13 +50,14 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/pg/deserialize.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <stdexcept>
 #include <utility>
 
 #include "pg/connection_context.h"
-#include "pg/deserialize.h"
 #include "replication/repl_stream.h"
 
 namespace sdb::replication {
@@ -79,14 +80,14 @@ bool ReadTuple(std::string_view tuple, size_t columns,
 }
 
 struct ColDeser {
-  sdb::pg::DeserializationFunction<sdb::pg::VectorSink> text = nullptr;
-  sdb::pg::DeserializationFunction<sdb::pg::VectorSink> bin = nullptr;
+  irs::pg::DeserializationFunction<irs::pg::VectorSink> text = nullptr;
+  irs::pg::DeserializationFunction<irs::pg::VectorSink> bin = nullptr;
 };
 
-void DecodeCell(sdb::pg::DeserializeContext& dctx, duckdb::Vector& vec,
+void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
                 duckdb::idx_t row, const PgColumn& col, const ColDeser& d,
                 size_t column) {
-  sdb::pg::VectorSink sink{vec, row};
+  irs::pg::VectorSink sink{vec, row};
   switch (col.kind) {
     case TupleColKind::Null:
       sink.SetNull();
@@ -115,113 +116,112 @@ void DecodeCell(sdb::pg::DeserializeContext& dctx, duckdb::Vector& vec,
     ERR_MSG("invalid input syntax in logical replication column ", column + 1));
 }
 
-duckdb::unique_ptr<duckdb::TableRef> MakeReplSrc(
+std::unique_ptr<duckdb::TableRef> MakeReplSrc(
   const std::vector<std::string>& aliases) {
-  auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
-  ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto ref = std::make_unique<duckdb::TableFunctionRef>();
+  ref->function = std::make_unique<duckdb::FunctionExpression>(
     duckdb::Identifier{"repl_src"},
-    duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
   ref->alias = "src";
+  irs::containers::ReserveMore(ref->column_name_alias, aliases.size());
   for (const auto& a : aliases) {
     ref->column_name_alias.push_back(duckdb::Identifier{a});
   }
   return ref;
 }
 
-duckdb::unique_ptr<duckdb::BaseTableRef> TargetTable(std::string_view schema,
-                                                     std::string_view table) {
-  auto ref = duckdb::make_uniq<duckdb::BaseTableRef>();
+std::unique_ptr<duckdb::BaseTableRef> TargetTable(std::string_view schema,
+                                                  std::string_view table) {
+  auto ref = std::make_unique<duckdb::BaseTableRef>();
   ref->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{schema},
                         duckdb::Identifier{table});
   ref->alias = "tgt";
   return ref;
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildInsert(
+std::unique_ptr<duckdb::SQLStatement> BuildInsert(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& cols) {
-  auto node = duckdb::make_uniq<duckdb::InsertQueryNode>();
+  auto node = std::make_unique<duckdb::InsertQueryNode>();
   node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{schema},
                          duckdb::Identifier{table});
+  irs::containers::ReserveMore(node->columns, cols.size());
   for (const auto& c : cols) {
     node->columns.push_back(duckdb::Identifier{c});
   }
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
 
-  auto select = duckdb::make_uniq<duckdb::SelectStatement>();
-  auto sel = duckdb::make_uniq<duckdb::SelectNode>();
-  sel->select_list.push_back(duckdb::make_uniq<duckdb::StarExpression>());
+  auto select = std::make_unique<duckdb::SelectStatement>();
+  auto sel = std::make_unique<duckdb::SelectNode>();
+  sel->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   sel->from_table = MakeReplSrc(cols);
   select->node = std::move(sel);
   node->select_statement = std::move(select);
 
-  auto stmt = duckdb::make_uniq<duckdb::InsertStatement>();
+  auto stmt = std::make_unique<duckdb::InsertStatement>();
   stmt->node = std::move(node);
   return stmt;
 }
 
-duckdb::unique_ptr<duckdb::ParsedExpression> Column(std::string_view name,
-                                                    std::string_view table) {
-  return duckdb::make_uniq<duckdb::ColumnRefExpression>(
+std::unique_ptr<duckdb::ParsedExpression> Column(std::string_view name,
+                                                 std::string_view table) {
+  return std::make_unique<duckdb::ColumnRefExpression>(
     duckdb::Identifier{name}, duckdb::Identifier{table});
 }
 
-duckdb::unique_ptr<duckdb::ParsedExpression> Match(
+std::unique_ptr<duckdb::ParsedExpression> Match(
   const std::vector<std::string>& keys, const std::vector<std::string>& sources,
   std::string_view target, bool full) {
   const auto cmp = full ? duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM
                         : duckdb::ExpressionType::COMPARE_EQUAL;
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> terms;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> terms;
+  terms.reserve(keys.size());
   for (size_t i = 0; i < keys.size(); ++i) {
-    terms.push_back(duckdb::make_uniq<duckdb::ComparisonExpression>(
+    terms.push_back(std::make_unique<duckdb::ComparisonExpression>(
       cmp, Column(keys[i], target), Column(sources[i], "src")));
   }
-  if (terms.size() == 1) {
-    return std::move(terms.front());
-  }
-  return duckdb::make_uniq<duckdb::ConjunctionExpression>(
-    duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
+  return duckdb::ConjunctionExpression::Conjoin(std::move(terms));
 }
 
-duckdb::unique_ptr<duckdb::TableRef> FirstMatches(
+std::unique_ptr<duckdb::TableRef> FirstMatches(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& keys,
   const std::vector<std::string>& aliases) {
   auto scan = TargetTable(schema, table);
   scan->alias = "t";
-  auto join = duckdb::make_uniq<duckdb::JoinRef>();
+  auto join = std::make_unique<duckdb::JoinRef>();
   join->left = std::move(scan);
   join->right = MakeReplSrc(aliases);
   join->condition = Match(keys, aliases, "t", true);
 
-  auto select = duckdb::make_uniq<duckdb::SelectNode>();
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> rowid;
+  auto select = std::make_unique<duckdb::SelectNode>();
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> rowid;
   rowid.push_back(Column("rowid", "t"));
-  auto first = duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto first = std::make_unique<duckdb::FunctionExpression>(
     duckdb::Identifier{"min"}, std::move(rowid));
   first->SetAlias(duckdb::Identifier{"rid"});
   select->select_list.push_back(std::move(first));
   select->select_list.push_back(
-    duckdb::make_uniq<duckdb::StarExpression>(duckdb::Identifier{"src"}));
+    std::make_unique<duckdb::StarExpression>(duckdb::Identifier{"src"}));
   select->from_table = std::move(join);
   select->aggregate_handling = duckdb::AggregateHandling::FORCE_AGGREGATES;
 
-  auto statement = duckdb::make_uniq<duckdb::SelectStatement>();
+  auto statement = std::make_unique<duckdb::SelectStatement>();
   statement->node = std::move(select);
-  return duckdb::make_uniq<duckdb::SubqueryRef>(std::move(statement),
-                                                duckdb::Identifier{"src"});
+  return std::make_unique<duckdb::SubqueryRef>(std::move(statement),
+                                               duckdb::Identifier{"src"});
 }
 
-duckdb::unique_ptr<duckdb::ParsedExpression> SameRow() {
-  return duckdb::make_uniq<duckdb::ComparisonExpression>(
+std::unique_ptr<duckdb::ParsedExpression> SameRow() {
+  return std::make_unique<duckdb::ComparisonExpression>(
     duckdb::ExpressionType::COMPARE_EQUAL, Column("rowid", "tgt"),
     Column("rid", "src"));
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildDelete(
+std::unique_ptr<duckdb::SQLStatement> BuildDelete(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& keys, bool full) {
-  auto node = duckdb::make_uniq<duckdb::DeleteQueryNode>();
+  auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = TargetTable(schema, table);
   if (full) {
     node->using_clauses.push_back(FirstMatches(schema, table, keys, keys));
@@ -231,12 +231,12 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildDelete(
     node->condition = Match(keys, keys, "tgt", false);
   }
 
-  auto stmt = duckdb::make_uniq<duckdb::DeleteStatement>();
+  auto stmt = std::make_unique<duckdb::DeleteStatement>();
   stmt->node = std::move(node);
   return stmt;
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildUpdate(
+std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& keys, const std::vector<std::string>& sets,
   bool full) {
@@ -252,12 +252,14 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildUpdate(
     aliases.push_back("v" + std::to_string(j));
   }
 
-  auto node = duckdb::make_uniq<duckdb::UpdateQueryNode>();
+  auto node = std::make_unique<duckdb::UpdateQueryNode>();
   node->table = TargetTable(schema, table);
   node->from_table =
     full ? FirstMatches(schema, table, keys, aliases) : MakeReplSrc(aliases);
 
-  auto set_info = duckdb::make_uniq<duckdb::UpdateSetInfo>();
+  auto set_info = std::make_unique<duckdb::UpdateSetInfo>();
+  irs::containers::ReserveMore(set_info->columns, sets.size());
+  irs::containers::ReserveMore(set_info->expressions, sets.size());
   for (size_t j = 0; j < sets.size(); ++j) {
     set_info->columns.push_back(duckdb::Identifier{sets[j]});
     set_info->expressions.push_back(Column("v" + std::to_string(j), "src"));
@@ -266,7 +268,7 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildUpdate(
     full ? SameRow() : Match(keys, key_aliases, "tgt", false);
   node->set_info = std::move(set_info);
 
-  auto stmt = duckdb::make_uniq<duckdb::UpdateStatement>();
+  auto stmt = std::make_unique<duckdb::UpdateStatement>();
   stmt->node = std::move(node);
   return stmt;
 }
@@ -293,7 +295,7 @@ void Touch(ReplBatch& batch, std::string_view key) {
 
 bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
                const std::vector<ColDeser>& deser,
-               sdb::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
+               irs::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
                duckdb::idx_t row) {
   const auto relid = RowRelId(msg);
   if (!relid || *relid != batch.relid) {
@@ -350,9 +352,9 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
 }
 
 struct ReplSourceBindData final : public duckdb::FunctionData {
-  duckdb::vector<duckdb::LogicalType> return_types;
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const override {
-    auto r = duckdb::make_uniq<ReplSourceBindData>();
+  std::vector<duckdb::LogicalType> return_types;
+  std::unique_ptr<duckdb::FunctionData> Copy() const override {
+    auto r = std::make_unique<ReplSourceBindData>();
     r->return_types = return_types;
     return r;
   }
@@ -363,15 +365,15 @@ struct ReplSourceBindData final : public duckdb::FunctionData {
 
 struct ReplSourceGlobalState final : public duckdb::GlobalTableFunctionState {
   ReplBatch* batch = nullptr;
-  sdb::pg::DeserializeContext dctx;
+  irs::pg::DeserializeContext dctx;
   std::vector<ColDeser> deser;
   bool finished = false;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> BindReplSource(
+std::unique_ptr<duckdb::FunctionData> BindReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const ReplBatch* batch =
     ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
   if (batch == nullptr || batch->rel == nullptr) {
@@ -391,16 +393,16 @@ duckdb::unique_ptr<duckdb::FunctionData> BindReplSource(
   for (size_t idx : shape.cols) {
     emit(idx);
   }
-  auto result = duckdb::make_uniq<ReplSourceBindData>();
+  auto result = std::make_unique<ReplSourceBindData>();
   result->return_types = return_types;
   return result;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
-  auto result = duckdb::make_uniq<ReplSourceGlobalState>();
+  auto result = std::make_unique<ReplSourceGlobalState>();
   result->batch = ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  sdb::pg::FillDeserializeContext(context, result->dctx);
+  irs::pg::FillDeserializeContext(context, result->dctx);
   return result;
 }
 
@@ -408,17 +410,17 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<ReplSourceGlobalState>();
   if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return;
   }
   const auto& bind = input.bind_data->Cast<ReplSourceBindData>();
   if (g.deser.empty() && !bind.return_types.empty()) {
     g.deser.reserve(bind.return_types.size());
     for (const auto& type : bind.return_types) {
-      g.deser.push_back({sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
-                           type, sdb::pg::VarFormat::Text),
-                         sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
-                           type, sdb::pg::VarFormat::Binary)});
+      g.deser.push_back({irs::pg::GetDeserialization<irs::pg::VectorSink>(
+                           type, irs::pg::VarFormat::Text),
+                         irs::pg::GetDeserialization<irs::pg::VectorSink>(
+                           type, irs::pg::VarFormat::Binary)});
     }
   }
   auto& stream = *g.batch->stream;
@@ -557,7 +559,7 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
   return false;
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
+std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   char op, std::string_view schema, std::string_view table,
   const std::vector<std::string>& key_names,
   const std::vector<std::string>& col_names, bool full) {
@@ -570,7 +572,7 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   return BuildUpdate(schema, table, key_names, col_names, full);
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
+std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
   const ReplBatch& batch, duckdb::ColumnDataCollection& rows) {
   const auto& relation = *batch.rel;
   const auto& shape = batch.shape;
@@ -582,22 +584,22 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
     }
     return absl::StrCat("c", nkeys + (it - shape.cols.begin()));
   };
-  duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::Identifier> names;
   names.reserve(nkeys + shape.cols.size());
   for (size_t i = 0; i < nkeys + shape.cols.size(); ++i) {
     names.emplace_back(absl::StrCat("c", i));
   }
 
-  duckdb::unique_ptr<duckdb::ParsedExpression> count;
+  std::unique_ptr<duckdb::ParsedExpression> count;
   for (const auto& unique : relation.unique_keys) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> terms;
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> terms;
     for (const auto column : unique) {
       auto from = source(column);
       if (!from) {
         terms.clear();
         break;
       }
-      terms.push_back(duckdb::make_uniq<duckdb::ComparisonExpression>(
+      terms.push_back(std::make_unique<duckdb::ComparisonExpression>(
         duckdb::ExpressionType::COMPARE_EQUAL,
         Column(relation.columns[column].name, "tgt"), Column(*from, "src")));
     }
@@ -605,82 +607,81 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
       continue;
     }
     if (shape.op == 'U') {
-      duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> self;
+      std::vector<std::unique_ptr<duckdb::ParsedExpression>> self;
+      self.reserve(nkeys);
       for (size_t i = 0; i < nkeys; ++i) {
-        self.push_back(duckdb::make_uniq<duckdb::ComparisonExpression>(
+        self.push_back(std::make_unique<duckdb::ComparisonExpression>(
           duckdb::ExpressionType::COMPARE_DISTINCT_FROM,
           Column(relation.columns[shape.keys[i]].name, "tgt"),
           Column(absl::StrCat("c", i), "src")));
       }
-      terms.push_back(duckdb::make_uniq<duckdb::ConjunctionExpression>(
+      terms.push_back(std::make_unique<duckdb::ConjunctionExpression>(
         duckdb::ExpressionType::CONJUNCTION_OR, std::move(self)));
     }
-    auto probe = duckdb::make_uniq<duckdb::SelectNode>();
-    probe->select_list.push_back(duckdb::make_uniq<duckdb::ConstantExpression>(
+    auto probe = std::make_unique<duckdb::SelectNode>();
+    probe->select_list.push_back(std::make_unique<duckdb::ConstantExpression>(
       duckdb::Literal::Integer(1)));
     probe->from_table = TargetTable(relation.schema, relation.table);
     probe->where_clause =
-      terms.size() == 1
-        ? std::move(terms.front())
-        : duckdb::make_uniq<duckdb::ConjunctionExpression>(
-            duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
-    auto exists = duckdb::make_uniq<duckdb::SubqueryExpression>();
+      duckdb::ConjunctionExpression::Conjoin(std::move(terms));
+    auto exists = std::make_unique<duckdb::SubqueryExpression>();
     exists->GetSubqueryTypeMutable() = duckdb::SubqueryType::EXISTS;
-    exists->SubqueryMutable() = duckdb::make_uniq<duckdb::SelectStatement>();
+    exists->SubqueryMutable() = std::make_unique<duckdb::SelectStatement>();
     exists->SubqueryMutable()->node = std::move(probe);
-    auto hit = duckdb::make_uniq<duckdb::CastExpression>(
+    auto hit = std::make_unique<duckdb::CastExpression>(
       duckdb::LogicalType::INTEGER, std::move(exists));
     if (!count) {
       count = std::move(hit);
       continue;
     }
-    duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> sum;
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> sum;
     sum.push_back(std::move(count));
     sum.push_back(std::move(hit));
-    count = duckdb::make_uniq<duckdb::FunctionExpression>(
+    count = std::make_unique<duckdb::FunctionExpression>(
       duckdb::Identifier{"+"}, std::move(sum), nullptr, nullptr, false, true);
   }
   if (!count) {
     return nullptr;
   }
 
-  auto ref = duckdb::make_uniq<duckdb::ColumnDataRef>(
+  auto ref = std::make_unique<duckdb::ColumnDataRef>(
     duckdb::optionally_owned_ptr<duckdb::ColumnDataCollection>(rows),
     std::move(names));
   ref->alias = "src";
-  auto select = duckdb::make_uniq<duckdb::SelectNode>();
-  select->select_list.push_back(duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto select = std::make_unique<duckdb::SelectNode>();
+  select->select_list.push_back(std::make_unique<duckdb::FunctionExpression>(
     duckdb::Identifier{"count_star"},
-    duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{}));
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>>{}));
   select->from_table = std::move(ref);
-  select->where_clause = duckdb::make_uniq<duckdb::ComparisonExpression>(
+  select->where_clause = std::make_unique<duckdb::ComparisonExpression>(
     duckdb::ExpressionType::COMPARE_GREATERTHAN, std::move(count),
-    duckdb::make_uniq<duckdb::ConstantExpression>(duckdb::Literal::Integer(1)));
-  auto stmt = duckdb::make_uniq<duckdb::SelectStatement>();
+    std::make_unique<duckdb::ConstantExpression>(duckdb::Literal::Integer(1)));
+  auto stmt = std::make_unique<duckdb::SelectStatement>();
   stmt->node = std::move(select);
   return stmt;
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildTruncate(
+std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
   std::string_view schema, std::string_view table,
   std::span<const std::pair<std::string_view, std::string_view>> group) {
-  auto node = duckdb::make_uniq<duckdb::DeleteQueryNode>();
+  auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = TargetTable(schema, table);
   node->is_truncate = true;
+  irs::containers::ReserveMore(node->truncate_group, group.size());
   for (const auto& [group_schema, group_table] : group) {
     auto ref = TargetTable(group_schema, group_table);
     ref->alias = duckdb::Identifier{};
     node->truncate_group.push_back(std::move(ref));
   }
-  auto stmt = duckdb::make_uniq<duckdb::DeleteStatement>();
+  auto stmt = std::make_unique<duckdb::DeleteStatement>();
   stmt->node = std::move(node);
   return stmt;
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
+std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& columns, bool binary) {
-  auto info = duckdb::make_uniq<duckdb::CopyInfo>();
+  auto info = std::make_unique<duckdb::CopyInfo>();
   info->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{schema},
                          duckdb::Identifier{table});
   info->select_list.reserve(columns.size());
@@ -691,17 +692,17 @@ duckdb::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
   info->file_path = "/dev/stdin";
   info->format = binary ? "binary" : "text";
   info->is_format_auto_detected = false;
-  auto stmt = duckdb::make_uniq<duckdb::CopyStatement>();
+  auto stmt = std::make_unique<duckdb::CopyStatement>();
   stmt->info = std::move(info);
   return stmt;
 }
 
 void RegisterReplicationSourceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
   duckdb::TableFunction func("repl_src", duckdb::FunctionSignature{},
                              ScanReplSource, BindReplSource,
                              InitGlobalReplSource);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 }
 
 }  // namespace sdb::replication

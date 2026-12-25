@@ -15,17 +15,17 @@
 
 namespace duckdb {
 
-static bool SubstituteDatabaseName(unique_ptr<Expression> &expr, const ColumnBinding &database_column,
+static bool SubstituteDatabaseName(std::unique_ptr<Expression> &expr, const ColumnBinding &database_column,
                                    const Value &name) {
 	if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		if (expr->Cast<BoundColumnRefExpression>().Binding() != database_column) {
 			return false;
 		}
-		expr = make_uniq<BoundConstantExpression>(name);
+		expr = std::make_unique<BoundConstantExpression>(name);
 		return true;
 	}
 	bool only_database_name = true;
-	ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) {
 		only_database_name = SubstituteDatabaseName(child, database_column, name) && only_database_name;
 	});
 	return only_database_name;
@@ -37,8 +37,16 @@ static bool IsDatabaseFilter(const Expression &filter, const ColumnBinding &data
 	       substituted->IsScalar() && substituted->IsFoldable();
 }
 
-unique_ptr<FunctionData> DuckDBSystemIncludeHiddenBindData::Copy() const {
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+std::unique_ptr<FunctionData> DuckDBSystemIncludeHiddenBindData::Bind(ClientContext &, TableFunctionBindInput &input) {
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
+	auto entry = input.named_parameters.find("include_hidden");
+	result->include_hidden =
+	    entry != input.named_parameters.end() && !entry->second.IsNull() && BooleanValue::Get(entry->second);
+	return result;
+}
+
+std::unique_ptr<FunctionData> DuckDBSystemIncludeHiddenBindData::Copy() const {
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = include_hidden;
 	for (auto &filter : database_filters) {
 		result->database_filters.push_back(filter->Copy());
@@ -55,7 +63,7 @@ bool DuckDBSystemIncludeHiddenBindData::Equals(const FunctionData &other_p) cons
 
 void DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters(ClientContext &context, LogicalGet &get,
                                                                 FunctionData *bind_data_p,
-                                                                vector<unique_ptr<Expression>> &filters) {
+                                                                std::vector<std::unique_ptr<Expression>> &filters) {
 	auto &column_ids = get.GetColumnIds();
 	optional_idx database_column;
 	for (idx_t i = 0; i < column_ids.size(); i++) {
@@ -100,14 +108,10 @@ DuckDBSystemIncludeHiddenBindData::DatabaseFilter(ClientContext &context) const 
 void BuiltinFunctions::RegisterSQLiteFunctions() {
 	PragmaVersion::RegisterFunction(*this);
 	PragmaPlatform::RegisterFunction(*this);
-	PragmaCollations::RegisterFunction(*this);
-	PragmaTableInfo::RegisterFunction(*this);
 	PragmaStorageInfo::RegisterFunction(*this);
 	PragmaDatabaseSize::RegisterFunction(*this);
 	PragmaUserAgent::RegisterFunction(*this);
 
-	DuckDBConnectionCountFun::RegisterFunction(*this);
-	DuckDBApproxDatabaseCountFun::RegisterFunction(*this);
 	DuckDBColumnsFun::RegisterFunction(*this);
 	DuckDBConstraintsFun::RegisterFunction(*this);
 	DuckDBCoordinateSystemsFun::RegisterFunction(*this);

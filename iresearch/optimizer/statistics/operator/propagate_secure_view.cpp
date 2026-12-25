@@ -3,8 +3,8 @@
 
 namespace duckdb {
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSecureView &op,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSecureView &op,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// remember which statistics we knew about before descending into the view
 	column_binding_set_t bindings_before;
 	for (auto &entry : statistics_map) {
@@ -27,7 +27,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSecu
 			exposed_bindings.insert(binding);
 		}
 	}
-	vector<ColumnBinding> leaked_bindings;
+	std::vector<ColumnBinding> leaked_bindings;
 	for (auto &entry : statistics_map) {
 		if (bindings_before.find(entry.first) != bindings_before.end()) {
 			continue;

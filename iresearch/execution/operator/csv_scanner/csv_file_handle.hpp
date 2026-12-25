@@ -10,7 +10,7 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
@@ -23,10 +23,10 @@ struct CSVReaderOptions;
 
 class CSVFileHandle {
 public:
-	CSVFileHandle(ClientContext &context, unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file,
+	CSVFileHandle(ClientContext &context, std::unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file,
 	              const CSVReaderOptions &options);
 
-	mutex main_mutex;
+	absl::Mutex main_mutex;
 
 	bool CanSeek() const;
 	bool OnDiskFile() const;
@@ -50,9 +50,9 @@ public:
 		return *file_handle;
 	}
 
-	static unique_ptr<FileHandle> OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
+	static std::unique_ptr<FileHandle> OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
 	                                             FileCompressionType compression, CachingMode caching_mode);
-	static unique_ptr<CSVFileHandle> OpenFile(ClientContext &context, const OpenFileInfo &file,
+	static std::unique_ptr<CSVFileHandle> OpenFile(ClientContext &context, const OpenFileInfo &file,
 	                                          const CSVReaderOptions &options, CachingMode caching_mode);
 	FileCompressionType compression_type;
 
@@ -66,20 +66,20 @@ public:
 
 private:
 	QueryContext context;
-	unique_ptr<FileHandle> file_handle;
+	std::unique_ptr<FileHandle> file_handle;
 	CSVEncoder encoder;
 	const OpenFileInfo file;
 	const bool postgres_errors;
 	bool can_seek = false;
 	bool on_disk_file = false;
 	bool is_pipe = false;
-	atomic<idx_t> uncompressed_bytes_read {0};
+	//! If we finished reading the file
+	bool finished = false;
+	std::atomic<idx_t> uncompressed_bytes_read {0};
 
 	idx_t file_size = 0;
 
 	idx_t requested_bytes = 0;
-	//! If we finished reading the file
-	bool finished = false;
 };
 
 } // namespace duckdb

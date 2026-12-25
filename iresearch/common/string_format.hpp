@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <string_view>
 
@@ -49,10 +49,10 @@ struct FormatArgument {
 
 class StringFormat {
 public:
-	DUCKDB_API static string Printf(std::string_view format, const vector<FormatArgument> &args);
-	DUCKDB_API static string Format(std::string_view format, const vector<FormatArgument> &args);
-	DUCKDB_API static void Printf(string &result, std::string_view format, const vector<FormatArgument> &args);
-	DUCKDB_API static void Format(string &result, std::string_view format, const vector<FormatArgument> &args);
+	DUCKDB_API static std::string Printf(std::string_view format, const std::vector<FormatArgument> &args);
+	DUCKDB_API static std::string Format(std::string_view format, const std::vector<FormatArgument> &args);
+	DUCKDB_API static void Printf(std::string &result, std::string_view format, const std::vector<FormatArgument> &args);
+	DUCKDB_API static void Format(std::string &result, std::string_view format, const std::vector<FormatArgument> &args);
 };
 
 } // namespace duckdb

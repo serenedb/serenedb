@@ -18,13 +18,13 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_ROLE;
 
 public:
-	PhysicalCreateRole(PhysicalPlan &physical_plan, unique_ptr<CreateRoleInfo> info, idx_t estimated_cardinality)
+	PhysicalCreateRole(PhysicalPlan &physical_plan, std::unique_ptr<CreateRoleInfo> info, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_ROLE, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateRoleInfo> info;
+	std::unique_ptr<CreateRoleInfo> info;
 
 public:
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,

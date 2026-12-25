@@ -11,6 +11,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/logical_comparison_join.hpp"
 
 namespace duckdb {
 
@@ -24,13 +25,16 @@ class RewriteCorrelatedExpressions : public LogicalOperatorVisitor {
 public:
 	static void Rewrite(LogicalOperator &op, column_binding_map_t<ColumnBinding> current_binding_map,
 	                    column_binding_map_t<ColumnBinding> &correlated_aliases);
+	static void RewriteJoinOperands(LogicalComparisonJoin &join, column_binding_map_t<ColumnBinding> left_binding_map,
+	                                column_binding_map_t<ColumnBinding> right_binding_map,
+	                                column_binding_map_t<ColumnBinding> &correlated_aliases);
 
 private:
 	RewriteCorrelatedExpressions(column_binding_map_t<ColumnBinding> current_binding_map,
 	                             column_binding_map_t<ColumnBinding> &correlated_aliases);
 	void RegisterCorrelatedBinding(const ColumnBinding &source_binding, const ColumnBinding &target_binding);
 	void VisitOperator(LogicalOperator &op) override;
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
 	column_binding_map_t<ColumnBinding> current_binding_map;
 	column_binding_map_t<ColumnBinding> &correlated_aliases;
@@ -43,7 +47,7 @@ public:
 
 private:
 	explicit RewriteCorrelatedAggregates(column_binding_map_t<CorrelatedAggregateReplacement> &replacement_map);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 	column_binding_map_t<CorrelatedAggregateReplacement> &replacement_map;
 };
 

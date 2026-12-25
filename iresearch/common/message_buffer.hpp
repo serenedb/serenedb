@@ -10,12 +10,13 @@
 
 #include "iresearch/common/assert.hpp"
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <mutex>
 #include <new>
 #include <span>
 #include <string>
@@ -130,6 +131,12 @@ struct BufferOffset {
 	}
 };
 
+struct ReadCursor {
+	BufferOffset at;
+	size_t left = 0;
+	size_t consumed = 0;
+};
+
 inline std::string_view AsChars(std::span<const uint8_t> bytes) {
 	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
@@ -207,11 +214,19 @@ public:
 		}
 	}
 
-	std::string_view Copy(std::string &scratch) const {
-		scratch.clear();
+	size_t Size() const {
+		size_t size = 0;
 		for (const auto piece : *this) {
-			scratch.append(AsChars(piece));
+			size += piece.size();
 		}
+		return size;
+	}
+
+	std::string_view Copy(std::string &scratch) const {
+		scratch.resize_and_overwrite(Size(), [&](char *out, size_t size) {
+			CopyTo(reinterpret_cast<uint8_t *>(out));
+			return size;
+		});
 		return scratch;
 	}
 
@@ -280,9 +295,9 @@ public:
 	void Resize(size_t limit);
 
 private:
-	std::mutex _lock;
-	std::vector<Chunk *> _chunks;
-	size_t _limit;
+	absl::Mutex _lock;
+	std::vector<Chunk *> _chunks ABSL_GUARDED_BY(_lock);
+	size_t _limit ABSL_GUARDED_BY(_lock);
 };
 
 class Buffer {
@@ -296,10 +311,15 @@ public:
 		return _total_committed.load(std::memory_order_relaxed);
 	}
 
+	size_t TotalConsumed() const {
+		return _total_consumed.load(std::memory_order_relaxed);
+	}
+
 	void Flush();
 	Chain ReleaseChain();
 	void SpliceCommitted(Chain &&chain, bool need_flush);
 	void FlushDone();
+	bool FlushDone(SequenceView &next);
 	void FlushStart();
 
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);
@@ -320,9 +340,16 @@ public:
 		_pool = pool;
 	}
 
-	size_t ReadableSize() noexcept;
+	BufferOffset ReadableEnd() noexcept {
+		RefreshReadable();
+		return _consumed;
+	}
 	SequenceView ReadableView() noexcept;
-	SequenceView ReadableView(size_t length) noexcept;
+	SequenceView ReadableView(size_t length) noexcept {
+		ReadCursor cursor;
+		return ReadableView(length, cursor);
+	}
+	SequenceView ReadableView(size_t length, ReadCursor &cursor) noexcept;
 
 	SequenceView Written() const noexcept {
 		return SequenceView {BufferOffset {_head, _head->GetBegin()}, BufferOffset {_tail, _tail->GetEnd()}};
@@ -353,8 +380,8 @@ private:
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
 	BufferOffset FirstReadable() const noexcept;
-	void AddCommitted(size_t size, std::memory_order order = std::memory_order_relaxed) noexcept {
-		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, order);
+	void AddCommitted(size_t size) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_relaxed);
 	}
 
 	std::function<void(SequenceView)> _flush_callback;

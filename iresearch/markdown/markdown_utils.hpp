@@ -1,9 +1,14 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <absl/base/attributes.h>
+#include <absl/container/btree_map.h>
+
 #include <array>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 struct cmark_syntax_extension;
@@ -34,10 +39,10 @@ struct MarkdownSection {
 	int level;                // Heading level (1-6)
 	std::string title;        // Heading text
 	std::string_view content; // Section content (including subsections)
-	shared_ptr<const std::string> owned_content;
+	std::shared_ptr<const std::string> owned_content;
 
 	void OwnContent(std::string text) {
-		owned_content = make_shared_ptr<const std::string>(std::move(text));
+		owned_content = std::make_shared<const std::string>(std::move(text));
 		content = *owned_content;
 	}
 	std::string parent_id; // Parent section ID (empty for top-level)
@@ -51,7 +56,7 @@ struct MarkdownMetadata {
 	std::string description;
 	std::vector<std::string> tags;
 	std::string date;
-	std::map<std::string, std::string> custom_fields;
+	absl::btree_map<std::string, std::string> custom_fields;
 };
 
 struct MarkdownStats {
@@ -79,7 +84,7 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str);
 
 // Extract raw frontmatter YAML content (without --- delimiters)
 // Returns empty string if no frontmatter found
-std::string ExtractRawFrontmatter(std::string_view markdown_str);
+std::string_view ExtractRawFrontmatter(std::string_view markdown_str ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 // Strip frontmatter from markdown content, returning only the body
 // This is needed because cmark-gfm doesn't understand YAML frontmatter
@@ -114,14 +119,14 @@ MarkdownStats CalculateStats(std::string_view markdown_str, bool exact = false);
 // - "full": Content until next same-or-higher level heading (includes subsections)
 // - "smart": Adaptive - include small subsections, summarize large ones
 
-void CheckContentMode(const std::string &content_mode);
+void CheckContentMode(std::string_view content_mode);
 
 // Parse document into sections
 std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_t min_level = 1, int32_t max_level = 6,
-                                           bool include_content = true, const std::string &content_mode = "minimal",
+                                           bool include_content = true, std::string_view content_mode = "minimal",
                                            idx_t max_content_length = 0);
 
-using SectionIdCounts = std::unordered_map<std::string, int32_t>;
+using SectionIdCounts = irs::containers::FlatHashMap<std::string, int32_t>;
 
 // The GitHub anchor of a heading: its slug, suffixed -1, -2, ... when an earlier
 // heading of the same document already took it
@@ -147,8 +152,8 @@ struct MarkdownBlock {
 	std::string content;    // Primary content ("" for containers with structured children)
 	int32_t level;          // Heading level (1-6), nesting depth, or 0
 	std::string encoding;   // text, json, yaml, base64
-	std::map<std::string, std::string> attributes; // language, id, class, etc.
-	int32_t block_order;                           // Optional ordering for table storage
+	absl::btree_map<std::string, std::string> attributes; // language, id, class, etc.
+	int32_t block_order;                                  // Optional ordering for table storage
 };
 
 // Parse document into blocks (block-level AST). Formatted paragraphs/headings
@@ -213,7 +218,7 @@ std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str, const st
 // Extract sections using cmark-gfm AST (replacement for regex-based ParseSections)
 std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int32_t min_level = 1,
                                              int32_t max_level = 6, bool include_content = true,
-                                             const std::string &content_mode = "minimal", idx_t max_content_length = 0);
+                                             std::string_view content_mode = "minimal", idx_t max_content_length = 0);
 
 // Extract links
 std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str);
@@ -239,12 +244,9 @@ inline bool NextLine(std::string_view text, size_t &position, std::string_view &
 	if (position >= text.size()) {
 		return false;
 	}
-	size_t end = text.find('\n', position);
-	if (end == std::string_view::npos) {
-		end = text.size();
-	}
+	const size_t end = FindSpecial(text, position, MatchAny('\n', '\r'));
 	line = text.substr(position, end - position);
-	position = end + 1;
+	position = end + (text.substr(end).starts_with("\r\n") ? 2 : 1);
 	return true;
 }
 

@@ -1,7 +1,8 @@
 #include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
 
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/to_string.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -17,8 +18,8 @@ BoundLambdaRefExpression::BoundLambdaRefExpression(LogicalType type, ColumnBindi
     : BoundLambdaRefExpression(Identifier(), std::move(type), binding, lambda_idx, depth) {
 }
 
-unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
-	return make_uniq<BoundLambdaRefExpression>(alias, return_type, binding, lambda_idx, depth);
+std::unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
+	return std::make_unique<BoundLambdaRefExpression>(alias, return_type, binding, lambda_idx, depth);
 }
 
 hash_t BoundLambdaRefExpression::NodeHash() const {
@@ -37,11 +38,10 @@ bool BoundLambdaRefExpression::Equals(const BaseExpression &other_p) const {
 	return other.binding == binding && other.lambda_idx == lambda_idx && other.depth == depth;
 }
 
-string BoundLambdaRefExpression::ToString() const {
+std::string BoundLambdaRefExpression::ToString() const {
 	if (!alias.empty()) {
 		return alias.GetIdentifierName();
 	}
-	return "#[" + to_string(binding.table_index.index) + "." + to_string(binding.column_index) + "." +
-	       to_string(lambda_idx) + "]";
+	return absl::StrCat("#[", binding.table_index.index, ".", binding.column_index.GetIndex(), ".", lambda_idx, "]");
 }
 } // namespace duckdb

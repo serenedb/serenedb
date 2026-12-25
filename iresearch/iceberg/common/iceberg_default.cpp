@@ -56,18 +56,19 @@ namespace {
 
 //! Used to determine if the field of a struct is mapped or not
 struct StructFieldMapping {
-	case_insensitive_map_t<unique_ptr<StructFieldMapping>> child_mapping;
+	case_insensitive_map_t<std::unique_ptr<StructFieldMapping>> child_mapping;
 };
 
-static Value CreateStructMapping(const LogicalType &struct_type, const string &name,
-                                 case_insensitive_map_t<unique_ptr<StructFieldMapping>> &out_mapping) {
+static Value CreateStructMapping(const LogicalType &struct_type, const std::string &name,
+                                 case_insensitive_map_t<std::unique_ptr<StructFieldMapping>> &out_mapping) {
 	child_list_t<Value> field_mapping;
 
 	auto &struct_children = StructType::GetChildTypes(struct_type);
+	field_mapping.reserve(struct_children.size());
 	for (auto &[field_name, field_type] : struct_children) {
 		auto &child_mapping = out_mapping[field_name.GetIdentifierName()];
 		if (!child_mapping) {
-			child_mapping = make_uniq<StructFieldMapping>();
+			child_mapping = std::make_unique<StructFieldMapping>();
 		}
 		Value mapping;
 		if (field_type.id() == LogicalTypeId::STRUCT) {
@@ -106,7 +107,7 @@ static const Value &GetStructFieldDefaults(const Value &descriptor) {
 }
 
 static Value CreateStructDefault(const Value &descriptor,
-                                 const case_insensitive_map_t<unique_ptr<StructFieldMapping>> &mapping = {}) {
+                                 const case_insensitive_map_t<std::unique_ptr<StructFieldMapping>> &mapping = {}) {
 	D_ASSERT(IsStructDefaultDescriptor(descriptor));
 	child_list_t<Value> field_defaults;
 	auto &field_defaults_value = GetStructFieldDefaults(descriptor);
@@ -192,7 +193,7 @@ static Value EvaluateStructDefault(ClientContext &context, const Expression &def
 
 } // namespace
 
-unique_ptr<Expression> IcebergDefaultProjectionResolver::ResolveDefault(ClientContext &context,
+std::unique_ptr<Expression> IcebergDefaultProjectionResolver::ResolveDefault(ClientContext &context,
                                                                         const LogicalType &input_type,
                                                                         const LogicalType &result_type,
                                                                         ColumnBinding binding,
@@ -201,20 +202,20 @@ unique_ptr<Expression> IcebergDefaultProjectionResolver::ResolveDefault(ClientCo
 	if (default_descriptor.IsNull() || input_type.id() != LogicalTypeId::STRUCT ||
 	    result_type.id() != LogicalTypeId::STRUCT) {
 		// STRUCT inputs are bound without a target type, so an explicit NULL still needs the column's type.
-		return BoundCastExpression::AddCastToType(context, make_uniq<BoundColumnRefExpression>(input_type, binding),
+		return BoundCastExpression::AddCastToType(context, std::make_unique<BoundColumnRefExpression>(input_type, binding),
 		                                          result_type);
 	}
 
 	// A non-NULL STRUCT was supplied. Build a remap that preserves mapped fields and fills only omitted fields from
 	// the recursive descriptor. RemapStructFun propagates a NULL input STRUCT as NULL, so explicit NULL remains NULL
 	// even when the compatibility setting makes the whole-STRUCT default non-NULL.
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundColumnRefExpression>(input_type, binding));
-	children.push_back(make_uniq<BoundConstantExpression>(Value(result_type)));
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundColumnRefExpression>(input_type, binding));
+	children.push_back(std::make_unique<BoundConstantExpression>(Value(result_type)));
 
-	case_insensitive_map_t<unique_ptr<StructFieldMapping>> mapping;
-	children.push_back(make_uniq<BoundConstantExpression>(CreateStructMapping(input_type, "", mapping)));
-	children.push_back(make_uniq<BoundConstantExpression>(CreateStructDefault(default_descriptor, mapping)));
+	case_insensitive_map_t<std::unique_ptr<StructFieldMapping>> mapping;
+	children.push_back(std::make_unique<BoundConstantExpression>(CreateStructMapping(input_type, "", mapping)));
+	children.push_back(std::make_unique<BoundConstantExpression>(CreateStructDefault(default_descriptor, mapping)));
 	return RemapStructFun::GetFunction().Bind(context, std::move(children));
 }
 

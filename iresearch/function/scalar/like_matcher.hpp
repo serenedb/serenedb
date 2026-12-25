@@ -17,7 +17,7 @@
 namespace duckdb {
 
 struct LikeSegment {
-	explicit LikeSegment(string pattern_p) : pattern(std::move(pattern_p)), finder(pattern) {
+	explicit LikeSegment(std::string pattern_p) : pattern(std::move(pattern_p)), finder(pattern) {
 	}
 
 	template <bool IGNORE_CASE>
@@ -39,13 +39,13 @@ struct LikeSegment {
 		return FindStrInStr(str, str_len, const_uchar_ptr_cast(pattern.c_str()), pattern.size(), finder);
 	}
 
-	string pattern;
+	std::string pattern;
 	duckdb_re2::LiteralFinder finder;
 };
 
 struct LikeMatcher : public FunctionData {
-	LikeMatcher(string like_pattern_p, bool has_escape, char escape, vector<LikeSegment> segments,
-	            bool has_start_percentage, bool has_end_percentage, shared_ptr<const duckdb_re2::SegmentPlan> plan_p)
+	LikeMatcher(std::string like_pattern_p, bool has_escape, char escape, std::vector<LikeSegment> segments,
+	            bool has_start_percentage, bool has_end_percentage, std::shared_ptr<const duckdb_re2::SegmentPlan> plan_p)
 	    : like_pattern(std::move(like_pattern_p)), has_escape(has_escape), escape(escape),
 	      segments(std::move(segments)), has_start_percentage(has_start_percentage),
 	      has_end_percentage(has_end_percentage), plan(std::move(plan_p)) {
@@ -55,7 +55,7 @@ struct LikeMatcher : public FunctionData {
 		return plan != nullptr;
 	}
 
-	const vector<LikeSegment> &Segments() const {
+	const std::vector<LikeSegment> &Segments() const {
 		return segments;
 	}
 
@@ -67,7 +67,7 @@ struct LikeMatcher : public FunctionData {
 		return !has_end_percentage;
 	}
 
-	bool MatchPlan(string_t &str) const {
+	bool MatchPlan(const string_t &str) const {
 		return plan->Match(absl::string_view(str.GetData(), str.GetSize()));
 	}
 
@@ -118,28 +118,28 @@ struct LikeMatcher : public FunctionData {
 		return segment.Find<IGNORE_CASE>(str_data, str_len) != DConstants::INVALID_INDEX;
 	}
 
-	static unique_ptr<LikeMatcher> CreateLikeMatcher(string like_pattern, bool has_escape = true, char escape = '\\') {
+	static std::unique_ptr<LikeMatcher> CreateLikeMatcher(std::string like_pattern, bool has_escape = true, char escape = '\\') {
 		return Create(std::move(like_pattern), has_escape, escape, true);
 	}
 
-	static unique_ptr<LikeMatcher> CreateLiteralMatcher(string like_pattern, bool has_escape, char escape) {
+	static std::unique_ptr<LikeMatcher> CreateLiteralMatcher(std::string like_pattern, bool has_escape, char escape) {
 		return Create(std::move(like_pattern), has_escape, escape, false);
 	}
 
-	static shared_ptr<LikeMatcher> CreateSegments(const vector<string> &literals, bool anchored_start,
+	static std::shared_ptr<LikeMatcher> CreateSegments(const std::vector<std::string> &literals, bool anchored_start,
 	                                              bool anchored_end) {
-		vector<LikeSegment> segments;
+		std::vector<LikeSegment> segments;
 		for (auto &literal : literals) {
 			if (!literal.empty()) {
 				segments.emplace_back(literal);
 			}
 		}
-		return make_shared_ptr<LikeMatcher>(string(), false, '\0', std::move(segments), !anchored_start, !anchored_end,
+		return std::make_shared<LikeMatcher>(std::string(), false, '\0', std::move(segments), !anchored_start, !anchored_end,
 		                                    nullptr);
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<LikeMatcher>(like_pattern, has_escape, escape, segments, has_start_percentage,
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<LikeMatcher>(like_pattern, has_escape, escape, segments, has_start_percentage,
 		                              has_end_percentage, plan);
 	}
 
@@ -149,9 +149,9 @@ struct LikeMatcher : public FunctionData {
 	}
 
 private:
-	static unique_ptr<LikeMatcher> Create(string like_pattern, bool has_escape, char escape, bool single_characters) {
-		vector<LikeSegment> segments;
-		string literal;
+	static std::unique_ptr<LikeMatcher> Create(std::string like_pattern, bool has_escape, char escape, bool single_characters) {
+		std::vector<LikeSegment> segments;
+		std::string literal;
 		bool has_start_percentage = false;
 		bool has_end_percentage = false;
 		for (idx_t i = 0; i < like_pattern.size(); i++) {
@@ -167,12 +167,12 @@ private:
 				if (!single_characters) {
 					return nullptr;
 				}
-				shared_ptr<const duckdb_re2::SegmentPlan> plan(
+				std::shared_ptr<const duckdb_re2::SegmentPlan> plan(
 				    duckdb_re2::SegmentPlan::MakeLike(like_pattern, has_escape, escape, true));
 				if (!plan) {
 					return nullptr;
 				}
-				return make_uniq<LikeMatcher>(std::move(like_pattern), has_escape, escape, vector<LikeSegment>(), false,
+				return std::make_unique<LikeMatcher>(std::move(like_pattern), has_escape, escape, std::vector<LikeSegment>(), false,
 				                              false, std::move(plan));
 			}
 			if (ch != '%') {
@@ -193,17 +193,17 @@ private:
 		if (!literal.empty()) {
 			segments.emplace_back(std::move(literal));
 		}
-		return make_uniq<LikeMatcher>(std::move(like_pattern), has_escape, escape, std::move(segments),
+		return std::make_unique<LikeMatcher>(std::move(like_pattern), has_escape, escape, std::move(segments),
 		                              has_start_percentage, has_end_percentage, nullptr);
 	}
 
-	string like_pattern;
+	std::string like_pattern;
 	bool has_escape;
 	char escape;
-	vector<LikeSegment> segments;
+	std::vector<LikeSegment> segments;
 	bool has_start_percentage;
 	bool has_end_percentage;
-	shared_ptr<const duckdb_re2::SegmentPlan> plan;
+	std::shared_ptr<const duckdb_re2::SegmentPlan> plan;
 };
 
 } // namespace duckdb

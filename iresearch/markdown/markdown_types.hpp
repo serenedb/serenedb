@@ -19,7 +19,7 @@ public:
 	static LogicalType MdBlockType();
 
 	//! Register the MARKDOWN type and conversion functions
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

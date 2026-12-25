@@ -25,9 +25,9 @@ static void SimplifyNullSafeSemiJoinConditions(ClientContext &context, LogicalCo
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(unique_ptr<LogicalOperator> op,
-                                                             unordered_set<TableIndex> &left_bindings,
-                                                             unordered_set<TableIndex> &right_bindings) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(std::unique_ptr<LogicalOperator> op,
+                                                             irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                                             irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	auto &join = op->Cast<LogicalJoin>();
 	auto &comp_join = op->Cast<LogicalComparisonJoin>();
 	D_ASSERT(join.join_type == JoinType::MARK);
@@ -47,7 +47,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(unique_ptr<LogicalO
 			// bindings match left side: push into left
 			left_pushdown.filters.push_back(std::move(filters[i]));
 			// erase the filter from the list of filters
-			filters.erase_at(i);
+			filters.erase(filters.begin() + i);
 			i--;
 		} else if (side == JoinSide::RIGHT) {
 #ifdef DEBUG
@@ -62,7 +62,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(unique_ptr<LogicalO
 				simplified_mark_join = true;
 #endif
 				join.join_type = JoinType::SEMI;
-				filters.erase_at(i);
+				filters.erase(filters.begin() + i);
 				i--;
 				continue;
 			}
@@ -91,7 +91,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(unique_ptr<LogicalO
 #endif
 						// all null values are equal, convert to ANTI join
 						join.join_type = JoinType::ANTI;
-						filters.erase_at(i);
+						filters.erase(filters.begin() + i);
 						i--;
 						continue;
 					}
@@ -99,8 +99,8 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(unique_ptr<LogicalO
 			}
 		}
 	}
-	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
-	op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
+	left_pushdown.RewriteChild(*op, 0);
+	right_pushdown.RewriteChild(*op, 1);
 	if (join.join_type == JoinType::SEMI) {
 		SimplifyNullSafeSemiJoinConditions(GetContext(), comp_join);
 	}

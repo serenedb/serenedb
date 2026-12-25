@@ -15,7 +15,7 @@ enum class IcebergTransformType : uint8_t { IDENTITY, BUCKET, TRUNCATE, YEAR, MO
 struct IcebergTransform {
 public:
 	IcebergTransform();
-	IcebergTransform(const string &transform);
+	IcebergTransform(const std::string &transform);
 
 public:
 	operator IcebergTransformType() const {
@@ -40,22 +40,22 @@ public:
 		D_ASSERT(type != IcebergTransformType::INVALID);
 		return type;
 	}
-	const string &RawType() const {
+	const std::string &RawType() const {
 		return raw_transform;
 	}
 
 	static IcebergTransform FromExpression(const ParsedExpression &expr, const IcebergTableSchema &schema,
-	                                       vector<reference<const IcebergColumnDefinition>> &source_columns);
+	                                       std::vector<std::reference_wrapper<const IcebergColumnDefinition>> &source_columns);
 
-	static bool TransformFunctionSupported(const string &transform_name);
+	static bool TransformFunctionSupported(const std::string &transform_name);
 	LogicalType GetSerializedType(const LogicalType &input) const;
 	LogicalType GetBoundsType(const LogicalType &input) const;
-	string PartitionValueToString(const Value &partition_value) const;
+	std::string PartitionValueToString(const Value &partition_value) const;
 	void SetBucketOrTruncateValue(idx_t value);
 
 private:
 	//! Preserve the input for debugging
-	string raw_transform;
+	std::string raw_transform;
 	IcebergTransformType type;
 	idx_t modulo;
 	idx_t width;

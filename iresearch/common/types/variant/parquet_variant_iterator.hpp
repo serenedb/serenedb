@@ -13,7 +13,7 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/common/types/variant/variant_binary_decoder.hpp"
@@ -29,7 +29,7 @@ enum class ParquetGroupKind : uint8_t { LEAF, OBJECT, ARRAY };
 
 struct ShreddedGroupView {
 	//! 'value' (the binary-encoded fallback / overlay)
-	unique_ptr<VectorIterator<string_t>> value;
+	std::unique_ptr<VectorIterator<string_t>> value;
 
 	//! Whether the group has a 'typed_value' (a shredded representation)
 	bool has_typed_value = false;
@@ -43,13 +43,13 @@ struct ShreddedGroupView {
 	UnifiedVectorFormat leaf_format;
 
 	//! ARRAY: the list entries + the element (group) sub-view
-	unique_ptr<VectorIterator<list_entry_t>> list;
-	unique_ptr<ShreddedGroupView> element;
+	std::unique_ptr<VectorIterator<list_entry_t>> list;
+	std::unique_ptr<ShreddedGroupView> element;
 
 	//! OBJECT: the struct's validity + the field names + their (group) sub-views
-	unique_ptr<VectorValidityIterator> typed_validity;
-	vector<string> field_names;
-	vector<unique_ptr<ShreddedGroupView>> fields;
+	std::unique_ptr<VectorValidityIterator> typed_validity;
+	std::vector<std::string> field_names;
+	std::vector<std::unique_ptr<ShreddedGroupView>> fields;
 
 	//! Build the view recursively from a group Vector
 	DUCKDB_API void Build(Vector &group);
@@ -167,7 +167,7 @@ private:
 	void Finalize();
 
 private:
-	vector<ParquetObjectEntry> ordered_entries;
+	std::vector<ParquetObjectEntry> ordered_entries;
 };
 
 //! Iterates the element values of an ARRAY (shredded list or binary array). Random-access.
@@ -186,7 +186,7 @@ public:
 	DUCKDB_API ParquetVariantNode operator[](idx_t i) const;
 
 private:
-	reference<const ParquetVariantIterator> state;
+	std::reference_wrapper<const ParquetVariantIterator> state;
 	bool shredded;
 	idx_t length;
 
@@ -238,7 +238,7 @@ private:
 	VectorIterator<string_t> metadata;
 
 	idx_t current_row = 0;
-	mutable unique_ptr<VariantMetadata> current_metadata;
+	mutable std::unique_ptr<VariantMetadata> current_metadata;
 };
 
 //! Convert a Parquet VARIANT (metadata + group) into DuckDB's SHREDDED VARIANT format: the Parquet

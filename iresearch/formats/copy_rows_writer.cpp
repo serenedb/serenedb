@@ -35,7 +35,7 @@ private:
 
 class StringPayload final : public AsyncWritePayload {
 public:
-	explicit StringPayload(string bytes) : bytes(std::move(bytes)) {
+	explicit StringPayload(std::string bytes) : bytes(std::move(bytes)) {
 	}
 
 	data_ptr_t Ptr() final {
@@ -46,15 +46,15 @@ public:
 	}
 
 private:
-	string bytes;
+	std::string bytes;
 };
 
 struct CopyRowsLocal final : public LocalFunctionData {
-	unique_ptr<CopyRowsEncoder> encoder;
+	std::unique_ptr<CopyRowsEncoder> encoder;
 	message::Buffer buffer {BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
 	size_t released = 0;
 	idx_t rows = 0;
-	unique_ptr<PieceCompressor> compressor;
+	std::unique_ptr<PieceCompressor> compressor;
 };
 
 struct CopyRowsGlobal final : public CopyFileGlobalState {
@@ -62,28 +62,28 @@ struct CopyRowsGlobal final : public CopyFileGlobalState {
 		return *file;
 	}
 
-	unique_ptr<CopyFileWriter> file;
+	std::unique_ptr<CopyFileWriter> file;
 	std::optional<TextEncoding> encoding;
 	size_t strip = 0;
-	atomic<bool> rows {false};
-	mutex batch_locals_lock;
-	vector<unique_ptr<CopyRowsLocal>> batch_locals;
-	unique_ptr<CopyRowsLocal> document;
+	std::atomic<bool> rows {false};
+	absl::Mutex batch_locals_lock;
+	std::vector<std::unique_ptr<CopyRowsLocal>> batch_locals;
+	std::unique_ptr<CopyRowsLocal> document;
 };
 
 struct CopyRowsBatch final : public PreparedBatchData {
-	unique_ptr<ColumnDataCollection> document;
+	std::unique_ptr<ColumnDataCollection> document;
 	bool rows = false;
 	idx_t row_count = 0;
-	vector<unique_ptr<AsyncWritePayload>> payloads;
-	unique_ptr<CompressedPiece> piece;
+	std::vector<std::unique_ptr<AsyncWritePayload>> payloads;
+	std::unique_ptr<CompressedPiece> piece;
 };
 
-vector<std::span<const data_t>> Spans(const message::Chain &chain, size_t skip) {
-	vector<std::span<const data_t>> spans;
+std::vector<std::span<const data_t>> Spans(const message::Chain &chain, size_t skip) {
+	std::vector<std::span<const data_t>> spans;
 	for (auto *chunk = chain.head; chunk; chunk = chunk->Next()) {
 		const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
-		const auto dropped = MinValue(skip, data.size());
+		const auto dropped = std::min(skip, data.size());
 		skip -= dropped;
 		if (data.size() > dropped) {
 			spans.push_back(data.subspan(dropped));
@@ -92,8 +92,8 @@ vector<std::span<const data_t>> Spans(const message::Chain &chain, size_t skip) 
 	return spans;
 }
 
-string Join(const std::optional<TextEncoding> &encoding, std::span<const std::span<const data_t>> spans) {
-	string joined;
+std::string Join(const std::optional<TextEncoding> &encoding, std::span<const std::span<const data_t>> spans) {
+	std::string joined;
 	if (!encoding) {
 		for (const auto &span : spans) {
 			joined.append(const_char_ptr_cast(span.data()), span.size());
@@ -116,7 +116,7 @@ void WriteFrame(CopyRowsGlobal &g, message::Buffer &buffer) {
 	g.file->WriteFrame(const_data_ptr_cast(frame.data()), frame.size());
 }
 
-void Prepare(const CopyRowsGlobal &g, unique_ptr<PieceCompressor> &compressor, message::Chain chain, idx_t rows,
+void Prepare(const CopyRowsGlobal &g, std::unique_ptr<PieceCompressor> &compressor, message::Chain chain, idx_t rows,
              size_t strip, CopyRowsBatch &out) {
 	out.rows = rows != 0 || chain.bytes != 0;
 	if (chain.bytes == 0) {
@@ -125,7 +125,7 @@ void Prepare(const CopyRowsGlobal &g, unique_ptr<PieceCompressor> &compressor, m
 	if (g.encoding) {
 		auto converted = Join(g.encoding, Spans(chain, strip));
 		if (!g.file->Pieced()) {
-			out.payloads.push_back(make_uniq<StringPayload>(std::move(converted)));
+			out.payloads.push_back(std::make_unique<StringPayload>(std::move(converted)));
 			return;
 		}
 		const std::span<const data_t> bytes(const_data_ptr_cast(converted.data()), converted.size());
@@ -141,13 +141,13 @@ void Prepare(const CopyRowsGlobal &g, unique_ptr<PieceCompressor> &compressor, m
 	chain.bytes = 0;
 	while (chunk) {
 		auto *next = chunk->DetachNext();
-		const auto dropped = MinValue(strip, chunk->Size());
+		const auto dropped = std::min(strip, chunk->Size());
 		chunk->SetBegin(chunk->GetBegin() + dropped);
 		strip -= dropped;
 		if (chunk->Size() == 0) {
 			message::Chunk::Destroy(chunk);
 		} else {
-			out.payloads.push_back(make_uniq<ChunkPayload>(chunk));
+			out.payloads.push_back(std::make_unique<ChunkPayload>(chunk));
 		}
 		chunk = next;
 	}
@@ -172,13 +172,13 @@ void Flush(CopyRowsGlobal &g, CopyRowsLocal &l) {
 	Write(g, prepared);
 }
 
-unique_ptr<GlobalFunctionData> InitGlobal(ClientContext &context, FunctionData &bind_data, const string &file_path) {
+std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext &context, FunctionData &bind_data, const std::string &file_path) {
 	auto &bind = bind_data.Cast<CopyRowsBindData>();
-	auto g = make_uniq<CopyRowsGlobal>();
+	auto g = std::make_unique<CopyRowsGlobal>();
 	g->encoding = bind.Encoding();
 	const auto separator = bind.RowSeparator();
 	const std::span<const data_t> separator_bytes(const_data_ptr_cast(separator.data()), separator.size());
-	g->file = make_uniq<CopyFileWriter>(context, file_path, bind.Compression(),
+	g->file = std::make_unique<CopyFileWriter>(context, file_path, bind.Compression(),
 	                                    Join(g->encoding, {&separator_bytes, 1}), bind.CompressionLevel());
 	g->strip = separator.size();
 	message::Buffer header {BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
@@ -186,14 +186,14 @@ unique_ptr<GlobalFunctionData> InitGlobal(ClientContext &context, FunctionData &
 	WriteFrame(*g, header);
 	bind.WriteHeaderRows(context, header);
 	CopyRowsBatch header_rows;
-	unique_ptr<PieceCompressor> compressor;
+	std::unique_ptr<PieceCompressor> compressor;
 	Prepare(*g, compressor, header.ReleaseChain(), 0, 0, header_rows);
 	Write(*g, header_rows);
 	return std::move(g);
 }
 
-unique_ptr<LocalFunctionData> InitLocal(ExecutionContext &context, FunctionData &bind_data) {
-	auto l = make_uniq<CopyRowsLocal>();
+std::unique_ptr<LocalFunctionData> InitLocal(ExecutionContext &context, FunctionData &bind_data) {
+	auto l = std::make_unique<CopyRowsLocal>();
 	l->encoder = bind_data.Cast<CopyRowsBindData>().MakeEncoder(context.client);
 	return std::move(l);
 }
@@ -227,26 +227,26 @@ void Finalize(ClientContext &, FunctionData &bind_data, GlobalFunctionData &gsta
 	g.file->Close();
 }
 
-unique_ptr<CopyRowsLocal> TakeBatchLocal(ClientContext &context, const CopyRowsBindData &bind, CopyRowsGlobal &g) {
+std::unique_ptr<CopyRowsLocal> TakeBatchLocal(ClientContext &context, const CopyRowsBindData &bind, CopyRowsGlobal &g) {
 	{
-		lock_guard<mutex> guard(g.batch_locals_lock);
+		absl::MutexLock guard(g.batch_locals_lock);
 		if (!g.batch_locals.empty()) {
 			auto l = std::move(g.batch_locals.back());
 			g.batch_locals.pop_back();
 			return l;
 		}
 	}
-	auto l = make_uniq<CopyRowsLocal>();
+	auto l = std::make_unique<CopyRowsLocal>();
 	l->encoder = bind.MakeEncoder(context);
 	return l;
 }
 
-unique_ptr<PreparedBatchData> PrepareBatch(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
-                                           unique_ptr<ColumnDataCollection> collection) {
+std::unique_ptr<PreparedBatchData> PrepareBatch(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
+                                           std::unique_ptr<ColumnDataCollection> collection) {
 	auto &g = gstate.Cast<CopyRowsGlobal>();
 	auto &bind = bind_data.Cast<CopyRowsBindData>();
 	if (bind.WholeDocument()) {
-		auto batch = make_uniq<CopyRowsBatch>();
+		auto batch = std::make_unique<CopyRowsBatch>();
 		batch->document = std::move(collection);
 		return std::move(batch);
 	}
@@ -255,10 +255,10 @@ unique_ptr<PreparedBatchData> PrepareBatch(ClientContext &context, FunctionData 
 		l->encoder->Encode(chunk, l->buffer);
 	}
 	l->encoder->Finish(l->buffer);
-	auto batch = make_uniq<CopyRowsBatch>();
+	auto batch = std::make_unique<CopyRowsBatch>();
 	batch->row_count = collection->Count();
 	Prepare(g, l->compressor, l->buffer.ReleaseChain(), collection->Count(), g.strip, *batch);
-	lock_guard<mutex> guard(g.batch_locals_lock);
+	absl::MutexLock guard(g.batch_locals_lock);
 	g.batch_locals.push_back(std::move(l));
 	return std::move(batch);
 }
@@ -273,7 +273,7 @@ void FlushBatch(ClientContext &context, FunctionData &bind_data, GlobalFunctionD
 		return;
 	}
 	if (!g.document) {
-		g.document = make_uniq<CopyRowsLocal>();
+		g.document = std::make_unique<CopyRowsLocal>();
 		g.document->encoder = bind_data.Cast<CopyRowsBindData>().MakeEncoder(context);
 	}
 	for (auto &chunk : batch.document->Chunks()) {

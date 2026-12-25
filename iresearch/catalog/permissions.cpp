@@ -21,6 +21,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/substitute.h>
 
 namespace duckdb {
 
@@ -112,7 +116,7 @@ static bool VisitSeers(const CatalogEntry &entry, absl::FunctionRef<bool(idx_t)>
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY: {
 		auto &macro = entry.Cast<MacroCatalogEntry>();
-		return absl::c_any_of(macro.macros, [&](const unique_ptr<MacroFunction> &overload) {
+		return absl::c_any_of(macro.macros, [&](const std::unique_ptr<MacroFunction> &overload) {
 			return holders(macro.OverloadPermissions(*overload));
 		});
 	}
@@ -148,7 +152,7 @@ bool AnyRoleReference(const CatalogEntry &entry, absl::FunctionRef<bool(const Ro
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY: {
 		auto &macro = entry.Cast<MacroCatalogEntry>();
-		return absl::c_any_of(macro.macros, [&](const unique_ptr<MacroFunction> &overload) {
+		return absl::c_any_of(macro.macros, [&](const std::unique_ptr<MacroFunction> &overload) {
 			return held(macro.OverloadPermissions(*overload), {.overload_oid = macro.OverloadOid(*overload)});
 		});
 	}
@@ -196,13 +200,13 @@ const RoleAccess &AccessIn(ClientContext &context, const RoleAccess &role, const
 	return context.security.AccessIn(role, entry.ParentCatalog().GetName().GetIdentifierName());
 }
 
-static void AddRole(vector<idx_t> &roles, idx_t role) {
+static void AddRole(std::vector<idx_t> &roles, idx_t role) {
 	if (role != ACL_ID_PUBLIC && role != DConstants::INVALID_INDEX && !absl::c_linear_search(roles, role)) {
 		roles.push_back(role);
 	}
 }
 
-static void AddAclRoles(vector<idx_t> &roles, std::span<const AclItem> acl) {
+static void AddAclRoles(std::vector<idx_t> &roles, std::span<const AclItem> acl) {
 	for (auto &item : acl) {
 		AddRole(roles, item.grantee);
 		AddRole(roles, item.grantor);
@@ -211,7 +215,7 @@ static void AddAclRoles(vector<idx_t> &roles, std::span<const AclItem> acl) {
 
 void RecordInheritance(ClientContext &context, AlterPermissionsInfo &info, const Permissions &permissions,
                        const CatalogEntry &target, std::string_view database) {
-	vector<idx_t> roles;
+	std::vector<idx_t> roles;
 	AddRole(roles, permissions.owner);
 	AddAclRoles(roles, permissions.acl);
 	if (target.type == CatalogType::TABLE_ENTRY || target.type == CatalogType::VIEW_ENTRY) {
@@ -353,9 +357,9 @@ bool CatalogEntryRetriever::Shows(AttachedDatabase &database) const {
 	return !holder || static_cast<bool>(Check<AclMode::See>(context, role, *holder));
 }
 
-static string ObjectNounOf(CatalogType type) {
+static std::string ObjectNounOf(CatalogType type) {
 	const auto noun = ObjectKindOf(type).noun;
-	return noun.empty() ? StringUtil::Lower(CatalogTypeToString(type)) : string(noun);
+	return noun.empty() ? absl::AsciiStrToLower(CatalogTypeToString(type)) : std::string(noun);
 }
 
 static bool Uses(AclMode use, AclMode modes) {
@@ -550,7 +554,7 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {},
     {},
     {},
-    {.message = "permission denied to create tablespace \"%s\"",
+    {.message = "permission denied to create tablespace \"$0\"",
      .named = true,
      .hint = "Must be superuser to create a tablespace."},
     {.option = RoleOption::CreateDb, .message = "permission denied to create database"},
@@ -576,7 +580,10 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {.option = RoleOption::CreateRole,
      .message = "permission denied to drop role",
      .detail = "Only roles with the CREATEROLE attribute and the ADMIN option on the target roles may drop roles."},
-    {.message = "permission denied to set session authorization \"%s\"", .named = true},
+    {.capability = RoleCapability::Checkpoint,
+     .message = "permission denied to execute CHECKPOINT command",
+     .detail = "Only roles with privileges of the \"pg_checkpoint\" role may execute this command."},
+    {.message = "permission denied to set session authorization \"$0\"", .named = true},
 };
 
 static_assert(std::size(STATEMENT_RULES) == static_cast<idx_t>(StatementRule::SetSessionAuthorization) + 1);
@@ -596,8 +603,8 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	if (denial == Denial::Statement) {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
 		const auto message = statement.named
-		                         ? StringUtil::Format(statement.message, naming->name.back().GetIdentifierName())
-		                         : string(statement.message);
+		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
+		                         : std::string(statement.message);
 		if (statement.detail) {
 			throw PermissionException::WithDetail(statement.detail, message);
 		}
@@ -608,11 +615,9 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	}
 	const auto named = [&]() {
 		if (!naming) {
-			return StringUtil::Format("%s %s", ObjectNounOf(object->type), object->name.GetIdentifierName());
+			return absl::StrCat(ObjectNounOf(object->type), " ", object->name.GetIdentifierName());
 		}
-		return StringUtil::Format(
-		    "%s %s", naming->noun,
-		    StringUtil::Join(naming->name, ".", [](const Identifier &part) { return part.GetIdentifierName(); }));
+		return absl::StrCat(naming->noun, " ", absl::StrJoin(naming->name, ".", IdentifierNameFormatter()));
 	};
 	switch (denial) {
 	case Denial::Privilege:
@@ -628,10 +633,9 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 		throw PermissionException::WithDetail("The current user must have the CREATEROLE attribute.",
 		                                      "permission denied");
 	case Denial::NoAdminOption:
-		throw PermissionException::WithDetail(
-		    StringUtil::Format("The current user must have the ADMIN option on role \"%s\".",
-		                       object->name.GetIdentifierName()),
-		    "permission denied");
+		throw PermissionException::WithDetail(absl::StrCat("The current user must have the ADMIN option on role \"",
+		                                                   object->name.GetIdentifierName(), "\"."),
+		                                      "permission denied");
 	case Denial::NoTemporaryTables:
 		throw PermissionException("permission denied to create temporary tables in database \"%s\"",
 		                          object->name.GetIdentifierName());

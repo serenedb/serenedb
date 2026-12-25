@@ -2,19 +2,19 @@
 
 #include <limits>
 #include <cmath>
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 
 namespace duckdb {
 
 struct MathUtil {
 
-	static string format_coord(double d);
-	static string format_coord(double x, double y);
-	static string format_coord(double x, double y, double z);
-	static string format_coord(double x, double y, double z, double m);
-	static void format_coord(double d, vector<char> &buffer, int32_t precision = 15);
-	static void format_coord(double x, double y, vector<char> &buffer, int32_t precision = 15);
+	static std::string format_coord(double d);
+	static std::string format_coord(double x, double y);
+	static std::string format_coord(double x, double y, double z);
+	static std::string format_coord(double x, double y, double z, double m);
+	static void format_coord(double d, std::vector<char> &buffer, int32_t precision = 15);
+	static void format_coord(double x, double y, std::vector<char> &buffer, int32_t precision = 15);
 
 	static inline float DoubleToFloatDown(double d) {
 		if (d > static_cast<double>(std::numeric_limits<float>::max())) {

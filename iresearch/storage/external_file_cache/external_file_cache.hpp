@@ -13,15 +13,14 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/optional.hpp"
+#include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/common/page_residency.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
@@ -42,6 +41,8 @@ struct ExternalFileCacheFileInfo {
 	bool can_seek = true;
 	//! A file on local disk, read again as cheaply as a temporary file, so its evicted blocks are dropped
 	bool on_disk = false;
+	//! The version comes from a record of the file's write, which no read has confirmed
+	bool recorded = false;
 };
 
 //! A block held in the cache, or bytes read into a buffer the pin owns: they stay valid and unchanged while the pin
@@ -60,7 +61,7 @@ public:
 	[[gnu::always_inline]] FilePin(BufferHandle handle_p, data_ptr_t data_p, idx_t size_p)
 	    : handle(std::move(handle_p)), data(data_p), size(size_p) {
 	}
-	FilePin(shared_ptr<void> owner_p, const_data_ptr_t data_p, idx_t size_p) : FilePin(data_p, size_p) {
+	FilePin(std::shared_ptr<void> owner_p, const_data_ptr_t data_p, idx_t size_p) : FilePin(data_p, size_p) {
 		owner = std::move(owner_p);
 	}
 	[[gnu::always_inline]] FilePin(FilePin &&other) noexcept
@@ -124,14 +125,14 @@ public:
 
 private:
 	BufferHandle handle;
-	shared_ptr<void> owner;
+	std::shared_ptr<void> owner;
 	data_ptr_t data = nullptr;
 	idx_t size = 0;
 };
 
 //! The slot of a block of a file: the memory of its buffer-managed block, which the buffer pool may evict, or null
 //! while the block has none
-using ExternalFileCacheSlot = atomic<BlockMemory *>;
+using ExternalFileCacheSlot = std::atomic<BlockMemory *>;
 
 //! The slots of the blocks of one version of a file, and the blocks, which live as long as the slots
 class ExternalFileCacheBlocks {
@@ -170,16 +171,16 @@ private:
 		ExternalFileCacheSlot slots[CHUNK] {};
 	};
 	struct Directory {
-		explicit Directory(idx_t size_p) : size(size_p), chunks(new atomic<Chunk *>[size_p] {}) {
+		explicit Directory(idx_t size_p) : size(size_p), chunks(new std::atomic<Chunk *>[size_p] {}) {
 		}
 		const idx_t size;
-		const unique_ptr<atomic<Chunk *>[]> chunks;
+		const std::unique_ptr<std::atomic<Chunk *>[]> chunks;
 	};
 
 	//! A copy of bytes of the file that a reader cannot read in place, made once for every reader of them
 	struct Copy {
 		idx_t size = 0;
-		shared_ptr<BlockHandle> handle;
+		std::shared_ptr<BlockHandle> handle;
 	};
 
 	//! The slot of block [block], or null when it has none yet
@@ -203,19 +204,19 @@ private:
 	void ForEach(FUNC &&callback);
 
 	const uint8_t block_shift;
-	atomic<Directory *> current;
-	annotated_mutex lock;
+	std::atomic<Directory *> current;
+	absl::Mutex lock;
 	//! Every directory the slots had: readers may still look at an earlier one
-	vector<unique_ptr<Directory>> directories DUCKDB_GUARDED_BY(lock);
-	vector<unique_ptr<Chunk>> chunks DUCKDB_GUARDED_BY(lock);
+	std::vector<std::unique_ptr<Directory>> directories ABSL_GUARDED_BY(lock);
+	std::vector<std::unique_ptr<Chunk>> chunks ABSL_GUARDED_BY(lock);
 	//! The blocks slots named, including the ones a slot let go: a reader may still pin those
-	vector<shared_ptr<BlockHandle>> handles DUCKDB_GUARDED_BY(lock);
+	std::vector<std::shared_ptr<BlockHandle>> handles ABSL_GUARDED_BY(lock);
 	//! The copies the file's readers share, by the offset of their bytes
-	unordered_map<idx_t, Copy> copies DUCKDB_GUARDED_BY(lock);
+	irs::containers::NodeHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
 	//! How many copies there are: a reader of a file without any looks for none
-	atomic<idx_t> copy_count {0};
+	std::atomic<idx_t> copy_count {0};
 	//! The earliest freshness deadline the responses to fetches of the blocks gave, in microseconds
-	atomic<int64_t> valid_until {NO_DEADLINE};
+	std::atomic<int64_t> valid_until {NO_DEADLINE};
 };
 
 //! Whether a prefetch is a guess at what a reader may read next or the blocks it will read
@@ -229,7 +230,7 @@ struct FileRange {
 //! An open file that readers read from memory. A remote or an in-memory file lies in blocks the cache holds, which
 //! opens of the same path and version share. A file on local disk is mapped: its bytes lie in one piece that the
 //! kernel pages in, and the file remembers which pages it saw in memory, so that it asks the kernel once
-class InputFile : public enable_shared_from_this<InputFile> {
+class InputFile : public std::enable_shared_from_this<InputFile> {
 public:
 	//! A hint of at most this many bytes of a mapped file is given without asking the kernel what is in memory
 	static constexpr idx_t HINT_CHUNK = 128ULL * 1024;
@@ -241,17 +242,17 @@ public:
 	//! to keep
 	static constexpr idx_t MIN_SHARED = 4096;
 
-	InputFile(ExternalFileCache &cache, string path, bool unbacked, ExternalFileCacheFileInfo info,
-	          shared_ptr<FileHandle> source, shared_ptr<ExternalFileCacheBlocks> blocks);
+	InputFile(ExternalFileCache &cache, std::string path, bool unbacked, ExternalFileCacheFileInfo info,
+	          std::shared_ptr<FileHandle> source, std::shared_ptr<ExternalFileCacheBlocks> blocks);
 	//! A file read in place from [mapping]
-	DUCKDB_API explicit InputFile(unique_ptr<MemoryMappedFile> mapping);
+	DUCKDB_API explicit InputFile(std::unique_ptr<MemoryMappedFile> mapping);
 
 	//! The cache that holds the blocks of a file that lies in blocks
 	ExternalFileCache &GetCache() const {
 		D_ASSERT(cache);
 		return *cache.get_mutable();
 	}
-	const string &GetPath() const {
+	const std::string &GetPath() const {
 		return path;
 	}
 	idx_t GetSize() const {
@@ -275,7 +276,7 @@ public:
 	//! Whether missing blocks can be fetched; a file opened without a source gets one before its first miss
 	bool HasSource() const;
 	//! Sets where missing blocks are read from, unless the file has a source already
-	void SetSource(shared_ptr<FileHandle> handle);
+	void SetSource(std::shared_ptr<FileHandle> handle);
 	//! Whether a response to a fetch of the file forbade reusing the bytes it returned
 	bool ReuseForbidden() const {
 		return reuse_forbidden.load(std::memory_order_relaxed);
@@ -365,7 +366,7 @@ private:
 	friend class ExternalFileCacheFetchTask;
 	friend class InputFileReader;
 
-	shared_ptr<FileHandle> Source() const;
+	std::shared_ptr<FileHandle> Source() const;
 	//! The file for the cache, which changes what it knows of the blocks on behalf of readers
 	InputFile &Mutable() const {
 		return const_cast<InputFile &>(*this); // NOLINT: readers hold the file const
@@ -378,13 +379,13 @@ private:
 			return 0;
 		}
 		const auto first = offset / PageResidency::PAGE_SIZE;
-		const auto last = (MinValue(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+		const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
 		const auto pages = residency.Test(first, last);
 		if (pages > last - first) {
 			return nr_bytes;
 		}
 		const auto warm = (first + pages) * PageResidency::PAGE_SIZE;
-		return warm - MinValue(warm, offset);
+		return warm - std::min(warm, offset);
 	}
 	//! Whether the residency map of a paged file has every one of the bytes and the calling thread still trusts it
 	[[gnu::always_inline]] bool Trusted(idx_t offset, idx_t nr_bytes) const noexcept {
@@ -395,18 +396,18 @@ private:
 	DUCKDB_API static bool EvictedSlow(uint32_t &epoch) noexcept;
 
 	const optional_ptr<ExternalFileCache> cache;
-	const string path;
-	atomic<idx_t> size;
+	const std::string path;
+	std::atomic<idx_t> size;
 	const bool unbacked;
 	const ExternalFileCacheFileInfo info;
-	mutable annotated_mutex source_lock;
-	shared_ptr<FileHandle> source DUCKDB_GUARDED_BY(source_lock);
-	const shared_ptr<ExternalFileCacheBlocks> blocks;
+	mutable absl::Mutex source_lock;
+	std::shared_ptr<FileHandle> source ABSL_GUARDED_BY(source_lock);
+	const std::shared_ptr<ExternalFileCacheBlocks> blocks;
 	//! Bytes the background fetches of this file are fetching right now
-	atomic<idx_t> in_flight {0};
-	atomic<bool> reuse_forbidden {false};
+	std::atomic<idx_t> in_flight {0};
+	std::atomic<bool> reuse_forbidden {false};
 
-	const unique_ptr<MemoryMappedFile> mapping;
+	const std::unique_ptr<MemoryMappedFile> mapping;
 	const_data_ptr_t data = nullptr;
 	bool paged = false;
 	PageResidencyMap residency;
@@ -416,7 +417,7 @@ private:
 //! block it fills until the block is full or the write ends
 class ExternalFileCacheAppender {
 public:
-	explicit ExternalFileCacheAppender(shared_ptr<InputFile> file);
+	explicit ExternalFileCacheAppender(std::shared_ptr<InputFile> file);
 
 	//! Appends [count] bytes of [data]; readers of an unbacked file see them once they are appended
 	void Append(const_data_ptr_t data, idx_t count);
@@ -431,12 +432,12 @@ public:
 	}
 	//! Ends the write; a written file is published at the size appended, as the version [version_tag] of its source,
 	//! last modified at [last_modified]
-	void Finish(const string &version_tag = string(), timestamp_t last_modified = timestamp_t(0));
+	void Finish(const std::string &version_tag = std::string(), timestamp_t last_modified = timestamp_t(0));
 	//! Ends the write of a written file and drops its blocks
 	void Abandon();
 
 private:
-	shared_ptr<InputFile> file;
+	std::shared_ptr<InputFile> file;
 	FilePin current;
 	idx_t size = 0;
 };
@@ -488,31 +489,31 @@ public:
 	//! Registers an open of [path] whose metadata is [current], reading missing blocks from [source], which may be
 	//! set later. It shares the blocks of an earlier open that [current] validates; without [validate] it shares them
 	//! while they are fresh, and [current] may then be the earlier open's metadata.
-	shared_ptr<InputFile> OpenFile(const string &path, const ExternalFileCacheFileInfo &current, bool validate,
-	                               shared_ptr<FileHandle> source);
+	std::shared_ptr<InputFile> OpenFile(const std::string &path, const ExternalFileCacheFileInfo &current, bool validate,
+	                               std::shared_ptr<FileHandle> source);
 	//! The metadata of the fresh blocks of an earlier open of [path], when there are any
-	bool TryGetFile(const string &path, ExternalFileCacheFileInfo &result);
+	bool TryGetFile(const std::string &path, ExternalFileCacheFileInfo &result);
 	//! Stops sharing the blocks of [file] and drops them, once a response forbids reusing them or their writer abandons
 	//! them
 	void ForbidReuse(InputFile &file);
 	//! A file whose blocks exist only in the cache and its temporary files
-	shared_ptr<InputFile> CreateUnbackedFile(const string &path);
+	std::shared_ptr<InputFile> CreateUnbackedFile(const std::string &path);
 	//! A file the caller writes under [path], replacing earlier opens of [path]: its writer creates the blocks, and
 	//! once its ExternalFileCacheAppender finishes, opens of [path] share them like fetched blocks
-	shared_ptr<InputFile> CreateWrittenFile(const string &path);
+	std::shared_ptr<InputFile> CreateWrittenFile(const std::string &path);
 	//! Drops the blocks of every open of [path]; current pins keep their bytes
-	void ForgetFile(const string &path);
+	void ForgetFile(const std::string &path);
 	//! Drops the blocks of every open of a file below [directory]; current pins keep their bytes
-	void ForgetDirectory(const string &directory);
+	void ForgetDirectory(const std::string &directory);
 
 	//! Pins block [block] of [file], fetching it when missing; throws when the fetch fails
 	FilePin Pin(InputFile &file, idx_t block);
 	//! Pins the bytes of [offset, offset + size) of [file] that lie inside it, a pin per block they span, fetching the
 	//! missing blocks together
-	vector<FilePin> PinRange(InputFile &file, idx_t offset, idx_t size);
+	std::vector<FilePin> PinRange(InputFile &file, idx_t offset, idx_t size);
 	//! PinRange for a reader that comes back for other bytes of [file] and cannot tell which: a miss in a file that
 	//! fits in one request fetches all of it, and its later reads find it in memory
-	vector<FilePin> PinRangeOfWhole(InputFile &file, idx_t offset, idx_t size);
+	std::vector<FilePin> PinRangeOfWhole(InputFile &file, idx_t offset, idx_t size);
 	//! Pins the [size] bytes at [offset] of [file] in one piece: in their block when they lie in one, otherwise in a
 	//! copy the pin owns; Ptr() and Size() are the bytes either way
 	FilePin PinBytes(InputFile &file, idx_t offset, idx_t size);
@@ -521,7 +522,7 @@ public:
 	FilePin PinCopy(InputFile &file, idx_t offset, idx_t size);
 	//! Pins the bytes of [offset, offset + size) of [file] like PinRange when all of their blocks are in memory; empty
 	//! otherwise
-	vector<FilePin> TryPinRange(InputFile &file, idx_t offset, idx_t size);
+	std::vector<FilePin> TryPinRange(InputFile &file, idx_t offset, idx_t size);
 	//! Whether every block of [offset, offset + size) is in memory, in a temporary file or loading
 	bool IsCached(const InputFile &file, idx_t offset, idx_t size) const;
 	//! Whether a reader of [offset, offset + size) has nothing to fetch: the blocks are cached, or a copy of exactly
@@ -551,7 +552,7 @@ public:
 
 	ExternalFileCacheStatistics GetStatistics() const;
 	//! The cached blocks of files the cache can name, in memory or only in temporary files
-	vector<CachedFileInformation> GetCachedFileInformation() const;
+	std::vector<CachedFileInformation> GetCachedFileInformation() const;
 
 	//! Waits for the fetch tasks in flight and refuses new ones; the database calls it before its scheduler stops
 	void StopFetching();
@@ -572,7 +573,7 @@ private:
 	struct RunPlan {
 		idx_t first_block;
 		//! The block claimed for the fetch per block of the run; null for the blocks between them it does not fetch
-		vector<optional_ptr<BlockMemory>> claimed;
+		std::vector<optional_ptr<BlockMemory>> claimed;
 		//! The first block the run did not take
 		idx_t next;
 		//! Whether the budget ran out
@@ -581,7 +582,7 @@ private:
 	struct FileRecord {
 		ExternalFileCacheFileInfo info;
 		//! The blocks of this version of the file, which its open files share
-		shared_ptr<ExternalFileCacheBlocks> blocks;
+		std::shared_ptr<ExternalFileCacheBlocks> blocks;
 	};
 
 	//! Pins the block in [slot] when it is in memory
@@ -604,11 +605,11 @@ private:
 
 	//! Gives [record] new blocks of [block_size] bytes for [info], returning the version it replaces; sets [sweep] when
 	//! the record is new and the records are due a sweep
-	optional<FileRecord> NewVersion(FileRecord &record, const ExternalFileCacheFileInfo &info, idx_t block_size,
-	                                bool &sweep) DUCKDB_REQUIRES(file_lock);
+	std::optional<FileRecord> NewVersion(FileRecord &record, const ExternalFileCacheFileInfo &info, idx_t block_size,
+	                                bool &sweep) ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_lock);
 	//! Drops the blocks of [replaced], a version of a file the records no longer name, and sweeps the records when
 	//! [sweep]
-	void RetireRecord(optional<FileRecord> replaced, bool sweep);
+	void RetireRecord(std::optional<FileRecord> replaced, bool sweep);
 	//! Forgets the files no one has open and the cache holds no block of
 	void SweepFiles();
 
@@ -627,23 +628,23 @@ private:
 	           std::span<FilePin> pins, bool awaited = false);
 	//! Fetches the runs of [plans] of [file] as concurrent pieces of at most PieceBlocks, pinning each block read in
 	//! [pins], which start at block [first]; throws the first error, and leaves the claims of pieces it did not fetch
-	void FetchConcurrently(InputFile &file, vector<RunPlan> &plans, idx_t first, vector<FilePin> &pins);
+	void FetchConcurrently(InputFile &file, std::vector<RunPlan> &plans, idx_t first, std::vector<FilePin> &pins);
 	//! Waits while [memory] loads. A fetch of [memory] that no worker took yet starts on a thread of its own, so the
 	//! wait depends on no worker and still ends with the first block of the fetch; it runs here when the scheduler has
 	//! no thread for it. When the scheduler has no workers to run queued fetches, runs them until [memory] loads
 	void WaitForLoad(BlockMemory &memory);
 	struct PendingFetch;
 	bool TakeFetch(PendingFetch &fetch);
-	void TakeFetchLocked(PendingFetch &fetch) DUCKDB_REQUIRES(fetch_lock);
-	void ScheduleFetchLocked(shared_ptr<PendingFetch> fetch) DUCKDB_REQUIRES(fetch_lock);
+	void TakeFetchLocked(PendingFetch &fetch) ABSL_EXCLUSIVE_LOCKS_REQUIRED(fetch_lock);
+	void ScheduleFetchLocked(std::shared_ptr<PendingFetch> fetch) ABSL_EXCLUSIVE_LOCKS_REQUIRED(fetch_lock);
 
 	//! Fetches the [claimed] blocks of the run of [file] from [first_block] in the background, a task per piece of at
 	//! most PieceBlocks; the piece of its first block is read like a caller's when a reader [awaited] that block
-	void ScheduleFetch(InputFile &file, idx_t first_block, vector<optional_ptr<BlockMemory>> claimed, bool awaited);
+	void ScheduleFetch(InputFile &file, idx_t first_block, std::vector<optional_ptr<BlockMemory>> claimed, bool awaited);
 	idx_t PieceBlocks(const InputFile &file) const;
 	idx_t NewBlockSize() const;
 	//! Takes a queued fetch task, which a waiter runs itself
-	bool TakeFetchTask(shared_ptr<Task> &task);
+	bool TakeFetchTask(std::shared_ptr<Task> &task);
 	//! Reads [targets] of [file] at [offset] from [source], its source. A read of a remote file first waits for room in
 	//! MAX_BURST: a [background] one in arrival order and behind every read a caller is waiting for; it tells
 	//! [progress], when given one, of the targets its bytes fill
@@ -654,32 +655,32 @@ private:
 	DatabaseInstance &db;
 	BufferManager &buffer_manager;
 
-	mutable annotated_mutex file_lock;
-	unordered_map<string, FileRecord> files DUCKDB_GUARDED_BY(file_lock);
+	mutable absl::Mutex file_lock;
+	irs::containers::NodeHashMap<std::string, FileRecord> files ABSL_GUARDED_BY(file_lock);
 	static constexpr idx_t MIN_SWEEP_RECORDS = 1024;
 	//! The record count at which the next open sweeps the records
-	idx_t sweep_at DUCKDB_GUARDED_BY(file_lock) = MIN_SWEEP_RECORDS;
-	atomic<bool> enabled {true};
+	idx_t sweep_at ABSL_GUARDED_BY(file_lock) = MIN_SWEEP_RECORDS;
+	std::atomic<bool> enabled {true};
 
 	//! Background fetches: their executor is made by the first of them and goes when fetching stops, since the cache
 	//! outlives the scheduler
-	annotated_mutex fetch_lock;
-	unique_ptr<TaskExecutor> fetch_tasks DUCKDB_GUARDED_BY(fetch_lock);
-	unordered_map<const BlockMemory *, shared_ptr<PendingFetch>> pending_fetches DUCKDB_GUARDED_BY(fetch_lock);
-	bool stopped DUCKDB_GUARDED_BY(fetch_lock) = false;
-	atomic<idx_t> in_flight {0};
+	absl::Mutex fetch_lock;
+	std::unique_ptr<TaskExecutor> fetch_tasks ABSL_GUARDED_BY(fetch_lock);
+	irs::containers::NodeHashMap<const BlockMemory *, std::shared_ptr<PendingFetch>> pending_fetches ABSL_GUARDED_BY(fetch_lock);
+	bool stopped ABSL_GUARDED_BY(fetch_lock) = false;
+	std::atomic<idx_t> in_flight {0};
 
 	//! The reads of remote sources: the bytes being read, the reads callers wait for, and the turns handed out to
 	//! background reads and taken by them
-	annotated_mutex read_lock;
-	idx_t reading DUCKDB_GUARDED_BY(read_lock) = 0;
-	idx_t awaited_reads DUCKDB_GUARDED_BY(read_lock) = 0;
-	idx_t read_turns DUCKDB_GUARDED_BY(read_lock) = 0;
-	idx_t read_turn DUCKDB_GUARDED_BY(read_lock) = 0;
+	absl::Mutex read_lock;
+	idx_t reading ABSL_GUARDED_BY(read_lock) = 0;
+	idx_t awaited_reads ABSL_GUARDED_BY(read_lock) = 0;
+	idx_t read_turns ABSL_GUARDED_BY(read_lock) = 0;
+	idx_t read_turn ABSL_GUARDED_BY(read_lock) = 0;
 
-	atomic<idx_t> misses {0};
-	atomic<idx_t> fetched_bytes {0};
-	atomic<idx_t> fetches {0};
+	std::atomic<idx_t> misses {0};
+	std::atomic<idx_t> fetched_bytes {0};
+	std::atomic<idx_t> fetches {0};
 };
 
 } // namespace duckdb

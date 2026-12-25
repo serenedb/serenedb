@@ -2,11 +2,12 @@ import os
 import re
 
 from . import source
-from .common import DUCKDB_INCLUDE, camel, cpp_bool, cpp_char, cpp_str
+from .common import (DUCKDB_INCLUDE, DUCKDB_OUTPUT, camel, cpp_bool, cpp_char,
+                     cpp_str)
 
 CATALOG_TYPE = os.path.join(DUCKDB_INCLUDE, 'common', 'enums',
                             'catalog_type.hpp')
-PRIVILEGES = os.path.join(DUCKDB_INCLUDE, 'catalog', 'privileges.hpp')
+PRIVILEGES = os.path.join(DUCKDB_OUTPUT, 'catalog', 'privileges.hpp')
 
 CONTAINERS = ('NONE', 'CLUSTER', 'DATABASE', 'SCHEMA', 'RELATION')
 
@@ -111,6 +112,7 @@ def generate(gen):
         '',
         '#include <array>',
         '#include <limits>',
+        '#include <magic_enum/magic_enum.hpp>',
         '#include <string_view>',
         '#include <type_traits>',
         '',
@@ -237,6 +239,11 @@ def generate(gen):
         '}',
         '',
         '} // namespace duckdb',
+        '',
+        'template <>',
+        'struct magic_enum::customize::enum_range<duckdb::AclMode> {',
+        '\tstatic constexpr bool is_flags = true;',
+        '};',
     ]
     gen.write_path(PRIVILEGES, lines)
 

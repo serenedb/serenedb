@@ -1,0 +1,92 @@
+# Some writers leave the file and row counts out of the manifest list. A commit takes them from the manifests, so the list it writes has them all.
+
+control substitution on
+
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+# The test replaces a file that the server has read.
+statement ok
+SET enable_external_file_cache = false;
+
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.t (id INTEGER);
+
+
+statement count 10
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t SELECT * FROM range(10);
+
+
+statement ok
+SET VARIABLE list = (SELECT manifest_list FROM iceberg_snapshots('srv_${__DATABASE__}.${__DATABASE__}.t'));
+
+
+statement ok
+CREATE TABLE without_counts AS
+SELECT manifest_path, manifest_length, partition_spec_id, content, sequence_number, min_sequence_number, added_snapshot_id
+FROM read_avro(getvariable('list'));
+
+
+statement ok
+COPY without_counts TO (getvariable('list')) (
+  FORMAT avro,
+  FIELD_IDS {
+    manifest_path: 500,
+    manifest_length: 501,
+    partition_spec_id: 502,
+    content: 517,
+    sequence_number: 515,
+    min_sequence_number: 516,
+    added_snapshot_id: 503
+  }
+);
+
+
+query
+SELECT * EXCLUDE (manifest_path, manifest_length, added_snapshot_id) FROM read_avro(getvariable('list'));
+----
+partition_spec_id	content	sequence_number	min_sequence_number
+0	0	1	1
+
+
+statement count 5
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t SELECT * FROM range(10, 15);
+
+
+statement ok
+SET VARIABLE list = (SELECT manifest_list FROM iceberg_snapshots('srv_${__DATABASE__}.${__DATABASE__}.t') ORDER BY sequence_number DESC LIMIT 1);
+
+
+query
+SELECT sequence_number, added_files_count, existing_files_count, deleted_files_count, added_rows_count, existing_rows_count, deleted_rows_count
+FROM read_avro(getvariable('list')) ORDER BY sequence_number;
+----
+sequence_number	added_files_count	existing_files_count	deleted_files_count	added_rows_count	existing_rows_count	deleted_rows_count
+1	1	0	0	10	0	0
+2	1	0	0	5	0	0
+
+
+query
+SELECT count(*), sum(id) FROM srv_${__DATABASE__}.${__DATABASE__}.t;
+----
+count	sum
+15	105
+
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.t;
+
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

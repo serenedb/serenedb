@@ -41,6 +41,7 @@
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -74,7 +75,6 @@
 #include "connector/view_index_bind.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
-#include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
 #include "search/table_keys.h"
@@ -142,8 +142,8 @@ struct CreateIndexLocalState final : public duckdb::LocalSinkState {
 
 SereneDBPhysicalCreateIndex::SereneDBPhysicalCreateIndex(
   duckdb::PhysicalPlan& plan, duckdb::CatalogEntry& relation,
-  duckdb::idx_t database_id, duckdb::unique_ptr<duckdb::CreateIndexInfo> info,
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> bound_expressions,
+  duckdb::idx_t database_id, std::unique_ptr<duckdb::CreateIndexInfo> info,
+  std::vector<std::unique_ptr<duckdb::Expression>> bound_expressions,
   duckdb::SchemaCatalogEntry& schema_entry, duckdb::idx_t estimated_cardinality)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              {duckdb::LogicalType::BIGINT},
@@ -154,11 +154,11 @@ SereneDBPhysicalCreateIndex::SereneDBPhysicalCreateIndex(
     _bound_expressions(std::move(bound_expressions)),
     _schema_entry(schema_entry) {}
 
-duckdb::unique_ptr<duckdb::GlobalSinkState>
+std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBPhysicalCreateIndex::GetGlobalSinkState(
   duckdb::ClientContext& context) const {
   auto& metrics = ConnectionContext::Get(context).Progress();
-  auto state = duckdb::make_uniq<CreateIndexGlobalState>(metrics);
+  auto state = std::make_unique<CreateIndexGlobalState>(metrics);
   state->database_id = _database_id;
   state->index_name = _info->GetIndexName().GetIdentifierName();
 
@@ -214,7 +214,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
   const duckdb::LogicalType pk_type =
     extras ? extras->generated_pk_type : duckdb::LogicalType::INVALID;
   state->pk_shape =
-    pk_type.id() == duckdb::LogicalTypeId::STRUCT && pk_type != pg::CTID()
+    pk_type.id() == duckdb::LogicalTypeId::STRUCT && pk_type != irs::pg::CTID()
       ? PkShape::Struct
       : PkShape::Single;
   if (_relation.type == duckdb::CatalogType::TABLE_ENTRY &&
@@ -408,17 +408,17 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
   return state;
 }
 
-duckdb::unique_ptr<duckdb::LocalSinkState>
+std::unique_ptr<duckdb::LocalSinkState>
 SereneDBPhysicalCreateIndex::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
   auto& gstate = sink_state->Cast<CreateIndexGlobalState>();
   if (!gstate.index_storage) {
-    return duckdb::make_uniq<duckdb::LocalSinkState>();
+    return std::make_unique<duckdb::LocalSinkState>();
   }
 
   auto& inverted_storage = *gstate.index_storage;
 
-  auto lstate = duckdb::make_uniq<CreateIndexLocalState>();
+  auto lstate = std::make_unique<CreateIndexLocalState>();
   lstate->search_trx =
     std::make_unique<irs::SegmentSession>(inverted_storage.Session());
   lstate->version = inverted_storage.Version();
@@ -555,10 +555,10 @@ duckdb::SourceResultType SereneDBPhysicalCreateIndex::GetDataInternal(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSourceInput& input) const {
   auto& gstate = sink_state->Cast<CreateIndexGlobalState>();
-  chunk.SetCardinality(1);
+  chunk.SetCardinalityUnsafe(1);
   const auto count = static_cast<int64_t>(
     gstate.backfill_count_atomic.load(std::memory_order_relaxed));
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(count));
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(count));
   return duckdb::SourceResultType::FINISHED;
 }
 
@@ -583,7 +583,7 @@ duckdb::PhysicalOperator& SereneDBCreateIndexPlan(
 
   const auto column_ids = KeyColumnIds(op.table, op.info->column_ids);
   irs::containers::FlatHashSet<std::string> projected;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> projected_exprs;
+  std::vector<std::unique_ptr<duckdb::Expression>> projected_exprs;
   for (size_t i = 0; i < op.info->parsed_expressions.size(); ++i) {
     SDB_ASSERT(i < op.expressions.size() && op.expressions[i]);
     SDB_ASSERT(i < op.unbound_expressions.size());
@@ -600,7 +600,7 @@ duckdb::PhysicalOperator& SereneDBCreateIndexPlan(
       projected_exprs.emplace_back(expr.Copy());
     } else {
       projected_exprs.emplace_back(
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{expr.GetReturnType()}));
     }
   }
@@ -620,14 +620,14 @@ duckdb::PhysicalOperator& SereneDBCreateIndexPlan(
     return create_index;
   }
 
-  duckdb::vector<duckdb::LogicalType> projection_types;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> projection_exprs;
+  std::vector<duckdb::LogicalType> projection_types;
+  std::vector<std::unique_ptr<duckdb::Expression>> projection_exprs;
   projection_types.reserve(scan_column_count + projected_exprs.size());
   projection_exprs.reserve(scan_column_count + projected_exprs.size());
   for (duckdb::idx_t i = 0; i < scan_column_count; ++i) {
     projection_types.push_back(input.table_scan.types[i]);
     projection_exprs.push_back(
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         input.table_scan.types[i], i));
   }
   for (auto& expr : projected_exprs) {

@@ -1,6 +1,8 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
@@ -16,14 +18,17 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/parser/query_node/cte_node.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
-static bool IsFilePath(const string &name) {
-	return StringUtil::Contains(name, ".") || StringUtil::Contains(name, "/") || StringUtil::Contains(name, "\\");
+static bool IsFilePath(const std::string &name) {
+	return absl::StrContains(name, ".") || absl::StrContains(name, "/") || absl::StrContains(name, "\\");
 }
 
 BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTableRef &ref) {
@@ -31,26 +36,7 @@ BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTable
 		return BoundStatement();
 	}
 	ReplacementScanInput input(ref.GetQualifiedName(), entry_retriever);
-	unique_ptr<TableRef> replacement_function;
-
-	// Connection-scoped replacement scans are consulted first
-	for (const auto &scan : context.config.replacement_scans) {
-		if (auto result = scan->function(context, input, scan->data.get())) {
-			replacement_function = std::move(result);
-			break;
-		}
-	}
-
-	// Then the database-wide ones, including the built-in file scans
-	if (!replacement_function) {
-		for (const auto &scan : DBConfig::GetConfig(context).replacement_scans) {
-			if (auto result = scan.function(context, input, scan.data.get())) {
-				replacement_function = std::move(result);
-				break;
-			}
-		}
-	}
-
+	auto replacement_function = ReplaceTableRef(context, input);
 	if (!replacement_function) {
 		return BoundStatement();
 	}
@@ -72,12 +58,12 @@ BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTable
 		// carry the alias to the wrapping SubqueryRef so qualified references
 		// like `SELECT d.x FROM _ AS d` can resolve against the outer ref
 		auto inner_alias = replacement_function->alias;
-		auto select_node = make_uniq<SelectNode>();
-		select_node->select_list.push_back(make_uniq<StarExpression>());
+		auto select_node = std::make_unique<SelectNode>();
+		select_node->select_list.push_back(std::make_unique<StarExpression>());
 		select_node->from_table = std::move(replacement_function);
-		auto select_stmt = make_uniq<SelectStatement>();
+		auto select_stmt = std::make_unique<SelectStatement>();
 		select_stmt->node = std::move(select_node);
-		auto subquery = make_uniq<SubqueryRef>(std::move(select_stmt));
+		auto subquery = std::make_unique<SubqueryRef>(std::move(select_stmt));
 		subquery->alias = std::move(inner_alias);
 		subquery->column_name_alias = ref.column_name_alias;
 		replacement_function = std::move(subquery);
@@ -89,19 +75,19 @@ BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTable
 	return Bind(*replacement_function);
 }
 
-unique_ptr<BoundAtClause> Binder::BindAtClause(optional_ptr<AtClause> at_clause) {
+std::unique_ptr<BoundAtClause> Binder::BindAtClause(optional_ptr<AtClause> at_clause) {
 	if (!at_clause) {
 		return nullptr;
 	}
 	ConstantBinder binder(*this, context, "AT clause");
 	auto expr = binder.Bind(at_clause->ExpressionMutable());
 	auto val = ExpressionExecutor::EvaluateScalar(context, *expr);
-	return make_uniq<BoundAtClause>(at_clause->Unit(), std::move(val));
+	return std::make_unique<BoundAtClause>(at_clause->Unit(), std::move(val));
 }
 
-vector<CatalogSearchEntry> Binder::GetSearchPath(const Catalog &catalog, const Identifier &schema_name,
+std::vector<CatalogSearchEntry> Binder::GetSearchPath(const Catalog &catalog, const Identifier &schema_name,
                                                  bool default_schema_precedence) {
-	vector<CatalogSearchEntry> view_search_path;
+	std::vector<CatalogSearchEntry> view_search_path;
 	auto &catalog_name = catalog.GetName();
 	if (!schema_name.empty()) {
 		view_search_path.emplace_back(catalog_name, schema_name);
@@ -115,9 +101,13 @@ vector<CatalogSearchEntry> Binder::GetSearchPath(const Catalog &catalog, const I
 	return view_search_path;
 }
 
-void Binder::SetSearchPath(const Catalog &catalog, const Identifier &schema) {
-	auto search_path = GetSearchPath(catalog, schema);
-	entry_retriever.SetSearchPath(std::move(search_path));
+void Binder::SetSearchPath(const SchemaCatalogEntry &schema) {
+	auto &catalog = schema.ParentCatalog();
+	if (!schema.GetParentSchemaPath().empty()) {
+		entry_retriever.SetSearchPath({CatalogSearchEntry(catalog.GetName(), INVALID_SCHEMA)});
+		return;
+	}
+	entry_retriever.SetSearchPath(GetSearchPath(catalog, schema.name));
 }
 
 void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner) {
@@ -165,7 +155,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		BoundStatement result;
 		result.types = ctebinding->GetColumnTypes();
 		result.names = names;
-		result.plan = make_uniq<LogicalCTERef>(index, ctebinding->GetIndex(), result.types, names, is_recurring);
+		result.plan = std::make_unique<LogicalCTERef>(index, ctebinding->GetIndex(), result.types, names, is_recurring);
 		return result;
 	}
 
@@ -193,14 +183,14 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			// add a bind context entry
 			auto table_index = GenerateTableIndex();
 			auto ref_alias = ref.alias.empty() ? ref.Table() : ref.alias;
-			vector<LogicalType> types {LogicalType::INTEGER};
-			vector<Identifier> names {Identifier("__dummy_col" + to_string(table_index.index))};
+			std::vector<LogicalType> types {LogicalType::INTEGER};
+			std::vector<Identifier> names {Identifier(absl::StrCat("__dummy_col", table_index.index))};
 			bind_context.AddGenericBinding(table_index, ref_alias, names, types);
 
 			BoundStatement result;
 			result.types = std::move(types);
 			result.names = std::move(names);
-			result.plan = make_uniq<LogicalDummyScan>(table_index);
+			result.plan = std::make_unique<LogicalDummyScan>(table_index);
 			return result;
 		}
 	}
@@ -220,7 +210,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			auto &fs = FileSystem::GetFileSystem(context);
 			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
 				throw BinderException(
-				    "No extension found that is capable of reading the file \"%s\"\n* If this file is a supported file "
+				    "No reader can read the file \"%s\"\n* If this file is a supported file "
 				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",
 				    full_path);
 			}
@@ -248,7 +238,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 
 		GetStatementProperties().RegisterDataRead(table, context, table_index);
 
-		unique_ptr<FunctionData> bind_data;
+		std::unique_ptr<FunctionData> bind_data;
 		const ClientContext::AccessScope access_scope {.catalog = true};
 		ClientContext::AccessScopeGuard access_guard(context, access_scope);
 		auto scan_function = table.GetScanFunction(context, bind_data, table_lookup);
@@ -256,12 +246,12 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			SetAlwaysRequireRebind();
 		}
 		// TODO: bundle the type and name vector in a struct (e.g PackedColumnMetadata)
-		vector<LogicalType> table_types;
-		vector<Identifier> table_names;
-		vector<TableColumnType> table_categories;
+		std::vector<LogicalType> table_types;
+		std::vector<Identifier> table_names;
+		std::vector<TableColumnType> table_categories;
 
-		vector<LogicalType> return_types;
-		vector<Identifier> return_names;
+		std::vector<LogicalType> return_types;
+		std::vector<Identifier> return_names;
 		for (auto &col : table.GetColumns().Logical()) {
 			table_types.push_back(col.Type());
 			table_names.emplace_back(col.Name());
@@ -277,10 +267,10 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			virtual_columns = table.GetVirtualColumns();
 		}
 		auto logical_get =
-		    make_uniq<LogicalGet>(table_index, BoundTableFunction(scan_function), std::move(bind_data),
+		    std::make_unique<LogicalGet>(table_index, BoundTableFunction(scan_function), std::move(bind_data),
 		                          std::move(return_types), std::move(return_names), std::move(virtual_columns));
 		if (entry_at_clause) {
-			logical_get->at_clause = make_uniq<BoundAtClause>(entry_at_clause->Unit(), entry_at_clause->GetValue());
+			logical_get->at_clause = std::make_unique<BoundAtClause>(entry_at_clause->Unit(), entry_at_clause->GetValue());
 		}
 		logical_get->bound_role = BoundRole();
 		auto &col_ids = logical_get->GetMutableColumnIds();
@@ -311,7 +301,6 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		// defined for this binder so there are no collisions between the CTEs defined
 		// for the view and for the current query
 		auto view_binder = Binder::CreateBinder(context, this, BinderType::VIEW_BINDER);
-		view_binder->SetCanContainNulls(true);
 		const bool system = ActsAs().IsSystem();
 		if (!system && owner != 0 && use == TableRefUse::UTILITY_TARGET) {
 			view_binder->BindAsFunctionBody(duckdb::Role(context, owner, view_catalog_entry));
@@ -326,7 +315,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 
 		// The view may contain CTEs, but maybe only in the cte_map, so we need create CTE nodes for them
 		auto query = view_catalog_entry.GetQuery().Copy();
-		SubqueryRef subquery(unique_ptr_cast<SQLStatement, SelectStatement>(std::move(query)));
+		SubqueryRef subquery(irs::utils::downCast<SelectStatement>(std::move(query)));
 
 		subquery.alias = ref.alias;
 		// construct view names by taking the view aliases
@@ -358,7 +347,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		auto root_index = bound_child.plan->GetRootIndex();
 		if (view_catalog_entry.security_type == ViewSecurityType::SECURE_VIEW) {
 			// wrap the plan of a secure view - this prevents the optimizer from pushing into the view
-			bound_child.plan = make_uniq<LogicalSecureView>(
+			bound_child.plan = std::make_unique<LogicalSecureView>(
 			    view_catalog_entry.name.GetIdentifierName(),
 			    view_catalog_entry.ParentSchema(context).GetQualifiedName(view_catalog_entry.name), bound_child.types,
 			    entry_at_clause, std::move(bound_child.plan));

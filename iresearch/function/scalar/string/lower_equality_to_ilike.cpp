@@ -57,7 +57,7 @@ bool IsLowerCall(const Expression &expr) {
 	       IsPlainVarchar(func.GetChildren()[0]->GetReturnType()) && IsPlainVarchar(func.GetReturnType());
 }
 
-unique_ptr<Expression> TryRewrite(const Expression &expr) {
+std::unique_ptr<Expression> TryRewrite(const Expression &expr) {
 	auto type = expr.GetExpressionType();
 	if (!BoundComparisonExpression::IsComparison(expr) ||
 	    (type != ExpressionType::COMPARE_EQUAL && type != ExpressionType::COMPARE_NOTEQUAL)) {
@@ -76,18 +76,18 @@ unique_ptr<Expression> TryRewrite(const Expression &expr) {
 	if (!IsFoldedPattern(value)) {
 		return nullptr;
 	}
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(lower->Cast<BoundFunctionExpression>().GetChildren()[0]->Copy());
-	children.push_back(make_uniq<BoundConstantExpression>(value));
+	children.push_back(std::make_unique<BoundConstantExpression>(value));
 	BoundScalarFunction function(type == ExpressionType::COMPARE_EQUAL ? ILikeFun::GetFunction()
 	                                                                   : NotILikeFun::GetFunction());
-	return make_uniq<BoundFunctionExpression>(std::move(function), std::move(children), nullptr, true);
+	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), nullptr, true);
 }
 
 } // namespace
 
-void LowerEqualityToILike::Rewrite(unique_ptr<Expression> &expr) {
-	ExpressionIterator::EnumerateExpression(expr, [](unique_ptr<Expression> &child) {
+void LowerEqualityToILike::Rewrite(std::unique_ptr<Expression> &expr) {
+	ExpressionIterator::EnumerateExpression(expr, [](std::unique_ptr<Expression> &child) {
 		if (auto rewritten = TryRewrite(*child)) {
 			child = std::move(rewritten);
 		}

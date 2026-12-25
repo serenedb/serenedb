@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -18,7 +18,7 @@ namespace duckdb {
 class ParameterExpression;
 class BoundParameterExpression;
 
-using bound_parameter_map_t = identifier_map_t<shared_ptr<BoundParameterData>>;
+using bound_parameter_map_t = identifier_map_t<std::shared_ptr<BoundParameterData>>;
 
 struct BoundParameterMap {
 public:
@@ -38,14 +38,14 @@ public:
 
 	const identifier_map_t<BoundParameterData> &GetParameterData();
 
-	unique_ptr<BoundParameterExpression> BindParameterExpression(ParameterExpression &expr);
+	std::unique_ptr<BoundParameterExpression> BindParameterExpression(ParameterExpression &expr);
 
 	//! Flag to indicate that we need to rebind this prepared statement before execution
 	bool rebind = false;
 
 private:
-	shared_ptr<BoundParameterData> CreateOrGetData(const Identifier &identifier);
-	void CreateNewParameter(const string &id, const shared_ptr<BoundParameterData> &param_data);
+	std::shared_ptr<BoundParameterData> CreateOrGetData(const Identifier &identifier);
+	void CreateNewParameter(const std::string &id, const std::shared_ptr<BoundParameterData> &param_data);
 
 private:
 	bound_parameter_map_t parameters;

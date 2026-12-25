@@ -23,19 +23,20 @@ class ColumnDataRowCollection;
 
 //! The ColumnDataCollection represents a set of (buffer-managed) data stored in columnar format
 //! It is efficient to read and scan
+//! A collection with no columns still stores row counts.
 class ColumnDataCollection {
 public:
 	//! Constructs an in-memory column data collection from an allocator
-	DUCKDB_API ColumnDataCollection(Allocator &allocator, vector<LogicalType> types);
+	DUCKDB_API ColumnDataCollection(Allocator &allocator, std::vector<LogicalType> types);
 	//! Constructs an empty (but valid) in-memory column data collection from an allocator
 	DUCKDB_API explicit ColumnDataCollection(Allocator &allocator);
 	//! Constructs a buffer-managed column data collection
 	DUCKDB_API
-	ColumnDataCollection(BufferManager &buffer_manager, vector<LogicalType> types,
+	ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types,
 	                     ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
 	//! Constructs either an in-memory or a buffer-managed column data collection
 	DUCKDB_API
-	ColumnDataCollection(ClientContext &context, vector<LogicalType> types,
+	ColumnDataCollection(ClientContext &context, std::vector<LogicalType> types,
 	                     ColumnDataAllocatorType type = ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
 	                     ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
 	//! Creates a column data collection that inherits the blocks to write to. This allows blocks to be shared
@@ -43,15 +44,15 @@ public:
 	//! Note that after one CDC inherits blocks from another, the other
 	//! cannot be written to anymore (i.e. we take ownership of the half-written blocks).
 	DUCKDB_API ColumnDataCollection(ColumnDataCollection &parent);
-	DUCKDB_API ColumnDataCollection(shared_ptr<ColumnDataAllocator> allocator, vector<LogicalType> types);
+	DUCKDB_API ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> allocator, std::vector<LogicalType> types);
 	DUCKDB_API ~ColumnDataCollection();
 
 public:
 	//! The types of columns in the ColumnDataCollection
-	vector<LogicalType> &Types() {
+	std::vector<LogicalType> &Types() {
 		return types;
 	}
-	const vector<LogicalType> &Types() const {
+	const std::vector<LogicalType> &Types() const {
 		return types;
 	}
 
@@ -91,7 +92,7 @@ public:
 	               ColumnDataScanProperties properties = ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
 	//! Initializes a Scan state for scanning a subset of the columns
 	DUCKDB_API void
-	InitializeScan(ColumnDataScanState &state, vector<column_t> column_ids,
+	InitializeScan(ColumnDataScanState &state, std::vector<column_t> column_ids,
 	               ColumnDataScanProperties properties = ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
 	//! Initialize a parallel scan over the column data collection over all columns
 	DUCKDB_API void
@@ -99,7 +100,7 @@ public:
 	               ColumnDataScanProperties properties = ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
 	//! Initialize a parallel scan over the column data collection over a subset of the columns
 	DUCKDB_API void
-	InitializeScan(ColumnDataParallelScanState &state, vector<column_t> column_ids,
+	InitializeScan(ColumnDataParallelScanState &state, std::vector<column_t> column_ids,
 	               ColumnDataScanProperties properties = ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
 	//! Scans a DataChunk from the ColumnDataCollection
 	DUCKDB_API bool Scan(ColumnDataScanState &state, DataChunk &result) const;
@@ -118,7 +119,7 @@ public:
 
 	DUCKDB_API void Verify();
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	DUCKDB_API void Reset();
 	DUCKDB_API void ResetForReuse();
@@ -133,7 +134,7 @@ public:
 	DUCKDB_API ColumnDataChunkIterationHelper Chunks() const;
 	//! Constructs a class that can be iterated over to fetch individual chunks
 	//! Only the column indexes specified in the column_ids list are scanned
-	DUCKDB_API ColumnDataChunkIterationHelper Chunks(vector<column_t> column_ids) const;
+	DUCKDB_API ColumnDataChunkIterationHelper Chunks(std::vector<column_t> column_ids) const;
 
 	//! Returns a materialized set of all of the rows in the column data collection
 	//! Note that usage of this is slow - avoid using this unless the amount of rows is small, or if you do not care
@@ -146,7 +147,7 @@ public:
 	//! Compare two column data collections to another. If they are equal according to result equality rules,
 	//! return true. That means null values are equal, and approx equality is used for floating point values.
 	//! If they are not equal, return false and fill in the error message.
-	static bool ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right, string &error_message,
+	static bool ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right, std::string &error_message,
 	                         bool ordered = false);
 
 	//! Obtains the next scan index to scan from
@@ -163,16 +164,16 @@ public:
 	bool Seek(idx_t row_idx, ColumnDataScanState &state, DataChunk &result) const;
 
 	//! Initialize the column data collection
-	void Initialize(vector<LogicalType> types);
+	void Initialize(std::vector<LogicalType> types);
 
 	//! Get the allocator type of this ColumnDataCollection
 	ColumnDataAllocatorType GetAllocatorType() const;
 
 	//! Get a vector of the segments in this ColumnDataCollection
-	const vector<unique_ptr<ColumnDataCollectionSegment>> &GetSegments() const;
+	const std::vector<std::unique_ptr<ColumnDataCollectionSegment>> &GetSegments() const;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<ColumnDataCollection> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ColumnDataCollection> Deserialize(Deserializer &deserializer);
 
 private:
 	//! Creates a new segment within the ColumnDataCollection
@@ -184,13 +185,13 @@ private:
 	//! The Column Data Allocator
 	buffer_ptr<ColumnDataAllocator> allocator;
 	//! The types of the stored entries
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The number of entries stored in the column data collection
 	idx_t count;
 	//! The data segments of the column data collection
-	vector<unique_ptr<ColumnDataCollectionSegment>> segments;
+	std::vector<std::unique_ptr<ColumnDataCollectionSegment>> segments;
 	//! The set of copy functions
-	vector<ColumnDataCopyFunction> copy_functions;
+	std::vector<ColumnDataCopyFunction> copy_functions;
 	//! When the column data collection is marked as finished - new tuples can no longer be appended to it
 	bool finished_append;
 	//! Partition index (optional, if partitioned)
@@ -216,28 +217,28 @@ public:
 		return rows.size();
 	}
 
-	vector<ColumnDataRow>::iterator begin() { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::iterator begin() { // NOLINT: match stl API
 		return rows.begin();
 	}
-	vector<ColumnDataRow>::iterator end() { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::iterator end() { // NOLINT: match stl API
 		return rows.end();
 	}
-	vector<ColumnDataRow>::const_iterator cbegin() const { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::const_iterator cbegin() const { // NOLINT: match stl API
 		return rows.cbegin();
 	}
-	vector<ColumnDataRow>::const_iterator cend() const { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::const_iterator cend() const { // NOLINT: match stl API
 		return rows.cend();
 	}
-	vector<ColumnDataRow>::const_iterator begin() const { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::const_iterator begin() const { // NOLINT: match stl API
 		return rows.begin();
 	}
-	vector<ColumnDataRow>::const_iterator end() const { // NOLINT: match stl API
+	std::vector<ColumnDataRow>::const_iterator end() const { // NOLINT: match stl API
 		return rows.end();
 	}
 
 private:
-	vector<ColumnDataRow> rows;
-	vector<unique_ptr<DataChunk>> chunks;
+	std::vector<ColumnDataRow> rows;
+	std::vector<std::unique_ptr<DataChunk>> chunks;
 	ColumnDataScanState scan_state;
 };
 

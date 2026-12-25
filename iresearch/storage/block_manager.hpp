@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/block.hpp"
 #include "iresearch/storage/storage_info.hpp"
@@ -37,14 +37,14 @@ public:
 	BufferManager &GetBufferManager() const {
 		return buffer_manager;
 	}
-	virtual unique_ptr<Block> CreateBlock(block_id_t block_id, FileBuffer *source_buffer) = 0;
+	virtual std::unique_ptr<Block> CreateBlock(block_id_t block_id, FileBuffer *source_buffer) = 0;
 	//! Read the content of the block from disk
 	virtual void Read(QueryContext context, Block &block) = 0;
 	//! Read the content of the block from disk
 	virtual void ReadBlocks(QueryContext context, FileBuffer &buffer, block_id_t start_block, idx_t block_count) = 0;
 
 	//! Register a block of a given allocation size instead of the block manager's nominal one
-	shared_ptr<BlockHandle> RegisterBlock(block_id_t block_id, idx_t block_alloc_size);
+	std::shared_ptr<BlockHandle> RegisterBlock(block_id_t block_id, idx_t block_alloc_size);
 
 	void UnregisterPersistentBlock(BlockHandle &block);
 
@@ -83,9 +83,9 @@ protected:
 
 private:
 	//! The lock for the set of blocks
-	mutex blocks_lock;
+	absl::Mutex blocks_lock;
 	//! A mapping of block id -> BlockHandle
-	unordered_map<block_id_t, weak_ptr<BlockHandle>> blocks;
+	irs::containers::NodeHashMap<block_id_t, std::weak_ptr<BlockHandle>> blocks;
 	//! The allocation size of blocks managed by this block manager. Defaults to DEFAULT_BLOCK_ALLOC_SIZE
 	//! for in-memory block managers. Default to default_block_alloc_size for file-backed block managers.
 	//! This is NOT the actual memory available on a block (block_size).

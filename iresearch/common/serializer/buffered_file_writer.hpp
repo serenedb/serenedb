@@ -26,25 +26,26 @@ public:
 
 	//! Writes [path] through a handle opened with [open_flags]: the file may exist, be appended to, synced and
 	//! truncated. The optional QueryContext is used to attribute the written bytes to the query's I/O metrics.
-	DUCKDB_API BufferedFileWriter(FileSystem &fs, const string &path,
+	DUCKDB_API BufferedFileWriter(FileSystem &fs, const std::string &path,
 	                              const FileOpenFlags &open_flags = DEFAULT_OPEN_FLAGS,
 	                              QueryContext context = QueryContext());
 	//! Writes [path] as a new file from start to end through [writer], which its file system gave for it
 	//! (FileSystem::OpenFileWriter), and keeps the CRC32C of the bytes written. A stream destroyed before it
 	//! closes aborts the write (FileWriter::Abort)
-	DUCKDB_API BufferedFileWriter(FileSystem &fs, string path, unique_ptr<FileWriter> writer);
+	DUCKDB_API BufferedFileWriter(FileSystem &fs, std::string path, std::unique_ptr<FileWriter> writer);
 	//! The stream's window points into its writer's memory
 	BufferedFileWriter(const BufferedFileWriter &) = delete;
 	BufferedFileWriter &operator=(const BufferedFileWriter &) = delete;
 
 	FileSystem &fs;
-	string path;
+	std::string path;
 	//! The handle of a file written through one
 	optional_ptr<FileHandle> handle;
 
 public:
-	//! Flush all changes to the file and then close the file
-	DUCKDB_API void Close();
+	//! Flush all changes to the file and then close the file. Returns the version tag its filesystem gave the file,
+	//! empty when it gave none
+	DUCKDB_API std::string Close();
 	//! Flush all changes and fsync the file to disk
 	DUCKDB_API void Sync();
 	//! Flush the buffer to the file (without sync)
@@ -65,7 +66,7 @@ private:
 	void ChecksumWindow();
 
 private:
-	unique_ptr<FileWriter> writer;
+	std::unique_ptr<FileWriter> writer;
 	//! Whether the stream computes the CRC32C of what it writes, which a file written in place takes with its bytes
 	const bool checksummed;
 	uint32_t checksum = 0;

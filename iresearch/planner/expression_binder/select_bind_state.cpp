@@ -3,7 +3,7 @@
 
 namespace duckdb {
 
-unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
+std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);
 	return original_expressions[index]->Copy();
 }

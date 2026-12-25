@@ -20,6 +20,7 @@
 
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -178,7 +179,7 @@ void FromTokenizeListInAnyAllOf(
 void ExtractAnyAllOfArgs(
   const duckdb::BoundFunctionExpression& func, bool is_any,
   std::vector<const duckdb::Expression*>& args,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>& synthesised,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised,
   uint32_t& min_match) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).";
@@ -204,9 +205,11 @@ void ExtractAnyAllOfArgs(
                       ERR_HINT(kSyntaxHint));
     }
     const auto& children = ListOrArrayChildren(val);
+    irs::containers::ReserveMore(args, children.size());
+    irs::containers::ReserveMore(synthesised, children.size());
     for (const auto& child_val : children) {
       synthesised.push_back(
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(child_val));
+        std::make_unique<duckdb::BoundConstantExpression>(child_val));
       args.push_back(synthesised.back().get());
     }
   } else if (list_expr.GetExpressionClass() ==
@@ -262,7 +265,7 @@ void FromAnyAllOf(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   std::vector<const duckdb::Expression*> args;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> synthesised;
+  std::vector<std::unique_ptr<duckdb::Expression>> synthesised;
   uint32_t min_match = 0;
   ExtractAnyAllOfArgs(func, is_any, args, synthesised, min_match);
   if (const auto value_min_match = is_any ? TakeMinMatch(ctx) : 0) {

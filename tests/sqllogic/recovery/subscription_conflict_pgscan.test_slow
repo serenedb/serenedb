@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcon_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcon_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -25,7 +34,7 @@ CREATE UNIQUE INDEX rcon_multi_code ON rcon_multi (code);
 
 
 statement ok
-CREATE SUBSCRIPTION rcon_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rcon_pub WITH (slot_name = 'rcon_sub');
+CREATE SUBSCRIPTION rcon_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rcon_pub WITH (slot_name = 'rcon_sub');
 
 
 query ok retry 240 backoff 250ms
@@ -239,3 +248,12 @@ CALL postgres_execute('rcon_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rcon
 
 statement ok
 DETACH rcon_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

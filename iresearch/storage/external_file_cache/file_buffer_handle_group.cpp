@@ -5,10 +5,10 @@
 
 namespace duckdb {
 
-FileBufferHandleGroup::FileBufferHandleGroup(vector<FilePin> handles_p) : handles(std::move(handles_p)) {
+FileBufferHandleGroup::FileBufferHandleGroup(std::vector<FilePin> handles_p) : handles(std::move(handles_p)) {
 }
 
-const vector<FilePin> &FileBufferHandleGroup::GetHandles() const {
+const std::vector<FilePin> &FileBufferHandleGroup::GetHandles() const {
 	return handles;
 }
 
@@ -23,7 +23,7 @@ void FileBufferHandleGroup::CopyTo(data_ptr_t dest, idx_t nr_bytes) const {
 		if (copied >= nr_bytes) {
 			break;
 		}
-		const idx_t to_copy = MinValue(pin.Size(), nr_bytes - copied);
+		const idx_t to_copy = std::min(pin.Size(), nr_bytes - copied);
 		if (to_copy == 0) {
 			continue;
 		}

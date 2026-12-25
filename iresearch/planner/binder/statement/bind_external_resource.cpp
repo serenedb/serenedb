@@ -1,5 +1,4 @@
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -13,14 +12,14 @@
 
 namespace duckdb {
 
-Value Binder::BindExternalResourceValue(unique_ptr<ParsedExpression> &expr) {
+Value Binder::BindExternalResourceValue(std::unique_ptr<ParsedExpression> &expr) {
 	TableFunctionBinder binder(*this, context, "External resource", "External resource parameter");
 	auto bound = binder.Bind(expr);
 	return ExpressionExecutor::EvaluateScalar(context, *bound);
 }
 
-void Binder::BindExternalResourceParams(case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_params,
-                                        unordered_map<string, Value> &params) {
+void Binder::BindExternalResourceParams(case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_params,
+                                        irs::containers::NodeHashMap<std::string, Value> &params) {
 	for (auto &entry : parsed_params) {
 		params[entry.first] = BindExternalResourceValue(entry.second);
 	}
@@ -30,18 +29,18 @@ BoundStatement Binder::Bind(ExternalResourceStatement &stmt) {
 	Check<StatementRule::ExternalResource>(CheckAs()).Require();
 	if (stmt.operation == ExternalResourceOperation::SHOW) {
 		// SHOW [ALL] EXTERNAL RESOURCES desugars to `SELECT * FROM duckdb_external_resources(all := <all>)`.
-		vector<unique_ptr<ParsedExpression>> children;
+		std::vector<std::unique_ptr<ParsedExpression>> children;
 		if (stmt.all) {
 			auto all_expr = ConstantExpression::Boolean(true);
 			all_expr->SetAlias("discover");
 			children.push_back(std::move(all_expr));
 		}
-		auto table_function = make_uniq<TableFunctionRef>();
-		table_function->function = make_uniq<FunctionExpression>(
-		    Identifier(DBConfig::GetConfig(context).SystemObjectName("external_resources")), std::move(children));
+		auto table_function = std::make_unique<TableFunctionRef>();
+		table_function->function =
+		    std::make_unique<FunctionExpression>(Identifier("sdb_external_resources"), std::move(children));
 
-		auto select_node = make_uniq<SelectNode>();
-		select_node->select_list.push_back(make_uniq<StarExpression>());
+		auto select_node = std::make_unique<SelectNode>();
+		select_node->select_list.push_back(std::make_unique<StarExpression>());
 		select_node->from_table = std::move(table_function);
 		SelectStatement select_statement;
 		select_statement.node = std::move(select_node);
@@ -76,7 +75,7 @@ BoundStatement Binder::Bind(ExternalResourceStatement &stmt) {
 		}
 	}
 
-	result.plan = make_uniq<LogicalExternalResource>(std::move(data));
+	result.plan = std::make_unique<LogicalExternalResource>(std::move(data));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;

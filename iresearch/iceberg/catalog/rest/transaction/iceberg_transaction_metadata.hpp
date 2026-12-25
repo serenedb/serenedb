@@ -2,8 +2,8 @@
 
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <string>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -39,7 +39,7 @@ private:
 	friend struct VersionedIcebergManifestDeletes;
 
 	//! File identities tagged with the alter that invalidated them.
-	unordered_map<IcebergFileIdentity, optional_idx, IcebergFileIdentityHash> data_files;
+	irs::containers::NodeHashMap<IcebergFileIdentity, optional_idx, IcebergFileIdentityHash> data_files;
 };
 
 struct VersionedIcebergManifestDeletes {

@@ -16,21 +16,21 @@ public:
 
 	static virtual_column_map_t VirtualColumns(int32_t iceberg_version);
 	virtual_column_map_t GetVirtualColumns() const override;
-	vector<column_t> GetRowIdColumns() const override;
+	std::vector<column_t> GetRowIdColumns() const override;
 
 public:
 	const ColumnList &GetColumns() const override;
 
-	unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) override;
+	std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) override;
 	void PrepareIcebergScanFromEntry(ClientContext &context) const;
-	TableFunction GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data) override;
-	TableFunction GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data,
+	TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) override;
+	TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,
 	                              const EntryLookupInfo &lookup) override;
 	TableStorageInfo GetStorageInfo(ClientContext &context) override;
 	std::string_view GetStorageLocation() const override;
 
 	LogicalType GetExpectedTypeForInsert(const ColumnDefinition &column) const override;
-	unique_ptr<Expression> GetDefaultExpressionForColumn(ClientContext &context, const LogicalType &input_type,
+	std::unique_ptr<Expression> GetDefaultExpressionForColumn(ClientContext &context, const LogicalType &input_type,
 	                                                     const LogicalType &result_type, ColumnBinding binding,
 	                                                     const Expression &constant_value) const override;
 

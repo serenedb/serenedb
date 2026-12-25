@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: ENUM types and built-in types
+
+# serened creates the type in schema public, as PostgreSQL does: the built-in type is in another schema
+statement ok
+CREATE TYPE "integer" AS ENUM ('1', '2', '3');
+
+# use a type that is almost a built-in type
+statement error
+SELECT 4::INTEGEE
+----
+<REGEX>:.*does not exist.*
+
+
+# cannot drop built-in types
+statement error
+DROP TYPE "INTEGER"
+----
+<REGEX>:.*Cannot drop internal catalog entry.*
+
+
+statement error
+DROP TYPE "INTEGEE"
+----
+<REGEX>:.*does not exist.*
+
+
+# cannot create built-in type
+# in serened this fails because the first record created the type
+statement error
+CREATE TYPE integer AS ENUM ('1', '2', '3');
+----
+<REGEX>:.*already exists.*

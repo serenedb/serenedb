@@ -1,6 +1,7 @@
 #include "iresearch/json/json_geojson.hpp"
 
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -118,10 +119,8 @@ void ReadVertexArray(WKBReader &reader, const WKBHeader &header, JSONStringWrite
 	writer.EndArray();
 }
 
-void ToGeoJSONRecursive(WKBReader &reader, JSONStringWriter &writer, const idx_t depth) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		throw InvalidInputException("Geometry exceeds maximum recursion depth of %d", Geometry::MAX_RECURSION_DEPTH);
-	}
+void ToGeoJSONRecursive(WKBReader &reader, JSONStringWriter &writer) {
+	StackDepth::Check();
 
 	const auto header = ReadHeader(reader);
 	writer.StartObject();
@@ -133,7 +132,7 @@ void ToGeoJSONRecursive(WKBReader &reader, JSONStringWriter &writer, const idx_t
 		writer.StartArray();
 		const auto geom_count = reader.Read<uint32_t>();
 		for (uint32_t i = 0; i < geom_count; i++) {
-			ToGeoJSONRecursive(reader, writer, depth + 1);
+			ToGeoJSONRecursive(reader, writer);
 		}
 		writer.EndArray();
 		writer.EndObject();
@@ -207,8 +206,9 @@ void ToGeoJSONRecursive(WKBReader &reader, JSONStringWriter &writer, const idx_t
 // GeoJSON -> WKB
 //===--------------------------------------------------------------------===//
 //! Whether any position in this coordinate tree carries a third ordinate
-bool CoordinatesHaveZ(const JSONNode *coords, const idx_t depth) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH || !coords || coords->type != JSONValueType::ARRAY) {
+bool CoordinatesHaveZ(const JSONNode *coords) {
+	StackDepth::Check();
+	if (!coords || coords->type != JSONValueType::ARRAY) {
 		return false;
 	}
 	for (auto &child : coords->Elements()) {
@@ -216,7 +216,7 @@ bool CoordinatesHaveZ(const JSONNode *coords, const idx_t depth) {
 			// This array is a position rather than a nesting level
 			return coords->size >= 3;
 		}
-		if (CoordinatesHaveZ(&child, depth + 1)) {
+		if (CoordinatesHaveZ(&child)) {
 			return true;
 		}
 	}
@@ -225,20 +225,21 @@ bool CoordinatesHaveZ(const JSONNode *coords, const idx_t depth) {
 
 //! GeoJSON allows mixing 2D and 3D positions, but a geometry must have uniform dimensions, so a single
 //! 3D position promotes the whole geometry to XYZ (missing ordinates are padded with 0)
-bool GeometryHasZ(const JSONNode *val, const idx_t depth) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH || val->type != JSONValueType::OBJECT) {
+bool GeometryHasZ(const JSONNode *val) {
+	StackDepth::Check();
+	if (val->type != JSONValueType::OBJECT) {
 		return false;
 	}
 	auto geometries = val->Get("geometries");
 	if (geometries && geometries->type == JSONValueType::ARRAY) {
 		for (auto &child : geometries->Elements()) {
-			if (GeometryHasZ(&child, depth + 1)) {
+			if (GeometryHasZ(&child)) {
 				return true;
 			}
 		}
 		return false;
 	}
-	return CoordinatesHaveZ(val->Get("coordinates"), depth);
+	return CoordinatesHaveZ(val->Get("coordinates"));
 }
 
 void WritePosition(WKBWriter &writer, const JSONNode &pos, const bool has_z, const char *context) {
@@ -274,11 +275,8 @@ void WriteVertexArray(WKBWriter &writer, const JSONNode &arr, const bool has_z, 
 	}
 }
 
-void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has_z, const idx_t depth) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		throw InvalidInputException("GeoJSON geometry exceeds maximum recursion depth of %d",
-		                            Geometry::MAX_RECURSION_DEPTH);
-	}
+void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has_z) {
+	StackDepth::Check();
 	if (val.type != JSONValueType::OBJECT) {
 		throw InvalidInputException("Invalid GeoJSON: geometry must be an object");
 	}
@@ -288,7 +286,7 @@ void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has
 	}
 	GeometryType type;
 	if (!GeoJSONNameToGeometryType(type_val->str, type_val->size, type)) {
-		throw InvalidInputException("Invalid GeoJSON: unknown geometry type \"%s\"", string(type_val->GetString()));
+		throw InvalidInputException("Invalid GeoJSON: unknown geometry type \"%s\"", type_val->GetString());
 	}
 	const auto context = GeometryTypeToGeoJSONName(type);
 	WriteHeader(writer, type, has_z);
@@ -300,7 +298,7 @@ void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has
 		}
 		writer.Write<uint32_t>(geometries->size);
 		for (auto &child : geometries->Elements()) {
-			FromGeoJSONRecursive(child, writer, has_z, depth + 1);
+			FromGeoJSONRecursive(child, writer, has_z);
 		}
 		return;
 	}
@@ -372,18 +370,18 @@ void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has
 //===--------------------------------------------------------------------===//
 void JSONGeometry::ToGeoJSON(const string_t &geometry, JSONStringWriter &writer) {
 	WKBReader reader(geometry.GetData(), static_cast<uint32_t>(geometry.GetSize()));
-	ToGeoJSONRecursive(reader, writer, 0);
+	ToGeoJSONRecursive(reader, writer);
 }
 
-bool JSONGeometry::FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, string &error) {
+bool JSONGeometry::FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, std::string &error) {
 	WKBWriter writer;
 	try {
-		FromGeoJSONRecursive(*val, writer, GeometryHasZ(val, 0), 0);
+		FromGeoJSONRecursive(*val, writer, GeometryHasZ(val));
 		const auto &buffer = writer.GetBuffer();
 		const string_t wkb(buffer.data(), NumericCast<uint32_t>(buffer.size()));
 		// Let the core geometry code validate and normalize what we produced
 		return Geometry::FromBinary(wkb, result, StringVector::GetStringHeap(result_vector), true);
-	} catch (std::exception &ex) {
+	} catch (InvalidInputException &ex) {
 		ErrorData error_data(ex);
 		error = error_data.RawMessage();
 		return false;
@@ -424,7 +422,7 @@ static void GeomFromGeoJSONFunction(DataChunk &args, ExpressionState &state, Vec
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &input) {
 		auto &root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);
 		string_t geom;
-		string error;
+		std::string error;
 		if (!JSONGeometry::FromGeoJSON(&root, geom, result, error)) {
 			throw InvalidInputException(error);
 		}
@@ -443,7 +441,7 @@ ScalarFunctionSet JSONFunctions::GetAsGeoJSONFunction() {
 
 ScalarFunctionSet JSONFunctions::GetGeomFromGeoJSONFunction() {
 	ScalarFunctionSet set("st_geomfromgeojson");
-	for (const auto &input_type : vector<LogicalType> {LogicalType::VARCHAR, LogicalType::JSON()}) {
+	for (const auto &input_type : std::vector<LogicalType> {LogicalType::VARCHAR, LogicalType::JSON()}) {
 		ScalarFunction fun({}, LogicalType::GEOMETRY(), GeomFromGeoJSONFunction, nullptr, nullptr,
 		                   JSONFunctionLocalState::Init);
 		fun.GetSignature().AddParameter("geojson", input_type);

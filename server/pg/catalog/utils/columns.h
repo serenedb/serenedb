@@ -45,7 +45,7 @@
 
 namespace sdb::pg {
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view);
 int16_t ViewAttnum(duckdb::ClientContext& context,
                    duckdb::ViewCatalogEntry& view,
@@ -89,22 +89,33 @@ inline const duckdb::ParsedExpression& DefaultExpression(
 }
 
 inline bool IsPgConstraint(
-  const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+  const std::unique_ptr<duckdb::Constraint>& constraint) {
   return constraint->oid != 0 &&
          (constraint->type != duckdb::ConstraintType::FOREIGN_KEY ||
           constraint->Cast<duckdb::ForeignKeyConstraint>().info.type !=
             duckdb::ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE);
 }
 
+const std::vector<std::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner);
+
+struct OwnedConstraint {
+  duckdb::CatalogEntry& owner;
+  const duckdb::Constraint& constraint;
+};
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid);
+
 inline auto KeyIndexes(const duckdb::TableCatalogEntry& table) {
   return table.GetConstraints() |
          std::views::filter(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+           [](const std::unique_ptr<duckdb::Constraint>& constraint) {
              return constraint->type == duckdb::ConstraintType::UNIQUE &&
                     constraint->Cast<duckdb::UniqueConstraint>().index_oid != 0;
            }) |
          std::views::transform(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint)
+           [](const std::unique_ptr<duckdb::Constraint>& constraint)
              -> const duckdb::UniqueConstraint& {
              return constraint->Cast<duckdb::UniqueConstraint>();
            });
@@ -138,6 +149,7 @@ std::vector<std::string> IndexAttributeNames(
   const R& attnums,
   std::span<const duckdb::ParsedExpression* const> expressions) {
   std::vector<std::string> names;
+  names.reserve(attnums.size());
   for (const int16_t attnum : attnums) {
     const auto base =
       attnum == 0 ? IndexExpressionName(*expressions[names.size()])
@@ -157,6 +169,8 @@ std::vector<int16_t> ExpressionAttnums(
 
 std::string ExpressionText(const duckdb::CatalogEntry& relation,
                            const duckdb::ParsedExpression& expression);
+
+std::string DomainCheckText(const duckdb::ParsedExpression& expression);
 
 const duckdb::TableCatalogEntry& TriggerTable(
   duckdb::CatalogTransaction transaction,

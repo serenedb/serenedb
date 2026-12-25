@@ -3,6 +3,7 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -12,7 +13,7 @@
 
 namespace duckdb {
 
-static string MarkConditionUnsupportedReason(const LogicalComparisonJoin &join) {
+static std::string MarkConditionUnsupportedReason(const LogicalComparisonJoin &join) {
 	bool comparisons_only = !join.conditions.empty();
 	bool all_equal = true;
 	bool all_null_safe = true;
@@ -44,11 +45,11 @@ static string MarkConditionUnsupportedReason(const LogicalComparisonJoin &join) 
 			break;
 		}
 	}
-	return string();
+	return std::string();
 }
 
 static bool CanReconstructMarkGroups(const LogicalComparisonJoin &join) {
-	vector<LogicalType> group_types;
+	std::vector<LogicalType> group_types;
 	if (!join.TryGetMarkJoinGroupTypes(group_types) || group_types.size() != join.mark_types.size()) {
 		return false;
 	}
@@ -82,12 +83,12 @@ static bool RequiresMarkGroupMetadata(const LogicalComparisonJoin &join) {
 	return (comparison_count > 1 || tuple_comparison) && all_equal;
 }
 
-static LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 ExportJoinCondition(LogicalJoin &op, LogicalPlanSQLExportContext &context,
                     const BoundExpressionSQLExportContext &expression_context,
                     const LogicalPlanVerificationPath &path) {
-	using Result = LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>;
-	unique_ptr<ParsedExpression> predicate;
+	using Result = LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>;
+	std::unique_ptr<ParsedExpression> predicate;
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(op);
 	if (op.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
 		if (op.join_type == JoinType::MARK) {
@@ -128,10 +129,10 @@ ExportJoinCondition(LogicalJoin &op, LogicalPlanSQLExportContext &context,
 				if (rhs.HasError()) {
 					return Result::Failure(rhs);
 				}
-				conjunct = make_uniq<ComparisonExpression>(condition.GetComparisonType(), std::move(conjunct),
+				conjunct = std::make_unique<ComparisonExpression>(condition.GetComparisonType(), std::move(conjunct),
 				                                           std::move(rhs.GetValue()));
 			}
-			predicate = SQLExportHelpers::Conjoin(std::move(predicate), std::move(conjunct));
+			predicate = ConjunctionExpression::Conjoin(std::move(predicate), std::move(conjunct));
 		}
 		if (!predicate) {
 			predicate = ConstantExpression::FromValue(Value::BOOLEAN(true));
@@ -155,7 +156,7 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 	if (right.HasError()) {
 		return LogicalPlanSQLExportResult::Failure(right);
 	}
-	vector<reference<const LogicalPlanSQLExportedChild>> children {left.GetValue(), right.GetValue()};
+	std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> children {left.GetValue(), right.GetValue()};
 	LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(), children);
 	auto left_plain = LogicalPlanSQLExportHelpers::PlainScope(*left.GetValue().relation.query);
 	auto right_plain = LogicalPlanSQLExportHelpers::PlainScope(*right.GetValue().relation.query);
@@ -188,7 +189,7 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 	}
 	auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(context.GetClientContext(), children,
 	                                                                            {left_plain, right_plain});
-	auto join = make_uniq<JoinRef>();
+	auto join = std::make_unique<JoinRef>();
 	optional_ptr<LogicalJoin> logical_join;
 	if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		join->ref_type = JoinRefType::CROSS;
@@ -206,12 +207,12 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 		}
 		join->condition = std::move(condition.GetValue());
 	}
-	auto select = make_uniq<SelectNode>();
+	auto select = std::make_unique<SelectNode>();
 	for (auto &field : fields.GetValue()) {
-		unique_ptr<ParsedExpression> expression;
+		std::unique_ptr<ParsedExpression> expression;
 		if (logical_join && logical_join->join_type == JoinType::MARK &&
 		    field.source_binding.table_index == logical_join->mark_index) {
-			expression = make_uniq<ColumnRefExpression>(Identifier("__mark_join_marker"));
+			expression = std::make_unique<ColumnRefExpression>(Identifier("__mark_join_marker"));
 		} else {
 			auto resolved = expression_context.resolve_binding(field.source_binding);
 			if (!resolved || resolved->type != field.type) {
@@ -221,7 +222,7 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 				    "Join output field has no matching SQL column binding");
 				return LogicalPlanSQLExportResult::Failure({std::move(issue)});
 			}
-			expression = make_uniq<ColumnRefExpression>(resolved->names);
+			expression = std::make_unique<ColumnRefExpression>(resolved->names);
 		}
 		expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(select->select_list.size()));
 		select->select_list.push_back(std::move(expression));

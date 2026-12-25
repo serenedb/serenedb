@@ -61,13 +61,13 @@ void ThrowCrossDatabaseReference(duckdb::ClientContext& context,
             entry.name.GetIdentifierName(), "\""));
 }
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound) {
   return irs::analysis::TokenizerPool::Get(db, BoundPoolKey(bound),
                                            [&] { return std::move(bound); });
 }
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db,
   const irs::analysis::BoundTokenizerOptions& bound) {
   return irs::analysis::TokenizerPool::Get(
@@ -90,7 +90,7 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
   permissions = info.permissions;
 }
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
+std::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
   duckdb::ClientContext& context, const duckdb::LogicalType& input,
   duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema) const {
   {
@@ -106,13 +106,13 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
   return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> TokenizerCatalogEntry::Bind(
+std::shared_ptr<irs::analysis::TokenizerPool> TokenizerCatalogEntry::Bind(
   duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
   return _tokenizer->Bind(context, input, &ParentSchema(context));
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateTokenizerInfo>();
+std::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
+  auto info = std::make_unique<duckdb::CreateTokenizerInfo>();
   info->SetQualifiedName(GetQualifiedName(name));
   info->features = std::to_underlying(GetFeatures().GetIndexFeatures());
   info->config = PackTokenizerOptions(Config());
@@ -138,10 +138,10 @@ duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
   return std::move(info);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> TokenizerCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> TokenizerCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<TokenizerCatalogEntry>(
+  return std::make_unique<TokenizerCatalogEntry>(
     catalog, ParentSchema(context), info->Cast<duckdb::CreateTokenizerInfo>());
 }
 

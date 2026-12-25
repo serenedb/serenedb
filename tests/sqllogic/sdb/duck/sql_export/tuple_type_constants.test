@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -27,9 +26,10 @@ SELECT
 	map([1],[row(7::SMALLINT, 'a''b')::TUPLE(SMALLINT,VARCHAR)]),
 	typeof(map([1],[row(7::SMALLINT, 'a''b')::TUPLE(SMALLINT,VARCHAR)]));
 ----
-(7, 'a\\'b')	TUPLE(SMALLINT, VARCHAR)	NULL	TUPLE(SMALLINT, VARCHAR)	()	TUPLE	(4,)	TUPLE(TINYINT)	[(7, 'a\\'b'), NULL, (7, 'a\\'b')]	TUPLE(SMALLINT, VARCHAR)[]	{}	TUPLE(SMALLINT, VARCHAR)[]	NULL	TUPLE(SMALLINT, VARCHAR)[]	[(7, 'a\\'b'), NULL]	TUPLE(SMALLINT, VARCHAR)[2]	{'quoted field': (7, 'a\\'b'), 'n': 2}	STRUCT("quoted field" TUPLE(SMALLINT, VARCHAR), n TINYINT)	{1=(7, 'a\\'b')}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))
+(7,a'b)	TUPLE(SMALLINT, VARCHAR)	NULL	TUPLE(SMALLINT, VARCHAR)	()	TUPLE	(4)	TUPLE(TINYINT)	{"(7,a'b)",NULL,"(7,a'b)"}	TUPLE(SMALLINT, VARCHAR)[]	{}	TUPLE(SMALLINT, VARCHAR)[]	NULL	TUPLE(SMALLINT, VARCHAR)[]	{"(7,a'b)",NULL}	TUPLE(SMALLINT, VARCHAR)[2]	("(7,a'b)",2)	STRUCT("quoted field" TUPLE(SMALLINT, VARCHAR), n TINYINT)	{"(1,\\"(7,a'b)\\")"}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))
 
-query
+# serened can't send a TYPE value to a client: https://github.com/serenedb/serenedb/issues/3715
+statement error
 SELECT
 	map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[]),
 	typeof(map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[])),
@@ -48,7 +48,8 @@ SELECT
 	{'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])},
 	typeof({'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])});
 ----
-()	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))	DECIMAL(13,4)	TYPE	TUPLE(SMALLINT, VARCHAR)	TYPE	TYPE	TYPE	NULL	TYPE	{SMALLINT,NULL}	TYPE[]	{}	TYPE[]	("TUPLE(SMALLINT, VARCHAR)[]")	STRUCT("type" TYPE)
+db error: ERROR: Type 'TYPE' is not supported
+
 
 # Keep the cast nodes visible for the SQL-form assertions.
 statement ok
@@ -57,12 +58,12 @@ PRAGMA disable_optimizer;
 query
 SELECT CAST(row('7')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 ----
-(7,)
+(7)
 
 query
 SELECT TRY_CAST(row('7')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 ----
-(7,)
+(7)
 
 statement error Could not convert
 SELECT CAST(row('bad')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
@@ -70,7 +71,7 @@ SELECT CAST(row('bad')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 query
 SELECT TRY_CAST(row('bad')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 ----
-(NULL,)
+()
 
 query
 SELECT CAST(NULL::TUPLE(VARCHAR) AS TUPLE(SMALLINT));

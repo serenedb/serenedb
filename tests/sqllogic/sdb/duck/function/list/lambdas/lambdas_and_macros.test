@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
 # description: Test mixing lambdas and macros
-
-statement ok
-SET lambda_syntax='DISABLE_SINGLE_ARROW'
 
 statement ok
 CREATE TABLE test AS SELECT range i FROM range(3);
@@ -24,7 +20,7 @@ CREATE MACRO list_contains_macro(x, y) AS (list_contains(x, y))
 query
 SELECT list_filter([[1, 2, 1], [1, 2, 3], [1, 1, 1]], lambda x: list_contains_macro(x, 3))
 ----
-{"{1,2,3}"}
+{{1,2,3}}
 
 statement ok
 CREATE MACRO macro_with_lambda(list, num) AS (list_transform(list, lambda x: x + num))
@@ -32,7 +28,7 @@ CREATE MACRO macro_with_lambda(list, num) AS (list_transform(list, lambda x: x +
 query
 SELECT list_filter([[1, 2], NULL, [3], [4, NULL]], lambda f: list_count(macro_with_lambda(f, 2)) > 1)
 ----
-{"{1,2}"}
+{{1,2}}
 
 # Test a case where the operator mismatch is only detected when using the macro.
 

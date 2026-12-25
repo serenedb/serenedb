@@ -1,16 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
+# serened sends a VARIANT to the client as JSON and writes a DECIMAL in it as to_json does, as DuckDB's variant_json_scalars test expects
 query rowsort
 select payload, id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
 ----
-42	4
+"hello"	3
+42.0	4
 NULL	7
-{1,2,3}	2
-hello	3
-t	5
-(30,alice)	1
-("(""{1,2}"")")	6
+[1.0,2.0,3.0]	2
+true	5
+{"age":30.0,"name":"alice"}	1
+{"x":{"y":[1.0,2.0]}}	6

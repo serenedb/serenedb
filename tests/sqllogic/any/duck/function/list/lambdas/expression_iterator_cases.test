@@ -1,10 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test the different possible cases of the expression iterator
 
 # these tests check the different cases of the expression iterator
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 
@@ -143,13 +143,14 @@ CREATE TABLE my_window (l integer[], g integer, o integer)
 statement ok
 INSERT INTO my_window VALUES ([1], 1, 1), ([1, NULL, 2], 1, 2), ([], 2, 3), (NULL, NULL, NULL), ([1, 2], 2, 4)
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT list(list_transform(l, lambda e: e + 1)) OVER (PARTITION BY g ORDER BY o)
+SELECT (list(list_transform(l, lambda e: e + 1)) OVER (PARTITION BY g ORDER BY o))::TEXT[]
 FROM my_window
 ORDER BY ALL
 ----
-{{}}
-{{},{2,3}}
-{{2}}
-{{2},{2,NULL,3}}
+{[2]}
+{[2],"[2, NULL, 3]"}
+{[]}
+{[],"[2, 3]"}
 {NULL}

@@ -41,8 +41,11 @@ n
 2
 3
 
-statement ok
-PRAGMA sdb_reindex_by_id(999999);
+statement error
+REINDEX INDEX pgdc_missing_idx;
+----
+db error: ERROR: REINDEX is not supported by a postgres catalog
+
 
 statement ok
 USE ${__DATABASE__};

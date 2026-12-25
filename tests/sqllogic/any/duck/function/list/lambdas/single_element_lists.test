@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Lambdas over one-element lists and lambdas that capture dictionary vectors
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

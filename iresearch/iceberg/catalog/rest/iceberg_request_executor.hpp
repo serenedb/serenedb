@@ -1,8 +1,9 @@
 #pragma once
 
 #include "iresearch/iceberg/catalog/rest/iceberg_request_task.hpp"
-
-#include <chrono>
+#include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
 
 namespace duckdb {
 
@@ -15,10 +16,10 @@ public:
 	}
 
 	template <class REQUEST>
-	shared_ptr<IcebergRequestResult<typename REQUEST::Result>> Schedule(REQUEST request) {
-		auto result = make_shared_ptr<IcebergRequestResult<typename REQUEST::Result>>();
+	std::shared_ptr<IcebergRequestResult<typename REQUEST::Result>> Schedule(REQUEST request) {
+		auto result = std::make_shared<IcebergRequestResult<typename REQUEST::Result>>();
 		executor.ScheduleTask(
-		    make_uniq<IcebergRequestTask<REQUEST>>(executor, context, catalog, std::move(request), result));
+		    std::make_unique<IcebergRequestTask<REQUEST>>(executor, context, catalog, std::move(request), result));
 		return result;
 	}
 
@@ -33,6 +34,7 @@ public:
 	//! Wait without consuming, so callers can discard responses superseded by transaction-local state.
 	template <class RESULT>
 	void WaitUntilReady(IcebergRequestResult<RESULT> &result) {
+		InterruptFlag interrupted(&context.GetSchedulerAccount()->interrupts, result.lock);
 		while (true) {
 			context.InterruptCheck();
 			if (executor.HasError()) {
@@ -41,20 +43,21 @@ public:
 			if (result.IsReady()) {
 				return;
 			}
-			shared_ptr<Task> task;
+			std::shared_ptr<Task> task;
 			// With dedicated async workers, borrowing a request can block the caller after its awaited result
 			// is ready, leaving completed window slots unfilled. Help only when no async workers are available.
-			// Recheck on every iteration so reducing the pool to zero cannot strand queued requests.
 			if (TaskScheduler::QueryAsyncThreads(context) == 0 && executor.GetTask(task)) {
 				const auto task_result = task->Execute(TaskExecutionMode::PROCESS_ALL);
 				D_ASSERT(task_result != TaskExecutionResult::TASK_NOT_FINISHED);
-			} else {
+				continue;
+			}
+			absl::MutexLock guard(result.lock);
+			auto settled = [&]() {
+				return result.ready || interrupted.Raised();
+			};
+			if (!settled()) {
 				TaskScheduler::BlockingScope blocking;
-				unique_lock<mutex> guard(result.lock);
-				auto ready = [&]() {
-					return result.ready;
-				};
-				result.lock.AwaitWithTimeout(absl::Condition(&ready), absl::Milliseconds(50));
+				result.lock.Await(absl::Condition(&settled));
 			}
 		}
 	}

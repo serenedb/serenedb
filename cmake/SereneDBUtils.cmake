@@ -12,6 +12,23 @@ function(sdb_dir_compile_options dir)
     endforeach()
 endfunction()
 
+function(sdb_precompile_headers target header)
+    target_precompile_headers(${target} PRIVATE <${header}>)
+    target_compile_options(${target} PRIVATE "SHELL:-Xclang -fno-pch-timestamp")
+    if(APPLE)
+        return()
+    endif()
+    target_compile_options(
+        ${target}
+        PRIVATE
+            "SHELL:-Xclang -relocatable-pch"
+            "SHELL:-Xclang -isysroot -Xclang ."
+            -ffile-prefix-map=./=
+            -ffile-prefix-map=./${SDB_SOURCE_FROM_BUILD}=
+            -fdebug-prefix-map=./${SDB_SOURCE_FROM_BUILD}=${SDB_SOURCE_FROM_BUILD}
+    )
+endfunction()
+
 function(sdb_copy_by_hash source out_var)
     file(SHA256 ${CMAKE_SOURCE_DIR}/${source} hash)
     string(SUBSTRING ${hash} 0 16 hash)

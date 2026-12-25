@@ -86,6 +86,7 @@ add_library(
     search/compaction/merge_executor_test.cpp
 )
 
+sdb_precompile_headers(serenedb-tests tests/server/pch.h)
 target_link_libraries(
     serenedb-tests
     PUBLIC

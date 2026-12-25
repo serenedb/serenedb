@@ -42,11 +42,12 @@
 #include "geo_test_helpers.hpp"
 #include "tests_shared.hpp"
 
-using namespace irs;
+namespace irs {
+
 using namespace analysis;
 using namespace irs::geo;
 
-namespace irs::tests {
+namespace tests {
 
 template<typename Owner>
 inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
@@ -57,7 +58,7 @@ inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
     {.input = input, .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
-}  // namespace irs::tests
+}  // namespace tests
 namespace {
 
 class WkbBuilder {
@@ -2047,3 +2048,5 @@ TEST(GeoJsonTokenizerTest, native_fill_matches_pull) {
     }
   }
 }
+
+}  // namespace irs

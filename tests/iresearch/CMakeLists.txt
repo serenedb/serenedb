@@ -347,6 +347,7 @@ add_library(
     utils/wkb_parser_test.cpp
     utils/write_helpers.cpp
 )
+sdb_precompile_headers(iresearch-tests tests/iresearch/pch.hpp)
 target_link_libraries(
     iresearch-tests
     PUBLIC

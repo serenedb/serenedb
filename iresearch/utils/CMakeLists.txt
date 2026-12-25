@@ -45,6 +45,7 @@ set_source_files_properties(
         COMPILE_OPTIONS
             "${SDB_ARCH_BASELINE_FLAGS};-fno-sanitize=all;-fno-stack-protector;-fno-builtin"
         COMPILE_DEFINITIONS "SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>"
+        SKIP_PRECOMPILE_HEADERS ON
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(iresearch INTERFACE "LINKER:-e,SdbStart")

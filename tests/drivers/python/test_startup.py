@@ -180,6 +180,37 @@ def test_the_snapshot_is_private_and_the_wal_files_follow_the_umask(
         assert _mode(path) == 0o644, path
 
 
+def test_a_start_after_a_stop_does_not_read_the_whole_wal(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        counters = Path(f"/proc/{server.proc.pid}/io").read_text()
+    finally:
+        server.stop()
+    assert int(counters.split()[1]) < 8 << 20, counters
+
+
+def test_a_start_after_a_crash_clears_the_wal_behind_its_records(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    wal = datadir / "wal" / f"{0:016x}"
+    with wal.open("r+b") as file:
+        file.seek(-1, os.SEEK_END)
+        file.write(b"x")
+    _run_until_ready(datadir)
+    assert wal.read_bytes()[-1] == 0
+
+
 def test_trace_logging_shuts_down_cleanly(tmp_path: Path) -> None:
     server = _Server(tmp_path / "data", args=("--log_level=trace",))
     try:

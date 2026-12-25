@@ -18,7 +18,6 @@
 #include <cmath>
 #include <concepts>
 #include <limits>
-#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -29,23 +28,34 @@ namespace {
 
 using irs::FrequentItems;
 
-constexpr int64_t MAX_APPROX_K = FrequentItems::kMaxLimit;
-
 template <class T>
-struct ApproxTopKNumber {
+struct ApproxTopKNumbers {
 	static constexpr bool HAS_TEXT = false;
 	using Type = T;
 	using Bits = std::conditional_t<
 	    sizeof(T) == 1, uint8_t,
 	    std::conditional_t<sizeof(T) == 2, uint16_t, std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
 
-	struct Texts {
-		explicit Texts(const Vector &) {
+	ApproxTopKNumbers(const Vector &input, idx_t count) : ids(LogicalType::HASH, count) {
+		UnifiedVectorFormat format;
+		input.ToUnifiedFormat(format);
+		const auto values = UnifiedVectorFormat::GetData<T>(format);
+		const auto result = FlatVector::GetDataMutable<hash_t>(ids);
+		if (format.sel->IsSet()) {
+			for (idx_t i = 0; i < count; i++) {
+				result[i] = FrequentItems::IdOf(Encode(values[format.sel->get_index(i)]));
+			}
+		} else {
+			for (idx_t i = 0; i < count; i++) {
+				result[i] = FrequentItems::IdOf(Encode(values[i]));
+			}
 		}
-		string_t operator()(idx_t) const {
-			return string_t(uint32_t(0));
-		}
-	};
+		FlatVector::SetSize(ids, count);
+	}
+
+	string_t Text(idx_t) const {
+		return string_t(uint32_t(0));
+	}
 
 	static uint64_t Encode(T value) {
 		if constexpr (std::floating_point<T>) {
@@ -60,64 +70,85 @@ struct ApproxTopKNumber {
 		return std::bit_cast<T>(static_cast<Bits>(value));
 	}
 
-	static void Ids(const Vector &input, Vector &ids, idx_t count) {
-		UnifiedVectorFormat format;
-		input.ToUnifiedFormat(format);
-		const auto values = UnifiedVectorFormat::GetData<T>(format);
-		const auto result = FlatVector::GetDataMutable<hash_t>(ids);
-		if (format.sel->IsSet()) {
-			for (idx_t i = 0; i < count; i++) {
-				result[i] = FrequentItems::IdOf(Encode(values[format.sel->get_index(i)]));
-			}
-		} else {
-			for (idx_t i = 0; i < count; i++) {
-				result[i] = FrequentItems::IdOf(Encode(values[i]));
-			}
-		}
-	}
-
 	static T Get(const FrequentItems &items, uint32_t at) {
 		return Decode(FrequentItems::ValueOf(items.Id(at)));
 	}
 	static void Store(T value, Vector &result, idx_t row) {
 		FlatVector::GetDataMutable<T>(result)[row] = value;
 	}
+
+	Vector ids;
 };
 
-template <class FUNCTOR>
-struct ApproxTopKText {
+template <class T>
+struct ApproxTopKWideNumbers {
+	static constexpr bool HAS_TEXT = true;
+	using Type = T;
+
+	ApproxTopKWideNumbers(const Vector &input, idx_t count) : ids(LogicalType::HASH, count) {
+		input.ToUnifiedFormat(format);
+		VectorOperations::Hash(input, ids, count);
+	}
+
+	string_t Text(idx_t row) const {
+		const auto value = UnifiedVectorFormat::GetData<T>(format) + format.sel->get_index(row);
+		return string_t(const_char_ptr_cast(value), sizeof(T));
+	}
+
+	static T Get(const FrequentItems &items, uint32_t at) {
+		return Load<T>(const_data_ptr_cast(items.Text(at).GetData()));
+	}
+	static void Store(T value, Vector &result, idx_t row) {
+		FlatVector::GetDataMutable<T>(result)[row] = value;
+	}
+
+	UnifiedVectorFormat format;
+	Vector ids;
+};
+
+struct ApproxTopKTexts {
 	static constexpr bool HAS_TEXT = true;
 	using Type = string_t;
 
-	class Texts {
-	public:
-		explicit Texts(const Vector &input_p) : input(input_p), encoded(FUNCTOR::CreateExtraState()) {
-		}
-		string_t operator()(idx_t row) {
-			if (!prepared) {
-				prepared.emplace(Vector::Ref(input));
-				FUNCTOR::PrepareData(*prepared, encoded, format);
-			}
-			return UnifiedVectorFormat::GetData<string_t>(format)[format.sel->get_index(row)];
-		}
+	explicit ApproxTopKTexts(idx_t count) : ids(LogicalType::HASH, count) {
+	}
 
-	private:
-		const Vector &input;
-		decltype(FUNCTOR::CreateExtraState()) encoded;
-		std::optional<Vector> prepared;
-		UnifiedVectorFormat format;
-	};
-
-	static void Ids(const Vector &input, Vector &ids, idx_t count) {
-		VectorOperations::Hash(input, ids, count);
+	string_t Text(idx_t row) const {
+		return UnifiedVectorFormat::GetData<string_t>(format)[format.sel->get_index(row)];
 	}
 
 	static string_t Get(const FrequentItems &items, uint32_t at) {
 		return items.Text(at);
 	}
-	static void Store(string_t value, Vector &result, idx_t row) {
-		FUNCTOR::template HistogramFinalize<string_t>(value, result, row);
+
+	UnifiedVectorFormat format;
+	Vector ids;
+};
+
+struct ApproxTopKStrings : ApproxTopKTexts {
+	ApproxTopKStrings(const Vector &input, idx_t count) : ApproxTopKTexts(count) {
+		input.ToUnifiedFormat(format);
+		VectorOperations::Hash(input, ids, count);
 	}
+
+	static void Store(string_t value, Vector &result, idx_t row) {
+		HistogramStringFunctor::HistogramFinalize<string_t>(value, result, row);
+	}
+};
+
+struct ApproxTopKSortKeys : ApproxTopKTexts {
+	ApproxTopKSortKeys(const Vector &input, idx_t count)
+	    : ApproxTopKTexts(count), values(Vector::Ref(input)), keys(LogicalType::BLOB) {
+		HistogramGenericFunctor::PrepareData(values, keys, format);
+		VectorOperations::Hash(keys, ids, count);
+	}
+
+	static void Store(string_t value, Vector &result, idx_t row) {
+		HistogramGenericFunctor::HistogramFinalize<string_t>(value, result, row);
+	}
+
+	Vector values;
+	Vector keys;
 };
 
 struct ApproxTopKCodes {
@@ -167,8 +198,8 @@ uint32_t ApproxTopKLimit(const VectorIterator<int64_t> &limits, idx_t row) {
 	if (limit <= 0) {
 		throw InvalidInputException("Invalid input for approx_top_k: k value must be > 0");
 	}
-	if (limit >= MAX_APPROX_K) {
-		throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
+	if (limit >= FrequentItems::kMaxLimit) {
+		throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", FrequentItems::kMaxLimit);
 	}
 	return UnsafeNumericCast<uint32_t>(limit);
 }
@@ -195,11 +226,9 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 	const auto &input = inputs[0];
 	std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
 	const auto valid = input.Validity().ValidRows(nullptr, count, rows.data());
-	Vector id_vector(LogicalType::HASH, count);
-	VALUES::Ids(input, id_vector, count);
-	typename VALUES::Texts texts(input);
+	const VALUES values(input, count);
 
-	const auto ids = id_vector.Values<hash_t>();
+	const auto ids = values.ids.template Values<hash_t>();
 	const auto limits = inputs[1].Values<int64_t>();
 	const auto states = state_vector.Values<FrequentItems *>();
 	for (idx_t first = 0; first < valid; first += PREFETCH_ROWS) {
@@ -214,7 +243,7 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 			}
 			const auto id = ids[row].GetValue();
 			if (!state.TryAdd(id, 1)) {
-				state.Admit(id, 1, texts(row), aggr_input.allocator);
+				state.Admit(id, 1, values.Text(row), aggr_input.allocator);
 			}
 		}
 	}
@@ -229,11 +258,9 @@ void ApproxTopKClusterUpdate(Vector inputs[], AggregateInputData &aggr_input, id
 	const auto constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	const auto validity = input.Validity();
 	const ApproxTopKCodes codes(input);
-	Vector id_vector(LogicalType::HASH, count);
-	VALUES::Ids(input, id_vector, count);
-	const auto ids = FlatVector::GetData<hash_t>(id_vector);
+	const VALUES values(input, count);
+	const auto ids = FlatVector::GetData<hash_t>(values.ids);
 	const auto limits = inputs[1].Values<int64_t>();
-	typename VALUES::Texts texts(input);
 
 	std::array<sel_t, STANDARD_VECTOR_SIZE> valid_rows;
 	for (const auto &run : clustered.runs()) {
@@ -252,7 +279,7 @@ void ApproxTopKClusterUpdate(Vector inputs[], AggregateInputData &aggr_input, id
 		}
 		const auto add = [&](idx_t row, uint64_t weight) {
 			if (!state.TryAdd(ids[row], weight)) {
-				state.Admit(ids[row], weight, texts(row), arena);
+				state.Admit(ids[row], weight, values.Text(row), arena);
 			}
 		};
 		if (constant) {
@@ -260,7 +287,7 @@ void ApproxTopKClusterUpdate(Vector inputs[], AggregateInputData &aggr_input, id
 		} else if (codes.FitIn(row_count)) {
 			codes.Visit(rows, row_count, add);
 		} else {
-			state.Add(ids, rows, row_count, texts, arena);
+			state.Add(ids, rows, row_count, [&](idx_t row) { return values.Text(row); }, arena);
 		}
 	}
 }
@@ -407,16 +434,15 @@ template <class VALUES>
 class ApproxTopKImport {
 public:
 	ApproxTopKImport(const Vector &values_p, const Vector &counts_p, const Vector &tail_p)
-	    : id_vector(LogicalType::HASH, std::max<idx_t>(values_p.size(), 1)), texts(values_p),
-	      validity(values_p.Validity()), counts(counts_p.Values<uint64_t>()), tail(tail_p.Values<uint64_t>()) {
-		VALUES::Ids(values_p, id_vector, values_p.size());
-		id_vector.ToUnifiedFormat(ids);
+	    : values(values_p, values_p.size()), ids(values.ids.template Values<hash_t>()), validity(values_p.Validity()),
+	      counts(counts_p.Values<uint64_t>()), tail(tail_p.Values<uint64_t>()) {
 	}
 
 	void Read(uint64_t limit, const list_entry_t &value_entry, const list_entry_t &tail_entry, FrequentItems &state,
 	          ArenaAllocator &arena) {
 		if (limit > FrequentItems::kMaxLimit) {
-			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", limit, MAX_APPROX_K);
+			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", limit,
+			                            FrequentItems::kMaxLimit);
 		}
 		if (limit == 0) {
 			throw InvalidInputException("Invalid approx_top_k state - k must be > 0");
@@ -453,11 +479,11 @@ public:
 				    "Invalid approx_top_k state - the state values must be ordered by descending count");
 			}
 			previous = count;
-			const auto id = UnifiedVectorFormat::GetData<hash_t>(ids)[ids.sel->get_index(at)];
+			const auto id = ids[at].GetValueUnsafe();
 			if (state.Contains(id)) {
 				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
 			}
-			state.Restore(id, count, texts(at), arena);
+			state.Restore(id, count, values.Text(at), arena);
 		}
 	}
 
@@ -482,9 +508,8 @@ private:
 		return used;
 	}
 
-	Vector id_vector;
-	UnifiedVectorFormat ids;
-	typename VALUES::Texts texts;
+	const VALUES values;
+	VectorIterator<hash_t> ids;
 	VectorValidityIterator validity;
 	VectorIterator<uint64_t> counts;
 	VectorIterator<uint64_t> tail;
@@ -534,43 +559,49 @@ void SetApproxTopKValues(BoundAggregateFunction &function) {
 
 void SetApproxTopKType(BoundAggregateFunction &function, const LogicalType &type) {
 	if (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::BLOB) {
-		SetApproxTopKValues<ApproxTopKText<HistogramStringFunctor>>(function);
+		SetApproxTopKValues<ApproxTopKStrings>(function);
 		return;
 	}
 	switch (type.InternalType()) {
 	case PhysicalType::BOOL:
 	case PhysicalType::INT8:
-		SetApproxTopKValues<ApproxTopKNumber<int8_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<int8_t>>(function);
 		break;
 	case PhysicalType::INT16:
-		SetApproxTopKValues<ApproxTopKNumber<int16_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<int16_t>>(function);
 		break;
 	case PhysicalType::INT32:
-		SetApproxTopKValues<ApproxTopKNumber<int32_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<int32_t>>(function);
 		break;
 	case PhysicalType::INT64:
-		SetApproxTopKValues<ApproxTopKNumber<int64_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<int64_t>>(function);
+		break;
+	case PhysicalType::INT128:
+		SetApproxTopKValues<ApproxTopKWideNumbers<hugeint_t>>(function);
 		break;
 	case PhysicalType::UINT8:
-		SetApproxTopKValues<ApproxTopKNumber<uint8_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<uint8_t>>(function);
 		break;
 	case PhysicalType::UINT16:
-		SetApproxTopKValues<ApproxTopKNumber<uint16_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<uint16_t>>(function);
 		break;
 	case PhysicalType::UINT32:
-		SetApproxTopKValues<ApproxTopKNumber<uint32_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<uint32_t>>(function);
 		break;
 	case PhysicalType::UINT64:
-		SetApproxTopKValues<ApproxTopKNumber<uint64_t>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<uint64_t>>(function);
+		break;
+	case PhysicalType::UINT128:
+		SetApproxTopKValues<ApproxTopKWideNumbers<uhugeint_t>>(function);
 		break;
 	case PhysicalType::FLOAT:
-		SetApproxTopKValues<ApproxTopKNumber<float>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<float>>(function);
 		break;
 	case PhysicalType::DOUBLE:
-		SetApproxTopKValues<ApproxTopKNumber<double>>(function);
+		SetApproxTopKValues<ApproxTopKNumbers<double>>(function);
 		break;
 	default:
-		SetApproxTopKValues<ApproxTopKText<HistogramGenericFunctor>>(function);
+		SetApproxTopKValues<ApproxTopKSortKeys>(function);
 		break;
 	}
 }
@@ -597,7 +628,7 @@ std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) 
 
 AggregateFunction ApproxTopKFun::GetFunction() {
 	using OP = ApproxTopKOperation;
-	using VALUES = ApproxTopKText<HistogramGenericFunctor>;
+	using VALUES = ApproxTopKSortKeys;
 	AggregateFunction fun("approx_top_k", {}, LogicalType::LIST(LogicalType::ANY),
 	                      AggregateFunction::StateSize<FrequentItems>,
 	                      AggregateFunction::StateInitialize<FrequentItems, OP>, ApproxTopKUpdate<VALUES>,

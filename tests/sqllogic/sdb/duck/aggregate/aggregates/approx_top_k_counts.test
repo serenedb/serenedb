@@ -76,6 +76,22 @@ SELECT approx_top_k(v, 3), approx_top_k(v::FLOAT, 3) FROM (VALUES (0.0::DOUBLE),
 ----
 {NaN,0,1.5}	{NaN,0,1.5}
 
+# values that look alike stay apart
+query
+SELECT approx_top_k(v, 3)::TEXT FROM (VALUES ([]::INTEGER[]), ([NULL]), ([NULL]), (NULL), (NULL), (NULL), ([1])) t(v);
+----
+[[NULL], [], [1]]
+
+query
+SELECT approx_top_k(v::HUGEINT, 3), approx_top_k(v::DECIMAL(38, 0), 3), approx_count_distinct(v::HUGEINT) FROM (VALUES (0), (-1), (-1), (1)) t(v);
+----
+{-1,0,1}	{-1,0,1}	3
+
+query
+SELECT approx_top_k(to_months(i) + to_days(i), 2), approx_count_distinct(to_months(i) + to_days(i)) FROM (VALUES (1), (2), (2), (3)) t(i);
+----
+{"2 mons 2 days","1 mon 1 day"}	3
+
 # long values from a stored column with few different ones
 statement ok
 CREATE TABLE pages AS SELECT i % 3 AS g, 'https://example.com/a/long/address/' || (i * i % 10) AS url FROM range(30000) r(i);

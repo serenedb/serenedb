@@ -352,12 +352,66 @@ Calculates the weighted average of all non-null values in `arg`, where each valu
 
 The table below shows the available approximate aggregate functions. [Approximate counts and percentiles](../../../analytics/analytical-sql.md#approximate-counts-and-percentiles) compares them with the exact functions on a table of sales.
 
-| Function                                              | Description                                                                                                                | Example                            |
-| :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- | :--------------------------------- |
-| `approx_count_distinct(x)`                            | Calculates the approximate count of distinct elements using HyperLogLog.                                                   | `approx_count_distinct(A)`         |
-| `approx_quantile(x, pos)`                             | Calculates the approximate quantile using T-Digest.                                                                        | `approx_quantile(A, 0.5)`          |
-| `approx_top_k(arg, k)`                                | Calculates a `LIST` of the `k` approximately most frequent values of `arg` using Filtered Space-Saving.                    |                                    |
+| Function | Description | Example |
+| :--- | :--- | :--- |
+| `approx_count_distinct(x)` | Calculates the approximate count of distinct non-`NULL` values. Up to 48 distinct values are counted exactly, and the typical error for more is about 2%. | `approx_count_distinct(A)` |
+| `approx_quantile(x, pos)` | Calculates the approximate quantile. The result is exact for up to 512 values. | `approx_quantile(A, 0.5)` |
+| [`approx_set(x)`](#sets-of-distinct-values) | Returns the set of distinct non-`NULL` values, to store, combine with other sets and count. | `approx_set(A)` |
+| `approx_top_k(arg, k)` | Calculates a `LIST` of the `k` approximately most frequent values of `arg`: the most frequent first, equally frequent ones in ascending order. The result is exact while `arg` has at most `4 * k` distinct values, or 256 if that is more. | `approx_top_k(A, 10)` |
 | `reservoir_quantile(x, quantile, sample_size = 8192)` | Calculates the approximate quantile using reservoir sampling, the sample size is optional and uses 8192 as a default size. | `reservoir_quantile(A, 0.5, 1024)` |
+
+### Sets of Distinct Values
+
+`approx_count_distinct` returns a number, and numbers for separate days don't add up: a visitor who comes on two days is counted twice. `approx_set` returns the set itself as a `BLOB`, which can be stored in a table, combined with other sets later and counted without reading the original rows again.
+
+| Function | Description |
+| :--- | :--- |
+| `approx_set(x)`, `approx_set(x, k)` | Aggregate: the set of distinct non-`NULL` values of `x`. `k` is a constant from 16 to 1048576, 4096 by default. |
+| `approx_set_union_agg(set)` | Aggregate: the union of the sets of all rows, ignoring `NULL`. |
+| `approx_set_count(set)` | The number of values in `set`. |
+| `approx_set_union(set1, set2)` | The values in either set, as a set. |
+| `approx_set_intersect(set1, set2)` | The values in both sets, as a set. |
+| `approx_set_except(set1, set2)` | The values of `set1` that are not in `set2`, as a set. |
+| `approx_set_jaccard(set1, set2)` | The share of the values of either set that are in both, from 0 to 1, or `NULL` if both sets are empty. |
+
+This table keeps one set of visitors per day:
+
+<SqlLogicTest id="reference/sql/functions/aggregates/approx_set" />
+
+It answers how many different visitors came over any period:
+
+<SqlLogicTest id="reference/sql/functions/aggregates/approx_set_union_agg" />
+
+And how many came on both days, or on the first day only:
+
+<SqlLogicTest id="reference/sql/functions/aggregates/approx_set_intersect" />
+
+A set of up to `k` values is exact. A count of a larger one has a typical error of `1 / sqrt(k)`, which is 1.6% for the default `k`. A larger `k` makes sets more accurate, and a set takes up to about `8 * k` bytes, 33 kB for the default.
+
+An intersection or a difference of large sets is less accurate than the sets themselves. Its typical error is `sqrt(result * union / k)` values: with the default `k`, an intersection of 1,000 values from a union of 1 million is typically off by about 500.
+
+Combine only sets of values of the same type. An aggregate without non-`NULL` values returns an empty set, whose count is 0. A `BLOB` that is not a set fails with an error that starts with `Invalid sketch`.
+
+### Stored Aggregate States
+
+`EXPORT_STATE` after an aggregate function returns its state instead of its result. States can be stored in a table and combined later, so a result over a long period is computed from the states of its parts without reading the original rows again.
+
+| Syntax | Description |
+| :--- | :--- |
+| `aggregate(...) EXPORT_STATE` | The state of the aggregate function. |
+| `combine_aggr(state)` | Aggregate: the combined state of all rows. |
+| `combine(state1, state2)` | The combined state of two states. |
+| `finalize(state)` | The result of the aggregate function for a state. |
+
+This table keeps a state for the median page load time of every hour:
+
+<SqlLogicTest id="reference/sql/functions/aggregates/export_state" />
+
+The median over all hours can't be computed from the hourly medians, but it can from their states:
+
+<SqlLogicTest id="reference/sql/functions/aggregates/combine_aggr" />
+
+Only states of the same aggregate function with the same argument types can be combined. `EXPORT_STATE` works with approximate aggregates and with exact ones such as `avg`, `min`, `max`, `sum` and `stddev_samp`.
 
 ## Statistical Aggregates
 

@@ -563,3 +563,79 @@ GROUP BY ALL;
 ----
 zero_count	positive_offset	positive_bucket_counts	p50
 1	0	{2,0,2}	1.681793
+
+# DOCS_TEST: approx_set
+
+statement ok
+CREATE TABLE visits (day DATE, visitor INTEGER);
+
+statement ok
+INSERT INTO visits VALUES
+    (DATE '2026-03-01', 1),
+    (DATE '2026-03-01', 2),
+    (DATE '2026-03-01', 2),
+    (DATE '2026-03-02', 2),
+    (DATE '2026-03-02', 3),
+    (DATE '2026-03-02', 4);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE daily_visitors AS
+SELECT day, approx_set(visitor) AS visitors
+FROM visits
+GROUP BY day;
+
+# DOCS_TEST: approx_set_union_agg
+# DOCS_TEST_BODY
+
+query
+SELECT approx_set_count(approx_set_union_agg(visitors)) AS visitors
+FROM daily_visitors
+WHERE day BETWEEN DATE '2026-03-01' AND DATE '2026-03-07';
+----
+visitors
+4
+
+# DOCS_TEST: approx_set_intersect
+# DOCS_TEST_BODY
+
+query
+SELECT approx_set_count(approx_set_intersect(a.visitors, b.visitors)) AS both_days,
+       approx_set_count(approx_set_except(a.visitors, b.visitors)) AS first_day_only
+FROM daily_visitors a, daily_visitors b
+WHERE a.day = DATE '2026-03-01' AND b.day = DATE '2026-03-02';
+----
+both_days	first_day_only
+1	1
+
+# DOCS_TEST: export_state
+
+statement ok
+CREATE TABLE page_loads (hour TIMESTAMP, ms INTEGER);
+
+statement ok
+INSERT INTO page_loads VALUES
+    (TIMESTAMP '2026-03-01 10:00:00', 120),
+    (TIMESTAMP '2026-03-01 10:00:00', 150),
+    (TIMESTAMP '2026-03-01 10:00:00', 900),
+    (TIMESTAMP '2026-03-01 11:00:00', 140),
+    (TIMESTAMP '2026-03-01 11:00:00', 2000);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE hourly_loads AS
+SELECT hour, approx_quantile(ms, 0.5) EXPORT_STATE AS state
+FROM page_loads
+GROUP BY hour;
+
+# DOCS_TEST: combine_aggr
+# DOCS_TEST_BODY
+
+query
+SELECT finalize(combine_aggr(state)) AS median
+FROM hourly_loads;
+----
+median
+150

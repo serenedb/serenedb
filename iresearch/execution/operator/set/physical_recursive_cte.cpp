@@ -411,11 +411,9 @@ public:
 		while (candidates.Scan(scan_state, input)) {
 			ExtractKeys(input);
 			keys.Hash(hashes);
-			cardinality.Update(hashes);
+			irs::distinct::Insert(distinct_keys, hashes);
 		}
-		const auto distinct_upper_bound =
-		    LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) * static_cast<double>(cardinality.Count()));
-		if (distinct_upper_bound < sampled_candidate_count / 4) {
+		if (irs::distinct::UpperBound(distinct_keys) < sampled_candidate_count / 4) {
 			return RecursiveCTELocalPreaggregationDecision::PREAGGREGATE;
 		}
 		// Keep sampling across vector boundaries, but bound the extra hashing for unique streams.
@@ -428,7 +426,7 @@ public:
 	}
 
 	void ResetClassification() {
-		cardinality = HyperLogLog();
+		distinct_keys = {};
 		sampled_candidate_count = 0;
 	}
 
@@ -477,7 +475,7 @@ private:
 	DataChunk payload;
 	DataChunk input;
 	Vector hashes;
-	HyperLogLog cardinality;
+	irs::distinct::Sketch distinct_keys {};
 	idx_t sampled_candidate_count = 0;
 };
 
@@ -756,17 +754,15 @@ bool RecursiveCTEState::ShouldPreaggregateUsingKeyUpdates(idx_t candidate_count)
 	if (op.working_table->Count() >= candidate_count) {
 		return false;
 	}
-	HyperLogLog key_cardinality;
+	irs::distinct::Sketch distinct_keys {};
 	const auto group_limit = candidate_count / 4;
 	ColumnDataScanState sample_scan_state;
 	intermediate_table.InitializeScan(sample_scan_state);
 	while (intermediate_table.Scan(sample_scan_state, update_rows)) {
 		ExtractUsingKeyKeys(update_rows);
 		distinct_rows.Hash(preaggregation_hashes);
-		key_cardinality.Update(preaggregation_hashes);
-		const auto distinct_upper_bound =
-		    LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) * static_cast<double>(key_cardinality.Count()));
-		if (distinct_upper_bound >= group_limit) {
+		irs::distinct::Insert(distinct_keys, preaggregation_hashes);
+		if (irs::distinct::UpperBound(distinct_keys) >= group_limit) {
 			return false;
 		}
 	}

@@ -73,7 +73,7 @@ Without `QUALIFY`, the condition needs a subquery around the query. [`WINDOW` an
 
 ## Approximate counts and percentiles
 
-On large inputs, `approx_count_distinct` counts distinct values faster than `count(DISTINCT ...)`, and its result can be off by several percent. On this table, the two differ by half a percent:
+On large inputs, `approx_count_distinct` counts distinct values faster than `count(DISTINCT ...)`, and its result can be off by a few percent:
 
 <SqlLogicTest id="analytics/analytical-sql/approx_count" />
 

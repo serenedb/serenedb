@@ -66,7 +66,7 @@ SinkNextBatchType SortStrategy::NextBatch(ExecutionContext &context, OperatorSin
 	return SinkNextBatchType::READY;
 }
 
-void SortStrategy::RegisterHyperLogLog(LocalSinkState &, ParallelHyperLogLogLocalState &) const {
+void SortStrategy::RegisterPartitionCounter(LocalSinkState &, PartitionCounter &) const {
 	// NOP for all but HashedSort
 }
 

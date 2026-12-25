@@ -53,15 +53,47 @@ statement ok
 create  table t as select range a, mod(range,10) b from range(2000);
 
 query
-SELECT COUNT( a),approx_count_distinct(a),approx_count_distinct(b) from t
+SELECT COUNT( a),approx_count_distinct(a) BETWEEN 1780 AND 2220,approx_count_distinct(b) from t
 ----
-2000	2034	10
+2000	t	10
 
 query
-SELECT approx_count_distinct(a) from t group by a %2 order by all;
+SELECT approx_count_distinct(a) BETWEEN 890 AND 1110 from t group by a %2 order by all;
 ----
-975
-1033
+t
+t
+
+# few distinct values are counted exactly
+query
+SELECT count(*), count(*) FILTER (WHERE estimate = n)
+FROM (SELECT n, approx_count_distinct(i % 48) AS estimate FROM range(1, 49) s(n), range(96) r(i) WHERE i % 48 < n GROUP BY n);
+----
+48	48
+
+# groups of every size stay close to the exact count
+query
+SELECT count(*), count(*) FILTER (WHERE abs(estimate - exact) > 0.2 * exact)
+FROM (SELECT g, approx_count_distinct(i) AS estimate, count(DISTINCT i) AS exact FROM range(1000) s(g), range(1000) r(i) WHERE i <= g GROUP BY g);
+----
+1000	0
+
+query
+SELECT approx_count_distinct(i) BETWEEN 890000 AND 1110000, approx_count_distinct('v' || i) BETWEEN 890000 AND 1110000 FROM range(1000000) r(i);
+----
+t	t
+
+# NULLs are not counted, wherever they are
+query
+SELECT approx_count_distinct(CASE WHEN i % 3 = 0 THEN i % 30 END), approx_count_distinct(CASE WHEN i % 3 = 0 THEN [i % 30] END), approx_count_distinct(NULLIF(i, i)) FROM range(10000) r(i);
+----
+10	10	0
+
+query
+SELECT g, approx_count_distinct(v) FROM (SELECT i % 3 AS g, CASE WHEN i % 2 = 0 THEN i % 12 END AS v FROM range(10000) r(i)) GROUP BY g ORDER BY g;
+----
+0	2
+1	2
+2	2
 
 query
 SELECT count(*) from t where a < 10;

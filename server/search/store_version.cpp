@@ -27,7 +27,6 @@
 #include <cmath>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/type_util.hpp>
-#include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
@@ -102,18 +101,17 @@ bool Attains(const duckdb::BaseStatistics& segment,
   }
 }
 
-uint64_t HeldRegisters(const duckdb::DistinctStatistics* segment,
-                       const duckdb::DistinctStatistics& table) {
-  static_assert(duckdb::HyperLogLog::M <= 64);
-  uint64_t held = 0;
+using Registers = std::vector<irs::distinct::Register>;
+
+Registers HeldRegisters(const duckdb::DistinctStatistics* segment,
+                        const duckdb::DistinctStatistics& table) {
   if (!segment) {
-    return held;
+    return {};
   }
-  for (duckdb::idx_t i = 0; i != duckdb::HyperLogLog::M; ++i) {
-    const auto max = table.log->GetRegister(i);
-    if (max != 0 && segment->log->GetRegister(i) == max) {
-      held |= uint64_t{1} << i;
-    }
+  auto held = irs::distinct::Reduce(segment->registers, table.registers.size());
+  for (size_t i = 0; i != held.size(); ++i) {
+    held[i] = irs::distinct::Aligned(
+      held[i], table.registers[i] >> irs::distinct::kHistoryBits);
   }
   return held;
 }
@@ -121,11 +119,11 @@ uint64_t HeldRegisters(const duckdb::DistinctStatistics* segment,
 struct Held {
   bool min = false;
   bool max = false;
-  uint64_t registers = 0;
+  Registers registers;
 };
 
 bool Any(const Held& held) noexcept {
-  return held.min || held.max || held.registers != 0;
+  return held.min || held.max || !held.registers.empty();
 }
 
 Held HeldBy(const irs::ColumnReader& column,
@@ -134,8 +132,21 @@ Held HeldBy(const irs::ColumnReader& column,
   return {
     .min = Attains(column.MergedStatistics(), merged, Bound::Min),
     .max = Attains(column.MergedStatistics(), merged, Bound::Max),
-    .registers = distinct ? HeldRegisters(column.Distinct(), *distinct) : 0,
+    .registers =
+      distinct ? HeldRegisters(column.Distinct(), *distinct) : Registers{},
   };
+}
+
+void Hold(Held& held, Held&& other) {
+  held.min = held.min || other.min;
+  held.max = held.max || other.max;
+  if (held.registers.empty()) {
+    held.registers = std::move(other.registers);
+    return;
+  }
+  for (size_t i = 0; i != other.registers.size(); ++i) {
+    held.registers[i] |= other.registers[i];
+  }
 }
 
 void Release(Held& held, const duckdb::BaseStatistics& other,
@@ -144,8 +155,17 @@ void Release(Held& held, const duckdb::BaseStatistics& other,
              const duckdb::DistinctStatistics* distinct) {
   held.min = held.min && !Attains(other, merged, Bound::Min);
   held.max = held.max && !Attains(other, merged, Bound::Max);
-  if (held.registers != 0) {
-    held.registers &= ~HeldRegisters(other_distinct, *distinct);
+  if (held.registers.empty() || !other_distinct) {
+    return;
+  }
+  const auto others = HeldRegisters(other_distinct, *distinct);
+  irs::distinct::Register left = 0;
+  for (size_t i = 0; i != others.size(); ++i) {
+    held.registers[i] &= ~others[i];
+    left |= held.registers[i];
+  }
+  if (left == 0) {
+    held.registers.clear();
   }
 }
 
@@ -159,7 +179,7 @@ void MergeColumn(const irs::ColumnReader& column,
   }
   if (const auto* segment = column.Distinct()) {
     if (!distinct) {
-      distinct = segment->Copy();
+      distinct = std::make_unique<duckdb::DistinctStatistics>(*segment);
     } else {
       distinct->Merge(*segment);
     }
@@ -293,12 +313,14 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       columns.reserve(prev_columns->size());
       for (const auto& [field, column] : *prev_columns) {
         columns.try_emplace(
-          field,
-          ColumnStatsEntry{
-            .merged = column.merged->ToUnique(),
-            .distinct = column.distinct ? column.distinct->Copy() : nullptr,
-            .docs = column.docs,
-          });
+          field, ColumnStatsEntry{
+                   .merged = column.merged->ToUnique(),
+                   .distinct = column.distinct
+                                 ? std::make_unique<duckdb::DistinctStatistics>(
+                                     *column.distinct)
+                                 : nullptr,
+                   .docs = column.docs,
+                 });
       }
       for (const auto& segment : removed) {
         RemoveColumns(columns, segment);
@@ -360,13 +382,11 @@ void StoreVersion::RecomputeLost(
     }
     const auto [at, fresh] = lost_at.try_emplace(field, lost.size());
     if (fresh) {
-      lost.push_back({.field = field, .stats = &stats, .held = held});
-      return;
+      lost.push_back(
+        {.field = field, .stats = &stats, .held = std::move(held)});
+    } else {
+      Hold(lost[at->second].held, std::move(held));
     }
-    auto& entry = lost[at->second].held;
-    entry.min = entry.min || held.min;
-    entry.max = entry.max || held.max;
-    entry.registers |= held.registers;
   };
   for (const auto& segment : removed) {
     for (const auto* column : segment.Columns()) {

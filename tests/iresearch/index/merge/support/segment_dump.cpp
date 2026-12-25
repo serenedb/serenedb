@@ -149,7 +149,7 @@ DumpColumn DumpOneColumn(const irs::SegmentReader& cs,
   irs::ReadContext ctx{cs};
   auto state = col.InitScan(ctx);
   const auto* stored = col.Distinct();
-  duckdb::DistinctStatistics rebuilt;
+  duckdb::DistinctStatistics rebuilt{stored ? stored->registers.size() : 0};
   duckdb::Vector hashes{duckdb::LogicalType::HASH, STANDARD_VECTOR_SIZE};
   for (uint64_t row = 0; row < col.RowCount();) {
     const auto take =

@@ -20,7 +20,7 @@ v
 connection other
 query
 SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(1000) t(i)) AS same FROM (
-    SELECT to_aggregate_state(NULL::STRUCT(precision UTINYINT, registers UTINYINT[]), 'approx_count_distinct', ['BIGINT']) s
+    SELECT to_aggregate_state(NULL::BLOB, 'approx_count_distinct', ['BIGINT']) s
     UNION ALL
     SELECT approx_count_distinct(i) EXPORT_STATE FROM range(1000) t(i)
 ) t;

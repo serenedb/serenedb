@@ -14,9 +14,9 @@
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/distinct_sketch.hpp"
 
 namespace duckdb {
 
@@ -256,10 +256,9 @@ public:
 	//! Skips lookups from here on out
 	void SkipLookups();
 	idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
-	//! Enable/disable HLL
-	void EnableHLL(bool enable);
-	//! Get HLL count
-	idx_t GetHLLUpperBound() const;
+	//! Enable/disable estimating the number of distinct groups
+	void EnableDistinctEstimate(bool enable);
+	idx_t GetDistinctUpperBound() const;
 
 	//! Executes the filter(if any) and update the aggregates
 	void Combine(GroupedAggregateHashTable &other);
@@ -342,10 +341,8 @@ private:
 	//! If true, we just append, skipping HT lookups
 	bool skip_lookups;
 	bool adopted_rows;
-	//! Whether to enable HLL counting the hashes
-	bool enable_hll;
-	//! The associated HLL
-	HyperLogLog hll;
+	bool estimate_distinct;
+	irs::distinct::Sketch distinct_groups {};
 
 	//! The active arena allocator used by the aggregates for their internal state
 	std::shared_ptr<ArenaAllocator> aggregate_allocator;

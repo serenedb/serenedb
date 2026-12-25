@@ -189,7 +189,7 @@ bool ExpressionContainsColumnRef(const Expression &root_expr) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(root_expr,
 	                                                              [&](const BoundColumnRefExpression &colref) {
 	// Here you have a filter on a single column in a table. Return a binding for the column
-	// being filtered on so the filter estimator knows what HLL count to pull
+	// being filtered on so the filter estimator knows what distinct count to pull
 #ifdef DEBUG
 		                                                              (void)colref.Depth();
 		                                                              D_ASSERT(colref.Depth() == 0);
@@ -838,7 +838,7 @@ void RelationManager::GetColumnBindingsFromExpression(const Expression &expressi
                                                       column_binding_set_t &column_bindings) {
 	if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		// Here you have a filter on a single column in a table. Return a binding for the column
-		// being filtered on so the filter estimator knows what HLL count to pull
+		// being filtered on so the filter estimator knows what distinct count to pull
 		auto &colref = expression.Cast<BoundColumnRefExpression>();
 		D_ASSERT(colref.Depth() == 0);
 		D_ASSERT(colref.Binding().table_index.IsValid());

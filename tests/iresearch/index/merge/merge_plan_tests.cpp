@@ -1562,12 +1562,12 @@ class SketchedCopyTest : public ColumnCopyTest {
       EXPECT_EQ(clean->Docs(), raw_rows);
       const auto* distinct = merged->Column(kNumber)->Distinct();
       ASSERT_NE(nullptr, distinct);
-      EXPECT_EQ(merged->Docs(), distinct->total_count.load());
+      EXPECT_EQ(merged->Docs(), distinct->total_count);
       auto actual = Dump(*merged);
       if (mode == irs::DistinctStats::Exact) {
-        EXPECT_EQ(merged->Docs(), distinct->sample_count.load());
+        EXPECT_EQ(merged->Docs(), distinct->sample_count);
       } else {
-        EXPECT_GT(merged->Docs(), distinct->sample_count.load());
+        EXPECT_GT(merged->Docs(), distinct->sample_count);
         for (auto& column : actual.columns) {
           column.sketch_matches_values = true;
         }

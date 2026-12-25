@@ -37,7 +37,6 @@
 #include <functional>
 #include <ranges>
 #include <type_traits>
-#include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -1316,8 +1315,7 @@ public:
 	//! Lock for managing this state
 	mutable absl::Mutex lock;
 
-	//! To estimate number of partitions
-	ParallelHyperLogLogGlobalState hll;
+	PartitionCounters partition_counters;
 	//! Check if we should flush once a thread's append count exceeds this value
 	std::atomic<idx_t> next_flush_check;
 	//! Closed states accept no more input, including while waiting for the previous flush
@@ -2534,13 +2532,8 @@ bool PartitionedCopyState::ShouldInitiateFlush(const idx_t &local_append_count) 
 		return true; // The implicit partition is always dense enough to flush
 	}
 
-	// Get counts from the HLL states
-	const auto merged_state = hll.GetMergedState();
-	auto [unique_count, total_count] = merged_state->GetCounts();
-	unique_count = std::max<idx_t>(unique_count, 1);
-
 	// If we have enough rows per partition on average, we can start flushing
-	return total_count / unique_count >= 2 * flush_threshold;
+	return partition_counters.RowsPerPartition() >= 2 * flush_threshold;
 }
 
 bool PartitionedCopyState::IsCombineComplete() const {
@@ -2814,8 +2807,8 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext &execution_context, Partit
 		}
 		if (joined_state) {
 			lstate.sort_strategy_local_state = sort_strategy->GetLocalSinkState(execution_context);
-			sort_strategy->RegisterHyperLogLog(*lstate.sort_strategy_local_state,
-			                                   lstate.current_state->hll.GetLocalState());
+			sort_strategy->RegisterPartitionCounter(*lstate.sort_strategy_local_state,
+			                                        lstate.current_state->partition_counters.AddThread());
 			lstate.append_count = 0;
 			return true;
 		}

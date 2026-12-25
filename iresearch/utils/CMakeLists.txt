@@ -9,6 +9,7 @@ target_sources(
         cpu_features.cpp
         crash_handler.cpp
         crypto_hash.cpp
+        distinct_sketch.cpp
         fsst.cpp
         fsst12.cpp
         huge_page_allocator.cpp

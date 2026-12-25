@@ -228,3 +228,71 @@ count	count
 
 statement ok
 DROP TABLE dc_s
+
+# --- 8. Statistics collected under different modes count together ---------
+statement ok
+CREATE TABLE dc_m (pk INTEGER PRIMARY KEY, v BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+CREATE INDEX dc_m_idx ON dc_m USING inverted(pk) INCLUDE (v included (distinct = 'sampled'))
+
+statement ok
+INSERT INTO dc_m SELECT i, i % 500 FROM range(10000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) dc_m
+
+statement ok
+DROP INDEX dc_m_idx
+
+statement ok
+CREATE INDEX dc_m_idx ON dc_m USING inverted(pk) INCLUDE (v included (distinct = 'exact'))
+
+statement ok
+INSERT INTO dc_m SELECT i, i % 1000 FROM range(10000, 30000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) dc_m
+
+query
+SELECT (stats(v)).approx_unique::BIGINT BETWEEN 750 AND 1250 AS ok FROM dc_m_idx LIMIT 1;
+----
+ok
+t
+
+statement ok
+VACUUM (COMPACT_TABLE) dc_m
+
+query
+SELECT (stats(v)).approx_unique::BIGINT BETWEEN 750 AND 1250 AS ok FROM dc_m_idx LIMIT 1;
+----
+ok
+t
+
+# --- 9. Values that left the table stop counting ---------------------------
+statement ok
+INSERT INTO dc_m SELECT i, 1000 + i FROM range(30000, 40000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) dc_m
+
+query
+SELECT (stats(v)).approx_unique::BIGINT BETWEEN 8500 AND 13500 AS ok FROM dc_m_idx LIMIT 1;
+----
+ok
+t
+
+statement ok
+DELETE FROM dc_m WHERE v >= 1000
+
+statement ok
+VACUUM (COMPACT_TABLE) dc_m
+
+query
+SELECT (stats(v)).approx_unique::BIGINT BETWEEN 750 AND 1250 AS ok FROM dc_m_idx LIMIT 1;
+----
+ok
+t
+
+statement ok
+DROP TABLE dc_m

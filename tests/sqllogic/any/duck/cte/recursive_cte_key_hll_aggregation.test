@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: Recursive CTEs with USING KEY and aggregations. Aggregations use HyperLogLog and must therefore be excluded from the test suite when HASH_ZERO=1 is set.
+# description: Recursive CTEs with USING KEY and aggregations. The aggregate counts distinct hashes and must therefore be excluded from the test suite when HASH_ZERO=1 is set.
 
 statement ok
 create table customers (id integer, cname varchar);

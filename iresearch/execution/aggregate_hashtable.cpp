@@ -71,7 +71,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
                                                      TupleDataValidityType group_validity)
     : BaseAggregateHashTable(context_p, allocator, aggregate_objects_p, std::move(payload_types_p)), context(context_p),
       radix_bits(radix_bits), count(0), capacity(0), sink_count(0), skip_lookups(false), adopted_rows(false),
-      enable_hll(false), aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)), state(*aggregate_allocator) {
+      estimate_distinct(false), aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)),
+      state(*aggregate_allocator) {
 	state.owner = this;
 	state.initialized = true;
 	clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
@@ -362,13 +363,13 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[], const idx_t max_co
 	return found;
 }
 
-void GroupedAggregateHashTable::EnableHLL(bool enable) {
-	enable_hll = enable;
+void GroupedAggregateHashTable::EnableDistinctEstimate(bool enable) {
+	estimate_distinct = enable;
 }
 
-idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
-	D_ASSERT(enable_hll);
-	return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) * static_cast<double>(hll.Count()));
+idx_t GroupedAggregateHashTable::GetDistinctUpperBound() const {
+	D_ASSERT(estimate_distinct);
+	return irs::distinct::UpperBound(distinct_groups);
 }
 
 void GroupedAggregateHashTable::Resize(idx_t size) {
@@ -1269,8 +1270,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 
 	if (skip_lookups) {
 		D_ASSERT(!state.new_group_rows);
-		if (enable_hll) {
-			hll.Update(group_hashes_v);
+		if (estimate_distinct) {
+			irs::distinct::Insert(distinct_groups, group_hashes_v);
 		}
 		// Just appending now
 		const auto own_row_locations = Vector::Ref(chunk_state.row_locations);
@@ -1385,11 +1386,11 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 			state.new_group_rows[i] = addresses[new_groups_out.get_index_unsafe(i)];
 		}
 	}
-	if (enable_hll && new_group_count != 0) {
+	if (estimate_distinct && new_group_count != 0) {
 		if (2 * new_group_count > chunk_size) {
-			hll.Update(group_hashes_v);
+			irs::distinct::Insert(distinct_groups, group_hashes_v);
 		} else {
-			hll.Update(group_hashes_v, new_groups_out, new_group_count);
+			irs::distinct::Insert(distinct_groups, group_hashes_v, new_groups_out.data(), new_group_count);
 		}
 	}
 	count += new_group_count;
@@ -2032,8 +2033,8 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	sink_count = 0;
 	lookup_count = 0;
 	skip_lookups = false;
-	enable_hll = false;
-	hll = HyperLogLog();
+	estimate_distinct = false;
+	distinct_groups = {};
 	state.dict_state.dictionary_id.clear();
 
 	// Compute effective capacity based on the previous iteration's actual group count.

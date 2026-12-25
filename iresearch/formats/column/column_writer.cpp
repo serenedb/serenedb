@@ -587,7 +587,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   _meta.type = _type;
   _meta.compression_level = _options.codec_params.compression_level;
   if (_options.distinct != DistinctStats::None) {
-    _meta.distinct = std::make_shared<duckdb::DistinctStatistics>();
+    _meta.distinct = MakeDistinct(_options.distinct);
   }
   OpenRowGroup();
   if (options.distinct != DistinctStats::None || deferred) {
@@ -1196,6 +1196,13 @@ void ColumnWriter::SetDistinct(
   std::shared_ptr<duckdb::DistinctStatistics> distinct) {
   _meta.distinct = std::move(distinct);
   _options.distinct = DistinctStats::None;
+}
+
+std::unique_ptr<duckdb::DistinctStatistics> MakeDistinct(DistinctStats mode) {
+  SDB_ASSERT(mode != DistinctStats::None);
+  return std::make_unique<duckdb::DistinctStatistics>(
+    mode == DistinctStats::Exact ? distinct::kPreciseRegisters
+                                 : distinct::kSketchRegisters);
 }
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,

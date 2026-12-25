@@ -42,7 +42,7 @@ private:
 };
 
 static bool IsReliableDistinctCount(DistinctCountSource source) {
-	return source == DistinctCountSource::HLL || source == DistinctCountSource::EXACT;
+	return source == DistinctCountSource::SKETCH || source == DistinctCountSource::EXACT;
 }
 
 static void UpdateMaxDistinctCount(optional_idx &target, idx_t distinct_count) {
@@ -948,7 +948,7 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
 	auto relation_id = set->relations[0];
 	//! Initialize the distinct count for all columns used in joins with the current relation.
 	for (idx_t i = 0; i < stats.columns.size(); i++) {
-		//! for every column used in a filter in the relation, get the distinct count via HLL, or assume it to be
+		//! for every column used in a filter in the relation, get the estimated distinct count, or assume it to be
 		//! the cardinality
 		// Update the relation_to_tdom set with the estimated distinct count (or tdom) calculated above
 		auto key = ColumnBinding(TableIndex(relation_id.index), ProjectionIndex(i));

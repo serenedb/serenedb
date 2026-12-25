@@ -11,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Counting Unique Results
 
-`approx_count_distinct` tells you how many distinct values a search matched without counting them one at a time. It reads the [inverted index](../../index.md) over a [full-text](../../../reference/sql/functions/search/full-text.md) filter and returns a HyperLogLog estimate on a fixed memory budget, so the cost holds steady whether the query matches ten documents or ten million. If you come from Elastic this is the cardinality aggregation.
+`approx_count_distinct` tells you how many distinct values a search matched without counting them one at a time. It reads the [inverted index](../../index.md) over a [full-text](../../../reference/sql/functions/search/full-text.md) filter and returns an estimate on a fixed memory budget, so the cost holds steady whether the query matches ten documents or ten million. If you come from Elastic this is the cardinality aggregation.
 
 A `products` table pairs a keyword `brand` with a tokenized `title`.
 

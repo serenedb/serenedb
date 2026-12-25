@@ -103,7 +103,7 @@ static idx_t GetMinMaxDistinctCount(const BaseStatistics &base_stats, idx_t base
 static DistinctCount GetDistinctCountFromStats(BaseStatistics &base_stats, idx_t base_table_cardinality) {
 	auto distinct_count = base_stats.GetDistinctCount();
 	if (distinct_count > 0) {
-		return DistinctCount(distinct_count, DistinctCountSource::HLL);
+		return DistinctCount(distinct_count, DistinctCountSource::SKETCH);
 	}
 	distinct_count = GetMinMaxDistinctCount(base_stats, base_table_cardinality);
 	if (distinct_count > 0) {

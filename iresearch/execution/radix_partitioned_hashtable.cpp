@@ -649,7 +649,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
 	ht->ResetForNewIteration(gstate.config.GetRadixBits());
 	if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
-		ht->EnableHLL(true);
+		ht->EnableDistinctEstimate(true);
 		adapted = false;
 	} else {
 		adapted = true;
@@ -774,7 +774,7 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 }
 
 static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
-	return std::min(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
+	return std::min(ht.GetDistinctUpperBound(), ht.GetMaterializedCount());
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState &gstate, const GroupedAggregateHashTable &ht,
@@ -802,22 +802,22 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	// Deduplicated count (affected by HT size)
 	const auto deduplicated_count = ht.GetMaterializedCount();
 	// Estimated unique count (unaffected by HT size)
-	const auto hll_count = UniqueCountBound(ht);
+	const auto unique_count = UniqueCountBound(ht);
 
-	// Compute actual deduplicated percentage and potential deduplicated count (estimated by hll)
+	// Compute actual deduplicated percentage and potential deduplicated percentage
 	const auto deduplicated_percentage = static_cast<double>(deduplicated_count) / static_cast<double>(sink_count);
-	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(sink_count);
-	if (MostlyUnique(gstate, ht, hll_count)) {
+	const auto unique_percentage = static_cast<double>(unique_count) / static_cast<double>(sink_count);
+	if (MostlyUnique(gstate, ht, unique_count)) {
 		// Almost everything is unique, skip lookups, just append, defer deduplication to GetData phase
 		ht.SkipLookups();
 		return;
 	}
 
-	const auto potential_increase_rate = deduplicated_percentage / hll_percentage;
+	const auto potential_increase_rate = deduplicated_percentage / unique_percentage;
 	if (potential_increase_rate > CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD) {
 		// We could be deduplicating a lot better, increase HT capacity
 		D_ASSERT(IsPowerOfTwo(RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD));
-		const auto new_capacity = std::min(GroupedAggregateHashTable::GetCapacityForCount(hll_count),
+		const auto new_capacity = std::min(GroupedAggregateHashTable::GetCapacityForCount(unique_count),
 		                                   RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 		lstate.local_sink_capacity = std::max(gstate.config.sink_capacity, new_capacity);
 		gstate.any_abandoned = true;
@@ -1095,8 +1095,8 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		lstate.local_sink_capacity = gstate.config.sink_capacity;
 		lstate.ht = CreateHT(context.client, lstate.local_sink_capacity, gstate.config.GetRadixBits());
 		if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
-			// Not using grow strategy, so we enable the HLL to potentially adapt later
-			lstate.ht->EnableHLL(true);
+			// Not using grow strategy, so we count the groups to potentially adapt later
+			lstate.ht->EnableDistinctEstimate(true);
 		} else {
 			// Using grow strategy, so won't ever adapt
 			lstate.adapted = true;
@@ -1142,7 +1142,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	// Decide whether we should adapt our strategy to the data
 	if (!lstate.adapted && lstate.ht->GetSinkCount() >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD) {
 		DecideAdaptation(gstate, lstate);
-		ht.EnableHLL(false); // Can be disabled now (costs 5-10% performance in worst case, single column distinct)
+		ht.EnableDistinctEstimate(false);
 		lstate.adapted = true;
 	}
 
@@ -1170,7 +1170,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		}
 		if (!lstate.adapted && !gstate.external && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
 			ht.SkipLookups();
-			ht.EnableHLL(false);
+			ht.EnableDistinctEstimate(false);
 			lstate.adapted = true;
 		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection

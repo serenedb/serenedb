@@ -8,11 +8,10 @@
 
 #pragma once
 
+#include "iresearch/common/sorting/partition_counter.hpp"
 #include "iresearch/common/sorting/sort.hpp"
 
 namespace duckdb {
-
-class ParallelHyperLogLogLocalState;
 
 class SortStrategy {
 public:
@@ -74,7 +73,7 @@ public:
 	using ChunkRows = std::vector<ChunkRow>;
 	virtual const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const = 0;
 
-	virtual void RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const;
+	virtual void RegisterPartitionCounter(LocalSinkState &local_state, PartitionCounter &counter) const;
 
 public:
 	//! The inserted data schema

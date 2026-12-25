@@ -6443,15 +6443,15 @@ TEST_F(ColumnReaderTest, DistinctStatistics) {
   ASSERT_NE(r.Column(kExact), nullptr);
   const auto* exact = r.Column(kExact)->Distinct();
   ASSERT_NE(exact, nullptr);
-  EXPECT_EQ(exact->total_count.load(), kRows);
-  EXPECT_EQ(exact->sample_count.load(), kRows);
+  EXPECT_EQ(exact->total_count, kRows);
+  EXPECT_EQ(exact->sample_count, kRows);
   EXPECT_TRUE(in_band(exact->GetCount())) << exact->GetCount();
   ASSERT_NE(r.Column(kSampled), nullptr);
   const auto* sampled = r.Column(kSampled)->Distinct();
   ASSERT_NE(sampled, nullptr);
-  EXPECT_EQ(sampled->total_count.load(), kRows);
-  EXPECT_GT(sampled->sample_count.load(), 0);
-  EXPECT_LT(sampled->sample_count.load(), kRows);
+  EXPECT_EQ(sampled->total_count, kRows);
+  EXPECT_GT(sampled->sample_count, 0);
+  EXPECT_LT(sampled->sample_count, kRows);
   EXPECT_TRUE(in_band(sampled->GetCount())) << sampled->GetCount();
 }
 

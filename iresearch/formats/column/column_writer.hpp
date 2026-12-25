@@ -52,6 +52,8 @@ namespace irs {
 
 class ColWriter;
 
+std::unique_ptr<duckdb::DistinctStatistics> MakeDistinct(DistinctStats mode);
+
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);

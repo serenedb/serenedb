@@ -946,7 +946,7 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(std::unique_ptr<Logica
 	auto key_stats = aggregate_stats ? aggregate_stats->GetColumnStats(aggregate_key) : nullptr;
 	if (!aggregate_stats || !key_stats ||
 	    (key_stats->distinct_count.source != DistinctCountSource::EXACT &&
-	     key_stats->distinct_count.source != DistinctCountSource::HLL)) {
+	     key_stats->distinct_count.source != DistinctCountSource::SKETCH)) {
 		return false;
 	}
 	const auto aggregate_cardinality = aggregate_stats->cardinality;

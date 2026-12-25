@@ -1,23 +1,25 @@
 #include "iresearch/storage/statistics/distinct_statistics.hpp"
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+
+#include <bit>
+#include <cmath>
 
 namespace duckdb {
 
-DistinctStatistics::DistinctStatistics() : log(std::make_unique<HyperLogLog>()), sample_count(0), total_count(0) {
-}
-
-DistinctStatistics::DistinctStatistics(std::unique_ptr<HyperLogLog> log, idx_t sample_count, idx_t total_count)
-    : log(std::move(log)), sample_count(sample_count), total_count(total_count) {
-}
-
-std::unique_ptr<DistinctStatistics> DistinctStatistics::Copy() const {
-	return std::make_unique<DistinctStatistics>(log->Copy(), sample_count, total_count);
+DistinctStatistics::DistinctStatistics(idx_t register_count) : registers(register_count) {
 }
 
 void DistinctStatistics::Merge(const DistinctStatistics &other) {
-	log->Merge(*other.log);
+	if (other.registers.size() < registers.size()) {
+		registers = irs::distinct::Reduce(registers, other.registers.size());
+	}
+	if (other.registers.size() == registers.size()) {
+		irs::distinct::Merge(registers, other.registers);
+	} else {
+		irs::distinct::Merge(registers, irs::distinct::Reduce(other.registers, registers.size()));
+	}
 	sample_count += other.sample_count;
 	total_count += other.total_count;
 }
@@ -48,8 +50,7 @@ void DistinctStatistics::Update(const Vector &new_data, idx_t count, Vector &has
 void DistinctStatistics::UpdateInternal(const Vector &new_data, idx_t count, Vector &hashes) {
 	sample_count += count;
 	VectorOperations::Hash(new_data, hashes, count);
-
-	log->Update(new_data, hashes);
+	irs::distinct::InsertValid(registers, new_data, hashes);
 }
 
 idx_t DistinctStatistics::GetCount() const {
@@ -57,16 +58,42 @@ idx_t DistinctStatistics::GetCount() const {
 		return 0;
 	}
 
-	double u = static_cast<double>(std::min<idx_t>(log->Count(), sample_count));
-	double s = static_cast<double>(sample_count.load());
-	double n = static_cast<double>(total_count.load());
+	const auto s = static_cast<double>(sample_count);
+	const auto n = static_cast<double>(total_count);
+	const auto u = std::min(irs::distinct::Estimate(registers), s);
 
 	// Assume this proportion of the the sampled values occurred only once
-	double u1 = pow(u / s, 2) * u;
+	const auto u1 = (u / s) * (u / s) * u;
 
 	// Estimate total uniques using Good Turing Estimation
-	idx_t estimate = LossyNumericCast<idx_t>(u + u1 / s * (n - s));
+	const auto estimate = static_cast<idx_t>(std::llround(u + u1 / s * (n - s)));
 	return std::min<idx_t>(estimate, total_count);
+}
+
+void DistinctStatistics::Serialize(Serializer &serializer) const {
+	serializer.WriteProperty<idx_t>(100, "sample_count", sample_count);
+	serializer.WriteProperty<idx_t>(101, "total_count", total_count);
+	serializer.WriteProperty<idx_t>(102, "register_count", registers.size());
+	serializer.WriteProperty(103, "registers", const_data_ptr_cast(registers.data()),
+	                         registers.size() * sizeof(irs::distinct::Register));
+}
+
+std::unique_ptr<DistinctStatistics> DistinctStatistics::Deserialize(Deserializer &deserializer) {
+	const auto sample_count = deserializer.ReadProperty<idx_t>(100, "sample_count");
+	const auto total_count = deserializer.ReadProperty<idx_t>(101, "total_count");
+	const auto register_count = deserializer.ReadProperty<idx_t>(102, "register_count");
+	if (!std::has_single_bit(register_count) || register_count > irs::distinct::kPreciseRegisters) {
+		throw SerializationException("Invalid distinct statistics: %llu registers", register_count);
+	}
+	auto result = std::make_unique<DistinctStatistics>(register_count);
+	result->sample_count = sample_count;
+	result->total_count = total_count;
+	deserializer.ReadProperty(103, "registers", data_ptr_cast(result->registers.data()),
+	                          register_count * sizeof(irs::distinct::Register));
+	if (!irs::distinct::IsValid(result->registers)) {
+		throw SerializationException("Invalid distinct statistics: a register is out of range");
+	}
+	return result;
 }
 
 } // namespace duckdb

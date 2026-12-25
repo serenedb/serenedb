@@ -172,7 +172,7 @@ class FixedFieldOptions final : public irs::IndexFieldOptions {
 //
 // IF THIS TEST FAILS, you have most likely given EqualOptions content-based
 // semantics. That is defensible on its own terms: IndexFieldOptions models only
-// *encodings* -- compression, IVF, hyperloglog, norms -- and says nothing about
+// *encodings* -- compression, IVF, statistics, norms -- and says nothing about
 // which fields are term-indexed, so two configs that differ only in their term
 // fields legitimately compare equal. The fix is NOT to relax this test. Give
 // sdb::search::MergedFieldOptions a monotonic config generation and override

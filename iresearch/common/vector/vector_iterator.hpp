@@ -43,6 +43,15 @@ public:
 	idx_t size() const {
 		return count;
 	}
+	idx_t ValidRows(const sel_t *sel, idx_t sel_count, sel_t *rows) const {
+		idx_t valid = 0;
+		for (idx_t i = 0; i < sel_count; i++) {
+			const auto row = sel ? sel[i] : UnsafeNumericCast<sel_t>(i);
+			rows[valid] = row;
+			valid += IsValid(row);
+		}
+		return valid;
+	}
 
 private:
 	UnifiedVectorFormat format;

@@ -2,7 +2,7 @@
     {
         "name": "approx_count_distinct",
         "parameters": "any",
-        "description": "Computes the approximate count of distinct elements using HyperLogLog.",
+        "description": "Computes the approximate count of distinct elements.",
         "example": "approx_count_distinct(A)",
         "type": "aggregate_function"
     },

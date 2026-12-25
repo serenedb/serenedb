@@ -3,11 +3,11 @@
 #include <array>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
+#include "iresearch/utils/distinct_sketch.hpp"
 
 namespace duckdb {
 

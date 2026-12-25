@@ -221,7 +221,7 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
   }
   auto& full = _full_distinct[chunk.data.GetBufferRef().get()];
   if (!full) {
-    full = std::make_unique<duckdb::DistinctStatistics>();
+    full = MakeDistinct(mode);
     UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes);
   }
   out.Merge(*full);
@@ -231,7 +231,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Make(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
   std::unique_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
-    distinct = std::make_unique<duckdb::DistinctStatistics>();
+    distinct = MakeDistinct(column.distinct);
     for (const auto& chunk : column.chunks) {
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
@@ -291,7 +291,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   std::unique_ptr<duckdb::DistinctStatistics> merged;
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
-    merged = std::make_unique<duckdb::DistinctStatistics>();
+    merged = MakeDistinct(distinct);
   }
   for (const auto& part : parts) {
     if (!part.column) {

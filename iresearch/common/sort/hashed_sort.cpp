@@ -6,7 +6,6 @@
 #include "iresearch/common/sorting/partition_key_tracker.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
@@ -462,8 +461,7 @@ public:
 	HashBinTracker hash_bins;
 	std::unique_ptr<PartitionKeyTracker> single_key_tracker;
 
-	//! (optional) HyperLogLog state
-	optional_ptr<ParallelHyperLogLogLocalState> hll;
+	optional_ptr<PartitionCounter> partition_counter;
 };
 
 HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, const HashedSort &hashed_sort)
@@ -560,9 +558,8 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 	auto &hash_vector = payload_chunk.data.back();
 	lstate.Hash(input_chunk, hash_vector);
 
-	// Update HLL state with hashes if necessary
-	if (lstate.hll) {
-		lstate.hll->Update(hash_vector);
+	if (lstate.partition_counter) {
+		lstate.partition_counter->Update(hash_vector);
 	}
 
 	auto &local_grouping = lstate.local_grouping;
@@ -828,9 +825,9 @@ std::unique_ptr<LocalSinkState> HashedSort::GetLocalSinkState(ExecutionContext &
 	return std::make_unique<HashedSortLocalSinkState>(context, *this);
 }
 
-void HashedSort::RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const {
+void HashedSort::RegisterPartitionCounter(LocalSinkState &local_state, PartitionCounter &counter) const {
 	auto &lstate = local_state.Cast<HashedSortLocalSinkState>();
-	lstate.hll = hll_state;
+	lstate.partition_counter = counter;
 }
 
 std::unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {

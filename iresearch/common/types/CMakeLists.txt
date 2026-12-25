@@ -16,7 +16,6 @@ add_library_unity(
   hugeint.cpp
   uhugeint.cpp
   uuid.cpp
-  hyperloglog.cpp
   interval.cpp
   list_segment.cpp
   selection_vector.cpp

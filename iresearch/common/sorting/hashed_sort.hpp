@@ -65,7 +65,7 @@ public:
 
 	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const override;
 
-	void RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const override;
+	void RegisterPartitionCounter(LocalSinkState &local_state, PartitionCounter &counter) const final;
 
 public:
 	//! The host's estimated row count

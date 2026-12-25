@@ -16,7 +16,7 @@
 
 namespace duckdb {
 
-enum class DistinctCountSource : uint8_t { CARDINALITY, MIN_MAX, HLL, EXACT };
+enum class DistinctCountSource : uint8_t { CARDINALITY, MIN_MAX, SKETCH, EXACT };
 
 struct DistinctCount {
 public:

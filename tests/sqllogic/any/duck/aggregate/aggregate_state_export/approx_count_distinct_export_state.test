@@ -2,45 +2,65 @@ show-column-names false
 
 control substitution on
 
-# description: Test EXPORT_STATE for approx_count_distinct - the HyperLogLog sketch is explicitly (de)serialized
+# description: Test EXPORT_STATE for approx_count_distinct
 
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# the exported state is the sketch itself, so finalizing it gives exactly the direct estimate
+# finalizing an exported state gives exactly the direct estimate
 query
-SELECT finalize(approx_count_distinct(i) EXPORT_STATE) = approx_count_distinct(i), approx_count_distinct(i) FROM range(100000) r(i);
+SELECT finalize(approx_count_distinct(i) EXPORT_STATE) = approx_count_distinct(i), approx_count_distinct(i) BETWEEN 89000 AND 111000 FROM range(100000) r(i);
 ----
-t	99467
+t	t
 
-# merging partial sketches takes the per-register maximum, which is what the direct sketch holds too
+# merged partial states estimate exactly what one pass over the rows estimates
 query
-SELECT finalize(combine_aggr(s)) FROM (SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(100000) r(i) GROUP BY i % 7);
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(100000) r(i))
+FROM (SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(100000) r(i) GROUP BY i % 7);
 ----
-99467
+t
 
 query
-SELECT finalize(combine_aggr(s)) FROM (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) EXPORT_STATE AS s FROM range(5000) r(i) GROUP BY i % 3);
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) FROM range(5000) r(i))
+FROM (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) EXPORT_STATE AS s FROM range(5000) r(i) GROUP BY i % 3);
 ----
-498
+t
 
-# the state stores the sketch's precision and its 2^precision registers
+# states of few and of many distinct values merge in any order
 query
-SELECT s.precision, len(s.registers), list_max(s.registers) BETWEEN 1 AND 55 FROM (
-    SELECT (approx_count_distinct(i) EXPORT_STATE)::STRUCT(precision UTINYINT, registers UTINYINT[]) s
-    FROM range(1000) t(i)
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(5000) r(i))
+FROM (SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(5000) r(i) GROUP BY CASE WHEN i < 2 THEN 0 WHEN i < 12 THEN 1 WHEN i < 60 THEN 2 ELSE 3 END);
+----
+t
+
+# a state grows with the number of distinct values up to a fixed size
+query
+SELECT n, octet_length(s::BLOB) FROM (SELECT n, approx_count_distinct(i) EXPORT_STATE AS s FROM (VALUES (1), (10), (48), (49), (5000)) v(n), range(5000) r(i) WHERE i < n GROUP BY n) ORDER BY n;
+----
+1	5
+10	41
+48	193
+49	1025
+5000	1025
+
+# equal sets of values export equal states, whatever the order of the rows
+query
+SELECT count(DISTINCT s::BLOB) FROM (
+    SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(40) r(i)
+    UNION ALL
+    SELECT approx_count_distinct(39 - i) EXPORT_STATE AS s FROM range(40) r(i)
 ) t;
 ----
-10	1024	t
+1
 
-# an empty sketch (no non-NULL input) exports all-zero registers and finalizes to zero, like the aggregate itself
+# a state without values finalizes to zero, like the aggregate itself
 query
-SELECT finalize(s), list_max(s::STRUCT(precision UTINYINT, registers UTINYINT[]).registers) FROM (
+SELECT finalize(s), octet_length(s::BLOB) FROM (
     SELECT approx_count_distinct(x) EXPORT_STATE s FROM (SELECT NULL::INTEGER AS x FROM range(10))
 ) t;
 ----
-0	0
+0	1
 
 query
 SELECT finalize(approx_count_distinct(i) EXPORT_STATE) FROM (SELECT 1 AS i WHERE false) t;
@@ -49,7 +69,7 @@ SELECT finalize(approx_count_distinct(i) EXPORT_STATE) FROM (SELECT 1 AS i WHERE
 
 # combine_aggr across groups, including an empty state
 query
-SELECT finalize(combine_aggr(s)) FROM (
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(100000) r(i)) FROM (
     SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(0, 50000) t(i)
     UNION ALL
     SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM range(50000, 100000) t(i)
@@ -57,58 +77,59 @@ SELECT finalize(combine_aggr(s)) FROM (
     SELECT approx_count_distinct(i) EXPORT_STATE AS s FROM (SELECT 1 AS i WHERE false) t
 ) t;
 ----
-99467
+t
 
-# a hand-built all-zero sketch is an empty state
+# a NULL state finalizes to NULL (as for every aggregate) and is imported as an empty state when combined
 query
-SELECT finalize(to_aggregate_state({'precision': 10, 'registers': list_resize([]::UTINYINT[], 1024, 0)}, 'approx_count_distinct', ['BIGINT']));
-----
-0
-
-# a NULL state finalizes to NULL (as for every aggregate) and is imported as an empty sketch when combined
-query
-SELECT finalize(to_aggregate_state(NULL::STRUCT(precision UTINYINT, registers UTINYINT[]), 'approx_count_distinct', ['BIGINT']));
+SELECT finalize(to_aggregate_state(NULL::BLOB, 'approx_count_distinct', ['BIGINT']));
 ----
 NULL
 
 query
 SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(1000) t(i)) FROM (
-    SELECT to_aggregate_state(NULL::STRUCT(precision UTINYINT, registers UTINYINT[]), 'approx_count_distinct', ['BIGINT']) s
+    SELECT to_aggregate_state(NULL::BLOB, 'approx_count_distinct', ['BIGINT']) s
     UNION ALL
     SELECT approx_count_distinct(i) EXPORT_STATE FROM range(1000) t(i)
 ) t;
 ----
 t
 
+query
+SELECT finalize(to_aggregate_state(from_hex('01')::BLOB, 'approx_count_distinct', ['BIGINT'])), finalize(to_aggregate_state(from_hex('01' || repeat('00', 1024))::BLOB, 'approx_count_distinct', ['BIGINT']));
+----
+0	0
+
 # malformed states are rejected
-statement error the state fields cannot be NULL
-SELECT finalize(to_aggregate_state({'precision': NULL, 'registers': list_resize([]::UTINYINT[], 1024, 0)}, 'approx_count_distinct', ['BIGINT']));
+statement error a value runs past the end of its bytes
+SELECT finalize(to_aggregate_state(from_hex('')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
-statement error expected precision 10, got 4
-SELECT finalize(to_aggregate_state({'precision': 4, 'registers': list_resize([]::UTINYINT[], 16, 0)}, 'approx_count_distinct', ['BIGINT']));
+statement error unknown format
+SELECT finalize(to_aggregate_state(from_hex('02')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
-statement error expected 1024 registers, got 3
-SELECT finalize(to_aggregate_state({'precision': 10, 'registers': [1, 2, 3]::UTINYINT[]}, 'approx_count_distinct', ['BIGINT']));
+statement error a value runs past the end of its bytes
+SELECT finalize(to_aggregate_state(from_hex('010100')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
-statement error the registers cannot be NULL
-SELECT finalize(to_aggregate_state({'precision': 10, 'registers': list_resize([]::UTINYINT[], 1024, NULL)}, 'approx_count_distinct', ['BIGINT']));
+statement error a value is out of range
+SELECT finalize(to_aggregate_state(from_hex('0100000000')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
-# a register holds the position of the first set bit of a 54-bit hash remainder, so it is at most 55
-statement error register value 56 exceeds 55
-SELECT finalize(to_aggregate_state({'precision': 10, 'registers': list_resize([]::UTINYINT[], 1024, 56)}, 'approx_count_distinct', ['BIGINT']));
+statement error unexpected size
+SELECT finalize(to_aggregate_state(from_hex('01' || repeat('01000000', 49))::BLOB, 'approx_count_distinct', ['BIGINT']));
+
+statement error a register is out of range
+SELECT finalize(to_aggregate_state(from_hex('01' || repeat('ff', 1024))::BLOB, 'approx_count_distinct', ['BIGINT']));
 
 # a state written through Parquet is re-typed with to_aggregate_state and merges as before
 statement ok
 COPY (SELECT i % 7 AS g, approx_count_distinct(i) EXPORT_STATE AS s FROM range(100000) r(i) GROUP BY g) TO '${__TEST_DIR__}/approx_count_distinct_states.parquet' (FORMAT PARQUET);
 
 query
-SELECT finalize(combine_aggr(to_aggregate_state(s, 'approx_count_distinct', ['BIGINT']))) FROM '${__TEST_DIR__}/approx_count_distinct_states.parquet';
+SELECT finalize(combine_aggr(to_aggregate_state(s, 'approx_count_distinct', ['BIGINT']))) = (SELECT approx_count_distinct(i) FROM range(100000) r(i)) FROM '${__TEST_DIR__}/approx_count_distinct_states.parquet';
 ----
-99467
+t
 
 query
-SELECT g, finalize(to_aggregate_state(s, 'approx_count_distinct', ['BIGINT'])) FROM '${__TEST_DIR__}/approx_count_distinct_states.parquet' ORDER BY g LIMIT 3;
+SELECT count(*), count(*) FILTER (WHERE stored = direct)
+FROM (SELECT g, finalize(to_aggregate_state(s, 'approx_count_distinct', ['BIGINT'])) AS stored FROM '${__TEST_DIR__}/approx_count_distinct_states.parquet') a
+JOIN (SELECT i % 7 AS g, approx_count_distinct(i) AS direct FROM range(100000) r(i) GROUP BY i % 7) b USING (g);
 ----
-0	13844
-1	14708
-2	13965
+7	7

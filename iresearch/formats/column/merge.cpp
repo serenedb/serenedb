@@ -755,7 +755,7 @@ class ColumnMerger::DistinctMerger {
     if (_mode == DistinctStats::None) {
       return;
     }
-    _distinct = std::make_shared<duckdb::DistinctStatistics>();
+    _distinct = MakeDistinct(_mode);
     _reused.resize(merger._sources.size());
     for (size_t input = 0; input != _reused.size(); ++input) {
       if (merger.ReusesDistinct(column, input)) {

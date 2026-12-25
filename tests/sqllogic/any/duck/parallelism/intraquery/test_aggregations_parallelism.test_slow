@@ -98,11 +98,11 @@ or_result	and_result
 t	f
 
 query rowsort
-select approx_count_distinct(a) AS approx_count_distinct, approx_count_distinct(b) AS approx_count_distinct from t group by b%2;
+select approx_count_distinct(a) BETWEEN 44500 AND 55500 AS a_ok, approx_count_distinct(b) AS approx_count_distinct from t group by b%2;
 ----
-approx_count_distinct	approx_count_distinct
-46980	5
-49177	5
+a_ok	approx_count_distinct
+t	5
+t	5
 
 query
 select arg_min(b,a) AS arg_min, arg_max(b,a) AS arg_max from t;

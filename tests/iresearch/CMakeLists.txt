@@ -97,7 +97,6 @@ add_library(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/cast_operators_tests.cpp
     duckdb/common_tests.cpp
-    duckdb/hyperloglog_tests.cpp
     duckdb/memory_file_system_tests.cpp
     duckdb/memory_tests.cpp
     duckdb/number_text_tests.cpp
@@ -300,6 +299,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/distinct_sketch_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp

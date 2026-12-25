@@ -170,13 +170,13 @@ class IcebergSink final : public catalog::RemoteSink {
     }
     SDB_ASSERT(_scan || deleted == 0);
     auto call = catalog::CallOf(_context, *_session.State().server);
-    _session.ChangeTable(call, _table, [&](IcebergChange& change)
-                                         ABSL_NO_THREAD_SAFETY_ANALYSIS {
-      for (auto& [file, rows] : _deleted.Get()) {
-        Delete(change, file, std::move(rows));
-      }
-      change.AddRows(_context, Operation(), std::move(_files));
-    });
+    _session.ChangeTable(
+      call, _table, [&](IcebergChange& change) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+        for (auto& [file, rows] : _deleted.Get()) {
+          Delete(change, file, std::move(rows));
+        }
+        change.AddRows(_context, Operation(), std::move(_files));
+      });
     return changed;
   }
 
@@ -213,9 +213,8 @@ class IcebergSink final : public catalog::RemoteSink {
     auto& files = duckdb::FileSystem::GetFileSystem(_context);
     const auto end = file.rfind(files.PathSeparator(file));
     if (end == std::string::npos) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("Cannot create valid file path for delete file"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                      ERR_MSG("Cannot create valid file path for delete file"));
     }
     return files.JoinPath(
       std::string_view{file}.substr(0, end),
@@ -246,10 +245,9 @@ class IcebergSink final : public catalog::RemoteSink {
                    roaring::api::roaring64_bitmap_t& rows,
                    duckdb::IcebergDataFile& deletes) {
     auto puffin = duckdb::IcebergDeletionVector::ToPuffinFile(rows, file);
-    const auto handle =
-      duckdb::FileSystem::GetFileSystem(_context).OpenFile(
-        deletes.file_path, duckdb::FileOpenFlags::FILE_FLAGS_WRITE |
-                             duckdb::FileOpenFlags::FILE_FLAGS_FILE_CREATE);
+    const auto handle = duckdb::FileSystem::GetFileSystem(_context).OpenFile(
+      deletes.file_path, duckdb::FileOpenFlags::FILE_FLAGS_WRITE |
+                           duckdb::FileOpenFlags::FILE_FLAGS_FILE_CREATE);
     handle->Write(puffin.bytes.data(), puffin.bytes.size());
     handle->Close();
     deletes.file_size_in_bytes = static_cast<int64_t>(puffin.bytes.size());
@@ -308,8 +306,7 @@ class IcebergSink final : public catalog::RemoteSink {
     IcebergManifestEntry entry;
     entry.status = duckdb::IcebergManifestEntryStatusType::ADDED;
     auto& deletes = entry.data_file;
-    deletes.content =
-      duckdb::IcebergManifestEntryContentType::POSITION_DELETES;
+    deletes.content = duckdb::IcebergManifestEntryContentType::POSITION_DELETES;
     deletes.file_format = vectors ? "puffin" : "parquet";
     deletes.file_path = NextTo(file, deletes.file_format);
     deletes.record_count = static_cast<int64_t>(
@@ -323,8 +320,8 @@ class IcebergSink final : public catalog::RemoteSink {
       WritePositions(file, *rows, deletes);
     }
     const auto name = Value::BLOB_RAW(std::string_view{file});
-    deletes.lower_bounds.emplace(Files::FILENAME_FIELD_ID, name);
-    deletes.upper_bounds.emplace(Files::FILENAME_FIELD_ID, name);
+    deletes.lower_bounds.emplace(Files::DELETE_FILE_PATH_FIELD_ID, name);
+    deletes.upper_bounds.emplace(Files::DELETE_FILE_PATH_FIELD_ID, name);
     deletes.referenced_data_file = file;
     auto partition = _scan->GetScanPlanner().GetPartitionForDataFile(file);
     deletes.partition_info = std::move(partition.fields);

@@ -6,6 +6,7 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/arrow/ipc/codecs.hpp"
@@ -117,7 +118,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	}
 	// A remote file pays a round trip per read, so its name says whether it is a stream
 	if (remote) {
-		if (absl::EndsWith(file_reader.handle->GetPath(), ".arrows")) {
+		if (ParseFileNameExtensions(FileNameForRead(file_reader.handle->GetPath(), context)).format == "arrows") {
 			return false;
 		}
 	} else {

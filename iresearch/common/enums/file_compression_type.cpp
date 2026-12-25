@@ -1,6 +1,7 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/path.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
@@ -81,8 +82,24 @@ std::string CompressionExtensionFromType(const FileCompressionType &type) {
 }
 
 std::string_view FilePathWithoutQuery(std::string_view path) {
-	if (Path::IsRemote(path) || path.starts_with("file:/")) {
+	if (path.starts_with("http://") || path.starts_with("https://") || path.starts_with("hf://") ||
+	    path.starts_with("file:/") || path.starts_with("git://")) {
 		return path.substr(0, path.find_first_of("?#"));
+	}
+	return path;
+}
+
+std::string_view FileNameForRead(std::string_view path, QueryContext context) {
+	if (context.Valid() && path.contains('?') && (path.starts_with("s3://") || path.starts_with("gs://") ||
+	    path.starts_with("gcs://") || path.starts_with("r2://"))) {
+		bool parameters = false;
+		bool compatibility = false;
+		auto client = context.GetClientContext();
+		client->TryGetCurrentSetting("s3_enable_deprecated_url_parameters", parameters);
+		client->TryGetCurrentSetting("s3_url_compatibility_mode", compatibility);
+		if (parameters && !compatibility) {
+			return path.substr(0, path.find('?'));
+		}
 	}
 	return path;
 }

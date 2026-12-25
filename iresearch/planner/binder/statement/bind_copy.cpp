@@ -915,11 +915,11 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 	// An expression source (e.g. getvariable()) only resolves to a path here, so the
 	// parse-time format guess can be wrong (it defaults to "text" for an unknown path).
 	// Re-derive from the resolved extension when the user didn't specify a format. Limit
-	// this to a just-resolved path expression: a concrete path is already resolved at
-	// parse, and a format plan re-binding its rewritten statement (e.g. JSON COPY routed
-	// through the CSV writer) relies on the format it set surviving this pass.
-	if (resolved_path_expression && info.is_format_auto_detected) {
-		auto derived = ParseFileNameExtensions(info.file_path).format;
+	// this to a just-resolved path expression or a URL whose query is stripped according
+	// to the S3 settings. Otherwise a rewritten COPY could lose its format on rebind.
+	const auto source_name = FileNameForRead(info.file_path, context);
+	if ((resolved_path_expression || source_name != info.file_path) && info.is_format_auto_detected) {
+		auto derived = ParseFileNameExtensions(source_name).format;
 		if (!derived.empty()) {
 			info.format = derived;
 		}

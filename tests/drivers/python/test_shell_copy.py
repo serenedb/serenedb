@@ -113,6 +113,15 @@ def test_arrow_without_end_marker(tmp_path: Path) -> None:
             assert result.returncode != 0 and b"truncated" in result.stderr
 
 
+def test_json_directory_with_compressed_files(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_text('{"id":1}')
+    (tmp_path / "b.JSON.GZ").write_bytes(gzip.compress(b'{"id":2}'))
+    (tmp_path / "ignore.json.bak").write_text('invalid')
+    result = _run_shell(f"SELECT sum(id) FROM read_json('{tmp_path}');",
+                        extra_args=["-X", "-A", "-t"])
+    assert result.stdout.strip() == "3", result.stderr
+
+
 def test_json_union_with_limited_file_descriptors(tmp_path: Path) -> None:
     resource = pytest.importorskip("resource")
     for i in range(120):

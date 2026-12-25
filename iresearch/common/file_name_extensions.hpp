@@ -24,6 +24,7 @@
 #include <cstring>
 
 #include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/query_context.hpp"
 
 namespace duckdb {
 
@@ -34,6 +35,7 @@ struct FileNameExtensions {
 
 DUCKDB_API std::string_view FilePathWithoutQuery(std::string_view path);
 DUCKDB_API std::string_view FilePathWithoutCompression(std::string_view path);
+DUCKDB_API std::string_view FileNameForRead(std::string_view path, QueryContext context);
 DUCKDB_API FileNameExtensions ParseFileNameExtensions(std::string_view path);
 DUCKDB_API FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof = true);
 

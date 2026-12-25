@@ -70,6 +70,7 @@
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
@@ -2048,21 +2049,10 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 		function_map[".avro"] = "read_avro";
 		function_map[".xlsx"] = "read_xlsx";
 
-		std::vector<std::string> compression_suffixes {"", ".gz", ".zst"};
-
-		for (auto &entry : function_map) {
-			for (auto &compression_suffix : compression_suffixes) {
-				auto suffix = entry.first + compression_suffix;
-				if (absl::EndsWith(file_name, suffix)) {
-					function = entry.second;
-					break;
-				}
-			}
-			if (!function.empty()) {
-				break;
-			}
-		}
-		if (function.empty()) {
+		auto it = function_map.find("." + duckdb::ParseFileNameExtensions(file_name).format);
+		if (it != function_map.end()) {
+			function = it->second;
+		} else {
 			// fallback to read_csv
 			function = "read_csv";
 		}

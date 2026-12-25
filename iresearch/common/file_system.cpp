@@ -1,4 +1,5 @@
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/checksum.hpp"
@@ -914,11 +915,13 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(const std::string &patte
 			if (input.extension.empty()) {
 				throw InternalException("FALLBACK_GLOB requires an extension to be specified");
 			}
-			std::string new_pattern = JoinPath(JoinPath(pattern, "**"), absl::StrCat("*.", input.extension));
-			result = GlobFileList(new_pattern, FileGlobOptions::ALLOW_EMPTY);
-			if (!result->IsEmpty()) {
+			auto files = GlobFiles(JoinPath(JoinPath(pattern, "**"), "*"), FileGlobOptions::ALLOW_EMPTY);
+			std::erase_if(files, [&](const OpenFileInfo &file) {
+				return ParseFileNameExtensions(file.path).format != input.extension;
+			});
+			if (!files.empty()) {
 				// we found files by globbing the target as if it was a directory - return them
-				return result;
+				return std::make_unique<SimpleMultiFileList>(std::move(files));
 			}
 		}
 		if (!input.AllowsEmpty()) {

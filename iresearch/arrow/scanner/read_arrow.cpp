@@ -31,7 +31,7 @@ struct ReadArrowStream : ArrowTableFunction {
 
 	static std::unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 		auto table_name = ReplacementScan::GetFullPath(input);
-		if (!ReplacementScan::CanReplace(table_name, {"arrows", "arrow"})) {
+		if (!ReplacementScan::CanReplace(FileNameForRead(table_name, context), {"arrows", "arrow"})) {
 			return nullptr;
 		}
 

@@ -586,7 +586,7 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 //===--------------------------------------------------------------------===//
 std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
+	if (!ReplacementScan::CanReplace(FileNameForRead(table_name, context), {"parquet"})) {
 		return nullptr;
 	}
 	auto table_function = std::make_unique<TableFunctionRef>();

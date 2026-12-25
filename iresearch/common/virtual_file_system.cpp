@@ -61,35 +61,14 @@ FileSystem &VirtualFileSystem::GetDefaultFileSystem() {
 }
 
 optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(const FileCompressionType &compression,
-                                                                                const std::string &filepath,
-                                                                                bool temporary_output) {
+                                                                                const std::string &filepath) {
 	const idx_t count = compression_system_count;
-	auto resolved = compression;
-	// For auto-detection, check whether any registered compression filesystem can handle this file.
-	if (resolved.IsAutoDetect()) {
-		auto lower_path = absl::AsciiStrToLower(FilePathWithoutQuery(filepath));
-		if (temporary_output && absl::EndsWith(lower_path, ".tmp")) {
-			// strip .tmp
-			lower_path = lower_path.substr(0, lower_path.length() - 4);
-		}
-		for (idx_t i = 0; i < count; i++) {
-			auto file_system = compression_systems[i].file_system.load();
-			if (file_system && file_system->CanHandleFile(lower_path)) {
-				return file_system;
-			}
-		}
-		if (!IsFileCompressed(lower_path, FileCompressionType::ZSTD)) {
-			// no applicable compression filesystem was found - consider the file uncompressed
-			return nullptr;
-		}
-		// the file looks zstd-compressed but zstd is not registered - fall through to raise an error below
-		resolved = FileCompressionType::ZSTD;
-	}
+	auto resolved = compression.IsAutoDetect() ? ParseFileNameExtensions(filepath).compression : compression;
 	if (resolved.IsUncompressed()) {
 		return nullptr;
 	}
 
-	// An explicit compression type was requested - look it up in the registry.
+	// The compression type is known - look it up in the registry.
 	for (idx_t i = 0; i < count; i++) {
 		auto &compression_system = compression_systems[i];
 		auto file_system = compression_system.file_system.load();
@@ -132,7 +111,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 		const bool fifo = file_handle->GetType() == FileType::FILE_TYPE_FIFO;
 		if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
 			auto candidate = file_handle->IsAnonymousInput() ? FileCompressionType::AUTO_DETECT
-			                                                : ParseFileNameExtensions(file.path).compression;
+			                                                : ParseFileNameExtensions(FileNameForRead(file.path, context)).compression;
 			compression = FileCompressionType::UNCOMPRESSED;
 			if (!candidate.IsUncompressed()) {
 				if (fifo || !file_handle->CanSeek()) {
@@ -152,7 +131,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 		if (fifo) {
 			file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
 		}
-		auto compression_filesystem = FindCompressionFileSystem(compression, file.path, flags.OpenForWriting());
+		auto compression_filesystem = FindCompressionFileSystem(compression, file.path);
 		if (compression_filesystem) {
 			file_handle =
 			    compression_filesystem->OpenCompressedFile(context, std::move(file_handle), flags.OpenForWriting());

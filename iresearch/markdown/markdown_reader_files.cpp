@@ -26,12 +26,6 @@ namespace duckdb {
 // Markdown File Name Recognition
 //===--------------------------------------------------------------------===//
 
-//! The final component of a path, i.e. everything after the last separator.
-static std::string PathFileName(const std::string &path) {
-	auto sep_pos = path.find_last_of("/\\");
-	return sep_pos == std::string::npos ? path : path.substr(sep_pos + 1);
-}
-
 static bool IsMarkdownExtension(const std::string &extension) {
 	return extension == "md" || extension == "markdown";
 }
@@ -41,31 +35,24 @@ static bool IsMarkdownExtension(const std::string &extension) {
 //! Virtual filesystems supplied by other extensions decorate the path with a
 //! revision, query or fragment (`git://docs/SCHEMAS.md@HEAD`, `...md?version=2`,
 //! `...md#frag`), so the raw suffix is not `.md` even though the file behind it is
-//! markdown (issue #31). Two spellings of the file name are therefore accepted:
-//! the literal one, and the one with VFS decoration removed. Testing the literal
-//! name first means this check can only ever accept more than the plain suffix
-//! test did -- a local file that genuinely contains '@', '?' or '#' in its name,
-//! such as `my@file.md`, is still matched on its literal name and is never newly
-//! rejected.
-static bool IsMarkdownFileName(const std::string &path) {
-	// 1. The literal file name.
-	if (IsMarkdownExtension(ParseFileNameExtensions(PathFileName(path)).format)) {
+//! markdown (issue #31). Query and fragment handling depends on the filesystem.
+//! A local file that genuinely contains '@', '?' or '#' in its name,
+//! such as `my@file.md`, is still matched on its literal name.
+static bool IsMarkdownFileName(std::string_view path) {
+	// 1. The file name with any compression suffix removed.
+	if (IsMarkdownExtension(ParseFileNameExtensions(path).format)) {
 		return true;
 	}
 
-	// 2. The same name with VFS decoration stripped. A query or fragment terminates
-	//    the path (RFC 3986) so it is cut from the whole string, while a '@revision'
+	// 2. The same name with VFS decoration stripped. The '@revision'
 	//    suffix is cut from the final component only -- that way the '@' of a URI
 	//    authority such as `sftp://user@host/doc.md` is never mistaken for
 	//    decoration. Only this recognition test sees the stripped name -- the file is
 	//    always opened under the original, fully decorated path.
-	auto query_pos = path.find_first_of("?#");
-	auto undecorated = PathFileName(query_pos == std::string::npos ? path : path.substr(0, query_pos));
-	auto revision_pos = undecorated.find_last_of('@');
-	if (revision_pos != std::string::npos) {
-		undecorated = undecorated.substr(0, revision_pos);
-	}
-	return IsMarkdownExtension(ParseFileNameExtensions(undecorated).format);
+	auto name = FilePathWithoutQuery(path);
+	name.remove_prefix(name.find_last_of("/\\") + 1);
+	auto revision = name.find_last_of('@');
+	return revision != std::string_view::npos && IsMarkdownExtension(ParseFileNameExtensions(name.substr(0, revision)).format);
 }
 
 //===--------------------------------------------------------------------===//
@@ -144,7 +131,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 	for (auto &file : result) {
 		file.file_index = optional_idx();
 		// Check if the file names a markdown file (tolerating VFS decoration)
-		if (!IsMarkdownFileName(file.path) && file.path != "/dev/stdin") {
+		if (!IsMarkdownFileName(FileNameForRead(file.path, context)) && file.path != "/dev/stdin") {
 			if (!ignore_errors) {
 				throw InvalidInputException("File is not a markdown file: %s", file.path);
 			}
@@ -262,7 +249,7 @@ MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOpti
 
 std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input) {
 	const auto &table_name = input.name.Name().GetIdentifierName();
-	if (!IsMarkdownFileName(table_name)) {
+	if (!IsMarkdownFileName(FileNameForRead(table_name, context))) {
 		return nullptr;
 	}
 	auto &fs = FileSystem::GetFileSystem(context);

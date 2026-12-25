@@ -210,7 +210,7 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 
 std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
-	auto extensions = ParseFileNameExtensions(table_name);
+	auto extensions = ParseFileNameExtensions(FileNameForRead(table_name, context));
 	if (extensions.format != "csv" && extensions.format != "tsv") {
 		return nullptr;
 	}

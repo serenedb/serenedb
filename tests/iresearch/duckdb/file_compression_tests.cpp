@@ -42,6 +42,10 @@ TEST(FileCompression, LastPathComponent) {
     EXPECT_EQ(parsed.format, "csv");
     EXPECT_EQ(parsed.compression, FileCompressionType::GZIP);
   }
+  for (auto path : {"s3://b/report#2.csv", "gs://b/report?2.csv.gz",
+                    "r2://b/report#2.CSV.ZST"}) {
+    EXPECT_EQ(ParseFileNameExtensions(path).format, "csv");
+  }
   EXPECT_EQ(ParseFileNameExtensions("local.csv?x.parquet").format, "parquet");
   EXPECT_EQ(ParseFileNameExtensions("local.csv?x").format, "csv?x");
   EXPECT_TRUE(

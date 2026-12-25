@@ -279,7 +279,7 @@ std::vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
 
 std::unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"json", "jsonl", "ndjson", "geojson", "geojsonl"})) {
+	if (!ReplacementScan::CanReplace(FileNameForRead(table_name, context), {"json", "jsonl", "ndjson", "geojson", "geojsonl"})) {
 		return nullptr;
 	}
 	auto table_function = std::make_unique<TableFunctionRef>();

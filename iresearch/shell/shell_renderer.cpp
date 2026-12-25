@@ -220,8 +220,8 @@ public:
 		Next();
 		return *this;
 	}
-	bool operator!=(const RenderingResultIterator &other) const {
-		return result != other.result;
+	bool operator==(const RenderingResultIterator &other) const {
+		return result == other.result;
 	}
 	RowData &operator*() {
 		return row_data;

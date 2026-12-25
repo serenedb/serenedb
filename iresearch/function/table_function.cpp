@@ -11,17 +11,14 @@ optional_idx TableFunctionBindInput::BoundRole() const {
 	return binder ? binder->BoundRole() : optional_idx();
 }
 
-GlobalTableFunctionState::~GlobalTableFunctionState() {
-}
+GlobalTableFunctionState::~GlobalTableFunctionState() = default;
 
-LocalTableFunctionState::~LocalTableFunctionState() {
-}
+LocalTableFunctionState::~LocalTableFunctionState() = default;
 
 PartitionStatistics::PartitionStatistics() : row_start(0), count(0), count_type(CountType::COUNT_APPROXIMATE) {
 }
 
-TableFunctionInfo::~TableFunctionInfo() {
-}
+TableFunctionInfo::~TableFunctionInfo() = default;
 
 BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_bind_t bind,
                                      table_function_init_global_t init_global, table_function_init_local_t init_local)
@@ -187,10 +184,6 @@ void BoundTableFunction::SetCallArguments(const std::vector<Value> &parameters,
 bool BoundTableFunction::operator==(const BoundTableFunction &rhs) const {
 	return GetQualifiedName() == rhs.GetQualifiedName() && GetArguments() == rhs.GetArguments() &&
 	       BaseTableFunction::operator==(rhs);
-}
-
-bool BoundTableFunction::operator!=(const BoundTableFunction &rhs) const {
-	return !(*this == rhs);
 }
 
 TableFunction::TableFunction(const std::vector<LogicalType> &arguments, table_function_t function_,

@@ -12,8 +12,7 @@ LogicalTransaction::LogicalTransaction(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<TransactionInfo>(std::move(info_p))) {
 }
 
-LogicalTransaction::~LogicalTransaction() {
-}
+LogicalTransaction::~LogicalTransaction() = default;
 
 idx_t LogicalTransaction::EstimateCardinality(ClientContext &context) {
 	return 1;

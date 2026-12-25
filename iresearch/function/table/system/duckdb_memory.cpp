@@ -8,7 +8,7 @@ namespace duckdb {
 namespace {
 
 int64_t ClampReportedMemory(idx_t memory_usage) {
-	if (memory_usage > static_cast<idx_t>(NumericLimits<int64_t>::Maximum())) {
+	if (memory_usage > static_cast<idx_t>(std::numeric_limits<int64_t>::max())) {
 		return 0;
 	}
 	return UnsafeNumericCast<int64_t>(memory_usage);

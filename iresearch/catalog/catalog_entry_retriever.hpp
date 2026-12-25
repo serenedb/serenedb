@@ -59,9 +59,7 @@ public:
 	CatalogEntryRetriever(ClientContext &context, const RoleAccess &role) : context(context), role(&role) {
 	}
 	CatalogEntryRetriever(NoCheckTag, ClientContext &context);
-	CatalogEntryRetriever(const CatalogEntryRetriever &other)
-	    : callback(other.callback), context(other.context), acting(other.acting), role(other.role) {
-	}
+	CatalogEntryRetriever(const CatalogEntryRetriever &) = delete;
 
 public:
 	void Inherit(const CatalogEntryRetriever &parent);

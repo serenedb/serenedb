@@ -14,6 +14,8 @@
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
+#include <numbers>
+
 namespace duckdb {
 
 namespace {
@@ -24,8 +26,7 @@ namespace {
 
 struct ST_TileEnvelope {
 	static constexpr double RADIUS = 6378137.0;
-	static constexpr double PI = 3.141592653589793;
-	static constexpr double CIRCUMFERENCE = 2 * PI * RADIUS;
+	static constexpr double CIRCUMFERENCE = 2 * std::numbers::pi * RADIUS;
 
 	static void ExecuteWebMercator(DataChunk &args, ExpressionState &, Vector &result) {
 		TernaryExecutor::Execute<int32_t, int32_t, int32_t, string_t>(

@@ -16,6 +16,7 @@
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/charconv.h>
 #include <absl/strings/escaping.h>
@@ -27,38 +28,6 @@
 // Internals
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
-
-static inline VertexXY BSwap(const VertexXY &v) {
-	VertexXY result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	return result;
-}
-
-static inline VertexXYZ BSwap(const VertexXYZ &v) {
-	VertexXYZ result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	return result;
-}
-
-static inline VertexXYM BSwap(const VertexXYM &v) {
-	VertexXYM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.m = BSwap(v.m);
-	return result;
-}
-
-static inline VertexXYZM BSwap(const VertexXYZM &v) {
-	VertexXYZM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	result.m = BSwap(v.m);
-	return result;
-}
 
 namespace {
 
@@ -72,8 +41,7 @@ public:
 		if (pos + sizeof(T) > end) {
 			throw InvalidInputException("Writing beyond end of binary data at position %zu", pos - beg);
 		}
-		auto le_value = BSwapIfBE(value);
-		memcpy(pos, &le_value, sizeof(T));
+		absl::little_endian::Store(pos, value);
 		pos += sizeof(T);
 	}
 
@@ -272,7 +240,7 @@ private:
 			const auto dimensions = GetDimensions(*vertex_type);
 			const auto vertex = Reserve(dimensions * sizeof(double));
 			for (uint32_t i = 0; i < dimensions; i++) {
-				Store(BSwapIfBE(std::numeric_limits<double>::quiet_NaN()), vertex + i * sizeof(double));
+				absl::little_endian::Store(vertex + i * sizeof(double), std::numeric_limits<double>::quiet_NaN());
 			}
 		} else if (!is_part && !has_parenthesis) {
 			return Expect('(');
@@ -369,7 +337,7 @@ private:
 				if (!ReadNumber(value)) {
 					return SetError("Expected number");
 				}
-				Store(BSwapIfBE(value), vertex + i * sizeof(double));
+				absl::little_endian::Store(vertex + i * sizeof(double), value);
 			}
 			count++;
 		}
@@ -381,7 +349,7 @@ private:
 		uint32_t dimensions = 0;
 		double value;
 		while (dimensions < VertexXYZM::WIDTH && !IsAtVertexEnd() && ReadNumber(value)) {
-			Store(BSwapIfBE(value), vertex + dimensions * sizeof(double));
+			absl::little_endian::Store(vertex + dimensions * sizeof(double), value);
 			dimensions++;
 		}
 		size -= (VertexXYZM::WIDTH - dimensions) * sizeof(double);
@@ -508,11 +476,11 @@ private:
 
 	void WriteHeader(idx_t offset, GeometryType type) {
 		blob[offset] = 1;
-		Store(BSwapIfBE(WKBTypeCode::Encode(type, *vertex_type)), blob + offset + 1);
+		absl::little_endian::Store(blob + offset + 1, WKBTypeCode::Encode(type, *vertex_type));
 	}
 
 	void WriteCount(idx_t offset, uint32_t count) {
-		Store(BSwapIfBE(count), blob + offset);
+		absl::little_endian::Store(blob + offset, count);
 	}
 
 	const char *beg;
@@ -620,7 +588,7 @@ private:
 			if (i > 0) {
 				writer.Write(' ');
 			}
-			writer.Write(LoadLE<double>(const_data_ptr_cast(vertex + i * sizeof(double))));
+			writer.Write(absl::little_endian::Load<double>(vertex + i * sizeof(double)));
 		}
 	}
 
@@ -634,7 +602,7 @@ private:
 		const auto vertex = reader.Reserve(dimensions * sizeof(double));
 		auto is_empty = true;
 		for (uint32_t i = 0; i < dimensions; i++) {
-			is_empty &= std::isnan(LoadLE<double>(const_data_ptr_cast(vertex + i * sizeof(double))));
+			is_empty &= std::isnan(absl::little_endian::Load<double>(vertex + i * sizeof(double)));
 		}
 		if (is_empty) {
 			writer.Write("EMPTY");
@@ -808,8 +776,7 @@ private:
 		if (sizeof(T) > static_cast<idx_t>(end - pos)) [[unlikely]] {
 			return SetError("Unexpected end of binary data at position %zu", pos - beg);
 		}
-		memcpy(&value, pos, sizeof(T));
-		value = is_little_endian ? BSwapIfBE(value) : BSwapIfLE(value);
+		value = is_little_endian ? absl::little_endian::Load<T>(pos) : absl::big_endian::Load<T>(pos);
 		pos += sizeof(T);
 		return true;
 	}
@@ -876,10 +843,10 @@ public:
 	}
 	void WriteVertices(const WKBHeader &header, const char *vertices, idx_t count) {
 		const auto read = [&] {
-			double value;
-			memcpy(&value, vertices, sizeof(double));
+			const auto value = header.is_little_endian ? absl::little_endian::Load<double>(vertices)
+			                                           : absl::big_endian::Load<double>(vertices);
 			vertices += sizeof(double);
-			return header.is_little_endian ? BSwapIfBE(value) : BSwapIfLE(value);
+			return value;
 		};
 		for (idx_t i = 0; i < count; i++) {
 			const auto x = read();
@@ -1102,7 +1069,7 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 		auto known = extent;
 		NanAxes nan_axes;
 		for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-			const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
+			const auto vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 			known.Extend<NanOrdinate::MISSING>(vertex);
 			nan_axes.Add(vertex);
 		}
@@ -1112,7 +1079,7 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 		}
 	}
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
+		const auto vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}
@@ -1143,7 +1110,7 @@ static uint32_t ParseVertices(WKBReader &reader, GeometryExtent &extent, uint32_
 template <NanOrdinate NAN_ORDINATE>
 uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty) {
 	if (IsStoredPoint(wkb)) {
-		const auto vertex = LoadLE<VertexXY>(const_data_ptr_cast(wkb.GetData()) + wkb.GetSize() - sizeof(VertexXY));
+		const auto vertex = Load<VertexXY>(const_data_ptr_cast(wkb.GetData()) + wkb.GetSize() - sizeof(VertexXY));
 		if (vertex.AllNan()) {
 			has_any_empty = true;
 			return 0;

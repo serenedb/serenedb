@@ -6,11 +6,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 
 #include "iresearch/common/assert.hpp"
 
@@ -724,13 +725,12 @@ namespace math {
 inline double haversine_distance(const double lat1_p, const double lon1_p, const double lat2_p, const double lon2_p) {
 	// Radius of the earth in km
 	constexpr auto R = 6371000.0;
-	constexpr auto PI = 3.14159265358979323846;
 
 	// Convert to radians
-	const auto lat1 = lat1_p * PI / 180.0;
-	const auto lon1 = lon1_p * PI / 180.0;
-	const auto lat2 = lat2_p * PI / 180.0;
-	const auto lon2 = lon2_p * PI / 180.0;
+	const auto lat1 = lat1_p * std::numbers::pi / 180.0;
+	const auto lon1 = lon1_p * std::numbers::pi / 180.0;
+	const auto lat2 = lat2_p * std::numbers::pi / 180.0;
+	const auto lon2 = lon2_p * std::numbers::pi / 180.0;
 
 	const auto dlat = lat2 - lat1;
 	const auto dlon = lon2 - lon1;

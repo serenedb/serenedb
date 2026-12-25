@@ -28,8 +28,7 @@ protected:
 	SerializationData data;
 
 public:
-	virtual ~Deserializer() {
-	}
+	virtual ~Deserializer() = default;
 
 	class List {
 		friend Deserializer;

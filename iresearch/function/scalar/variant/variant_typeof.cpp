@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

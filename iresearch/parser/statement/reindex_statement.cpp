@@ -8,9 +8,7 @@ ReindexStatement::ReindexStatement(QualifiedName index_p, bool concurrently)
     : SQLStatement(StatementType::REINDEX_STATEMENT), index(std::move(index_p)), concurrently(concurrently) {
 }
 
-ReindexStatement::ReindexStatement(const ReindexStatement &other)
-    : SQLStatement(other), index(other.index), concurrently(other.concurrently) {
-}
+ReindexStatement::ReindexStatement(const ReindexStatement &other) = default;
 
 std::unique_ptr<SQLStatement> ReindexStatement::Copy() const {
 	return std::unique_ptr<ReindexStatement>(new ReindexStatement(*this));

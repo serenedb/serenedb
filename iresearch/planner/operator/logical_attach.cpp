@@ -12,8 +12,7 @@ LogicalAttach::LogicalAttach(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<AttachInfo>(std::move(info_p))) {
 }
 
-LogicalAttach::~LogicalAttach() {
-}
+LogicalAttach::~LogicalAttach() = default;
 
 idx_t LogicalAttach::EstimateCardinality(ClientContext &context) {
 	return 1;

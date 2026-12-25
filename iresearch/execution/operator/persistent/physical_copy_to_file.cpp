@@ -26,6 +26,7 @@
 #include "fmt/format.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -361,27 +362,6 @@ private:
 	std::exception_ptr error;
 };
 
-class CopyFileLifecycleTaskFinishGuard {
-public:
-	explicit CopyFileLifecycleTaskFinishGuard(CopyFileLifecycleExecutor &lifecycle_p) : lifecycle(lifecycle_p) {
-	}
-
-	~CopyFileLifecycleTaskFinishGuard() {
-		Finish();
-	}
-
-	void Finish() {
-		if (!finished) {
-			lifecycle.FinishTask();
-			finished = true;
-		}
-	}
-
-private:
-	CopyFileLifecycleExecutor &lifecycle;
-	bool finished = false;
-};
-
 template <class FUNC>
 class CopyFileLifecycleTask : public BaseExecutorTask {
 public:
@@ -405,7 +385,9 @@ public:
 public:
 	void ExecuteTask() override {
 		settled = true;
-		CopyFileLifecycleTaskFinishGuard finish_guard(lifecycle);
+		absl::Cleanup finish = [&] {
+			lifecycle.FinishTask();
+		};
 		try {
 			task();
 			if (!job->IsFinished()) {
@@ -421,7 +403,9 @@ public:
 	void Cancel() override {
 		// the task is retired without running - settle the job, WaitForJob spins until it is finished
 		settled = true;
-		CopyFileLifecycleTaskFinishGuard finish_guard(lifecycle);
+		absl::Cleanup finish = [&] {
+			lifecycle.FinishTask();
+		};
 		if (job->IsFinished()) {
 			return;
 		}

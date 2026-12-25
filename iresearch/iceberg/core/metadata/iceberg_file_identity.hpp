@@ -14,9 +14,7 @@ struct IcebergFileIdentity {
 	    : file_path(file_path), content_offset(content_offset) {
 	}
 
-	bool operator==(const IcebergFileIdentity &other) const {
-		return file_path == other.file_path && content_offset == other.content_offset;
-	}
+	bool operator==(const IcebergFileIdentity &other) const = default;
 
 	std::string file_path;
 	std::optional<int64_t> content_offset;

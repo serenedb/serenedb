@@ -271,8 +271,7 @@ JsonDirectDecoder::JsonDirectDecoder(const std::vector<JsonDirectNode> &nodes_p,
     : nodes(nodes_p), options(options_p), parser(parser_p), writer(writer_p), states(nodes_p.size()) {
 }
 
-JsonDirectDecoder::~JsonDirectDecoder() {
-}
+JsonDirectDecoder::~JsonDirectDecoder() = default;
 
 void JsonDirectDecoder::Bind(idx_t id, Vector &vector, idx_t capacity) {
 	auto &node = nodes[id];

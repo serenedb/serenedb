@@ -7,8 +7,7 @@ namespace duckdb {
 NotNullConstraint::NotNullConstraint(LogicalIndex index) : Constraint(ConstraintType::NOT_NULL), index(index) {
 }
 
-NotNullConstraint::~NotNullConstraint() {
-}
+NotNullConstraint::~NotNullConstraint() = default;
 
 std::string NotNullConstraint::ToString() const {
 	return "NOT NULL";

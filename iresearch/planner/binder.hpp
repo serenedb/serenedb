@@ -325,8 +325,7 @@ public:
 	//! A binder for a part of this statement that sees the rows given to it and no enclosing query
 	std::shared_ptr<Binder> CreateRowBinder();
 	static std::vector<QualifiedName> TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table);
-	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
-	                                 const IdentifierEquality &equals);
+	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence);
 	static Identifier FreeSequenceName(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                   const Identifier &table, const Identifier &column);
 	static std::string SequenceText(const QualifiedName &name);
@@ -834,8 +833,8 @@ private:
 	bool TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result);
 
 	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
-	BindingAlias RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
-	                                  const Identifier &column_name, const std::string &join_side);
+	UsingColumn RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
+	                                 const Identifier &column_name, const std::string &join_side);
 
 	void ExpandStarExpressions(std::vector<std::unique_ptr<ParsedExpression>> &select_list,
 	                           std::vector<std::unique_ptr<ParsedExpression>> &new_select_list);

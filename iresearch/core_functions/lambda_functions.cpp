@@ -10,7 +10,6 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
 #include "iresearch/main/settings.hpp"
 namespace duckdb {
 
@@ -626,8 +625,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(ClientContext &con
 	}
 
 	auto &bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
-	const idx_t index_offset =
-	    Settings::Get<DialectCompatibilityModeSetting>(context) == DialectCompatibilityMode::SPARK ? 0 : 1;
+	const idx_t index_offset = 1;
 	auto lambda_bind_data = std::make_unique<ListLambdaBindData>(
 	    bound_function.GetReturnType(), bound_lambda_expr.SharedLambdaExpr(), has_index, false, index_offset);
 	if (lambda_bind_data->is_volatile) {

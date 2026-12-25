@@ -314,13 +314,6 @@ void SequenceCatalogEntry::FetchLocked(SequenceSessionValue &cached, idx_t neede
 }
 
 int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
-	if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-		absl::MutexLock seqlock(state->lock);
-		if (!state->data.last_value) {
-			throw SequenceException::NotYetDefined();
-		}
-		return state->data.last_value.value();
-	}
 	absl::MutexLock guard(session.lock);
 	auto entry = session.values.find(oid);
 	if (entry == session.values.end() || !entry->second.last) {
@@ -403,9 +396,7 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 		data.last_value = value;
 	} else {
 		data.counter = value;
-		if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-			data.last_value.reset();
-		}
+		data.last_value.reset();
 	}
 	data.usage_count = std::max(data.usage_count, state->reserved_usage_count) + 1;
 	if (logs_values) {

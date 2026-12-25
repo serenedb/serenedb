@@ -78,7 +78,7 @@ DatabaseRenamer::DatabaseRenamer(ClientContext& context, Catalog& source,
 
 bool DatabaseRenamer::IsSourceAlone(const Identifier& qualifier) const {
   return IsSource(qualifier) &&
-         (!_catalog || _catalog->Compatibility() != SqlCompatibility::POSTGRES ||
+         (!_catalog ||
           !_catalog->CheckAmbiguousCatalogOrSchema(*_context, qualifier));
 }
 
@@ -202,18 +202,6 @@ bool DatabaseRenamer::Rename(QueryNode& node) const {
   return changed;
 }
 
-bool DatabaseRenamer::RenameType(LogicalType& type) const {
-  if (!type.IsUnbound()) {
-    return false;
-  }
-  auto name = UnboundType::GetTypeExpression(type)->Copy();
-  if (!Rename(*name)) {
-    return false;
-  }
-  type = LogicalType::UNBOUND(std::move(name));
-  return true;
-}
-
 bool DatabaseRenamer::RenameCheck(Constraint& constraint) const {
   return constraint.type == ConstraintType::CHECK &&
          Rename(*constraint.Cast<CheckConstraint>().expression);
@@ -237,7 +225,6 @@ bool DatabaseRenamer::RenameParts(CreateInfo& definition) const {
       auto& table = definition.Cast<CreateTableInfo>();
       for (idx_t i = 0; i < table.columns.LogicalColumnCount(); ++i) {
         auto& column = table.columns.GetColumnMutable(LogicalIndex{i});
-        changed |= RenameType(column.TypeMutable());
         if (column.HasDefaultValue()) {
           changed |= Rename(column.DefaultValueMutable());
         }
@@ -254,7 +241,6 @@ bool DatabaseRenamer::RenameParts(CreateInfo& definition) const {
       break;
     case CatalogType::TYPE_ENTRY: {
       auto& type = definition.Cast<CreateTypeInfo>();
-      changed |= RenameType(type.type);
       rename(type.query);
       if (type.domain_info) {
         rename(type.domain_info->default_value);
@@ -283,11 +269,6 @@ bool DatabaseRenamer::RenameParts(CreateInfo& definition) const {
         }
         if (changed) {
           macro->source.clear();
-        }
-        for (auto* types : {&macro->types, &macro->return_types}) {
-          for (auto& type : *types) {
-            changed |= RenameType(type);
-          }
         }
         changed |= others_changed;
       }

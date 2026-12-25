@@ -137,7 +137,7 @@ static AlterJobInfo AlterJob(AlterJobType type, const CatalogEntry &job, const I
 }
 
 static void WriteJobState(std::string &out, const CatalogEntry &owner, const CatalogEntry &job) {
-	const IdentifierEquality same_name(owner.ParentCatalog().IsCaseSensitive());
+	const IdentifierEquality same_name(true);
 	if (!same_name(job.name, owner.name)) {
 		auto rename = AlterJob(AlterJobType::RENAME, job, owner.name);
 		rename.new_name = job.name;
@@ -161,10 +161,9 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	}
 	auto &owner = owned.Cast<SequenceCatalogEntry>().owner_column;
 	auto sequence = owned.ParentSchema(transaction).GetQualifiedName(owned.name);
-	IdentifierEquality equals(table.ParentCatalog().IsCaseSensitive());
 	for (auto &column : table.GetColumns().Logical()) {
 		if (owner.IsValid() ? owner.GetIndex() == column.CatalogOid()
-		                    : Binder::DefaultNamesSequence(column, sequence, equals)) {
+		                    : Binder::DefaultNamesSequence(column, sequence)) {
 			return column;
 		}
 	}
@@ -221,7 +220,7 @@ std::vector<std::unique_ptr<AlterInfo>> PhysicalExport::TakeLateConstraints(Cata
 
 static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
-	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
+	if (!table.ParentCatalog().IsSereneDBCatalog() || owned.internal) {
 		return;
 	}
 	auto column = PhysicalExport::OwningColumn(transaction, table, owned);
@@ -319,7 +318,7 @@ static void WriteCopyStatement(FileSystem &fs, std::string &out, CopyInfo &info,
 	//! NOTE: The catalog is explicitly not set here
 	auto table_name = exported_table.qualified_name;
 	table_name.StripCatalog();
-	absl::StrAppend(&out, "COPY ", table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+	absl::StrAppend(&out, "COPY ", table_name.ToString());
 	std::vector<std::string> columns;
 	bool has_generated = false;
 	for (auto &column : table.GetColumns().Physical()) {

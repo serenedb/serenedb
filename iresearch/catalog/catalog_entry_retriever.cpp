@@ -233,7 +233,7 @@ void CatalogEntryRetriever::SetSearchPath(std::vector<CatalogSearchEntry> entrie
 
 void CatalogEntryRetriever::SetTableSearchPath(const SchemaCatalogEntry &schema) {
 	auto &catalog = schema.ParentCatalog();
-	if (catalog.Compatibility() != SqlCompatibility::POSTGRES || catalog.IsTemporaryCatalog()) {
+	if (!catalog.IsSereneDBCatalog() || catalog.IsTemporaryCatalog()) {
 		SetSearchPath({CatalogSearchEntry(catalog.GetName(), schema.name)});
 		return;
 	}

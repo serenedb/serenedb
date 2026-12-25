@@ -45,8 +45,7 @@ std::unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, 
 		throw BinderException(function, "%s() is a procedure\nHINT: To call a procedure, use CALL.",
 		                      function.FunctionName().GetIdentifierName());
 	}
-	if (!macro_def.is_procedure && allow_procedure_call &&
-	    macro_func.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
+	if (!macro_def.is_procedure && allow_procedure_call) {
 		throw BinderException(function, "%s() is not a procedure\nHINT: To call a function, use SELECT.",
 		                      function.FunctionName().GetIdentifierName());
 	}

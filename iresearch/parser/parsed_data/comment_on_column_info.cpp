@@ -27,7 +27,7 @@ std::unique_ptr<AlterInfo> SetColumnCommentInfo::Copy() const {
 std::string SetColumnCommentInfo::ToString() const {
 	D_ASSERT(catalog_entry_type == CatalogType::INVALID);
 	return absl::StrCat("COMMENT ON COLUMN ",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), ".",
+	                    GetQualifiedName().ToString(), ".",
 	                    SQLIdentifier::ToString(column_name), " IS ", comment_value.ToSQLString(), ";");
 }
 

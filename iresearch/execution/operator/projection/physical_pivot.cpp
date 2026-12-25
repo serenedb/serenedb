@@ -25,7 +25,7 @@ PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalTyp
 		auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 		// for each aggregate, initialize an empty aggregate state and finalize it immediately
 		AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-		auto state = std::make_unique<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
+		auto state = std::make_unique_for_overwrite<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
 		data_ptr_t state_ptr = state.get();
 		aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
 		Vector state_vector(Value::POINTER(CastPointerToValue(state.get())), count_t(1));

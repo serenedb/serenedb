@@ -1,4 +1,4 @@
-# count(t) and count(t.*) read whole rows, so SELECT on some of the columns is not enough
+# count(t), count(t.*) and (t).c read whole rows, so SELECT on some of the columns is not enough
 
 statement ok
 CREATE TABLE ccr_a (id INT)
@@ -48,20 +48,26 @@ SELECT to_json(p) FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
 db error: ERROR: permission denied for table ccr_p
 
 
+statement error
+SELECT (p).id FROM ccr_p p
+----
+db error: ERROR: permission denied for table ccr_p
+
+
 statement ok
 RESET ROLE
 
 statement ok
-GRANT SELECT ON ccr_p TO ccr_reader
+GRANT SELECT (v) ON ccr_p TO ccr_reader
 
 statement ok
 SET ROLE ccr_reader
 
 query
-SELECT count(p.*) AS by_star, count(p) AS by_name FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+SELECT count(p.*) AS by_star, count(p) AS by_name, sum((p).v) AS field FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
 ----
-by_star	by_name
-1	1
+by_star	by_name	field
+1	1	20
 
 statement ok
 RESET ROLE

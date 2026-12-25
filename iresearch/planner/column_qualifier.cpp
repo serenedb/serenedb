@@ -74,7 +74,7 @@ static BindingAlias GetTableAlias(const std::vector<Identifier> &names, idx_t ta
 	return BindingAlias(has_catalog ? names[0] : Identifier(), schema_path, names[table_index]);
 }
 
-std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpression &col_ref) {
+optional_ptr<Binding> ColumnQualifier::GetNamedTable(const ColumnRefExpression &col_ref) {
 	D_ASSERT(!col_ref.ColumnNames().empty());
 
 	// the whole reference names a table - try to interpret it as "[catalog.][schema path.]table"
@@ -85,7 +85,39 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExp
 		return nullptr;
 	}
 	ErrorData error;
-	auto binding = binder.bind_context.GetBinding(GetTableAlias(names, table_index, has_catalog), error);
+	return binder.bind_context.GetBinding(GetTableAlias(names, table_index, has_catalog), error);
+}
+
+std::unique_ptr<ParsedExpression>
+ColumnQualifier::QualifyFieldOfRow(OperatorExpression &extract, const std::vector<identifier_set_t> &lambda_params) {
+	auto &children = extract.GetChildrenMutable();
+	if (children[0]->GetExpressionType() != ExpressionType::COLUMN_REF ||
+	    children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		return nullptr;
+	}
+	auto &row = children[0]->Cast<ColumnRefExpression>();
+	if (LambdaExpression::IsLambdaParameter(lambda_params, row.GetName())) {
+		return nullptr;
+	}
+	const Identifier field(children[1]->Cast<ConstantExpression>().GetLiteral().text);
+	auto table = GetNamedTable(row);
+	if (!table || !table->HasMatchingBinding(field)) {
+		return nullptr;
+	}
+	ErrorData error;
+	auto value = QualifyColumnName(row, error);
+	if (!value || !value->Equals(*CreateStructPack(row))) {
+		return nullptr;
+	}
+	binder.CheckRowRead(*table);
+	return binder.bind_context.CreateColumnReference(table->GetBindingAlias(), field);
+}
+
+std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpression &col_ref) {
+	auto binding = GetNamedTable(col_ref);
+	if (!binding) {
+		return nullptr;
+	}
 
 	// We found the table, now create the struct_pack expression
 	auto &column_names = binding->GetColumnNames();
@@ -150,6 +182,21 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 
 void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
                                          const bool within_function_expression) {
+	const auto replace_expr = [&](std::unique_ptr<ParsedExpression> new_expr) {
+		if (!expr->GetAlias().empty()) {
+			// Pre-existing aliases are added to the qualified column reference
+			new_expr->SetAlias(expr->GetAlias());
+		} else if (within_function_expression) {
+			// Qualifying the column reference may add an alias, but this needs to be removed within function
+			// expressions, because the alias here means a named parameter instead of a positional parameter
+			new_expr->ClearAlias();
+		}
+
+		// replace the expression with the qualified column reference
+		new_expr->SetQueryLocation(expr->GetQueryLocation());
+		new_expr->SetNamedParameter(expr->IsNamedParameter());
+		expr = std::move(new_expr);
+	};
 	bool next_within_function_expression = false;
 	switch (expr->GetExpressionType()) {
 	case ExpressionType::COLUMN_REF: {
@@ -161,24 +208,17 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 		}
 
 		ErrorData error;
-		auto new_expr = QualifyColumnName(col_ref, error);
-
-		if (new_expr) {
-			if (!expr->GetAlias().empty()) {
-				// Pre-existing aliases are added to the qualified column reference
-				new_expr->SetAlias(expr->GetAlias());
-			} else if (within_function_expression) {
-				// Qualifying the column reference may add an alias, but this needs to be removed within function
-				// expressions, because the alias here means a named parameter instead of a positional parameter
-				new_expr->ClearAlias();
-			}
-
-			// replace the expression with the qualified column reference
-			new_expr->SetQueryLocation(col_ref.GetQueryLocation());
-			new_expr->SetNamedParameter(expr->IsNamedParameter());
-			expr = std::move(new_expr);
+		if (auto new_expr = QualifyColumnName(col_ref, error)) {
+			replace_expr(std::move(new_expr));
 		}
 		return;
+	}
+	case ExpressionType::STRUCT_EXTRACT: {
+		if (auto field = QualifyFieldOfRow(expr->Cast<OperatorExpression>(), lambda_params)) {
+			replace_expr(std::move(field));
+			return;
+		}
+		break;
 	}
 	case ExpressionType::POSITIONAL_REFERENCE: {
 		auto &ref = expr->Cast<PositionalReferenceExpression>();

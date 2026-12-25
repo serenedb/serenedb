@@ -256,8 +256,8 @@ void Binder::Deny(const PrivilegeCheck &check, const RelationChecks &checks) {
 }
 
 void Binder::CheckRowRead(Binding &binding) {
-	if (binding.checks.role) {
-		Deny(Check<AclMode::Select>(context, *binding.checks.role, *binding.GetStandardEntry()), binding.checks);
+	for (const auto &column : binding.GetColumnNames()) {
+		CheckColumnRead(binding, column);
 	}
 }
 
@@ -266,13 +266,13 @@ void Binder::CheckColumnRead(Binding &binding, const Identifier &column) {
 	if (!binding.checks.role || !binding.TryGetBindingIndex(column, index)) {
 		return;
 	}
+	auto &relation = *binding.GetStandardEntry();
 	if (index >= VIRTUAL_COLUMN_START) {
-		CheckRowRead(binding);
+		Deny(Check<AclMode::Select>(context, *binding.checks.role, relation), binding.checks);
 		return;
 	}
 	const LogicalIndex read(index);
-	Deny(Check<AclMode::Select>(context, *binding.checks.role,
-	                            PrivilegeTarget::Columns(*binding.GetStandardEntry(), {&read, 1})),
+	Deny(Check<AclMode::Select>(context, *binding.checks.role, PrivilegeTarget::Columns(relation, {&read, 1})),
 	     binding.checks);
 }
 

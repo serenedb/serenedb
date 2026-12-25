@@ -64,6 +64,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	case LogicalOperatorType::LOGICAL_CTE_REF:
 		result = PropagateStatistics(node.Cast<LogicalCTERef>(), node_ptr);
 		break;
+	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+		result = std::make_unique<NodeStatistics>(1, 1);
+		break;
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
 		result = PropagateStatistics(node.Cast<LogicalMaterializedCTE>(), node_ptr);
 		break;

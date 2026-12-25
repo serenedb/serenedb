@@ -14,6 +14,7 @@
 namespace duckdb {
 class ColumnAliasBinder;
 class HavingBinder;
+class OperatorExpression;
 
 class ColumnQualifier {
 public:
@@ -60,6 +61,9 @@ private:
 
 	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);
 	std::unique_ptr<ParsedExpression> QualifyFunctionParameter(const ColumnRefExpression &col_ref);
+	optional_ptr<Binding> GetNamedTable(const ColumnRefExpression &col_ref);
+	std::unique_ptr<ParsedExpression> QualifyFieldOfRow(OperatorExpression &extract,
+	                                               const std::vector<identifier_set_t> &lambda_params);
 };
 
 } // namespace duckdb

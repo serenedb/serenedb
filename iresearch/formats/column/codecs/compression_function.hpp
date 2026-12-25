@@ -29,6 +29,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
@@ -272,6 +273,12 @@ struct FrameRuns {
   bool values = true;
 };
 
+struct BlockEntries {
+  std::shared_ptr<duckdb::DictionaryEntry> dictionary;
+  uint32_t first = 0;
+  uint32_t count = 0;
+};
+
 struct DecompressionFunction {
   std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
     nullptr;
@@ -301,6 +308,11 @@ struct DecompressionFunction {
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
                      uint32_t first, std::span<const uint64_t> ended,
                      duckdb::idx_t count, duckdb::Vector& result) = nullptr;
+  BlockEntries (*entries)(const ColumnSegment& segment,
+                          ColumnScanState& state) = nullptr;
+  void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
+                       uint32_t first, duckdb::idx_t count,
+                       duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;

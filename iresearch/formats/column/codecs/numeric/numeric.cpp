@@ -1316,21 +1316,44 @@ void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
 }
 
 template<typename R>
-inline constexpr DecompressionFunction kDecompression = [] {
+BlockEntries EntriesOf(const ColumnSegment&, ColumnScanState& state) {
+  return {
+    .count = state.scan_state->Cast<ScanState<R>>().frames.EntryCount(),
+  };
+}
+
+template<typename R>
+void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                 idx_t count, duckdb::Vector& result) {
+  state.scan_state->Cast<ScanState<R>>().frames.Entries(
+    first, static_cast<uint32_t>(count),
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+}
+
+template<typename R>
+constexpr DecompressionFunction Decompression(
+  decltype(DecompressionFunction::get_segment_info) info) {
   DecompressionFunction function{
     .init_scan = InitScan<R>,
     .scan = Scan<R>,
     .select = Select<R>,
     .filter = Filter<R>,
     .fetch_rows = FetchRows<R>,
-    .get_segment_info = SegmentInfo,
+    .get_segment_info = info,
   };
-  if constexpr (R::kHasRuns) {
+  if constexpr (requires(const R& frames) { frames.RunEnds(); }) {
     function.runs = RunsAt<R>;
     function.run_values = RunValues<R>;
   }
+  if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
+    function.entries = EntriesOf<R>;
+    function.entry_values = EntryValues<R>;
+  }
   return function;
-}();
+}
+
+template<typename R>
+inline constexpr auto kDecompression = Decompression<R>(SegmentInfo);
 
 constexpr bool StoresHalves(duckdb::CompressionType codec) noexcept {
   using enum duckdb::CompressionType;
@@ -1780,6 +1803,13 @@ class WideDictionaryReader {
     return true;
   }
 
+  uint32_t EntryCount() const noexcept { return _count; }
+
+  void Entries(uint32_t first, uint32_t count, W* out) const noexcept {
+    std::memcpy(out, _entries + size_t{first} * sizeof(W),
+                size_t{count} * sizeof(W));
+  }
+
  private:
   static_assert(kMostWideDictionaryEntries <= STANDARD_VECTOR_SIZE);
 
@@ -1796,8 +1826,8 @@ class WideDictionaryReader {
     if (!_dictionary) {
       _dictionary =
         duckdb::DictionaryVector::CreateReusableDictionary(type, _count);
-      std::memcpy(duckdb::FlatVector::GetDataMutable<W>(_dictionary->data),
-                  _entries, size_t{_count} * sizeof(W));
+      Entries(0, _count,
+              duckdb::FlatVector::GetDataMutable<W>(_dictionary->data));
     }
     return _dictionary;
   }
@@ -1846,14 +1876,7 @@ duckdb::InsertionOrderPreservingMap<std::string> WideSegmentInfo(
 }
 
 template<typename R>
-inline constexpr DecompressionFunction kWideDecompression{
-  .init_scan = InitScan<R>,
-  .scan = Scan<R>,
-  .select = Select<R>,
-  .filter = Filter<R>,
-  .fetch_rows = FetchRows<R>,
-  .get_segment_info = WideSegmentInfo<R>,
-};
+inline constexpr auto kWideDecompression = Decompression<R>(WideSegmentInfo<R>);
 
 namespace {
 

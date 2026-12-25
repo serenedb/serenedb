@@ -485,3 +485,352 @@ triples	a	b	c
 4872	6129836269251	13585400	22993
 
 endloop
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+foreach codec rle rle_lz4 rle_zstd dict dict_lz4 dict_zstd
+
+statement ok
+CREATE TABLE rep_codec (v INTEGER USING COMPRESSION ${codec}, b BIGINT USING COMPRESSION ${codec})
+WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 65536
+INSERT INTO rep_codec SELECT i // 20 % 2500 * 7, i::BIGINT // 20 % 2500 * 1000003 FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_codec
+
+query
+SELECT string_agg(DISTINCT compression, ',') = upper('${codec}') AS compressed_so
+FROM pragma_storage_info('rep_codec') WHERE segment_type <> 'VALIDITY'
+----
+compressed_so
+t
+
+query
+SELECT count(*) AS n, sum(v) AS v, (SELECT sum(b) FROM (SELECT DISTINCT b FROM rep_codec)) AS b
+FROM (SELECT DISTINCT v FROM rep_codec)
+----
+n	v	b
+2500	21866250	3123759371250
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT v FROM rep_codec
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=65536, rows=2500, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+      HASH_GROUP_BY (est=65536, rows=2500, time=0.000000s) Groups: #0
+        PROJECTION (est=65536, rows=3280, time=0.000000s) Projections: CAST(v AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=3280, time=0.000000s) Table: rep_codec; Projections: v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+DROP TABLE rep_codec
+
+endloop
+
+foreach codec dict_fsst dict_lz4 dict_zstd dict_fsst_plus dict_onpair dict_fsst12
+
+statement ok
+CREATE TABLE rep_codec (t TEXT USING COMPRESSION ${codec}) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 65536
+INSERT INTO rep_codec
+SELECT CASE WHEN i % 17 <> 0 THEN 'some value of the column ' || i * 7919 % 2500 END FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_codec
+
+query
+SELECT string_agg(DISTINCT compression, ',') = upper('${codec}') AS compressed_so
+FROM pragma_storage_info('rep_codec') WHERE segment_type <> 'VALIDITY'
+----
+compressed_so
+t
+
+query
+SELECT count(*) AS n, count(t) AS not_null, min(t) AS low, max(t) AS high FROM (SELECT DISTINCT t FROM rep_codec)
+----
+n	not_null	low	high
+2501	2500	some value of the column 0	some value of the column 999
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT t FROM rep_codec
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=65536, rows=2501, time=0.000000s) Groups: #0
+      TABLE_SCAN (est=65536, rows=10004, time=0.000000s) Table: rep_codec; Projections: t
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+DROP TABLE rep_codec
+
+endloop
+
+statement ok
+RESET profiling_renderer_settings
+
+statement ok
+CREATE TABLE rep_entries (
+  id INTEGER, k TEXT USING COMPRESSION dict_fsst, l TEXT USING COMPRESSION dict_lz4, gaps TEXT USING COMPRESSION dict_fsst,
+  many TEXT USING COMPRESSION dict_fsst, r INTEGER USING COMPRESSION dict, big BIGINT USING COMPRESSION dict,
+  part INTEGER USING COMPRESSION dict, f DOUBLE PRECISION USING COMPRESSION dict, wide UUID USING COMPRESSION dict
+) WITH (compaction_interval = 0, row_group_size = 65536)
+
+statement ok
+CREATE TABLE rep_strings (
+  id INTEGER, k TEXT USING COMPRESSION fsst, l TEXT USING COMPRESSION lz4, gaps TEXT USING COMPRESSION fsst,
+  many TEXT USING COMPRESSION uncompressed, r INTEGER USING COMPRESSION uncompressed,
+  big BIGINT USING COMPRESSION uncompressed, part INTEGER USING COMPRESSION uncompressed,
+  f DOUBLE PRECISION USING COMPRESSION uncompressed, wide UUID USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 65536)
+
+foreach table rep_entries rep_strings
+
+statement count 200000
+INSERT INTO ${table}
+SELECT i, CASE WHEN i % 13 = 0 THEN '' ELSE 'k-' || i % 3000 END,
+  CASE WHEN i >= 65536 OR i % 11 <> 0 THEN 'a value of the text column l, number ' || i // 7 % 500 END,
+  CASE WHEN i NOT BETWEEN 65536 AND 131071 THEN 'gap ' || i % 100 END,
+  'one of many different values ' || i // 2, i::BIGINT * 7919 % 300 - 100, i::BIGINT * 7919 % 5000 * 1000003,
+  CASE WHEN i >= 65536 OR i % 11 <> 0 THEN i % 250 END,
+  CASE i % 5 WHEN 0 THEN 'NaN'::DOUBLE PRECISION WHEN 1 THEN '-0.0'::DOUBLE PRECISION WHEN 2 THEN 0.0 ELSE i % 50 END,
+  md5((i % 40)::TEXT)::UUID
+FROM generate_series(0, 199999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression, count(*) AS blocks
+FROM pragma_storage_info('rep_entries')
+WHERE segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name
+----
+column_name	compression	blocks
+big	DICT	4
+f	DICT	4
+gaps	DICT_FSST,Constant	4
+id	BitPacking	4
+k	DICT_FSST	4
+l	DICT_LZ4	4
+many	DICT_FSST	5
+part	DICT	4
+r	DICT	4
+wide	DICT	4
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT k) FROM rep_entries
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=100000) Projections: 42
+    HASH_GROUP_BY (est=100000) Groups: #0; Counted Groups: #0
+      PROJECTION (est=200000) Projections: __internal_compress_string_ubigint(k)
+        IRESEARCH_SCAN (est=200000) Table: rep_entries; Projections: k
+
+foreach table rep_entries rep_strings
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_text.json'
+
+query
+SELECT count(DISTINCT k) AS k FROM ${table}
+----
+k
+3001
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_number.json'
+
+query
+SELECT count(DISTINCT big) AS big FROM ${table}
+----
+big
+5000
+
+statement ok
+RESET enable_profiling
+
+endloop
+
+query
+SELECT json_extract(content, '$.query.total_rows_scanned')::BIGINT AS rows_scanned,
+  json_extract(content, '$.query.total_intermediate_rows')::BIGINT < 100000 AS repeats_skipped, count(*) AS queries
+FROM read_text(['${__TEST_DIR__}/rep_strings_text.json', '${__TEST_DIR__}/rep_strings_number.json',
+  '${__TEST_DIR__}/rep_entries_text.json', '${__TEST_DIR__}/rep_entries_number.json'])
+GROUP BY ALL ORDER BY repeats_skipped
+----
+rows_scanned	repeats_skipped	queries
+200000	f	2
+200000	t	2
+
+foreach table rep_entries rep_strings
+
+query
+SELECT 'k' AS name, count(DISTINCT k) AS n FROM ${table}
+UNION ALL SELECT 'l', count(DISTINCT l) FROM ${table}
+UNION ALL SELECT 'gaps', count(DISTINCT gaps) FROM ${table}
+UNION ALL SELECT 'many', count(DISTINCT many) FROM ${table}
+UNION ALL SELECT 'r', count(DISTINCT r) FROM ${table}
+UNION ALL SELECT 'big', count(DISTINCT big) FROM ${table}
+UNION ALL SELECT 'part', count(DISTINCT part) FROM ${table}
+UNION ALL SELECT 'f', count(DISTINCT f) FROM ${table}
+UNION ALL SELECT 'wide', count(DISTINCT wide) FROM ${table}
+ORDER BY name
+----
+name	n
+big	5000
+f	22
+gaps	100
+k	3001
+l	500
+many	100000
+part	250
+r	300
+wide	40
+
+query
+SELECT count(*) AS n, count(r) AS not_null, sum(r) AS sum, min(r) AS low, max(r) AS high FROM (SELECT DISTINCT r FROM ${table})
+----
+n	not_null	sum	low	high
+300	300	14850	-100	199
+
+query
+SELECT count(*) AS n, count(big) AS not_null, sum(big) AS sum, min(big) AS low, max(big) AS high FROM (SELECT big FROM ${table} GROUP BY big)
+----
+n	not_null	sum	low	high
+5000	5000	12497537492500	0	4999014997
+
+query
+SELECT count(*) AS n, count(part) AS not_null, sum(part) AS sum, min(part) AS low, max(part) AS high FROM (SELECT DISTINCT part FROM ${table})
+----
+n	not_null	sum	low	high
+251	250	31125	0	249
+
+query
+SELECT min(big % 1000) AS low, max(big % 1000) AS high, count(DISTINCT big % 1000) AS n FROM ${table}
+----
+low	high	n
+0	999	1000
+
+query
+SELECT DISTINCT wide FROM ${table} ORDER BY wide LIMIT 2
+----
+wide
+02e74f10-e032-7ad8-68d1-38f2b4fdd6f0
+1679091c-5a88-0faf-6fb5-e6087eb1b2dc
+
+query
+SELECT count(*) AS n, count(k) AS not_null, sum(length(k)) AS bytes, min(k) AS low, max(k) AS high FROM (SELECT DISTINCT k FROM ${table})
+----
+n	not_null	bytes	low	high
+3001	3001	16890	(empty)	k-999
+
+query
+SELECT count(*) AS n, count(l) AS not_null, sum(length(l)) AS bytes, min(l) AS low, max(l) AS high FROM (SELECT DISTINCT l FROM ${table})
+----
+n	not_null	bytes	low	high
+501	500	19890	a value of the text column l, number 0	a value of the text column l, number 99
+
+query
+SELECT count(*) AS n, count(gaps) AS not_null, sum(length(gaps)) AS bytes FROM (SELECT gaps FROM ${table} GROUP BY gaps)
+----
+n	not_null	bytes
+101	100	590
+
+query
+SELECT count(*) AS n, count(many) AS not_null, sum(length(many)) AS bytes FROM (SELECT DISTINCT many FROM ${table})
+----
+n	not_null	bytes
+100000	100000	3388890
+
+query
+SELECT count(DISTINCT upper(l)) AS upper, count(DISTINCT length(many)) AS lengths, count(DISTINCT k || l) AS both FROM ${table}
+----
+upper	lengths	both
+500	5	21500
+
+query
+SELECT count(DISTINCT k) AS k FROM ${table} WHERE k <> ''
+----
+k
+3000
+
+query
+SELECT gaps, count(DISTINCT k) AS k FROM ${table} GROUP BY gaps ORDER BY gaps NULLS FIRST LIMIT 3
+----
+gaps	k
+NULL	3001
+gap 0	31
+gap 1	31
+
+query
+SELECT DISTINCT gaps FROM ${table} ORDER BY gaps NULLS FIRST LIMIT 3
+----
+gaps
+NULL
+gap 0
+gap 1
+
+statement count 10
+DELETE FROM ${table} WHERE many IN ('one of many different values 5', 'one of many different values 40000', 'one of many different values 70000', 'one of many different values 99998', 'one of many different values 99999')
+
+query
+SELECT count(DISTINCT many) AS many FROM ${table}
+----
+many
+99995
+
+statement count 666
+DELETE FROM ${table} WHERE r = 17
+
+query
+SELECT count(DISTINCT r) AS r FROM ${table}
+----
+r
+299
+
+statement count 100
+UPDATE ${table} SET l = 'a new value' WHERE id BETWEEN 1000 AND 1099
+
+query
+SELECT count(*) AS n, count(l) AS not_null, min(l) AS low FROM (SELECT DISTINCT l FROM ${table})
+----
+n	not_null	low
+502	501	a new value
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table}
+
+query
+SELECT count(*) AS n, count(l) AS not_null, min(l) AS low FROM (SELECT DISTINCT l FROM ${table})
+----
+n	not_null	low
+502	501	a new value
+
+query
+SELECT count(DISTINCT many) AS many FROM ${table}
+----
+many
+99995
+
+query
+SELECT count(DISTINCT r) AS r FROM ${table}
+----
+r
+299
+
+endloop

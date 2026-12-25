@@ -138,6 +138,7 @@ class FullScanner {
 
   std::optional<DifferentRows> ScanColumn(uint64_t start_row, uint64_t end_row,
                                           duckdb::DataChunk& output);
+  duckdb::idx_t NextEntries(uint32_t room, duckdb::Vector& output);
   std::optional<DifferentRows> ScanColumns(uint64_t start_row, uint64_t end_row,
                                            duckdb::DataChunk& output);
   bool MergeRuns(uint64_t begin, uint64_t end);
@@ -174,6 +175,8 @@ class FullScanner {
   uint64_t _scanned_end = 0;
   uint64_t _repeats_until = 0;
   size_t _whole_block = kNoRow;
+  uint32_t _next_entry = 0;
+  irs::codecs::BlockEntries _entries;
   std::vector<DifferentColumn> _different;
   MergedRuns _merged;
 };

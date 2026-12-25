@@ -279,6 +279,11 @@ class ColumnReader {
   void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,
                  duckdb::idx_t count, duckdb::Vector& result) const;
 
+  codecs::BlockEntries Entries(ScanState& s, uint64_t row) const;
+
+  void EntryValues(ScanState& s, uint32_t first, duckdb::idx_t count,
+                   duckdb::Vector& result) const;
+
   void ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                  duckdb::validity_t* valid) const;
 

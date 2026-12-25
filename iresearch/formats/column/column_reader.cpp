@@ -690,6 +690,25 @@ void ColumnReader::RunValues(ScanState& s, uint32_t first,
   segment.function.run_values(segment, s.st, first, ended, count, result);
 }
 
+codecs::BlockEntries ColumnReader::Entries(ScanState& s, uint64_t row) const {
+  const auto block = Locate(row, s.window).block;
+  const auto entries = _segments[block].codec->decompression.entries;
+  if (!entries) {
+    return {};
+  }
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  return entries(*s.segments.back(), s.st);
+}
+
+void ColumnReader::EntryValues(ScanState& s, uint32_t first,
+                               duckdb::idx_t count,
+                               duckdb::Vector& result) const {
+  const auto& segment = *s.segments.back();
+  segment.function.entry_values(segment, s.st, first, count, result);
+}
+
 void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                              duckdb::validity_t* valid) const {
   duckdb::Vector result{duckdb::LogicalType::BOOLEAN,

@@ -504,6 +504,18 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
+BlockEntries Entries(const ColumnSegment&, ColumnScanState& state) {
+  auto& scan = state.scan_state->Cast<Scan>();
+  SDB_ASSERT(!scan.entries.streams);
+  scan.EnsureDictionary();
+  return {
+    .dictionary = scan.entries.dictionary,
+    .first = scan.nullable ? Scan::kNullEntry : Scan::kFirstEntry,
+    .count = scan.entries.header.entry_count,
+  };
+}
+
+template<typename Scan>
 inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   DecompressionFunction f{
     .init_scan = InitScan<Scan>,
@@ -515,6 +527,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.filter = Filter<Scan>;
+    f.entries = Entries<Scan>;
   }
   return f;
 }();

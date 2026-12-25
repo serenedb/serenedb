@@ -241,39 +241,67 @@ std::optional<FullScanner::DifferentRows> FullScanner::ScanColumn(
   auto& state = *column.state;
   auto& out = output.data[column.output_slot];
   const auto block = reader.Locate(start_row, state.window);
-  if (start_row == block.begin && block.end <= end_row) {
+  if (start_row == block.begin && block.end <= end_row &&
+      _whole_block != block.block) {
     _whole_block = block.block;
+    _next_entry = 0;
+    _entries = reader.Entries(state, start_row);
   }
+  const bool whole = _whole_block == block.block;
+  const bool has_entries = whole && _entries.count != 0;
   const auto& stats = reader.DataBlocks()[block.block].statistics;
-  const auto runs = stats.CanHaveNull() && _whole_block != block.block
+  const auto runs = has_entries || (stats.CanHaveNull() && !whole)
                       ? irs::codecs::FrameRuns{}
                       : reader.Runs(state, start_row);
-  if (runs.ends.empty()) {
+  if (!has_entries && runs.ends.empty()) {
     _repeats_until = block.end;
     return std::nullopt;
   }
-  const bool null_row = stats.CanHaveNull() && start_row == block.begin;
+  const bool null_row =
+    stats.CanHaveNull() && start_row == block.begin &&
+    !(has_entries && (_entries.dictionary || _next_entry != 0));
   const uint32_t room = STANDARD_VECTOR_SIZE - null_row;
-  const auto shift = static_cast<uint32_t>(runs.begin - start_row);
-  const auto left =
-    static_cast<uint32_t>(std::min(end_row, runs.end) - start_row);
-  const auto* ends = runs.ends.data();
-  const auto* last = std::partition_point(
-    ends, ends + std::min<size_t>(runs.ends.size(), room) - 1,
-    [&](uint32_t end) { return end + shift < left; });
-  DifferentRows rows{
-    .scanned = std::min(*last + shift, left),
-    .count = static_cast<duckdb::idx_t>(last - ends) + 1,
-  };
-  reader.RunValues(state, runs.first, {}, rows.count, out);
-  if (!stats.CanHaveNoNull()) {
-    rows.count = 0;
+  DifferentRows rows;
+  if (has_entries) {
+    rows.count = NextEntries(room, out);
+    if (_next_entry == _entries.count) {
+      rows.scanned = block.end - block.begin;
+    }
+  } else {
+    const auto shift = static_cast<uint32_t>(runs.begin - start_row);
+    const auto left =
+      static_cast<uint32_t>(std::min(end_row, runs.end) - start_row);
+    const auto* ends = runs.ends.data();
+    const auto* last = std::partition_point(
+      ends, ends + std::min<size_t>(runs.ends.size(), room) - 1,
+      [&](uint32_t end) { return end + shift < left; });
+    rows = {
+      .scanned = std::min(*last + shift, left),
+      .count = static_cast<duckdb::idx_t>(last - ends) + 1,
+    };
+    reader.RunValues(state, runs.first, {}, rows.count, out);
+    if (!stats.CanHaveNoNull()) {
+      rows.count = 0;
+    }
   }
   if (null_row) {
     out.Flatten();
     duckdb::FlatVector::SetNull(out, rows.count++, true);
   }
   return rows;
+}
+
+duckdb::idx_t FullScanner::NextEntries(uint32_t room, duckdb::Vector& output) {
+  const auto first = std::max(_entries.first, _next_entry);
+  _next_entry = std::min(first + room, _entries.count);
+  const auto count = _next_entry - first;
+  if (_entries.dictionary) {
+    output.Slice(_entries.dictionary->data, first, _next_entry);
+  } else {
+    const auto& column = _different.front();
+    column.reader->EntryValues(*column.state, first, count, output);
+  }
+  return count;
 }
 
 std::optional<FullScanner::DifferentRows> FullScanner::ScanColumns(

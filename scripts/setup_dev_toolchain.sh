@@ -3,6 +3,8 @@ set -euo pipefail
 
 major=23
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=scripts/ci/ccache.sh
+source "$here/ci/ccache.sh"
 files=(setup_dev_toolchain.sh setup_build_cache.sh ci/install_llvm.sh ci/install_ccache.sh ci/ccache.sh)
 
 usage() {
@@ -12,8 +14,9 @@ usage: sudo $0 --peers <address,...> [--max-size <size>] [--force] [--yes]
        sudo $0 [--max-size <size>] [--force] [--yes]
        $0 --hosts <address,...> [--max-size <size>] [--force] [--yes]
 
-Gives a machine the one compiler and the one compiler cache that all its users and CI share, and
-removes every other LLVM and every user's own ccache. Prints what it would do; --yes does it.
+Gives a machine the one compiler and the one compiler cache that all its users and CI share, lets
+everyone else's work go before CI's builds, and removes every other LLVM and every user's own
+ccache. Prints what it would do; --yes does it.
 --peers, --s3 and --max-size are those of setup_build_cache.sh; a machine on another network
 takes neither of the first two and keeps to its own cache.
 --hosts runs it on each address in turn over ssh, with those of the same architecture as the
@@ -215,6 +218,10 @@ if [[ "$yes" == true ]]; then
 	cache+=(--yes)
 fi
 "$here/setup_build_cache.sh" "${cache[@]}"
+
+echo "== CI's builds take the CPU that everyone else leaves"
+run sh -c "printf '[Slice]\nCPUWeight=10\n' > $CI_SLICE"
+run systemctl daemon-reload
 
 echo "== every user's own ccache"
 while IFS= read -r dir; do

@@ -58,8 +58,9 @@ if [[ -n "${SDB_STORE_S3:-}" ]] && on_aws; then
 	fi
 fi
 ccache_container
+ci_slice
 
-./scripts/ci/machine.sh shared docker run --rm \
+./scripts/ci/machine.sh shared docker run --rm "${SLICE_ARGS[@]}" \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
 	"${network[@]}" \
@@ -72,7 +73,7 @@ ccache_container
 
 runner=()
 if [[ "$CONFIG" != bench ]]; then
-	./scripts/ci/machine.sh shared docker run --rm \
+	./scripts/ci/machine.sh shared docker run --rm "${SLICE_ARGS[@]}" \
 		${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 		--user "$(id -u):$(id -g)" \
 		-e HOME=/serenedb/out/home \

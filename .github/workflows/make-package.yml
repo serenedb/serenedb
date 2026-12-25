@@ -171,7 +171,8 @@ jobs:
           EXTRA_FLAGS="${{ inputs.EXTRA_CMAKE_FLAGS }}"
           source scripts/ci/ccache.sh
           ccache_container
-          docker run --rm \
+          ci_slice
+          docker run --rm "${SLICE_ARGS[@]}" \
             --label "serenedb.owner=$SDB_DOCKER_OWNER" \
             --user "$DOCKER_USER" \
             -e HOME=/serenedb \

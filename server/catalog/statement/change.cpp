@@ -167,6 +167,11 @@ const Object& Change::PutNamed(Object object) {
   return Put(std::move(object));
 }
 
+void Change::Begin(Object object) {
+  CheckNewNames(After(), object);
+  Add(std::move(object));
+}
+
 const Object& Change::Put(Object object) {
   if (HoldsOwnRows(object)) {
     ThrowMemberOfItself(_names, object);

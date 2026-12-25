@@ -171,7 +171,7 @@ DROP TABLE mca_t CASCADE;
 
 
 statement ok
-DROP MACRO mca_max, mca_repeat;
+DROP MACRO mca_max, mca_repeat CASCADE;
 
 
 statement ok

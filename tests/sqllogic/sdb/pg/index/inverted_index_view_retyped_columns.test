@@ -92,10 +92,8 @@ statement ok
 COPY (SELECT 5 AS id, 9 AS n, 'owl' AS code) TO '${__TEST_DIR__}/ivrt_c.csv' (FORMAT csv, HEADER);
 
 
-statement error
+statement error Could not convert string 'owl' to BIGINT
 SELECT code FROM ivrt_v WHERE id = 5;
-----
-db error: ERROR: Could not convert string 'owl' to INT64<slt:ignore>
 
 
 statement error

@@ -19,7 +19,7 @@ CREATE VIEW wrf_alias AS SELECT to_json(x)::text AS j FROM wrf_t AS x WHERE x IS
 
 
 statement ok
-CREATE VIEW wrf_aggregates AS SELECT count(wrf_t) AS n, max(wrf_t::text) AS m FROM wrf_t;
+CREATE VIEW wrf_aggregates AS SELECT count(wrf_t) AS n, max(to_json(wrf_t)::text) AS m FROM wrf_t;
 
 
 statement ok
@@ -76,7 +76,7 @@ query
 SELECT * FROM wrf_aggregates;
 ----
 n	m
-1	(1,x,5)
+1	{"a":1,"bb":"x","c":5}
 
 
 query

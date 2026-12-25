@@ -107,7 +107,7 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     empty.row_type = change.NewOid(place.in.temporary);
     empty.array_type = change.NewOid(place.in.temporary);
   }
-  change.PutNamed({header, std::make_shared<const TableDefinition>(empty)});
+  change.Begin({header, std::make_shared<const TableDefinition>(empty)});
   TableBuilder table{binder, change, std::move(header), empty};
   for (const auto& column : columns) {
     const auto* same =

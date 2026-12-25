@@ -135,6 +135,7 @@ public:
 	// Returns true if the ColumnRef could be an alias reference (unqualified or qualified with table name "alias")
 	static bool IsPotentialAlias(const ColumnRefExpression &colref);
 	bool IsLambdaParameter(const Identifier &name) const;
+	bool HasSetReturningFunction(const ParsedExpression &expr);
 
 	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
 	                                                            const FoundFunctions &found,
@@ -371,7 +372,6 @@ protected:
 	                                       std::span<const sdb::catalog::Object *const> overloads,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans);
 	bool IsSetReturningFunction(const FunctionExpression &function);
-	bool HasSetReturningFunction(const ParsedExpression &expr);
 	bool ReturnsAtMostOneRow(SelectNode &node, bool from_parameters_only);
 	bool MayAggregate(SelectNode &node);
 	std::vector<bool> BindSubqueryBodyArguments(const MacroBodyUse &use, DummyBinding &binding,

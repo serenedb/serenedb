@@ -242,6 +242,11 @@ UnfoldedQuery Binder::UnfoldRoutine(
     }
   } else {
     auto value = body.expression->Copy();
+    const bool takes_first = [&] {
+      const auto inside = Inside(body_scope);
+      return !IsMacro(definition) && !definition.returns_set &&
+             binder.HasSetReturningFunction(*value);
+    }();
     if (definition.result.size() > 1) {
       auto fields = std::make_unique<StarExpression>();
       fields->ExpressionMutable() = std::make_unique<CastExpression>(
@@ -257,6 +262,9 @@ UnfoldedQuery Binder::UnfoldRoutine(
       value->SetAlias(is_named ? definition.result.front().name : name);
     }
     node = SelectNode::Of(std::move(value), std::make_unique<EmptyTableRef>());
+    if (takes_first) {
+      node = OneRowOf(std::move(node));
+    }
   }
 
   auto& arguments = chosen.arguments;

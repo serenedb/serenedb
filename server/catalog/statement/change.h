@@ -62,6 +62,7 @@ class Change final {
   CatalogView After() const;
 
   const Object& PutNamed(Object object);
+  void Begin(Object object);
   const Object& Put(Object object);
   const Object& Put(const Object& before, Header header);
   const Object& Put(const Object& before,

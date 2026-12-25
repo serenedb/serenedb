@@ -25,7 +25,7 @@ using Filter = FilterPushdown::Filter;
 namespace {
 
 bool CanPushdownFilter(
-  std::vector<column_binding_set_t> window_exprs_partition_bindings,
+  const std::vector<column_binding_set_t>& window_exprs_partition_bindings,
   const std::vector<ColumnBinding>& bindings) {
   auto filter_on_all_partitions = true;
   for (auto& partition_binding_set : window_exprs_partition_bindings) {
@@ -182,7 +182,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
           break;
       }
     }
-    window_exprs_partition_bindings.push_back(partition_bindings);
+    window_exprs_partition_bindings.push_back(std::move(partition_bindings));
   }
 
   if (window_exprs_partition_bindings.empty()) {

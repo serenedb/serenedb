@@ -18,13 +18,7 @@ std::vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(BuiltinFunctio
 	functions.push_back(GetIcebergMetadataFunction());
 	functions.push_back(GetIcebergColumnStatsFunction());
 	functions.push_back(GetIcebergPartitionStatsFunction());
-	functions.push_back(GetIcebergTablePropertiesFunctions());
-	functions.push_back(SetIcebergTablePropertiesFunctions());
-	functions.push_back(RemoveIcebergTablePropertiesFunctions());
-	functions.push_back(GetIcebergSchemaPropertiesFunctions());
-	functions.push_back(SetIcebergSchemaPropertiesFunctions());
-	functions.push_back(RemoveIcebergSchemaPropertiesFunctions());
-	functions.push_back(GetIcebergToDuckLakeFunction());
+	AddPropertiesFunctions(functions);
 	functions.push_back(GetIcebergLoadTableResponseFunction());
 	functions.push_back(GetIcebergRewriteDataFilesFunction());
 	functions.push_back(GetIcebergRollbackToSnapshotFunction());

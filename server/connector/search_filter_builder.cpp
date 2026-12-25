@@ -2916,7 +2916,7 @@ ColumnCast CastToColumn(const duckdb::Value& value,
     }
     if (const auto min =
           duckdb::Value::MinimumValue(type).DefaultTryCastAs(value.type());
-        min && duckdb::ValueOperations::GreaterThan(*min, value)) {
+        min && duckdb::ValueOperations::GreaterThanEquals(*min, value)) {
       return {.value = duckdb::Value{}, .outside = -1};
     }
   }

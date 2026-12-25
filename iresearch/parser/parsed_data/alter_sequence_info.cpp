@@ -32,7 +32,7 @@ std::unique_ptr<AlterInfo> RestartSequenceInfo::Copy() const {
 }
 
 std::string RestartSequenceInfo::ToString() const {
-	const auto name = GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	const auto name = GetQualifiedName().ToString();
 	if (!restart_with) {
 		return absl::StrCat("ALTER SEQUENCE ", name, " RESTART;");
 	}

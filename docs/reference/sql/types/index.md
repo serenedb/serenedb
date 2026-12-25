@@ -229,6 +229,7 @@ With an `E` or `e` before the quotes, a backslash starts an escape sequence, suc
 | `\b` | Backspace, ASCII 8 |
 | `\t` | Tab, ASCII 9 |
 | `\n` | Line feed, ASCII 10 |
+| `\v` | Vertical tab, ASCII 11 |
 | `\f` | Form feed, ASCII 12 |
 | `\r` | Carriage return, ASCII 13 |
 | `\\` | Backslash |
@@ -239,6 +240,10 @@ With an `E` or `e` before the quotes, a backslash starts an escape sequence, suc
 | `\UXXXXXXXX` | The Unicode character with this code point, in exactly eight hexadecimal digits |
 
 A backslash before any other character is dropped, so `E'\q'` is `q`. Two `\u` sequences that form a surrogate pair write one character.
+
+A string that goes on after a line break needs the `E` only once. Every escape sequence has to end in the part it starts in:
+
+<SqlLogicTest id="reference/sql/types/index/escapes_continued" />
 
 These sequences fail:
 

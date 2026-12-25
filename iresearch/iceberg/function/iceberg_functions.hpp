@@ -34,13 +34,7 @@ private:
 	static TableFunctionSet GetIcebergViewMetadataFunction();
 	static TableFunctionSet GetIcebergColumnStatsFunction();
 	static TableFunctionSet GetIcebergPartitionStatsFunction();
-	static TableFunctionSet GetIcebergToDuckLakeFunction();
-	static TableFunctionSet GetIcebergTablePropertiesFunctions();
-	static TableFunctionSet SetIcebergTablePropertiesFunctions();
-	static TableFunctionSet RemoveIcebergTablePropertiesFunctions();
-	static TableFunctionSet GetIcebergSchemaPropertiesFunctions();
-	static TableFunctionSet SetIcebergSchemaPropertiesFunctions();
-	static TableFunctionSet RemoveIcebergSchemaPropertiesFunctions();
+	static void AddPropertiesFunctions(std::vector<TableFunctionSet> &functions);
 	static TableFunctionSet GetIcebergRewriteDataFilesFunction();
 	static TableFunctionSet GetIcebergRollbackToSnapshotFunction();
 };

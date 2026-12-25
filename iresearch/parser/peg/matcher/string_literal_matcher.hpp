@@ -18,22 +18,17 @@ public:
 
 	ParseResult *MatchAtomic(MatchState &state) const override {
 		const auto start = state.position;
-		auto &token = state.Consume(TokenType::STRING_LITERAL);
-		if (!IsDollarQuoted(token.text)) {
-			while (IsContinuation(state.tokens[state.position])) {
-				state.Consume(TokenType::STRING_LITERAL);
-			}
+		state.Consume(TokenType::STRING_LITERAL);
+		while (state.tokens[state.position].continues_string) {
+			state.Consume(TokenType::STRING_LITERAL);
 		}
 		if (!state.allocator) {
 			return &EMPTY_PARSE_RESULT;
 		}
-		const auto string_info = GetSpecialStringInfo(token.text);
 		const auto pieces = state.tokens.subspan(start, state.position - start);
-		auto text = LiteralText(*state.allocator, pieces, string_info.prefix_len);
-		if (string_info.type == SpecialStringCharacter::ESCAPE_STRING) {
-			text = state.allocator->Unescape(text);
-		}
-		return state.allocator->Make<StringLiteralParseResult>(text, string_info.type);
+		const auto string_info = GetSpecialStringInfo(pieces.front().text);
+		return state.allocator->Make<StringLiteralParseResult>(LiteralText(*state.allocator, pieces, string_info),
+		                                                       string_info.type);
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
@@ -49,24 +44,20 @@ private:
 		return text.front() == '$';
 	}
 
-	static bool IsContinuation(const MatcherToken &token) {
-		return token.token_class == TokenClass::PLAIN_STRING && token.preceded_by_newline &&
-		       !token.preceded_by_block_comment;
-	}
-
 	static std::string_view QuotedBody(std::string_view text, idx_t prefix_length) {
 		return text.substr(prefix_length, text.size() - (prefix_length + 1));
 	}
 
 	static std::string_view LiteralText(ParseResultAllocator &allocator, std::span<const MatcherToken> pieces,
-	                                    idx_t prefix_length) {
+	                                    SpecialStringInfo string_info) {
 		const auto first = pieces.front().text;
 		if (IsDollarQuoted(first)) {
 			const auto delimiter_length = first.find('$', 1) + 1;
 			return first.substr(delimiter_length, first.size() - 2 * delimiter_length);
 		}
-		if (pieces.size() == 1) {
-			return allocator.Unquote(QuotedBody(first, prefix_length), '\'');
+		const bool escapes = string_info.type == SpecialStringCharacter::ESCAPE_STRING;
+		if (pieces.size() == 1 && !escapes) {
+			return allocator.Unquote(QuotedBody(first, string_info.prefix_len), '\'');
 		}
 		idx_t capacity = 0;
 		for (auto &piece : pieces) {
@@ -75,10 +66,16 @@ private:
 		auto data = allocator.AllocateText(capacity);
 		idx_t size = 0;
 		for (auto &piece : pieces) {
-			size += ParseResultAllocator::CopyUnquoted(QuotedBody(piece.text, prefix_length), '\'', data + size);
-			prefix_length = 1;
+			const auto body = QuotedBody(piece.text, string_info.prefix_len);
+			size += escapes ? ParseResultAllocator::CopyUnescaped(body, data + size)
+			                : ParseResultAllocator::CopyUnquoted(body, '\'', data + size);
+			string_info.prefix_len = 1;
 		}
-		return allocator.FinishText(data, size);
+		const auto text = allocator.FinishText(data, size);
+		if (escapes) {
+			ParseResultAllocator::VerifyUnescaped(text);
+		}
+		return text;
 	}
 };
 

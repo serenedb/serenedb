@@ -60,4 +60,3 @@ The version string names the PostgreSQL version SereneDB reports to clients, and
 
 - In manual-commit mode, saving rows edited in the Data tab fails with `current transaction is aborted` (SQLSTATE `25P02`): DBeaver sets a `SAVEPOINT` before it saves, and SereneDB has no `SAVEPOINT`. Edit data in auto-commit mode, or with `UPDATE` in the SQL Editor.
 - Statements that SereneDB does not support fail in the SQL Editor with an error: `SAVEPOINT`, `DECLARE ... CURSOR`, `SELECT ... FOR UPDATE`, `GENERATED ... AS IDENTITY` columns, `LISTEN` and `NOTIFY`.
-- SereneDB keeps one paged result open per connection. In manual-commit mode, a result read a page at a time is closed by any other statement run on the same connection, and fetching its next page fails with SQLSTATE `22023`. Fetch the whole result first, or run the other statement in a separate connection.

@@ -50,11 +50,14 @@ Settings change how the server works while it runs. `SET SESSION` changes a sett
 
 `ALTER DATABASE` and `ALTER ROLE` store values that sessions start with:
 
+- `ALTER ROLE ALL SET` for every session.
 - `ALTER DATABASE name SET` for every session in the database.
 - `ALTER ROLE name SET` for every session of the role.
 - `ALTER ROLE name IN DATABASE db SET` for the sessions of the role in that database.
 
 At login a session applies them in this order, and each value overrides the one before. The settings the client sends when it connects, such as [`options`](../get-started/connect.md#connection-strings), come after them. `RESET` of such a setting returns it to the value the session started with.
+
+A run of a [job](../reference/sql/statements/create-job.md#security) and the workers of a [subscription](../reference/sql/statements/create-subscription.md) start with the values stored for their owner in the same way.
 
 Here a database `shop` and a role `reporting` get defaults:
 
@@ -64,7 +67,7 @@ A session of `reporting` in `shop` starts with all three values:
 
 <SqlLogicTest id="operate/configure/role_session" />
 
-`pg_db_role_setting` lists the stored values, and [ALTER ROLE](../reference/sql/statements/alter-role.md#notes) tells who may store them. A value the role may not set, such as `memory_limit` for a role without `SUPERUSER`, is skipped at login with a warning.
+`pg_db_role_setting` lists the stored values, and [ALTER ROLE](../reference/sql/statements/alter-role.md#notes) tells who may store them. A setting that exists only for the whole server, such as `memory_limit`, is skipped at login with a warning.
 
 ## When a change takes effect
 
@@ -74,7 +77,7 @@ A session of `reporting` in `shop` starts with all three values:
 | A change for the session or the transaction | At once, in that session or transaction |
 | A change for the whole server, such as `SET GLOBAL` | At once, in every session that has not set its own value, open sessions included |
 | `SET hba`, `SET sdb_ident` | At once, for the logins that follow |
-| `ALTER ROLE ... SET`, `ALTER DATABASE ... SET` | At the next login, while open sessions keep their values |
+| `ALTER ROLE ... SET`, `ALTER DATABASE ... SET` | At the next login or run of a job, while open sessions keep their values |
 
 A read-only setting, such as `server_version`, cannot be changed: `SET` fails with `parameter "server_version" cannot be changed`.
 
@@ -86,7 +89,7 @@ A restart keeps:
 - The rules that `SET hba` and `SET sdb_ident` set, which the server keeps in `pg_hba.conf` and `pg_ident.conf` in the server directory. [Client authentication](./security/client-authentication.md#the-hba-ruleset) describes them.
 - Persistent secrets.
 
-A restart drops the values that `SET GLOBAL` set: each setting returns to its default, or to the value its flag gives it. It also drops the values that sessions set, and temporary secrets.
+A restart drops the values that `SET GLOBAL` set: each setting returns to its default, or to the value its flag gives it. It also ends all sessions, with the values that they set and their temporary secrets.
 
 Here a superuser sets a value for the whole server:
 

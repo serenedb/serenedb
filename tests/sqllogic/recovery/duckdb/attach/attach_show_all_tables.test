@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE tbl(a INTEGER);
 
 statement ok
-CREATE TABLE new_database.tbl(b INTEGER);
+CREATE TABLE new_database.public.tbl(b INTEGER);
 
 statement ok
 CREATE TABLE new_database.s1.tbl(c INTEGER);

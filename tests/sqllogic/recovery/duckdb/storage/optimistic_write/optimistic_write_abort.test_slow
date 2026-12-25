@@ -47,32 +47,28 @@ INSERT INTO test SELECT * FROM range(1000000) UNION ALL SELECT concat('hello', i
 statement error
 SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
 ----
-db error: ERROR: Table with name blocks does not exist!
-Did you mean "pg_locks"?
+db error: ERROR: relation "blocks" does not exist<slt:ignore>
 
 
 # as above
 statement error
 DROP TABLE blocks;
 ----
-db error: ERROR: Table with name blocks does not exist!
-Did you mean "pg_locks"?
+db error: ERROR: table "blocks" does not exist
 
 
 # as above
 statement error
 CREATE TEMPORARY TABLE blocks AS SELECT * FROM new_blocks;
 ----
-db error: ERROR: Table with name new_blocks does not exist!
-Did you mean "pg_locks"?
+db error: ERROR: relation "new_blocks" does not exist<slt:ignore>
 
 
 # as above
 statement error
 DROP TABLE new_blocks
 ----
-db error: ERROR: Table with name new_blocks does not exist!
-Did you mean "pg_locks"?
+db error: ERROR: table "new_blocks" does not exist
 
 
 statement ok
@@ -90,5 +86,4 @@ CHECKPOINT;
 statement error
 SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
 ----
-db error: ERROR: Table with name blocks does not exist!
-Did you mean "pg_locks"?
+db error: ERROR: relation "blocks" does not exist<slt:ignore>

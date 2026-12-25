@@ -12,6 +12,7 @@ public:
 	void OnStatementEnd(idx_t pos) override;
 	void OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) override;
 	void OnInvalidPrefixedInteger(idx_t start, idx_t end) override;
+	void OnMarkedName(idx_t start) override;
 
 	static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type);
 };

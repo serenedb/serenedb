@@ -1,0 +1,57 @@
+statement ok
+BEGIN;
+
+
+# The transaction block is refused before the connection string is read.
+statement error
+CREATE SUBSCRIPTION scr_sub CONNECTION 'testconn' PUBLICATION scr_pub;
+----
+db error: ERROR: CREATE SUBSCRIPTION ... WITH (create_slot = true) cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+CREATE SUBSCRIPTION scr_sub CONNECTION 'testconn' PUBLICATION scr_pub WITH (connect = false);
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "testconn" in connection info string
+
+
+statement error
+CREATE SUBSCRIPTION scr_sub CONNECTION 'i_dont_exist=param' PUBLICATION scr_pub;
+----
+db error: ERROR: invalid connection string syntax: invalid connection option "i_dont_exist"
+
+
+# A value is looked at when the server connects.
+statement error
+CREATE SUBSCRIPTION scr_sub CONNECTION 'port=-1' PUBLICATION scr_pub;
+----
+db error: ERROR: subscription "scr_sub" could not connect to the publisher: invalid port number: "-1"
+
+
+statement ok
+CREATE SUBSCRIPTION scr_sub CONNECTION 'port=-1' PUBLICATION scr_pub WITH (connect = false);
+
+
+# A name that is taken is refused before the connection string is read.
+statement error
+CREATE SUBSCRIPTION scr_sub CONNECTION 'testconn' PUBLICATION scr_pub WITH (connect = false);
+----
+db error: ERROR: subscription "scr_sub" already exists
+
+
+statement error
+ALTER SUBSCRIPTION scr_sub CONNECTION 'foobar';
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "foobar" in connection info string
+
+
+statement ok
+ALTER SUBSCRIPTION scr_sub SET (slot_name = NONE);
+
+
+statement ok
+DROP SUBSCRIPTION scr_sub;

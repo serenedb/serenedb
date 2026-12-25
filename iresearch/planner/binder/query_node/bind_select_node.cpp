@@ -139,11 +139,6 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			auto bound_distinct = std::make_unique<BoundDistinctModifier>();
 			bound_distinct->distinct_type =
 			    distinct.distinct_on_targets.empty() ? DistinctType::DISTINCT : DistinctType::DISTINCT_ON;
-			if (distinct.distinct_on_targets.empty()) {
-				for (idx_t i = 0; i < result.names.size(); i++) {
-					distinct.distinct_on_targets.push_back(ConstantExpression::Integer(NumericCast<int64_t>(1 + i)));
-				}
-			}
 			order_binder.SetQueryComponent("DISTINCT ON");
 			auto &order_binders = order_binder.GetBinders();
 			for (auto &distinct_on_target : distinct.distinct_on_targets) {
@@ -337,6 +332,12 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 				expr = FinalizeBindOrderExpression(std::move(expr), table_index, names, sql_types, bind_state);
 				if (!expr) {
 					throw InternalException("DISTINCT ON ORDER BY ALL not supported");
+				}
+			}
+			if (distinct.distinct_type == DistinctType::DISTINCT) {
+				for (idx_t i = 0; i < names.size(); i++) {
+					distinct.target_distincts.push_back(std::make_unique<BoundColumnRefExpression>(
+					    names[i], sql_types[i], ColumnBinding(table_index, ProjectionIndex(i))));
 				}
 			}
 			for (auto &expr : distinct.target_distincts) {

@@ -258,7 +258,7 @@ query
 EXPLAIN (SQL) SELECT levenshtein(name, alias) <= 2 AS close, most < damerau_levenshtein(alias, name) AS apart, jaro_winkler_similarity(name, alias) >= 0.8 AS similar FROM (VALUES ('kitten', 'sitting', 3), ('ann', 'anna', 0)) t(name, alias, most)
 ----
 QUERY PLAN
-SELECT (levenshtein_distance(r0.c0, r0.c1) <= CAST(2 AS BIGINT)) AS "close", (damerau_levenshtein_distance(r0.c1, r0.c0) > CAST(r0.c2 AS BIGINT)) AS apart, (jaro_winkler_similarity(r0.c0, r0.c1) >= CAST(0.8 AS DOUBLE)) AS "similar" FROM (VALUES (CAST('kitten' AS VARCHAR), CAST('sitting' AS VARCHAR), CAST(3 AS INTEGER)), (CAST('ann' AS VARCHAR), CAST('anna' AS VARCHAR), CAST(0 AS INTEGER))) AS r0(c0, c1, c2)
+SELECT (levenshtein_distance(r0.c0, r0.c1) <= CAST(2 AS bigint)) AS close, (damerau_levenshtein_distance(r0.c1, r0.c0) > CAST(r0.c2 AS bigint)) AS apart, (jaro_winkler_similarity(r0.c0, r0.c1) >= CAST(0.8 AS double)) AS "similar" FROM (VALUES (CAST('kitten' AS varchar), CAST('sitting' AS varchar), CAST(3 AS integer)), (CAST('ann' AS varchar), CAST('anna' AS varchar), CAST(0 AS integer))) AS r0(c0, c1, c2)
 
 statement error
 SELECT __internal_distance_check('a', 'b', 1)

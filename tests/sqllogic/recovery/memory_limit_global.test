@@ -14,11 +14,11 @@ memory_limit
 
 
 query
-SELECT name, value, cardinality(aliases) AS alias_count
+SELECT name, value
 FROM sdb_settings() WHERE name IN ('memory_limit', 'max_memory') ORDER BY name;
 ----
-name	value	alias_count
-memory_limit	1.0 GiB	0
+name	value
+memory_limit	1.0 GiB
 
 
 statement ok

@@ -76,15 +76,9 @@ FROM sdb_logs(denormalized_table=1)
 WHERE type ILIKE log_type
 )"},
 	{DEFAULT_SCHEMA, "sdb_profiling_settings", {nullptr}, {{nullptr, nullptr}}, R"(
-SELECT * EXCLUDE(input_type, scope, aliases, typed_value)
-  FROM sdb_settings(deprecated := false)
-  WHERE name IN (
-      'enable_profiling',
-      'profiling_coverage',
-      'profiling_output',
-      'profiling_mode',
-      'tracked_metrics'
-  );
+SELECT name, value, description
+FROM sdb_settings()
+WHERE name IN ('enable_profiling', 'profiling_coverage', 'profiling_output', 'tracked_metrics');
 )"},
 	{nullptr, nullptr, {nullptr}, {{nullptr, nullptr}}, nullptr}
 	};

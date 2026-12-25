@@ -7,7 +7,6 @@
 
 #include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
-#include <ranges>
 
 namespace duckdb {
 namespace {
@@ -49,7 +48,6 @@ constexpr std::tuple SETTING_COLUMNS {
     Col {"description", &ListedSetting::description},
     Col {"input_type", &ListedSetting::input_type},
     Col {"scope", &ListedSetting::scope},
-    Col {"aliases", [](auto &) { return std::views::empty<std::string_view>; }},
     Col {"typed_value",
          [](ClientContext &context, auto &row) { return row.value.CastAs(context, LogicalType::VARIANT()); },
          &LogicalType::VARIANT},

@@ -342,8 +342,8 @@ void LogBaseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 constexpr double kRadiansPerDegree = 0.0174532925199432957692;
 constexpr double kSin30 = 0.49999999999999994;
 constexpr double kOneMinusCos60 = 0.4999999999999999;
-constexpr double kAsinHalf = 0.5235987755982989;
-constexpr double kAcosHalf = 1.0471975511965979;
+constexpr double kDegreesPerRadian = 57.29577951308232;
+constexpr double kDegreesPerRadianOfHalf = 57.295779513082316;
 constexpr double kAtanOne = 0.7853981633974483;
 constexpr double kTan45 = 0.9999999999999999;
 
@@ -358,16 +358,6 @@ double CosTo60(double x) {
 double SinTo90(double x) { return x <= 30 ? SinTo30(x) : CosTo60(90 - x); }
 
 double CosTo90(double x) { return x <= 60 ? CosTo60(x) : SinTo30(90 - x); }
-
-double PositiveAsin(double x) {
-  return x <= 0.5 ? std::asin(x) / kAsinHalf * 30
-                  : 90 - std::acos(x) / kAcosHalf * 60;
-}
-
-double PositiveAcos(double x) {
-  return x <= 0.5 ? 90 - std::asin(x) / kAsinHalf * 30
-                  : std::acos(x) / kAcosHalf * 60;
-}
 
 struct FoldedAngle {
   double angle;
@@ -427,19 +417,17 @@ double TangentDegrees(double x) {
   return std::copysign(value, angle) + 0.0;
 }
 
-double AsinDegrees(double x) {
-  if (x < -1 || x > 1) {
+double InverseInDegrees(double x, double radians) {
+  const auto size = std::abs(x);
+  if (size > 1) [[unlikely]] {
     ThrowInputOutOfRange();
   }
-  return x < 0 ? -PositiveAsin(-x) : PositiveAsin(x);
+  return radians * (size == 0.5 ? kDegreesPerRadianOfHalf : kDegreesPerRadian);
 }
 
-double AcosDegrees(double x) {
-  if (x < -1 || x > 1) {
-    ThrowInputOutOfRange();
-  }
-  return x < 0 ? 90 + PositiveAsin(-x) : PositiveAcos(x);
-}
+double AsinDegrees(double x) { return InverseInDegrees(x, std::asin(x)); }
+
+double AcosDegrees(double x) { return InverseInDegrees(x, std::acos(x)); }
 
 double AtanDegrees(double x) { return std::atan(x) / kAtanOne * 45; }
 

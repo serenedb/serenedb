@@ -2349,8 +2349,8 @@ class NumProcessor {
       _inout_p{inout},
       _input_length{input_length} {}
 
-  char* Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
-            int32_t sign) {
+  std::string_view Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
+                       int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
     }
@@ -2359,7 +2359,7 @@ class NumProcessor {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("\"EEEE\" not supported for input"));
       }
-      return std::strcpy(_inout, _number);
+      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -2419,16 +2419,13 @@ class NumProcessor {
       }
     }
     if (_is_to_char) {
-      *_inout_p = '\0';
-      return _inout;
+      return {_inout, _text_end ? _text_end : _inout_p};
     }
     if (*(_number_p - 1) == '.') {
-      *(_number_p - 1) = '\0';
-    } else {
-      *_number_p = '\0';
+      --_number_p;
     }
     _num.post = _read_post;
-    return _number;
+    return {_number, _number_p};
   }
 
  private:
@@ -2504,8 +2501,8 @@ class NumProcessor {
         return ApplySign('+');
       case NumKey::kPlusMinus:
         if (_is_to_char) {
-          *_inout_p = static_cast<char>(_sign);
-          return true;
+          Write(static_cast<char>(_sign));
+          return false;
         }
         if (*_inout_p == '-' || *_inout_p == '+') {
           *_number = *_inout_p;
@@ -2571,6 +2568,13 @@ class NumProcessor {
     _num.post = 0;
   }
 
+  void Write(char c) {
+    if (c == '\0' && !_text_end) [[unlikely]] {
+      _text_end = _inout_p;
+    }
+    *_inout_p++ = c;
+  }
+
   void AppendSign() { *_inout_p++ = _sign == '-' ? '-' : '+'; }
 
   void WriteNumberPart(NumKey id) {
@@ -2620,7 +2624,7 @@ class NumProcessor {
             *_inout_p++ = '0';
           }
         } else {
-          *_inout_p++ = *_number_p;
+          Write(*_number_p);
           _num_in = true;
         }
       }
@@ -2794,6 +2798,7 @@ class NumProcessor {
   char* _number_p;
   char* _inout;
   char* _inout_p;
+  const char* _text_end = nullptr;
   const char* _last_relevant = nullptr;
   int32_t _input_length;
 };
@@ -2899,6 +2904,18 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
   return text;
 }
 
+std::string ShiftedDigits(int32_t value, int32_t shift) {
+  constexpr std::array<int64_t, 10> kPowers = {
+    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
+  };
+  const auto step = std::min<int32_t>(shift, kPowers.size() - 1);
+  auto digits = absl::StrCat(value * kPowers[step]);
+  if (value != 0 && shift > step) {
+    digits.append(shift - step, '0');
+  }
+  return digits;
+}
+
 NumberText PrepareInt32(int32_t value, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
@@ -2910,14 +2927,12 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
-  auto digits = absl::StrCat(value);
   if (num.Has(kNumMulti)) {
-    if (value != 0) {
-      digits.append(num.multi, '0');
-    }
+    SetSignedDigits(text, ShiftedDigits(value, num.multi));
     num.pre += num.multi;
+  } else {
+    SetSignedDigits(text, absl::StrCat(value));
   }
-  SetSignedDigits(text, digits);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3310,7 +3325,7 @@ DecimalNumber ReadNumber(FormattingState& local,
   local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
-  const std::string_view digits{processor.Run(parsed.nodes, 0, 0)};
+  const auto digits = processor.Run(parsed.nodes, 0, 0);
   const int32_t scale = num.post;
   const int32_t precision = num.pre + num.multi + scale;
   auto number = NumericInput(digits);

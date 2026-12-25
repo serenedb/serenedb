@@ -39,10 +39,8 @@ namespace duckdb {
 
 static bool PlanReturnsExactlyOneRow(const LogicalOperator &op) {
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-		auto &aggr = op.Cast<LogicalAggregate>();
-		return aggr.groups.empty() && aggr.grouping_sets.empty() && aggr.grouping_functions.empty();
-	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return op.Cast<LogicalAggregate>().ReturnsOneRow();
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
 		return true;
 	case LogicalOperatorType::LOGICAL_LIMIT: {
@@ -904,10 +902,8 @@ static bool ReturnsOneRow(const LogicalOperator &op) {
 		return ReturnsOneRow(*op.children[0]);
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
 		return op.Cast<LogicalExpressionGet>().expressions.size() == 1 && ReturnsOneRow(*op.children[0]);
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-		auto &aggregate = op.Cast<LogicalAggregate>();
-		return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
-	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return op.Cast<LogicalAggregate>().ReturnsOneRow();
 	default:
 		return false;
 	}

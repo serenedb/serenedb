@@ -566,7 +566,7 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
     return;
   }
   auto& agg = plan->children[0]->Cast<duckdb::LogicalAggregate>();
-  if (!agg.groups.empty() || agg.children.size() != 1 ||
+  if (!agg.ReturnsOneRow() || agg.children.size() != 1 ||
       ReadsTable(root, *plan, agg.aggregate_index)) {
     return;
   }
@@ -1547,7 +1547,7 @@ bool TrySplitMixedTsDictAggregates(
   duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
   std::vector<size_t>& ts_dict_calls) {
   auto& aggr = plan->Cast<duckdb::LogicalAggregate>();
-  if (!aggr.groups.empty() || aggr.children.size() != 1) {
+  if (!aggr.ReturnsOneRow() || aggr.children.size() != 1) {
     return false;
   }
   irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>

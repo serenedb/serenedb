@@ -180,11 +180,7 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 } // namespace
 
 void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::unique_ptr<LogicalOperator> &node_ptr) {
-	if (!aggr.groups.empty()) {
-		// not possible with groups
-		return;
-	}
-	if (aggr.expressions.empty()) {
+	if (!aggr.ReturnsOneRow() || aggr.expressions.empty()) {
 		return;
 	}
 	// check if all aggregates are COUNT(*), MIN or MAX

@@ -1,0 +1,84 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE egs_t (x INT, w TEXT);
+
+
+statement ok
+INSERT INTO egs_t VALUES (1, 'a'), (2, 'b'), (3, 'b');
+
+
+statement ok
+CREATE TABLE egs_none (x INT);
+
+
+foreach rules '' 'grouping_sets' 'statistics_propagation' 'grouping_sets,statistics_propagation'
+
+
+statement ok
+SET disabled_optimizers = ${rules};
+
+
+query
+SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ());
+----
+n
+3
+3
+
+
+query
+SELECT count(*) AS n, min(x) AS lo, max(x) AS hi FROM egs_t GROUP BY GROUPING SETS ((), (), ());
+----
+n	lo	hi
+3	1	3
+3	1	3
+3	1	3
+
+
+query
+SELECT count(*) AS n, max(x) AS hi FROM egs_none GROUP BY GROUPING SETS ((), ());
+----
+n	hi
+0	NULL
+0	NULL
+
+
+query
+SELECT count(*) AS n, min(x) AS lo FROM egs_t GROUP BY ();
+----
+n	lo
+3	1
+
+
+query
+SELECT sum(n) AS total FROM (SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ())) AS twice;
+----
+total
+6
+
+
+query
+SELECT x FROM egs_t WHERE x IN (SELECT count(*) FROM egs_t GROUP BY GROUPING SETS ((), ()));
+----
+x
+3
+
+
+query
+SELECT count(*) AS pairs FROM (SELECT count(*) AS n FROM egs_t GROUP BY GROUPING SETS ((), ())) AS a, (SELECT max(x) AS hi FROM egs_t GROUP BY GROUPING SETS ((), ())) AS b;
+----
+pairs
+4
+
+
+endloop
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+DROP TABLE egs_t, egs_none;

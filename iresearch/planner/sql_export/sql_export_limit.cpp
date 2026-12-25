@@ -53,8 +53,7 @@ bool LimitSQLExporter::ProducesOneRow(const LogicalOperator &op, const std::vect
 		return true;
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-		auto &aggregate = op.Cast<LogicalAggregate>();
-		return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
+		return op.Cast<LogicalAggregate>().ReturnsOneRow();
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		return ProducesOneRow(*op.children[0], single_row_ctes);

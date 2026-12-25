@@ -1,5 +1,6 @@
 import http.server
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -55,3 +56,10 @@ def test_the_compiler_cache_of_a_fresh_machine_is_the_builds_own_before_docker_m
         store.shutdown()
     assert log.is_file(), res.stdout + res.stderr
     assert f"{ccache} True" in log.read_text().splitlines()
+
+
+def test_an_aws_vm_makes_the_compiler_cache_dir_for_builds_of_branches_whose_script_does_not():
+    ccache = re.search(r'CCACHE_HOST_DIR:=([^}"]+)', (SCRIPTS / "build_bundle.sh").read_text()).group(1)
+    made = re.search(r"^install -d -o \$user_name -g \$user_name (.+)$",
+                     (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text(), re.M).group(1).split()
+    assert ccache in made

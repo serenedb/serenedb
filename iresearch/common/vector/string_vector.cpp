@@ -44,8 +44,8 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
 }
 
 IRS_NO_INLINE StringHeap &VectorStringBuffer::AllocateHeap() {
-	auto allocator = GetAllocator();
-	auto data = std::make_unique<StringHeapHolder>(allocator ? *allocator : Allocator::DefaultAllocator());
+	auto allocator = allocated_data.GetAllocator();
+	auto data = std::make_unique<StringHeapHolder>(allocator);
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
 	return result;

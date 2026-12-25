@@ -1,46 +1,30 @@
 #include <array>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/peg/matcher/string_literal_matcher.hpp"
-#include "iresearch/parser/peg/special_string_utils.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 
 namespace duckdb {
 
-uint8_t MatcherToken::ComputeClasses() const {
-	uint8_t result = 0;
-	bool operator_text = true;
-	for (auto c : text) {
-		if (c != '#' && !Tokenizer::CharacterIsOperator(c)) {
-			operator_text = false;
-			break;
-		}
+TokenClass Tokenizer::GetTokenClass(TokenType type, std::string_view text) {
+	switch (type) {
+	case TokenType::IDENTIFIER:
+		return TokenClass::WORD;
+	case TokenType::NUMBER_LITERAL:
+		return TokenClass::NUMBER;
+	case TokenType::STRING_LITERAL:
+		return text.front() == '\'' ? TokenClass::PLAIN_STRING : TokenClass::PREFIXED_STRING;
+	case TokenType::OPERATOR:
+		return absl::c_all_of(text, [](char c) { return c == '#' || CharacterIsOperator(c); }) ? TokenClass::OPERATOR
+		                                                                                       : TokenClass::OTHER;
+	default:
+		return TokenClass::OTHER;
 	}
-	if (operator_text) {
-		result |= MatcherTokenClass::OPERATOR;
-	}
-	if (text.empty()) {
-		return result;
-	}
-	auto initial_number = Tokenizer::CharacterIsInitialNumber(text.front());
-	if (initial_number && text != ".") {
-		result |= MatcherTokenClass::NUMBER;
-	}
-	if ((text.front() == '"' && text.back() == '"') ||
-	    (!initial_number && Tokenizer::CharacterIsKeyword(text.front()))) {
-		result |= MatcherTokenClass::WORD;
-	}
-	if (text.front() == '\'' && text.back() == '\'') {
-		result |= MatcherTokenClass::SINGLE_QUOTED;
-	}
-	if (StringLiteralMatcher::IsStringLiteral(*this, GetSpecialStringInfo(text))) {
-		result |= MatcherTokenClass::STRING;
-	}
-	return result;
 }
 
 TokenizerBehavior::TokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens) : sql(sql), tokens(tokens) {
@@ -50,20 +34,24 @@ Tokenizer::Tokenizer(const PEGKeywordHelper &keyword_helper_p)
     : keyword_helper(keyword_helper_p), literal_table(keyword_helper_p.GetLiteralTable()) {
 }
 
-void Tokenizer::HandleLastToken(TokenizerBehavior &behavior, TokenizeState state, std::string_view sql,
-                                idx_t last_pos) const {
-	behavior.OnLastToken(*this, state, sql.substr(last_pos), last_pos);
-}
-
 bool Tokenizer::IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &token_length) const {
 	if (pos + 1 >= sql.size() || sql[pos] != ':') {
 		return false;
 	}
-	if (sql[pos + 1] != ':' && sql[pos + 1] != '=') {
+	const bool before_operator = pos + 2 < sql.size() && CharacterIsOperator(sql[pos + 2]);
+	if (sql[pos + 1] != '=' && (sql[pos + 1] != ':' || before_operator)) {
 		return false;
 	}
 	token_length = 2;
 	return true;
+}
+
+bool Tokenizer::IsExponent(std::string_view sql, idx_t pos) {
+	auto digit = pos + 1;
+	if (digit < sql.size() && (sql[digit] == '+' || sql[digit] == '-')) {
+		digit++;
+	}
+	return digit < sql.size() && absl::ascii_isdigit(sql[digit]);
 }
 
 bool Tokenizer::IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length) {
@@ -118,7 +106,6 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
 void TokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool unterminated) {
 	if (type == TokenType::COMMENT) {
 		if (end >= start + 2 && sql[start] == '/' && sql[start + 1] == '*') {
-			has_block_comment = true;
 			last_block_comment_position = start;
 		}
 		return;
@@ -126,18 +113,38 @@ void TokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool u
 	if (start >= end) {
 		return;
 	}
-	tokens.emplace_back(sql.substr(start, end - start), start, type, unterminated);
+	const auto text = sql.substr(start, end - start);
+	AddToken(text, start, type, unterminated ? TokenClass::UNTERMINATED : Tokenizer::GetTokenClass(type, text));
+	if (type == TokenType::STRING_LITERAL) {
+		MarkPrecedingTrivia();
+	}
+}
+
+void TokenizerBehavior::AddToken(std::string_view text, idx_t offset, TokenType type, TokenClass token_class) {
+	tokens.emplace_back(text, offset, TokenSymbol::Of(literals->Lookup(text), token_class), type, token_class);
+}
+
+void TokenizerBehavior::AddWord(std::string_view text, idx_t offset) {
+	const auto literal = literals->Lookup(text);
+	tokens.emplace_back(text, offset, TokenSymbol::Of(literal, TokenClass::WORD),
+	                    literal.IsKeyword() ? TokenType::KEYWORD : TokenType::IDENTIFIER, TokenClass::WORD);
+}
+
+void TokenizerBehavior::AddOperator(std::string_view text, idx_t offset) {
+	AddToken(text, offset, TokenType::OPERATOR, Tokenizer::GetTokenClass(TokenType::OPERATOR, text));
+}
+
+void TokenizerBehavior::MarkPrecedingTrivia() {
 	if (tokens.size() < 2) {
 		return;
 	}
+	auto &token = tokens.back();
 	auto &previous_token = tokens[tokens.size() - 2];
 	auto previous_token_end = previous_token.offset + previous_token.text.size();
-	if (has_block_comment && last_block_comment_position >= previous_token_end && last_block_comment_position < start) {
-		tokens.back().preceded_by_block_comment = true;
-	}
-	for (idx_t pos = previous_token_end; pos < start; pos++) {
+	token.preceded_by_block_comment = last_block_comment_position >= previous_token_end;
+	for (idx_t pos = previous_token_end; pos < token.offset; pos++) {
 		if (StringUtil::CharacterIsNewline(sql[pos])) {
-			tokens.back().preceded_by_newline = true;
+			token.preceded_by_newline = true;
 			break;
 		}
 	}
@@ -165,17 +172,6 @@ bool Tokenizer::IsValidDollarTagCharacter(char c) {
 	return false;
 }
 
-bool Tokenizer::IsUnterminatedState(TokenizeState state) {
-	switch (state) {
-	case TokenizeState::STRING_LITERAL:
-	case TokenizeState::QUOTED_IDENTIFIER:
-	case TokenizeState::DOLLAR_QUOTED_STRING:
-		return true;
-	default:
-		return false;
-	}
-}
-
 idx_t Tokenizer::PrefixedIntegerLength(std::string_view text) {
 	const auto prefix = text[1] | 0x20;
 	const uint32_t base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : 2;
@@ -195,23 +191,15 @@ idx_t Tokenizer::PrefixedIntegerLength(std::string_view text) {
 }
 
 bool Tokenizer::TokenizeInput(TokenizerBehavior &behavior) const {
-	auto &sql = behavior.sql;
-	auto &tokens = behavior.tokens;
-	if (TokenizeInputInternal(behavior)) {
-		auto terminator = behavior.GetTerminator();
-		tokens.emplace_back("", sql.size(), terminator);
-		if (terminator == TokenType::END_OF_INPUT_AUTOCOMPLETE) {
-			return true;
-		}
-	} else {
-		tokens.emplace_back("", sql.size(), TokenType::END_OF_INPUT);
-	}
-	return false;
+	behavior.literals = literal_table;
+	behavior.tokens.reserve(behavior.sql.size() / 4 + 32);
+	const auto terminator = TokenizeInputInternal(behavior) ? behavior.GetTerminator() : TokenType::END_OF_INPUT;
+	behavior.tokens.emplace_back(behavior.sql.size(), terminator);
+	return terminator == TokenType::END_OF_INPUT_AUTOCOMPLETE;
 }
 
 void Tokenizer::PushOperatorToken(TokenizerBehavior &behavior, idx_t start, idx_t end) const {
 	auto &sql = behavior.sql;
-	auto &tokens = behavior.tokens;
 	// Apply PostgreSQL trimming rule: an operator cannot end in '+' or '-' unless
 	// it contains at least one of: ~ ! @ # % ^ & | ` ?
 	idx_t end_pos = end;
@@ -233,25 +221,101 @@ void Tokenizer::PushOperatorToken(TokenizerBehavior &behavior, idx_t start, idx_
 	behavior.PushToken(start, end_pos, TokenType::OPERATOR);
 	// Push any trimmed '+' or '-' characters as individual tokens
 	for (idx_t pos = end_pos; pos < end; pos++) {
-		tokens.emplace_back(sql.substr(pos, 1), pos, TokenType::OPERATOR);
+		behavior.AddOperator(sql.substr(pos, 1), pos);
 	}
 }
 
-static const std::array<bool, 256> &KeywordCharacters() {
+static const std::array<bool, 256> &WordCharacters() {
 	static const auto table = [] {
 		std::array<bool, 256> result {};
 		for (idx_t c = 0; c < result.size(); c++) {
-			result[c] = Tokenizer::CharacterIsKeyword(static_cast<char>(c));
+			// '$' is valid as a non-initial identifier character in PostgreSQL
+			result[c] = c == '$' || Tokenizer::CharacterIsKeyword(static_cast<char>(c));
 		}
 		return result;
 	}();
 	return table;
 }
 
-bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
-	auto &keyword_characters = KeywordCharacters();
+const std::array<StandardByteClass, 256> &Tokenizer::StandardByteClasses() {
+	static const auto table = [] {
+		auto classify = [](char c) {
+			if (absl::ascii_isspace(c)) {
+				return StandardByteClass::SPACE;
+			}
+			if (c == '\'') {
+				return StandardByteClass::STRING_QUOTE;
+			}
+			if (IsQuotedIdentifierDelimiter(c)) {
+				return StandardByteClass::QUOTED_IDENTIFIER;
+			}
+			if (c == ';') {
+				return StandardByteClass::SEMICOLON;
+			}
+			if (c == '$') {
+				return StandardByteClass::DOLLAR;
+			}
+			if (c == '-') {
+				return StandardByteClass::MINUS;
+			}
+			if (c == '/') {
+				return StandardByteClass::SLASH;
+			}
+			if (c == ':') {
+				return StandardByteClass::COLON;
+			}
+			if (c == '#' || c == '<') {
+				return StandardByteClass::HASH_OPERATOR;
+			}
+			if (IsSingleByteOperator(c)) {
+				return StandardByteClass::SINGLE_BYTE_OPERATOR;
+			}
+			if (CharacterIsInitialNumber(c)) {
+				return StandardByteClass::NUMBER;
+			}
+			if (CharacterIsSpecialStringCharacter(c)) {
+				return StandardByteClass::SPECIAL_STRING_PREFIX;
+			}
+			if (StringUtil::CharacterIsOperator(c)) {
+				return StandardByteClass::OPERATOR;
+			}
+			return StandardByteClass::WORD;
+		};
+		std::array<StandardByteClass, 256> result {};
+		for (idx_t c = 0; c < result.size(); c++) {
+			result[c] = classify(static_cast<char>(c));
+		}
+		return result;
+	}();
+	return table;
+}
+
+void Tokenizer::TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const {
 	auto &sql = behavior.sql;
-	auto &tokens = behavior.tokens;
+	auto &word_characters = WordCharacters();
+	auto end = i + 1;
+	while (end < sql.size() && word_characters[static_cast<uint8_t>(sql[end])]) {
+		end++;
+	}
+	if (end == sql.size()) {
+		state = TokenizeState::KEYWORD;
+		last_pos = i;
+		i = end - 1;
+		return;
+	}
+	behavior.AddWord(sql.substr(i, end - i), i);
+	last_pos = end;
+	i = end - 1;
+}
+
+template <class MATCH>
+static idx_t SkipToSpecial(std::string_view sql, idx_t pos, const MATCH &match) {
+	return std::min(FindSpecial(sql, pos, match), sql.size() - 1);
+}
+
+bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
+	auto &byte_classes = StandardByteClasses();
+	auto &sql = behavior.sql;
 	auto state = TokenizeState::STANDARD;
 	idx_t last_pos = 0;
 	bool escape_string = false;
@@ -263,29 +327,29 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 		auto c = sql[i];
 		switch (state) {
 		case TokenizeState::STANDARD:
-			if (absl::ascii_isspace(c)) {
+			switch (byte_classes[static_cast<uint8_t>(c)]) {
+			case StandardByteClass::SPACE:
+				while (i + 1 < sql.size() && byte_classes[static_cast<uint8_t>(sql[i + 1])] == StandardByteClass::SPACE) {
+					i++;
+				}
 				last_pos = i + 1;
 				break;
-			}
-			if (c == '\'') {
+			case StandardByteClass::STRING_QUOTE:
 				state = TokenizeState::STRING_LITERAL;
 				last_pos = i;
 				escape_string = false;
 				break;
-			}
-			if (IsQuotedIdentifierDelimiter(c)) {
+			case StandardByteClass::QUOTED_IDENTIFIER:
 				state = TokenizeState::QUOTED_IDENTIFIER;
 				quoted_identifier_delimiter = c;
 				last_pos = i;
 				break;
-			}
-			if (c == ';') {
+			case StandardByteClass::SEMICOLON:
 				// end of statement
 				behavior.OnStatementEnd(i);
 				last_pos = i + 1;
 				break;
-			}
-			if (c == '$') {
+			case StandardByteClass::DOLLAR: {
 				// Dollar-quoted string statement
 				if (i + 1 >= sql.size()) {
 					// We need more than a single dollar
@@ -293,7 +357,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				}
 				if (sql[i + 1] >= '0' && sql[i + 1] <= '9') {
 					// $[numeric] is a parameter, not a dollar-quoted string
-					tokens.emplace_back(sql.substr(i, 1), i, TokenType::OPERATOR);
+					behavior.AddOperator(sql.substr(i, 1), i);
 					break;
 				}
 				// Dollar-quoted string or collabel parameter ($collabel)
@@ -311,7 +375,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				}
 				if (next_dollar == 0) {
 					// Collabel parameter ($collabel)
-					tokens.emplace_back(sql.substr(i, 1), i, TokenType::OPERATOR);
+					behavior.AddOperator(sql.substr(i, 1), i);
 					break;
 				}
 				state = TokenizeState::DOLLAR_QUOTED_STRING;
@@ -324,49 +388,71 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				}
 				break;
 			}
-			if (c == '-' && i + 1 < sql.size() && sql[i + 1] == '-') {
-				i++;
-				state = TokenizeState::SINGLE_LINE_COMMENT;
-				break;
-			}
-			if (c == '/' && i + 1 < sql.size() && sql[i + 1] == '*') {
-				i++;
-				state = TokenizeState::MULTI_LINE_COMMENT;
-				multi_line_comment_depth = 1;
-				break;
-			}
-			idx_t token_length;
-			if (IsCompoundColonToken(sql, i, token_length)) {
-				if (i + token_length < sql.size() && CharacterIsOperator(sql[i + token_length])) {
-					state = TokenizeState::OPERATOR;
-					last_pos = i;
+			case StandardByteClass::MINUS:
+				if (i + 1 < sql.size() && sql[i + 1] == '-') {
+					i++;
+					state = TokenizeState::SINGLE_LINE_COMMENT;
 					break;
 				}
-				// Push the compound colon token
-				tokens.emplace_back(sql.substr(i, token_length), last_pos, TokenType::OPERATOR);
-				i += token_length - 1;
+				state = TokenizeState::OPERATOR;
+				last_pos = i;
+				break;
+			case StandardByteClass::SLASH:
+				if (i + 1 < sql.size() && sql[i + 1] == '*') {
+					i++;
+					state = TokenizeState::MULTI_LINE_COMMENT;
+					multi_line_comment_depth = 1;
+					break;
+				}
+				state = TokenizeState::OPERATOR;
+				last_pos = i;
+				break;
+			case StandardByteClass::COLON: {
+				idx_t token_length;
+				if (IsCompoundColonToken(sql, i, token_length)) {
+					// Push the compound colon token
+					behavior.AddOperator(sql.substr(i, token_length), last_pos);
+					i += token_length - 1;
+					last_pos = i + 1;
+					break;
+				}
+				behavior.AddOperator(sql.substr(i, 1), last_pos);
 				last_pos = i + 1;
 				break;
 			}
-			if (IsHashOperatorToken(sql, i, token_length)) {
-				tokens.emplace_back(sql.substr(i, token_length), last_pos, TokenType::OPERATOR);
-				i += token_length - 1;
-				last_pos = i + 1;
-				break;
-			}
-			if (IsSingleByteOperator(c)) {
-				// single-byte operator - directly push the token
-				tokens.emplace_back(sql.substr(i, 1), last_pos, TokenType::OPERATOR);
-				last_pos = i + 1;
-				break;
-			}
-			if (CharacterIsInitialNumber(c)) {
-				// parse a numeric literal
-				state = TokenizeState::NUMERIC;
+			case StandardByteClass::HASH_OPERATOR: {
+				idx_t token_length;
+				if (IsHashOperatorToken(sql, i, token_length)) {
+					behavior.AddOperator(sql.substr(i, token_length), last_pos);
+					i += token_length - 1;
+					last_pos = i + 1;
+					break;
+				}
+				if (c == '#') {
+					behavior.AddOperator(sql.substr(i, 1), last_pos);
+					last_pos = i + 1;
+					break;
+				}
+				state = TokenizeState::OPERATOR;
 				last_pos = i;
 				break;
 			}
-			if (CharacterIsSpecialStringCharacter(c)) {
+			case StandardByteClass::SINGLE_BYTE_OPERATOR:
+				// single-byte operator - directly push the token
+				behavior.AddOperator(sql.substr(i, 1), last_pos);
+				last_pos = i + 1;
+				break;
+			case StandardByteClass::NUMBER:
+				if (c != '.' || (i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1]))) {
+					// parse a numeric literal
+					state = TokenizeState::NUMERIC;
+					last_pos = i;
+					break;
+				}
+				behavior.AddOperator(sql.substr(i, 1), last_pos);
+				last_pos = i + 1;
+				break;
+			case StandardByteClass::SPECIAL_STRING_PREFIX:
 				// Look ahead to see if a quote follows
 				if (i + 1 < sql.size() && sql[i + 1] == '\'') {
 					state = TokenizeState::STRING_LITERAL;
@@ -377,14 +463,16 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 					i++;
 					break;
 				}
-			}
-			if (StringUtil::CharacterIsOperator(c)) {
+				TokenizeWord(behavior, i, last_pos, state);
+				break;
+			case StandardByteClass::OPERATOR:
 				state = TokenizeState::OPERATOR;
 				last_pos = i;
 				break;
+			case StandardByteClass::WORD:
+				TokenizeWord(behavior, i, last_pos, state);
+				break;
 			}
-			state = TokenizeState::KEYWORD;
-			last_pos = i;
 			break;
 		case TokenizeState::NUMERIC:
 			if (i == last_pos + 1 && sql[last_pos] == '0' && CharacterIsIntegerPrefix(c)) {
@@ -432,11 +520,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				} else if (CharacterIsScientific(sql[i + 1])) {
 					// Only when a real exponent follows, so `1.e5` is a number while
 					// `1.exp` stays a field access.
-					idx_t j = i + 2;
-					if (j < sql.size() && (sql[j] == '+' || sql[j] == '-')) {
-						j++;
-					}
-					dot_is_part_of_number = j < sql.size() && absl::ascii_isdigit(sql[j]);
+					dot_is_part_of_number = IsExponent(sql, i + 1);
 				} else {
 					dot_is_part_of_number = !absl::ascii_isalpha(sql[i + 1]) && sql[i + 1] != '_';
 				}
@@ -454,38 +538,17 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				break; // Continue tokenizing
 			}
 			// Allow underscore only when immediately followed by a digit (no consecutive underscores)
-			if (c == '_' && i + 1 < sql.size() && CharacterIsInitialNumber(sql[i + 1])) {
+			if (c == '_' && i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])) {
 				break;
 			}
 
-			// Check for scientific notation marker
-			if (CharacterIsScientific(c)) {
-				// (e.g., "1ee5" is invalid)
-				if (!CharacterIsScientific(sql[i - 1])) {
-					// Require at least one digit before 'e'/'E' (e.g., ".e100" is not a number)
-					if (absl::ascii_isdigit(sql[last_pos])) {
-						break; // Number starts with a digit (e.g., "1e5", "1.e5")
-					}
-					if (absl::ascii_isdigit(sql[i - 1])) {
-						break; // Digit immediately before 'e' (e.g., ".1e5")
-					}
-				}
-			}
-
-			// Check for '+' or '-'
-			if (c == '+' || c == '-') {
-				if (CharacterIsScientific(sql[i - 1])) {
-					break; // Valid, e.g., "1e-5". Continue.
-				}
-				// Invalid, e.g., "1+5" or "1e5+5". Fall through to stop.
+			if (CharacterIsScientific(c) && IsExponent(sql, i)) {
+				i++;
+				break;
 			}
 
 			// --- End of number ---
 			// The character 'c' is not a valid part of the number.
-			// Stop tokenizing and backtrack as per your original logic.
-			while (!CharacterIsInitialNumber(sql[i - 1])) {
-				i--;
-			}
 			behavior.PushToken(last_pos, i, TokenType::NUMBER_LITERAL);
 			state = TokenizeState::STANDARD;
 			last_pos = i;
@@ -515,34 +578,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				i--;
 			}
 			break;
-		case TokenizeState::KEYWORD:
-			// keyword - check if this is still a keyword
-			// '$' is valid as a non-initial identifier character in PostgreSQL
-			while (c == '$' || keyword_characters[static_cast<uint8_t>(c)]) {
-				if (++i == sql.size()) {
-					break;
-				}
-				c = sql[i];
-			}
-			if (i == sql.size()) {
-				i--;
-				break;
-			}
-			// not a keyword - return to standard state
-			{
-				auto word = sql.substr(last_pos, i - last_pos);
-				auto literal_info = literal_table.Lookup(word);
-				auto token_count = behavior.tokens.size();
-				behavior.PushToken(last_pos, i, literal_info.IsKeyword() ? TokenType::KEYWORD : TokenType::IDENTIFIER);
-				if (behavior.tokens.size() > token_count) {
-					behavior.tokens.back().SetLiteralInfo(literal_table, literal_info);
-				}
-			}
-			state = TokenizeState::STANDARD;
-			last_pos = i;
-			i--;
-			break;
 		case TokenizeState::STRING_LITERAL:
+			i = SkipToSpecial(sql, i, MatchAny('\'', '\\'));
+			c = sql[i];
 			if ((escape_string || BackslashEscapesStringLiterals()) && c == '\\' && i + 1 < sql.size()) {
 				i++;
 				break;
@@ -560,6 +598,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			break;
 		case TokenizeState::QUOTED_IDENTIFIER:
+			i = SkipToSpecial(sql, i, MatchAny(quoted_identifier_delimiter));
+			c = sql[i];
 			if (c == quoted_identifier_delimiter) {
 				if (i + 1 < sql.size() && sql[i + 1] == quoted_identifier_delimiter) {
 					// escaped - skip escape
@@ -572,6 +612,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			break;
 		case TokenizeState::SINGLE_LINE_COMMENT:
+			i = SkipToSpecial(sql, i, MatchAny('\n', '\r'));
+			c = sql[i];
 			if (c == '\n' || c == '\r') {
 				behavior.PushToken(last_pos, i + 1, TokenType::COMMENT);
 				last_pos = i + 1;
@@ -579,6 +621,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			break;
 		case TokenizeState::MULTI_LINE_COMMENT:
+			i = SkipToSpecial(sql, i, MatchAny('/', '*'));
+			c = sql[i];
 			if (c == '/' && i + 1 < sql.size() && sql[i + 1] == '*') {
 				i++;
 				multi_line_comment_depth++;
@@ -593,6 +637,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			break;
 		case TokenizeState::DOLLAR_QUOTED_STRING: {
+			i = SkipToSpecial(sql, i, MatchAny('$'));
+			c = sql[i];
 			// Dollar-quoted string -- all that will get us out is a $[marker]$
 			if (c != '$') {
 				break;
@@ -648,7 +694,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 	default:
 		break;
 	}
-	HandleLastToken(behavior, state, sql, last_pos);
+	behavior.OnLastToken(state, sql.substr(last_pos), last_pos);
 	return true;
 }
 
@@ -659,22 +705,16 @@ void TokenizerBehavior::OnStatementEnd(idx_t pos) {
 void TokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
 }
 
-void TokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word,
-                                    idx_t last_pos) {
+void TokenizerBehavior::OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) {
 	if (last_word.empty()) {
 		return;
 	}
 	if (state == TokenizeState::KEYWORD) {
-		auto &literal_table = tokenizer.literal_table;
-		auto literal_info = literal_table.Lookup(last_word);
-		auto type = literal_info.IsKeyword() ? TokenType::KEYWORD : TokenType::IDENTIFIER;
-		tokens.emplace_back(last_word, last_pos, type);
-		tokens.back().SetLiteralInfo(literal_table, literal_info);
+		AddWord(last_word, last_pos);
 		return;
 	}
-
-	bool is_unterminated = Tokenizer::IsUnterminatedState(state);
-	tokens.emplace_back(last_word, last_pos, Tokenizer::TokenizeStateToType(state), is_unterminated);
+	const auto type = Tokenizer::TokenizeStateToType(state);
+	AddToken(last_word, last_pos, type, type == TokenType::NUMBER_LITERAL ? TokenClass::NUMBER : TokenClass::UNTERMINATED);
 }
 
 } // namespace duckdb

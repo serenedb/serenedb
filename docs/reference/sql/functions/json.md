@@ -26,7 +26,7 @@ The `->` and `->>` operators read one member of a `JSON` value. Give them a memb
 | `json_extract_string(json, key_or_index)` |                          | `->>`    | Like `->`, with the result as `VARCHAR`. |
 | `json_value(json, path)`                  |                          |          | The scalar at a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) or JSONPath (`$.…`) `path`, or `NULL` when the value there is an array or object. |
 
-The `->` operator binds loosely, because it also writes [lambda functions](./lists-and-arrays.md). Put `->` in parentheses when it is part of a larger expression, such as a comparison with `=`:
+`->` and `->>` apply before a comparison, `IN` or `IS NULL`, and after a cast (see [operator precedence](../expressions/operators.md#operator-precedence)). A comparison with the extracted value needs no parentheses, a cast of it does:
 
 <SqlLogicTest id="reference/sql/functions/json/example_001" />
 

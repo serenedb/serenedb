@@ -105,3 +105,10 @@ t
 
 statement ok
 DETACH aort_held_${__DATABASE__};
+
+
+# Only an attached database is replaced.
+statement error
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS ${__DATABASE__} (TYPE postgres);
+----
+db error: ERROR: Failed to attach database: database with name "<slt:ignore>" already exists

@@ -2501,8 +2501,11 @@ class NumProcessor {
         return ApplySign('+');
       case NumKey::kPlusMinus:
         if (_is_to_char) {
-          Write(static_cast<char>(_sign));
-          return false;
+          if (_sign == 0) {
+            EndText(_inout_p);
+          }
+          *_inout_p = static_cast<char>(_sign);
+          return true;
         }
         if (*_inout_p == '-' || *_inout_p == '+') {
           *_number = *_inout_p;
@@ -2568,11 +2571,10 @@ class NumProcessor {
     _num.post = 0;
   }
 
-  void Write(char c) {
-    if (c == '\0' && !_text_end) [[unlikely]] {
-      _text_end = _inout_p;
+  void EndText(const char* end) {
+    if (!_text_end) {
+      _text_end = end;
     }
-    *_inout_p++ = c;
   }
 
   void AppendSign() { *_inout_p++ = _sign == '-' ? '-' : '+'; }
@@ -2613,7 +2615,8 @@ class NumProcessor {
       *_inout_p++ = '0';
       _num_in = true;
     } else {
-      if (*_number_p == '.') {
+      const char digit = *_number_p;
+      if (digit == '.') {
         *_inout_p++ = '.';
       } else if (!_last_relevant || _number_p <= _last_relevant ||
                  id == NumKey::kZero) {
@@ -2624,12 +2627,14 @@ class NumProcessor {
             *_inout_p++ = '0';
           }
         } else {
-          Write(*_number_p);
+          *_inout_p++ = digit;
           _num_in = true;
         }
       }
-      if (*_number_p != '\0') {
+      if (digit != '\0') {
         ++_number_p;
+      } else if (_num_in) {
+        EndText(_inout_p - 1);
       }
     }
     int32_t end =

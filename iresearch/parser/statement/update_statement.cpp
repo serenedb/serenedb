@@ -59,8 +59,7 @@ bool UpdateSetInfo::Equals(const std::unique_ptr<UpdateSetInfo> &left, const std
 UpdateStatement::UpdateStatement() : SQLStatement(StatementType::UPDATE_STATEMENT), node(std::make_unique<UpdateQueryNode>()) {
 }
 
-UpdateStatement::~UpdateStatement() {
-}
+UpdateStatement::~UpdateStatement() = default;
 
 UpdateStatement::UpdateStatement(const UpdateStatement &other)
     : SQLStatement(other), node(irs::utils::downCast<UpdateQueryNode>(other.node->Copy())) {

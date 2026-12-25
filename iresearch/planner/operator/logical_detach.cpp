@@ -12,8 +12,7 @@ LogicalDetach::LogicalDetach(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<DetachInfo>(std::move(info_p))) {
 }
 
-LogicalDetach::~LogicalDetach() {
-}
+LogicalDetach::~LogicalDetach() = default;
 
 idx_t LogicalDetach::EstimateCardinality(ClientContext &context) {
 	return 1;

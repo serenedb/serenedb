@@ -38,7 +38,7 @@ static idx_t DamerauLevenshteinDistance(ExpressionState &state, const string_t &
 	// minimum edit distance from prefix of source string to prefix of target string
 	// same object as H in LW paper (with indices offset by 1)
 	const idx_t row_size = target_len + 2;
-	if (source_len + 2 > NumericLimits<idx_t>::Maximum() / sizeof(idx_t) / row_size) {
+	if (source_len + 2 > std::numeric_limits<idx_t>::max() / sizeof(idx_t) / row_size) {
 		throw InvalidInputException("Strings of %llu and %llu bytes are too long for damerau_levenshtein", source_len,
 		                            target_len);
 	}

@@ -24,8 +24,7 @@ WindowAggregator::WindowAggregator(const BoundWindowExpression &wexpr, WindowSha
 	}
 }
 
-WindowAggregator::~WindowAggregator() {
-}
+WindowAggregator::~WindowAggregator() = default;
 
 WindowAggregatorGlobalState::WindowAggregatorGlobalState(ClientContext &client, const WindowAggregator &aggregator_p,
                                                          idx_t group_count)

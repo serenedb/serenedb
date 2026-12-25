@@ -6,8 +6,7 @@ ExecuteJobStatement::ExecuteJobStatement(QualifiedName job_p)
     : SQLStatement(StatementType::EXECUTE_JOB_STATEMENT), job(std::move(job_p)) {
 }
 
-ExecuteJobStatement::ExecuteJobStatement(const ExecuteJobStatement &other) : SQLStatement(other), job(other.job) {
-}
+ExecuteJobStatement::ExecuteJobStatement(const ExecuteJobStatement &other) = default;
 
 std::unique_ptr<SQLStatement> ExecuteJobStatement::Copy() const {
 	return std::unique_ptr<ExecuteJobStatement>(new ExecuteJobStatement(*this));

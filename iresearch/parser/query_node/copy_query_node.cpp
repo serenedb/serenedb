@@ -11,8 +11,7 @@ CopyQueryNode::CopyQueryNode(std::unique_ptr<ParseInfo> info_p)
     : QueryNode(QueryNodeType::COPY_QUERY_NODE), info(irs::utils::downCast<CopyInfo>(std::move(info_p))) {
 }
 
-CopyQueryNode::~CopyQueryNode() {
-}
+CopyQueryNode::~CopyQueryNode() = default;
 
 std::string CopyQueryNode::ToString() const {
 	D_ASSERT(info);

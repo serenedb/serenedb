@@ -19,8 +19,7 @@ public:
 	bool IsNested() const;
 
 public:
-	bool operator==(const DuckLakeColumn &other);
-	bool operator!=(const DuckLakeColumn &other);
+	bool operator==(const DuckLakeColumn &other) const;
 
 public:
 	std::string FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);

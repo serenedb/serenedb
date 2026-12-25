@@ -56,8 +56,7 @@ enum class ExtraValueInfoType : uint8_t { INVALID_TYPE_INFO = 0, STRING_VALUE_IN
 struct ExtraValueInfo {
 	explicit ExtraValueInfo(ExtraValueInfoType type) : type(type) {
 	}
-	virtual ~ExtraValueInfo() {
-	}
+	virtual ~ExtraValueInfo() = default;
 
 	ExtraValueInfoType type;
 
@@ -185,50 +184,29 @@ Value::Value(std::string_view val) : type_(LogicalType::VARCHAR), is_null(false)
 	value_info_ = std::make_shared<StringValueInfo>(std::string(val));
 }
 
-Value::~Value() {
-}
+Value::~Value() = default;
 
-Value::Value(const Value &other)
-    : type_(other.type_), is_null(other.is_null), value_(other.value_), value_info_(other.value_info_) {
-}
+Value::Value(const Value &other) = default;
 
-Value::Value(Value &&other) noexcept
-    : type_(std::move(other.type_)), is_null(other.is_null), value_(other.value_),
-      value_info_(std::move(other.value_info_)) {
-}
+Value::Value(Value &&other) noexcept = default;
 
-Value &Value::operator=(const Value &other) {
-	if (this == &other) {
-		return *this;
-	}
-	type_ = other.type_;
-	is_null = other.is_null;
-	value_ = other.value_;
-	value_info_ = other.value_info_;
-	return *this;
-}
+Value &Value::operator=(const Value &other) = default;
 
-Value &Value::operator=(Value &&other) noexcept {
-	type_ = std::move(other.type_);
-	is_null = other.is_null;
-	value_ = other.value_;
-	value_info_ = std::move(other.value_info_);
-	return *this;
-}
+Value &Value::operator=(Value &&other) noexcept = default;
 
 Value Value::MinimumValue(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::BOOLEAN:
 		return Value::BOOLEAN(false);
 	case LogicalTypeId::TINYINT:
-		return Value::TINYINT(NumericLimits<int8_t>::Minimum());
+		return Value::TINYINT(std::numeric_limits<int8_t>::min());
 	case LogicalTypeId::SMALLINT:
-		return Value::SMALLINT(NumericLimits<int16_t>::Minimum());
+		return Value::SMALLINT(std::numeric_limits<int16_t>::min());
 	case LogicalTypeId::INTEGER:
 	case LogicalTypeId::SQLNULL:
-		return Value::INTEGER(NumericLimits<int32_t>::Minimum());
+		return Value::INTEGER(std::numeric_limits<int32_t>::min());
 	case LogicalTypeId::BIGINT:
-		return Value::BIGINT(NumericLimits<int64_t>::Minimum());
+		return Value::BIGINT(std::numeric_limits<int64_t>::min());
 	case LogicalTypeId::HUGEINT:
 		return Value::HUGEINT(NumericLimits<hugeint_t>::Minimum());
 	case LogicalTypeId::UHUGEINT:
@@ -236,13 +214,13 @@ Value Value::MinimumValue(const LogicalType &type) {
 	case LogicalTypeId::UUID:
 		return Value::UUID(NumericLimits<hugeint_t>::Minimum());
 	case LogicalTypeId::UTINYINT:
-		return Value::UTINYINT(NumericLimits<uint8_t>::Minimum());
+		return Value::UTINYINT(std::numeric_limits<uint8_t>::min());
 	case LogicalTypeId::USMALLINT:
-		return Value::USMALLINT(NumericLimits<uint16_t>::Minimum());
+		return Value::USMALLINT(std::numeric_limits<uint16_t>::min());
 	case LogicalTypeId::UINTEGER:
-		return Value::UINTEGER(NumericLimits<uint32_t>::Minimum());
+		return Value::UINTEGER(std::numeric_limits<uint32_t>::min());
 	case LogicalTypeId::UBIGINT:
-		return Value::UBIGINT(NumericLimits<uint64_t>::Minimum());
+		return Value::UBIGINT(std::numeric_limits<uint64_t>::min());
 	case LogicalTypeId::DATE:
 		return Value::DATE(Date::FromDate(Date::DATE_MIN_YEAR, Date::DATE_MIN_MONTH, Date::DATE_MIN_DAY));
 	case LogicalTypeId::TIME:
@@ -273,9 +251,9 @@ Value Value::MinimumValue(const LogicalType &type) {
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(timestamp_tz_ns_t::ninfinity().value + 1));
 	case LogicalTypeId::INTERVAL: {
-		const auto min_months = NumericLimits<int32_t>::Minimum();
-		const auto min_days = NumericLimits<int32_t>::Minimum();
-		const auto min_micros = NumericLimits<int64_t>::Minimum();
+		const auto min_months = std::numeric_limits<int32_t>::min();
+		const auto min_days = std::numeric_limits<int32_t>::min();
+		const auto min_micros = std::numeric_limits<int64_t>::min();
 		return Value::INTERVAL(min_months, min_days, min_micros);
 	}
 	case LogicalTypeId::FLOAT:
@@ -315,14 +293,14 @@ Value Value::MaximumValue(const LogicalType &type) {
 	case LogicalTypeId::BOOLEAN:
 		return Value::BOOLEAN(true);
 	case LogicalTypeId::TINYINT:
-		return Value::TINYINT(NumericLimits<int8_t>::Maximum());
+		return Value::TINYINT(std::numeric_limits<int8_t>::max());
 	case LogicalTypeId::SMALLINT:
-		return Value::SMALLINT(NumericLimits<int16_t>::Maximum());
+		return Value::SMALLINT(std::numeric_limits<int16_t>::max());
 	case LogicalTypeId::INTEGER:
 	case LogicalTypeId::SQLNULL:
-		return Value::INTEGER(NumericLimits<int32_t>::Maximum());
+		return Value::INTEGER(std::numeric_limits<int32_t>::max());
 	case LogicalTypeId::BIGINT:
-		return Value::BIGINT(NumericLimits<int64_t>::Maximum());
+		return Value::BIGINT(std::numeric_limits<int64_t>::max());
 	case LogicalTypeId::HUGEINT:
 		return Value::HUGEINT(NumericLimits<hugeint_t>::Maximum());
 	case LogicalTypeId::UHUGEINT:
@@ -330,13 +308,13 @@ Value Value::MaximumValue(const LogicalType &type) {
 	case LogicalTypeId::UUID:
 		return Value::UUID(NumericLimits<hugeint_t>::Maximum());
 	case LogicalTypeId::UTINYINT:
-		return Value::UTINYINT(NumericLimits<uint8_t>::Maximum());
+		return Value::UTINYINT(std::numeric_limits<uint8_t>::max());
 	case LogicalTypeId::USMALLINT:
-		return Value::USMALLINT(NumericLimits<uint16_t>::Maximum());
+		return Value::USMALLINT(std::numeric_limits<uint16_t>::max());
 	case LogicalTypeId::UINTEGER:
-		return Value::UINTEGER(NumericLimits<uint32_t>::Maximum());
+		return Value::UINTEGER(std::numeric_limits<uint32_t>::max());
 	case LogicalTypeId::UBIGINT:
-		return Value::UBIGINT(NumericLimits<uint64_t>::Maximum());
+		return Value::UBIGINT(std::numeric_limits<uint64_t>::max());
 	case LogicalTypeId::DATE:
 		return Value::DATE(Date::FromDate(Date::DATE_MAX_YEAR, Date::DATE_MAX_MONTH, Date::DATE_MAX_DAY));
 	case LogicalTypeId::TIME:
@@ -346,7 +324,7 @@ Value Value::MaximumValue(const LogicalType &type) {
 		//	24:00:00 according to PG
 		return Value::TIME_NS(dtime_ns_t(Interval::NANOS_PER_DAY));
 	case LogicalTypeId::TIMESTAMP:
-		return Value::TIMESTAMP(timestamp_t(NumericLimits<int64_t>::Maximum() - 1));
+		return Value::TIMESTAMP(timestamp_t(std::numeric_limits<int64_t>::max() - 1));
 	case LogicalTypeId::TIMESTAMP_SEC: {
 		// Get the maximum timestamp and convert it to timestamp_s_t.
 		const auto max_ts = MaximumValue(LogicalType::TIMESTAMP).GetValue<timestamp_t>();
@@ -360,20 +338,20 @@ Value Value::MaximumValue(const LogicalType &type) {
 		return Value::TIMESTAMPMS(ts);
 	}
 	case LogicalTypeId::TIMESTAMP_NS: {
-		const auto ts = timestamp_ns_t(NumericLimits<int64_t>::Maximum() - 1);
+		const auto ts = timestamp_ns_t(std::numeric_limits<int64_t>::max() - 1);
 		return Value::TIMESTAMPNS(ts);
 	}
 	case LogicalTypeId::TIMESTAMP_TZ:
-		return Value::TIMESTAMPTZ(timestamp_tz_t(NumericLimits<int64_t>::Maximum() - 1));
+		return Value::TIMESTAMPTZ(timestamp_tz_t(std::numeric_limits<int64_t>::max() - 1));
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
-		return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(NumericLimits<int64_t>::Maximum() - 1));
+		return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(std::numeric_limits<int64_t>::max() - 1));
 	case LogicalTypeId::TIME_TZ:
 		// "24:00:00-1559" from the PG docs but actually "24:00:00-15:59:59".
 		return Value::TIMETZ(dtime_tz_t(dtime_t(Interval::MICROS_PER_DAY), dtime_tz_t::MIN_OFFSET));
 	case LogicalTypeId::INTERVAL: {
-		const auto max_months = NumericLimits<int32_t>::Maximum();
-		const auto max_days = NumericLimits<int32_t>::Maximum();
-		const auto max_micros = NumericLimits<int64_t>::Maximum();
+		const auto max_months = std::numeric_limits<int32_t>::max();
+		const auto max_days = std::numeric_limits<int32_t>::max();
+		const auto max_micros = std::numeric_limits<int64_t>::max();
 		return Value::INTERVAL(max_months, max_days, max_micros);
 	}
 	case LogicalTypeId::FLOAT:
@@ -1394,24 +1372,24 @@ Value Value::Numeric(const LogicalType &type, int64_t value) {
 		D_ASSERT(value == 0 || value == 1);
 		return Value::BOOLEAN(value ? true : false);
 	case LogicalTypeId::TINYINT:
-		D_ASSERT(value >= NumericLimits<int8_t>::Minimum() && value <= NumericLimits<int8_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<int8_t>::min() && value <= std::numeric_limits<int8_t>::max());
 		return Value::TINYINT((int8_t)value);
 	case LogicalTypeId::SMALLINT:
-		D_ASSERT(value >= NumericLimits<int16_t>::Minimum() && value <= NumericLimits<int16_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<int16_t>::min() && value <= std::numeric_limits<int16_t>::max());
 		return Value::SMALLINT((int16_t)value);
 	case LogicalTypeId::INTEGER:
-		D_ASSERT(value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max());
 		return Value::INTEGER((int32_t)value);
 	case LogicalTypeId::BIGINT:
 		return Value::BIGINT(value);
 	case LogicalTypeId::UTINYINT:
-		D_ASSERT(value >= NumericLimits<uint8_t>::Minimum() && value <= NumericLimits<uint8_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<uint8_t>::min() && value <= std::numeric_limits<uint8_t>::max());
 		return Value::UTINYINT((uint8_t)value);
 	case LogicalTypeId::USMALLINT:
-		D_ASSERT(value >= NumericLimits<uint16_t>::Minimum() && value <= NumericLimits<uint16_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<uint16_t>::min() && value <= std::numeric_limits<uint16_t>::max());
 		return Value::USMALLINT((uint16_t)value);
 	case LogicalTypeId::UINTEGER:
-		D_ASSERT(value >= NumericLimits<uint32_t>::Minimum() && value <= NumericLimits<uint32_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<uint32_t>::min() && value <= std::numeric_limits<uint32_t>::max());
 		return Value::UINTEGER((uint32_t)value);
 	case LogicalTypeId::UBIGINT:
 		D_ASSERT(value >= 0);
@@ -1429,7 +1407,7 @@ Value Value::Numeric(const LogicalType &type, int64_t value) {
 	case LogicalTypeId::POINTER:
 		return Value::POINTER(NumericCast<uintptr_t>(value));
 	case LogicalTypeId::DATE:
-		D_ASSERT(value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum());
+		D_ASSERT(value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max());
 		return Value::DATE(date_t(NumericCast<int32_t>(value)));
 	case LogicalTypeId::TIME:
 		return Value::TIME(dtime_t(value));
@@ -1741,7 +1719,7 @@ std::string Value::ToSQLString() const {
 	case LogicalTypeId::UNION:
 		return NestedToSQLString(*this, [](const Value &child) { return child.ToSQLString(); });
 	case LogicalTypeId::FLOAT:
-		if (!FloatIsFinite(FloatValue::Get(*this)) ||
+		if (!std::isfinite(FloatValue::Get(*this)) ||
 		    (FloatValue::Get(*this) == 0 && std::signbit(FloatValue::Get(*this)))) {
 			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
@@ -1752,7 +1730,7 @@ std::string Value::ToSQLString() const {
 		if (val == 0 && std::signbit(val)) {
 			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
-		if (!DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			if (!Value::IsNan(val)) {
 				// to infinity and beyond
 				return val < 0 ? "-1e1000" : "1e1000";
@@ -1999,10 +1977,6 @@ bool Value::operator==(const Value &rhs) const {
 	return ValueOperations::Equals(*this, rhs);
 }
 
-bool Value::operator!=(const Value &rhs) const {
-	return ValueOperations::NotEquals(*this, rhs);
-}
-
 bool Value::operator<(const Value &rhs) const {
 	return ValueOperations::LessThan(*this, rhs);
 }
@@ -2021,10 +1995,6 @@ bool Value::operator>=(const Value &rhs) const {
 
 bool Value::operator==(const int64_t &rhs) const {
 	return *this == Value::Numeric(type_, rhs);
-}
-
-bool Value::operator!=(const int64_t &rhs) const {
-	return *this != Value::Numeric(type_, rhs);
 }
 
 bool Value::operator>(const int64_t &rhs) const {

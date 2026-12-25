@@ -12,6 +12,8 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
+#include <absl/base/internal/endian.h>
+
 namespace duckdb {
 
 using bitstring_t = duckdb::string_t;
@@ -102,7 +104,7 @@ template <class T>
 void Bit::NumericToBit(T numeric, bitstring_t &output_str) {
 	D_ASSERT(output_str.GetSize() >= sizeof(T) + 1);
 
-	auto le_numeric = BSwapIfBE(numeric);
+	auto le_numeric = absl::little_endian::FromHost(numeric);
 	auto output = output_str.GetDataWriteable();
 	auto data = const_data_ptr_cast(&le_numeric);
 
@@ -146,7 +148,7 @@ void Bit::BitToNumeric(bitstring_t bit, T &output_num) {
 	for (idx_t idx = padded_byte_idx + 1; idx < sizeof(T); ++idx) {
 		output[sizeof(T) - 1 - idx] = data[1 + idx - padded_byte_idx];
 	}
-	output_num = BSwapIfBE(output_num);
+	output_num = absl::little_endian::ToHost(output_num);
 }
 
 } // namespace duckdb

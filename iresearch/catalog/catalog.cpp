@@ -60,8 +60,7 @@ namespace duckdb {
 Catalog::Catalog(AttachedDatabase &db) : db(db) {
 }
 
-Catalog::~Catalog() {
-}
+Catalog::~Catalog() = default;
 
 DatabaseInstance &Catalog::GetDatabase() {
 	return db.GetDatabase();

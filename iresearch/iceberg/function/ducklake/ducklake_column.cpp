@@ -34,7 +34,7 @@ bool DuckLakeColumn::IsNested() const {
 	return (column_type == "struct" || column_type == "map" || column_type == "list");
 }
 
-bool DuckLakeColumn::operator==(const DuckLakeColumn &other) {
+bool DuckLakeColumn::operator==(const DuckLakeColumn &other) const {
 	if (column_id != other.column_id) {
 		throw InternalException("Comparison between two columns that don't share the same id is not defined");
 	}
@@ -60,10 +60,6 @@ bool DuckLakeColumn::operator==(const DuckLakeColumn &other) {
 		return false;
 	}
 	return true;
-}
-
-bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
-	return !(*this == other);
 }
 
 std::string DuckLakeColumn::FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {

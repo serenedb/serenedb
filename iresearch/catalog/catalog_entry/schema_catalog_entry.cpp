@@ -2,7 +2,7 @@
 #include "iresearch/catalog/default/default_schemas.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/main/client_context.hpp"

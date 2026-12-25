@@ -363,9 +363,6 @@ public:
 	bool operator==(const WindowFunction &rhs) const {
 		return name == rhs.name;
 	}
-	bool operator!=(const WindowFunction &rhs) const {
-		return !(*this == rhs);
-	}
 };
 
 class BoundWindowFunction : public BaseWindowFunction, public BoundSimpleFunction {
@@ -377,7 +374,6 @@ public:
 	const ExpressionType window_enum;
 
 	DUCKDB_API bool operator==(const BoundWindowFunction &rhs) const;
-	DUCKDB_API bool operator!=(const BoundWindowFunction &rhs) const;
 
 public:
 	//! The function this was bound from. Unaffected by later mutation of the bound function. For a function bound

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/identifier.hpp"
 #include <utility>
 #include "iresearch/common/winapi.hpp"

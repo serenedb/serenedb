@@ -438,7 +438,7 @@ bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
     return false;
   }
   if (!duckdb::ExpressionExecutor::TryEvaluateFoldable(
-        context, expr, out, duckdb::NumericLimits<duckdb::idx_t>::Maximum())) {
+        context, expr, out, std::numeric_limits<duckdb::idx_t>::max())) {
     return false;
   }
   return !out.IsNull();
@@ -2226,8 +2226,7 @@ std::unique_ptr<duckdb::Expression> NormalizeClaimShape(
       expr->IsFoldable()) {
     duckdb::Value folded;
     if (duckdb::ExpressionExecutor::TryEvaluateFoldable(
-          context, *expr, folded,
-          duckdb::NumericLimits<duckdb::idx_t>::Maximum())) {
+          context, *expr, folded, std::numeric_limits<duckdb::idx_t>::max())) {
       return std::make_unique<duckdb::BoundConstantExpression>(
         std::move(folded));
     }

@@ -216,19 +216,6 @@ void ParseKeywordValue(std::string_view text, Values& values) {
   }
 }
 
-int HexDigit(char c) {
-  if (c >= '0' && c <= '9') {
-    return c - '0';
-  }
-  if (c >= 'A' && c <= 'F') {
-    return c - 'A' + 10;
-  }
-  if (c >= 'a' && c <= 'f') {
-    return c - 'a' + 10;
-  }
-  return -1;
-}
-
 std::string UriDecode(std::string_view text) {
   std::string result;
   result.reserve(text.size());
@@ -241,13 +228,14 @@ std::string UriDecode(std::string_view text) {
       result += text[i];
       continue;
     }
-    const int hi = i + 1 < text.size() ? HexDigit(text[i + 1]) : -1;
-    const int lo = hi >= 0 && i + 2 < text.size() ? HexDigit(text[i + 2]) : -1;
-    if (lo < 0) {
+    const auto digits = text.substr(i + 1, 2);
+    if (digits.size() != 2 || !absl::IsHexDigit(digits[0]) ||
+        !absl::IsHexDigit(digits[1])) {
       InvalidConnInfo(
         absl::StrCat("invalid percent-encoded token: \"", text, "\""));
     }
-    const auto c = static_cast<char>((hi << 4) | lo);
+    const auto c = static_cast<char>(absl::HexDigitValue(digits[0]) << 4 |
+                                     absl::HexDigitValue(digits[1]));
     if (c == '\0') {
       InvalidConnInfo(absl::StrCat(
         "forbidden value %00 in percent-encoded value: \"", text, "\""));

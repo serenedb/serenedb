@@ -54,10 +54,6 @@ hash_t TypeInfo::GetHash() const {
 	return CombineHash(h_type_id, h_alias);
 }
 
-bool TypeInfo::operator==(const TypeInfo &other) const {
-	return alias == other.alias && type == other.type;
-}
-
 std::string ArrowExtensionMetadata::ToString() const {
 	return absl::StrCat("Extension Name: ", extension_name, "\n", vendor_name.empty() ? "" : "Vendor: ", vendor_name,
 	                    vendor_name.empty() ? "" : "\n", type_name.empty() ? "" : "Type: ", type_name,

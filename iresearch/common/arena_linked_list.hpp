@@ -120,9 +120,7 @@ struct ArenaLinkedList<T>::Iterator {
 		return *this;
 	}
 
-	bool operator!=(const Iterator &other) const {
-		return node != other.node;
-	}
+	bool operator==(const Iterator &other) const = default;
 };
 
 template <class T>
@@ -141,9 +139,7 @@ struct ArenaLinkedList<T>::ConstIterator {
 		return *this;
 	}
 
-	bool operator!=(const ConstIterator &other) const {
-		return node != other.node;
-	}
+	bool operator==(const ConstIterator &other) const = default;
 };
 
 template <class T>

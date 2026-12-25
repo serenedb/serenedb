@@ -467,6 +467,8 @@ def cmd_select_suites(args):
     out = ["--corpus"] if args.corpus else []
     if args.pg_regress:
         out += ["--pg-regress"]
+    if args.es_regress:
+        out += ["--es-regress"]
     if not args.everything:
         out += ["--suite", "sqllogic", "--suite", "recovery", "--suite", "cancellation",
                 "--suite", "gtest", "--suite", "drivers", "--suite", "stress"]
@@ -809,6 +811,7 @@ def main(argv):
     p.add_argument("--pg-regress", action="store_true",
                    help="PostgreSQL's regression tests too, against PostgreSQL as well where the run has "
                         "the postgres suite")
+    p.add_argument("--es-regress", action="store_true", help="compare serened with Elasticsearch")
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")

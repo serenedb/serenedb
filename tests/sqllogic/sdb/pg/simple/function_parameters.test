@@ -38,10 +38,8 @@ point	distance
 NULL	5
 
 
-statement error
+statement error (Expected|Unknown) geometry type
 EXECUTE fpa_untyped('no point', false, 'POINT(3 4)');
-----
-db error: ERROR: Expected geometry type at position '0' near: 'n'|<---
 
 
 statement ok

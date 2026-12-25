@@ -3,7 +3,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/heap.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -187,7 +186,7 @@ Allocator &BufferAllocator::Get() {
 }
 
 BufferPool::BufferPool()
-    : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
+    : root(DBConfig::DefaultMaxMemory()),
       buffer_allocator(&root),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
@@ -208,7 +207,7 @@ void BufferPool::OpenDatabase(DBConfig &config) {
 	block_allocator.ValidateSize(options.block_allocator_size);
 	const bool first = open_databases == 0;
 	if (first && options.maximum_memory == defaults.maximum_memory) {
-		options.maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
+		options.maximum_memory = DBConfig::DefaultMaxMemory();
 	}
 	if (options.maximum_memory != defaults.maximum_memory && options.maximum_memory != GetMaxMemory()) {
 		ChangeLimit(options.maximum_memory, "");

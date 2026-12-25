@@ -18,6 +18,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -89,7 +90,6 @@ MacroBindResult MacroFunction::BindMacroFunction(
     optional_ptr<MacroBoundArguments> bound_arguments) {
 	const auto &functions = macro.macros;
 	const auto &name = macro.name;
-	const auto compatibility = macro.ParentCatalog().Compatibility();
 	const auto shown = [&](const MacroFunction &function) {
 		return binder.EntryRetriever().ShowsOverload(macro, function);
 	};
@@ -111,8 +111,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	}
 
 	const auto argument_type = [&](const Expression &argument) {
-		return compatibility == SqlCompatibility::POSTGRES ? ExpressionBinder::GetExpressionReturnType(argument)
-		                                                   : argument.GetReturnType();
+		return ExpressionBinder::GetExpressionReturnType(argument);
 	};
 
 	// Find argument types and separate positional and default arguments
@@ -349,7 +348,11 @@ std::unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
 		names.emplace_back(macro_def.parameters[i]->Cast<ColumnRefExpression>().GetColumnName());
 	}
 	for (auto &kv : named_arguments) {
-		names.emplace_back(kv.first);
+		const auto parameter =
+		    absl::c_find_if(macro_def.parameters, [&](const std::unique_ptr<ParsedExpression> &candidate) {
+			    return candidate->Cast<ColumnRefExpression>().GetColumnName() == kv.first;
+		    });
+		names.emplace_back((*parameter)->Cast<ColumnRefExpression>().GetColumnName());
 		positional_arguments.push_back(std::move(kv.second)); // push defaults into positionals
 	}
 
@@ -441,6 +444,10 @@ void MacroFunction::CopyProperties(MacroFunction &other) const {
 }
 
 std::string MacroFunction::ToSQL() const {
+	std::string returns;
+	if (type == MacroType::SCALAR_MACRO && return_types.size() == 1 && !IsVoid(return_types[0])) {
+		returns = absl::StrCat(" RETURNS ", return_types[0].ToString());
+	}
 	idx_t param_idx = 0;
 	return absl::StrCat("(",
 	                    absl::StrJoin(parameters, ", ",
@@ -456,7 +463,7 @@ std::string MacroFunction::ToSQL() const {
 			                                  absl::StrAppend(out, " := ", it->second->ToString());
 		                                  }
 	                                  }),
-	                    ") AS ");
+	                    ")", returns, " AS ");
 }
 
 } // namespace duckdb

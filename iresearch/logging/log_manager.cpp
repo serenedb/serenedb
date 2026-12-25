@@ -196,13 +196,6 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 		return;
 	}
 
-	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
-		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
-		}
-	}
-
 	// Flush the old storage, we are going to replace it.
 	log_storage->FlushAll();
 

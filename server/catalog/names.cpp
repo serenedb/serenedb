@@ -384,9 +384,14 @@ std::string FunctionName(std::string_view name,
   return key;
 }
 
-std::string MembershipName(Oid role, Oid member, Oid grantor) {
+std::string FrontOfMembershipName(Oid role) {
   std::string name;
   AppendOid(name, role);
+  return name;
+}
+
+std::string MembershipName(Oid role, Oid member, Oid grantor) {
+  auto name = FrontOfMembershipName(role);
   AppendOid(name, member);
   AppendOid(name, grantor);
   return name;

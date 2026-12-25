@@ -30,11 +30,10 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <ranges>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
-#include "catalog/builtin.h"
 #include "catalog/names.h"
 #include "catalog/rights.h"
 #include "catalog/role_walk.h"
@@ -61,45 +60,42 @@ struct Granted {
 
 std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
   std::vector<Granted> granted;
-  const auto add = [&](const Object& object) {
-    const auto& membership = object.As<MembershipDefinition>();
-    if (membership.role == role) {
-      granted.emplace_back(&object, &membership);
-    }
-  };
-  change.View().Stored().ForEachReference(
-    role, Kind::Membership, [&](const ReferenceKey& key) {
-      if (const auto* object = change.Find(key.object)) {
-        add(*object);
+  change.View().Stored().ForEachStartingWith(
+    0, NameSet::Memberships, FrontOfMembershipName(role), [&](Oid oid) {
+      if (const auto* object = change.Find(oid)) {
+        granted.emplace_back(object, &object->As<MembershipDefinition>());
       }
     });
-  change.ForEachNew(Kind::Membership, add);
+  change.ForEachChanged(
+    Kind::Membership, [&](const Object* before, const Object* after) {
+      const auto* membership =
+        before ? nullptr : &after->As<MembershipDefinition>();
+      if (membership && membership->role == role) {
+        granted.emplace_back(after, membership);
+      }
+    });
   return granted;
 }
 
-std::vector<const MembershipDefinition*> MembershipsOf(const Change& change,
-                                                       Oid member) {
-  std::vector<const MembershipDefinition*> memberships;
-  const auto add = [&](const Object& object) {
-    const auto& membership = object.As<MembershipDefinition>();
-    if (membership.member == member) {
-      memberships.push_back(&membership);
-    }
-  };
-  const auto add_referring = [&](const ReferenceKey& key) {
-    if (const auto* object = change.Find(key.object)) {
-      add(*object);
-    }
-  };
-  Builtins::Get().Version().ForEachReference(member, Kind::Membership,
-                                             add_referring);
-  change.View().Stored().ForEachReference(member, Kind::Membership,
-                                          add_referring);
-  change.ForEachNew(Kind::Membership, add);
-  absl::c_sort(memberships, [](const auto* a, const auto* b) {
-    return std::tie(a->role, a->grantor) < std::tie(b->role, b->grantor);
-  });
-  return memberships;
+std::vector<RoleEdge> EdgesOf(const Change& change, Oid member) {
+  std::vector<RoleEdge> edges{
+    std::from_range, change.View().Stored().Roles().EdgesOf(member)};
+  change.ForEachChanged(
+    Kind::Membership, [&](const Object* before, const Object* after) {
+      const auto edge =
+        EdgeOf((after ? after : before)->As<MembershipDefinition>());
+      if (edge.member != member) {
+        return;
+      }
+      std::erase_if(edges, [&](const RoleEdge& known) {
+        return known.role == edge.role && known.grantor == edge.grantor;
+      });
+      if (after) {
+        edges.push_back(edge);
+      }
+    });
+  absl::c_sort(edges);
+  return edges;
 }
 
 bool BelongsTo(const Change& change, Oid role, Oid other) {
@@ -107,8 +103,8 @@ bool BelongsTo(const Change& change, Oid role, Oid other) {
   return absl::c_linear_search(
     walk.From(role,
               [&](Oid member, const auto& reach) {
-                for (const auto* membership : MembershipsOf(change, member)) {
-                  reach(membership->role);
+                for (const auto& edge : EdgesOf(change, member)) {
+                  reach(edge.role);
                 }
               }),
     other);
@@ -120,17 +116,16 @@ Oid BestAdmin(const Change& change, Oid member, Oid role) {
   }
   RoleWalk walk;
   const auto inherited = walk.From(member, [&](Oid current, const auto& reach) {
-    for (const auto* membership : MembershipsOf(change, current)) {
-      if (membership->inherit_option) {
-        reach(membership->role);
+    for (const auto& edge : EdgesOf(change, current)) {
+      if (edge.inherit) {
+        reach(edge.role);
       }
     }
   });
   const auto admin = absl::c_find_if(inherited, [&](Oid current) {
-    return absl::c_any_of(
-      MembershipsOf(change, current), [&](const auto* membership) {
-        return membership->role == role && membership->admin_option;
-      });
+    return absl::c_any_of(EdgesOf(change, current), [&](const RoleEdge& edge) {
+      return edge.role == role && edge.admin;
+    });
   });
   return admin == inherited.end() ? 0 : *admin;
 }

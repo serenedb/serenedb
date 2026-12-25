@@ -276,9 +276,7 @@ RoleGraph::RoleGraph(std::span<const Object* const> roles,
     const auto& membership = object->As<MembershipDefinition>();
     if (options.contains(membership.role) &&
         options.contains(membership.member)) {
-      _edges.emplace_back(membership.member, membership.role,
-                          membership.grantor, membership.admin_option,
-                          membership.inherit_option, membership.set_option);
+      _edges.push_back(EdgeOf(membership));
     }
   }
   absl::c_sort(_edges);
@@ -319,6 +317,10 @@ RoleGraph::RoleGraph(std::span<const Object* const> roles,
                                                  .members = of_owner,
                                                });
   }
+}
+
+std::span<const RoleEdge> RoleGraph::EdgesOf(Oid member) const noexcept {
+  return catalog::EdgesOf(_edges, member);
 }
 
 std::vector<Oid> RoleGraph::Inherited(Oid role, Oid database) const {

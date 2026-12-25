@@ -55,6 +55,7 @@ std::string FunctionName(std::string_view name,
                          std::span<const Parameter> parameters);
 std::string FunctionName(std::string_view name,
                          std::span<const duckdb::LogicalType> types);
+std::string FrontOfMembershipName(Oid role);
 std::string MembershipName(Oid role, Oid member, Oid grantor);
 std::string SettingName(Oid role);
 std::string DefaultPrivilegesName(Oid role, Oid schema, Kind objects);

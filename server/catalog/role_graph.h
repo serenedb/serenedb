@@ -120,6 +120,7 @@ class RoleGraph final : public RoleAccesses {
             std::span<const Object* const> memberships,
             std::span<const Object* const> databases);
 
+  std::span<const RoleEdge> EdgesOf(Oid member) const noexcept;
   std::vector<Oid> Inherited(Oid role, Oid database = 0) const;
 
  private:

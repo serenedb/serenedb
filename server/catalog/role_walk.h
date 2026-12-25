@@ -24,9 +24,22 @@
 #include <span>
 #include <vector>
 
+#include "catalog/definition.h"
 #include "catalog/oid.h"
+#include "catalog/role_graph.h"
 
 namespace sdb::catalog {
+
+inline RoleEdge EdgeOf(const MembershipDefinition& membership) noexcept {
+  return {
+    .member = membership.member,
+    .role = membership.role,
+    .grantor = membership.grantor,
+    .admin = membership.admin_option,
+    .inherit = membership.inherit_option,
+    .set = membership.set_option,
+  };
+}
 
 class RoleWalk final {
  public:

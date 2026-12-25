@@ -62,12 +62,13 @@ class Change final {
   const Object& Get(Oid oid) const;
   CatalogView After() const;
   template<typename Each>
-  void ForEachNew(Kind kind, Each&& each) const {
-    for (const auto& operation : _operations) {
-      const auto* put = std::get_if<catalog::Put>(&operation);
-      if (put && put->object->header.kind == kind &&
-          !View().Find(put->object->header.oid)) {
-        each(*put->object);
+  void ForEachChanged(Kind kind, Each&& each) const {
+    for (const auto& [_, changed] : _changes) {
+      const auto* put = std::get_if<catalog::Put>(&_operations[changed.place]);
+      const auto* after = put ? put->object.get() : nullptr;
+      const auto* object = after ? after : changed.before;
+      if (object && object->header.kind == kind) {
+        each(changed.before, after);
       }
     }
   }

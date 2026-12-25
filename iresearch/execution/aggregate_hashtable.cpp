@@ -353,10 +353,6 @@ idx_t GroupedAggregateHashTable::GetMaterializedCount() const {
 	return partitioned_data->Count();
 }
 
-void GroupedAggregateHashTable::SkipLookups() {
-	skip_lookups = true;
-}
-
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[], const idx_t max_count) const {
 	idx_t found = 0;
 	for (idx_t i = 0; i < capacity && found < max_count; i++) {
@@ -368,6 +364,7 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[], const idx_t max_co
 
 void GroupedAggregateHashTable::EnableHLL(bool enable) {
 	enable_hll = enable;
+	hll = HyperLogLog();
 }
 
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
@@ -948,7 +945,6 @@ static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validi
 
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 static constexpr idx_t ROWS_PER_REPEAT = 8;
-static constexpr idx_t MAX_RUN_SKIP = 64;
 
 static bool CanMarkRunStarts(const Vector &vector) {
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
@@ -1017,17 +1013,11 @@ void ExpandRuns(Vector &vector, const sel_t *row_runs, idx_t count) {
 }
 
 idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
-	if (state.run_skip != 0) {
-		state.run_skip--;
+	if (state.run_backoff.Skips()) {
 		return groups.size();
 	}
 	const auto runs = SelectRunStarts(groups, state.run_bits, state.run_starts);
-	if (runs != groups.size()) {
-		state.run_backoff = 1;
-		return runs;
-	}
-	state.run_skip = state.run_backoff;
-	state.run_backoff = std::min(state.run_backoff * 2, MAX_RUN_SKIP);
+	state.run_backoff.Record(runs != groups.size());
 	return runs;
 }
 
@@ -2039,8 +2029,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	sink_count = 0;
 	lookup_count = 0;
 	skip_lookups = false;
-	enable_hll = false;
-	hll = HyperLogLog();
+	EnableHLL(false);
 	state.dict_state.dictionary_id.clear();
 
 	// Compute effective capacity based on the previous iteration's actual group count.

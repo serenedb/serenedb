@@ -69,6 +69,29 @@ public:
 	std::vector<TupleDataGatherFunction> gather_functions;
 };
 
+struct RetryBackoff {
+	static constexpr idx_t MAX_SKIPPED = 64;
+
+	bool Skips() {
+		if (skipped == 0) {
+			return false;
+		}
+		skipped--;
+		return true;
+	}
+	void Record(const bool succeeded) {
+		if (succeeded) {
+			next = 1;
+			return;
+		}
+		skipped = next;
+		next = std::min(next * 2, MAX_SKIPPED);
+	}
+
+	idx_t skipped = 0;
+	idx_t next = 1;
+};
+
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
 	class PartitionChunks {
@@ -254,11 +277,18 @@ public:
 	}
 	//! Get the total number of tuples materialized currently in this HT
 	idx_t GetMaterializedCount() const;
-	//! Skips lookups from here on out
-	void SkipLookups();
+	void SkipLookups(bool skip) {
+		skip_lookups = skip;
+	}
+	bool SkipsLookups() const {
+		return skip_lookups;
+	}
 	idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
 	//! Enable/disable HLL
 	void EnableHLL(bool enable);
+	bool HLLEnabled() const {
+		return enable_hll;
+	}
 	//! Get HLL count
 	idx_t GetHLLUpperBound() const;
 
@@ -367,8 +397,7 @@ private:
 		SelectionVector run_starts {STANDARD_VECTOR_SIZE};
 		sel_t row_runs[STANDARD_VECTOR_SIZE];
 		DataChunk run_groups;
-		idx_t run_skip = 0;
-		idx_t run_backoff = 1;
+		RetryBackoff run_backoff;
 
 		RowOperationsState row_state;
 	} state;

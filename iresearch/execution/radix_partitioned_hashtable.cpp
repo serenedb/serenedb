@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <bit>
+#include <numeric>
 
 namespace duckdb {
 
@@ -572,11 +573,27 @@ struct GroupAdmission {
 	Vector addresses {LogicalType::POINTER};
 };
 
+struct SinkCounts {
+	SinkCounts operator-(const SinkCounts &start) const {
+		return {rows - start.rows, keys - start.keys, groups - start.groups};
+	}
+
+	idx_t rows = 0;
+	idx_t keys = 0;
+	idx_t groups = 0;
+};
+
 class RadixHTLocalSinkState : public LocalSinkState {
 public:
 	RadixHTLocalSinkState(ClientContext &context, const RadixPartitionedHashTable &radix_ht);
 	~RadixHTLocalSinkState() override;
 	void ResetForReuse(const RadixPartitionedHashTable &radix_ht, RadixHTGlobalSinkState &gstate);
+
+	SinkCounts Counts() const {
+		return {ht->GetSinkCount(), ht->GetLookupCount(), ht->GetMaterializedCount() + generation_count};
+	}
+	void SkipLookups();
+	void ResumeLookups();
 
 public:
 	//! Thread-local HT that is re-used after abandoning
@@ -589,6 +606,8 @@ public:
 	static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
 	//! Whether we have decided to adapt our strategy
 	bool adapted;
+	SinkCounts lookup_start;
+	RetryBackoff lookup_backoff;
 	//! Whether this local state has already registered itself as active for the current iteration
 	bool registered;
 	//! Sink capacity for this thread
@@ -633,6 +652,8 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 		group_chunk.data[0].Reference(Value::TINYINT(42), count_t(STANDARD_VECTOR_SIZE));
 	}
 	registered = false;
+	lookup_start = SinkCounts();
+	lookup_backoff = RetryBackoff();
 	abandoned_data.reset();
 	abandoned_exported_data.clear();
 	generations.clear();
@@ -655,6 +676,19 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	} else {
 		adapted = true;
 	}
+}
+
+void RadixHTLocalSinkState::SkipLookups() {
+	ht->SkipLookups(true);
+	lookup_backoff.Record(false);
+	adapted = true;
+}
+
+void RadixHTLocalSinkState::ResumeLookups() {
+	ht->SkipLookups(false);
+	ht->EnableHLL(true);
+	lookup_start = Counts();
+	adapted = false;
 }
 
 std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context) const {
@@ -774,18 +808,39 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 	return groups.size();
 }
 
-static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
-	return std::min(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
-}
-
-static bool MostlyUnique(const RadixHTGlobalSinkState &gstate, const GroupedAggregateHashTable &ht,
-                         const idx_t unique_count) {
+static bool MostlyUnique(const RadixHTGlobalSinkState &gstate, const idx_t unique_count, const idx_t keys) {
 	//! If the number of unique values is greater than this percentage, we skip lookups altogether
 	static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
 	static constexpr double SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.75;
-	const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
 	return static_cast<double>(unique_count) / static_cast<double>(keys) >
 	       (gstate.pruning ? SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD : SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD);
+}
+
+static void AdaptLookups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	auto &ht = *lstate.ht;
+	if (gstate.external) {
+		ht.EnableHLL(false);
+		return;
+	}
+	if (!ht.SkipsLookups()) {
+		if (lstate.adapted) {
+			return;
+		}
+		const auto counts = lstate.Counts() - lstate.lookup_start;
+		if (!MostlyUnique(gstate, std::min(ht.GetHLLUpperBound(), counts.groups), counts.keys)) {
+			lstate.lookup_backoff.Record(true);
+			return;
+		}
+		lstate.SkipLookups();
+	} else if (ht.HLLEnabled()) {
+		const auto keys = ht.Count();
+		if (!MostlyUnique(gstate, std::midpoint(std::min(ht.GetHLLUpperBound(), keys), keys), keys)) {
+			lstate.ResumeLookups();
+			return;
+		}
+		lstate.lookup_backoff.Record(false);
+	}
+	ht.EnableHLL(!lstate.lookup_backoff.Skips());
 }
 
 void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
@@ -797,22 +852,20 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	}
 
 	auto &ht = *lstate.ht;
-	const auto sink_count = ht.GetSinkCount();
-	D_ASSERT(sink_count >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
+	const auto counts = lstate.Counts() - lstate.lookup_start;
+	D_ASSERT(counts.rows >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 
-	// Deduplicated count (affected by HT size)
-	const auto deduplicated_count = ht.GetMaterializedCount();
 	// Estimated unique count (unaffected by HT size)
-	const auto hll_count = UniqueCountBound(ht);
+	const auto hll_count = std::min(ht.GetHLLUpperBound(), counts.groups);
 
 	// Compute actual deduplicated percentage and potential deduplicated count (estimated by hll)
-	const auto deduplicated_percentage = static_cast<double>(deduplicated_count) / static_cast<double>(sink_count);
-	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(sink_count);
-	if (MostlyUnique(gstate, ht, hll_count)) {
+	const auto deduplicated_percentage = static_cast<double>(counts.groups) / static_cast<double>(counts.rows);
+	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(counts.rows);
+	if (MostlyUnique(gstate, hll_count, counts.keys)) {
 		// Almost everything is unique, skip lookups, just append, defer deduplication to GetData phase
 		gstate.any_abandoned = true;
 		ht.Abandon();
-		ht.SkipLookups();
+		lstate.SkipLookups();
 		return;
 	}
 
@@ -1143,7 +1196,8 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	// Decide whether we should adapt our strategy to the data
-	if (!lstate.adapted && lstate.ht->GetSinkCount() >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD) {
+	if (!lstate.adapted &&
+	    ht.GetSinkCount() - lstate.lookup_start.rows >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD) {
 		DecideAdaptation(gstate, lstate);
 		ht.EnableHLL(false); // Can be disabled now (costs 5-10% performance in worst case, single column distinct)
 		lstate.adapted = true;
@@ -1171,11 +1225,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 			pruning->Sample(ht);
 			lstate.sampled = true;
 		}
-		if (!lstate.adapted && !gstate.external && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
-			ht.SkipLookups();
-			ht.EnableHLL(false);
-			lstate.adapted = true;
-		}
+		AdaptLookups(gstate, lstate);
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection
 		// This only works because we never resize the HT
 		// We don't do this when running with 1 or 2 threads, it only makes sense when there's many threads

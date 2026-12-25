@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 SET threads = 4
 
@@ -24,3 +26,41 @@ g	c
 20000	3000
 20001	3000
 20002	3000
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE gls_late AS
+SELECT CASE WHEN i % 122880 < 30000 THEN i ELSE i % 1000 END AS x, i FROM generate_series(0, 1966079) t(i)
+
+statement ok
+CREATE TABLE gls_early AS SELECT x, i FROM gls_late ORDER BY i // 122880, i DESC
+
+statement ok
+SET threads = 4
+
+foreach table gls_late gls_early
+
+query
+SELECT count(DISTINCT x) AS n FROM ${table}
+----
+n
+480000
+
+query
+SELECT count(*) AS groups, sum(c) AS counted_rows, max(c) AS most, sum(s) AS sum
+FROM (SELECT x, count(*) AS c, sum(i) AS s FROM ${table} GROUP BY x)
+----
+groups	counted_rows	most	sum
+480000	1966080	1488	1932734300160
+
+query
+SELECT x, count(*) AS c, min(i) AS first, max(i) AS last FROM ${table} GROUP BY x ORDER BY c DESC, x LIMIT 3
+----
+x	c	first	last
+0	1488	0	1966000
+1	1488	1	1966001
+2	1488	2	1966002
+
+endloop

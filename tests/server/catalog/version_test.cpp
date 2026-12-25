@@ -53,6 +53,7 @@ struct Contents {
 
   std::map<std::tuple<Oid, NameSet, std::string>, Oid> names;
   std::map<Oid, Oid> parts;
+  std::map<Oid, Oid> columns;
   std::set<std::tuple<Oid, Kind, Oid, Oid>> references;
 };
 
@@ -72,6 +73,9 @@ Contents ContentsOf(const Objects& objects) {
     for (const auto part : PartsOf(*object)) {
       contents.parts.emplace(part, oid);
     }
+    ForEachColumn(*object, [&](const auto& column) {
+      contents.columns.emplace(column.oid, oid);
+    });
   }
   for (const auto& [oid, object] : objects) {
     for (const auto& use : UsesOf(*object)) {
@@ -377,6 +381,9 @@ class VersionTest : public ::testing::TestWithParam<uint32_t> {
     for (const auto& [part, _] : expected.parts) {
       _oids.insert(part);
     }
+    for (const auto& [column, _] : expected.columns) {
+      _oids.insert(column);
+    }
     for (const auto& key : expected.references) {
       _oids.insert(std::get<0>(key));
     }
@@ -390,6 +397,9 @@ class VersionTest : public ::testing::TestWithParam<uint32_t> {
     for (const auto oid : _oids) {
       if (const auto owner = version.ObjectOfPart(oid)) {
         found.parts.emplace(oid, owner);
+      }
+      if (const auto& relation = version.HoldingColumn(oid)) {
+        found.columns.emplace(oid, relation->header.oid);
       }
       version.ForEachReference(oid, [&](const ReferenceKey& key) {
         found.references.emplace(key.referenced, key.kind, key.object,

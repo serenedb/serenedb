@@ -48,16 +48,6 @@ struct RegOutRecent {
 
 inline constexpr size_t kRegOutLimit = 4096;
 
-class TablesOfColumns final {
- public:
-  const catalog::Object* Find(const catalog::CatalogView& view,
-                              uint64_t column);
-
- private:
-  std::optional<irs::containers::FlatHashMap<uint64_t, const catalog::Object*>>
-    _tables;
-};
-
 struct OtherSession {
   uint64_t number = 0;
   catalog::VersionPtr objects;
@@ -87,7 +77,6 @@ struct Session {
     reg_out;
   mutable std::deque<std::string> reg_out_texts;
   mutable std::array<RegOutRecent, 64> reg_out_recent;
-  mutable TablesOfColumns tables_of_columns;
   mutable std::optional<std::vector<OtherSession>> other_sessions;
 };
 

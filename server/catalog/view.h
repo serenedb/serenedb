@@ -62,6 +62,9 @@ class CatalogView final {
   const ObjectPtr& Holding(Oid oid) const noexcept {
     return VersionOf(oid).Holding(oid);
   }
+  const ObjectPtr& HoldingColumn(Oid column) const noexcept {
+    return VersionOf(column).HoldingColumn(column);
+  }
 
   Oid OwnerOf(const Object& object) const noexcept {
     return VersionOf(object.header.oid).OwnerOf(object);

@@ -188,27 +188,12 @@ Relation FindRelation(const Session& session, uint64_t oid) {
            : Relation{};
 }
 
-const Object* TablesOfColumns::Find(const catalog::CatalogView& view,
-                                    uint64_t column) {
-  if (!_tables) {
-    _tables.emplace();
-    const auto add = [&](const ObjectPtr& object) {
-      if (const auto* table = object->If<catalog::TableDefinition>()) {
-        for (const auto& known : table->columns) {
-          _tables->emplace(known.oid, object.get());
-        }
-      }
-    };
-    view.Stored().ForEach(add);
-    view.Session().ForEach(add);
-  }
-  const auto it = _tables->find(column);
-  return it == _tables->end() ? nullptr : it->second;
-}
-
 const Object* FindTableOfColumn(const Session& session, uint64_t oid) {
-  const auto* table = session.tables_of_columns.Find(session.View(), oid);
-  return table && session.Sees(*table) ? table : nullptr;
+  const auto& relation = session.View().HoldingColumn(static_cast<Oid>(oid));
+  return relation && relation->header.kind == Kind::Table &&
+             session.Sees(*relation)
+           ? relation.get()
+           : nullptr;
 }
 
 const ObjectPtr& SystemTableOfRule(Oid rule) {

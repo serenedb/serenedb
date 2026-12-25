@@ -88,6 +88,9 @@ class CatalogVersion final {
   const ObjectPtr& Find(Oid oid) const noexcept { return _objects[oid]; }
   Oid Find(const NameView& name) const noexcept;
   Oid ObjectOfPart(Oid part) const noexcept { return _parts[part]; }
+  const ObjectPtr& HoldingColumn(Oid column) const noexcept {
+    return Find(_columns[column]);
+  }
   const ObjectPtr& Holding(Oid oid) const noexcept {
     const auto& object = Find(oid);
     return object ? object : Find(ObjectOfPart(oid));
@@ -203,6 +206,7 @@ class CatalogVersion final {
   SharedMap<NameKey, Named, NameLess> _names;
   std::shared_ptr<const irs::containers::FlatHashMap<NameView, Oid>> _hashed;
   SharedArray<Oid> _parts;
+  SharedArray<Oid> _columns;
   SharedMap<ReferenceKey, Empty> _references;
   std::shared_ptr<const RoleGraph> _roles;
 };

@@ -312,13 +312,8 @@ const Object* ReferencedRelation(const CatalogView& view,
 }
 
 std::string_view NameOfColumn(const CatalogView& view, Oid column) {
-  std::string_view name;
-  view.VersionOf(column).ForEach([&](const ObjectPtr& object) {
-    if (const auto found = NameOfColumn(*object, column); !found.empty()) {
-      name = found;
-    }
-  });
-  return name;
+  const auto& relation = view.HoldingColumn(column);
+  return relation ? NameOfColumn(*relation, column) : std::string_view{};
 }
 
 class CurrentNames final {

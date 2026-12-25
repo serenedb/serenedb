@@ -247,7 +247,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
   }
 
   bool IsColumn(Oid oid) const {
-    return !View().Find(oid) && View().VersionOf(oid).ObjectOfPart(oid) == 0;
+    return static_cast<bool>(View().HoldingColumn(oid));
   }
 
   void UsedBy(Address dependent, const Object& object) {

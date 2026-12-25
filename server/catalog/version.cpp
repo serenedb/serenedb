@@ -185,6 +185,22 @@ void AppendParts(std::vector<PartOwner>& to, const Object& object) {
   }
 }
 
+void AppendColumns(std::vector<PartOwner>& to, const Object& object) {
+  ForEachColumn(object, [&](const auto& column) {
+    if (column.oid != 0) {
+      to.emplace_back(column.oid, object.header.oid);
+    }
+  });
+}
+
+void ExchangeOwners(SharedArray<Oid>& owners, std::vector<PartOwner> before,
+                    std::vector<PartOwner> after) {
+  Exchange(
+    std::move(before), std::move(after),
+    [&](const PartOwner& part) { owners.Erase(part.part); },
+    [&](const PartOwner& part) { owners.Put(part.part, part.object); });
+}
+
 void AppendReferences(std::vector<ReferenceKey>& to, const Object& object,
                       const CatalogVersion& version) {
   const auto& header = object.header;
@@ -369,6 +385,8 @@ std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
   std::vector<ObjectName> new_names;
   std::vector<PartOwner> old_parts;
   std::vector<PartOwner> new_parts;
+  std::vector<PartOwner> old_columns;
+  std::vector<PartOwner> new_columns;
   const auto is_changed = [&](Oid oid) {
     return absl::c_binary_search(
       changes, Change{.oid = oid},
@@ -396,15 +414,16 @@ std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
     }
     if (before) {
       AppendParts(old_parts, *before);
+      AppendColumns(old_columns, *before);
     }
     if (after) {
       AppendParts(new_parts, *after);
+      AppendColumns(new_columns, *after);
     }
   }
-  Exchange(
-    std::move(old_parts), std::move(new_parts),
-    [&](const PartOwner& part) { next->_parts.Erase(part.part); },
-    [&](const PartOwner& part) { next->_parts.Put(part.part, part.object); });
+  ExchangeOwners(next->_parts, std::move(old_parts), std::move(new_parts));
+  ExchangeOwners(next->_columns, std::move(old_columns),
+                 std::move(new_columns));
   Exchange<NameAndOidLess>(
     std::move(old_names), std::move(new_names),
     [&](const ObjectName& name) { next->_names.Erase(name.key); },

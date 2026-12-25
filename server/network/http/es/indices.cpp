@@ -60,11 +60,20 @@ std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
 }
 
 bool IsWhole(std::string_view type) {
-  return type == "long" || type == "integer";
+  return type == "long" || type == "integer" || type == "short" ||
+         type == "byte";
+}
+
+bool IsFloat(std::string_view type) {
+  return type == "float" || type == "half_float";
 }
 
 bool IsFloating(std::string_view type) {
-  return type == "double" || type == "float";
+  return type == "double" || type == "scaled_float" || IsFloat(type);
+}
+
+bool IsText(std::string_view type) {
+  return type == "keyword" || type == "wildcard" || type == "constant_keyword";
 }
 
 bool IsNumeric(std::string_view type) {
@@ -77,8 +86,14 @@ std::string_view CommonType(std::string_view lhs, std::string_view rhs) {
   if (IsWhole(lhs) && IsWhole(rhs)) {
     return "BIGINT";
   }
+  if (IsFloat(lhs) && IsFloat(rhs)) {
+    return "FLOAT";
+  }
   if (IsNumeric(lhs) && IsNumeric(rhs)) {
     return "DOUBLE";
+  }
+  if (IsText(lhs) && IsText(rhs)) {
+    return "VARCHAR";
   }
   return {};
 }
@@ -133,7 +148,7 @@ std::string SortColumns(const std::vector<SearchTarget>& targets,
     const auto cast = FindColumn(targets, field.name).cast;
     absl::StrAppend(
       &sql, ", ",
-      cast.empty()
+      cast.empty() || cast == "VARCHAR"
         ? field.shown
         : absl::StrCat("coalesce(", Cast(field.shown, cast), ", ",
                        Cast(SqlLiteral(absl::StripPrefix(

@@ -45,9 +45,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
+#include <utility>
 
 #include "connector/common.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_number.h"
 #include "pg/connection_context.h"
 
 namespace sdb::connector {
@@ -120,6 +122,41 @@ double CoerceDouble(simdjson::ondemand::value& value, const EsFieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
+// Without the coercion of the other numbers.
+uint64_t ReadUnsigned(simdjson::ondemand::value& value,
+                      const EsFieldValue& read, std::string_view index,
+                      std::string_view field) {
+  constexpr std::string_view kExpected = "an unsigned 64-bit integer";
+  const bool number = read.type == simdjson::ondemand::json_type::number;
+  if (!number && read.type != simdjson::ondemand::json_type::string) {
+    ThrowFieldParseError(index, field, kExpected);
+  }
+  const auto text =
+    number ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
+           : read.text;
+  if (uint64_t v = 0; ParseText(text, v)) {
+    return v;
+  }
+  const auto decimal = ReadEsDecimal(text);
+  if (!decimal || decimal->Floor() < 0 || decimal->Floor() != decimal->Ceil()) {
+    ThrowFieldParseError(index, field, kExpected);
+  }
+  auto whole = decimal->Floor();
+  if (number && text.find_first_of(".eE") != std::string_view::npos) {
+    whole = std::min<absl::int128>(whole, std::numeric_limits<int64_t>::max());
+  }
+  if (whole > std::numeric_limits<uint64_t>::max()) {
+    ThrowFieldParseError(index, field, kExpected);
+  }
+  return static_cast<uint64_t>(whole);
+}
+
+template<typename T>
+bool WriteWhole(duckdb::Vector& vec, duckdb::idx_t row, int64_t value) {
+  duckdb::FlatVector::GetDataMutable<T>(vec)[row] = static_cast<T>(value);
+  return std::in_range<T>(value);
+}
+
 IRS_NO_INLINE std::string_view ScalarText(simdjson::ondemand::value value,
                                           simdjson::ondemand::json_type type,
                                           std::string_view index,
@@ -152,17 +189,33 @@ IRS_FORCE_INLINE EsFieldValue ReadField(simdjson::ondemand::value& value,
   return out;
 }
 
+IRS_NO_INLINE void CheckConstant(const EsFieldRule& rule,
+                                 std::string_view value, std::string_view index,
+                                 std::string_view field) {
+  if (rule.constant.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("field [", field, "] of index [", index, "] has no value yet"));
+  }
+  if (value != rule.constant) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("[constant_keyword] field [", field,
+              "] only accepts values that are equal to the value defined in "
+              "the mappings, but got [",
+              value, "]"));
+  }
+}
+
 // Elasticsearch reads a JSON number of four digits as a year.
 constexpr int64_t kFirstDateYear = 1000;
 constexpr int64_t kLastDateYear = 9999;
 
-// `format` returns the EsDateFormat of a date field, null = the default one.
-template<typename Format>
 IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
                                  simdjson::ondemand::value value,
                                  const EsFieldValue& read,
                                  std::string_view index, std::string_view field,
-                                 Format&& format) {
+                                 const EsFieldRule* rule) {
   using JsonType = simdjson::ondemand::json_type;
   const auto id = vec.GetType().id();
 
@@ -176,11 +229,13 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
 
   switch (id) {
     case duckdb::LogicalTypeId::VARCHAR: {
-      if (read.type != JsonType::string) [[unlikely]] {
-        SetString(vec, row, ScalarText(value, read.type, index, field));
-        return true;
+      const auto text = read.type == JsonType::string
+                          ? read.text
+                          : ScalarText(value, read.type, index, field);
+      if (rule) [[unlikely]] {
+        CheckConstant(*rule, text, index, field);
       }
-      SetString(vec, row, read.text);
+      SetString(vec, row, text);
       return true;
     }
     case duckdb::LogicalTypeId::BIGINT: {
@@ -190,25 +245,52 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
     }
     case duckdb::LogicalTypeId::INTEGER: {
       constexpr std::string_view kExpected = "a 32-bit integer";
-      const int64_t v = CoerceInt64(value, read, index, field, kExpected);
-      if (v < std::numeric_limits<int32_t>::min() ||
-          v > std::numeric_limits<int32_t>::max()) {
+      if (!WriteWhole<int32_t>(
+            vec, row, CoerceInt64(value, read, index, field, kExpected))) {
         ThrowFieldParseError(index, field, kExpected);
       }
-      duckdb::FlatVector::GetDataMutable<int32_t>(vec)[row] =
-        static_cast<int32_t>(v);
+      return true;
+    }
+    case duckdb::LogicalTypeId::SMALLINT: {
+      constexpr std::string_view kExpected = "a 16-bit integer";
+      if (!WriteWhole<int16_t>(
+            vec, row, CoerceInt64(value, read, index, field, kExpected))) {
+        ThrowFieldParseError(index, field, kExpected);
+      }
+      return true;
+    }
+    case duckdb::LogicalTypeId::TINYINT: {
+      constexpr std::string_view kExpected = "an 8-bit integer";
+      if (!WriteWhole<int8_t>(
+            vec, row, CoerceInt64(value, read, index, field, kExpected))) {
+        ThrowFieldParseError(index, field, kExpected);
+      }
+      return true;
+    }
+    case duckdb::LogicalTypeId::UBIGINT: {
+      duckdb::FlatVector::GetDataMutable<uint64_t>(vec)[row] =
+        ReadUnsigned(value, read, index, field);
       return true;
     }
     case duckdb::LogicalTypeId::DOUBLE: {
-      duckdb::FlatVector::GetDataMutable<double>(vec)[row] =
-        CoerceDouble(value, read, index, field);
+      auto v = CoerceDouble(value, read, index, field);
+      if (rule) [[unlikely]] {
+        if (!(std::abs(v * rule->factor) < 0x1p63)) {
+          ThrowFieldParseError(index, field,
+                               "a number that fits its [scaling_factor]");
+        }
+        v = static_cast<double>(ScaleEsNumber(v, rule->factor)) / rule->factor;
+      }
+      duckdb::FlatVector::GetDataMutable<double>(vec)[row] = v;
       return true;
     }
     case duckdb::LogicalTypeId::FLOAT: {
-      const auto v =
-        static_cast<float>(CoerceDouble(value, read, index, field));
+      const auto d = CoerceDouble(value, read, index, field);
+      const auto v = rule ? ToEsHalfFloat(d) : static_cast<float>(d);
       if (!std::isfinite(v)) [[unlikely]] {
-        ThrowFieldParseError(index, field, "a finite 32-bit float");
+        ThrowFieldParseError(
+          index, field,
+          rule ? "a finite 16-bit float" : "a finite 32-bit float");
       }
       duckdb::FlatVector::GetDataMutable<float>(vec)[row] = v;
       return true;
@@ -232,7 +314,7 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
     }
     case duckdb::LogicalTypeId::TIMESTAMP: {
       duckdb::timestamp_t ts;
-      const EsDateFormat* const custom = format();
+      const EsDateFormat* const custom = rule ? &*rule->format : nullptr;
       if (int64_t ms = 0; read.type == JsonType::number && !custom &&
                           value.get_int64().get(ms) == simdjson::SUCCESS &&
                           (ms < kFirstDateYear || ms > kLastDateYear))
@@ -301,17 +383,11 @@ void EsDocExecute(duckdb::ClientContext& context,
   output.SetChildCardinality(1);
 }
 
-[[noreturn]] IRS_NO_INLINE void RefuseStrict(std::string_view field) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_DEFINITION),
-                  ERR_MSG("mapping set to strict, dynamic introduction of [",
-                          field, "] within [_doc] is not allowed"));
-}
-
 IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
                                      std::string_view field,
                                      simdjson::ondemand::value value) {
   if (bind.dynamic == EsDynamic::Strict) {
-    RefuseStrict(EsTopName(field));
+    RefuseEsStrict(EsTopName(field));
   }
   if (HasEsValue(value)) {
     THROW_SQL_ERROR(
@@ -327,6 +403,12 @@ void ThrowDuplicateField(std::string_view field) {
                   ERR_MSG("failed to parse: Duplicate field '", field, "'"));
 }
 
+void RefuseEsStrict(std::string_view field) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_DEFINITION),
+                  ERR_MSG("mapping set to strict, dynamic introduction of [",
+                          field, "] within [_doc] is not allowed"));
+}
+
 EsFieldValue ReadEsField(simdjson::ondemand::value& value,
                          std::string_view index, std::string_view field) {
   return ReadField(value, index, field);
@@ -335,9 +417,8 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
                   std::string_view index, std::string_view field,
-                  const EsDateFormat* format) {
-  return WriteField(vec, row, value, read, index, field,
-                    [&] { return format; });
+                  const EsFieldRule* rule) {
+  return WriteField(vec, row, value, read, index, field, rule);
 }
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
@@ -371,12 +452,13 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
     } else if (text && name == kEsSourceColumn) {
       source = i;
     } else {
-      data->field_columns.emplace(name, i);
-      if (column.Type().id() == duckdb::LogicalTypeId::TIMESTAMP) {
-        if (const auto format = EsTag(column, kEsFormatTag); !format.empty()) {
-          data->date_formats.emplace(i, EsDateFormat{format});
-        }
-      }
+      auto rule = EsFieldRuleOf(EsColumnType(column), [&](auto parameter) {
+        return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
+      });
+      data->field_columns.emplace(
+        name,
+        EsFieldColumn{
+          i, rule ? &data->rules.emplace_back(*std::move(rule)) : nullptr});
     }
     ++i;
   }
@@ -388,6 +470,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   }
   data->dynamic = EsDynamicOf(*table);
   data->disabled_fields = EsDisabledFields(*table);
+  data->aliases = EsFieldAliases(*table);
   data->id_column = *id;
   data->source_column = *source;
   return data;
@@ -447,8 +530,8 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
 
   if (row == 0) {
     const auto count = output.GetCapacity();
-    for (const auto& [name, column] : bind.field_columns) {
-      duckdb::FlatVector::ValidityMutable(output.data[column])
+    for (const auto& [name, field] : bind.field_columns) {
+      duckdb::FlatVector::ValidityMutable(output.data[field.column])
         .SetAllInvalid(count);
     }
   }
@@ -472,6 +555,10 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
+        if (!bind.aliases.empty() && bind.aliases.contains(EsTopName(key)))
+          [[unlikely]] {
+          ThrowEsAliasWrite(EsTopName(key));
+        }
         if (bind.dynamic != EsDynamic::False &&
             !bind.disabled_fields.contains(EsTopName(key))) {
           simdjson::ondemand::value unmapped;
@@ -490,19 +577,19 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     if (field.value().get(value) != simdjson::SUCCESS) {
       ThrowMalformedDocument(bind.index);
     }
-    auto& vec = output.data[column->second];
+    auto& vec = output.data[column->second.column];
     if (IsJsonNull(value)) {
       if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) [[unlikely]] {
         ThrowDuplicateField(column->first);
       }
+      if (column->second.rule &&
+          column->second.rule->kind == EsFieldRule::Kind::Constant) {
+        ThrowFieldParseError(bind.index, column->first, "a value");
+      }
       continue;
     }
     if (WriteField(vec, row, value, ReadField(value, bind.index, column->first),
-                   bind.index, column->first, [&] -> const EsDateFormat* {
-                     const auto custom = bind.date_formats.find(column->second);
-                     return custom == bind.date_formats.end() ? nullptr
-                                                              : &custom->second;
-                   })) {
+                   bind.index, column->first, column->second.rule)) {
       auto& validity = duckdb::FlatVector::ValidityMutable(vec);
       if (validity.RowIsValid(row)) [[unlikely]] {
         ThrowDuplicateField(column->first);
@@ -535,8 +622,9 @@ void EsRowWriter::Write(const EsWriteBindData& bind, std::string_view id,
 void FailEsDocRow(const EsWriteBindData& bind, EsWriteItem& item,
                   const irs::SqlException& error, duckdb::DataChunk& output,
                   duckdb::idx_t row) {
-  for (const auto& [name, column] : bind.field_columns) {
-    duckdb::FlatVector::ValidityMutable(output.data[column]).SetInvalid(row);
+  for (const auto& [name, field] : bind.field_columns) {
+    duckdb::FlatVector::ValidityMutable(output.data[field.column])
+      .SetInvalid(row);
   }
   item.error = std::make_shared<duckdb::ErrorData>(error);
 }

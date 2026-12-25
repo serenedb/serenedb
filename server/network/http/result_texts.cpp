@@ -116,8 +116,11 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
       AppendStrings(vector, count);
       return;
     case duckdb::LogicalTypeId::BOOLEAN:
+    case duckdb::LogicalTypeId::TINYINT:
+    case duckdb::LogicalTypeId::SMALLINT:
     case duckdb::LogicalTypeId::INTEGER:
     case duckdb::LogicalTypeId::BIGINT:
+    case duckdb::LogicalTypeId::UBIGINT:
     case duckdb::LogicalTypeId::DOUBLE:
       AppendValueTexts<duckdb::TextForm::Json>(vector, count);
       return;

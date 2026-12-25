@@ -206,10 +206,11 @@ class IndexedFields {
                 const EsFieldMapping& field,
                 const EsAnalyzers& analyzers) const {
     const std::string_view name = column.Name().GetIdentifierName();
-    const auto expression = field.type == "boolean" ? BooleanSql(name)
-                            : field.type == "keyword"
-                              ? KeywordKeySql(name, field, analyzers, false)
-                              : std::string{};
+    const auto expression =
+      field.type == "boolean" ? BooleanSql(name)
+      : field.type == "keyword" || field.type == "wildcard"
+        ? KeywordKeySql(name, field, analyzers, false)
+        : std::string{};
     return expression.empty() ? Find(column).has_value() : Has(expression);
   }
 
@@ -242,28 +243,10 @@ void ValidateIndexName(std::string_view name) {
 
 std::string_view EsTypeOf(const duckdb::ColumnDefinition& column,
                           const IndexedFields& indexed) {
-  switch (column.Type().id()) {
-    case duckdb::LogicalTypeId::VARCHAR: {
-      const auto type = EsTag(column, kEsTypeTag);
-      return !type.empty()                               ? type
-             : indexed.Find(column).value_or("").empty() ? "keyword"
-                                                         : "text";
-    }
-    case duckdb::LogicalTypeId::BIGINT:
-      return "long";
-    case duckdb::LogicalTypeId::INTEGER:
-      return "integer";
-    case duckdb::LogicalTypeId::DOUBLE:
-      return "double";
-    case duckdb::LogicalTypeId::FLOAT:
-      return "float";
-    case duckdb::LogicalTypeId::BOOLEAN:
-      return "boolean";
-    case duckdb::LogicalTypeId::TIMESTAMP:
-      return "date";
-    default:
-      return {};
-  }
+  const auto type = EsColumnType(column);
+  return type == "keyword" && !indexed.Find(column).value_or("").empty()
+           ? "text"
+           : type;
 }
 
 duckdb::ColumnDefinition FieldColumn(std::string_view name,
@@ -277,7 +260,8 @@ duckdb::ColumnDefinition FieldColumn(std::string_view name,
   for (const auto& [sub, mapping] : field.fields) {
     tags[absl::StrCat(kEsFieldsTag, sub)] = EsFieldJson(mapping);
   }
-  if (field.type == "text" && !field.Indexed()) {
+  if (IsEsTypeTagged(field.type) ||
+      (field.type == "text" && !field.Indexed())) {
     tags[std::string{kEsTypeTag}] = field.type;
   }
   return column;
@@ -286,7 +270,7 @@ duckdb::ColumnDefinition FieldColumn(std::string_view name,
 void AddFieldKeys(std::string_view name, const EsFieldMapping& field,
                   const EsAnalyzers& analyzers, std::vector<FieldKey>& keys) {
   EsDictionaries dictionaries;
-  if (field.type == "text") {
+  if (field.type == "text" || field.type == "match_only_text") {
     dictionaries = analyzers.DictionariesOf(name, field);
   }
   const auto keyword = [&](std::string sql, const EsFieldMapping& mapping) {
@@ -296,7 +280,7 @@ void AddFieldKeys(std::string_view name, const EsFieldMapping& field,
       keys.push_back({.column = name, .expression = std::move(sql)});
     }
   };
-  auto normalized = field.type == "keyword"
+  auto normalized = field.type == "keyword" || field.type == "wildcard"
                       ? KeywordKeySql(name, field, analyzers, false)
                       : std::string{};
   if (!normalized.empty()) {
@@ -720,8 +704,10 @@ constexpr auto kEsFixedParameters = std::to_array<std::string_view>({
   "index_options",
   "norms",
   "normalizer",
+  "scaling_factor",
   "similarity",
   "store",
+  "value",
 });
 
 // What a search needs to know of a field beyond what the mapping shows.
@@ -741,7 +727,7 @@ void AppendInternal(sdb::utils::JsonBuilder& sb, std::string_view name,
     sb.AppendRaw(R"(,"indexed":true)");
     append("scorer", similarities.ScorerOf(name, field));
   }
-  if (field.type == "text") {
+  if (field.type == "text" || field.type == "match_only_text") {
     const auto dictionaries = analyzers.DictionariesOf(name, field);
     append("dictionary", dictionary);
     append("search_dictionary", dictionaries.search);
@@ -797,6 +783,12 @@ std::string EsMappings(duckdb::ClientContext& context,
       start_field(name);
       sb.AppendRaw(R"(:{"type":"object","enabled":false})");
     }
+  }
+  for (const auto& [name, path] : EsFieldAliases(table)) {
+    start_field(name);
+    sb.AppendRaw(R"(:{"type":"alias")");
+    AppendEsParameter(sb, "path", path);
+    sb.EndObject();
   }
   for (const auto& column : table.GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -871,6 +863,42 @@ std::string_view CheckScorers(std::string_view name,
   return similarities.ScorerOf(name, field);
 }
 
+template<typename Tags>
+void SetFieldAliases(const EsTypeMapping& mapping, Tags& tags,
+                     absl::FunctionRef<bool(std::string_view)> exists) {
+  const auto is_new = [&](std::string_view path) {
+    const auto top = EsTopName(path);
+    const auto it = mapping.properties.find(top);
+    return it != mapping.properties.end() &&
+           it->second.type != kEsDisabledType &&
+           it->second.type != kEsAliasType &&
+           (top == path ||
+            it->second.fields.contains(path.substr(top.size() + 1)));
+  };
+  for (const auto& [name, field] : mapping.properties) {
+    if (field.type != kEsAliasType) {
+      continue;
+    }
+    const auto path = field.Get("path");
+    if (!is_new(path) && !exists(path)) {
+      RefuseEsMapping(absl::StrCat(
+        "Invalid [path] value [", path, "] for field alias [", name,
+        "]: an alias must refer to an existing field in the mappings, which is "
+        "neither an alias nor an object."));
+    }
+    auto value = absl::StrCat(name, ".", path);
+    const auto known = absl::c_find_if(tags, [&](const auto& tag) {
+      return absl::StartsWith(tag.first, kEsFieldAliasTag) &&
+             EsTopName(tag.second) == name;
+    });
+    if (known == tags.end()) {
+      tags[absl::StrCat(kEsFieldAliasTag, tags.size())] = std::move(value);
+    } else {
+      tags[known->first] = std::move(value);
+    }
+  }
+}
+
 }  // namespace
 
 void CreateEsIndex(duckdb::ClientContext& context,
@@ -932,6 +960,9 @@ void CreateEsIndex(duckdb::ClientContext& context,
       options->tags[absl::StrCat(kEsDisabledTag, options->tags.size())] = name;
       continue;
     }
+    if (field.type == kEsAliasType) {
+      continue;
+    }
     options->columns.AddColumn(FieldColumn(name, field));
     AddFieldKeys(name, field, analyzers, keys);
     const auto scorer = CheckScorers(name, field, similarities);
@@ -939,6 +970,8 @@ void CreateEsIndex(duckdb::ClientContext& context,
       text_scorers.emplace(scorer);
     }
   }
+  SetFieldAliases(mapping, options->tags,
+                  [](std::string_view) { return false; });
   // Elasticsearch's default needs nothing stored to skip documents by.
   if (text_scorers.size() == 1 && !text_scorers.begin()->empty()) {
     options->options[std::string{kOptimizeTopKSetting}] =
@@ -979,6 +1012,8 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
 
   const IndexedFields indexed{context, *table};
   const auto disabled = EsDisabledFields(*table);
+  const auto aliases = EsFieldAliases(*table);
+  bool realias = false;
   const EsAnalyzers analyzers{*table};
   const EsSimilarities similarities{*table};
   std::unique_ptr<duckdb::CreateInfo> changed;
@@ -996,6 +1031,18 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     const bool mapped = table->ColumnExists(column_name);
     const bool was_disabled = disabled.contains(name);
     const bool disable = field.type == kEsDisabledType;
+    if (field.type == kEsAliasType ? mapped || was_disabled
+                                   : aliases.contains(name)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Cannot merge a field alias mapping [", name,
+                "] with a mapping that is not for a field alias."));
+    }
+    if (field.type == kEsAliasType) {
+      const auto known = aliases.find(name);
+      realias |= known == aliases.end() || known->second != field.Get("path");
+      continue;
+    }
     if (disable ? mapped : was_disabled) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("can't merge a non object mapping [", name,
@@ -1029,6 +1076,9 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       if (given.type == "keyword" && parameter == "norms") {
         return;
       }
+      if (parameter == "value" && existing.Get(parameter).empty()) {
+        return;
+      }
       const auto was =
         EsParameterValue(parameter, existing.type, existing.Get(parameter));
       const auto is =
@@ -1056,7 +1106,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     }
     CheckScorers(name, field, similarities);
     auto existing = ColumnMapping(column, type);
-    if (existing.Get("ignore_above").empty() &&
+    if (existing.Indexed() && existing.Get("ignore_above").empty() &&
         !indexed.HasField(column, existing, analyzers)) {
       existing.parameters["index"] = "false";
     }
@@ -1097,7 +1147,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     }
     for (const std::string_view parameter :
          {"analyzer", "doc_values", "meta", "norms", "search_analyzer",
-          "search_quote_analyzer"}) {
+          "search_quote_analyzer", "value"}) {
       set(absl::StrCat(kEsParameterTag, parameter),
           std::string{field.Get(parameter)});
     }
@@ -1107,6 +1157,17 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
         std::string{limit.empty() && limited && !indexed.Find(column)
                       ? kEsNoIgnoreAbove
                       : limit});
+  }
+  if (realias) {
+    SetFieldAliases(mapping, definition().tags, [&](std::string_view path) {
+      const auto top = EsTopName(path);
+      const duckdb::Identifier column{top};
+      return table->ColumnExists(column) &&
+             (top == path ||
+              !EsTag(table->GetColumn(column),
+                     absl::StrCat(kEsFieldsTag, path.substr(top.size() + 1)))
+                 .empty());
+    });
   }
   if (mapping.dynamic) {
     const auto tag = table->tags.find(kEsDynamicTag);

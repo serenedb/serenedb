@@ -15,6 +15,7 @@ target_sources(
         es_ascii_folding.cpp
         es_date.cpp
         es_mapping.cpp
+        es_number.cpp
         es_settings.cpp
         es_similarity.cpp
         es_update.cpp

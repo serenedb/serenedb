@@ -60,6 +60,7 @@
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
+#include "connector/functions/es_number.h"
 #include "connector/functions/es_similarity.h"
 #include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
@@ -120,40 +121,42 @@ struct FieldParameter {
 };
 
 // The parameters Elasticsearch knows, with the initials of the types that have
-// them: Keyword, Text, Long and integer, Float and double, Boolean, Date.
+// them, see kEsTypes.
 constexpr auto kFieldParameters = std::to_array<FieldParameter>({
   {"analyzer", "T"},
-  {"coerce", "LF"},
-  {"copy_to", "KTLFBD"},
-  {"doc_values", "KTLFBD"},
+  {"coerce", "LFSHC"},
+  {"copy_to", "KTLFBDSHUCMOW"},
+  {"doc_values", "KTLFBDSHUCM"},
   {"eager_global_ordinals", "KT"},
   {"fielddata", "T"},
   {"fielddata_frequency_filter", "T"},
-  {"fields", "KTLFBD"},
+  {"fields", "KTLFBDSHUCMOW"},
   {"format", "D"},
-  {"ignore_above", "K"},
-  {"ignore_malformed", "LFBD"},
-  {"index", "KTLFBD"},
+  {"ignore_above", "KW"},
+  {"ignore_malformed", "LFBDSHUC"},
+  {"index", "KTLFBDSHUCM"},
   {"index_options", "KT"},
   {"index_phrases", "T"},
   {"index_prefixes", "T"},
   {"locale", "D"},
-  {"meta", "KTLFBD"},
+  {"meta", "KTLFBDSHUCMOW"},
   {"norms", "KT"},
   {"normalizer", "K"},
-  {"null_value", "KLFBD"},
-  {"on_script_error", "KLFBD"},
+  {"null_value", "KLFBDSHUCW"},
+  {"on_script_error", "KLFBDSH"},
   {"position_increment_gap", "T"},
+  {"scaling_factor", "C"},
   {"script", "KLFBD"},
   {"search_analyzer", "T"},
   {"search_quote_analyzer", "T"},
   {"similarity", "KT"},
   {"split_queries_on_whitespace", "K"},
-  {"store", "KTLFBD"},
-  {"synthetic_source_keep", "KTLFBD"},
+  {"store", "KTLFBDSHUC"},
+  {"synthetic_source_keep", "KTLFBDSHUCMOW"},
   {"term_vector", "T"},
-  {"time_series_dimension", "KLFB"},
-  {"time_series_metric", "LF"},
+  {"time_series_dimension", "KLFBSHU"},
+  {"time_series_metric", "LFSHUC"},
+  {"value", "O"},
 });
 
 // What the parameters that would change a result have to be.
@@ -177,10 +180,12 @@ constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"meta", ""},
   {"normalizer", "null"},
   {"norms", "false"},
+  {"scaling_factor", ""},
   {"search_analyzer", "default"},
   {"search_quote_analyzer", "default"},
   {"similarity", "null"},
   {"store", "false"},
+  {"value", ""},
 });
 
 // Of `text`, where they differ.
@@ -195,19 +200,47 @@ constexpr auto kTextParameters = std::to_array<std::string_view>({
   "format",
   "index_options",
   "normalizer",
+  "path",
   "search_analyzer",
   "search_quote_analyzer",
   "similarity",
+  "value",
 });
 
 constexpr auto kNullParameters =
   std::to_array<std::string_view>({"normalizer", "similarity"});
 
-char TypeInitial(std::string_view type) {
-  return type == "integer" ? 'L'
-         : type == "double"
-           ? 'F'
-           : absl::ascii_toupper(static_cast<unsigned char>(type.front()));
+// A type that only its tag tells apart has the column of another.
+struct TypeEntry {
+  std::string_view name;
+  duckdb::LogicalTypeId column;
+  char initial;
+  bool tagged = false;
+};
+
+constexpr auto kEsTypes = std::to_array<TypeEntry>({
+  {"boolean", duckdb::LogicalTypeId::BOOLEAN, 'B'},
+  {"byte", duckdb::LogicalTypeId::TINYINT, 'S'},
+  {"constant_keyword", duckdb::LogicalTypeId::VARCHAR, 'O', true},
+  {"date", duckdb::LogicalTypeId::TIMESTAMP, 'D'},
+  {"double", duckdb::LogicalTypeId::DOUBLE, 'F'},
+  {"float", duckdb::LogicalTypeId::FLOAT, 'F'},
+  {"half_float", duckdb::LogicalTypeId::FLOAT, 'H', true},
+  {"integer", duckdb::LogicalTypeId::INTEGER, 'L'},
+  {"keyword", duckdb::LogicalTypeId::VARCHAR, 'K'},
+  {"long", duckdb::LogicalTypeId::BIGINT, 'L'},
+  {"match_only_text", duckdb::LogicalTypeId::VARCHAR, 'M', true},
+  {"scaled_float", duckdb::LogicalTypeId::DOUBLE, 'C', true},
+  {"short", duckdb::LogicalTypeId::SMALLINT, 'S'},
+  {"text", duckdb::LogicalTypeId::VARCHAR, 'T'},
+  {"unsigned_long", duckdb::LogicalTypeId::UBIGINT, 'U'},
+  {"wildcard", duckdb::LogicalTypeId::VARCHAR, 'W', true},
+});
+
+const TypeEntry* FindType(std::string_view name) {
+  const auto it = absl::c_find_if(
+    kEsTypes, [&](const TypeEntry& entry) { return entry.name == name; });
+  return it == kEsTypes.end() ? nullptr : &*it;
 }
 
 std::string_view Token(simdjson::ondemand::value& value) {
@@ -226,6 +259,19 @@ std::string ParseBoolean(std::string_view token) {
                                  "] as only [true] or [false] are allowed."));
   }
   return std::string{token};
+}
+
+std::string ParseScalingFactor(std::string_view token) {
+  double factor = 0;
+  if (!absl::SimpleAtod(token, &factor)) {
+    RefuseEsMapping(absl::StrCat("For input string: \"", token, "\""));
+  }
+  if (!(factor > 0) || !std::isfinite(factor)) {
+    RefuseEsMapping(
+      absl::StrCat("[scaling_factor] must be a positive number, got [",
+                   EsDoubleText(factor), "]"));
+  }
+  return EsDoubleText(factor);
 }
 
 std::string ParseIndexOptions(std::string_view type, std::string_view token) {
@@ -305,10 +351,10 @@ void ParseSubfields(std::string_view name, simdjson::ondemand::value value,
                                    "differs only in case"));
     }
     auto field = ParseField(path, sub.value(), {}, sub_name);
-    if (field.type != "keyword") {
+    if (field.type != "keyword" && field.type != "wildcard") {
       RefuseEsMapping(absl::StrCat("type [", field.type, "] on field [", path,
                                    "] is not supported yet: a subfield can "
-                                   "only be a [keyword]"));
+                                   "only be a [keyword] or a [wildcard]"));
     }
     out.fields.insert_or_assign(sub_name, std::move(field));
   }
@@ -333,6 +379,25 @@ EsFieldMapping ParseField(std::string_view name,
     } else if (key == "format") {
       given.insert_or_assign(
         "format", std::string{std::string_view{param.value().get_string()}});
+    } else if (key == "value") {
+      simdjson::ondemand::value constant = param.value();
+      const JsonType type = constant.type();
+      if (type != JsonType::string && type != JsonType::number) {
+        RefuseEsMapping(absl::StrCat("Property [value] on field [", name,
+                                     "] must be a number or a string, but got ",
+                                     "[", Token(constant), "]"));
+      }
+      auto text = type == JsonType::string
+                    ? std::string{std::string_view{constant.get_string()}}
+                    : std::string{Token(constant)};
+      if (text.empty()) {
+        RefuseEsMapping(absl::StrCat("an empty [value] on field [", name,
+                                     "] is not supported yet"));
+      }
+      given.insert_or_assign("value", std::move(text));
+    } else if (key == "path") {
+      simdjson::ondemand::value path = param.value();
+      given.insert_or_assign("path", std::string{Unquoted(Token(path))});
     } else if (key == "fields") {
       if (!subfield.empty()) {
         RefuseEsMapping(absl::StrCat(
@@ -366,6 +431,28 @@ EsFieldMapping ParseField(std::string_view name,
   if (field.type.empty()) {
     RefuseEsMapping(absl::StrCat("No type specified for field [", name, "]"));
   }
+  if (field.type == kEsAliasType) {
+    if (!subfield.empty()) {
+      RefuseEsMapping("Type [alias] cannot be used in multi field");
+    }
+    for (const auto& [key, token] : given) {
+      if (key != "path") {
+        RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
+                                     "] has unsupported parameters:  [", key,
+                                     " : ", Unquoted(token), "]"));
+      }
+    }
+    if (!field.fields.empty()) {
+      RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
+                                   "] has unsupported parameters:  [fields]"));
+    }
+    if (given.empty() || given.begin()->second == "null") {
+      RefuseEsMapping(absl::StrCat(
+        "The [path] property must be specified for field [", name, "]."));
+    }
+    field.parameters = std::move(given);
+    return field;
+  }
   if (field.type != kEsDisabledType) {
     EsTypeToLogical(name, field.type);
   }
@@ -376,7 +463,7 @@ EsFieldMapping ParseField(std::string_view name,
     const auto known = absl::c_find_if(
       kFieldParameters, [&](const auto& entry) { return entry.name == key; });
     if (field.type == kEsDisabledType || known == kFieldParameters.end() ||
-        !absl::StrContains(known->types, TypeInitial(field.type))) {
+        !absl::StrContains(known->types, FindType(field.type)->initial)) {
       RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
                                    "] has unsupported parameters:  [", key,
                                    " : ", Unquoted(token), "]"));
@@ -387,7 +474,7 @@ EsFieldMapping ParseField(std::string_view name,
       RefuseEsMapping(
         absl::StrCat("[", key, "] on field [", name, "] is not supported yet"));
     }
-    if (token == "null" && key != "null_value") {
+    if (token == "null" && key != "null_value" && key != "value") {
       if (absl::c_linear_search(kNullParameters, key)) {
         continue;
       }
@@ -402,8 +489,9 @@ EsFieldMapping ParseField(std::string_view name,
     }
     auto normalized =
       key == "ignore_above" ? ParseIgnoreAbove(name, Unquoted(token))
-      : key == "meta" || key == "format" ? token
-      : key == "index_options" ? ParseIndexOptions(field.type, Unquoted(token))
+      : key == "meta" || key == "format" || key == "value" ? token
+      : key == "scaling_factor" ? ParseScalingFactor(Unquoted(token))
+      : key == "index_options"  ? ParseIndexOptions(field.type, Unquoted(token))
       : absl::c_linear_search(kTextParameters, key)
         ? std::string{Unquoted(token)}
         : ParseBoolean(Unquoted(token));
@@ -417,8 +505,12 @@ EsFieldMapping ParseField(std::string_view name,
     field.parameters.emplace(key, std::move(normalized));
   }
   ReduceAnalyzers(field);
+  if (field.type == "scaled_float" && field.Get("scaling_factor").empty()) {
+    RefuseEsMapping("Field [scaling_factor] is required");
+  }
   if (!field.fields.empty() && field.type != "keyword" &&
-      field.type != "text") {
+      field.type != "text" && field.type != "match_only_text" &&
+      field.type != "wildcard") {
     RefuseEsMapping(absl::StrCat(
       "field [", name, ".", field.fields.begin()->first,
       "] under a field of type [", field.type, "] is not supported yet"));
@@ -635,7 +727,12 @@ class DynamicTemplates {
         RefuseEsMapping(simdjson::error_message(ec));
       }
       simdjson::ondemand::value value = json.Document().get_value();
-      return ParseField(name, value, type.mapped);
+      auto field = ParseField(name, value, type.mapped);
+      if (field.type == kEsAliasType) {
+        RefuseEsMapping(absl::StrCat("a field alias in dynamic template [",
+                                     entry.name, "] is not supported yet"));
+      }
+      return field;
     } catch (const simdjson::simdjson_error& error) {
       RefuseEsMapping(error.what());
     }
@@ -749,7 +846,11 @@ class FieldDiscovery {
     for (const auto& column : table->GetColumns().Logical()) {
       const auto name = column.Name().GetIdentifierName();
       if (name != kEsIdColumn && name != kEsSourceColumn) {
-        _known.try_emplace(name, column.Type(), EsTag(column, kEsFormatTag));
+        _known.try_emplace(
+          name, column.Type(),
+          EsFieldRuleOf(EsColumnType(column), [&](std::string_view parameter) {
+            return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
+          }));
         _count += 1 + absl::c_count_if(column.Tags(), [](const auto& tag) {
                     return absl::StartsWith(tag.first, kEsFieldsTag);
                   });
@@ -764,7 +865,9 @@ class FieldDiscovery {
       _templates.emplace(tag->second);
     }
     _disabled = EsDisabledFields(*table);
-    _count += _disabled.size();
+    _aliases = EsFieldAliases(*table);
+    _dynamic = EsDynamicOf(*table);
+    _count += _disabled.size() + _aliases.size();
   }
 
   void Read(std::string_view source, const char* limit) {
@@ -774,7 +877,11 @@ class FieldDiscovery {
       ThrowMalformed();
     }
     std::map<std::string, EsFieldMapping, std::less<>> added;
+    std::map<std::string, EsFieldMapping, std::less<>> constants;
     absl::Cleanup forget = [&] {
+      for (const auto& [name, field] : constants) {
+        _known.at(name).rule->constant.clear();
+      }
       for (const auto& [name, field] : added) {
         _known.erase(name);
         _disabled.erase(name);
@@ -798,9 +905,18 @@ class FieldDiscovery {
       if (_disabled.contains(top)) {
         continue;
       }
+      if (_aliases.contains(top)) {
+        ThrowEsAliasWrite(top);
+      }
       auto known = _known.find(name);
       const bool unmapped = known == _known.end();
       if (unmapped && !HasEsValue(value)) {
+        continue;
+      }
+      if (unmapped && _dynamic != EsDynamic::True) {
+        if (_dynamic == EsDynamic::Strict) {
+          RefuseEsStrict(top);
+        }
         continue;
       }
       const auto read = ReadEsField(value, _index, name);
@@ -824,15 +940,44 @@ class FieldDiscovery {
         }
         known = _known
                   .try_emplace(name, EsTypeToLogical(name, field.type),
-                               field.Get("format"))
+                               EsFieldRuleOf(field.type,
+                                             [&](std::string_view parameter) {
+                                               return field.Get(parameter);
+                                             }))
                   .first;
         added.try_emplace(std::string{name}, std::move(field));
+      }
+      if (auto& rule = known->second.rule;
+          rule && rule->kind == EsFieldRule::Kind::Constant) {
+        if (rule->constant.empty()) {
+          auto& vector = known->second.value;
+          WriteEsField(vector, 0, value, read, _index, name, nullptr);
+          rule->constant =
+            duckdb::FlatVector::GetData<duckdb::string_t>(vector)[0].AsView();
+          if (rule->constant.empty()) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+              ERR_MSG("failed to parse field [", name, "] for index [", _index,
+                      "]: an empty value of a [constant_keyword] is not "
+                      "supported yet"));
+          }
+          EsFieldMapping field{.type = "constant_keyword",
+                               .parameters = {{"value", rule->constant}}};
+          if (const auto it = added.find(name); it != added.end()) {
+            it->second.parameters.insert(field.parameters.extract("value"));
+          } else {
+            constants.emplace(name, std::move(field));
+          }
+          continue;
+        }
+        WriteEsField(known->second.value, 0, value, read, _index, name, &*rule);
+        continue;
       }
       if (known->second.value.GetType().id() !=
             duckdb::LogicalTypeId::VARCHAR ||
           read.type == JsonType::array || read.type == JsonType::object) {
         WriteEsField(known->second.value, 0, value, read, _index, name,
-                     known->second.format ? &*known->second.format : nullptr);
+                     known->second.rule ? &*known->second.rule : nullptr);
       }
     }
     if (!_json.Document().at_end()) {
@@ -850,21 +995,18 @@ class FieldDiscovery {
     std::move(forget).Cancel();
     _count = count;
     _mapping.properties.merge(added);
+    _mapping.properties.merge(constants);
   }
 
   const EsTypeMapping& Mapping() const { return _mapping; }
 
  private:
   struct Known {
-    Known(const duckdb::LogicalType& type, std::string_view date_format)
-      : value{type, 1} {
-      if (!date_format.empty()) {
-        format.emplace(date_format);
-      }
-    }
+    Known(const duckdb::LogicalType& type, std::optional<EsFieldRule> rule)
+      : value{type, 1}, rule{std::move(rule)} {}
 
     duckdb::Vector value;
-    std::optional<EsDateFormat> format;
+    std::optional<EsFieldRule> rule;
   };
 
   EsFieldMapping InferField(std::string_view name,
@@ -916,6 +1058,8 @@ class FieldDiscovery {
   irs::containers::FlatHashSet<std::string> _seen;
   EsTypeMapping _mapping;
   std::optional<DynamicTemplates> _templates;
+  irs::containers::FlatHashMap<std::string, std::string> _aliases;
+  EsDynamic _dynamic = EsDynamic::True;
   bool _detects_dates = true;
   size_t _count = 0;
 };
@@ -943,6 +1087,13 @@ absl::Mutex& MappingLock(duckdb::ClientContext& context,
   const auto database = duckdb::DatabaseManager::GetDefaultDatabase(context);
   return locks[absl::HashOf(database.GetIdentifierName(), index) %
                locks.size()];
+}
+
+bool LacksConstant(const duckdb::TableCatalogEntry& table) {
+  return absl::c_any_of(table.GetColumns().Logical(), [](const auto& column) {
+    return EsTag(column, kEsTypeTag) == "constant_keyword" &&
+           EsTag(column, absl::StrCat(kEsParameterTag, "value")).empty();
+  });
 }
 
 std::vector<std::string> MappedIndices(duckdb::CatalogEntryRetriever& retriever,
@@ -1055,6 +1206,23 @@ irs::containers::FlatHashSet<std::string> EsDisabledFields(
   return fields;
 }
 
+irs::containers::FlatHashMap<std::string, std::string> EsFieldAliases(
+  const duckdb::TableCatalogEntry& table) {
+  irs::containers::FlatHashMap<std::string, std::string> aliases;
+  for (const auto& [tag, value] : table.tags) {
+    if (absl::StartsWith(tag, kEsFieldAliasTag)) {
+      const auto name = EsTopName(value);
+      aliases.emplace(name, value.substr(name.size() + 1));
+    }
+  }
+  return aliases;
+}
+
+void ThrowEsAliasWrite(std::string_view field) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Cannot write to a field alias [", field, "]."));
+}
+
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
   const auto tag = table.tags.find(kEsDynamicTag);
   if (tag == table.tags.end() || tag->second == "false") {
@@ -1067,6 +1235,17 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name) {
   const auto tag = column.Tags().find(name);
   return tag == column.Tags().end() ? std::string_view{} : tag->second;
+}
+
+std::string_view EsColumnType(const duckdb::ColumnDefinition& column) {
+  const auto type = EsTag(column, kEsTypeTag);
+  if (!type.empty()) {
+    return type;
+  }
+  const auto it = absl::c_find_if(kEsTypes, [&](const TypeEntry& entry) {
+    return !entry.tagged && entry.column == column.Type().id();
+  });
+  return it == kEsTypes.end() ? std::string_view{} : it->name;
 }
 
 void ValidateEsFieldName(std::string_view index, std::string_view name) {
@@ -1101,30 +1280,43 @@ void ValidateEsFieldName(std::string_view index, std::string_view name) {
 
 duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type) {
-  if (es_type == "keyword" || es_type == "text") {
-    return duckdb::LogicalType::VARCHAR;
-  }
-  if (es_type == "long") {
-    return duckdb::LogicalType::BIGINT;
-  }
-  if (es_type == "integer") {
-    return duckdb::LogicalType::INTEGER;
-  }
-  if (es_type == "double") {
-    return duckdb::LogicalType::DOUBLE;
-  }
-  if (es_type == "float") {
-    return duckdb::LogicalType::FLOAT;
-  }
-  if (es_type == "boolean") {
-    return duckdb::LogicalType::BOOLEAN;
-  }
-  if (es_type == "date") {
-    return duckdb::LogicalType::TIMESTAMP;
+  if (const auto* const type = FindType(es_type)) {
+    return duckdb::LogicalType{type->column};
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("Failed to parse mapping: No handler for type [",
                           es_type, "] declared on field [", field, "]"));
+}
+
+bool IsEsTypeTagged(std::string_view es_type) {
+  return FindType(es_type)->tagged;
+}
+
+std::optional<EsFieldRule> EsFieldRuleOf(
+  std::string_view es_type,
+  absl::FunctionRef<std::string_view(std::string_view)> parameter) {
+  using enum EsFieldRule::Kind;
+  if (es_type == "date") {
+    const auto format = parameter("format");
+    return format.empty() ? std::nullopt
+                          : std::optional<EsFieldRule>{
+                              {.kind = Date, .format = EsDateFormat{format}}};
+  }
+  if (es_type == "half_float") {
+    return EsFieldRule{.kind = HalfFloat};
+  }
+  if (es_type == "scaled_float") {
+    EsFieldRule rule{.kind = ScaledFloat};
+    const bool parsed =
+      absl::SimpleAtod(parameter("scaling_factor"), &rule.factor);
+    SDB_ENSURE(parsed, "a mapping keeps a parsed factor");
+    return rule;
+  }
+  if (es_type == "constant_keyword") {
+    return EsFieldRule{.kind = Constant,
+                       .constant = std::string{parameter("value")}};
+  }
+  return std::nullopt;
 }
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
@@ -1180,7 +1372,7 @@ void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                  bool create) {
   duckdb::CatalogEntryRetriever retriever{context, role};
   const auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
-  if (table ? EsDynamicOf(*table) != EsDynamic::True
+  if (table ? EsDynamicOf(*table) != EsDynamic::True && !LacksConstant(*table)
             : !create || FindEsAlias(retriever, index)) {
     return;
   }

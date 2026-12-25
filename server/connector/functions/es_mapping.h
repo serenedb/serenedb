@@ -27,6 +27,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/column_definition.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <map>
 #include <optional>
@@ -36,6 +37,7 @@
 
 #include "connector/functions/es_alias.h"
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_date.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector {
@@ -56,7 +58,9 @@ struct EsFieldMapping {
 
   std::string_view Get(std::string_view parameter) const;
   // Whether the inverted index has the field.
-  bool Indexed() const { return Get("index") != "false"; }
+  bool Indexed() const {
+    return type != "constant_keyword" && Get("index") != "false";
+  }
 };
 
 // What the settings of a new index define, by name.
@@ -79,6 +83,10 @@ struct EsTypeMapping {
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
 // Numbered, with the name as the value: tag names ignore case.
 inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
+// Numbered too, with "name.path" as the value: the name of an alias of a field
+// has no dot.
+inline constexpr std::string_view kEsFieldAliasTag = "es.alias.";
+inline constexpr std::string_view kEsAliasType = "alias";
 inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
 inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
 inline constexpr std::string_view kEsSettingsTag = "es.settings";
@@ -101,6 +109,10 @@ inline constexpr std::string_view kEsNoIgnoreAbove = "2147483647";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const duckdb::TableCatalogEntry& table);
+// The other names of fields, with what they stand for.
+irs::containers::FlatHashMap<std::string, std::string> EsFieldAliases(
+  const duckdb::TableCatalogEntry& table);
+[[noreturn]] void ThrowEsAliasWrite(std::string_view field);
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);
@@ -140,6 +152,34 @@ void ValidateEsFieldName(std::string_view index, std::string_view name);
 
 duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type);
+
+// Whether the column alone doesn't tell the type.
+bool IsEsTypeTagged(std::string_view es_type);
+
+// What the tag or the column tells of the type; the index tells a text apart
+// from a keyword.
+std::string_view EsColumnType(const duckdb::ColumnDefinition& column);
+
+// How a document's value becomes the column's, where the column's type doesn't
+// tell.
+struct EsFieldRule {
+  enum class Kind : uint8_t {
+    Date,
+    HalfFloat,
+    ScaledFloat,
+    Constant,
+  };
+
+  Kind kind;
+  std::optional<EsDateFormat> format = {};
+  double factor = 1;
+  // The value that every document has, empty = the first one decides.
+  std::string constant = {};
+};
+
+std::optional<EsFieldRule> EsFieldRuleOf(
+  std::string_view es_type,
+  absl::FunctionRef<std::string_view(std::string_view)> parameter);
 
 void CreateEsIndex(duckdb::ClientContext& context,
                    const duckdb::RoleAccess& role, std::string_view index,

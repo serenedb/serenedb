@@ -2759,11 +2759,8 @@ def test_query_rejects_malformed_numbers(conn, corpus, endpoint, query, token):
     ('{"range":{"year":{"gt":0,"lte":1900}}}', ["1"]),
     ('{"range":{"year":{"gte":-42,"lt":1.95e3}}}', ["1"]),
     ('{"range":{"year":{"gte":9999}}}', []),
-    ('{"range":{"year":{"gt":-9223372036854775808}}}', ["1", "2", "3"]),
-    ('{"range":{"year":{"lt":18446744073709551615}}}', ["1", "2", "3"]),
-    ('{"range":{"year":{"gt":-9223372036854775809}}}', ["1", "2", "3"]),
-    ('{"range":{"year":{"lt":18446744073709551616}}}', ["1", "2", "3"]),
-    ('{"range":{"year":{"lt":100000000000000000000}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"gt":-2147483648}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"lt":2147483647}}}', ["1", "2", "3"]),
     ('{"term":{"year":100000000000000000000}}', []),
 ])
 def test_search_numeric_literals(conn, corpus, query, expected):
@@ -7788,3 +7785,244 @@ def test_the_lowercase_tokenizer_does_not_lowercase_prefixes(conn, analyzed):
     for field, found in (("a", ""), ("b", "1")):
         assert _found(conn, analyzed, {"match": {field: "QUICK"}}) == "1"
         assert _found(conn, analyzed, {"query_string": {"query": f"{field}:Qui*"}}) == found
+
+
+NUMBER_TYPES = {
+    "by": {"type": "byte"}, "sh": {"type": "short"}, "ul": {"type": "unsigned_long"}, "hf": {"type": "half_float"},
+    "sf": {"type": "scaled_float", "scaling_factor": 100}, "third": {"type": "scaled_float", "scaling_factor": 3}}
+
+
+@pytest.fixture
+def numbers(client, fresh_indices):
+    name = fresh_indices("number_types")
+    client.indices.create(index=name, mappings={"properties": NUMBER_TYPES})
+    documents = [{"by": -128, "sh": -32768, "ul": 0, "hf": 0.1, "sf": 0.57, "third": 1.5},
+                 {"by": 127, "sh": "32767", "ul": 18446744073709551615, "hf": 65504, "sf": -2.345, "third": 1},
+                 {"by": 1.9, "sh": 2, "ul": "9223372036854775808", "hf": -4, "sf": 57, "third": None}, {}]
+    for key, document in enumerate(documents, 1):
+        client.index(index=name, id=str(key), document=document, refresh=True)
+    return name
+
+
+def test_es9_number_types_mapping(client, numbers):
+    assert _fields(client, numbers) == {
+        **NUMBER_TYPES, "sf": {"type": "scaled_float", "scaling_factor": 100.0},
+        "third": {"type": "scaled_float", "scaling_factor": 3.0}}
+
+
+@pytest.mark.parametrize("query, ids", [
+    ({"term": {"by": 1}}, "3"), ({"term": {"by": 1.9}}, ""), ({"term": {"by": 300}}, ""),
+    ({"range": {"by": {"gte": -128, "lt": 127}}}, "13"), ({"range": {"by": {"gt": 0.5, "lte": 300}}}, "23"),
+    ({"terms": {"sh": [2, "-32768", 70000]}}, "13"), ({"match": {"sh": "32767"}}, "2"),
+    ({"term": {"ul": 18446744073709551615}}, "2"), ({"term": {"ul": -1}}, ""), ({"term": {"ul": "0"}}, "1"),
+    ({"range": {"ul": {"gt": 9223372036854775807}}}, "23"), ({"range": {"ul": {"gte": 0.5, "lt": 1e30}}}, "23"),
+    ({"range": {"ul": {"gte": 1e30}}}, ""), ({"query_string": {"query": "ul:>=9223372036854775808"}}, "23"),
+    ({"term": {"hf": 0.1}}, "1"), ({"term": {"hf": 0.10001}}, ""), ({"range": {"hf": {"gte": 0.1}}}, "2"),
+    ({"range": {"hf": {"gt": 0.0999, "lte": 65504}}}, "12"), ({"terms": {"hf": [-4, 65504]}}, "23"),
+    ({"term": {"sf": 0.57}}, "1"), ({"term": {"sf": 0.5749}}, "1"), ({"term": {"sf": -2.35}}, "2"),
+    ({"term": {"sf": -2.34}}, ""), ({"range": {"sf": {"gte": 0.57}}}, "13"), ({"range": {"sf": {"gt": 0.57}}}, "3"),
+    ({"range": {"sf": {"gte": 0.571, "lte": 57.001}}}, "3"), ({"term": {"third": 1.6}}, "1"),
+    ({"range": {"third": {"lte": 1}}}, "2"), ({"range": {"third": {"gte": 1.6666666666666667}}}, "1"),
+    ({"term": {"sf": 0.565}}, "1"), ({"term": {"sf": -2.355}}, "2"), ({"exists": {"field": "third"}}, "12"),
+    ({"bool": {"must_not": {"exists": {"field": "ul"}}}}, "4")])
+def test_es9_number_types_queries(conn, numbers, query, ids):
+    assert _found(conn, numbers, query) == ids
+
+
+def test_es9_number_types_values(conn, client, numbers):
+    def sort(field, **more):
+        answer = client.search(index=numbers, sort=[{field: more or "asc"}])
+        return [(hit["_id"], *hit["sort"]) for hit in answer["hits"]["hits"]]
+
+    assert sort("by") == [("1", -128), ("3", 1), ("2", 127), ("4", 2147483647)]
+    assert sort("ul") == [("1", 0), ("3", 9223372036854775808), ("2", 18446744073709551615),
+                          ("4", 18446744073709551615)]
+    assert sort("ul", order="desc")[-1] == ("4", 0)
+    assert sort("hf") == [("3", -4.0), ("1", 0.099975586), ("2", 65504.0), ("4", "Infinity")]
+    assert sort("sf") == [("2", -2.35), ("1", 0.5700000000000001), ("3", 57.0), ("4", "Infinity")]
+    assert sort("third")[:2] == [("2", 1.0), ("1", 1.6666666666666665)]
+    pages = client.search(index=numbers, sort=[{"ul": "asc"}], search_after=[9223372036854775807])["hits"]["hits"]
+    assert [hit["_id"] for hit in pages] == ["3", "2", "4"]
+    hit = client.search(index=numbers, query={"term": {"by": 1}}, fields=["*"])["hits"]["hits"][0]
+    assert hit["fields"] == {"by": [1], "sh": [2], "ul": [9223372036854775808], "hf": [-4.0], "sf": [57.0]}
+    assert hit["_source"]["ul"] == "9223372036854775808"
+    assert _aggregate(conn, numbers, {"sum": {"field": "by"}}) == {"value": 0.0}
+    assert _aggregate(conn, numbers, {"max": {"field": "sf"}}) == {"value": 57.0}
+    assert [bucket["key"] for bucket in _aggregate(conn, numbers, {"terms": {"field": "ul"}})["buckets"]] == [
+        0, 9223372036854775808, 18446744073709551615]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("by", 128), ("by", -129), ("by", "x"), ("by", True), ("sh", 32768), ("sh", "-32769"), ("ul", -1),
+    ("ul", 18446744073709551616), ("ul", "x"), ("hf", 65520), ("hf", "Infinity"), ("sf", "NaN"), ("sf", "x")])
+def test_es9_number_types_refuse(conn, numbers, field, value):
+    status, answer = _request(conn, "PUT", f"/{numbers}/_doc/9?refresh=true", {field: value})
+    assert (status, answer["error"]["type"]) == (400, "document_parsing_exception")
+    assert _request(conn, "GET", f"/{numbers}/_doc/9")[0] == 404
+
+
+@pytest.mark.parametrize("query", [
+    {"term": {"by": "x"}}, {"term": {"by": True}}, {"range": {"by": {"lt": 2147483648}}}, {"terms": {"sh": [1, 1e18]}},
+    {"range": {"ul": {"gte": "x"}}}, {"term": {"sf": "x"}}, {"prefix": {"by": "1"}}, {"wildcard": {"ul": "1*"}}])
+def test_es9_number_types_queries_refused(conn, numbers, query):
+    assert _search(conn, numbers, {"query": query})[0] == 400
+
+
+@pytest.mark.parametrize("mapping, reason", [
+    ({"type": "scaled_float"}, "Field [scaling_factor] is required"),
+    ({"type": "scaled_float", "scaling_factor": 0}, "[scaling_factor] must be a positive number, got [0.0]"),
+    ({"type": "scaled_float", "scaling_factor": -1}, "[scaling_factor] must be a positive number, got [-1.0]"),
+    ({"type": "scaled_float", "scaling_factor": "x"}, 'For input string: "x"'),
+    ({"type": "constant_keyword", "value": True}, "Property [value] on field [f] must be a number or a string"),
+    ({"type": "alias"}, "The [path] property must be specified for field [f]."),
+    ({"type": "alias", "path": "nope"}, "Invalid [path] value [nope] for field alias [f]"),
+    ({"type": "alias", "path": "f"}, "Invalid [path] value [f] for field alias [f]"),
+    ({"type": "alias", "path": "k", "index": False}, "has unsupported parameters:  [index : false]"),
+    ({"type": "keyword", "fields": {"a": {"type": "alias", "path": "k"}}}, "Type [alias] cannot be used in multi field")])
+def test_es9_type_mappings_refused(conn, client, fresh_indices, mapping, reason):
+    name = fresh_indices("refused_type")
+    _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"k": {"type": "keyword"}, "f": mapping}}}),
+             reason, kind="mapper_parsing_exception")
+    assert not client.indices.exists(index=name)
+
+
+@pytest.fixture
+def strings(client, fresh_indices):
+    name = fresh_indices("string_types")
+    client.indices.create(index=name, mappings={"properties": {
+        "m": {"type": "match_only_text", "fields": {"raw": {"type": "keyword"}}}, "w": {"type": "wildcard"},
+        "t": {"type": "text", "fields": {"wild": {"type": "wildcard"}}},
+        "c": {"type": "constant_keyword", "value": "prod"}, "late": {"type": "constant_keyword"},
+        "am": {"type": "alias", "path": "m"}, "aw": {"type": "alias", "path": "w"},
+        "ac": {"type": "alias", "path": "c"}, "n": {"type": "long"}, "an": {"type": "alias", "path": "n"}}})
+    for key, document in (("1", {"m": "Red red fox", "w": "Red fox", "t": "red", "n": 1}),
+                          ("2", {"m": "red dog", "w": "red*dog", "t": "dog sky", "n": 2, "c": "prod"}),
+                          ("3", {"n": 3})):
+        client.index(index=name, id=key, document=document, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("query, scores", [
+    ({"match": {"m": "RED fox"}}, {"1": 2.0, "2": 1.0}), ({"match": {"m": {"query": "red red", "boost": 2}}}, {"1": 4.0, "2": 4.0}),
+    ({"match_phrase": {"m": {"query": "red fox", "boost": 3}}}, {"1": 3.0}), ({"term": {"m": "red"}}, {"1": 1.0, "2": 1.0}),
+    ({"terms": {"m": ["red", "fox"]}}, {"1": 1.0, "2": 1.0}), ({"prefix": {"m": {"value": "do", "boost": 2}}}, {"2": 2.0}),
+    ({"bool": {"should": [{"match": {"m": "red"}}, {"term": {"n": 2}}]}}, {"1": 1.0, "2": 2.0}),
+    ({"bool": {"must": {"match": {"m": "red"}}, "must_not": {"match": {"m": "fox"}}}}, {"2": 1.0}),
+    ({"multi_match": {"query": "red", "fields": ["am", "m"], "type": "best_fields"}}, {"1": 1.0, "2": 1.0}),
+    ({"multi_match": {"query": "red", "fields": ["am", "m"], "type": "most_fields"}}, {"1": 2.0, "2": 2.0}),
+    ({"term": {"m.raw": "red dog"}}, {"2": None}), ({"exists": {"field": "m"}}, {"1": 1.0, "2": 1.0}),
+    ({"term": {"w": "Red fox"}}, {"1": 1.0}), ({"wildcard": {"w": {"value": "red f*", "case_insensitive": True}}}, {"1": 1.0}),
+    ({"wildcard": {"w": {"value": "*d*o*", "boost": 2}}}, {"1": 2.0, "2": 2.0}), ({"wildcard": {"w": r"red\*dog"}}, {"2": 1.0}),
+    ({"wildcard": {"w": "*"}}, {"1": 1.0, "2": 1.0}), ({"regexp": {"w": "[rR]ed.fox"}}, {"1": 1.0}),
+    ({"range": {"w": {"gte": "a"}}}, {"2": 1.0}), ({"prefix": {"t.wild": "dog"}}, {"2": 1.0}),
+    ({"term": {"c": {"value": "prod", "boost": 2}}}, {"1": 2.0, "2": 2.0, "3": 2.0}), ({"term": {"c": "test"}}, {}),
+    ({"prefix": {"ac": "pr"}}, {"1": 1.0, "2": 1.0, "3": 1.0}), ({"exists": {"field": "late"}}, {}), ({"term": {"late": "x"}}, {}),
+    ({"bool": {"must": [{"multi_match": {"query": "red", "fields": ["c", "w"]}}], "should": [{"match": {"m": "red"}}]}}, {}),
+    ({"bool": {"must": [{"match": {"am": "red"}}], "filter": [{"range": {"an": {"gt": 1}}}, {"term": {"c": "prod"}}]}}, {"2": 1.0}),
+    ({"bool": {"must": {"match": {"m": "red"}}, "must_not": [{"exists": {"field": "late"}}, {"multi_match": {
+        "query": "dog", "fields": ["w", "m.raw", "c"]}}]}}, {"1": 1.0, "2": 1.0}),
+    ({"query_string": {"query": "am:red AND ac:prod AND aw:Red*"}}, {"1": 3.0})])
+def test_es9_string_types_queries(conn, strings, query, scores):
+    status, answer = _search(conn, strings, {"query": query})
+    assert status == 200, answer
+    found = {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]}
+    assert found.keys() == scores.keys()
+    assert all(score is None or found[key] == score for key, score in scores.items())
+    status, answer = _search(conn, strings, {"query": query, "sort": ["n"], "aggs": {"a": {"value_count": {"field": "n"}}}})
+    assert (status, _hits(answer), answer["aggregations"]["a"]["value"]) == (200, sorted(scores), len(scores))
+
+
+def test_es9_string_types_values(conn, client, strings):
+    def sort(field):
+        return [(hit["_id"], *hit["sort"]) for hit in client.search(index=strings, sort=[field, "n"])["hits"]["hits"]]
+
+    assert sort("aw") == [("1", "Red fox", 1), ("2", "red*dog", 2), ("3", None, 3)]
+    assert sort("ac") == [("1", "prod", 1), ("2", "prod", 2), ("3", "prod", 3)]
+    assert _aggregate(conn, strings, {"terms": {"field": "ac"}})["buckets"] == [{"key": "prod", "doc_count": 3}]
+    assert _aggregate(conn, strings, {"missing": {"field": "late"}}) == {"doc_count": 3}
+    hit = client.search(index=strings, query={"term": {"an": 3}}, fields=["*"])["hits"]["hits"][0]
+    assert hit["fields"] == {"n": [3], "an": [3], "c": ["prod"], "ac": ["prod"]}
+    assert hit["_source"] == {"n": 3}
+    for body in ({"sort": ["am"]}, {"docvalue_fields": ["m"]}, {"aggs": {"a": {"terms": {"field": "m"}}}}):
+        assert _search(conn, strings, body)[0] == 400
+
+
+def test_es9_constant_keyword(conn, client, strings):
+    def put(document):
+        return _request(conn, "PUT", f"/{strings}/_doc/9?refresh=true", document)
+
+    assert put({"c": "test"})[0] == 400
+    assert put({"c": None})[0] == 400
+    assert put({"late": "first", "n": 9})[0] == 201
+    assert _fields(client, strings)["late"] == {"type": "constant_keyword", "value": "first"}
+    assert _found(conn, strings, {"term": {"late": "first"}}) == "1239"
+    assert put({"late": "second"})[0] == 400
+    for value, status in (("first", 200), ("second", 400)):
+        assert _request(conn, "PUT", f"/{strings}/_mapping", {"properties": {
+            "late": {"type": "constant_keyword", "value": value}}})[0] == status
+
+
+def test_es9_field_aliases(conn, client, strings):
+    assert _fields(client, strings)["am"] == {"type": "alias", "path": "m"}
+    for value in ("x", None):
+        _refused(_request(conn, "PUT", f"/{strings}/_doc/9", {"am": value}), "Cannot write to a field alias [am].",
+                 kind="document_parsing_exception")
+
+    def put(name, mapping):
+        return _request(conn, "PUT", f"/{strings}/_mapping", {"properties": {name: mapping}})
+
+    assert put("am", {"type": "alias", "path": "t"})[0] == 200
+    assert _found(conn, strings, {"match": {"am": "sky"}}) == "2"
+    assert _fields(client, strings)["am"] == {"type": "alias", "path": "t"}
+    _refused(put("am", {"type": "keyword"}), "am")
+    _refused(put("n", {"type": "alias", "path": "m"}), "[n]")
+    assert put("again", {"type": "alias", "path": "am"})[0] == 400
+
+
+def test_es9_types_over_several_indices(conn, client, fresh_indices):
+    names = [fresh_indices("types_a"), fresh_indices("types_b")]
+    fields = [({"type": "constant_keyword", "value": "a"}, {"type": "alias", "path": "k"}, {"type": "keyword"},
+               {"type": "scaled_float", "scaling_factor": 10}, {"type": "byte"}, {"type": "unsigned_long"}),
+              ({"type": "constant_keyword", "value": "b"}, {"type": "wildcard"}, {"type": "keyword"},
+               {"type": "scaled_float", "scaling_factor": 100}, {"type": "long"}, {"type": "long"})]
+    documents = [{"k": "p", "s": 1.26, "n": 1, "u": 1}, {"x": "o", "k": "p", "s": 1.26, "n": 300, "u": 1}]
+    for name, types, document in zip(names, fields, documents):
+        client.indices.create(index=name, mappings={"properties": dict(zip("cxksnu", types))})
+        client.index(index=name, id=name[-1], document=document, refresh=True)
+    both = ",".join(names)
+
+    def sort(field):
+        return [(hit["_id"], *hit["sort"]) for hit in client.search(index=both, sort=[field, "n"])["hits"]["hits"]]
+
+    assert sort("c") == [("a", "a", 1), ("b", "b", 300)]
+    assert sort("x") == [("b", "o", 300), ("a", "p", 1)]
+    assert sort("s") == [("b", 1.26, 300), ("a", 1.3, 1)]
+    assert sort("n") == [("a", 1, 1), ("b", 300, 300)]
+    for query, ids in (({"term": {"c": "b"}}, "b"), ({"term": {"x": "p"}}, "a"), ({"term": {"s": 1.26}}, "ab"),
+                       ({"range": {"s": {"gt": 1.26}}}, "a")):
+        assert _found(conn, both, query) == ids
+    assert _aggregate(conn, both, {"terms": {"field": "c"}})["buckets"] == [
+        {"key": "a", "doc_count": 1}, {"key": "b", "doc_count": 1}]
+    assert _aggregate(conn, both, {"sum": {"field": "n"}}) == {"value": 301.0}
+    assert _search(conn, both, {"sort": ["u"]})[0] == 400
+
+
+def test_new_types_survive_a_restart(tmp_path):
+    with _serened(tmp_path) as server:
+        server.start()
+
+        def connect():
+            return Elasticsearch(f"http://127.0.0.1:{server.http_port}", basic_auth=("postgres", ""))
+
+        with connect() as es:
+            es.indices.create(index="r", mappings={"properties": {
+                **NUMBER_TYPES, "m": {"type": "match_only_text"}, "c": {"type": "constant_keyword"},
+                "a": {"type": "alias", "path": "sf"}}})
+            es.index(index="r", id="1", document={"sf": 1.234, "m": "red red", "c": "x"}, refresh=True)
+            before = es.indices.get_mapping(index="r").body
+        server.restart()
+        with connect() as es:
+            assert es.indices.get_mapping(index="r").body == before
+            es.index(index="r", id="2", document={"sf": 1.226, "m": "red"}, refresh=True)
+            hits = es.search(index="r", query={"bool": {"must": [{"match": {"m": "red"}}, {"term": {"a": 1.23}}]}})
+            assert [(hit["_id"], hit["_score"]) for hit in hits["hits"]["hits"]] == [("1", 2.0), ("2", 2.0)]

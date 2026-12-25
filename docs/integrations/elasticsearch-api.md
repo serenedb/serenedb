@@ -123,19 +123,29 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | Mapping type | SQL column type | Notes |
 |---|---|---|
 | `text` | `text` | analyzed for full-text search, see [Text analysis](#text-analysis) |
+| `match_only_text` | `text` | like `text`, but every word that matches scores `1.0`; no sorts and aggregations |
 | `keyword` | `text` | matched as an exact value |
+| `wildcard` | `text` | like `keyword`, but every match scores `1.0` |
+| `constant_keyword` | `text` | one [value](#constant-values) for the whole index |
 | `long` | `bigint` | |
 | `integer` | `integer` | |
+| `short` | `smallint` | |
+| `byte` | `tinyint` | |
+| `unsigned_long` | `ubigint` | 0 to 18446744073709551615 |
 | `double` | `double precision` | |
 | `float` | `real` | |
+| `half_float` | `real` | rounded to the nearest 16-bit float |
+| `scaled_float` | `double precision` | rounded to a multiple of 1 / `scaling_factor` |
 | `boolean` | `boolean` | |
 | `date` | `timestamp without time zone` | stored in UTC |
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
-- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
-- `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
+- A `text`, `match_only_text`, `keyword` or `wildcard` field can have subfields of the types `keyword` and `wildcard`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
+- A number too large for the `scaling_factor` of its `scaled_float` field, more than 9223372036854775807 after the multiplication, fails the document.
+- `-0.0` equals `0.0` in queries, sorts and aggregations.
+- `ignore_above` on a `keyword` or `wildcard` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
@@ -158,6 +168,30 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 - `index` and `doc_values` cannot change for a field that exists.
 - `norms: false` on a `text` field leaves out the length of its values, so it doesn't count in the score. It cannot change for a field that exists; Elasticsearch lets you turn norms off later.
 - `index_options` on a `text` field sets what the index keeps of a word: `positions`, the default, `freqs` (no phrases), `offsets`, or `docs`, which needs `"norms": false`. It cannot change for a field that exists.
+
+### Constant values
+
+A `constant_keyword` field has the same value in every document of the index, also in those that don't name it. The `value` comes from the mapping, or else from the first document that has one:
+
+```json
+{"mappings": {"properties": {"env": {"type": "constant_keyword", "value": "prod"}}}}
+```
+
+- A document with another value, `null` or an array in the field fails with `400 document_parsing_exception`.
+- The value cannot change. Until there is one, the field is missing in every document.
+- An empty `value` fails with `400 mapper_parsing_exception`.
+
+### Field aliases
+
+A field of the type `alias` is another name for the field in its `path`. Queries, sorts, aggregations, `fields` and `docvalue_fields` can use either name:
+
+```json
+{"mappings": {"properties": {"took": {"type": "long"}, "duration": {"type": "alias", "path": "took"}}}}
+```
+
+- The `path` names a field or a subfield of the same index, never another alias. `PUT /<index>/_mapping` can change it.
+- A document cannot have a value for an alias, not even `null`: it fails with `400 document_parsing_exception`. `_source` has the names that were written.
+- A dynamic template cannot make an alias.
 
 ### Similarity
 
@@ -270,7 +304,7 @@ Objects and arrays cannot be searched yet. A document that has one in a new fiel
 
 ### Subfields
 
-A `keyword` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
+A `keyword` or `wildcard` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
 
 ```json
 {"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
@@ -285,7 +319,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Changing a mapping
 
-`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields and change `ignore_above`:
+`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields, change `ignore_above`, set the `value` of a `constant_keyword` that has none and change the `path` of a field alias:
 
 ```bash
 curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
@@ -417,9 +451,9 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 
 | Mapping type | Accepts |
 |---|---|
-| `text`, `keyword` | strings, and numbers and booleans as their JSON text |
-| `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
-| `double`, `float` | numbers and numeric strings |
+| `text`, `match_only_text`, `keyword`, `wildcard`, `constant_keyword` | strings, and numbers and booleans as their JSON text |
+| `long`, `integer`, `short`, `byte`, `unsigned_long` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
+| `double`, `float`, `half_float`, `scaled_float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
 | `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |
 
@@ -643,7 +677,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 - Every index computes scores from its own statistics, as each Elasticsearch shard does, and `_shards.total` is the number of indices.
 - A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400`; an aggregation skips that index.
 - A `keyword` subfield uses the `ignore_above` of each index. A `sort` or aggregation on a field that is `text` in one of the indices answers `400`.
-- A `sort` or aggregation over a field combines different numeric types, except `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
+- A `sort` or aggregation over a field combines different numeric types, except `unsigned_long` with others and `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
 - `search_after` needs the same type of each `sort` field in every index. Otherwise it answers `400`.
 - `scroll` takes one index.
 
@@ -719,7 +753,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
 - Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
-- `prefix`, `wildcard` and `regexp` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
+- `prefix`, `wildcard` and `regexp` on a field that is a number, a date or a `boolean` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
 - Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
 - A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
@@ -862,7 +896,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
 - `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.
-- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
+- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a string and for a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
@@ -1012,7 +1046,7 @@ None of them reflects the real state of the server.
 
 - Scripted updates, `_update_by_query` and conditional writes.
 - Changing the type of a field.
-- Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword`.
+- Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword` and `wildcard`.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.
 - Query clauses or parameters beyond the ones listed above.
 - `highlight`, `collapse` and other search body keys beyond the ones listed above.

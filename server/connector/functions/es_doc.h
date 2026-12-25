@@ -23,6 +23,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <deque>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -43,7 +44,12 @@
 
 namespace sdb::connector {
 
-using EsFieldColumns = irs::containers::FlatHashMap<std::string, size_t>;
+struct EsFieldColumn {
+  size_t column = 0;
+  const EsFieldRule* rule = nullptr;
+};
+
+using EsFieldColumns = irs::containers::FlatHashMap<std::string, EsFieldColumn>;
 using EsFieldOrder = std::array<const EsFieldColumns::value_type*, 16>;
 
 struct EsWriteBindData final : duckdb::TableFunctionData {
@@ -55,9 +61,9 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
-  // By column, for the dates that aren't read with the default format.
-  irs::containers::FlatHashMap<size_t, EsDateFormat> date_formats;
+  std::deque<EsFieldRule> rules;
   irs::containers::FlatHashSet<std::string> disabled_fields;
+  irs::containers::FlatHashMap<std::string, std::string> aliases;
   size_t id_column = 0;
   size_t source_column = 0;
 
@@ -89,6 +95,7 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowDuplicateField(std::string_view field);
+[[noreturn]] IRS_NO_INLINE void RefuseEsStrict(std::string_view field);
 
 // A document field, read exactly once. An ondemand value cannot be re-read:
 // every get_string() unescapes into the parser's string buffer again, so
@@ -107,7 +114,7 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
                   std::string_view index, std::string_view field,
-                  const EsDateFormat* format);
+                  const EsFieldRule* rule);
 
 std::string_view EsUpsertSource(std::string_view index, std::string_view source,
                                 const char* limit);

@@ -60,6 +60,7 @@
 #include "connector/functions/es_bulk.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_mapping.h"
+#include "connector/functions/es_number.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/aliases.h"
@@ -1016,7 +1017,8 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
                                   sdb::utils::JsonBuilder& sb,
                                   HttpResponseWriter& writer) {
   const auto& [relation, where, field, type] = source;
-  const bool labeled = type == "date" || type == "boolean";
+  const bool labeled =
+    type == "date" || type == "boolean" || type == "unsigned_long";
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
@@ -1150,6 +1152,8 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
         const auto value = ColumnValues<double>(*result, i).front();
         if (type == "date") {
           AppendMetricDate(sb, agg, value);
+        } else if (type == "unsigned_long") {
+          sb.Append(value);
         } else {
           sb.AppendRaw(value == 0 ? "false" : "true");
         }
@@ -1203,6 +1207,8 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
         sb.AppendRaw(R"(,"value_as_string":)");
         if (type == "date") {
           AppendMetricDate(sb, agg, number);
+        } else if (type == "unsigned_long") {
+          sb.AppendQuoted(connector::EsDoubleText(number));
         } else {
           sb.AppendRaw(number == 0 ? R"("false")" : R"("true")");
         }
@@ -1274,7 +1280,8 @@ struct FetchedSources {
       const auto type = result.GetTypes()[2 + i].id();
       values.emplace_back(
         result, 2 + i, CellText::kEsJson,
-        type == duckdb::LogicalTypeId::FLOAT && !fields[i].doc_value
+        type == duckdb::LogicalTypeId::FLOAT &&
+            (!fields[i].doc_value || fields[i].type == "half_float")
           ? type
           : duckdb::LogicalTypeId::INVALID);
     }

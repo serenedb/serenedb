@@ -57,7 +57,12 @@ struct FieldType {
   std::string ignore_above;
   std::string format;
   bool store = false;
-  std::string dictionary;  // of a text field
+  std::string dictionary;     // of a text field
+  double scaling_factor = 0;  // of a scaled_float
+  // The field that an alias stands for.
+  std::string target;
+  // Of a constant_keyword.
+  std::string value;
   bool indexed = false;
 };
 

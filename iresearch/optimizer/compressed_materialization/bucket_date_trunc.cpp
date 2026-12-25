@@ -542,6 +542,8 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 		auto bucket_stats = NumericStats::CreateEmpty(LogicalType::BIGINT);
 		if (group.stats) {
 			bucket_stats.CopyBase(*group.stats);
+		} else {
+			bucket_stats.Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
 		}
 		NumericStats::SetMin(bucket_stats, Value::BIGINT(group.min));
 		NumericStats::SetMax(bucket_stats, Value::BIGINT(group.max));
@@ -570,6 +572,9 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 	}
 	if (projection_changed) {
 		op->children[0]->ResolveOperatorTypes();
+	}
+	if (!aggregate.group_limit.filter) {
+		aggregate.group_limit.drops_most_groups = false;
 	}
 	for (idx_t group_idx = groups.size(); group_idx > 0; group_idx--) {
 		if (removed[group_idx - 1]) {

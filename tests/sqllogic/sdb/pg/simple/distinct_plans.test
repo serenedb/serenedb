@@ -286,6 +286,141 @@ n
 3
 
 
+# DISTINCT ON takes such a filter on its keys as well, and a filter on a value whose key is a normal form of it.
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT ON (kind, day) kind, day, name FROM ev) q WHERE kind + day = 5;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3324) Groups: #0, #1; Aggregates: "\\"first\\"(#2)"
+  FILTER (est=100000) Expression: ((kind + day) = 5)
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day, name
+
+
+statement ok
+CREATE TABLE ev_shift AS SELECT INTERVAL '1 hour' * (i % 50) AS dur, i % 9 AS dept FROM range(3000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT dur, dept FROM ev_shift) q WHERE dur > INTERVAL '1 hour';
+----
+QUERY PLAN
+PROJECTION (est=9) Projections: dur, dept
+  HASH_GROUP_BY (est=9) Groups: #0, #1; Aggregates: "\\"first\\"(#2)"
+    PROJECTION (est=600) Projections: dur, dept, #0
+      IRESEARCH_SCAN (est=600) Table: ev_shift; Projections: dur, dept; Column Filter: (normalized_interval(dur) > '01:00:00'::INTERVAL)
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT dur, dept FROM ev_shift) q WHERE dur > INTERVAL '1 hour') z;
+----
+n
+432
+
+
+statement ok
+DROP TABLE ev_shift;
+
+
+# A filter that reads only parameters stops the scan.
+
+statement ok
+PREPARE ev_none(INT) AS SELECT * FROM (SELECT DISTINCT kind FROM ev) q WHERE $1 = 1;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE ev_none(0);
+----
+QUERY PLAN
+EXECUTE
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+    IRESEARCH_SCAN (est=100000) Table: ev; Projections: kind
+      Index Filter:
+        Bool
+
+
+statement ok
+DEALLOCATE ev_none;
+
+
+# Only the fields of a struct that the query reads are carried through a DISTINCT ON.
+
+statement ok
+CREATE TABLE ev_doc AS SELECT (i % 50)::INT AS id, i::INT AS ts, {'status': CASE WHEN i % 7 = 0 THEN NULL ELSE 's' || i % 5 END, 'body': 'b' || i} AS doc FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (doc).status FROM (SELECT DISTINCT ON (id) id, doc FROM ev_doc ORDER BY id, ts DESC) q;
+----
+QUERY PLAN
+ORDER_BY (est=50) Order By: id ASC
+  HASH_GROUP_BY (est=50) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
+    PROJECTION (est=5000) Projections: id, struct_extract(doc, 'status'), ts
+      IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc, ts
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (doc).status, (doc).body FROM (SELECT DISTINCT ON (id) id, doc FROM ev_doc) q;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=50) Groups: #0; Aggregates: "\\"first\\"(#1), \\"first\\"(#2)"
+  PROJECTION (est=5000) Projections: id, struct_extract(doc, 'status'), struct_extract(doc, 'body')
+    IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc
+
+
+query
+SELECT id, (doc).status AS status, (doc).body AS body FROM (SELECT DISTINCT ON (id) id, doc FROM ev_doc ORDER BY id, ts DESC) q ORDER BY id LIMIT 4;
+----
+id	status	body
+0	s0	b4950
+1	s1	b4951
+2	s2	b4952
+3	s3	b4953
+
+
+statement ok
+DROP TABLE ev_doc;
+
+
+# The first groups in the order of all keys are kept by the aggregate, unless a small table holds every group.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT day, kind + 1 AS next FROM ev ORDER BY day, next LIMIT 3;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3325) Groups: #0, #1; Top: 3; Order By: #0 ASC, #1 ASC
+  PROJECTION (est=500000) Projections: day, next
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT kind + 1 AS next, day + 1 AS day, count(*) AS n FROM ev GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 3;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: count_star(); Top: 3; Order By: #0 ASC, #1 ASC
+  PROJECTION (est=500000) Projections: next, day
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+
+
+query
+SELECT kind + 1 AS next, day + 1 AS day, count(*) AS n FROM ev GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 3;
+----
+next	day	n
+1	1	143
+1	2	143
+1	3	143
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT kind + 1 AS next, day % 8 AS d FROM ev ORDER BY next, d LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: next ASC, d ASC
+  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1
+    PROJECTION (est=500000) Projections: next, d
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+
+
 # A grouping set that is written twice is computed from the rows of the first one, not from the larger set again.
 
 query

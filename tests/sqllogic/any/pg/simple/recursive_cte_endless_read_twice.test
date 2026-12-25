@@ -25,5 +25,22 @@ n	total
 10	30
 
 
+# A lookup in a large table for each row doesn't read the whole recursion first.
+
+statement ok
+CREATE TABLE endless_lookup AS SELECT i AS k, i % 1000 AS v FROM generate_series(0, 299999) r(i);
+
+
+query
+SELECT count(*) AS n FROM (WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT n, EXISTS (SELECT 1 FROM endless_lookup e WHERE e.k = t.n) AS found FROM t LIMIT 3) s;
+----
+n
+3
+
+
+statement ok
+DROP TABLE endless_lookup;
+
+
 statement ok
 RESET statement_timeout;

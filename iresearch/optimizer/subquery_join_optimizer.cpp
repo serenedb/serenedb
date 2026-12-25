@@ -465,9 +465,18 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join, Joi
 	return outer_keys <= inner_keys / MIN_INNER_KEYS_PER_OUTER_KEY;
 }
 
+static bool ReadsRecursiveCTE(const LogicalOperator &op) {
+	return op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE || op.type == LogicalOperatorType::LOGICAL_CTE_REF ||
+	       absl::c_any_of(op.children, [](const auto &child) { return ReadsRecursiveCTE(*child); });
+}
+
 bool SubqueryJoinOptimizer::HasFewMatchingOuterRows(LogicalComparisonJoin &join, JoinEstimates &estimates) {
 	const auto inner_rows = estimates.Rows(1);
-	return !streams_outer_rows && inner_rows >= MIN_RESTRICTED_ROWS && estimates.Rows(0) <= inner_rows &&
+	if (streams_outer_rows && (in_recursive_step || ReadsRecursiveCTE(*join.children[0]) ||
+	                           estimates.Rows(0) > inner_rows / MIN_INNER_ROWS_PER_MATCHING_ROW)) {
+		return false;
+	}
+	return inner_rows >= MIN_RESTRICTED_ROWS && estimates.Rows(0) <= inner_rows &&
 	       estimates.Rows(0) / MAX_OUTER_ROWS_PER_KEY <= estimates.Keys(0) &&
 	       estimates.MatchingOuterRows() <= inner_rows / MIN_INNER_ROWS_PER_MATCHING_ROW;
 }

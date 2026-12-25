@@ -171,9 +171,9 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggr
 	                                        type, nulls_first, comparison_type);
 }
 
-static bool FiltersMostGroups(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {
+static bool KeepsFewGroups(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {
 	static constexpr idx_t MIN_GROUPS_PER_KEPT_GROUP = 4;
-	return aggregate.group_limit.filter && limit <= aggregate.EstimateCardinality(context) / MIN_GROUPS_PER_KEPT_GROUP;
+	return limit <= aggregate.EstimateCardinality(context) / MIN_GROUPS_PER_KEPT_GROUP;
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
@@ -197,7 +197,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
 	group_limit.filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
-	group_limit.filters_most_groups = FiltersMostGroups(context, *aggregate, total);
+	group_limit.drops_most_groups = group_limit.filter && KeepsFewGroups(context, *aggregate, total);
 	if (group_limit.filter) {
 		RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
 	}
@@ -209,6 +209,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		return false;
 	}
 	optional_idx leading;
+	GroupingSet ordered_groups;
 	for (auto &node : op.orders) {
 		const auto column = OrderColumn(op, *node.expression, *aggregate);
 		if (!column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(node.expression->GetReturnType())) {
@@ -216,6 +217,9 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		}
 		if (!leading.IsValid()) {
 			leading = column;
+		}
+		if (column.GetIndex() < aggregate->groups.size()) {
+			ordered_groups.insert(ProjectionIndex(column.GetIndex()));
 		}
 	}
 	const auto group = leading.GetIndex();
@@ -225,7 +229,8 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		group_limit.filter_column = group;
 		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
-		group_limit.filters_most_groups = FiltersMostGroups(context, *aggregate, op.limit + op.offset);
+		group_limit.drops_most_groups = (group_limit.filter || ordered_groups.size() == aggregate->groups.size()) &&
+		                                KeepsFewGroups(context, *aggregate, op.limit + op.offset);
 	}
 	return true;
 }

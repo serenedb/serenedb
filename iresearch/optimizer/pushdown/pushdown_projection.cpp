@@ -4,8 +4,11 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -122,17 +125,18 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr
 	return op;
 }
 
-static bool ReadsOnlyDistinctColumns(const LogicalProjection &proj, const Expression &filter) {
-	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
-	    !proj.children[0]->expressions.empty()) {
+static bool ReadsOnlyGroups(const LogicalProjection &proj, const Expression &filter) {
+	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
-	bool reads_columns = true;
+	const auto group_index = proj.children[0]->Cast<LogicalAggregate>().group_index;
+	bool reads_groups = true;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(filter, [&](const BoundColumnRefExpression &column) {
-		reads_columns = reads_columns && proj.expressions[column.Binding().column_index]->GetExpressionClass() ==
-		                                     ExpressionClass::BOUND_COLUMN_REF;
+		auto &source = *proj.expressions[column.Binding().column_index];
+		reads_groups = reads_groups && source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+		               source.Cast<BoundColumnRefExpression>().Binding().table_index == group_index;
 	});
-	return reads_columns;
+	return reads_groups;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_ptr<LogicalOperator> op) {
@@ -146,9 +150,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 	// and add an extra filter operator.
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
+	const bool only_groups =
+	    absl::c_all_of(filters, [&](const auto &filter) { return ReadsOnlyGroups(proj, *filter->filter); });
 	auto stays_on_top = [&](const Filter &f) {
 		return ReferencesVolatileExpression(proj, *f.filter) ||
-		       (f.filter->CanThrow() && !f.has_barrier && !ReadsOnlyDistinctColumns(proj, *f.filter));
+		       (f.filter->CanThrow() && !f.has_barrier && !only_groups);
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);

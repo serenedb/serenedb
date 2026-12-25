@@ -1406,3 +1406,76 @@ DROP TABLE fhv_plain
 
 statement ok
 DROP TABLE fhv
+
+# Without aggregates the terms are read only when they are few: a DISTINCT over many values reads the matching rows.
+
+statement ok
+CREATE TABLE fdt AS SELECT i::INT AS id, 'key' || i AS uniq, 'u' || i % 1000 AS usr, 'c' || i % 20 AS cat, CASE WHEN i % 5000 = 7 THEN 'rare' ELSE 'most' END AS body FROM range(20000) r(i)
+
+statement ok
+CREATE INDEX fdt_idx ON fdt USING inverted(uniq fct_kw, usr fct_kw, cat fct_kw, body fct_kw) INCLUDE (uniq, usr, cat)
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+PROJECTION (est=3625) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=3625) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_uhugeint(uniq)
+      IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: uniq
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+PROJECTION (est=981) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=981) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_ubigint(usr)
+      IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: usr
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+HASH_GROUP_BY (est=12) Groups: #0
+  IRESEARCH_SCAN (est=20) Index: fdt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    Index Filter:
+      Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx;
+----
+QUERY PLAN
+PROJECTION (est=12642) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=12642) Groups: #0
+    PROJECTION (est=20000) Projections: __internal_compress_string_uhugeint(uniq)
+      IRESEARCH_SCAN (est=20000) Index: fdt_idx; Lookup: search; Projections: uniq
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=632) Groups: #0
+  IRESEARCH_SCAN (est=1000) Index: fdt_idx; Lookup: search; TsDict: usr; Projections: sdb_inverted_index_term$usr
+
+
+query
+SELECT DISTINCT uniq FROM fdt_idx WHERE body @@ 'rare' ORDER BY uniq;
+----
+uniq
+key10007
+key15007
+key5007
+key7
+
+
+statement ok
+DROP TABLE fdt

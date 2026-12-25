@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/planner/subquery/dependent_join_cte_rewriter.hpp"
 
 #include "iresearch/common/enums/optimizer_type.hpp"
@@ -17,6 +18,7 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
@@ -1613,6 +1615,14 @@ std::unique_ptr<GeneratedDomainRef> GeneratedDedupRefEliminator::GetGeneratedDed
 	    op, [&](TableIndex cte_index) { return cte_index == dedup_cte_index; }, collect_filters, allow_projection);
 }
 
+static bool ComputesAggregates(const LogicalOperator &op) {
+	return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+	       !absl::c_all_of(op.expressions, [](const auto &expression) {
+		       return expression->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+		              expression->template Cast<BoundAggregateExpression>().Function().GetName() == FirstFun::Name;
+	       });
+}
+
 bool GeneratedDedupRefEliminator::RewriteSubtree(std::unique_ptr<LogicalOperator> &op, bool preserve_selected_domain,
                                                  BindingReplacementGraph &replacements, bool under_aggregate,
                                                  bool under_evidence_side) {
@@ -1620,7 +1630,7 @@ bool GeneratedDedupRefEliminator::RewriteSubtree(std::unique_ptr<LogicalOperator
 		return false;
 	}
 	bool rewritten = false;
-	auto child_under_aggregate = under_aggregate || op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+	const auto child_under_aggregate = under_aggregate || ComputesAggregates(*op);
 	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
 		auto old_child_bindings = ColumnBindingRewrite::CaptureChildBindings(*op, child_idx);
 		BindingReplacementGraph child_replacements;
@@ -2234,7 +2244,7 @@ bool GeneratedDomainJoinEliminator::TryRewrite(std::unique_ptr<LogicalOperator> 
 		return false;
 	}
 	bool changed = false;
-	auto child_under_aggregate = under_aggregate || op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+	const auto child_under_aggregate = under_aggregate || ComputesAggregates(*op);
 	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
 		auto &child = op->children[child_idx];
 		auto old_child_bindings = ColumnBindingRewrite::CaptureChildBindings(*op, child_idx);

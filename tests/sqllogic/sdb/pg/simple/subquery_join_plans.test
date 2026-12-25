@@ -818,5 +818,55 @@ CTE (est=2000) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: 
 
 
 
+# A DISTINCT in a correlated subquery needs no list of the outer keys.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.id > 100 AND EXISTS (SELECT DISTINCT p.v FROM sj_plain p WHERE p.id = f.ref);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=80) Join Type: RIGHT_SEMI; Conditions: ref = ref
+    PROJECTION (est=168679) Projections: ref
+      HASH_GROUP_BY (est=168679) Groups: #0, #1
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
+    IRESEARCH_SCAN (est=400) Table: sj_few; Projections: ref
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: >100}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, x.v FROM sj_few f, LATERAL (SELECT DISTINCT p.v FROM sj_plain p WHERE p.id = f.ref) x WHERE f.id > 100;
+----
+QUERY PLAN
+PROJECTION (est=400) Projections: id, v
+  HASH_JOIN (est=400) Join Type: INNER; Conditions: ref IS NOT DISTINCT FROM ref
+    HASH_GROUP_BY (est=168679) Groups: #0, #1
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id
+    IRESEARCH_SCAN (est=400) Table: sj_few; Projections: ref, id
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: >100}
+
+
+# A LIMIT above few outer rows doesn't keep the inner side from being read for their keys only.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, EXISTS (SELECT 1 FROM sj_plain p WHERE p.id = f.ref AND p.v > f.grp) AS found FROM sj_few f LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  CTE (est=2000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref, grp
+    HASH_JOIN (est=2000) Join Type: MARK; Conditions: grp IS NOT DISTINCT FROM #0, ref IS NOT DISTINCT FROM #1
+      CTE_SCAN (est=2000) CTE Index: 17
+      HASH_JOIN (est=500) Join Type: RIGHT_SEMI; Conditions: ref = #1, grp > #0
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
+        PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
+          PROJECTION (est=2000) Projections: grp, ref
+            PROJECTION (est=2000) Projections: #1, #2
+              FILTER (est=2000) Expression: (grp <= 2)
+                CTE_SCAN (est=2000) CTE Index: 17
+
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

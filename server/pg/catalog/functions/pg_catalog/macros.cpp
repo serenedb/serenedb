@@ -70,7 +70,9 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
              S.client_port AS client_port,
              NULL::XID AS backend_xid,
              NULL::XID AS backend_xmin,
-             'client backend' AS backend_type,
+             CASE WHEN S.state IS NULL THEN NULL
+                  WHEN S.client_port IS NULL THEN 'background worker'
+                  ELSE 'client backend' END AS backend_type,
              S.ssl AS ssl,
              S.sslversion AS sslversion,
              S.sslcipher AS sslcipher,

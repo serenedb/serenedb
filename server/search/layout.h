@@ -75,6 +75,10 @@ struct LayoutParts {
 };
 
 struct LayoutChange {
+  bool AddsNothing() const noexcept {
+    return !table && indexes.empty() && filled.empty();
+  }
+
   std::shared_ptr<const catalog::TableDefinition> table;
   std::vector<catalog::ObjectPtr> indexes;
   std::vector<irs::field_id> filled;

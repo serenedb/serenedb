@@ -312,7 +312,7 @@ void Transaction::ClaimLayout(const Object& relation,
     transactions.LogOids();
   }
   auto& store = relation.RunningAs<search::Store>();
-  if (change.table || !change.indexes.empty() || !change.filled.empty()) {
+  if (!change.AddsNothing()) {
     store.RequireReadable();
   }
   const auto& changes = temporary ? _temporary : _stored;

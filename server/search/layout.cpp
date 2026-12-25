@@ -525,6 +525,9 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
 LayoutPtr WithAdded(const LayoutPtr& layout,
                     const catalog::CatalogVersion& version,
                     const catalog::Object& table, const LayoutChange& change) {
+  if (change.AddsNothing() && !layout->WithoutAdded()) {
+    return layout;
+  }
   const auto& installed =
     layout->WithoutAdded() ? layout->WithoutAdded() : layout;
   const auto& known = installed->Committed();

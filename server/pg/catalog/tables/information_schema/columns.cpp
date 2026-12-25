@@ -59,9 +59,14 @@ struct ShownType {
 };
 
 struct ColumnTypeInfo {
+  const BuiltinCollation* Collation() const {
+    const auto* found = FindBuiltinCollation(collation);
+    return found && found->provider != 'd' ? found : nullptr;
+  }
+
   ShownType type;
   std::optional<ShownType> domain;
-  const BuiltinCollation* collation = nullptr;
+  int64_t collation = 0;
   int32_t typmod = -1;
   bool not_null = false;
 };
@@ -81,19 +86,18 @@ ShownType FindType(SystemScan& scan, uint32_t oid) {
 ColumnTypeInfo Describe(SystemScan& scan, const duckdb::LogicalType& type,
                         const SystemSqlColumn* system) {
   const auto described = DescribeColumnType(type);
-  const auto* collation =
-    FindBuiltinCollation(system ? system->collation : described.collation);
   ColumnTypeInfo info{
     .type = FindType(scan, described.oid),
-    .collation = collation && collation->provider != 'd' ? collation : nullptr,
+    .collation = system ? system->collation : described.collation,
     .typmod = described.typmod,
   };
-  if (const auto* builtin = info.type.builtin;
-      builtin && builtin->type == 'd') {
-    info.domain = info.type;
-    info.type = FindType(scan, static_cast<uint32_t>(builtin->basetype));
-    info.typmod = builtin->typmod;
-    info.not_null = builtin->notnull;
+  if (const auto* builtin = info.type.builtin) {
+    if (builtin->type == 'd') {
+      info.domain = info.type;
+      info.type = FindType(scan, static_cast<uint32_t>(builtin->basetype));
+      info.typmod = builtin->typmod;
+      info.not_null = builtin->notnull;
+    }
   } else if (const auto& object = scan.View().Find(described.oid);
              object && HasBaseType(*object)) {
     const auto& definition = object->As<catalog::TypeDefinition>();
@@ -112,6 +116,9 @@ struct InfoColumn {
       info = Describe(scan, type, system);
     }
     return *info;
+  }
+  bool IsRequiredByDomain(SystemScan& scan) const {
+    return type.Oid() != 0 && Info(scan).not_null;
   }
 
   std::string_view database;
@@ -235,16 +242,16 @@ constexpr std::tuple kTypeColumns{
   Col<"datetime_precision">(kMeasure<&DatetimePrecision>),
   Col<"interval_type">(kMeasure<&IntervalType>),
   Col<"collation_catalog">([](const auto& row, SystemScan& scan) {
-    return row.Info(scan).collation ? std::optional{row.database}
-                                    : std::nullopt;
+    return row.Info(scan).Collation() ? std::optional{row.database}
+                                      : std::nullopt;
   }),
   Col<"collation_schema">([](const auto& row, SystemScan& scan) {
-    return row.Info(scan).collation
+    return row.Info(scan).Collation()
              ? std::optional{irs::StaticStrings::kPgCatalogSchema}
              : std::nullopt;
   }),
   Col<"collation_name">([](const auto& row, SystemScan& scan) {
-    const auto* collation = row.Info(scan).collation;
+    const auto* collation = row.Info(scan).Collation();
     return collation ? std::optional{collation->name} : std::nullopt;
   }),
 };
@@ -275,7 +282,7 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   static constexpr auto kTableColumn = Shape<kSql, const InfoTableColumn>(
     kRelationColumns, kTypeColumns,
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
-      return YesOrNo(!row.not_null && !row.Info(scan).not_null);
+      return YesOrNo(!row.not_null && !row.IsRequiredByDomain(scan));
     }),
     Col<"is_updatable">(kIs<true>), Col<"is_generated">([](const auto& row) {
       return std::string_view{row.column.IsGenerated() ? "ALWAYS" : "NEVER"};
@@ -291,13 +298,13 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   static constexpr auto kSystemColumn = Shape<kSql, const InfoColumn>(
     kRelationColumns, kTypeColumns, kReadOnly,
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
-      return YesOrNo(!row.system->not_null && !row.Info(scan).not_null);
+      return YesOrNo(!row.system->not_null && !row.IsRequiredByDomain(scan));
     }));
 
   static constexpr auto kViewColumn = Shape<kSql, const InfoColumn>(
     kRelationColumns, kTypeColumns, kReadOnly,
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
-      return YesOrNo(!row.Info(scan).not_null);
+      return YesOrNo(!row.IsRequiredByDomain(scan));
     }));
 
   void Row(const Object& object, const catalog::TableDefinition& table) {

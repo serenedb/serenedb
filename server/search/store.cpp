@@ -315,6 +315,10 @@ Store::~Store() {
     _released->Drop(
       [root = _root, location = std::move(_location)](
         std::vector<irs::ReleasedSegment> segments) mutable noexcept {
+        if (segments.empty() && !location) {
+          catalog::EndStorageWork(true);
+          return;
+        }
         catalog::RemoveStorage([root = std::move(root),
                                 location = std::move(location),
                                 segments = std::move(segments)] mutable {

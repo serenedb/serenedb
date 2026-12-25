@@ -23,7 +23,7 @@ NULL	NULL
 
 # A nested scalar subquery hides the correlation in dependent-join metadata.
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 query
 SELECT ref_0.i,
@@ -35,10 +35,6 @@ ORDER BY ref_0.i NULLS LAST;
 1	NULL
 1	NULL
 NULL	NULL
-
-# The same plan must bind without rewriting delim joins to CTEs.
-statement ok
-SET delim_join_as_cte = false;
 
 query
 SELECT ref_0.i,
@@ -68,9 +64,6 @@ NULL	NULL
 
 statement ok
 PRAGMA enable_optimizer;
-
-statement ok
-SET delim_join_as_cte = true;
 
 # Preserve the original LATERAL, UNION, and UNION ALL structure.
 query
@@ -112,4 +105,4 @@ ORDER BY ref_0.i NULLS LAST;
 NULL	NULL
 
 statement ok
-SET debug_verify_column_bindings = false;
+SET sdb_faults = '-verify_column_bindings';

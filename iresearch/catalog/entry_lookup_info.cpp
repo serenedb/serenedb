@@ -11,10 +11,6 @@ EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_
     : catalog_type(catalog_type_p), name(std::move(name_p)), at_clause(at_clause_p), error_context(error_context_p) {
 }
 
-EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, Identifier name_p, QueryErrorContext error_context_p)
-    : EntryLookupInfo(catalog_type_p, QualifiedName(std::move(name_p)), error_context_p) {
-}
-
 EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name_p)
     : EntryLookupInfo(parent, std::move(name_p), parent.argument_count) {
 }
@@ -30,7 +26,7 @@ EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, optional_ptr<Bou
 	argument_count = parent.argument_count;
 }
 
-EntryLookupInfo EntryLookupInfo::SchemaLookup(const EntryLookupInfo &parent, vector<Identifier> schema_path) {
+EntryLookupInfo EntryLookupInfo::SchemaLookup(const EntryLookupInfo &parent, std::vector<Identifier> schema_path) {
 	return EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName::FromPath(std::move(schema_path)), parent.at_clause,
 	                       parent.error_context);
 }
@@ -47,7 +43,7 @@ const Identifier &EntryLookupInfo::GetEntryIdentifier() const {
 	return name.Name();
 }
 
-const string &EntryLookupInfo::GetEntryName() const {
+const std::string &EntryLookupInfo::GetEntryName() const {
 	return name.Name().GetIdentifierName();
 }
 

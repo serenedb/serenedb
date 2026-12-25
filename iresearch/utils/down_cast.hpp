@@ -57,4 +57,9 @@ auto downCast(std::shared_ptr<From> from) noexcept {
   return std::static_pointer_cast<CastTo>(std::move(from));
 }
 
+template<typename To, typename From>
+auto downCast(std::unique_ptr<From> from) noexcept {
+  return std::unique_ptr<To>{downCast<To>(from.release())};
+}
+
 }  // namespace irs::utils

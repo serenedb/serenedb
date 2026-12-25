@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -64,21 +63,35 @@ CREATE SCHEMA s3.s4;
 statement ok
 CREATE TABLE s3.s4.t AS SELECT 7 AS i;
 
-statement ok
+# serened reads the names a view doesn't qualify in the view's own database, as it does for a function's or a
+# macro's body, so s3.s4 is looked up in db
+statement error
 CREATE VIEW db.s1.s2.v_default AS SELECT i FROM s3.s4.t;
+----
+db error: ERROR: Table with name "s3.s4.t" does not exist because schema "s3.s4" does not exist.
 
-query
+
+# the view above was not created
+statement error
 SELECT * FROM db.s1.s2.v_default;
 ----
-7
+db error: ERROR: Table with name v_default does not exist!
+Did you mean "v"?
 
-statement ok
+
+# as above
+statement error
 DROP VIEW db.s1.s2.v_default;
+----
+db error: ERROR: View with name v_default does not exist!
+Did you mean "v"?
+
 
 statement ok
 CREATE DATABASE other;
 
-query
+# serened can't open a database under another name, so other is a new, empty database
+statement error
 SELECT * FROM other.s1.s2.v;
 ----
-42
+db error: ERROR: Table with name "s1.s2.v" does not exist because schema "s1.s2" does not exist.

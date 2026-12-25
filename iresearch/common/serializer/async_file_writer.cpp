@@ -50,7 +50,7 @@ static ClientContext &RequireClientContext(QueryContext context) {
 	return *client_context;
 }
 
-AsyncFileWriter::AsyncFileWriter(QueryContext context_p, FileSystem &fs_p, const string &path_p,
+AsyncFileWriter::AsyncFileWriter(QueryContext context_p, FileSystem &fs_p, const std::string &path_p,
                                  const FileOpenFlags &open_flags, bool local_in_place_p)
     : context(context_p), client_context(RequireClientContext(context_p)), fs(fs_p), path(path_p),
       local_in_place(local_in_place_p) {
@@ -58,7 +58,7 @@ AsyncFileWriter::AsyncFileWriter(QueryContext context_p, FileSystem &fs_p, const
 
 	try {
 		ManagedAsyncWriteStreamTarget &target = *this;
-		write_queue = make_uniq<ManagedAsyncWriteStreamQueue>(client_context, target);
+		write_queue = std::make_unique<ManagedAsyncWriteStreamQueue>(client_context, target);
 	} catch (...) {
 		auto error = std::current_exception();
 		try {
@@ -148,7 +148,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer, idx_t write_siz
 	// Caller-owned memory cannot outlive async scheduling, so even large const inputs are copied before registration.
 	if (write_size >= AsyncWriteConfig::COPIED_BUFFER_CAPACITY) {
 		SealCopiedBuffer(ScheduleMode::DEFER);
-		auto owned_buffer = make_uniq<CopiedAsyncWriteBuffer>(client_context, write_size);
+		auto owned_buffer = std::make_unique<CopiedAsyncWriteBuffer>(client_context, write_size);
 		owned_buffer->Append(buffer, write_size);
 		RegisterWrite(std::move(owned_buffer));
 		return;
@@ -156,13 +156,13 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer, idx_t write_siz
 
 	idx_t offset = 0;
 	while (offset < write_size) {
-		unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
+		std::unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
 		idx_t sealed_buffer_offset = 0;
 		if (!copied_buffer) {
 			copied_buffer_offset = total_written;
-			copied_buffer = make_uniq<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
+			copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
 		}
-		auto append_size = MinValue(write_size - offset, copied_buffer->Remaining());
+		auto append_size = std::min(write_size - offset, copied_buffer->Remaining());
 		copied_buffer->Append(buffer + offset, append_size);
 		total_written += append_size;
 		offset += append_size;
@@ -176,7 +176,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer, idx_t write_siz
 	}
 }
 
-void AsyncFileWriter::WriteData(unique_ptr<AsyncWriteBuffer> buffer) {
+void AsyncFileWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
 	RethrowError();
 	try {
 		WriteDataInternal(std::move(buffer));
@@ -186,7 +186,7 @@ void AsyncFileWriter::WriteData(unique_ptr<AsyncWriteBuffer> buffer) {
 	}
 }
 
-void AsyncFileWriter::WriteDataInternal(unique_ptr<AsyncWriteBuffer> buffer) {
+void AsyncFileWriter::WriteDataInternal(std::unique_ptr<AsyncWriteBuffer> buffer) {
 	if (!buffer || buffer->Size() == 0) {
 		return;
 	}
@@ -203,7 +203,7 @@ void AsyncFileWriter::WriteDataInternal(unique_ptr<AsyncWriteBuffer> buffer) {
 	RegisterWrite(std::move(buffer));
 }
 
-void AsyncFileWriter::RegisterWrite(unique_ptr<AsyncWriteBuffer> buffer, ScheduleMode schedule_mode) {
+void AsyncFileWriter::RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer, ScheduleMode schedule_mode) {
 	RethrowTaskError();
 	if (finished) {
 		throw IOException("Cannot write to closed file \"%s\"", path);
@@ -215,7 +215,7 @@ void AsyncFileWriter::RegisterWrite(unique_ptr<AsyncWriteBuffer> buffer, Schedul
 	RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
 }
 
-void AsyncFileWriter::RegisterStagedWrite(unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
+void AsyncFileWriter::RegisterStagedWrite(std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
                                           ScheduleMode schedule_mode) {
 	RethrowTaskError();
 	if (finished) {
@@ -224,7 +224,7 @@ void AsyncFileWriter::RegisterStagedWrite(unique_ptr<AsyncWriteBuffer> buffer, i
 	RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
 }
 
-void AsyncFileWriter::RegisterWriteInternal(unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
+void AsyncFileWriter::RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
                                             ScheduleMode schedule_mode) {
 	write_queue->RegisterWrite(std::move(buffer), offset, schedule_mode);
 }
@@ -256,13 +256,13 @@ void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer, idx_t write_size
 
 	idx_t input_offset = 0;
 	while (input_offset < write_size) {
-		unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
+		std::unique_ptr<CopiedAsyncWriteBuffer> sealed_buffer;
 		idx_t sealed_buffer_offset = 0;
 		if (!copied_buffer) {
 			copied_buffer_offset = total_written;
-			copied_buffer = make_uniq<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
+			copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
 		}
-		auto append_size = MinValue(write_size - input_offset, copied_buffer->Remaining());
+		auto append_size = std::min(write_size - input_offset, copied_buffer->Remaining());
 		copied_buffer->Append(buffer + input_offset, append_size);
 		total_written += append_size;
 		input_offset += append_size;

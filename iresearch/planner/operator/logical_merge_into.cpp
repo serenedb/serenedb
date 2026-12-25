@@ -10,7 +10,7 @@ LogicalMergeInto::LogicalMergeInto(TableCatalogEntry &table)
     : LogicalOperator(LogicalOperatorType::LOGICAL_MERGE_INTO), table(table) {
 }
 
-LogicalMergeInto::LogicalMergeInto(ClientContext &context, const unique_ptr<CreateInfo> &table_info)
+LogicalMergeInto::LogicalMergeInto(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info)
     : LogicalOperator(LogicalOperatorType::LOGICAL_MERGE_INTO),
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
@@ -21,11 +21,11 @@ idx_t LogicalMergeInto::EstimateCardinality(ClientContext &context) {
 	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
 }
 
-vector<TableIndex> LogicalMergeInto::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalMergeInto::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-vector<ColumnBinding> LogicalMergeInto::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalMergeInto::GetColumnBindings() {
 	if (return_chunk) {
 		return GenerateColumnBindings(table_index, table.GetTypes().size() + 1);
 	}

@@ -1,0 +1,386 @@
+control substitution on
+
+# DOCS_TEST: create_authors
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE authors (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR,
+    country VARCHAR
+);
+
+# DOCS_TEST: create_books
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE books (
+    id INTEGER PRIMARY KEY,
+    title VARCHAR,
+    author_id INTEGER, -- the id of a row in authors
+    price DECIMAL(6, 2),
+    published DATE
+);
+
+# DOCS_TEST: insert_authors
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO authors VALUES
+    (1, 'Mira Holt', 'Norway'),
+    (2, 'Jonas Reyes', 'Spain'),
+    (3, 'Aiko Sato', 'Japan');
+
+# DOCS_TEST: insert_columns
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO books (id, title, author_id, price, published) VALUES
+    (1, 'The Lighthouse Keeper', 1, 12.50, '2019-04-02'),
+    (2, 'Salt and Storm', 1, 9.90, '2022-09-15'),
+    (3, 'A Map of Small Rivers', 2, 18.00, '2021-06-30');
+
+# DOCS_TEST: insert_some_columns
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO books (published, title, id)
+VALUES ('2023-03-10', 'Letters from the Harbor', 4);
+
+# DOCS_TEST: copy
+
+statement ok
+COPY (
+    SELECT 5 AS id, 'The Night Ferry' AS title, 2 AS author_id, 14.00 AS price, DATE '2024-01-20' AS published
+) TO '${__TEST_DIR__}/sql_introduction_new_books.csv' (HEADER);
+
+# DOCS_TEST_RAW
+#| COPY books
+#| FROM 'new_books.csv' (HEADER);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY books
+FROM '${__TEST_DIR__}/sql_introduction_new_books.csv' (HEADER);
+
+# DOCS_TEST: select_all
+
+# DOCS_TEST_BODY
+
+query rowsort
+SELECT *
+FROM books;
+----
+id	title	author_id	price	published
+1	The Lighthouse Keeper	1	12.50	2019-04-02
+2	Salt and Storm	1	9.90	2022-09-15
+3	A Map of Small Rivers	2	18.00	2021-06-30
+4	Letters from the Harbor	NULL	NULL	2023-03-10
+5	The Night Ferry	2	14.00	2024-01-20
+
+# DOCS_TEST: select_expressions
+
+# DOCS_TEST_BODY
+
+query rowsort
+SELECT title, round(price * 0.9, 2) AS sale_price
+FROM books;
+----
+title	sale_price
+A Map of Small Rivers	16.20
+Letters from the Harbor	NULL
+Salt and Storm	8.91
+The Lighthouse Keeper	11.25
+The Night Ferry	12.60
+
+# DOCS_TEST: where
+
+# DOCS_TEST_BODY
+
+query
+SELECT title, price
+FROM books
+WHERE author_id = 1
+  AND price < 10;
+----
+title	price
+Salt and Storm	9.90
+
+# DOCS_TEST: order_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT author_id, title, published
+FROM books
+ORDER BY author_id, published DESC;
+----
+author_id	title	published
+1	Salt and Storm	2022-09-15
+1	The Lighthouse Keeper	2019-04-02
+2	The Night Ferry	2024-01-20
+2	A Map of Small Rivers	2021-06-30
+NULL	Letters from the Harbor	2023-03-10
+
+# DOCS_TEST: limit
+
+# DOCS_TEST_BODY
+
+query
+SELECT title, published
+FROM books
+ORDER BY published DESC
+LIMIT 2;
+----
+title	published
+The Night Ferry	2024-01-20
+Letters from the Harbor	2023-03-10
+
+# DOCS_TEST: distinct
+
+# DOCS_TEST_BODY
+
+query
+SELECT DISTINCT author_id
+FROM books
+ORDER BY author_id;
+----
+author_id
+1
+2
+NULL
+
+# DOCS_TEST: join
+
+# DOCS_TEST_BODY
+
+query
+SELECT books.id, title, name, country
+FROM books
+JOIN authors ON books.author_id = authors.id
+ORDER BY books.id;
+----
+id	title	name	country
+1	The Lighthouse Keeper	Mira Holt	Norway
+2	Salt and Storm	Mira Holt	Norway
+3	A Map of Small Rivers	Jonas Reyes	Spain
+5	The Night Ferry	Jonas Reyes	Spain
+
+# DOCS_TEST: join_ambiguous
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT id, title, name
+FROM books
+JOIN authors ON books.author_id = authors.id;
+----
+db error: ERROR: Ambiguous reference to column name "id" (use: 'books.id' or 'authors.id')
+
+
+# DOCS_TEST: join_comma
+
+# DOCS_TEST_BODY
+
+query
+SELECT books.id, title, name, country
+FROM books, authors
+WHERE books.author_id = authors.id
+ORDER BY books.id;
+----
+id	title	name	country
+1	The Lighthouse Keeper	Mira Holt	Norway
+2	Salt and Storm	Mira Holt	Norway
+3	A Map of Small Rivers	Jonas Reyes	Spain
+5	The Night Ferry	Jonas Reyes	Spain
+
+# DOCS_TEST: left_join
+
+# DOCS_TEST_BODY
+
+query
+SELECT title, name
+FROM books
+LEFT JOIN authors ON books.author_id = authors.id
+ORDER BY books.id;
+----
+title	name
+The Lighthouse Keeper	Mira Holt
+Salt and Storm	Mira Holt
+A Map of Small Rivers	Jonas Reyes
+Letters from the Harbor	NULL
+The Night Ferry	Jonas Reyes
+
+# DOCS_TEST: self_join
+
+# DOCS_TEST_BODY
+
+query
+SELECT first.title, second.title AS same_author
+FROM books AS first
+JOIN books AS second ON first.author_id = second.author_id
+WHERE first.id < second.id
+ORDER BY first.id;
+----
+title	same_author
+The Lighthouse Keeper	Salt and Storm
+A Map of Small Rivers	The Night Ferry
+
+# DOCS_TEST: aggregates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    count(*) AS books,
+    count(price) AS priced,
+    min(price) AS lowest,
+    max(price) AS highest,
+    avg(price) AS average
+FROM books;
+----
+books	priced	lowest	highest	average
+5	4	9.90	18.00	13.6
+
+# DOCS_TEST: aggregate_in_where
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT title
+FROM books
+WHERE price = max(price);
+----
+db error: ERROR: WHERE clause cannot contain aggregates!
+
+
+# DOCS_TEST: subquery
+
+# DOCS_TEST_BODY
+
+query
+SELECT title, price
+FROM books
+WHERE price = (
+    SELECT max(price)
+    FROM books
+);
+----
+title	price
+A Map of Small Rivers	18.00
+
+# DOCS_TEST: group_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT author_id, count(*) AS books, max(price) AS highest
+FROM books
+GROUP BY author_id
+ORDER BY author_id;
+----
+author_id	books	highest
+1	2	12.50
+2	2	18.00
+NULL	1	NULL
+
+# DOCS_TEST: having
+
+# DOCS_TEST_BODY
+
+query
+SELECT author_id, count(*) AS books, max(price) AS highest
+FROM books
+GROUP BY author_id
+HAVING max(price) > 15;
+----
+author_id	books	highest
+2	2	18.00
+
+# DOCS_TEST: where_and_having
+
+# DOCS_TEST_BODY
+
+query
+SELECT author_id, count(*) AS books
+FROM books
+WHERE title LIKE 'The %'
+GROUP BY author_id
+HAVING max(price) < 13;
+----
+author_id	books
+1	1
+
+# DOCS_TEST: update
+
+# DOCS_TEST_BODY
+
+statement ok
+UPDATE books
+SET price = price - 2, title = title || ' (used)'
+WHERE published < '2020-01-01';
+
+query
+SELECT title, price
+FROM books
+WHERE id = 1;
+----
+title	price
+The Lighthouse Keeper (used)	10.50
+
+# DOCS_TEST: delete
+
+# DOCS_TEST_BODY
+
+statement ok
+DELETE FROM books
+WHERE author_id IS NULL;
+
+query
+SELECT id, title
+FROM books
+ORDER BY id;
+----
+id	title
+1	The Lighthouse Keeper (used)
+2	Salt and Storm
+3	A Map of Small Rivers
+5	The Night Ferry
+
+# DOCS_TEST: search
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY title_words AS
+    split_text(case := 'lower')
+    WITH (frequency, position, offset);
+
+statement ok
+CREATE INDEX books_search ON books USING inverted (title title_words);
+
+query
+SELECT id, title
+FROM books_search
+WHERE title @@ 'ferry storm'
+ORDER BY id;
+----
+id	title
+2	Salt and Storm
+5	The Night Ferry
+
+# DOCS_TEST: drop
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP TABLE books;
+
+statement ok
+DROP TABLE authors;

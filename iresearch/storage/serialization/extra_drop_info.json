@@ -26,7 +26,7 @@
       {
         "id": 201,
         "name": "secret_storage",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },
@@ -42,18 +42,6 @@
         "id": 202,
         "name": "base_table",
         "type": "TableRef*"
-      }
-    ]
-  },
-  {
-    "class": "ExtraDropDiscardInfo",
-    "base": "ExtraDropInfo",
-    "enum": "DISCARD_INFO",
-    "members": [
-      {
-        "id": 203,
-        "name": "target",
-        "type": "DiscardTarget"
       }
     ]
   }

@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -13,7 +14,7 @@ static void IcebergDeletesScanSerialize(Serializer &serializer, const optional_p
                                         const BoundTableFunction &function) {
 	throw NotImplementedException("IcebergDeletesScan serialization not implemented");
 }
-static unique_ptr<FunctionData> IcebergDeletesScanDeserialize(Deserializer &deserializer,
+static std::unique_ptr<FunctionData> IcebergDeletesScanDeserialize(Deserializer &deserializer,
                                                               BoundTableFunction &function) {
 	throw NotImplementedException("IcebergDeletesScan deserialization not implemented");
 }
@@ -66,15 +67,15 @@ TableFunctionSet IcebergFunctions::GetIcebergDeletesScanFunction(ClientContext &
 	return parquet_scan_copy;
 }
 
-IcebergDeleteFileReader::IcebergDeleteFileReader(shared_ptr<TableFunctionInfo> function_info)
+IcebergDeleteFileReader::IcebergDeleteFileReader(std::shared_ptr<TableFunctionInfo> function_info)
     : function_info(function_info) {
 }
 
-unique_ptr<MultiFileReader> IcebergDeleteFileReader::CreateInstance(const BoundTableFunction &table) {
-	return make_uniq<IcebergDeleteFileReader>(table.function_info);
+std::unique_ptr<MultiFileReader> IcebergDeleteFileReader::CreateInstance(const BoundTableFunction &table) {
+	return std::make_unique<IcebergDeleteFileReader>(table.function_info);
 }
 
-shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(ClientContext &context, const vector<string> &paths,
+std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
                                                                   const FileGlobInput &glob_input) {
 	if (!function_info) {
 		throw NotImplementedException("IcebergDeleteFileReader must be called with function info");
@@ -85,12 +86,12 @@ shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(ClientContext 
 		                        iceberg_delete_function_info.file_infos.size());
 	}
 	auto open_files = iceberg_delete_function_info.file_infos;
-	auto res = make_uniq<SimpleMultiFileList>(std::move(open_files));
+	auto res = std::make_unique<SimpleMultiFileList>(std::move(open_files));
 	return std::move(res);
 }
 
-bool IcebergDeleteFileReader::Bind(MultiFileOptions &options, MultiFileList &files, vector<LogicalType> &return_types,
-                                   vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
+bool IcebergDeleteFileReader::Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
+                                   std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	if (!function_info) {
 		throw NotImplementedException("IcebergDeleteFileReader must be called with function info");
 	}
@@ -99,6 +100,8 @@ bool IcebergDeleteFileReader::Bind(MultiFileOptions &options, MultiFileList &fil
 		throw InternalException("Iceberg delete scan requires a global schema");
 	}
 
+	irs::containers::ReserveMore(names, scan_info.schema.size());
+	irs::containers::ReserveMore(return_types, scan_info.schema.size());
 	for (auto &column : scan_info.schema) {
 		return_types.push_back(column.type);
 		names.push_back(column.name);

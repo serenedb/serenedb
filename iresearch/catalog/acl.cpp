@@ -6,23 +6,24 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <bit>
 
 namespace duckdb {
 
 AclMode FindPrivilege(std::string_view keyword) {
-	if (StringUtil::CIEquals(keyword, "TEMP")) {
+	if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
 		return AclMode::CreateTemp;
 	}
 	auto privilege = absl::c_find_if(ACL_PRIVILEGES, [&](const AclPrivilege &candidate) {
-		return StringUtil::CIEquals(keyword, candidate.keyword);
+		return absl::EqualsIgnoreCase(keyword, candidate.keyword);
 	});
 	return privilege == std::end(ACL_PRIVILEGES) ? AclMode::NoRights : privilege->mode;
 }
 
 bool Permissions::TryParsePrivilege(std::string_view keyword, CatalogType acl_class, AclMode &result) {
 	const auto allowed = ObjectKindOf(acl_class).privileges;
-	if (StringUtil::CIEquals(keyword, "ALL")) {
+	if (absl::EqualsIgnoreCase(keyword, "ALL")) {
 		result = allowed;
 		return true;
 	}
@@ -30,8 +31,8 @@ bool Permissions::TryParsePrivilege(std::string_view keyword, CatalogType acl_cl
 	return result != AclMode::NoRights && (allowed & result) == result;
 }
 
-vector<AclItem> Permissions::AclDefault(CatalogType acl_class, idx_t owner) {
-	vector<AclItem> acl;
+std::vector<AclItem> Permissions::AclDefault(CatalogType acl_class, idx_t owner) {
+	std::vector<AclItem> acl;
 	const auto kind = ObjectKindOf(acl_class);
 	if (kind.privileges == AclMode::NoRights) {
 		return acl;
@@ -78,7 +79,7 @@ Grantor BestGrantor(std::span<const idx_t> roles, idx_t owner, AclMode needed, s
 	return best;
 }
 
-static void Grant(vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode privs, AclMode options) {
+static void Grant(std::vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode privs, AclMode options) {
 	auto item = absl::c_find_if(
 	    acl, [&](const AclItem &entry) { return entry.grantee == grantee && entry.grantor == grantor; });
 	if (item == acl.end()) {
@@ -111,7 +112,7 @@ struct AclRoles {
 			idx_t grantee;
 			AclMode options;
 		};
-		vector<Derived> derived;
+		std::vector<Derived> derived;
 		const auto held = [&](idx_t of) {
 			if (HasPrivilegesOf(of, owner)) {
 				return ~AclMode::NoRights;
@@ -146,7 +147,7 @@ struct AclRoles {
 	}
 };
 
-static void Revoke(vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode privs, bool option_only, bool cascade,
+static void Revoke(std::vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode privs, bool option_only, bool cascade,
                    const AclRoles &roles) {
 	auto item = absl::c_find_if(
 	    acl, [&](const AclItem &entry) { return entry.grantee == grantee && entry.grantor == grantor; });
@@ -173,14 +174,14 @@ static void Revoke(vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode p
 			return;
 		}
 		if (!cascade) {
-			throw Exception(unordered_map<string, string> {{"hint", "Use CASCADE to revoke them too."}},
+			throw Exception(irs::containers::NodeHashMap<std::string, std::string> {{"hint", "Use CASCADE to revoke them too."}},
 			                ExceptionType::DEPENDENCY, "dependent privileges exist");
 		}
 		Revoke(acl, dependent->grantee, grantee, lost, false, cascade, roles);
 	}
 }
 
-static void CheckCircularity(const vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode options,
+static void CheckCircularity(const std::vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode options,
                              const AclRoles &roles) {
 	if (grantor == roles.owner) {
 		return;
@@ -201,8 +202,8 @@ static void CheckCircularity(const vector<AclItem> &acl, idx_t grantee, idx_t gr
 	}
 }
 
-static void ReplaceOwner(vector<AclItem> &acl, idx_t old_owner, idx_t new_owner) {
-	vector<AclItem> replaced;
+static void ReplaceOwner(std::vector<AclItem> &acl, idx_t old_owner, idx_t new_owner) {
+	std::vector<AclItem> replaced;
 	for (auto item : acl) {
 		if (item.grantee == old_owner) {
 			item.grantee = new_owner;
@@ -215,7 +216,7 @@ static void ReplaceOwner(vector<AclItem> &acl, idx_t old_owner, idx_t new_owner)
 	acl = std::move(replaced);
 }
 
-static void Apply(vector<AclItem> &acl, idx_t grantor, AclMode grantable, AclMode privileges,
+static void Apply(std::vector<AclItem> &acl, idx_t grantor, AclMode grantable, AclMode privileges,
                   const AlterPermissionsInfo &info, const AclRoles &roles) {
 	if (info.revoke) {
 		Revoke(acl, info.grantee_id, grantor, privileges, info.option_only, info.cascade, roles);
@@ -231,7 +232,7 @@ static void Apply(vector<AclItem> &acl, idx_t grantor, AclMode grantable, AclMod
 	}
 }
 
-static vector<AclItem> &ColumnRow(vector<ColumnAcl> &columns, const Identifier &column) {
+static std::vector<AclItem> &ColumnRow(std::vector<ColumnAcl> &columns, const Identifier &column) {
 	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return entry.column == column; });
 	if (row != columns.end()) {
 		return row->acl;
@@ -241,7 +242,7 @@ static vector<AclItem> &ColumnRow(vector<ColumnAcl> &columns, const Identifier &
 }
 
 static void ApplyGrant(const AlterPermissionsInfo &info, Permissions &permissions, CatalogType acl_class,
-                       optional_ptr<vector<ColumnAcl>> columns) {
+                       optional_ptr<std::vector<ColumnAcl>> columns) {
 	const auto owner = permissions.owner;
 	auto stored = permissions.UsesDefaultAcl() ? Permissions::AclDefault(acl_class, owner) : permissions.acl;
 	idx_t grantor = owner;
@@ -296,7 +297,7 @@ static void ApplyGrant(const AlterPermissionsInfo &info, Permissions &permission
 }
 
 void AlterPermissionsInfo::ApplyTo(Permissions &permissions, CatalogType entry_type,
-                                   optional_ptr<vector<ColumnAcl>> columns) const {
+                                   optional_ptr<std::vector<ColumnAcl>> columns) const {
 	auto &info = *this;
 	D_ASSERT(!info.drop_owned_role_id && info.default_objtype == CatalogType::INVALID);
 	auto &owner = permissions.owner;
@@ -317,8 +318,8 @@ void AlterPermissionsInfo::ApplyTo(Permissions &permissions, CatalogType entry_t
 	ApplyGrant(info, permissions, ObjectKindOf(entry_type).acl_class, columns);
 }
 
-static vector<AclItem> DefaultAclBaseline(idx_t scope, CatalogType objtype, idx_t role) {
-	return scope == 0 ? Permissions::AclDefault(objtype, role) : vector<AclItem> {};
+static std::vector<AclItem> DefaultAclBaseline(idx_t scope, CatalogType objtype, idx_t role) {
+	return scope == 0 ? Permissions::AclDefault(objtype, role) : std::vector<AclItem> {};
 }
 
 void AlterPermissionsInfo::ApplyToDatabase(CreatePermissions &permissions) const {
@@ -360,7 +361,7 @@ void AlterPermissionsInfo::ApplyToDatabase(CreatePermissions &permissions) const
 }
 
 void AlterPermissionsInfo::ApplyTo(Permissions &permissions, CatalogType entry_type, ColumnList &columns) const {
-	vector<ColumnAcl> column_acls;
+	std::vector<ColumnAcl> column_acls;
 	for (auto &column : columns.Logical()) {
 		if (!column.Acl().empty()) {
 			column_acls.push_back(ColumnAcl {column.Name(), column.Acl()});
@@ -369,7 +370,7 @@ void AlterPermissionsInfo::ApplyTo(Permissions &permissions, CatalogType entry_t
 	ApplyTo(permissions, entry_type, &column_acls);
 	for (auto &column : columns.Logical()) {
 		const auto acl = FindColumnAcl(column_acls, column.Name());
-		columns.GetColumnMutable(column.Logical()).SetAcl(vector<AclItem>(acl.begin(), acl.end()));
+		columns.GetColumnMutable(column.Logical()).SetAcl(std::vector<AclItem>(acl.begin(), acl.end()));
 	}
 }
 
@@ -403,7 +404,7 @@ void Permissions::AssignOwner(idx_t new_owner, CatalogType objtype, std::span<co
 	acl = std::move(granted);
 }
 
-std::span<const AclItem> FindColumnAcl(const vector<ColumnAcl> &columns, const Identifier &column) {
+std::span<const AclItem> FindColumnAcl(const std::vector<ColumnAcl> &columns, const Identifier &column) {
 	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return entry.column == column; });
 	return row == columns.end() ? std::span<const AclItem> {} : std::span<const AclItem>(row->acl);
 }

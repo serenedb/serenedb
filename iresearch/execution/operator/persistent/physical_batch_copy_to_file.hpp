@@ -23,15 +23,15 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::BATCH_COPY_TO_FILE;
 
 public:
-	PhysicalBatchCopyToFile(PhysicalPlan &physical_plan, vector<LogicalType> types, CopyFunction function,
-	                        unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality);
+	PhysicalBatchCopyToFile(PhysicalPlan &physical_plan, std::vector<LogicalType> types, CopyFunction function,
+	                        std::unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality);
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	CopyFunction function;
-	unique_ptr<FunctionData> bind_data;
-	string file_path;
+	std::unique_ptr<FunctionData> bind_data;
+	std::string file_path;
 	bool use_tmp_file;
 	CopyFunctionReturnType return_type;
 	bool write_empty_file;
@@ -55,8 +55,8 @@ public:
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 	SinkNextBatchType UpdateMinBatchIndex(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 
@@ -77,7 +77,7 @@ public:
 public:
 	void AddLocalBatch(ClientContext &context, GlobalSinkState &gstate, LocalSinkState &state) const;
 	void AddRawBatchData(ClientContext &context, GlobalSinkState &gstate_p, idx_t batch_index,
-	                     unique_ptr<FixedRawBatchData> collection) const;
+	                     std::unique_ptr<FixedRawBatchData> collection) const;
 	void RepartitionBatches(ClientContext &context, GlobalSinkState &gstate_p, idx_t min_index,
 	                        bool final = false) const;
 	bool FlushBatchData(ClientContext &context, GlobalSinkState &gstate_p, optional_ptr<CopyOutputGate> gate,

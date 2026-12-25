@@ -32,7 +32,7 @@ struct SourcePartitionInfo {
 	//! The minimum batch index that any thread is currently actively reading
 	optional_idx min_batch_index;
 	//! Column partition data
-	vector<ColumnPartitionData> partition_data;
+	std::vector<ColumnPartitionData> partition_data;
 };
 
 struct OperatorPartitionInfo {
@@ -42,13 +42,14 @@ struct OperatorPartitionInfo {
 	OperatorPartitionInfo(bool batch_index, optional_idx preferred_batch_size)
 	    : batch_index(batch_index), preferred_batch_size(preferred_batch_size) {
 	}
-	explicit OperatorPartitionInfo(vector<column_t> partition_columns_p)
+	explicit OperatorPartitionInfo(std::vector<column_t> partition_columns_p)
 	    : partition_columns(std::move(partition_columns_p)) {
 	}
 
 	bool batch_index = false;
+	bool any_batch_order = false;
 	optional_idx preferred_batch_size;
-	vector<column_t> partition_columns;
+	std::vector<column_t> partition_columns;
 
 	static OperatorPartitionInfo NoPartitionInfo() {
 		return OperatorPartitionInfo(false);
@@ -56,7 +57,12 @@ struct OperatorPartitionInfo {
 	static OperatorPartitionInfo BatchIndex(optional_idx preferred_batch_size = optional_idx()) {
 		return OperatorPartitionInfo(true, preferred_batch_size);
 	}
-	static OperatorPartitionInfo PartitionColumns(vector<column_t> columns) {
+	static OperatorPartitionInfo BatchesInAnyOrder() {
+		OperatorPartitionInfo result(true);
+		result.any_batch_order = true;
+		return result;
+	}
+	static OperatorPartitionInfo PartitionColumns(std::vector<column_t> columns) {
 		return OperatorPartitionInfo(std::move(columns));
 	}
 	bool RequiresPartitionColumns() const {
@@ -75,7 +81,7 @@ struct OperatorPartitionData {
 	}
 
 	idx_t batch_index;
-	vector<ColumnPartitionData> partition_data;
+	std::vector<ColumnPartitionData> partition_data;
 };
 
 } // namespace duckdb

@@ -22,9 +22,9 @@ enum class ShellSubcommand : uint8_t {
 };
 
 struct ShellEngine {
-	duckdb::shared_ptr<duckdb::DatabaseInstance> (*open)();
+	std::shared_ptr<duckdb::DatabaseInstance> (*open)();
 	void (*close)();
-	std::string name = "duckdb";
+	std::string name;
 	void (*render_text)(duckdb::ClientContext &context, duckdb::DataChunk &input, duckdb::DataChunk &output);
 };
 

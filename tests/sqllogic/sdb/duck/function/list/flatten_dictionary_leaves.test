@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: flatten of a nested list whose leaves a cast leaves as a dictionary
+
+query
+SELECT id, flatten(j::VARCHAR[][]) FROM (VALUES (0, [['1'::JSON, '2'::JSON], ['3'::JSON, '4'::JSON]]), (1, [['5'::JSON, '6'::JSON], ['7'::JSON, '8'::JSON]])) t(id, j) WHERE id >= 1;
+----
+1	{5,6,7,8}

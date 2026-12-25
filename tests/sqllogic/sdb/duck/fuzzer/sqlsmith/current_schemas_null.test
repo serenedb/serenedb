@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: current_schemas null input
+
+statement ok
+CREATE TABLE booleans(bool BOOLEAN);
+
+statement ok
+INSERT INTO booleans VALUES(NULL);
+
+# serened's search path lists public, as PostgreSQL's does
+query
+SELECT current_schemas(false);
+----
+{public}
+
+query
+SELECT current_schemas(NULL);
+----
+NULL
+
+query
+SELECT current_schemas(ref_0.bool) AS c4 FROM booleans AS ref_0;
+----
+NULL

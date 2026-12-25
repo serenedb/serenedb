@@ -8,8 +8,9 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
@@ -85,7 +86,7 @@ public:
 private:
 	idx_t count;
 	const ParsedExpression *inline_storage[INLINE_CAPACITY];
-	vector<const ParsedExpression *> overflow;
+	std::vector<const ParsedExpression *> overflow;
 };
 
 //! Lightweight mutable view of a ParsedExpression's direct children (as owning-pointer references).
@@ -108,7 +109,7 @@ public:
 		other.count = 0;
 	}
 
-	void Append(unique_ptr<ParsedExpression> &child) {
+	void Append(std::unique_ptr<ParsedExpression> &child) {
 		if (count < INLINE_CAPACITY) {
 			inline_storage[count] = &child;
 		} else {
@@ -124,8 +125,8 @@ public:
 	}
 
 	struct iterator {
-		unique_ptr<ParsedExpression> **ptr;
-		unique_ptr<ParsedExpression> &operator*() const {
+		std::unique_ptr<ParsedExpression> **ptr;
+		std::unique_ptr<ParsedExpression> &operator*() const {
 			return **ptr;
 		}
 		iterator &operator++() {
@@ -155,8 +156,8 @@ public:
 
 private:
 	idx_t count;
-	unique_ptr<ParsedExpression> *inline_storage[INLINE_CAPACITY];
-	vector<unique_ptr<ParsedExpression> *> overflow;
+	std::unique_ptr<ParsedExpression> *inline_storage[INLINE_CAPACITY];
+	std::vector<std::unique_ptr<ParsedExpression> *> overflow;
 };
 
 //!  The ParsedExpression class is a base class that can represent any expression
@@ -204,7 +205,7 @@ public:
 	}
 
 	//! Create a copy of this expression
-	virtual unique_ptr<ParsedExpression> Copy() const = 0;
+	virtual std::unique_ptr<ParsedExpression> Copy() const = 0;
 
 	//! Returns a read-only view over all direct ParsedExpression children of this expression
 	ConstChildrenView Children() const;
@@ -212,23 +213,23 @@ public:
 	ChildrenView ChildrenMutable();
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 	//! Copies the base class properties (type, expression_class, alias, query_location) from other into this
 	void CopyBase(const ParsedExpression &other);
 
-	static bool Equals(const unique_ptr<ParsedExpression> &left, const unique_ptr<ParsedExpression> &right);
-	static bool ListEquals(const vector<unique_ptr<ParsedExpression>> &left,
-	                       const vector<unique_ptr<ParsedExpression>> &right);
+	static bool Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right);
+	static bool ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
+	                       const std::vector<std::unique_ptr<ParsedExpression>> &right);
 
 protected:
 	hash_t NodeHash() const override;
 
-	uint32_t macro_place = 0;
 	//! Set only by the parser for `name := value` / `name => value` argument
 	//! syntax. Not serialized: the flag is consumed during binding (macro and
 	//! scalar-function argument classification) and irrelevant after.
 	bool is_named_parameter = false;
+	uint32_t macro_place = 0;
 };
 
 } // namespace duckdb

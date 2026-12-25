@@ -55,9 +55,9 @@ private:
 	                               MutableDateFormatMap &date_format_map);
 
 public:
-	unique_ptr<string> key;
+	std::unique_ptr<std::string> key;
 	bool initialized = false;
-	vector<JSONStructureDescription> descriptions;
+	std::vector<JSONStructureDescription> descriptions;
 	idx_t count;
 	idx_t null_count;
 };
@@ -82,10 +82,10 @@ public:
 
 	//! Map to children and children
 	json_key_map_t<idx_t> key_map;
-	vector<JSONStructureNode> children;
+	std::vector<JSONStructureNode> children;
 
 	//! Candidate types (if auto-detecting and type == LogicalTypeId::VARCHAR)
-	vector<LogicalTypeId> candidate_types;
+	std::vector<LogicalTypeId> candidate_types;
 
 	//! MIXED clears the timestamp candidates (VARCHAR): neither TIMESTAMPTZ nor TIMESTAMP is safe
 	TimestampOffsetState timestamp_offset_state = TimestampOffsetState::UNKNOWN;

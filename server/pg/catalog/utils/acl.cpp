@@ -48,6 +48,8 @@
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
 #include "pg/catalog/utils/columns.h"
 
+using irs::pg::kInvalidOid;
+
 namespace sdb::pg {
 namespace {
 
@@ -116,7 +118,7 @@ void PutId(std::string& out, std::string_view name) {
     out.append(name);
     return;
   }
-  out.append(duckdb::KeywordHelper::WriteQuotedAndEscaped(name, '"'));
+  duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, name, '"');
 }
 
 void PutRole(std::string& out, duckdb::idx_t role,

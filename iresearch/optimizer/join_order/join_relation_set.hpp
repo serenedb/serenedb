@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/optimizer/join_order/relation_index.hpp"
 
@@ -18,7 +18,7 @@ namespace duckdb {
 //! Set of relations, used in the join graph.
 struct JoinRelationSet {
 public:
-	JoinRelationSet(unsafe_unique_array<RelationIndex> relations, idx_t count);
+	JoinRelationSet(std::unique_ptr<RelationIndex[]> relations, idx_t count);
 
 public:
 	bool Empty() const;
@@ -26,7 +26,7 @@ public:
 	static bool Intersects(const JoinRelationSet &left, const JoinRelationSet &right);
 
 public:
-	unsafe_unique_array<RelationIndex> relations;
+	std::unique_ptr<RelationIndex[]> relations;
 	idx_t count;
 };
 
@@ -37,8 +37,8 @@ public:
 	//! Contains a node with a JoinRelationSet and child relations
 	// FIXME: this structure is inefficient, could use a bitmap for lookup instead (todo: profile)
 	struct JoinRelationTreeNode {
-		unique_ptr<JoinRelationSet> relation;
-		unordered_map<RelationIndex, unique_ptr<JoinRelationTreeNode>> children;
+		std::unique_ptr<JoinRelationSet> relation;
+		irs::containers::NodeHashMap<RelationIndex, std::unique_ptr<JoinRelationTreeNode>> children;
 	};
 
 public:
@@ -47,9 +47,9 @@ public:
 	//! Create or get a JoinRelationSet from a single node with the given index
 	JoinRelationSet &GetJoinRelation(RelationIndex index);
 	//! Create or get a JoinRelationSet from a set of relation bindings
-	JoinRelationSet &GetJoinRelation(const unordered_set<RelationIndex> &bindings);
+	JoinRelationSet &GetJoinRelation(const irs::containers::NodeHashSet<RelationIndex> &bindings);
 	//! Create or get a JoinRelationSet from a (sorted, duplicate-free!) list of relations
-	JoinRelationSet &GetJoinRelation(unsafe_unique_array<RelationIndex> relations, idx_t count);
+	JoinRelationSet &GetJoinRelation(std::unique_ptr<RelationIndex[]> relations, idx_t count);
 	//! Union two sets of relations together and create a new relation set
 	JoinRelationSet &Union(JoinRelationSet &left, JoinRelationSet &right);
 

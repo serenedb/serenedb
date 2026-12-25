@@ -2,6 +2,8 @@
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -16,33 +18,33 @@ public:
 			if (percentage == 0) {
 				return;
 			}
-			sample = make_uniq<ReservoirSamplePercentage>(allocator, percentage,
+			sample = std::make_unique<ReservoirSamplePercentage>(allocator, percentage,
 			                                              static_cast<int64_t>(options.seed.GetIndex()));
 		} else {
 			auto size = NumericCast<idx_t>(options.sample_size.GetValue<int64_t>());
 			if (size == 0) {
 				return;
 			}
-			sample = make_uniq<ReservoirSample>(allocator, size, static_cast<int64_t>(options.seed.GetIndex()));
+			sample = std::make_unique<ReservoirSample>(allocator, size, static_cast<int64_t>(options.seed.GetIndex()));
 		}
 	}
 
 	//! The lock for updating the global aggoregate state
 	//! Also used to update the global sample when percentages are used
-	mutex lock;
+	absl::Mutex lock;
 	//! The reservoir sample
-	unique_ptr<BlockingSample> sample;
+	std::unique_ptr<BlockingSample> sample;
 };
 
-unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<SampleGlobalSinkState>(Allocator::Get(context), *options);
+std::unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<SampleGlobalSinkState>(Allocator::Get(context), *options);
 }
 
 SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChunk &chunk,
                                              OperatorSinkInput &input) const {
 	auto &global_state = input.global_state.Cast<SampleGlobalSinkState>();
 	// Percentage only has a global sample.
-	lock_guard<mutex> glock(global_state.lock);
+	absl::MutexLock glock(global_state.lock);
 	if (!global_state.sample) {
 		// always gather full thread percentage
 		auto &allocator = Allocator::Get(context.client);
@@ -51,7 +53,7 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChun
 			if (percentage == 0) {
 				return SinkResultType::FINISHED;
 			}
-			global_state.sample = make_uniq<ReservoirSamplePercentage>(allocator, percentage,
+			global_state.sample = std::make_unique<ReservoirSamplePercentage>(allocator, percentage,
 			                                                           static_cast<int64_t>(options->seed.GetIndex()));
 		} else {
 			idx_t num_samples = options->sample_size.GetValue<idx_t>();
@@ -59,7 +61,7 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChun
 				return SinkResultType::FINISHED;
 			}
 			global_state.sample =
-			    make_uniq<ReservoirSample>(allocator, num_samples, static_cast<int64_t>(options->seed.GetIndex()));
+			    std::make_unique<ReservoirSample>(allocator, num_samples, static_cast<int64_t>(options->seed.GetIndex()));
 		}
 	}
 	global_state.sample->AddToReservoir(chunk);
@@ -81,13 +83,13 @@ SinkFinalizeType PhysicalReservoirSample::Finalize(Pipeline &pipeline, Event &ev
 //===--------------------------------------------------------------------===//
 class SampleGlobalSourceState : public GlobalSourceState {
 public:
-	atomic<idx_t> total_rows {0};
-	atomic<idx_t> rows_scanned {0};
-	atomic<bool> finished {false};
+	std::atomic<idx_t> total_rows {0};
+	std::atomic<idx_t> rows_scanned {0};
+	std::atomic<bool> finished {false};
 };
 
-unique_ptr<GlobalSourceState> PhysicalReservoirSample::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<SampleGlobalSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalReservoirSample::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<SampleGlobalSourceState>();
 }
 
 ProgressData PhysicalReservoirSample::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -99,7 +101,7 @@ ProgressData PhysicalReservoirSample::GetProgress(ClientContext &context, Global
 	if (total_rows == 0) {
 		return ProgressData {0.0, 1.0, false};
 	}
-	auto rows_scanned = MinValue<idx_t>(state.rows_scanned.load(std::memory_order_relaxed), total_rows);
+	auto rows_scanned = std::min<idx_t>(state.rows_scanned.load(std::memory_order_relaxed), total_rows);
 	return ProgressData {double(rows_scanned), double(total_rows), false};
 }
 
@@ -111,7 +113,7 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(ExecutionContext &cont
                                                           OperatorSourceInput &input) const {
 	auto &sink = this->sink_state->Cast<SampleGlobalSinkState>();
 	auto &state = input.global_state.Cast<SampleGlobalSourceState>();
-	lock_guard<mutex> glock(sink.lock);
+	absl::MutexLock glock(sink.lock);
 	if (!sink.sample) {
 		state.finished = true;
 		return SourceResultType::FINISHED;
@@ -133,9 +135,9 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(ExecutionContext &cont
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalReservoirSample::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["Sample Size"] = options->sample_size.ToString() + (options->is_percentage ? "%" : " rows");
+InsertionOrderPreservingMap<std::string> PhysicalReservoirSample::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Sample Size"] = absl::StrCat(options->sample_size.ToString(), options->is_percentage ? "%" : " rows");
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

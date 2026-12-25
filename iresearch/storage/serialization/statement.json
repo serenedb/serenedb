@@ -31,12 +31,12 @@
       {
         "id": 101,
         "name": "columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 102,
         "name": "expressions",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -54,7 +54,7 @@
       {
         "id": 101,
         "name": "indexed_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 102,
@@ -92,12 +92,12 @@
       {
         "id": 103,
         "name": "insert_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 104,
         "name": "expressions",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 105,

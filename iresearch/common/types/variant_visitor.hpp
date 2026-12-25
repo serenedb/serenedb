@@ -5,10 +5,12 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
+
+#include <absl/algorithm/container.h>
 
 #include <type_traits>
 
@@ -211,10 +213,10 @@ public:
 
 	// Non-void version
 	template <typename R = ReturnType, typename... Args>
-	static typename std::enable_if<!std::is_void<R>::value, vector<R>>::type
+	static typename std::enable_if<!std::is_void<R>::value, std::vector<R>>::type
 	VisitArrayItems(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &array_data,
 	                idx_t depth, Args &&...args) {
-		vector<R> array_items;
+		std::vector<R> array_items;
 		array_items.reserve(array_data.child_count);
 		for (idx_t i = 0; i < array_data.child_count; i++) {
 			auto values_index = variant.GetValuesIndex(row, array_data.children_idx + i);
@@ -236,9 +238,9 @@ public:
 
 	// Non-void version
 	template <typename R = ReturnType, typename... Args>
-	static std::enable_if_t<!std::is_void_v<R>, vector<R>> VisitArrayItems(const VariantNode &array, idx_t depth,
+	static std::enable_if_t<!std::is_void_v<R>, std::vector<R>> VisitArrayItems(const VariantNode &array, idx_t depth,
 	                                                                       Args &&...args) {
-		vector<R> array_items;
+		std::vector<R> array_items;
 		array_items.reserve(array.GetArrayChildren().size());
 		for (const auto &child : array.GetArrayChildren()) {
 			array_items.emplace_back(Visit(child, depth + 1, args...));
@@ -260,6 +262,7 @@ public:
 	                                                 const VariantNestedData &object_data, idx_t depth,
 	                                                 Args &&...args) {
 		child_list_t<ReturnType> object_items;
+		object_items.reserve(object_data.child_count);
 		for (idx_t i = 0; i < object_data.child_count; i++) {
 			auto values_index = variant.GetValuesIndex(row, object_data.children_idx + i);
 			auto val = Visit(variant, row, values_index, depth + 1, args...);
@@ -269,11 +272,10 @@ public:
 
 			object_items.emplace_back(key.GetString(), std::move(val));
 		}
-		std::stable_sort(
-		    object_items.begin(), object_items.end(),
-		    [](const std::pair<Identifier, ReturnType> &lhs, const std::pair<Identifier, ReturnType> &rhs) {
-			    return lhs.first.GetIdentifierName() < rhs.first.GetIdentifierName();
-		    });
+		absl::c_stable_sort(object_items, [](const std::pair<Identifier, ReturnType> &lhs,
+		                                     const std::pair<Identifier, ReturnType> &rhs) {
+			return lhs.first.GetIdentifierName() < rhs.first.GetIdentifierName();
+		});
 		return object_items;
 	}
 
@@ -319,7 +321,7 @@ private:
 		if (type_id == VariantLogicalType::BITSTRING) {
 			return Visitor::VisitBitstring(decoded_string, std::forward<Args>(args)...);
 		}
-		throw InternalException("String-backed variant type (%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("String-backed variant type (%s) not handled", magic_enum::enum_name(type_id));
 	}
 
 	template <typename... Args>
@@ -339,7 +341,7 @@ private:
 		if (type_id == VariantLogicalType::BITSTRING) {
 			return Visitor::VisitBitstring(value, std::forward<Args>(args)...);
 		}
-		throw InternalException("String-backed variant type (%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("String-backed variant type (%s) not handled", magic_enum::enum_name(type_id));
 	}
 
 	template <typename... Args>

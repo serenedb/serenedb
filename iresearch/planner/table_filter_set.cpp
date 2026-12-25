@@ -8,7 +8,7 @@
 namespace duckdb {
 
 TableFilterSet::ConstTableFilterIteratorEntry::ConstTableFilterIteratorEntry(
-    map<ProjectionIndex, unique_ptr<TableFilter>>::const_iterator it)
+    std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator it)
     : iterator(it) {
 }
 
@@ -21,7 +21,7 @@ const TableFilter &TableFilterSet::ConstTableFilterIteratorEntry::Filter() const
 }
 
 TableFilterSet::TableFilterIteratorEntry::TableFilterIteratorEntry(
-    map<ProjectionIndex, unique_ptr<TableFilter>>::iterator it)
+    std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator it)
     : iterator(it) {
 }
 
@@ -37,7 +37,7 @@ const TableFilter &TableFilterSet::TableFilterIteratorEntry::Filter() const {
 	return *iterator->second;
 }
 
-unique_ptr<TableFilter> TableFilterSet::TableFilterIteratorEntry::TakeFilter() {
+std::unique_ptr<TableFilter> TableFilterSet::TableFilterIteratorEntry::TakeFilter() {
 	return std::move(iterator->second);
 }
 
@@ -93,7 +93,7 @@ void TableFilterSet::RemoveFilterByColumnIndex(ProjectionIndex col_idx) {
 	filters.erase(col_idx);
 }
 
-void TableFilterSet::SetFilterByColumnIndex(ProjectionIndex col_idx, unique_ptr<TableFilter> filter) {
+void TableFilterSet::SetFilterByColumnIndex(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter) {
 	filters[col_idx] = std::move(filter);
 }
 
@@ -102,8 +102,8 @@ void TableFilterSet::ClearFilters() {
 	multi_column_filters.clear();
 }
 
-unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
-	auto copy = make_uniq<TableFilterSet>();
+std::unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
+	auto copy = std::make_unique<TableFilterSet>();
 	for (auto &it : filters) {
 		copy->filters.emplace(it.first, it.second->Cast<ExpressionFilter>().Copy());
 	}
@@ -118,7 +118,7 @@ static bool IsConjunctionAnd(const Expression &expr) {
 	return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
 }
 
-void TableFilterSet::PushFilter(ProjectionIndex col_idx, unique_ptr<TableFilter> filter) {
+void TableFilterSet::PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter) {
 	if (!col_idx.IsValid()) {
 		throw InternalException("Cannot push a filter over an invalid ProjectionIndex");
 	}
@@ -149,11 +149,11 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx, unique_ptr<TableFilter>
 		entry->second = std::move(filter);
 		return;
 	}
-	entry->second = make_uniq<ExpressionFilter>(make_uniq<BoundConjunctionExpression>(
+	entry->second = std::make_unique<ExpressionFilter>(std::make_unique<BoundConjunctionExpression>(
 	    ExpressionType::CONJUNCTION_AND, std::move(existing.expr), std::move(new_filter.expr)));
 }
 
-void TableFilterSet::PushMultiColumnFilter(unique_ptr<TableFilter> filter) {
+void TableFilterSet::PushMultiColumnFilter(std::unique_ptr<TableFilter> filter) {
 	const auto &expression_filter =
 	    ExpressionFilter::GetExpressionFilter(*filter, "TableFilterSet::PushMultiColumnFilter");
 	if (!expression_filter.expr || expression_filter.column_indexes.size() < 2) {
@@ -173,22 +173,62 @@ void TableFilterSet::PushMultiColumnFilter(unique_ptr<TableFilter> filter) {
 	multi_column_filters.push_back(std::move(filter));
 }
 
-const vector<unique_ptr<TableFilter>> &TableFilterSet::GetMultiColumnFilters() const {
+const std::vector<std::unique_ptr<TableFilter>> &TableFilterSet::GetMultiColumnFilters() const {
 	return multi_column_filters;
 }
 
+std::vector<std::shared_ptr<DynamicTableFilterSet>> DynamicTableFilterSet::AddDisjunction(ProjectionIndex column,
+                                                                                idx_t alternative_count) {
+	D_ASSERT(alternative_count > 1);
+	FilterDisjunction disjunction {column, {}};
+	disjunction.alternatives.reserve(alternative_count);
+	for (idx_t i = 0; i < alternative_count; i++) {
+		disjunction.alternatives.push_back(std::make_shared<DynamicTableFilterSet>());
+	}
+	disjunctions.push_back(std::move(disjunction));
+	return disjunctions.back().alternatives;
+}
+
+std::vector<std::reference_wrapper<DynamicTableFilterSet>> DynamicTableFilterSet::GetDisjunctionFilters() const {
+	std::vector<std::reference_wrapper<DynamicTableFilterSet>> result;
+	for (auto &disjunction : disjunctions) {
+		for (auto &alternative : disjunction.alternatives) {
+			result.push_back(*alternative);
+		}
+	}
+	return result;
+}
+
+std::unique_ptr<Expression> DynamicTableFilterSet::CopyColumnFilter(ProjectionIndex column) const {
+	absl::MutexLock l(lock);
+	auto conjunction = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	for (auto &entry : filters) {
+		auto filter = entry.second->TryGetFilterByColumnIndex(column);
+		if (filter) {
+			conjunction->GetChildrenMutable().push_back(filter->Cast<ExpressionFilter>().expr->Copy());
+		}
+	}
+	if (conjunction->GetChildren().empty()) {
+		return nullptr;
+	}
+	if (conjunction->GetChildren().size() == 1) {
+		return std::move(conjunction->GetChildrenMutable()[0]);
+	}
+	return std::move(conjunction);
+}
+
 void DynamicTableFilterSet::ClearFilters(const PhysicalOperator &op) {
-	lock_guard<mutex> l(lock);
+	absl::MutexLock l(lock);
 	filters.erase(op);
 }
 
 void DynamicTableFilterSet::PushFilter(const PhysicalOperator &op, ProjectionIndex column_index,
-                                       unique_ptr<TableFilter> filter) {
-	lock_guard<mutex> l(lock);
+                                       std::unique_ptr<TableFilter> filter) {
+	absl::MutexLock l(lock);
 	auto entry = filters.find(op);
 	optional_ptr<TableFilterSet> filter_ptr;
 	if (entry == filters.end()) {
-		auto filter_set = make_uniq<TableFilterSet>();
+		auto filter_set = std::make_unique<TableFilterSet>();
 		filter_ptr = filter_set.get();
 		filters[op] = std::move(filter_set);
 	} else {
@@ -198,16 +238,27 @@ void DynamicTableFilterSet::PushFilter(const PhysicalOperator &op, ProjectionInd
 }
 
 bool DynamicTableFilterSet::HasFilters() const {
-	lock_guard<mutex> l(lock);
-	return !filters.empty();
+	absl::MutexLock l(lock);
+	if (!filters.empty()) {
+		return true;
+	}
+	for (auto &disjunction : disjunctions) {
+		bool complete = true;
+		for (auto &alternative : disjunction.alternatives) {
+			complete &= alternative->HasFilters();
+		}
+		if (complete) {
+			return true;
+		}
+	}
+	return false;
 }
 
-unique_ptr<TableFilterSet>
+std::unique_ptr<TableFilterSet>
 DynamicTableFilterSet::GetFinalTableFilters(const PhysicalTableScan &scan,
                                             optional_ptr<TableFilterSet> existing_filters) const {
-	lock_guard<mutex> l(lock);
-	D_ASSERT(!filters.empty());
-	auto result = make_uniq<TableFilterSet>();
+	absl::MutexLock l(lock);
+	auto result = std::make_unique<TableFilterSet>();
 	if (existing_filters) {
 		for (auto &filter_entry : *existing_filters) {
 			result->PushFilter(filter_entry.GetIndex(), filter_entry.Filter().Cast<ExpressionFilter>().Copy());
@@ -220,6 +271,21 @@ DynamicTableFilterSet::GetFinalTableFilters(const PhysicalTableScan &scan,
 	for (auto &entry : filters) {
 		for (auto &filter_entry : *entry.second) {
 			result->PushFilter(filter_entry.GetIndex(), filter_entry.Filter().Cast<ExpressionFilter>().Copy());
+		}
+	}
+	for (auto &group : disjunctions) {
+		auto disjunction = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+		bool complete = true;
+		for (auto &alternative : group.alternatives) {
+			auto expression = alternative->CopyColumnFilter(group.column);
+			if (!expression) {
+				complete = false;
+				break;
+			}
+			disjunction->GetChildrenMutable().push_back(std::move(expression));
+		}
+		if (complete) {
+			result->PushFilter(group.column, std::make_unique<ExpressionFilter>(std::move(disjunction)));
 		}
 	}
 	if (!result->HasFilters() && !result->HasMultiColumnFilters()) {

@@ -21,11 +21,6 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 
 #include <absl/algorithm/container.h>
-#include <faiss/Clustering.h>
-#include <faiss/IndexFlat.h>
-#include <faiss/SuperKMeans.h>
-#include <faiss/VectorTransform.h>
-#include <faiss/utils/distances.h>
 
 #include <algorithm>
 #include <cmath>
@@ -34,19 +29,13 @@
 #include <limits>
 
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/kmeans.hpp"
+#include "iresearch/formats/ivf/knn.hpp"
+#include "iresearch/formats/ivf/random.hpp"
+#include "iresearch/index/vector_kernels.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/blas.hpp"
 #include "iresearch/utils/dispatch.hpp"
-
-extern "C" {
-
-int ssyrk_(const char* uplo, const char* trans, const int* n, const int* k,
-           const float* alpha, const float* a, const int* lda,
-           const float* beta, float* c, const int* ldc);
-
-int ssyevd_(const char* jobz, const char* uplo, const int* n, float* a,
-            const int* lda, float* w, float* work, const int* lwork, int* iwork,
-            const int* liwork, int* info);
-}
 
 namespace irs {
 namespace {
@@ -54,53 +43,166 @@ namespace {
 constexpr uint32_t kSuperKMeansMinD = 32;
 constexpr uint32_t kSuperKMeansMinK = 512;
 constexpr uint32_t kSuperKMeansSphericalMinK = 4096;
+constexpr uint32_t kMaxPointsPerCentroid = 256;
+constexpr int kQrBlock = 32;
 
-void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
-                               uint32_t nredo, uint32_t seed, size_t n,
-                               uint32_t k) {
-  cp.niter = static_cast<int>(niter);
-  cp.nredo = static_cast<int>(nredo);
-  cp.seed = static_cast<int>(seed);
-  cp.min_points_per_centroid = 1;
-  cp.max_points_per_centroid = std::max<int>(cp.max_points_per_centroid,
-                                             static_cast<int>((n + k - 1) / k));
-  cp.check_input_data_for_NaNs = false;
-}
-
-std::vector<float> RunSuperKMeans(const float* data, size_t n, uint32_t k,
-                                  uint32_t d, uint32_t seed, uint32_t niter,
-                                  uint32_t nredo,
-                                  const float* rotation = nullptr) {
-  faiss::SuperKMeansParameters cp;
-  ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
-  cp.rotation = rotation;
-  faiss::SuperKMeans kmeans(static_cast<int>(d), static_cast<int>(k), cp);
-  kmeans.train(static_cast<faiss::idx_t>(n), data);
-  return std::move(kmeans.centroids);
-}
-
-std::vector<float> RunLloyd(const float* data, size_t n, uint32_t k, uint32_t d,
-                            uint32_t seed, uint32_t niter, uint32_t nredo,
-                            bool spherical = false) {
-  faiss::ClusteringParameters cp;
-  ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
-  cp.spherical = spherical;
-  faiss::Clustering clus(static_cast<int>(d), static_cast<int>(k), cp);
-  if (spherical) {
-    faiss::IndexFlatIP index(static_cast<int>(d));
-    clus.train(static_cast<faiss::idx_t>(n), data, index);
-  } else {
-    faiss::IndexFlatL2 index(static_cast<int>(d));
-    clus.train(static_cast<faiss::idx_t>(n), data, index);
-  }
-  return std::move(clus.centroids);
+KMeansParams MakeKMeansParams(uint32_t niter, uint32_t nredo, uint32_t seed,
+                              size_t n, uint32_t k) {
+  return {
+    .niter = niter,
+    .nredo = nredo,
+    .seed = static_cast<int32_t>(seed),
+    .max_points_per_centroid = std::max<uint32_t>(
+      kMaxPointsPerCentroid, static_cast<uint32_t>((n + k - 1) / k)),
+  };
 }
 
 bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
   return d >= kSuperKMeansMinD && k >= min_k;
 }
 
+float& MatAt(float* a, int lda, int i, int j) noexcept {
+  return a[i + static_cast<size_t>(j) * lda];
+}
+
+void Gemm(const char* ta, const char* tb, int m, int n, int k, float alpha,
+          const float* a, int lda, const float* b, int ldb, float beta,
+          float* c, int ldc) {
+  sgemm_(ta, tb, &m, &n, &k, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
+}
+
 }  // namespace
+
+void MatrixQr(int m, int n, float* a) {
+  SDB_ASSERT(m >= n);
+  const int lda = m;
+  std::vector<float> tau(n, 0.0f);
+  std::vector<float> vp;
+  std::vector<float> g(static_cast<size_t>(kQrBlock) * kQrBlock);
+  std::vector<float> t(static_cast<size_t>(kQrBlock) * kQrBlock);
+  std::vector<float> w;
+  std::vector<float> tw;
+  const auto build_vt = [&](int kb, int ib) {
+    const int rows = m - kb;
+    vp.assign(static_cast<size_t>(rows) * ib, 0.0f);
+    for (int c = 0; c < ib; ++c) {
+      vp[c + static_cast<size_t>(c) * rows] = 1.0f;
+      for (int r = c + 1; r < rows; ++r) {
+        vp[r + static_cast<size_t>(c) * rows] = MatAt(a, lda, kb + r, kb + c);
+      }
+    }
+    Gemm("T", "N", ib, ib, rows, 1.0f, vp.data(), rows, vp.data(), rows, 0.0f,
+         g.data(), ib);
+    std::fill_n(t.begin(), static_cast<size_t>(ib) * ib, 0.0f);
+    for (int c = 0; c < ib; ++c) {
+      const float tc = tau[kb + c];
+      t[c + static_cast<size_t>(c) * ib] = tc;
+      if (c > 0 && tc != 0.0f) {
+        for (int r = 0; r < c; ++r) {
+          float acc = 0.0f;
+          for (int s = r; s < c; ++s) {
+            acc += t[r + static_cast<size_t>(s) * ib] *
+                   (-tc * g[s + static_cast<size_t>(c) * ib]);
+          }
+          t[r + static_cast<size_t>(c) * ib] = acc;
+        }
+      }
+    }
+  };
+  for (int kb = 0; kb < n; kb += kQrBlock) {
+    const int ib = std::min(kQrBlock, n - kb);
+    for (int k = kb; k < kb + ib; ++k) {
+      const float alpha = MatAt(a, lda, k, k);
+      float xnorm2 = 0.0f;
+      for (int i = k + 1; i < m; ++i) {
+        const float v = MatAt(a, lda, i, k);
+        xnorm2 += v * v;
+      }
+      if (xnorm2 == 0.0f) {
+        continue;
+      }
+      const float norm_x = std::sqrt(alpha * alpha + xnorm2);
+      const float beta = (alpha >= 0.0f) ? -norm_x : norm_x;
+      tau[k] = (beta - alpha) / beta;
+      const float inv = 1.0f / (alpha - beta);
+      for (int i = k + 1; i < m; ++i) {
+        MatAt(a, lda, i, k) *= inv;
+      }
+      MatAt(a, lda, k, k) = beta;
+      for (int j = k + 1; j < kb + ib; ++j) {
+        float dot = MatAt(a, lda, k, j);
+        for (int i = k + 1; i < m; ++i) {
+          dot += MatAt(a, lda, i, k) * MatAt(a, lda, i, j);
+        }
+        const float f = tau[k] * dot;
+        MatAt(a, lda, k, j) -= f;
+        for (int i = k + 1; i < m; ++i) {
+          MatAt(a, lda, i, j) -= f * MatAt(a, lda, i, k);
+        }
+      }
+    }
+    const int ncol = n - (kb + ib);
+    if (ncol > 0) {
+      const int rows = m - kb;
+      build_vt(kb, ib);
+      float* c = a + kb + static_cast<size_t>(kb + ib) * lda;
+      w.assign(static_cast<size_t>(ib) * ncol, 0.0f);
+      tw.assign(static_cast<size_t>(ib) * ncol, 0.0f);
+      Gemm("T", "N", ib, ncol, rows, 1.0f, vp.data(), rows, c, lda, 0.0f,
+           w.data(), ib);
+      Gemm("T", "N", ib, ncol, ib, 1.0f, t.data(), ib, w.data(), ib, 0.0f,
+           tw.data(), ib);
+      Gemm("N", "N", rows, ncol, ib, -1.0f, vp.data(), rows, tw.data(), ib,
+           1.0f, c, lda);
+    }
+  }
+  std::vector<float> q(static_cast<size_t>(m) * n, 0.0f);
+  for (int j = 0; j < n; ++j) {
+    q[j + static_cast<size_t>(j) * m] = 1.0f;
+  }
+  const int last_kb = ((n - 1) / kQrBlock) * kQrBlock;
+  for (int kb = last_kb; kb >= 0; kb -= kQrBlock) {
+    const int ib = std::min(kQrBlock, n - kb);
+    const int rows = m - kb;
+    build_vt(kb, ib);
+    float* qsub = q.data() + kb;
+    w.assign(static_cast<size_t>(ib) * n, 0.0f);
+    tw.assign(static_cast<size_t>(ib) * n, 0.0f);
+    Gemm("T", "N", ib, n, rows, 1.0f, vp.data(), rows, qsub, m, 0.0f, w.data(),
+         ib);
+    Gemm("N", "N", ib, n, ib, 1.0f, t.data(), ib, w.data(), ib, 0.0f, tw.data(),
+         ib);
+    Gemm("N", "N", rows, n, ib, -1.0f, vp.data(), rows, tw.data(), ib, 1.0f,
+         qsub, m);
+  }
+  absl::c_copy(q, a);
+}
+
+void ApplyRotation(const float* rotation, size_t d, size_t n, const float* in,
+                   float* out) {
+  const float one = 1.f;
+  const float zero = 0.f;
+  const auto di = static_cast<int>(d);
+  const auto ni = static_cast<int>(n);
+  if (n == 1) {
+    const int inc = 1;
+    sgemv_("Transposed", &di, &di, &one, rotation, &di, in, &inc, &zero, out,
+           &inc);
+    return;
+  }
+  sgemm_("Transposed", "Not transposed", &di, &ni, &di, &one, rotation, &di, in,
+         &di, &zero, out, &di);
+}
+
+void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
+                             const float* in, float* out) {
+  const float one = 1.f;
+  const float zero = 0.f;
+  const auto di = static_cast<int>(d);
+  const auto ni = static_cast<int>(n);
+  sgemm_("Not", "Not", &di, &ni, &di, &one, rotation, &di, in, &di, &zero, out,
+         &di);
+}
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo) {
@@ -119,19 +221,16 @@ bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
 }
 
 std::vector<float> MakeRotation(uint32_t d, uint32_t seed) {
-  faiss::RandomRotationMatrix rotation(static_cast<int>(d),
-                                       static_cast<int>(d));
-  rotation.init(static_cast<int>(seed));
-  return std::move(rotation.A);
+  std::vector<float> rotation(size_t{d} * d);
+  RandomNormal(rotation, static_cast<int32_t>(seed));
+  MatrixQr(static_cast<int>(d), static_cast<int>(d), rotation.data());
+  return rotation;
 }
 
-faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
+std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   SDB_ASSERT(d);
   SDB_ASSERT(n != 0);
   const auto dim = static_cast<int>(d);
-  faiss::PCAMatrix pca{dim, dim, /*eigen_power=*/0.f,
-                       /*random_rotation=*/false};
-  pca.have_bias = false;
   std::vector<double> mean(d);
   for (size_t i = 0; i < n; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
@@ -161,20 +260,18 @@ faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   ssyevd_("V", "U", &dim, cov.data(), &dim, eigenvalues.data(), work.data(),
           &lwork, iwork.data(), &liwork, &info);
   SDB_ENSURE(info == 0, "ssyevd failed: ", info);
-  pca.A.resize(size_t{d} * d);
+  std::vector<float> rotation(size_t{d} * d);
   for (uint32_t i = 0; i < d; ++i) {
     std::copy_n(cov.data() + size_t{d - 1 - i} * d, d,
-                pca.A.data() + size_t{i} * d);
+                rotation.data() + size_t{i} * d);
   }
-  pca.is_trained = true;
-  pca.is_orthonormal = true;
-  return pca;
+  return rotation;
 }
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d) {
   for (uint32_t i = 0; i < d; ++i) {
-    out[i] = duckdb::InnerProductOp::Operation(rotation + size_t{i} * d, in, d);
+    out[i] = InnerProduct(rotation + size_t{i} * d, in, d);
   }
 }
 
@@ -251,10 +348,13 @@ std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
   const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
   k = static_cast<uint32_t>(std::min<size_t>(k, n));
   const bool angular = VectorMetricIsAngular(metric);
+  auto params = MakeKMeansParams(niter, nredo, seed, n, k);
   if (!use_skm) {
-    return RunLloyd(data, n, k, d, seed, niter, nredo, /*spherical=*/angular);
+    params.spherical = angular;
+    params.inner_product = angular;
+    return TrainLloyd(data, n, d, k, params);
   }
-  auto centroids = RunSuperKMeans(data, n, k, d, seed, niter, nredo, rotation);
+  auto centroids = TrainSuperKMeans(data, n, d, k, params, rotation);
   if (angular) {
     NormalizeRows(centroids.data(), centroids.size() / d, d);
   }
@@ -296,11 +396,9 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
     std::vector<float> distances(n);
     if constexpr (Metric == VectorMetric::InnerProduct ||
                   Metric == VectorMetric::Cosine) {
-      faiss::knn_inner_product(data, centroids, d, n, k, 1, distances.data(),
-                               indexes.data());
+      NearestIP(data, n, centroids, k, d, distances.data(), indexes.data());
     } else {
-      faiss::knn_L2sqr(data, centroids, d, n, k, 1, distances.data(),
-                       indexes.data());
+      NearestL2(data, n, centroids, k, d, distances.data(), indexes.data());
     }
     for (size_t i = 0; i < n; ++i) {
       out[base + i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
@@ -328,7 +426,7 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
   SDB_ASSERT(perm.empty() || perm.size() == n);
   SDB_ASSERT(gathered.empty() || gathered.size() == n);
   if (n == 0 || k == 0) {
-    std::fill(ids.begin(), ids.end(), 0);
+    absl::c_fill(ids, 0);
     return;
   }
   std::vector<uint32_t> assign;

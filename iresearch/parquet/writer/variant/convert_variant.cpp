@@ -54,7 +54,7 @@ static void MarkTypedValueShreddingGroupsRequired(ColumnWriter &typed_value) {
 	}
 }
 
-idx_t VariantColumnWriter::FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) {
+idx_t VariantColumnWriter::FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) {
 	idx_t schema_idx = schemas.size();
 
 	auto &schema = Schema();
@@ -139,7 +139,7 @@ static LogicalType GetParquetVariantType(optional_ptr<LogicalType> shredding = n
 	return LogicalType::STRUCT(std::move(children)).WithAlias("PARQUET_VARIANT");
 }
 
-static unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -158,7 +158,7 @@ static unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
 			                      expr_return_type);
 		}
 		auto type_str = input.GetNonNullConstant(1);
-		auto shredded_type = TransformStringToLogicalType(type_str.GetValue<string>(), context);
+		auto shredded_type = TransformStringToLogicalType(StringValue::Get(type_str), context);
 		bound_function.SetReturnType(GetParquetVariantType(shredded_type));
 	} else {
 		bound_function.SetReturnType(GetParquetVariantType());

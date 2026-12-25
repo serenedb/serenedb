@@ -22,6 +22,9 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string>
@@ -30,9 +33,9 @@
 #include "catalog/catalog.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/subscription_engine.h"
+
+using irs::pg::OID;
 
 namespace sdb::pg {
 namespace {
@@ -50,7 +53,7 @@ struct SubscriptionStats {
 };
 
 void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
-  const auto text = FormatLsn(lsn);
+  const auto text = irs::pg::FormatLsn(lsn);
   writer.WriteValue(duckdb::string_t::Unsafe(text));
 }
 
@@ -76,6 +79,7 @@ void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
     const auto subid = subids[row];
     if (!subid.IsValid()) {
+      irs::containers::ReserveMore(rows, runtime.size());
       for (const auto& [id, worker] : runtime) {
         rows.emplace_back(Worker{.subid = id, .runtime = worker});
       }
@@ -120,10 +124,10 @@ void WriteWorkers(std::span<const Worker> rows, duckdb::DataChunk& output) {
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> WorkersBind(
+std::unique_ptr<duckdb::FunctionData> WorkersBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(duckdb::Identifier{name});
     types.emplace_back(std::move(type));
@@ -138,7 +142,7 @@ duckdb::unique_ptr<duckdb::FunctionData> WorkersBind(
   add("latest_end_lsn", duckdb::LogicalType::VARCHAR);
   add("latest_end_time", duckdb::LogicalType::TIMESTAMP_TZ);
   add("worker_type", duckdb::LogicalType::VARCHAR);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 void LoadStats(duckdb::ClientContext&, duckdb::DataChunk& input,
@@ -201,10 +205,10 @@ void WriteStats(std::span<const std::optional<SubscriptionStats>> rows,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> StatsBind(
+std::unique_ptr<duckdb::FunctionData> StatsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("subid");
   types.emplace_back(OID());
   for (const std::string_view name :
@@ -217,7 +221,7 @@ duckdb::unique_ptr<duckdb::FunctionData> StatsBind(
   }
   names.emplace_back("stats_reset");
   types.emplace_back(duckdb::LogicalType::TIMESTAMP_TZ);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 struct OriginStatusState final : duckdb::GlobalTableFunctionState {
@@ -225,10 +229,10 @@ struct OriginStatusState final : duckdb::GlobalTableFunctionState {
   size_t next = 0;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> OriginStatusBind(
+std::unique_ptr<duckdb::FunctionData> OriginStatusBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("local_id");
   types.emplace_back(OID());
   names.emplace_back("external_id");
@@ -237,12 +241,12 @@ duckdb::unique_ptr<duckdb::FunctionData> OriginStatusBind(
   types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("local_lsn");
   types.emplace_back(duckdb::LogicalType::VARCHAR);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> OriginStatusInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> OriginStatusInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
-  auto state = duckdb::make_uniq<OriginStatusState>();
+  auto state = std::make_unique<OriginStatusState>();
   state->origins = ReplicationOrigins(context);
   return state;
 }
@@ -268,12 +272,12 @@ void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     WriteLsn(local, 0);
   }
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace
 
-void RegisterSubscriptionFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   duckdb::TableFunction workers{"pg_stat_get_subscription",
                                 {OID()},

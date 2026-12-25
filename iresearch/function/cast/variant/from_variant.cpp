@@ -9,11 +9,14 @@
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception/conversion_exception.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -25,7 +28,7 @@ public:
 	    : variant(variant_format), client(client), json_writer(client) {
 	}
 
-	optional<Value> TryCastAs(const Value &value, const LogicalType &target_type, string *error_message = nullptr,
+	std::optional<Value> TryCastAs(const Value &value, const LogicalType &target_type, std::string *error_message = nullptr,
 	                          bool strict = false) {
 		if (client) {
 			return value.TryCastAs(*client, target_type, error_message, strict);
@@ -39,7 +42,7 @@ public:
 	//! The optional client to use for casting
 	optional_ptr<ClientContext> client;
 	//! If unsuccessful - the error of the conversion
-	string error;
+	std::string error;
 	VariantJSONWriter json_writer;
 };
 
@@ -72,8 +75,8 @@ public:
 	explicit ToVariantCastData(optional_ptr<ClientContext> client) : client(client) {
 	}
 
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<ToVariantCastData>(client);
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<ToVariantCastData>(client);
 	}
 
 public:
@@ -88,9 +91,9 @@ public:
 
 static bool FinalizeErrorMessage(FromVariantConversionData &conversion_data, Vector &result,
                                  CastParameters &parameters) {
-	auto conversion_error = StringUtil::Format("%s to '%s'", conversion_data.error, result.GetType().ToString());
+	auto conversion_error = absl::StrCat(conversion_data.error, " to '", result.GetType().ToString(), "'");
 	if (parameters.error_message) {
-		*parameters.error_message = conversion_error;
+		*parameters.error_message = std::move(conversion_error);
 		return false;
 	}
 	throw ConversionException(conversion_error);
@@ -102,10 +105,10 @@ static bool FinalizeErrorMessage(FromVariantConversionData &conversion_data, Vec
 struct VariantBooleanConversion {
 	using type = bool;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, bool &ret,
-	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
+	                    const EmptyConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != VariantLogicalType::BOOL_FALSE && type_id != VariantLogicalType::BOOL_TRUE) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
 			}
 			return false;
 		}
@@ -119,10 +122,10 @@ template <class T, VariantLogicalType TYPE_ID>
 struct VariantDirectConversion {
 	using type = T;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
+	                    const EmptyConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
 			}
 			return false;
 		}
@@ -131,16 +134,14 @@ struct VariantDirectConversion {
 	}
 
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const StringConversionPayload &payload, string &error) {
+	                    const StringConversionPayload &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto length = VarintDecode<idx_t>(ptr);
-		ret = StringVector::AddStringOrBlob(payload.vec, reinterpret_cast<const char *>(ptr), length);
+		ret = StringVector::CopyBlob(payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
 		return true;
 	}
 };
@@ -151,22 +152,19 @@ struct VariantDecimalConversion {
 	using type = T;
 	static constexpr VariantLogicalType TYPE_ID = VariantLogicalType::DECIMAL;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const DecimalConversionPayloadFromVariant &payload, string &error) {
+	                    const DecimalConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto width = VarintDecode<idx_t>(ptr);
-		auto scale = VarintDecode<idx_t>(ptr);
-
-		if (width != payload.width || scale != payload.scale) {
-			error = StringUtil::Format("Can't convert from VARIANT(DECIMAL(%d, %d))", width, scale);
+		const auto decimal = VariantUtils::DecodeDecimalData(value + byte_offset);
+		if (decimal.width != payload.width || decimal.scale != payload.scale) {
+			error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", decimal.width, ", ", decimal.scale, "))");
 			return false;
 		}
-		ret = Load<T>(ptr);
+		ret = Load<T>(decimal.value_ptr);
 		return true;
 	}
 };
@@ -207,8 +205,8 @@ static bool CastVariantToPrimitive(FromVariantConversionData &conversion_data, V
 			auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant, row_index, sel[i]);
 			auto cast_value = conversion_data.TryCastAs(value, target_type, nullptr, true);
 			if (!cast_value) {
-				conversion_data.error = StringUtil::Format("Can't convert VARIANT(%s) value '%s'",
-				                                           EnumUtil::ToString(type_id), value.ToString());
+				conversion_data.error = absl::StrCat("Can't convert VARIANT(", magic_enum::enum_name(type_id),
+				                                     ") value '", value.ToString(), "'");
 				cast_value = Value(target_type);
 				all_valid = false;
 			}
@@ -232,7 +230,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 
 static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vector &result, const SelectionVector &sel,
                                  idx_t offset, idx_t count, optional_idx row) {
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	const array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -248,9 +246,9 @@ static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vec
 	const auto collection_result = VariantUtils::CollectNestedData(conversion_data.variant, VariantLogicalType::ARRAY,
 	                                                               sel, count, row, offset, child_data, validity);
 	if (!collection_result.success) {
-		conversion_data.error =
-		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		conversion_data.error = absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
+		                                     magic_enum::enum_name(collection_result.wrong_type),
+		                                     ") instead, can't convert");
 		return false;
 	}
 	idx_t total_children = 0;
@@ -305,7 +303,7 @@ static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vec
 
 static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Vector &result,
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	const array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -321,9 +319,9 @@ static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Ve
 	auto collection_result = VariantUtils::CollectNestedData(conversion_data.variant, VariantLogicalType::ARRAY, sel,
 	                                                         count, row, offset, child_data, validity);
 	if (!collection_result.success) {
-		conversion_data.error =
-		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		conversion_data.error = absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
+		                                     magic_enum::enum_name(collection_result.wrong_type),
+		                                     ") instead, can't convert");
 		return false;
 	}
 
@@ -334,9 +332,8 @@ static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Ve
 			continue;
 		}
 		if (child_data_entry.child_count != array_size) {
-			conversion_data.error =
-			    StringUtil::Format("Array size '%d' was expected, found '%d', can't convert VARIANT", array_size,
-			                       child_data_entry.child_count);
+			conversion_data.error = absl::StrCat("Array size '", array_size, "' was expected, found '",
+			                                     child_data_entry.child_count, "', can't convert VARIANT");
 			return false;
 		}
 	}
@@ -368,7 +365,7 @@ static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Ve
 static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, Vector &result,
                                    const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -384,9 +381,9 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
 	auto collection_result = VariantUtils::CollectNestedData(conversion_data.variant, VariantLogicalType::OBJECT, sel,
 	                                                         count, row, offset, child_data, validity);
 	if (!collection_result.success) {
-		conversion_data.error =
-		    StringUtil::Format("Expected to find VARIANT(OBJECT), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		conversion_data.error = absl::StrCat("Expected to find VARIANT(OBJECT), found VARIANT(",
+		                                     magic_enum::enum_name(collection_result.wrong_type),
+		                                     ") instead, can't convert");
 		return false;
 	}
 
@@ -433,9 +430,9 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
 			auto row_index = row.IsValid() ? row.GetIndex() : nested_index.GetIndex();
 			auto object_keys =
 			    VariantUtils::GetObjectKeys(conversion_data.variant, row_index, child_data[nested_index.GetIndex()]);
-			std::sort(object_keys.begin(), object_keys.end());
-			conversion_data.error = StringUtil::Format("VARIANT(OBJECT(%s)) is missing key '%s'",
-			                                           StringUtil::Join(object_keys, ","), component.key);
+			absl::c_sort(object_keys);
+			conversion_data.error = absl::StrCat("VARIANT(OBJECT(", absl::StrJoin(object_keys, ","),
+			                                     ")) is missing key '", component.key, "'");
 			return false;
 		}
 		//! Now cast all the values we found to the target type
@@ -451,7 +448,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
 static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Vector &result,
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr child_data(owned_child_data.get(), count);
 
 	auto &result_validity = FlatVector::ValidityMutable(result);
@@ -465,9 +462,9 @@ static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Ve
 	auto collection_result = VariantUtils::CollectNestedData(conversion_data.variant, VariantLogicalType::ARRAY, sel,
 	                                                         count, row, offset, child_data, validity);
 	if (!collection_result.success) {
-		conversion_data.error =
-		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		conversion_data.error = absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
+		                                     magic_enum::enum_name(collection_result.wrong_type),
+		                                     ") instead, can't convert");
 		return false;
 	}
 
@@ -499,7 +496,7 @@ static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Ve
 		                              child_data, validity, count);
 		if (lookup_validity.CanHaveNull()) {
 			conversion_data.error =
-			    StringUtil::Format("VARIANT(ARRAY) is missing element at index %d, can't convert to TUPLE", child_idx);
+			    absl::StrCat("VARIANT(ARRAY) is missing element at index ", child_idx, ", can't convert to TUPLE");
 			return false;
 		}
 		//! Now cast all the values we found to the target type
@@ -585,7 +582,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 			return false;
 		}
 		default: {
-			error = StringUtil::Format("Nested type: '%s' not handled, can't convert VARIANT", target_type.ToString());
+			error = absl::StrCat("Nested type: '", target_type.ToString(), "' not handled, can't convert VARIANT");
 			for (idx_t i = 0; i < count; i++) {
 				FlatVector::SetNull(result, offset + i, true);
 			}
@@ -718,7 +715,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 				                                                                   count, row, decimal_payload);
 			default:
 				throw NotImplementedException("Can't convert VARIANT to DECIMAL value of physical type: %s",
-				                              EnumUtil::ToString(physical_type));
+				                              magic_enum::enum_name(physical_type));
 			};
 		}
 		case LogicalTypeId::TIME:
@@ -805,7 +802,7 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 	}
 	FromVariantConversionData conversion_data(variant_format, client);
 
-	reference<const SelectionVector> sel(*ConstantVector::ZeroSelectionVector());
+	std::reference_wrapper<const SelectionVector> sel(*ConstantVector::ZeroSelectionVector());
 	SelectionVector zero_sel;
 	if (count >= STANDARD_VECTOR_SIZE) {
 		zero_sel.Initialize(count);
@@ -827,7 +824,7 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput &input, const LogicalType &source,
                                               const LogicalType &target) {
-	auto cast_data = make_uniq<ToVariantCastData>(input.context);
+	auto cast_data = std::make_unique<ToVariantCastData>(input.context);
 	D_ASSERT(source.id() == LogicalTypeId::VARIANT);
 	switch (target.id()) {
 	case LogicalTypeId::BOOLEAN:

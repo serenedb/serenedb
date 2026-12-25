@@ -42,8 +42,8 @@ private:
 	VectorIterator<list_entry_t> entries;
 	const Vector &keys;
 	VectorValidityIterator key_validity;
-	unique_ptr<Vector> sort_key_data;
-	unique_ptr<VectorIterator<string_t>> sort_keys;
+	std::unique_ptr<Vector> sort_key_data;
+	std::unique_ptr<VectorIterator<string_t>> sort_keys;
 	absl::flat_hash_set<string_t, StringHash, StringEquality> seen;
 };
 

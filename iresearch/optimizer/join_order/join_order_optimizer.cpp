@@ -2,7 +2,7 @@
 
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
 #include "iresearch/optimizer/join_order/cost_model.hpp"
@@ -10,26 +10,25 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-static optional<RelationStats> CombineReorderableStats(const vector<ColumnBinding> &bindings,
-                                                       const vector<RelationStats> &relation_stats) {
+static std::optional<RelationStats> CombineReorderableStats(const std::vector<ColumnBinding> &bindings,
+                                                       const std::vector<RelationStats> &relation_stats) {
 	RelationStats result;
 	result.cardinality = 0;
 	result.stats_initialized = true;
-	string table_name;
+	std::string table_name;
 	for (auto &stats : relation_stats) {
 		if (!stats.stats_initialized) {
 			return {};
 		}
-		result.cardinality = MaxValue(result.cardinality, stats.cardinality);
-		if (!table_name.empty()) {
-			table_name += " joined with ";
-		}
-		table_name += stats.table_name.GetIdentifierName();
+		result.cardinality = std::max(result.cardinality, stats.cardinality);
+		absl::StrAppend(&table_name, table_name.empty() ? "" : " joined with ", stats.table_name.GetIdentifierName());
 	}
 	result.table_name = Identifier(std::move(table_name));
-	vector<RelationColumnLookup> lookups;
+	std::vector<RelationColumnLookup> lookups;
 	lookups.reserve(relation_stats.size());
 	for (auto &stats : relation_stats) {
 		lookups.emplace_back(stats);
@@ -52,10 +51,10 @@ static optional<RelationStats> CombineReorderableStats(const vector<ColumnBindin
 }
 
 JoinOrderOptimizer::JoinOrderOptimizer(ClientContext &context)
-    : JoinOrderOptimizer(context, make_shared_ptr<CTEScopes>()) {
+    : JoinOrderOptimizer(context, std::make_shared<CTEScopes>()) {
 }
 
-JoinOrderOptimizer::JoinOrderOptimizer(ClientContext &context, shared_ptr<CTEScopes> cte_scopes_p)
+JoinOrderOptimizer::JoinOrderOptimizer(ClientContext &context, std::shared_ptr<CTEScopes> cte_scopes_p)
     : context(context), cte_scopes(std::move(cte_scopes_p)), query_graph_manager(context),
       recursive_cte_indexes(cte_scopes->recursive_cte_indexes) {
 }
@@ -66,7 +65,7 @@ JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
 	return child_optimizer;
 }
 
-unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(unique_ptr<LogicalOperator> plan,
+std::unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(std::unique_ptr<LogicalOperator> plan,
                                                          optional_ptr<RelationStats> stats) {
 	StackDepth::Check();
 
@@ -79,7 +78,7 @@ unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(unique_ptr<LogicalOpera
 
 	// get relation_stats here since the reconstruction process will move all relations.
 	auto relation_stats = query_graph_manager.relation_manager.GetRelationStats();
-	unique_ptr<LogicalOperator> new_logical_plan = nullptr;
+	std::unique_ptr<LogicalOperator> new_logical_plan = nullptr;
 
 	if (reorderable) {
 		// query graph now has filters and relations
@@ -114,7 +113,7 @@ unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(unique_ptr<LogicalOpera
 	if (stats) {
 		auto new_stats = query_graph_manager.relation_manager.HasCompleteStats()
 		                     ? CombineReorderableStats(new_logical_plan->GetColumnBindings(), relation_stats)
-		                     : optional<RelationStats>();
+		                     : std::optional<RelationStats>();
 		if (new_stats) {
 			new_stats->cardinality = new_logical_plan->EstimateCardinality(context);
 			*stats = std::move(*new_stats);

@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
+#include "iresearch/function/aggregate_frame_kernels.hpp"
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -37,7 +38,7 @@ struct FrameDelta {
 };
 
 //! The half-open ranges of frame boundary values relative to the current row
-using FrameStats = array<FrameDelta, 2>;
+using FrameStats = std::array<FrameDelta, 2>;
 
 //! The partition data for custom window functions
 //! Note that if the inputs is nullptr then the column count is 0,
@@ -45,7 +46,7 @@ using FrameStats = array<FrameDelta, 2>;
 class ColumnDataCollection;
 struct WindowPartitionInput {
 	WindowPartitionInput(ExecutionContext &context, const ColumnDataCollection *inputs, const idx_t count,
-	                     const vector<column_t> &column_ids, const vector<bool> &all_valid,
+	                     const std::vector<column_t> &column_ids, const std::vector<bool> &all_valid,
 	                     const ValidityMask &filter_mask, const FrameStats &stats, InterruptState &interrupt_state)
 	    : context(context), inputs(inputs), count(count), column_ids(column_ids), all_valid(all_valid),
 	      filter_mask(filter_mask), stats(stats), interrupt_state(interrupt_state) {
@@ -53,8 +54,8 @@ struct WindowPartitionInput {
 	ExecutionContext &context;
 	const ColumnDataCollection *inputs;
 	const idx_t count;
-	const vector<column_t> column_ids;
-	const vector<bool> &all_valid;
+	const std::vector<column_t> column_ids;
+	const std::vector<bool> &all_valid;
 	const ValidityMask &filter_mask;
 	const FrameStats stats;
 	InterruptState &interrupt_state;
@@ -64,12 +65,12 @@ class BindAggregateFunctionInput : public BindFunctionInput {
 public:
 	// Defined out-of-line: converting to the BindFunctionInput base requires the complete BoundAggregateFunction.
 	BindAggregateFunctionInput(ClientContext &context_p, BoundAggregateFunction &bound_function_p,
-	                           vector<unique_ptr<Expression>> &arguments_p, const vector<Identifier> &argument_names_p,
+	                           std::vector<std::unique_ptr<Expression>> &arguments_p, const std::vector<Identifier> &argument_names_p,
 	                           optional_ptr<Binder> binder_p);
 
 	//! Construct without argument names - looking arguments up by name is not available in this case.
 	BindAggregateFunctionInput(ClientContext &context_p, BoundAggregateFunction &bound_function_p,
-	                           vector<unique_ptr<Expression>> &arguments_p);
+	                           std::vector<std::unique_ptr<Expression>> &arguments_p);
 
 	BoundAggregateFunction &GetBoundFunction() const {
 		return bound_function;
@@ -85,14 +86,14 @@ class FunctionExpression;
 
 struct AggregateFunctionUnbindInput {
 	AggregateFunctionUnbindInput(const BoundAggregateExpression &expression_p,
-	                             vector<unique_ptr<ParsedExpression>> children_p);
+	                             std::vector<std::unique_ptr<ParsedExpression>> children_p);
 	~AggregateFunctionUnbindInput();
 
 	const BoundAggregateExpression &expression;
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 };
 
-typedef unique_ptr<FunctionExpression> (*aggregate_function_unbind_t)(AggregateFunctionUnbindInput &input);
+typedef std::unique_ptr<FunctionExpression> (*aggregate_function_unbind_t)(AggregateFunctionUnbindInput &input);
 
 //! The type used for sizing hashed aggregate function states
 typedef idx_t (*aggregate_size_t)(AggregateStateInput &input);
@@ -109,13 +110,13 @@ typedef void (*aggregate_finalize_t)(Vector &state, AggregateFinalizeInputData &
 //! Initializes the local state used by the finalize of the aggregate (optional).
 //! The local state can be used to cache expensive intermediates between finalized groups - callers can keep the
 //! local state alive to re-use it across multiple finalize calls (see AggregateFinalizeInputData).
-typedef unique_ptr<FunctionLocalState> (*aggregate_init_local_state_finalize_t)(const BoundAggregateFunction &function,
+typedef std::unique_ptr<FunctionLocalState> (*aggregate_init_local_state_finalize_t)(const BoundAggregateFunction &function,
                                                                                 optional_ptr<FunctionData> bind_data);
 //! The type used for propagating statistics in aggregate functions (optional)
-typedef unique_ptr<BaseStatistics> (*aggregate_statistics_t)(ClientContext &context, BoundAggregateExpression &expr,
+typedef std::unique_ptr<BaseStatistics> (*aggregate_statistics_t)(ClientContext &context, BoundAggregateExpression &expr,
                                                              AggregateStatisticsInput &input);
 //! Binds the scalar function and creates the function data
-typedef unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
 //! The type used for the aggregate destructor method. NOTE: this method is used in destructors and MAY NOT throw.
 typedef void (*aggregate_destructor_t)(Vector &state, AggregateInputData &aggr_input_data, idx_t count);
 
@@ -145,15 +146,15 @@ typedef void (*aggregate_wininit_t)(AggregateInputData &aggr_input_data, const W
 
 typedef void (*aggregate_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                       const BoundAggregateFunction &function);
-typedef unique_ptr<FunctionData> (*aggregate_deserialize_t)(Deserializer &deserializer,
+typedef std::unique_ptr<FunctionData> (*aggregate_deserialize_t)(Deserializer &deserializer,
                                                             BoundAggregateFunction &function);
 
 typedef AggregateStateLayout (*aggregate_get_state_type_t)(AggregateLayoutInput &input);
 
 //! Replaces an aggregate with another expression in the same aggregate operator.
-typedef unique_ptr<Expression> (*aggregate_direct_rewrite_t)(AggregateRewriteInput &input);
+typedef std::unique_ptr<Expression> (*aggregate_direct_rewrite_t)(AggregateRewriteInput &input);
 //! Creates an owned logical plan rewrite for a bound aggregate.
-typedef unique_ptr<AggregateRewritePlan> (*aggregate_rewrite_t)(AggregateRewriteInput &input);
+typedef std::unique_ptr<AggregateRewritePlan> (*aggregate_rewrite_t)(AggregateRewriteInput &input);
 //! Decides whether a cost-based logical rewrite should be applied.
 typedef bool (*aggregate_rewrite_cost_t)(AggregateRewriteCostInput &input);
 
@@ -202,7 +203,7 @@ public:
 
 	bool HasStateInitCallback() const { return initialize != nullptr; }
 	aggregate_initialize_t GetStateInitCallback() const { return initialize; }
-	void SetStateInitCallback(aggregate_initialize_t callback) { initialize = callback; }
+	void SetStateInitCallback(aggregate_initialize_t callback) { initialize = callback; frame_kernels = nullptr; }
 
 	bool HasStateSizeCallback() const { return state_size != nullptr; }
 	aggregate_size_t GetStateSizeCallback() const { return state_size; }
@@ -214,17 +215,17 @@ public:
 
 	bool HasStateUpdateCallback() const { return update != nullptr; }
 	aggregate_update_t GetStateUpdateCallback() const { return update; }
-	void SetStateUpdateCallback(aggregate_update_t callback) { update = callback; }
+	void SetStateUpdateCallback(aggregate_update_t callback) { update = callback; frame_kernels = nullptr; }
 
 	bool HasStateClusterUpdateCallback() const { return cluster_update != nullptr; }
 	aggregate_cluster_update_t GetStateClusterUpdateCallback() const { return cluster_update; }
 	void SetStateClusterUpdateCallback(aggregate_cluster_update_t callback) { cluster_update = callback; }
 
-	void SetStateCombineCallback(aggregate_combine_t callback) { combine = callback; }
+	void SetStateCombineCallback(aggregate_combine_t callback) { combine = callback; frame_kernels = nullptr; }
 	aggregate_combine_t GetStateCombineCallback() const { return combine; }
 	bool HasStateCombineCallback() const { return combine != nullptr; }
 
-	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; }
+	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; frame_kernels = nullptr; }
 	aggregate_finalize_t GetStateFinalizeCallback() const { return finalize; }
 	bool HasStateFinalizeCallback() const { return finalize != nullptr; }
 
@@ -245,6 +246,9 @@ public:
 	bool HasWindowBatchCallback() const { return window_batch != nullptr; }
 	aggregate_window_batch_t GetWindowBatchCallback() const { return window_batch; }
 	void SetWindowBatchCallback(aggregate_window_batch_t callback) { window_batch = callback; }
+
+	optional_ptr<const AggregateFrameKernels> GetFrameKernels() const { return frame_kernels; }
+	void SetFrameKernels(const AggregateFrameKernels &kernels) { frame_kernels = &kernels; }
 
 	bool HasStatisticsCallback() const { return statistics != nullptr; }
 	aggregate_statistics_t GetStatisticsCallback() const { return statistics; }
@@ -298,6 +302,7 @@ public:
 	aggregate_wininit_t window_init = nullptr;
 	//! Batched windowed aggregate function (may be null; preferred when set)
 	aggregate_window_batch_t window_batch = nullptr;
+	const AggregateFrameKernels *frame_kernels = nullptr;
 
 	//! The bind function (may be null)
 	bind_aggregate_function_t bind = nullptr;
@@ -410,7 +415,7 @@ public: // Callbacks
 
 	auto HasStateInitCallback() const -> bool { return callbacks.initialize != nullptr; }
 	auto GetStateInitCallback() const -> aggregate_initialize_t { return callbacks.initialize; }
-	auto SetStateInitCallback(aggregate_initialize_t callback) -> void { callbacks.initialize = callback; }
+	auto SetStateInitCallback(aggregate_initialize_t callback) -> void { callbacks.SetStateInitCallback(callback); }
 
 	auto HasStateSizeCallback() const -> bool { return callbacks.state_size != nullptr; }
 	auto GetStateSizeCallback() const -> aggregate_size_t { return callbacks.state_size; }
@@ -422,7 +427,7 @@ public: // Callbacks
 
 	auto HasStateUpdateCallback() const -> bool { return callbacks.update != nullptr; }
 	auto GetStateUpdateCallback() const -> aggregate_update_t { return callbacks.update; }
-	auto SetStateUpdateCallback(aggregate_update_t callback) -> void { callbacks.update = callback; }
+	auto SetStateUpdateCallback(aggregate_update_t callback) -> void { callbacks.SetStateUpdateCallback(callback); }
 
 	auto HasStateClusterUpdateCallback() const -> bool { return callbacks.cluster_update != nullptr; }
 	auto GetStateClusterUpdateCallback() const -> aggregate_cluster_update_t { return callbacks.cluster_update; }
@@ -430,11 +435,11 @@ public: // Callbacks
 
 	auto HasStateCombineCallback() const -> bool { return callbacks.combine != nullptr; }
 	auto GetStateCombineCallback() const -> aggregate_combine_t { return callbacks.combine; }
-	auto SetStateCombineCallback(aggregate_combine_t callback) -> void { callbacks.combine = callback; }
+	auto SetStateCombineCallback(aggregate_combine_t callback) -> void { callbacks.SetStateCombineCallback(callback); }
 
 	auto HasStateFinalizeCallback() const -> bool { return callbacks.finalize != nullptr; }
 	auto GetStateFinalizeCallback() const -> aggregate_finalize_t { return callbacks.finalize; }
-	auto SetStateFinalizeCallback(aggregate_finalize_t callback) -> void { callbacks.finalize = callback; }
+	auto SetStateFinalizeCallback(aggregate_finalize_t callback) -> void { callbacks.SetStateFinalizeCallback(callback); }
 
 	auto HasInitLocalStateFinalizeCallback() const -> bool { return callbacks.init_local_state_finalize != nullptr; }
 	auto GetInitLocalStateFinalizeCallback() const -> aggregate_init_local_state_finalize_t { return callbacks.init_local_state_finalize; }
@@ -451,6 +456,9 @@ public: // Callbacks
 	auto HasWindowBatchCallback() const -> bool { return callbacks.window_batch != nullptr; }
 	auto GetWindowBatchCallback() const -> aggregate_window_batch_t { return callbacks.window_batch; }
 	auto SetWindowBatchCallback(aggregate_window_batch_t callback) -> void { callbacks.window_batch = callback; }
+
+	auto GetFrameKernels() const -> optional_ptr<const AggregateFrameKernels> { return callbacks.GetFrameKernels(); }
+	auto SetFrameKernels(const AggregateFrameKernels &kernels) -> void { callbacks.SetFrameKernels(kernels); }
 
 	auto HasStatisticsCallback() const -> bool { return callbacks.statistics != nullptr; }
 	auto GetStatisticsCallback() const -> aggregate_statistics_t { return callbacks.statistics; }
@@ -503,7 +511,7 @@ public:
 		return nullptr;
 	}
 
-	AggregateFunction(const Identifier &name, const vector<LogicalType> &arguments, const LogicalType &return_type,
+	AggregateFunction(const Identifier &name, const std::vector<LogicalType> &arguments, const LogicalType &return_type,
 	                  aggregate_size_t state_size, aggregate_initialize_t initialize, aggregate_update_t update,
 	                  aggregate_combine_t combine, aggregate_finalize_t finalize,
 	                  FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
@@ -528,7 +536,7 @@ public:
 		callbacks.deserialize = deserialize;
 	}
 
-	AggregateFunction(const Identifier &name, const vector<LogicalType> &arguments, const LogicalType &return_type,
+	AggregateFunction(const Identifier &name, const std::vector<LogicalType> &arguments, const LogicalType &return_type,
 	                  aggregate_size_t state_size, aggregate_initialize_t initialize, aggregate_update_t update,
 	                  aggregate_combine_t combine, aggregate_finalize_t finalize,
 	                  aggregate_cluster_update_t cluster_update_p = nullptr, bind_aggregate_function_t bind = nullptr,
@@ -550,7 +558,7 @@ public:
 		callbacks.deserialize = deserialize;
 	}
 
-	AggregateFunction(const vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
+	AggregateFunction(const std::vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
 	                  aggregate_initialize_t initialize, aggregate_update_t update, aggregate_combine_t combine,
 	                  aggregate_finalize_t finalize,
 	                  FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
@@ -563,7 +571,7 @@ public:
 	                        deserialize) {
 	}
 
-	AggregateFunction(const vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
+	AggregateFunction(const std::vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
 	                  aggregate_initialize_t initialize, aggregate_update_t update, aggregate_combine_t combine,
 	                  aggregate_finalize_t finalize, aggregate_cluster_update_t cluster_update_p = nullptr,
 	                  bind_aggregate_function_t bind = nullptr, aggregate_destructor_t destructor = nullptr,
@@ -575,7 +583,7 @@ public:
 	}
 
 	// Window constructor
-	AggregateFunction(const vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
+	AggregateFunction(const std::vector<LogicalType> &arguments, const LogicalType &return_type, aggregate_size_t state_size,
 	                  aggregate_initialize_t initialize, aggregate_wininit_t window_init,
 	                  aggregate_window_batch_t window_batch, bind_aggregate_function_t bind = nullptr,
 	                  aggregate_destructor_t destructor = nullptr, aggregate_statistics_t statistics = nullptr,
@@ -600,11 +608,11 @@ public:
 		return !(*this == rhs);
 	}
 
-	unique_ptr<BoundAggregateExpression> Bind(ClientContext &context, vector<unique_ptr<Expression>> arguments) const;
+	std::unique_ptr<BoundAggregateExpression> Bind(ClientContext &context, std::vector<std::unique_ptr<Expression>> arguments) const;
 
 	//! Statistics callback for aggregates whose result always lies within the range of their first
 	//! argument (e.g. min, max, first, median): the output inherits the input column statistics
-	static unique_ptr<BaseStatistics> PropagateInputValueStats(ClientContext &context, BoundAggregateExpression &expr,
+	static std::unique_ptr<BaseStatistics> PropagateInputValueStats(ClientContext &context, BoundAggregateExpression &expr,
 	                                                           AggregateStatisticsInput &input);
 
 	AggregateFunction &SetStructStateExport(aggregate_get_state_type_t get_state_type_callback) {
@@ -665,19 +673,9 @@ public:
 		if constexpr (OperationHasDestroy<STATE, OP>::value) {
 			result.callbacks.destructor = AggregateFunction::StateDestroy<STATE, OP>;
 		}
+		WireFrameKernels<AggregateUnaryFrameReader<STATE, INPUT_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
-	}
-
-	//! Deprecated: use UnaryAggregate instead - the destructor is now automatically wired up when the operation
-	//! defines a Destroy method
-	template <class STATE, class INPUT_TYPE, class RESULT_TYPE, class OP,
-	          AggregateDestructorType destructor_type = AggregateDestructorType::STANDARD>
-	[[deprecated("Use UnaryAggregate instead - the destructor is now wired up automatically")]] static AggregateFunction
-	UnaryAggregateDestructor(LogicalType input_type, LogicalType return_type) {
-		auto aggregate = UnaryAggregate<STATE, INPUT_TYPE, RESULT_TYPE, OP, destructor_type>(input_type, return_type);
-		aggregate.callbacks.destructor = AggregateFunction::StateDestroy<STATE, OP>;
-		return aggregate;
 	}
 
 	template <class STATE, class A_TYPE, class B_TYPE, class RESULT_TYPE, class OP,
@@ -689,8 +687,16 @@ public:
 		                         AggregateFunction::BinaryScatterUpdate<STATE, A_TYPE, B_TYPE, OP>,
 		                         AggregateFunction::StateCombine<STATE, OP>,
 		                         AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>, nullptr);
+		WireFrameKernels<AggregateBinaryFrameReader<STATE, A_TYPE, B_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
+	}
+
+	template <typename READER, typename STATE, typename RESULT_TYPE, typename OP>
+	static void WireFrameKernels(AggregateFunction &result) {
+		if constexpr (AggregateHasPlainState<OP>) {
+			result.SetFrameKernels(AggregateFrameKernel<STATE, RESULT_TYPE, OP, READER>::KERNELS);
+		}
 	}
 
 public:
@@ -832,7 +838,7 @@ public:
 class BoundAggregateFunction : public BaseAggregateFunction, public BoundSimpleFunction {
 public:
 	explicit BoundAggregateFunction(const AggregateFunction &function);
-	explicit BoundAggregateFunction(shared_ptr<const AggregateFunction> function);
+	explicit BoundAggregateFunction(std::shared_ptr<const AggregateFunction> function);
 
 	//! Swap in a different implementation, keeping the definition this was bound from intact
 	void ReplaceImplementation(const AggregateFunction &function);
@@ -847,18 +853,18 @@ public:
 	//! AggregateFunctionSet this is the set's own overload, so it compares equal by pointer across binds. Functions
 	//! bound outside of a set are copied into a definition of their own.
 	//! Only null in a moved-from bound function.
-	const shared_ptr<const AggregateFunction> &GetDefinition() const {
+	const std::shared_ptr<const AggregateFunction> &GetDefinition() const {
 		return definition;
 	}
 	//! Restore the definition after the bound function has been replaced wholesale, together with the
 	//! qualification it carries - the replacement is a specialized implementation, not a different function
-	void SetDefinition(shared_ptr<const AggregateFunction> definition_p) {
+	void SetDefinition(std::shared_ptr<const AggregateFunction> definition_p) {
 		definition = std::move(definition_p);
 		if (definition) {
 			qualified_name = definition->GetQualifiedName().WithName(GetName());
 		}
 	}
-	const vector<LogicalType> &GetLogicalArguments() const {
+	const std::vector<LogicalType> &GetLogicalArguments() const {
 		return logical_arguments;
 	}
 	const LogicalType &GetLogicalReturnType() const {
@@ -878,14 +884,14 @@ public:
 	}
 
 private:
-	void SetLogicalArguments(vector<LogicalType> arguments_p) {
+	void SetLogicalArguments(std::vector<LogicalType> arguments_p) {
 		logical_arguments = std::move(arguments_p);
 	}
 	void SetLogicalReturnType(LogicalType return_type_p) {
 		logical_return_type = std::move(return_type_p);
 	}
-	shared_ptr<const AggregateFunction> definition;
-	vector<LogicalType> logical_arguments;
+	std::shared_ptr<const AggregateFunction> definition;
+	std::vector<LogicalType> logical_arguments;
 	LogicalType logical_return_type;
 
 	friend class FunctionSerializer;

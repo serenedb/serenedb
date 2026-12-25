@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, vector<LogicalType> types_p, PhysicalOperator &child,
+PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalType> types_p, PhysicalOperator &child,
                              BoundPivotInfo bound_pivot_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PIVOT, std::move(types_p), child.estimated_cardinality),
       bound_pivot(std::move(bound_pivot_p)) {
@@ -25,7 +25,7 @@ PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, vector<LogicalType> ty
 		auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 		// for each aggregate, initialize an empty aggregate state and finalize it immediately
 		AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-		auto state = make_unsafe_uniq_array<data_t>(aggr.Function().GetStateSizeCallback()(state_input));
+		auto state = std::make_unique<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
 		data_ptr_t state_ptr = state.get();
 		aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
 		Vector state_vector(Value::POINTER(CastPointerToValue(state.get())), count_t(1));
@@ -68,8 +68,8 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 		idx_t element;
 		idx_t column;
 	};
-	vector<PivotMatch> matches;
-	vector<idx_t> column_start(value_columns + 1, 0);
+	std::vector<PivotMatch> matches;
+	std::vector<idx_t> column_start(value_columns + 1, 0);
 	for (idx_t r = 0; r < input.size(); r++) {
 		auto list = pivot_column_lists[r];
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
@@ -96,9 +96,9 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 	for (idx_t c = 0; c < value_columns; c++) {
 		column_start[c + 1] += column_start[c];
 	}
-	vector<idx_t> next(column_start.begin(), column_start.end() - 1);
-	vector<idx_t> target_rows(column_start.back());
-	SelectionVector sources(MaxValue<idx_t>(column_start.back(), 1));
+	std::vector<idx_t> next(column_start.begin(), column_start.end() - 1);
+	std::vector<idx_t> target_rows(column_start.back());
+	SelectionVector sources(std::max<idx_t>(column_start.back(), 1));
 	for (auto &match : matches) {
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);

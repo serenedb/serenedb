@@ -19,7 +19,7 @@ class FilterStatisticsOptimizer {
 public:
 	explicit FilterStatisticsOptimizer(Optimizer &optimizer);
 
-	void Optimize(unique_ptr<LogicalOperator> &plan);
+	void Optimize(std::unique_ptr<LogicalOperator> &plan);
 
 private:
 	bool HasMultiBindingFilter(const LogicalOperator &op) const;

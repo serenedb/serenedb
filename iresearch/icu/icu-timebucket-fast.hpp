@@ -119,7 +119,7 @@ struct ICUTimeBucketFast {
 				return ts;
 			}
 			int64_t bucket = 0;
-			if (!fun(ts.value, bucket)) {
+			if (!fun(ts.value, bucket)) [[unlikely]] {
 				covered = false;
 				return ts;
 			}
@@ -181,7 +181,7 @@ struct ICUTimeBucketFast {
 
 	static bool TryLocalRange(Vector &ts_arg, idx_t count, int64_t &min, int64_t &max) {
 		UnifiedVectorFormat format;
-		ts_arg.ToUnifiedFormat(count, format);
+		ts_arg.ToUnifiedFormat(format);
 		const auto data = UnifiedVectorFormat::GetData<timestamp_tz_t>(format);
 		bool any = false;
 		for (idx_t i = 0; i < count; i++) {
@@ -190,8 +190,8 @@ struct ICUTimeBucketFast {
 				continue;
 			}
 			const auto value = data[index].value;
-			min = any ? MinValue(min, value) : value;
-			max = any ? MaxValue(max, value) : value;
+			min = any ? std::min(min, value) : value;
+			max = any ? std::max(max, value) : value;
 			any = true;
 		}
 		return any;
@@ -260,7 +260,7 @@ struct ICUTimeBucketFast {
 			counts[next] = count;
 			micros[next] = result;
 			next = (next + 1) % SIZE;
-			filled = MinValue(filled + 1, SIZE);
+			filled = std::min(filled + 1, SIZE);
 		}
 	};
 
@@ -423,7 +423,7 @@ struct ICUTimeBucketFast {
 	static bool TryZonedBuckets(DataChunk &args, Vector &result, optional_ptr<Vector> origin_arg) {
 		interval_t width;
 		Kind kind;
-		string tz_name;
+		std::string tz_name;
 		if (!TryGetConstantWidth(args.data[0], width, kind) || !ICUConstantArgs::TryGetString(args.data[2], tz_name)) {
 			return false;
 		}

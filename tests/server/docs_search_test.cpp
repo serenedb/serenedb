@@ -29,18 +29,18 @@
 
 #include <algorithm>
 #include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "connector/functions/markdown_render.h"
 #include "docs/builder/docs_data.h"
 #include "docs/docs_index_data.h"
 #include "docs/docs_search.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::docs {
 namespace {
@@ -53,22 +53,21 @@ class DocsIndex : public ::testing::Test {
     }
   }
 
-  static duckdb::DatabaseInstance& Db() {
-    return irs::DuckDBEngine::Instance().instance();
-  }
+  static duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 };
 
 TEST_F(DocsIndex, FindsExactPath) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md#Indexes");
+  const auto doc =
+    FindByPath(Db(), "search/inverted-index.md#Index_types_and_CREATE_INDEX");
   ASSERT_TRUE(doc.has_value());
-  EXPECT_EQ(doc->title, "Indexes");
+  EXPECT_EQ(doc->title, "Index types and CREATE INDEX");
   EXPECT_FALSE(doc->content.empty());
 }
 
 TEST_F(DocsIndex, PromotesPageToItsTitleRow) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md");
+  const auto doc = FindByPath(Db(), "search/inverted-index.md");
   ASSERT_TRUE(doc.has_value());
-  EXPECT_EQ(doc->path, "sql/indexes/index.md#Indexes");
+  EXPECT_EQ(doc->path, "search/inverted-index.md#Index_types_and_CREATE_INDEX");
 }
 
 TEST_F(DocsIndex, UnknownPathIsEmpty) {
@@ -77,10 +76,10 @@ TEST_F(DocsIndex, UnknownPathIsEmpty) {
 }
 
 TEST_F(DocsIndex, SignatureLookupFindsEveryOverload) {
-  const auto hits = Lookup(Db(), "date_trunc");
-  ASSERT_FALSE(hits.empty());
+  const auto hits = Lookup(Db(), "strptime");
+  ASSERT_EQ(hits.size(), 2U);
   for (const auto& doc : hits) {
-    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "date_trunc("));
+    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "strptime("));
   }
 }
 
@@ -100,9 +99,9 @@ TEST_F(DocsIndex, UnknownNameHasNoHits) {
 
 TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
   const auto pages =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/true);
+    ListPrefix(Db(), "reference/sql/functions/search/", /*pages_only=*/true);
   const auto all =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/false);
+    ListPrefix(Db(), "reference/sql/functions/search/", /*pages_only=*/false);
   EXPECT_LT(pages.size(), all.size());
   for (const auto& doc : pages) {
     EXPECT_LE(HeadingDepth(doc.path), 1U);
@@ -110,18 +109,18 @@ TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
 }
 
 TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
-  const auto hits = ListPrefix(Db(), "sql/indexes/", /*pages_only=*/false);
+  const auto hits = ListPrefix(Db(), "search/", /*pages_only=*/false);
   ASSERT_FALSE(hits.empty());
   EXPECT_TRUE(absl::c_is_sorted(
     hits, [](const Entry& l, const Entry& r) { return l.path < r.path; }));
   for (const auto& doc : hits) {
-    EXPECT_TRUE(doc.path.starts_with("sql/indexes/"));
+    EXPECT_TRUE(doc.path.starts_with("search/"));
   }
 }
 
 TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
-  const auto children =
-    Children(Db(), "sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto children = Children(
+    Db(), "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   ASSERT_FALSE(children.empty());
   for (const auto& doc : children) {
     EXPECT_EQ(HeadingDepth(doc.path), 2U);
@@ -129,14 +128,14 @@ TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
 }
 
 TEST_F(DocsIndex, CompletesSectionsAndPagePaths) {
-  const auto sections = CompletePath(Db(), "cook", 40);
+  const auto sections = CompletePath(Db(), "reso", 40);
   ASSERT_FALSE(sections.empty());
-  EXPECT_EQ(sections.front(), "cookbook");
+  EXPECT_EQ(sections.front(), "resources");
 
-  const auto pages = CompletePath(Db(), "sql/functions/sea", 40);
+  const auto pages = CompletePath(Db(), "reference/sql/functions/sea", 40);
   ASSERT_FALSE(pages.empty());
   for (const auto& page : pages) {
-    EXPECT_TRUE(page.starts_with("sql/functions/sea"));
+    EXPECT_TRUE(page.starts_with("reference/sql/functions/sea"));
     EXPECT_EQ(page.find('#'), std::string::npos);
   }
 }
@@ -175,13 +174,13 @@ TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
     Search(Db(), "Only one scorer function is allowed per inverted index", 5,
            {}, error);
   ASSERT_FALSE(pasted.empty());
-  EXPECT_TRUE(
-    pasted.front().path.starts_with("sql/functions/search/scoring.md"))
+  EXPECT_TRUE(pasted.front().path.starts_with(
+    "reference/sql/functions/search/scoring.md"))
     << pasted.front().path;
   const auto question =
     Search(Db(), "how do I create an inverted index?", 3, {}, error);
   EXPECT_TRUE(absl::c_any_of(question, [](const Entry& entry) {
-    return entry.path.starts_with("sql/indexes/inverted/");
+    return entry.path.starts_with("search/");
   }));
   EXPECT_TRUE(error.empty()) << error;
 }
@@ -248,20 +247,27 @@ TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
   const auto path = [](std::optional<Entry> entry) {
     return entry ? entry->path : std::string{};
   };
-  EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring.md")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
-  const auto fuzzy =
-    path(ResolveLink(Db(), "sql/functions/search/full-text.md#ts_levenshtein"));
-  EXPECT_TRUE(fuzzy.starts_with("sql/functions/search/full-text.md#"));
+  EXPECT_EQ(
+    path(ResolveLink(Db(), "reference/sql/functions/search/scoring.md")),
+    "reference/sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto fuzzy = path(ResolveLink(
+    Db(), "reference/sql/functions/search/full-text.md#ts_levenshtein"));
+  EXPECT_TRUE(
+    fuzzy.starts_with("reference/sql/functions/search/full-text.md#"));
   EXPECT_TRUE(fuzzy.contains("ts_levenshtein(")) << fuzzy;
   const auto settings = path(
-    ResolveLink(Db(), "sql/indexes/inverted/maintenance.md#session-settings"));
+    ResolveLink(Db(), "search/visibility-and-maintenance.md#session-settings"));
   EXPECT_TRUE(settings.ends_with("#Session_settings")) << settings;
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "../../indexes/inverted/maintenance.md#session-settings",
-              "sql/functions/search/full-text.md#Full")),
-            settings);
+  EXPECT_EQ(
+    path(ResolveLink(
+      Db(), "../../../../search/visibility-and-maintenance.md#session-settings",
+      "reference/sql/functions/search/full-text.md#Full")),
+    settings);
   EXPECT_EQ(path(ResolveLink(Db(), "./full-text.md#ts_levenshtein")), fuzzy);
+  EXPECT_EQ(path(ResolveLink(Db(), "#session-settings",
+                             "search/visibility-and-maintenance.md")),
+            settings);
+  EXPECT_FALSE(ResolveLink(Db(), "#session-settings").has_value());
   EXPECT_FALSE(ResolveLink(Db(), "no/such/page.md").has_value());
 }
 
@@ -275,23 +281,58 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
   EXPECT_EQ(SiteRoute("https://www.serenedb.com/docs"), "");
   EXPECT_EQ(SiteRoute("https://duckdb.org/docs/sql"),
             "https://duckdb.org/docs/sql");
-  EXPECT_EQ(SiteRoute("sql/indexes/index.md"), "sql/indexes/index.md");
+  EXPECT_EQ(SiteRoute("search/inverted-index.md"), "search/inverted-index.md");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes/")),
-            "sql/indexes/index.md#Indexes");
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
-            "sql/indexes/index.md#Indexes#Index_Types");
+            "search/inverted-index.md#Index_types_and_CREATE_INDEX");
+  EXPECT_EQ(
+    path(
+      ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
+    "search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types");
   EXPECT_EQ(path(ResolveLink(
               Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/data_types")),
-            "sql/data_types/index.md#Data_Types");
+            "reference/sql/types/index.md#SQL_data_types_and_literals");
   EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "scoring.md")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_FALSE(
     ResolveLink(Db(), "https://duckdb.org/docs/sql/indexes").has_value());
+}
+
+TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
+  const auto path = [](std::optional<Entry> entry) {
+    return entry ? entry->path : std::string{};
+  };
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "https://serenedb.com/docs/clients/langchain-serenedb")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(Db(), "clients/langchain-serenedb/index.md")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(
+              Db(),
+              "clients/langchain-serenedb/filtering.md#Metadata_Filtering#"
+              "Filter_structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "clients/langchain-serenedb/filtering#filter-structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(
+    path(ResolveLink(
+      Db(),
+      "https://serenedb.com/docs/clients/elasticsearch-api#authentication")),
+    "integrations/elasticsearch-api.md#Elasticsearch_API#Authentication");
+  EXPECT_EQ(path(ResolveLink(Db(), "clients/serene-docs-search.mdx")),
+            "integrations/serene-docs-search.mdx#Serene_Docs_Search");
+  EXPECT_FALSE(ResolveLink(Db(), "index.md").has_value());
+  EXPECT_FALSE(ResolveLink(Db(), "clients/no-such-page").has_value());
+  EXPECT_FALSE(GetRedirects().empty());
+  for (const auto& redirect : GetRedirects()) {
+    EXPECT_TRUE(FindByPath(Db(), redirect.to).has_value()) << redirect.to;
+  }
 }
 
 TEST_F(DocsIndex, CandidatesSurviveATypo) {
@@ -386,7 +427,7 @@ TEST_F(DocsIndex, ObjectsComeBackWhole) {
   EXPECT_EQ(types[0].signature, "BIGINT");
   EXPECT_FALSE(types[0].summary.empty());
   EXPECT_TRUE(types[0].aliases.contains("INT8"));
-  EXPECT_EQ(types[0].page, "sql/data_types/index.md");
+  EXPECT_EQ(types[0].page, "reference/sql/types/index.md");
   EXPECT_TRUE(types[0].path.starts_with(types[0].page));
   EXPECT_TRUE(types[0].category.empty());
 
@@ -665,7 +706,7 @@ TEST(DocsRender, GluedPunctuationWrapsWithItsWord) {
 
 size_t InvalidUtf8At(std::string_view text) {
   const auto valid =
-    duckdb::Utf8Proc::ValidPrefixLength(text.data(), text.size());
+    irs::utf8_utils::ValidPrefixLength(text.data(), text.size());
   return valid == text.size() ? std::string_view::npos : valid;
 }
 

@@ -19,14 +19,16 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::DROP;
 
 public:
-	explicit PhysicalDrop(PhysicalPlan &physical_plan, unique_ptr<DropInfo> info, idx_t estimated_cardinality)
+	explicit PhysicalDrop(PhysicalPlan &physical_plan, std::unique_ptr<DropInfo> info, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::DROP, {LogicalType::BOOLEAN}, estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<DropInfo> info;
+	std::unique_ptr<DropInfo> info;
 
 public:
+	static void DeallocateAll(ClientContext &context);
+
 	// Source interface
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;

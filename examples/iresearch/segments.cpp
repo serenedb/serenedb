@@ -27,6 +27,7 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/store/storage.hpp>
 #include <string>
 #include <utility>
@@ -74,7 +75,7 @@ void Segments::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (deleted.Count() >= it->segment->Docs()) {
+    if (deleted.Count() >= static_cast<size_t>(it->segment->Docs())) {
       _segments.erase(it);
       continue;
     }
@@ -100,13 +101,17 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   }
   irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
   merger.Reset(sources);
-  auto segment = merger.Flush(irs::NextSegmentId(*_ids));
+  duckdb::Connection connection{_directory->Db()};
+  auto segment = merger.Flush(*connection.context, irs::NextSegmentId(*_ids));
+  if (!segment) {
+    return 0;
+  }
   absl::c_sort(merged, std::greater<>{});
   for (const auto index : merged) {
     _segments.erase(_segments.begin() + static_cast<ptrdiff_t>(index));
   }
-  if (segment.segment) {
-    _segments.push_back(std::move(segment));
+  if (segment && segment->segment) {
+    _segments.push_back(std::move(*segment));
   }
   Rebuild();
   irs::RemoveReleased(_directory->Fs(), _directory->Root(),

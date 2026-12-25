@@ -5,9 +5,6 @@ build_extension_library(
   ${ALL_OBJECT_FILES}
   postgres_attach.cpp
   postgres_aws.cpp
-  postgres_binary_copy.cpp
-  postgres_binary_file_reader.cpp
-  postgres_binary_parser.cpp
   postgres_binary_reader.cpp
   postgres_connection.cpp
   postgres_copy_from.cpp
@@ -20,9 +17,7 @@ build_extension_library(
   postgres_scanner.cpp
   postgres_secrets.cpp
   postgres_storage.cpp
-  postgres_text_reader.cpp
   postgres_utils.cpp
   postgres_logging.cpp
   postgres_oauth.cpp)
-target_link_libraries(postgres_scanner_extension
-                      PRIVATE database_connector PostgreSQL::PostgreSQL)
+target_link_libraries(postgres_scanner_extension PRIVATE database_connector)

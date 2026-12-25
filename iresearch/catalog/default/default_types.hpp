@@ -31,12 +31,13 @@ public:
 	SchemaCatalogEntry &schema;
 
 public:
+	DUCKDB_API static LogicalType PostgresNumericType();
 	DUCKDB_API static LogicalType GetDefaultType(const Identifier &name);
-	DUCKDB_API static LogicalType TryDefaultBind(const string &name, const vector<pair<string, Value>> &params,
+	DUCKDB_API static LogicalType TryDefaultBind(const std::string &name, const std::vector<std::pair<std::string, Value>> &params,
 	                                             optional_ptr<ClientContext> context = nullptr);
 
-	unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
-	vector<Identifier> GetDefaultEntries() override;
+	std::unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
+	std::vector<Identifier> GetDefaultEntries() override;
 };
 
 } // namespace duckdb

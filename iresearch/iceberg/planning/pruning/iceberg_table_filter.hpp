@@ -6,7 +6,7 @@
 namespace duckdb {
 
 struct IcebergTableFilters {
-	using filter_set_t = column_index_map<unique_ptr<ExpressionFilter>>;
+	using filter_set_t = column_index_map<std::unique_ptr<ExpressionFilter>>;
 	using iterator = filter_set_t::iterator;
 	using const_iterator = filter_set_t::const_iterator;
 
@@ -17,7 +17,7 @@ public:
 	idx_t FilterCount() const {
 		return table_filters.size();
 	}
-	void PushFilter(const ColumnIndex &column_idx, unique_ptr<ExpressionFilter> table_filter) {
+	void PushFilter(const ColumnIndex &column_idx, std::unique_ptr<ExpressionFilter> table_filter) {
 		D_ASSERT(table_filters.find(column_idx) == table_filters.end());
 		table_filters[column_idx] = std::move(table_filter);
 	}
@@ -28,7 +28,7 @@ public:
 		}
 		return entry->second.get();
 	}
-	unique_ptr<ExpressionFilter> GetFilterForColumnIndex(const ColumnIndex &column_index) const;
+	std::unique_ptr<ExpressionFilter> GetFilterForColumnIndex(const ColumnIndex &column_index) const;
 
 	iterator begin() { // NOLINT: match stl API
 		return table_filters.begin();

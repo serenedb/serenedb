@@ -1,6 +1,8 @@
 #include "iresearch/parser/column_list.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/to_string.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include <string>
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -15,11 +17,18 @@ ColumnList::ColumnList(bool allow_duplicate_names, bool case_sensitive)
       allow_duplicate_names(allow_duplicate_names), case_sensitive(case_sensitive) {
 }
 
-ColumnList::ColumnList(vector<ColumnDefinition> columns, bool allow_duplicate_names, bool case_sensitive)
+ColumnList::ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names, bool case_sensitive)
     : ColumnList(allow_duplicate_names, case_sensitive) {
+	Reserve(columns.size());
 	for (auto &col : columns) {
 		AddColumn(std::move(col));
 	}
+}
+
+void ColumnList::Reserve(idx_t capacity) {
+	columns.reserve(capacity);
+	physical_columns.reserve(capacity);
+	name_map.reserve(capacity);
 }
 
 void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
@@ -28,6 +37,7 @@ void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
 	}
 	case_sensitive = case_sensitive_p;
 	identifier_map_t<column_t> rekeyed(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+	rekeyed.reserve(name_map.size());
 	for (auto &entry : name_map) {
 		if (!rekeyed.emplace(entry.first, entry.second).second && !allow_duplicate_names) {
 			throw CatalogException("Column with name %s already exists!", entry.first);
@@ -44,24 +54,23 @@ void ColumnList::AddColumn(ColumnDefinition column) {
 	} else {
 		column.SetStorageOid(DConstants::INVALID_INDEX);
 	}
-	column.SetOid(columns.size());
+	column.SetOid(oid);
 	AddToNameMap(column);
 	columns.push_back(std::move(column));
 }
 
 void ColumnList::AddToNameMap(ColumnDefinition &col) {
-	if (allow_duplicate_names) {
-		idx_t index = 1;
-		string base_name = col.Name().GetIdentifierName();
-		while (name_map.find(col.Name()) != name_map.end()) {
-			col.SetName(Identifier(base_name + "_" + to_string(index++)));
-		}
-	} else {
-		if (name_map.find(col.Name()) != name_map.end()) {
-			throw CatalogException("Column with name %s already exists!", col.Name());
-		}
+	if (name_map.try_emplace(col.Name(), col.Oid()).second) {
+		return;
 	}
-	name_map[col.Name()] = col.Oid();
+	if (!allow_duplicate_names) {
+		throw CatalogException("Column with name %s already exists!", col.Name());
+	}
+	idx_t index = 1;
+	std::string base_name = col.Name().GetIdentifierName();
+	do {
+		col.SetName(Identifier(absl::StrCat(base_name, "_", index++)));
+	} while (!name_map.try_emplace(col.Name(), col.Oid()).second);
 }
 
 ColumnDefinition &ColumnList::GetColumnMutable(LogicalIndex logical) {
@@ -116,8 +125,8 @@ const ColumnDefinition &ColumnList::GetColumn(const Identifier &name) const {
 	return columns[logical_index];
 }
 
-vector<string> ColumnList::GetColumnNames() const {
-	vector<string> names;
+std::vector<std::string> ColumnList::GetColumnNames() const {
+	std::vector<std::string> names;
 	names.reserve(columns.size());
 	for (auto &column : columns) {
 		names.emplace_back(column.Name());
@@ -125,8 +134,8 @@ vector<string> ColumnList::GetColumnNames() const {
 	return names;
 }
 
-vector<LogicalType> ColumnList::GetColumnTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> ColumnList::GetColumnTypes() const {
+	std::vector<LogicalType> types;
 	types.reserve(columns.size());
 	for (auto &column : columns) {
 		types.push_back(column.Type());
@@ -139,27 +148,27 @@ bool ColumnList::ColumnExists(const Identifier &name) const {
 	return entry != name_map.end();
 }
 
-unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnDefinition &column) const {
+std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnDefinition &column) const {
 	auto expression = column.GeneratedExpression().Copy();
-	vector<idx_t> uses(columns.size(), 0);
+	std::vector<idx_t> uses(columns.size(), 0);
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(*expression, [&](const ColumnRefExpression &colref) {
 		auto &referenced = GetColumn(colref.GetColumnName());
 		if (referenced.Generated()) {
 			uses[referenced.Logical().index]++;
 		}
 	});
-	vector<string> parameters;
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::string> parameters;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.emplace_back();
 	identifier_map_t<Identifier> renamed;
 	for (auto &referenced : Logical()) {
 		if (uses[referenced.Logical().index] < 2) {
 			continue;
 		}
-		Identifier parameter(SHARED_GENERATED_PREFIX + referenced.Name().GetIdentifierName());
+		Identifier parameter(absl::StrCat(SHARED_GENERATED_PREFIX, referenced.Name().GetIdentifierName()));
 		parameters.push_back(parameter.GetIdentifierName());
 		renamed.emplace(referenced.Name(), std::move(parameter));
-		arguments.push_back(make_uniq<ColumnRefExpression>(referenced.Name()));
+		arguments.push_back(std::make_unique<ColumnRefExpression>(referenced.Name()));
 	}
 	if (parameters.empty()) {
 		return expression;
@@ -168,11 +177,11 @@ unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnD
 	    *expression, [&](ColumnRefExpression &colref) {
 		    auto entry = renamed.find(colref.GetColumnName());
 		    if (entry != renamed.end()) {
-			    colref.ColumnNamesMutable() = vector<Identifier> {entry->second};
+			    colref.ColumnNamesMutable() = std::vector<Identifier> {entry->second};
 		    }
 	    });
-	arguments[0] = make_uniq<LambdaExpression>(std::move(parameters), std::move(expression));
-	auto invoke = make_uniq<FunctionExpression>("invoke", std::move(arguments));
+	arguments[0] = std::make_unique<LambdaExpression>(std::move(parameters), std::move(expression));
+	auto invoke = std::make_unique<FunctionExpression>("invoke", std::move(arguments));
 	invoke->BuiltinMutable() = true;
 	return std::move(invoke);
 }
@@ -205,6 +214,7 @@ LogicalIndex ColumnList::GetColumnIndex(Identifier &column_name) const {
 
 ColumnList ColumnList::Copy() const {
 	ColumnList result(allow_duplicate_names, case_sensitive);
+	result.Reserve(columns.size());
 	for (auto &col : columns) {
 		result.AddColumn(col.Copy());
 	}

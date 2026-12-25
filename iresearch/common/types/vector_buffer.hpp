@@ -54,7 +54,7 @@ struct AuxiliaryDataHolder {
 };
 
 struct AuxiliaryDataSet {
-	vector<unique_ptr<AuxiliaryDataHolder>> data;
+	std::vector<std::unique_ptr<AuxiliaryDataHolder>> data;
 };
 
 class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
@@ -78,15 +78,25 @@ private:
 template <class T>
 class SharedDataHolder : public AuxiliaryDataHolder {
 public:
-	explicit SharedDataHolder(shared_ptr<T> data_p) : data(std::move(data_p)) {
+	explicit SharedDataHolder(std::shared_ptr<T> data_p) : data(std::move(data_p)) {
 	}
 
 private:
-	shared_ptr<T> data;
+	std::shared_ptr<T> data;
+};
+
+template <class T>
+class OwnedDataHolder : public AuxiliaryDataHolder {
+public:
+	explicit OwnedDataHolder(T &&data_p) : data(std::move(data_p)) {
+	}
+
+private:
+	T data;
 };
 
 //! The VectorBuffer is a class used by the vector to hold its data
-class VectorBuffer : public enable_shared_from_this<VectorBuffer> {
+class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
 public:
 	explicit VectorBuffer(VectorType vector_type, VectorBufferType type, count_t count_p)
 	    : vector_type(vector_type), buffer_type(type), v_size(count_p) {
@@ -119,7 +129,7 @@ public:
 		v_size = new_size;
 	}
 
-	void AddAuxiliaryData(unique_ptr<AuxiliaryDataHolder> aux_data_p) {
+	void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> aux_data_p) {
 		if (!auxiliary_data) {
 			auxiliary_data = make_buffer<AuxiliaryDataSet>();
 		}
@@ -130,10 +140,6 @@ public:
 	}
 	virtual void ClearAuxiliaryData() {
 		auxiliary_data.reset();
-	}
-
-	virtual optional_ptr<Allocator> GetAllocator() const {
-		return nullptr;
 	}
 
 	static buffer_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,
@@ -184,8 +190,8 @@ public:
 	void Copy(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
 	          idx_t target_offset, idx_t copy_count);
 	//! Produce a string representation of buffer contents (debug only)
-	virtual string ToString(const LogicalType &type, idx_t count) const;
-	virtual string ToString(const LogicalType &type) const;
+	virtual std::string ToString(const LogicalType &type, idx_t count) const;
+	virtual std::string ToString(const LogicalType &type) const;
 	//! Slice the buffer with a selection vector, returning a new buffer
 	buffer_ptr<VectorBuffer> Slice(const LogicalType &type, const SelectionVector &sel, idx_t count);
 	//! Slice the buffer with an offset range, returning a new buffer

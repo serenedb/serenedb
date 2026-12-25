@@ -1,13 +1,13 @@
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
 struct TrimArguments {
-	optional<string> trim_direction;
-	vector<unique_ptr<ParsedExpression>> expressions;
+	std::optional<std::string> trim_direction;
+	std::vector<std::unique_ptr<ParsedExpression>> expressions;
 };
 
 } // namespace duckdb

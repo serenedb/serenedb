@@ -1,19 +1,18 @@
 #include "iresearch/common/tree_renderer/json_tree_renderer.hpp"
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "iresearch/common/json_document.hpp"
 
-#include <sstream>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -67,7 +66,7 @@ static void RenderRecursive(JSONStringWriter &writer, RenderTree &tree, idx_t x,
 			RenderExplainNode(writer, value.Structured());
 			continue;
 		}
-		auto splits = StringUtil::Split(value.Scalar(), "\n");
+		std::vector<std::string_view> splits = absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
 		if (splits.size() > 1) {
 			writer.StartArray();
 			for (auto &split : splits) {
@@ -95,7 +94,7 @@ void JSONTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRen
 	ss << profiler.ToJSON();
 }
 
-string JSONTreeRenderer::RenderProfilerDisabled() {
+std::string JSONTreeRenderer::RenderProfilerDisabled() {
 	return R"({
     "result": "disabled"
 })";

@@ -21,13 +21,13 @@ public:
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a DummyTableRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 } // namespace duckdb

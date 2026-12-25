@@ -19,20 +19,20 @@ public:
 	static constexpr const MacroType TYPE = MacroType::SCALAR_MACRO;
 
 public:
-	explicit ScalarMacroFunction(unique_ptr<ParsedExpression> expression);
+	explicit ScalarMacroFunction(std::unique_ptr<ParsedExpression> expression);
 	ScalarMacroFunction(void);
 
 	//! The macro expression
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 	bool query_body = false;
 
 public:
-	unique_ptr<MacroFunction> Copy() const override;
+	std::unique_ptr<MacroFunction> Copy() const override;
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<MacroFunction> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<MacroFunction> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

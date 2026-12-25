@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -17,18 +16,48 @@ insert into orders select i%12+1,i,j from range(360)t(i),range(1000)s(j);
 
 foreach format parquet csv
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes, which PARQUET doesn't take
+onlyif format=csv
+statement ok
+copy (select 2000+(v//12)y,m,v,j from orders where m IN (1, 2, 3)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, HEADER);
+
+skipif format=csv
 statement ok
 copy (select 2000+(v//12)y,m,v,j from orders where m IN (1, 2, 3)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND);
 
+# as above
+onlyif format=csv
+statement ok
+copy (select 2000+(v//12)y,m,v from orders where m IN (4, 5)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, HEADER);
+
+skipif format=csv
 statement ok
 copy (select 2000+(v//12)y,m,v from orders where m IN (4, 5)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND);
 
+# as above
+onlyif format=csv
+statement ok
+copy (select 2000+(v//12)y,m,j from orders where m IN (6, 7)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, HEADER);
+
+skipif format=csv
 statement ok
 copy (select 2000+(v//12)y,m,j from orders where m IN (6, 7)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND);
 
+# as above
+onlyif format=csv
+statement ok
+copy (select 2000+(v//12)y,m,v,j from orders where m IN (8, 9, 10)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, HEADER);
+
+skipif format=csv
 statement ok
 copy (select 2000+(v//12)y,m,v,j from orders where m IN (8, 9, 10)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND);
 
+# as above
+onlyif format=csv
+statement ok
+copy (select 2000+(v//12)y,m from orders where m IN (11, 12)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, WRITE_PARTITION_COLUMNS, HEADER);
+
+skipif format=csv
 statement ok
 copy (select 2000+(v//12)y,m from orders where m IN (11, 12)) TO '${__TEST_DIR__}/many_files_${format}' (FORMAT ${format}, PARTITION_BY (y,m), APPEND, WRITE_PARTITION_COLUMNS);
 

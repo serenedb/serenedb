@@ -6,7 +6,7 @@ namespace duckdb {
 // Value <--> String Utilities
 //===--------------------------------------------------------------------===//
 // LCOV_EXCL_START
-string LogicalOperatorToString(LogicalOperatorType type) {
+std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 	switch (type) {
 	case LogicalOperatorType::LOGICAL_GET:
 		return "GET";
@@ -156,6 +156,14 @@ string LogicalOperatorToString(LogicalOperatorType type) {
 		return "DISCONNECT";
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
 		return "EXTERNAL_RESOURCE";
+	case LogicalOperatorType::LOGICAL_DISCARD:
+		return "DISCARD";
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+		return "CHECKPOINT";
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+		return "EXECUTE_JOB";
+	case LogicalOperatorType::LOGICAL_REINDEX:
+		return "REINDEX";
 	}
 	return "INVALID";
 }

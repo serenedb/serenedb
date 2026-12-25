@@ -9,7 +9,7 @@ statement ok
 SET threads=4;
 
 statement ok
-SET max_execution_time=30000;
+SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
 # Counter
 statement ok
@@ -322,7 +322,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output='physical_only';
+SET explain_output='physical_only';
 
 statement ok
 SET explain_output_format = 'CLI'

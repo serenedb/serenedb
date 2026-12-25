@@ -26,15 +26,15 @@ Logger &Logger::Get(const FileOpener &opener) {
 	return opener.GetLogger();
 }
 
-Logger &Logger::Get(const shared_ptr<Logger> &logger) {
+Logger &Logger::Get(const std::shared_ptr<Logger> &logger) {
 	return *logger;
 }
 
-ThreadSafeLogger::ThreadSafeLogger(shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager)
+ThreadSafeLogger::ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager)
     : ThreadSafeLogger(std::move(config_p), RegisteredLoggingContext {DConstants::INVALID_INDEX, context_p}, manager) {
 }
 
-ThreadSafeLogger::ThreadSafeLogger(shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
+ThreadSafeLogger::ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
                                    LogManager &manager)
     : Logger(manager), config(std::move(config_p)), context(context_p.context), context_id(context_p.context_id) {
 	// NopLogger should be used instead
@@ -82,7 +82,7 @@ MutableLogger::MutableLogger(LogConfig &config_p, RegisteredLoggingContext conte
 }
 
 void MutableLogger::UpdateConfig(LogConfig &new_config) {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	config = new_config;
 
 	// Update atomics for lock-free access
@@ -111,7 +111,7 @@ bool MutableLogger::ShouldLog(std::string_view log_type, LogLevel log_level) {
 
 	// FIXME: ENABLE_SELECTED and DISABLE_SELECTED are expensive and need full global lock
 	{
-		unique_lock<mutex> lck(lock);
+		absl::MutexLock lck(lock);
 		if (config.mode == LogMode::ENABLE_SELECTED) {
 			return config.enabled_log_types.find(log_type) != config.enabled_log_types.end();
 		}

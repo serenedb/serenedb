@@ -27,7 +27,7 @@ void IcebergPlannerRoutine::VisitOperator(LogicalOperator &op) {
 		VisitScan(op);
 	}
 	// Post-bind runs before subqueries are lowered into operator children.
-	LogicalOperatorVisitor::EnumerateExpressions(op, [&](unique_ptr<Expression> *expression) {
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expression) {
 		ExpressionIterator::VisitExpression<BoundSubqueryExpression>(**expression,
 		                                                             [&](const BoundSubqueryExpression &subquery) {
 			                                                             if (subquery.Subquery().plan) {
@@ -72,19 +72,11 @@ void IcebergPlannerRoutine::VisitScan(LogicalOperator &op) {
 	}
 }
 
-void IcebergPlanner::PostBind(PlannerExtensionInput &input, BoundStatement &statement) {
+void IcebergPlanner::PostBind(PlannerPassInput &input, BoundStatement &statement) {
 	if (statement.plan) {
 		IcebergPlannerRoutine routine;
 		routine.VisitOperator(*statement.plan);
 	}
-}
-
-PlannerExtension IcebergPlanner::Create() {
-	PlannerExtension ext;
-	// Apply scan safety restrictions before optimization starts without invalidating
-	// the correlation-domain metadata that DuckDB generates after binding.
-	ext.post_bind_function = IcebergPlanner::PostBind;
-	return ext;
 }
 
 } // namespace duckdb

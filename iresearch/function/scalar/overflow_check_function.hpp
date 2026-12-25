@@ -3,6 +3,7 @@
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/negate.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
@@ -102,6 +103,13 @@ struct MultiplyWrappingOperator {
 	}
 };
 
+struct NegateWrappingOperator {
+	template <class T>
+	static inline T Operation(T input, bool &overflow) {
+		return SubtractWrappingOperator::Operation(T(0), input, overflow);
+	}
+};
+
 template <class CHECKED_OP>
 struct WrappingOperator;
 
@@ -139,7 +147,7 @@ bool OverflowCheckFlatLoop(const T *__restrict left_data, const T *__restrict ri
 	for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 		auto validity_entry = mask.GetValidityEntry(entry_idx);
 		auto entry_start = row;
-		auto entry_end = MinValue<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
+		auto entry_end = std::min<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
 		if (ValidityMask::AllValid(validity_entry)) {
 			for (; row < entry_end; row++) {
 				compute_row(row);
@@ -205,19 +213,53 @@ bool TryOverflowCheckFlat(const Vector &left, const Vector &right, Vector &resul
 	return true;
 }
 
+template <class T>
+bool TryNegateFlat(const Vector &input, Vector &result, idx_t count, bool &overflow) {
+	if (input.GetVectorType() != VectorType::FLAT_VECTOR) {
+		return false;
+	}
+	result.SetVectorType(VectorType::FLAT_VECTOR);
+	if (result.size() != count) {
+		FlatVector::SetSize(result, count);
+	}
+	auto &mask = FlatVector::ValidityMutable(result);
+	mask.Reset(count);
+	mask.Combine(FlatVector::Validity(input), count);
+
+	const T zero(0);
+	overflow = OverflowCheckFlatLoop<T, SubtractWrappingOperator, true, false>(
+	    &zero, FlatVector::GetData<T>(input), FlatVector::GetDataMutable<T>(result), mask, count);
+	return true;
+}
+
 template <class T, class CHECKED_OP, IntegerOverflowMode MODE>
 void OverflowCheckFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	D_ASSERT(input.ColumnCount() == 2);
-	using WRAPPING_OP = typename WrappingOperator<CHECKED_OP>::type;
 	bool overflow = false;
-	if (!TryOverflowCheckFlat<T, WRAPPING_OP>(input.data[0], input.data[1], result, input.size(), overflow)) {
-		BinaryExecutor::Execute<T, T, T>(input.data[0], input.data[1], result, [&overflow](T left, T right) {
-			return WRAPPING_OP::Operation(left, right, overflow);
-		});
-	}
-	if constexpr (MODE == IntegerOverflowMode::ERROR) {
-		if (overflow) {
-			BinaryExecutor::ExecuteStandard<T, T, T, CHECKED_OP>(input.data[0], input.data[1], result);
+	if constexpr (std::is_same_v<CHECKED_OP, NegateOperator>) {
+		D_ASSERT(input.ColumnCount() == 1);
+		const auto flat = TryNegateFlat<T>(input.data[0], result, input.size(), overflow);
+		if constexpr (MODE == IntegerOverflowMode::ERROR) {
+			if (!flat || overflow) {
+				UnaryExecutor::Execute<T, T, NegateOperator>(input.data[0], result);
+			}
+		} else if (!flat) {
+			UnaryExecutor::Execute<T, T>(input.data[0], result, [](T value) {
+				bool ignored = false;
+				return NegateWrappingOperator::Operation(value, ignored);
+			});
+		}
+	} else {
+		D_ASSERT(input.ColumnCount() == 2);
+		using WRAPPING_OP = typename WrappingOperator<CHECKED_OP>::type;
+		if (!TryOverflowCheckFlat<T, WRAPPING_OP>(input.data[0], input.data[1], result, input.size(), overflow)) {
+			BinaryExecutor::Execute<T, T, T>(input.data[0], input.data[1], result, [&overflow](T left, T right) {
+				return WRAPPING_OP::Operation(left, right, overflow);
+			});
+		}
+		if constexpr (MODE == IntegerOverflowMode::ERROR) {
+			if (overflow) {
+				BinaryExecutor::ExecuteStandard<T, T, T, CHECKED_OP>(input.data[0], input.data[1], result);
+			}
 		}
 	}
 }
@@ -246,7 +288,7 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
 	case PhysicalType::UINT128:
 		return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetOverflowCheckFunction: %s", TypeIdToString(type));
+		throw NotImplementedException("Unimplemented type for GetOverflowCheckFunction: %s", magic_enum::enum_name(type));
 	}
 }
 

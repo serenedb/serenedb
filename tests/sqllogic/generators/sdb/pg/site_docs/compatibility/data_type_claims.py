@@ -6,7 +6,7 @@ from sqllogic_gen import HERE, Test
 sys.path.insert(0, str(Path(HERE).parents[1] / "scripts"))
 from pg_catalog import claims  # noqa: E402
 
-t = Test("Claims made by docs/compatibility/data-type-compatibility.md: every listed type "
+t = Test("Claims made by docs/reference/postgresql-compatibility/data-types.md: every listed type "
          "is in pg_type; a supported one can be named in a cast, and an unsupported one "
          "cannot.")
 for name, mark in claims.type_rows():

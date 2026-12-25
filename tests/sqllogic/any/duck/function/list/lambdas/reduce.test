@@ -2,8 +2,7 @@ show-column-names false
 
 # description: Test list_reduce function
 
-statement ok
-SET lambda_syntax='DISABLE_SINGLE_ARROW'
+# LAMBDA works without a syntax setting. arrow/test_deprecated_lambda.test checks that disabling -> rejects it.
 
 query
 SELECT list_reduce([1, 2, 3], lambda x, y: x + y);
@@ -60,8 +59,12 @@ a - 2 - b - 3 - c - 4 - d
 statement error Cannot perform list_reduce on an empty input list
 SELECT list_reduce([], lambda x, y, i: x + y + i);
 
+# The lambda must bind before list_reduce can report incompatible element and return types.
 statement error
 SELECT list_reduce([1, 2, 3], lambda x, y: (x * y)::VARCHAR || 'please work');
+----
+<REGEX>:(db error: ERROR|Binder Error): No common super type between list element type INTEGER and lambda return type VARCHAR\n
+
 
 statement error list_reduce expects a function with 2 or 3 arguments
 SELECT list_reduce([1, 2], lambda x: x);

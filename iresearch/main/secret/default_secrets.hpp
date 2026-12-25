@@ -22,15 +22,15 @@ class CreateSecretFunction;
 struct CreateHTTPSecretFunctions {
 public:
 	//! Get the default secret types
-	static vector<SecretType> GetDefaultSecretTypes();
+	static std::vector<SecretType> GetDefaultSecretTypes();
 	//! Get the default secret functions
-	static vector<CreateSecretFunction> GetDefaultSecretFunctions();
+	static std::vector<CreateSecretFunction> GetDefaultSecretFunctions();
 
 protected:
 	//! HTTP secret CONFIG provider
-	static unique_ptr<BaseSecret> CreateHTTPSecretFromConfig(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateHTTPSecretFromConfig(ClientContext &context, CreateSecretInput &input);
 	//! HTTP secret ENV provider
-	static unique_ptr<BaseSecret> CreateHTTPSecretFromEnv(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateHTTPSecretFromEnv(ClientContext &context, CreateSecretInput &input);
 };
 
 } // namespace duckdb

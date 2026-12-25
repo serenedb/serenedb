@@ -1,6 +1,6 @@
 #include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
@@ -9,9 +9,11 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
-#include <sstream>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -20,8 +22,8 @@ void MermaidTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 	ToStream(*tree, ss);
 }
 
-static string SanitizeMermaidLabel(const string &text) {
-	string result;
+static std::string SanitizeMermaidLabel(std::string_view text) {
+	std::string result;
 	result.reserve(text.size() * 2); // Reserve more space for potential escape sequences
 	for (size_t i = 0; i < text.size(); i++) {
 		char c = text[i];
@@ -42,10 +44,8 @@ static string SanitizeMermaidLabel(const string &text) {
 }
 
 void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) {
-	vector<string> nodes;
-	vector<string> edges;
-
-	const string node_format = "    node_%d_%d[\"`**%s**%s`\"]";
+	std::vector<std::string> nodes;
+	std::vector<std::string> edges;
 
 	for (idx_t y = 0; y < root.height; y++) {
 		for (idx_t x = 0; x < root.width; x++) {
@@ -55,24 +55,24 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 			}
 
 			// Build node label with markdown formatting
-			string extra_info;
-			for (auto &item : node->extra_text) {
+			auto extra_info = absl::StrJoin(node->extra_text, "", [](std::string *out, const auto &item) {
 				auto &key = item.first;
 				auto &value_raw = item.second;
 
 				auto value = QueryProfiler::JSONSanitize(value_raw.ToString());
 				// Add newline and key-value pair
-				extra_info += StringUtil::Format("\n\t%s: %s", key, SanitizeMermaidLabel(value));
-			}
+				absl::StrAppend(out, "\n\t", key, ": ", SanitizeMermaidLabel(value));
+			});
 
 			// Create node with bold operator name and extra info (trim name to remove trailing spaces)
 			auto trimmed_name = node->name;
-			StringUtil::Trim(trimmed_name);
-			nodes.push_back(StringUtil::Format(node_format, x, y, SanitizeMermaidLabel(trimmed_name), extra_info));
+			absl::StripAsciiWhitespace(&trimmed_name);
+			nodes.push_back(absl::StrCat("    node_", x, "_", y, "[\"`**", SanitizeMermaidLabel(trimmed_name), "**",
+			                             extra_info, "`\"]"));
 
 			// Create Edge(s)
 			for (auto &coord : node->child_positions) {
-				edges.push_back(StringUtil::Format("    node_%d_%d --> node_%d_%d", x, y, coord.x, coord.y));
+				edges.push_back(absl::StrCat("    node_", x, "_", y, " --> node_", coord.x, "_", coord.y));
 			}
 		}
 	}
@@ -91,7 +91,7 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 	}
 }
 
-string MermaidTreeRenderer::RenderProfilerDisabled() {
+std::string MermaidTreeRenderer::RenderProfilerDisabled() {
 	return R"(flowchart TD
     node_0_0["`**DISABLED**
 Query profiling is disabled.

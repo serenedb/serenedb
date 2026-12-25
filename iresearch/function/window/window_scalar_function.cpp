@@ -12,12 +12,14 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 namespace duckdb {
 
 namespace {
 
 struct ScalarWindowBindData : public FunctionData {
-	using BindInfoPtr = unique_ptr<FunctionData>;
+	using BindInfoPtr = std::unique_ptr<FunctionData>;
 
 	ScalarWindowBindData(ClientContext &client, BoundWindowExpression &wexpr) : client(client), wexpr(wexpr.Copy()) {
 	}
@@ -26,8 +28,8 @@ struct ScalarWindowBindData : public FunctionData {
 	    : FunctionData(other), client(other.client), wexpr(other.wexpr->Copy()) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ScalarWindowBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ScalarWindowBindData>(*this);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -39,7 +41,7 @@ struct ScalarWindowBindData : public FunctionData {
 	}
 
 	ClientContext &client;
-	unique_ptr<Expression> wexpr;
+	std::unique_ptr<Expression> wexpr;
 };
 
 //	A degenerate frame holds at most the current row, which these exclusions remove
@@ -75,7 +77,7 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 
 	auto callbacks = aggr.function.GetCallbacks();
 	const idx_t state_size = callbacks.GetStateSizeCallback()(agg_input);
-	vector<data_t> agg_state(state_size * count);
+	std::vector<data_t> agg_state(state_size * count);
 
 	//	Allocate the states
 	Vector statev(LogicalType::POINTER);
@@ -90,13 +92,19 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	auto initialize = callbacks.GetStateInitCallback();
 	initialize(agg_input, states, count);
 
-	//	Update the state if the frame is not empty
 	AggregateFinalizeInputData aggr_bind_info(aggr.function, bind_info, arena_allocator);
+	absl::Cleanup destroy_states = [&] {
+		if (callbacks.HasStateDestructorCallback()) {
+			callbacks.GetStateDestructorCallback()(statev, aggr_bind_info, count);
+		}
+	};
+
+	//	Update the state if the frame is not empty
 	if (width) {
 		//	The arguments reference the input row
 		DataChunk inputs;
 		ExpressionExecutor input_exec(client);
-		vector<LogicalType> input_types;
+		std::vector<LogicalType> input_types;
 		for (const auto &child : wexpr.GetChildren()) {
 			input_exec.AddExpression(*child);
 			input_types.emplace_back(child->GetReturnType());
@@ -126,11 +134,8 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	//	Finalize the states
 	auto finalize = aggr.function.GetCallbacks().GetStateFinalizeCallback();
 	finalize(statev, aggr_bind_info, result, count, 0);
-
-	//	Deallocate the states
-	auto destructor = callbacks.GetStateDestructorCallback();
-	if (destructor) {
-		destructor(statev, aggr_bind_info, count);
+	if (!arena_allocator.IsEmpty()) {
+		result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(arena_allocator)));
 	}
 }
 
@@ -170,12 +175,12 @@ void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {
 
 		//	Compute fully materialised expressions
 		auto &buffer_manager = BufferManager::GetBufferManager(client);
-		auto collection = make_uniq<WindowCollection>(buffer_manager, count, coll_chunk.GetTypes());
+		auto collection = std::make_unique<WindowCollection>(buffer_manager, count, coll_chunk.GetTypes());
 		if (coll_chunk.data.empty()) {
 			coll_chunk.SetChildCardinality(count);
 		} else {
 			coll_exec.Execute(args, coll_chunk);
-			auto builder = make_uniq<WindowBuilder>(*collection);
+			auto builder = std::make_unique<WindowBuilder>(*collection);
 			builder->Sink(coll_chunk, 0);
 		}
 
@@ -215,12 +220,12 @@ void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {
 
 } // namespace
 
-unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(BoundWindowExpression &wexpr,
-                                                                const vector<LogicalType> &input_types) {
+std::unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(BoundWindowExpression &wexpr,
+                                                                const std::vector<LogicalType> &input_types) {
 	//	The window expressions reference the input row, so the function receives all of it
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	for (idx_t col_idx = 0; col_idx < input_types.size(); ++col_idx) {
-		children.emplace_back(make_uniq<BoundReferenceExpression>(input_types[col_idx], col_idx));
+		children.emplace_back(std::make_unique<BoundReferenceExpression>(input_types[col_idx], col_idx));
 	}
 	auto &aggr = wexpr.AggregateFunction();
 	auto func = aggr ? AggregateScalarFunc : WindowScalarFunc;
@@ -232,9 +237,9 @@ unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(BoundWindowExpre
 	}
 	//	NULLs in the input row do not imply a NULL result
 	scalar.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-	auto bind_info = make_uniq<ScalarWindowBindData>(context, wexpr);
+	auto bind_info = std::make_unique<ScalarWindowBindData>(context, wexpr);
 	BoundScalarFunction bound(scalar);
-	return make_uniq<BoundFunctionExpression>(bound, std::move(children), std::move(bind_info));
+	return std::make_unique<BoundFunctionExpression>(bound, std::move(children), std::move(bind_info));
 }
 
 } // namespace duckdb

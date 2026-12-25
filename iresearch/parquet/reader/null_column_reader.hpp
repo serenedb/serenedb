@@ -20,7 +20,7 @@ public:
 public:
 	NullColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema) : ColumnReader(reader, schema) {};
 
-	shared_ptr<ResizeableBuffer> dict;
+	std::shared_ptr<ResizeableBuffer> dict;
 
 public:
 	void Plain(ByteBuffer &plain_data, uint8_t *defines, uint64_t num_values, idx_t result_offset,

@@ -1,0 +1,482 @@
+control substitution on
+
+# DOCS_TEST: write_and_read
+
+# DOCS_TEST_RAW
+#| CREATE TABLE customers (
+#|     id INTEGER,
+#|     name TEXT,
+#|     email TEXT
+#| );
+#|
+#| INSERT INTO customers VALUES
+#|     (1, 'Ana', 'ana@example.com'),
+#|     (2, 'Ben', 'ben@example.com'),
+#|     (3, 'Cleo', 'cleo@example.com');
+#|
+#| PRAGMA add_parquet_key('customers_key', '0123456789abcdef0123456789abcdef');
+#|
+#| COPY customers TO '/data/customers.parquet' (
+#|     FORMAT parquet,
+#|     ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+#| );
+#|
+#| SELECT *
+#| FROM read_parquet(
+#|     '/data/customers.parquet',
+#|     encryption_config = {footer_key: 'customers_key'}
+#| )
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customers (
+    id INTEGER,
+    name TEXT,
+    email TEXT
+);
+
+statement ok
+INSERT INTO customers VALUES
+    (1, 'Ana', 'ana@example.com'),
+    (2, 'Ben', 'ben@example.com'),
+    (3, 'Cleo', 'cleo@example.com');
+
+statement ok
+PRAGMA add_parquet_key('customers_key', '0123456789abcdef0123456789abcdef');
+
+statement ok
+COPY customers TO '${__TEST_DIR__}/customers.parquet' (
+    FORMAT parquet,
+    ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+);
+
+query
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'customers_key'}
+)
+ORDER BY id;
+----
+id	name	email
+1	Ana	ana@example.com
+2	Ben	ben@example.com
+3	Cleo	cleo@example.com
+
+# DOCS_TEST: wrong_key
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM '/data/customers.parquet';
+#|
+#| PRAGMA add_parquet_key('other_key', 'fedcba9876543210fedcba9876543210');
+#|
+#| SELECT *
+#| FROM read_parquet(
+#|     '/data/customers.parquet',
+#|     encryption_config = {footer_key: 'other_key'}
+#| );
+#| ----
+#| db error: ERROR: File '/data/customers.parquet' is encrypted, but 'encryption_config' was not set
+#|
+#| db error: ERROR: Computed AES tag differs from read AES tag, are you using the right key?
+
+# DOCS_TEST_BODY
+
+query error
+SELECT *
+FROM '${__TEST_DIR__}/customers.parquet';
+----
+db error: ERROR: File '<slt:ignore>/customers.parquet' is encrypted, but 'encryption_config' was not set
+
+
+statement ok
+PRAGMA add_parquet_key('other_key', 'fedcba9876543210fedcba9876543210');
+
+query error
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'other_key'}
+);
+----
+db error: ERROR: Computed AES tag differs from read AES tag, are you using the right key?
+
+
+# DOCS_TEST_END
+
+query error
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'CUSTOMERS_KEY'}
+);
+----
+db error: ERROR: No key with name "CUSTOMERS_KEY" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');
+
+
+statement ok
+COPY customers TO '${__TEST_DIR__}/customers_plain.parquet' (FORMAT parquet);
+
+query error
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers_plain.parquet',
+    encryption_config = {footer_key: 'customers_key'}
+);
+----
+db error: ERROR: File '<slt:ignore>/customers_plain.parquet' is not encrypted, but 'encryption_config' was set
+
+
+# DOCS_TEST: add_keys
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA add_parquet_key('key_128', '0123456789abcdef');
+
+statement ok
+PRAGMA add_parquet_key('key_192', '0123456789abcdef01234567');
+
+statement ok
+PRAGMA add_parquet_key('key_256', '0123456789abcdef0123456789abcdef');
+
+statement ok
+PRAGMA add_parquet_key('key_256_base64', 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=');
+
+statement error
+PRAGMA add_parquet_key('short_key', 'secret');
+----
+db error: ERROR: Invalid AES key. Not a plain AES key NOR a base64 encoded string
+
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS customers
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'key_256_base64'}
+);
+----
+customers
+3
+
+statement error
+PRAGMA add_parquet_key('short_key', 'c2VjcmV0');
+----
+db error: ERROR: Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)
+
+
+statement error
+PRAGMA add_parquet_key('short_key', NULL);
+----
+db error: ERROR: add_parquet_key: key name and key cannot be NULL
+
+
+statement ok
+CREATE ROLE "parquet_encryption_${__DATABASE__}";
+
+statement ok
+SET ROLE "parquet_encryption_${__DATABASE__}";
+
+statement error
+PRAGMA add_parquet_key('analyst_key', '0123456789abcdef');
+----
+db error: ERROR: permission denied for function add_parquet_key
+
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP ROLE "parquet_encryption_${__DATABASE__}";
+
+# DOCS_TEST: load
+
+# DOCS_TEST_RAW
+#| CREATE TABLE customer_archive (
+#|     id INTEGER,
+#|     name TEXT,
+#|     email TEXT
+#| );
+#|
+#| COPY customer_archive FROM '/data/customers.parquet' (
+#|     FORMAT parquet,
+#|     ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+#| );
+#|
+#| SELECT count(*) AS customers
+#| FROM customer_archive;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customer_archive (
+    id INTEGER,
+    name TEXT,
+    email TEXT
+);
+
+statement ok
+COPY customer_archive FROM '${__TEST_DIR__}/customers.parquet' (
+    FORMAT parquet,
+    ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+);
+
+query
+SELECT count(*) AS customers
+FROM customer_archive;
+----
+customers
+3
+
+# DOCS_TEST: view
+
+# DOCS_TEST_RAW
+#| CREATE VIEW customer_files AS
+#| SELECT *
+#| FROM read_parquet(
+#|     '/data/customers.parquet',
+#|     encryption_config = {footer_key: 'customers_key'}
+#| );
+#|
+#| SELECT name, email
+#| FROM customer_files
+#| WHERE id = 2;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW customer_files AS
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'customers_key'}
+);
+
+query
+SELECT name, email
+FROM customer_files
+WHERE id = 2;
+----
+name	email
+Ben	ben@example.com
+
+# DOCS_TEST: columns
+
+# DOCS_TEST_RAW
+#| DESCRIBE
+#| SELECT *
+#| FROM read_parquet(
+#|     '/data/customers.parquet',
+#|     encryption_config = {footer_key: 'customers_key'}
+#| );
+#|
+#| SELECT name, type
+#| FROM parquet_schema('/data/customers.parquet');
+#| ----
+#| column_name	column_type	null	key	default	extra
+#| id	INTEGER	YES	NULL	NULL	NULL
+#| name	VARCHAR	YES	NULL	NULL	NULL
+#| email	VARCHAR	YES	NULL	NULL	NULL
+#|
+#| db error: ERROR: File '/data/customers.parquet' is encrypted, but 'encryption_config' was not set
+
+# DOCS_TEST_BODY
+
+query
+DESCRIBE
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers.parquet',
+    encryption_config = {footer_key: 'customers_key'}
+);
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	YES	NULL	NULL	NULL
+name	VARCHAR	YES	NULL	NULL	NULL
+email	VARCHAR	YES	NULL	NULL	NULL
+
+query error
+SELECT name, type
+FROM parquet_schema('${__TEST_DIR__}/customers.parquet');
+----
+db error: ERROR: File '<slt:ignore>/customers.parquet' is encrypted, but 'encryption_config' was not set
+
+
+# DOCS_TEST: key_value
+
+# DOCS_TEST_RAW
+#| COPY customers TO '/data/customers_export.parquet' (
+#|     FORMAT parquet,
+#|     ENCRYPTION_CONFIG {footer_key_value: decode('MDEyMzQ1Njc4OWFiY2RlZg==', 'base64')}
+#| );
+#|
+#| SELECT count(*) AS customers
+#| FROM read_parquet(
+#|     '/data/customers_export.parquet',
+#|     encryption_config = {footer_key_value: decode('MDEyMzQ1Njc4OWFiY2RlZg==', 'base64')}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY customers TO '${__TEST_DIR__}/customers_export.parquet' (
+    FORMAT parquet,
+    ENCRYPTION_CONFIG {footer_key_value: decode('MDEyMzQ1Njc4OWFiY2RlZg==', 'base64')}
+);
+
+query
+SELECT count(*) AS customers
+FROM read_parquet(
+    '${__TEST_DIR__}/customers_export.parquet',
+    encryption_config = {footer_key_value: decode('MDEyMzQ1Njc4OWFiY2RlZg==', 'base64')}
+);
+----
+customers
+3
+
+# DOCS_TEST_END
+
+query error
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers_export.parquet',
+    encryption_config = {footer_key_value: 'secret'}
+);
+----
+db error: ERROR: Invalid AES key length for GCM
+
+
+# DOCS_TEST: column_keys
+
+# DOCS_TEST_RAW
+#| COPY customers TO '/data/customers.parquet' (
+#|     FORMAT parquet,
+#|     ENCRYPTION_CONFIG {
+#|         footer_key: 'customers_key',
+#|         column_keys: {key_128: ['email']}
+#|     }
+#| );
+
+# DOCS_TEST_BODY
+
+statement error
+COPY customers TO '${__TEST_DIR__}/customers.parquet' (
+    FORMAT parquet,
+    ENCRYPTION_CONFIG {
+        footer_key: 'customers_key',
+        column_keys: {key_128: ['email']}
+    }
+);
+----
+db error: ERROR: Parquet encryption_config column_keys not yet implemented
+
+
+# DOCS_TEST: partitions
+
+# DOCS_TEST_RAW
+#| COPY customers TO '/data/customers_by_name' (
+#|     FORMAT parquet,
+#|     PARTITION_BY (name),
+#|     ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+#| );
+#|
+#| SELECT file
+#| FROM glob('/data/customers_by_name/**')
+#| ORDER BY file;
+#| ----
+#| file
+#| /data/customers_by_name/name=Ana/data_0.parquet
+#| /data/customers_by_name/name=Ben/data_0.parquet
+#| /data/customers_by_name/name=Cleo/data_0.parquet
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY customers TO '${__TEST_DIR__}/customers_by_name' (
+    FORMAT parquet,
+    PARTITION_BY (name),
+    ENCRYPTION_CONFIG {footer_key: 'customers_key'}
+);
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '/data') AS file
+FROM glob('${__TEST_DIR__}/customers_by_name/**')
+ORDER BY file;
+----
+file
+/data/customers_by_name/name=Ana/data_0.parquet
+/data/customers_by_name/name=Ben/data_0.parquet
+/data/customers_by_name/name=Cleo/data_0.parquet
+
+# DOCS_TEST_END
+
+query
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/customers_by_name/**',
+    encryption_config = {footer_key: 'customers_key'}
+)
+ORDER BY id;
+----
+id	email	name
+1	ana@example.com	Ana
+2	ben@example.com	Ben
+3	cleo@example.com	Cleo
+
+# DOCS_TEST: from_pyarrow
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES
+        (1::BIGINT, 'Ana', 19.9::DOUBLE PRECISION),
+        (2::BIGINT, 'Ben', 45.0::DOUBLE PRECISION),
+        (3::BIGINT, 'Cleo', 80.0::DOUBLE PRECISION)
+    ) AS orders(id, customer, amount)
+) TO '${__TEST_DIR__}/orders.parquet' (
+    FORMAT parquet,
+    ENCRYPTION_CONFIG {footer_key_value: '0123456789abcdef0123456789abcdef'}
+);
+
+# DOCS_TEST_RAW
+#| PRAGMA add_parquet_key('orders_key', '0123456789abcdef0123456789abcdef');
+#|
+#| CREATE TABLE orders AS
+#| SELECT *
+#| FROM read_parquet(
+#|     '/data/orders.parquet',
+#|     encryption_config = {footer_key: 'orders_key'}
+#| );
+#|
+#| SELECT *
+#| FROM orders
+#| WHERE amount > 40
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA add_parquet_key('orders_key', '0123456789abcdef0123456789abcdef');
+
+statement ok
+CREATE TABLE orders AS
+SELECT *
+FROM read_parquet(
+    '${__TEST_DIR__}/orders.parquet',
+    encryption_config = {footer_key: 'orders_key'}
+);
+
+query
+SELECT *
+FROM orders
+WHERE amount > 40
+ORDER BY id;
+----
+id	customer	amount
+2	Ben	45
+3	Cleo	80

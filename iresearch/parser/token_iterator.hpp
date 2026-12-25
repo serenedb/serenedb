@@ -9,85 +9,65 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <span>
+#include <vector>
+#include "iresearch/parser/peg/grammar_literal_table.hpp"
 #include "iresearch/parser/peg/matcher_token.hpp"
 
 namespace duckdb {
 
 class TokenIterator {
 public:
-	DUCKDB_API explicit TokenIterator(vector<MatcherToken> &tokens);
-	DUCKDB_API static TokenIterator FromTokenizer(vector<MatcherToken> &tokens);
+	DUCKDB_API TokenIterator(std::vector<MatcherToken> &tokens, const GrammarLiteralTable &literals);
 	TokenIterator(const TokenIterator &other) = default;
 	TokenIterator &operator=(const TokenIterator &) = delete;
 
 	DUCKDB_API bool AtEnd() const;
-	DUCKDB_API bool HasMoreStatements() const;
 	idx_t Position() const {
 		return position;
 	}
 	idx_t Size() const {
-		return token_count;
+		return tokens.size();
 	}
-	DUCKDB_API idx_t EndOffset() const;
+	idx_t ConsumedEndOffset() const {
+		auto &last_token = tokens[position - 1];
+		return last_token.offset + last_token.text.size();
+	}
 
 	optional_ptr<const MatcherToken> Current() const {
-		if (position >= token_count) {
+		if (position >= tokens.size()) {
 			return nullptr;
 		}
 		return tokens[position];
 	}
-	LiteralInfo CurrentLiteralInfo(const GrammarLiteralTable &table) {
-		return LiteralInfoAt(position, table);
-	}
-	LiteralInfo LiteralInfoAt(idx_t index, const GrammarLiteralTable &table) {
-		if (index >= token_count) {
-			return LiteralInfo();
-		}
-		return tokens[index].GetLiteralInfo(table);
+	std::span<const MatcherToken> Tokens() const {
+		return tokens;
 	}
 	const MatcherToken &GetToken(idx_t index) const {
-		if (index >= token_count) {
-			ThrowIndexOutOfRange(index);
+		if (index >= tokens.size()) {
+			ThrowOutOfRange(index);
 		}
 		return tokens[index];
 	}
-
-	void Advance(idx_t count = 1) {
-		if (count > token_count - position) {
-			ThrowAdvanceOutOfRange(count);
-		}
-		position += count;
-	}
 	void SetPosition(idx_t position_p) {
-		if (position_p > token_count) {
-			ThrowPositionOutOfRange(position_p);
+		if (position_p > tokens.size()) {
+			ThrowOutOfRange(position_p);
 		}
 		position = position_p;
 	}
-	void SetPosition(const TokenIterator &other) {
-		if (tokens != other.tokens) {
-			ThrowForeignIterator();
-		}
-		position = other.position;
-	}
-	DUCKDB_API void SetPreviousTokenType(TokenType type);
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::span<MatcherToken> TokensFor(const GrammarLiteralTable &literals);
+
+	DUCKDB_API std::string ToString() const;
 
 private:
-	TokenIterator(MatcherToken *tokens, idx_t token_count);
-
-	[[noreturn]] DUCKDB_API void ThrowIndexOutOfRange(idx_t index) const;
-	[[noreturn]] DUCKDB_API void ThrowAdvanceOutOfRange(idx_t count) const;
-	[[noreturn]] DUCKDB_API void ThrowPositionOutOfRange(idx_t position_p) const;
-	[[noreturn]] DUCKDB_API void ThrowForeignIterator() const;
+	[[noreturn]] DUCKDB_API void ThrowOutOfRange(idx_t index) const;
 
 private:
-	MatcherToken *tokens;
-	idx_t token_count;
+	std::span<MatcherToken> tokens;
 	idx_t position = 0;
+	uint32_t literal_table_id;
 };
 
 } // namespace duckdb

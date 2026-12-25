@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -8,7 +7,7 @@ control comparemode duckdb
 # against Oracle 23ai. The data is theirs too, so the answers can be compared with a real one.
 
 statement ok
-pragma threads=1
+SET threads=1
 
 statement ok
 CREATE TABLE events(seq INTEGER, price INTEGER)
@@ -135,49 +134,53 @@ SELECT running FROM (SELECT 1 AS running)
 
 # What ALL ROWS PER MATCH does with a match covering no rows, and with a row covering no match.
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT * FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n, CLASSIFIER() AS c, MATCH_NUMBER() AS m
     ALL ROWS PER MATCH SHOW EMPTY MATCHES PATTERN (A*) DEFINE A AS price > 0
 ) ORDER BY seq
 ----
-1	1	A	1	10
-2	2	A	1	20
+1	1	a	1	10
+2	2	a	1	20
 3	0	NULL	2	-5
-4	1	A	3	15
+4	1	a	3	15
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT * FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n, CLASSIFIER() AS c, MATCH_NUMBER() AS m
     ALL ROWS PER MATCH PATTERN (A*) DEFINE A AS price > 0
 ) ORDER BY seq
 ----
-1	1	A	1	10
-2	2	A	1	20
+1	1	a	1	10
+2	2	a	1	20
 3	0	NULL	2	-5
-4	1	A	3	15
+4	1	a	3	15
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT * FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n, CLASSIFIER() AS c, MATCH_NUMBER() AS m
     ALL ROWS PER MATCH OMIT EMPTY MATCHES PATTERN (A*) DEFINE A AS price > 0
 ) ORDER BY seq
 ----
-1	1	A	1	10
-2	2	A	1	20
-4	1	A	3	15
+1	1	a	1	10
+2	2	a	1	20
+4	1	a	3	15
 
 # a row in no match reports itself and nothing else: every measure it has is about a match
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT * FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n, CLASSIFIER() AS c, MATCH_NUMBER() AS m
     ALL ROWS PER MATCH WITH UNMATCHED ROWS PATTERN (A+) DEFINE A AS price > 0
 ) ORDER BY seq
 ----
-1	1	A	1	10
-2	2	A	1	20
+1	1	a	1	10
+2	2	a	1	20
 3	NULL	NULL	NULL	-5
-4	1	A	2	15
+4	1	a	2	15
 
 # An excluded row is left out of a match it is part of. WITH UNMATCHED ROWS cannot be combined with
 # {- -}: it is there to report every row and the exclusion is there to drop some, and a row it drops

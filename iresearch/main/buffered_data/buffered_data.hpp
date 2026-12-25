@@ -10,17 +10,17 @@
 
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/queue.hpp"
-#include "iresearch/common/vector.hpp"
+#include <queue>
+#include <vector>
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
 #include "iresearch/common/enums/result_lifetime.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/thread_annotation.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
+#include <absl/base/thread_annotations.h>
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 
@@ -33,7 +33,7 @@ class ClientContextLock;
 struct BlockedSink {
 public:
 	InterruptState state;
-	unique_ptr<ResultUnit> pending_unit;
+	std::unique_ptr<ResultUnit> pending_unit;
 
 public:
 	//! The bytes the parked unit counts against the cap, zero once the unit has been deposited
@@ -49,7 +49,7 @@ protected:
 public:
 	//! Runs the format's InitGlobal on the constructing thread, before any worker sees it. A null format means chunks
 	BufferedData(Type type, ClientContext &context, ResultLifetime lifetime, ResultFormatContext format_context,
-	             shared_ptr<ResultFormat> format);
+	             std::shared_ptr<ResultFormat> format);
 	virtual ~BufferedData();
 
 public:
@@ -69,10 +69,10 @@ public:
 		D_ASSERT(format_state);
 		return *format_state;
 	}
-	const shared_ptr<ResultFormat> &SharedFormat() const {
+	const std::shared_ptr<ResultFormat> &SharedFormat() const {
 		return format;
 	}
-	const shared_ptr<ResultFormatGlobalState> &SharedFormatState() const {
+	const std::shared_ptr<ResultFormatGlobalState> &SharedFormatState() const {
 		return format_state;
 	}
 	//! Fixed at construction; safe to read without synchronization
@@ -92,9 +92,9 @@ public:
 	//! Lend the calling thread to production: settle draining, wake parked producers and run at most one
 	//! task slice. Reports whether a unit is poppable. Never waits
 	QueryResultState Participate(ClientContextLock &context_lock, QueryResult &result);
-	virtual unique_ptr<ResultUnit> Scan() = 0;
+	virtual std::unique_ptr<ResultUnit> Scan() = 0;
 	virtual void UnblockSinks() = 0;
-	shared_ptr<ClientContext> GetContext() {
+	std::shared_ptr<ClientContext> GetContext() {
 		return context.lock();
 	}
 	//! The highest number of bytes the buffer ever queued. This is what the cap governs
@@ -109,7 +109,7 @@ public:
 	virtual void AssertNoBlockedSinks() = 0;
 	//! An owned, exactly-sized copy: the producer reuses its output chunk, and the copy's GetDataSize is what the
 	//! cap counts
-	static unique_ptr<DataChunk> CopyForBuffering(DataChunk &chunk);
+	static std::unique_ptr<DataChunk> CopyForBuffering(DataChunk &chunk);
 	bool Closed() const {
 		if (context.expired()) {
 			return true;
@@ -151,19 +151,19 @@ protected:
 protected:
 	Type type;
 	//! This is weak to avoid a cyclical reference
-	weak_ptr<ClientContext> context;
+	std::weak_ptr<ClientContext> context;
 	//! The maximum amount of memory we should keep buffered
 	const idx_t total_buffer_size;
 	//! Protect against populate/fetch race condition
-	annotated_mutex glock;
+	absl::Mutex glock;
 	//! Read unlocked on the producers' fast path; written once, under glock, by Decide
-	atomic<ResultLifetime> lifetime;
+	std::atomic<ResultLifetime> lifetime;
 	//! Producers parked with their first chunk unconsumed, until the retention is decided
-	vector<InterruptState> undecided_sinks DUCKDB_GUARDED_BY(glock);
+	std::vector<InterruptState> undecided_sinks ABSL_GUARDED_BY(glock);
 	const ResultFormatContext format_context;
 	//! Set at construction and never changed afterwards, so workers read these without synchronization
-	shared_ptr<ResultFormat> format;
-	shared_ptr<ResultFormatGlobalState> format_state;
+	std::shared_ptr<ResultFormat> format;
+	std::shared_ptr<ResultFormatGlobalState> format_state;
 };
 
 } // namespace duckdb

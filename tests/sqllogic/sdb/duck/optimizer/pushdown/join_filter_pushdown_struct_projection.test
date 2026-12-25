@@ -1,0 +1,75 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Runtime struct filters preserve projected scan bindings
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	SELECT i AS id, struct_pack(nested := struct_pack(a := i, b := -i), sibling := i::VARCHAR) AS s
+	FROM range(10000) t(i)
+) TO '${__TEST_DIR__}/join_filter_struct_projection.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+# A scalar scan projection needs no residual extraction.
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON)
+SELECT p.s.nested.a FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+JOIN (VALUES (4500::BIGINT), (4502::BIGINT)) q(x) ON p.s.nested.a = q.x;
+----
+analyzed_plan	<REGEX>:.*"Function": "READ_PARQUET",.*"Projections": "s.nested.a",.*"Dynamic Column Filter":.*"row_groups_scanned": 1,.*
+
+# Retaining the substruct must not require the sibling field.
+query
+EXPLAIN (ANALYZE, FORMAT JSON)
+SELECT p.s.nested FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+JOIN (VALUES (4500::BIGINT), (4502::BIGINT)) q(x) ON p.s.nested.a = q.x;
+----
+analyzed_plan	<REGEX>:.*"Function": "READ_PARQUET",.*"Projections": "s.nested",.*"Dynamic Column Filter":.*"row_groups_scanned": 1,.*
+
+# A retained parent needs both residual extractions.
+query
+EXPLAIN (ANALYZE, FORMAT JSON)
+SELECT p.s FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+JOIN (VALUES (4500::BIGINT), (4502::BIGINT)) q(x) ON p.s.nested.a = q.x;
+----
+analyzed_plan	<REGEX>:.*"Function": "READ_PARQUET",.*"Projections": "s",.*"Dynamic Column Filter":.*"row_groups_scanned": 1,.*
+
+query rowsort
+SELECT p.s FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+JOIN (VALUES (4500::BIGINT), (4502::BIGINT)) q(x) ON p.s.nested.a = q.x;
+----
+("(4500,-4500)",4500)
+("(4502,-4502)",4502)
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON)
+SELECT p.s.nested FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+JOIN (VALUES (4500::INTEGER), (4502::INTEGER)) q(x) ON TRY_CAST(p.s.nested.a AS INTEGER) = q.x;
+----
+analyzed_plan	<REGEX>:.*"Function": "READ_PARQUET",.*"Projections": "s.nested",.*"Dynamic Column Filter":.*"row_groups_scanned": 1,.*
+
+# The original cast must still fail on the smallest positive TINYINT overflow.
+statement ok
+CREATE TABLE struct_cast_error AS SELECT {'a': i} AS s FROM (VALUES (0::BIGINT), (128::BIGINT)) t(i);
+
+statement error out of range
+SELECT p.* FROM struct_cast_error p JOIN (VALUES (0::TINYINT)) q(x) ON p.s.a::TINYINT = q.x;
+
+query
+SELECT p.s FROM struct_cast_error p JOIN (VALUES (0::TINYINT)) q(x) ON TRY_CAST(p.s.a AS TINYINT) = q.x;
+----
+(0)
+
+query
+SELECT p.s FROM read_parquet('${__TEST_DIR__}/join_filter_struct_projection.parquet') p
+ORDER BY p.s.nested.b LIMIT 1 OFFSET 5000;
+----
+("(4999,-4999)",4999)

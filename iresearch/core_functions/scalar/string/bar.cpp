@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-static string_t BarScalarFunction(double x, double min, double max, double max_width, string &result) {
+static string_t BarScalarFunction(double x, double min, double max, double max_width, std::string &result) {
 	static const char *FULL_BLOCK = UnicodeBar::FullBlock();
 	static const char *const *PARTIAL_BLOCKS = UnicodeBar::PartialBlocks();
 	static const idx_t PARTIAL_BLOCKS_COUNT = UnicodeBar::PartialBlocksCount();
@@ -57,7 +57,7 @@ static string_t BarScalarFunction(double x, double min, double max, double max_w
 
 	const idx_t integer_max_width = (idx_t)max_width;
 	if (used_blocks < integer_max_width) {
-		result += std::string(integer_max_width - used_blocks, ' ');
+		result.append(integer_max_width - used_blocks, ' ');
 	}
 	return string_t(result);
 }
@@ -67,7 +67,7 @@ static void BarFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	const auto &x_arg = args.data[0];
 	const auto &min_arg = args.data[1];
 	const auto &max_arg = args.data[2];
-	string buffer;
+	std::string buffer;
 
 	auto &heap = StringVector::GetStringHeap(result);
 	if (args.ColumnCount() == 3) {
@@ -75,7 +75,7 @@ static void BarFunction(DataChunk &args, ExpressionState &state, Vector &result)
 		                                PrimitiveType<string_t>>(
 		    x_arg, min_arg, max_arg, result,
 		    [&](PrimitiveType<double> x, PrimitiveType<double> min, PrimitiveType<double> max) {
-			    return heap.AddString(BarScalarFunction(x.val, min.val, max.val, 80, buffer));
+			    return heap.CopyString(BarScalarFunction(x.val, min.val, max.val, 80, buffer));
 		    });
 	} else {
 		const auto &width_arg = args.data[3];
@@ -84,7 +84,7 @@ static void BarFunction(DataChunk &args, ExpressionState &state, Vector &result)
 		    x_arg, min_arg, max_arg, width_arg, result,
 		    [&](PrimitiveType<double> x, PrimitiveType<double> min, PrimitiveType<double> max,
 		        PrimitiveType<double> width) {
-			    return heap.AddString(BarScalarFunction(x.val, min.val, max.val, width.val, buffer));
+			    return heap.CopyString(BarScalarFunction(x.val, min.val, max.val, width.val, buffer));
 		    });
 	}
 }

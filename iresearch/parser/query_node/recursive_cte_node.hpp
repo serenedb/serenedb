@@ -25,27 +25,27 @@ public:
 	Identifier ctename;
 	bool union_all;
 	//! The left side of the set operation
-	unique_ptr<QueryNode> left;
+	std::unique_ptr<QueryNode> left;
 	//! The right side of the set operation
-	unique_ptr<QueryNode> right;
+	std::unique_ptr<QueryNode> right;
 	//! Aliases of the recursive CTE node
-	vector<Identifier> aliases;
+	std::vector<Identifier> aliases;
 	//! targets for key variants
-	vector<unique_ptr<ParsedExpression>> key_targets;
+	std::vector<std::unique_ptr<ParsedExpression>> key_targets;
 
 public:
 	//! Convert the query node to a string
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const QueryNode *other) const override;
 	//! Create a copy of this SelectNode
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	//! Serializes a QueryNode to a stand-alone binary blob
 	//! Deserializes a blob back into a QueryNode
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &source);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &source);
 };
 
 } // namespace duckdb

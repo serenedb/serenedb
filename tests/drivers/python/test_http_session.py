@@ -11,16 +11,12 @@ from spec_loader import conn_kwargs
 
 HOST = os.environ.get("SDB_DRV_HOST", "localhost")
 PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
-USER = os.environ.get("SDB_DRV_USER", "postgres")
+SUPERUSER_NAME = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
 
-SUPERUSER_AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
-SUPERUSER_NAME = "postgres" if TOKEN else USER
+SUPERUSER_AUTH = "Basic " + base64.b64encode(
+    f"{SUPERUSER_NAME}:{PASSWORD}".encode()
+).decode()
 
 ROLE = "drv_http_session_role"
 ROLE_PASSWORD = "drv-http-session-pw"
@@ -98,15 +94,6 @@ def test_is_superuser_follows_the_role_a_request_runs_as(role, http_conn):
         response = http_conn.getresponse()
         answers.append((response.status, response.read().decode()))
     assert answers == [(200, "on"), (200, "off"), (200, "on")]
-
-
-@pytest.mark.skipif(not TOKEN, reason="the server has no bearer token")
-def test_the_bearer_token_is_masked_in_settings():
-    with psycopg.connect(**conn_kwargs(), autocommit=True) as conn:
-        setting = conn.execute(
-            "SELECT setting FROM sdb_flags WHERE name = 'auth_bearer_token'"
-        ).fetchone()[0]
-    assert setting == "***"
 
 
 def test_a_request_scoped_route_runs_every_request_as_its_user(role, http_conn):

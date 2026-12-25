@@ -9,8 +9,12 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET threads=1
 
+control substitution on
+
 statement ok
-SET max_execution_time=5000
+SET max_execution_time = 5000 * ${SDB_SLOWDOWN}
+
+control substitution off
 
 # A selective filter must yield its small chunks to LIMIT instead of accumulating a full vector.
 query rowsort

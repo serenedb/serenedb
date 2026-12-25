@@ -1,7 +1,7 @@
 #include "iresearch/main/query_profiler.hpp"
 
 #include "iresearch/common/enums/metric_type.hpp"
-#include "iresearch/common/fstream.hpp"
+#include <fstream>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/printer.hpp"
@@ -25,13 +25,22 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+
 #include <utility>
+#include <mutex>
 
 namespace duckdb {
 
 void QueryProfileResult::AddValue(std::string_view k, Value val) {
 	D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-	auto child = make_uniq<QueryProfileResult>();
+	auto child = std::make_unique<QueryProfileResult>();
 	child->kind = QueryProfileResultKind::VALUE;
 	child->key = k;
 	child->value = std::move(val);
@@ -40,7 +49,7 @@ void QueryProfileResult::AddValue(std::string_view k, Value val) {
 
 QueryProfileResult &QueryProfileResult::AddObject(std::string_view k) {
 	D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-	auto child = make_uniq<QueryProfileResult>();
+	auto child = std::make_unique<QueryProfileResult>();
 	child->kind = QueryProfileResultKind::OBJECT;
 	child->key = k;
 	auto &ref = *child;
@@ -50,7 +59,7 @@ QueryProfileResult &QueryProfileResult::AddObject(std::string_view k) {
 
 QueryProfileResult &QueryProfileResult::AddList(std::string_view k) {
 	D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-	auto child = make_uniq<QueryProfileResult>();
+	auto child = std::make_unique<QueryProfileResult>();
 	child->kind = QueryProfileResultKind::LIST;
 	child->key = k;
 	auto &ref = *child;
@@ -60,7 +69,7 @@ QueryProfileResult &QueryProfileResult::AddList(std::string_view k) {
 
 QueryProfileResult &QueryProfileResult::AppendObject() {
 	D_ASSERT(kind == QueryProfileResultKind::LIST);
-	auto child = make_uniq<QueryProfileResult>();
+	auto child = std::make_unique<QueryProfileResult>();
 	child->kind = QueryProfileResultKind::OBJECT;
 	auto &ref = *child;
 	children.push_back(std::move(child));
@@ -76,11 +85,11 @@ bool QueryProfiler::IsEnabled() const {
 	return is_explain_analyze || (query_running ? profiles_query : ClientConfig::GetConfig(context).enable_profiler);
 }
 
-unique_ptr<TreeRenderer> QueryProfiler::CreateProfiler(const string &name) const {
+std::unique_ptr<TreeRenderer> QueryProfiler::CreateProfiler(const std::string &name) const {
 	return TreeRenderer::CreateRenderer(context, name);
 }
 
-unique_ptr<TreeRenderer> QueryProfiler::GetRenderer(const ProfilerPrintFormat &format) const {
+std::unique_ptr<TreeRenderer> QueryProfiler::GetRenderer(const ProfilerPrintFormat &format) const {
 	if (format == ProfilerPrintFormat::Default()) {
 		// use the configured default profiler format; "no_output" still renders as a query tree when explicitly asked
 		// for output (e.g. EXPLAIN ANALYZE), so fall back to it here
@@ -98,15 +107,15 @@ bool QueryProfiler::PrintOptimizerOutput() const {
 	// Fall back to checking tracked_metrics patterns directly
 	auto &config = ClientConfig::GetConfig(context);
 	for (const auto &pattern : config.tracked_metrics) {
-		if (pattern == "*" || StringUtil::StartsWith(pattern, "optimizer")) {
+		if (pattern == "*" || absl::StartsWith(pattern, "optimizer")) {
 			return true;
 		}
 	}
 	return false;
 }
 
-string QueryProfiler::GetSaveLocation() const {
-	return is_explain_analyze ? string() : ClientConfig::GetConfig(context).profiler_save_location;
+std::string QueryProfiler::GetSaveLocation() const {
+	return is_explain_analyze ? std::string() : ClientConfig::GetConfig(context).profiler_save_location;
 }
 
 QueryProfiler &QueryProfiler::Get(ClientContext &context) {
@@ -117,7 +126,7 @@ void QueryProfiler::Start(std::string_view query) {
 	Reset();
 	running = true;
 	query_metrics.query_sql = query;
-	query_metrics.latency_timer = make_uniq<MetricsTimer>(StartTimer<MetricQueryTotalTime>());
+	query_metrics.latency_timer = std::make_unique<MetricsTimer>(StartTimer<MetricQueryTotalTime>());
 }
 
 void QueryProfiler::Reset() {
@@ -131,7 +140,7 @@ void QueryProfiler::Reset() {
 }
 
 void QueryProfiler::StartQuery(std::string_view query, bool is_explain_analyze_p, bool start_at_optimizer) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	query_running = true;
 	profiles_query = ClientConfig::GetConfig(context).enable_profiler;
 	// Always reset byte counters at the start of each query so the progress bar shows per-query values
@@ -219,7 +228,7 @@ void QueryProfiler::StartExplainAnalyze() {
 }
 
 void QueryProfiler::EndQuery() {
-	unique_lock<mutex> guard(lock);
+	std::unique_lock<absl::Mutex> guard(lock);
 	query_running = false;
 	if (!running) {
 		return;
@@ -254,14 +263,14 @@ void QueryProfiler::EndQuery() {
 			PrintProfilerOutput(renderer.get());
 			Printer::Print("\n");
 		} else {
-			string tree = ToString();
+			std::string tree = ToString();
 			WriteToFile(save_location.c_str(), tree);
 		}
 	}
 }
 
 void QueryProfiler::FinalizeMetrics() {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	FinalizeMetricsInternal();
 }
 
@@ -300,13 +309,13 @@ MetricsTimer QueryProfiler::StartTimerInternal(std::string key) {
 	return MetricsTimer(query_metrics, std::move(key), IsEnabled());
 }
 
-string QueryProfiler::ToString(const ProfilerPrintFormat &format) const {
+std::string QueryProfiler::ToString(const ProfilerPrintFormat &format) const {
 	auto renderer = GetRenderer(format);
 	return RenderProfilerOutput(renderer.get());
 }
 
 //! Strip a leading EXPLAIN [ANALYZE] [(...)] wrapper so only the underlying query remains.
-static string StripExplainPrefix(const string &sql) {
+static std::string StripExplainPrefix(const std::string &sql) {
 	auto is_space = [](char c) {
 		return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 	};
@@ -314,15 +323,15 @@ static string StripExplainPrefix(const string &sql) {
 	while (start < sql.size() && is_space(sql[start])) {
 		start++;
 	}
-	string rest = sql.substr(start);
-	if (!StringUtil::StartsWith(StringUtil::Upper(rest), "EXPLAIN")) {
+	std::string rest = sql.substr(start);
+	if (!absl::StartsWith(absl::AsciiStrToUpper(rest), "EXPLAIN")) {
 		return sql;
 	}
 	idx_t pos = 7; // past "EXPLAIN"
 	while (pos < rest.size() && is_space(rest[pos])) {
 		pos++;
 	}
-	if (StringUtil::StartsWith(StringUtil::Upper(rest.substr(pos)), "ANALYZE")) {
+	if (absl::StartsWith(absl::AsciiStrToUpper(rest.substr(pos)), "ANALYZE")) {
 		pos += 7;
 		while (pos < rest.size() && is_space(rest[pos])) {
 			pos++;
@@ -345,15 +354,15 @@ static string StripExplainPrefix(const string &sql) {
 	return rest.substr(pos);
 }
 
-string QueryProfiler::GetQuerySQL() const {
+std::string QueryProfiler::GetQuerySQL() const {
 	auto sql = StripExplainPrefix(query_metrics.query_sql);
 	return sql.empty() ? query_metrics.query_sql : sql;
 }
 
-string QueryProfiler::RenderProfile(const string &format) const {
+std::string QueryProfiler::RenderProfile(const std::string &format) const {
 	auto renderer = CreateProfiler(format);
 	if (!renderer) {
-		return string();
+		return std::string();
 	}
 	StringTreeRenderer ss;
 	renderer->RenderProfiler(*this, ss);
@@ -361,7 +370,7 @@ string QueryProfiler::RenderProfile(const string &format) const {
 	return ss.str();
 }
 
-string QueryProfiler::RenderProfilerOutput(optional_ptr<TreeRenderer> renderer) const {
+std::string QueryProfiler::RenderProfilerOutput(optional_ptr<TreeRenderer> renderer) const {
 	if (!renderer) {
 		// "no_output" format: nothing is rendered, enabled or not
 		return "";
@@ -391,7 +400,7 @@ void QueryProfiler::PrintProfilerOutput(optional_ptr<TreeRenderer> renderer) con
 }
 
 void QueryProfiler::RenderProfilingNodeTree(TreeRenderer &renderer, BaseTreeRenderer &ss) const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	// checking the tree to ensure the query is really empty
 	// the query string is empty when a logical plan is deserialized
 	if (query_metrics.query_sql.empty() || !root) {
@@ -461,7 +470,7 @@ void OperatorMetrics::Accumulate(const OperatorMetrics &other) {
 
 void OperatorMetrics::Merge(const OperatorMetrics &other) {
 	MergeInternal(other);
-	total_row_groups_to_scan = MaxValue<idx_t>(total_row_groups_to_scan, other.total_row_groups_to_scan);
+	total_row_groups_to_scan = std::max<idx_t>(total_row_groups_to_scan, other.total_row_groups_to_scan);
 	if (other.final_extra_info_version > final_extra_info_version) {
 		final_extra_info = other.final_extra_info;
 		final_extra_info_version = other.final_extra_info_version;
@@ -525,7 +534,7 @@ void OperatorProfiler::Flush(const PhysicalOperator &phys_op) {
 
 	auto &info = entry->second;
 	if (info.name.empty()) {
-		info.name = EnumUtil::ToString(phys_op.type);
+		info.name = magic_enum::enum_name(phys_op.type);
 	}
 }
 
@@ -533,7 +542,7 @@ void QueryProfiler::Flush(OperatorProfiler &profiler) {
 	if (!profiler.IsEnabled()) {
 		return;
 	}
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!IsEnabled() || !running) {
 		return;
 	}
@@ -565,7 +574,7 @@ void QueryProfiler::Flush(OperatorProfiler &profiler) {
 }
 
 void QueryProfiler::SetBlockedTime(const double &blocked_thread_time) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!IsEnabled() || !running) {
 		return;
 	}
@@ -574,50 +583,47 @@ void QueryProfiler::SetBlockedTime(const double &blocked_thread_time) {
 }
 
 void QueryProfiler::SetStreamingPeakBufferSize(idx_t peak_bytes) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!IsEnabled() || !running) {
 		return;
 	}
 	query_metrics.system_peak_streaming_buffer_size = peak_bytes;
 }
 
-string QueryProfiler::DrawPadded(std::string_view str, idx_t width) {
+std::string QueryProfiler::DrawPadded(std::string_view str, idx_t width) {
 	if (str.size() > width) {
-		return string(str.substr(0, width));
+		return std::string(str.substr(0, width));
 	} else {
 		width -= str.size();
 		auto half_spaces = width / 2;
 		auto extra_left_space = NumericCast<idx_t>(width % 2 != 0 ? 1 : 0);
-		return string(half_spaces + extra_left_space, ' ') + str + string(half_spaces, ' ');
+		return absl::StrCat(std::string(half_spaces + extra_left_space, ' '), str, std::string(half_spaces, ' '));
 	}
 }
 
-static string RenderTiming(double timing) {
-	string timing_s;
+static std::string RenderTiming(double timing) {
 	if (timing >= 1) {
-		timing_s = StringUtil::Format("%.2f", timing);
-	} else if (timing >= 0.1) {
-		timing_s = StringUtil::Format("%.3f", timing);
-	} else {
-		timing_s = StringUtil::Format("%.4f", timing);
+		return absl::StrFormat("%.2fs", timing);
 	}
-	return timing_s + "s";
+	if (timing >= 0.1) {
+		return absl::StrFormat("%.3fs", timing);
+	}
+	return absl::StrFormat("%.4fs", timing);
 }
 
 void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 
 	// the query string is empty when a logical plan is deserialized
 	if (query_metrics.query_sql.empty() && !root) {
 		return;
 	}
 
-	// the registered states write profiling info through an ostream - capture it and emit as layout text
-	duckdb::stringstream state_info;
+	std::string state_info;
 	for (auto &state : context.registered_state->States()) {
-		state->WriteProfilingInformation(state_info);
+		state->WriteProfilingInformation(&state_info);
 	}
-	ss << state_info.str();
+	ss << state_info;
 
 	// "deterministic" renderer setting: zero out non-deterministic values (timing, IO bytes) so
 	// EXPLAIN ANALYZE output is byte-stable in tests.
@@ -627,8 +633,8 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 	    det_entry != render_settings.end() && det_entry->second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 
 	// summary box, styled to match the operator boxes (rounded corners, title in the top border)
-	const string title = "Summary";
-	vector<pair<string, string>> rows;
+	const std::string title = "Summary";
+	std::vector<std::pair<std::string, std::string>> rows;
 	rows.emplace_back("Total Time: ", deterministic
 	                                      ? RenderTiming(0.0)
 	                                      : RenderTiming(query_metrics.GetStringMetricInSeconds("query.total_time")));
@@ -642,24 +648,24 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 	}
 	idx_t content_width = title.size() + 2;
 	for (auto &row : rows) {
-		content_width = MaxValue<idx_t>(content_width, row.first.size() + row.second.size());
+		content_width = std::max<idx_t>(content_width, row.first.size() + row.second.size());
 	}
 	idx_t box_width = content_width + 4;
 	// top border: ╭─ Summary ─╮
 	ss << "╭─ ";
 	ss.Render(title, TreeRenderType::HEADER);
-	ss << " " + StringUtil::Repeat("─", box_width - 5 - title.size()) + "╮\n";
+	ss << absl::StrCat(" ", StringUtil::Repeat("─", box_width - 5 - title.size()), "╮\n");
 	// content rows with the values right-aligned (pad between the key and the value)
 	for (auto &row : rows) {
 		idx_t row_width = row.first.size() + row.second.size();
 		ss << "│ ";
 		ss.Render(row.first, TreeRenderType::KEY);
-		ss << string(content_width - row_width, ' ');
+		ss << std::string(content_width - row_width, ' ');
 		ss.Render(row.second, TreeRenderType::VALUE);
 		ss << " │\n";
 	}
 	// bottom border
-	ss << "╰" + StringUtil::Repeat("─", box_width - 2) + "╯\n";
+	ss << absl::StrCat("╰", StringUtil::Repeat("─", box_width - 2), "╯\n");
 	// render the main operator tree
 	if (root) {
 		Render(*root, ss);
@@ -669,31 +675,29 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 Value QueryProfiler::JSONSanitize(const Value &input) {
 	D_ASSERT(input.type().id() == LogicalTypeId::MAP);
 
-	InsertionOrderPreservingMap<string> result;
-	auto children = MapValue::GetChildren(input);
-	for (auto &child : children) {
-		auto struct_children = StructValue::GetChildren(child);
-		auto key = struct_children[0].GetValue<string>();
-		auto value = struct_children[1].GetValue<string>();
+	InsertionOrderPreservingMap<std::string> result;
+	for (auto &child : MapValue::GetChildren(input)) {
+		auto &struct_children = StructValue::GetChildren(child);
+		auto key = struct_children[0].GetValue<std::string>();
 
-		if (StringUtil::StartsWith(key, "__")) {
-			key = StringUtil::Replace(key, "__", "");
-			key = StringUtil::Replace(key, "_", " ");
+		if (absl::StartsWith(key, "__")) {
+			absl::StrReplaceAll({{"__", ""}}, &key);
+			absl::StrReplaceAll({{"_", " "}}, &key);
 			key = StringUtil::Title(key);
 		}
-		result[key] = value;
+		result[key] = struct_children[1].GetValue<std::string>();
 	}
 	return Value::MAP(result);
 }
 
-string QueryProfiler::JSONSanitize(std::string_view text) {
+std::string QueryProfiler::JSONSanitize(std::string_view text) {
 	return JSONStringWriter::EscapedString(text, false);
 }
 
 profiler_metrics_t OperatorMetrics::GetMetrics(const GatheredMetrics &info) const {
 	profiler_metrics_t result;
 	if (info.MetricIsTracked<MetricOperatorType>()) {
-		result["type"] = Value(EnumUtil::ToString(operator_type));
+		result["type"] = Value(magic_enum::enum_name(operator_type));
 	}
 	if (info.MetricIsTracked<MetricOperatorTiming>()) {
 		result["timing"] = Value::DOUBLE(time);
@@ -716,7 +720,7 @@ profiler_metrics_t OperatorMetrics::GetMetrics(const GatheredMetrics &info) cons
 	}
 	if (info.MetricIsTracked<MetricOperatorExtraInfo>()) {
 		// structured values are flattened here: the metrics MAP schema is MAP(VARCHAR, VARCHAR)
-		InsertionOrderPreservingMap<string> flat_info;
+		InsertionOrderPreservingMap<std::string> flat_info;
 		for (auto &entry : extra_info) {
 			flat_info[entry.first] = entry.second.ToString();
 		}
@@ -735,11 +739,11 @@ static void ValueToJSON(JSONStringWriter &writer, const Value &val) {
 		// MAP values (e.g. extra_info) become JSON objects; multiline string values become arrays
 		writer.StartObject();
 		for (auto &child : MapValue::GetChildren(val)) {
-			auto kv = StructValue::GetChildren(child);
-			auto k = kv[0].GetValue<string>();
-			auto v = kv[1].GetValue<string>();
+			auto &kv = StructValue::GetChildren(child);
+			auto k = kv[0].GetValue<std::string>();
+			auto v = kv[1].GetValue<std::string>();
 			writer.Key(k);
-			auto splits = StringUtil::Split(v, "\n");
+			std::vector<std::string_view> splits = absl::StrSplit(v, "\n", absl::SkipEmpty());
 			if (splits.size() > 1) {
 				writer.StartArray();
 				for (auto &s : splits) {
@@ -761,7 +765,7 @@ static void ValueToJSON(JSONStringWriter &writer, const Value &val) {
 		writer.Double(val.GetValue<double>());
 		return;
 	}
-	writer.String(val.GetValue<string>());
+	writer.String(val.GetValue<std::string>());
 }
 
 static void QueryProfileResultToJSON(JSONStringWriter &writer, const QueryProfileResult &node) {
@@ -780,18 +784,17 @@ static void QueryProfileResultToJSON(JSONStringWriter &writer, const QueryProfil
 	case QueryProfileResultKind::OBJECT: {
 		writer.StartObject();
 		// Sort children alphabetically by key for deterministic output
-		vector<reference<const QueryProfileResult>> sorted_children;
+		std::vector<std::reference_wrapper<const QueryProfileResult>> sorted_children;
 		sorted_children.reserve(node.children.size());
 		for (auto &child : node.children) {
 			sorted_children.push_back(*child);
 		}
-		std::sort(sorted_children.begin(), sorted_children.end(),
-		          [](const QueryProfileResult &a, const QueryProfileResult &b) {
-			          if (a.IsNested() != b.IsNested()) {
-				          return !a.IsNested();
-			          }
-			          return a.key < b.key;
-		          });
+		absl::c_sort(sorted_children, [](const QueryProfileResult &a, const QueryProfileResult &b) {
+			if (a.IsNested() != b.IsNested()) {
+				return !a.IsNested();
+			}
+			return a.key < b.key;
+		});
 		for (const QueryProfileResult &child : sorted_children) {
 			D_ASSERT(!child.key.empty());
 			writer.Key(child.key);
@@ -826,8 +829,8 @@ static void OperatorToResultTree(const GatheredMetrics &settings, ProfilingNode 
 	}
 }
 
-unique_ptr<QueryProfileResult> QueryProfiler::ToResultTree() const {
-	auto result = make_uniq<QueryProfileResult>();
+std::unique_ptr<QueryProfileResult> QueryProfiler::ToResultTree() const {
+	auto result = std::make_unique<QueryProfileResult>();
 	if (!root) {
 		result->AddValue("result", Value(query_metrics.query_sql.empty() ? "empty" : "error"));
 		return result;
@@ -845,15 +848,15 @@ bool QueryProfiler::HasRoot() const {
 	return root != nullptr;
 }
 
-string QueryProfiler::ToJSON() const {
-	lock_guard<mutex> guard(lock);
+std::string QueryProfiler::ToJSON() const {
+	absl::MutexLock guard(lock);
 	JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN | JSONWriteFlags::PRETTY);
 	auto result = ToResultTree();
 	QueryProfileResultToJSON(writer, *result);
 	return writer.ToString();
 }
 
-void QueryProfiler::WriteToFile(const char *path, string &info) const {
+void QueryProfiler::WriteToFile(const char *path, std::string &info) const {
 	auto &fs = FileSystem::GetFileSystem(*context.db);
 	auto flags = FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
 	auto file = fs.OpenFile(path, flags);
@@ -864,7 +867,7 @@ void QueryProfiler::WriteToFile(const char *path, string &info) const {
 	file->Close();
 }
 
-unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root_p, const idx_t depth) {
+std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root_p, const idx_t depth) {
 	if (root_p.type == PhysicalOperatorType::EXECUTE) {
 		return CreateTree(root_p.Cast<PhysicalExecute>().plan, depth);
 	}
@@ -872,21 +875,21 @@ unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root
 		query_requires_profiling = true;
 	}
 
-	auto node = make_uniq<ProfilingNode>();
+	auto node = std::make_unique<ProfilingNode>();
 	auto &info = node->GetOperatorMetrics();
 	node->depth = depth;
 
-	info.name = EnumUtil::ToString(root_p.type);
+	info.name = magic_enum::enum_name(root_p.type);
 	info.operator_type = root_p.type;
 	auto params = root_p.ParamsToValue();
 	info.SetExtraInfo(std::move(params));
 
-	tree_map.insert(make_pair(reference<const PhysicalOperator>(root_p), reference<ProfilingNode>(*node)));
+	tree_map.insert(std::make_pair(std::reference_wrapper<const PhysicalOperator>(root_p), std::reference_wrapper<ProfilingNode>(*node)));
 	if (root_p.type == PhysicalOperatorType::CTE_SCAN) {
 		auto &cte_scan = root_p.Cast<PhysicalColumnDataScan>();
 		if (cte_scan.cte_source) {
 			tree_map.insert(
-			    make_pair(reference<const PhysicalOperator>(*cte_scan.cte_source), reference<ProfilingNode>(*node)));
+			    std::make_pair(std::reference_wrapper<const PhysicalOperator>(*cte_scan.cte_source), std::reference_wrapper<ProfilingNode>(*node)));
 		}
 	}
 	auto children = root_p.GetChildren();
@@ -898,7 +901,7 @@ unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root
 }
 
 void QueryProfiler::Initialize(const PhysicalOperator &root_op) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!IsEnabled() || !running) {
 		return;
 	}
@@ -911,7 +914,7 @@ void QueryProfiler::Initialize(const PhysicalOperator &root_op) {
 		root = nullptr;
 	} else {
 		auto &client_config = ClientConfig::GetConfig(context);
-		metrics = make_uniq<GatheredMetrics>(client_config.tracked_metrics);
+		metrics = std::make_unique<GatheredMetrics>(client_config.tracked_metrics);
 	}
 }
 

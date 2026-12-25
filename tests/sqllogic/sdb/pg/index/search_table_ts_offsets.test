@@ -41,6 +41,14 @@ FROM d_off WHERE body @@ 'fox' ORDER BY id;
 id	hl
 1	the quick brown <b>fox</b>
 
+# A pattern reports the offsets of every term it expands to.
+query
+SELECT id, ts_offsets(body) AS bo FROM d_off WHERE body @@ ts_like('%o%') ORDER BY id;
+----
+id	bo
+1	{10,15,16,19}
+2	{9,12}
+
 # The same through the bare table: the planner resolves the index covering
 # the column and reads the offsets from its allocated term field.
 query

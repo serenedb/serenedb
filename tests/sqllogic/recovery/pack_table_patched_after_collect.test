@@ -1,0 +1,74 @@
+control substitution on
+
+# A segment VACUUM (PACK_TABLE) reopens keeps its updates readable after the
+# version it replaced is freed.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'Segment::CompactOutOfMemory';
+
+
+statement ok
+CREATE TEMPORARY TABLE packed (id INT, v INT, note TEXT USING COMPRESSION uncompressed)
+WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO packed SELECT i, i, repeat(chr((65 + i % 26)::INT), (5000 + i)::INT) FROM range(1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) packed;
+
+
+statement count 10
+UPDATE packed SET v = -1 WHERE id % 100 = 1;
+
+
+query
+SELECT count(*) AS n, sum(v) AS v FROM packed;
+----
+n	v
+1000	494980
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+VACUUM (PACK_TABLE) packed;
+
+
+statement ok
+SET sdb_faults = 'collect_garbage_done';
+
+
+statement ok
+CREATE TABLE collect_trigger (i INT);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-collect_garbage_done:parked';
+
+
+statement ok
+SET sdb_faults = 'collect_garbage_done:release';
+
+
+query
+SELECT count(*) AS n, sum(v) AS v FROM packed;
+----
+n	v
+1000	494980
+
+
+query
+SELECT id, v, length(note) AS chars FROM packed WHERE id IN (101, 102) ORDER BY id;
+----
+id	v	chars
+101	-1	5101
+102	102	5102

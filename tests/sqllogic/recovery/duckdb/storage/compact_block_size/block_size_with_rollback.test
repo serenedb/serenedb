@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -16,5 +15,6 @@ CREATE TABLE rollback.tbl AS SELECT range AS i FROM range(100);
 statement ok
 ROLLBACK;
 
-statement error block size parameter does not match
+# serened's ROLLBACK above removed the database it created, so the name is free again (sdb/pg/ddl/create_database_uncommitted_visibility.test)
+statement ok
 CREATE DATABASE rollback WITH (BLOCK_SIZE = 262144);

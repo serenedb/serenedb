@@ -9,8 +9,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_dbp_decoder.hpp"
 #include "parquet_types.h"
@@ -25,7 +25,7 @@ DeltaByteArrayDecoder::DeltaByteArrayDecoder(ColumnReader &reader) : reader(read
 
 void DeltaByteArrayDecoder::ReadDbpData(Allocator &allocator, ResizeableBuffer &buffer, ResizeableBuffer &result_buffer,
                                         idx_t &value_count) {
-	auto decoder = make_uniq<DbpDecoder>(buffer.ptr, buffer.len);
+	auto decoder = std::make_unique<DbpDecoder>(buffer.ptr, buffer.len);
 	value_count = decoder->TotalValues();
 	result_buffer.reset();
 	// value_count is read from the file, so the buffer size can overflow on a corrupt input
@@ -55,7 +55,7 @@ void DeltaByteArrayDecoder::InitializePage() {
 	auto suffix_data = reinterpret_cast<uint32_t *>(suffix_buffer.ptr);
 
 	// Allocate the plain data buffer per page
-	plain_data = make_shared_ptr<ResizeableBuffer>();
+	plain_data = std::make_shared<ResizeableBuffer>();
 
 	if (prefix_count == 0) {
 		plain_data->resize(allocator, 0);
@@ -79,7 +79,7 @@ void DeltaByteArrayDecoder::InitializePage() {
 			    "DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not match type length");
 		}
 		total_size += len;
-		max_len = MaxValue(max_len, len);
+		max_len = std::max(max_len, len);
 	}
 
 	if (!is_fixed_len) {
@@ -87,7 +87,7 @@ void DeltaByteArrayDecoder::InitializePage() {
 	}
 
 	plain_data->resize(allocator, total_size);
-	unsafe_vector<uint8_t> prev_value(max_len);
+	std::vector<uint8_t> prev_value(max_len);
 	idx_t prev_len = 0;
 
 	auto output = plain_data->ptr;

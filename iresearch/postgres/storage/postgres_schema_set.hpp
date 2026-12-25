@@ -18,13 +18,13 @@ struct CreateSchemaInfo;
 
 class PostgresSchemaSet : public PostgresCatalogSet {
 public:
-	explicit PostgresSchemaSet(Catalog &catalog, vector<string> schemas_to_load);
+	explicit PostgresSchemaSet(Catalog &catalog, std::vector<std::string> schemas_to_load);
 
 public:
 	optional_ptr<CatalogEntry> CreateSchema(PostgresTransaction &transaction, CreateSchemaInfo &info);
 
-	static string GetInitializeQuery(const vector<string> &schemas);
-	static string GetInitializeQueryInformationSchema(const vector<string> &schemas);
+	static std::string GetInitializeQuery(const std::vector<std::string> &schemas);
+	static std::string GetInitializeQueryInformationSchema(const std::vector<std::string> &schemas);
 
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
@@ -32,11 +32,11 @@ protected:
 	bool SupportReload() const override {
 		return true;
 	}
-	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const string &schema_name) override;
+	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const std::string &schema_name) override;
 
 protected:
 	//! Schema to load - if empty loads all schemas (default behavior)
-	vector<string> schemas_to_load;
+	std::vector<std::string> schemas_to_load;
 };
 
 } // namespace duckdb

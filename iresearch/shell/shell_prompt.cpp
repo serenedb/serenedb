@@ -1,4 +1,9 @@
 #include "iresearch/shell/shell_prompt.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -6,13 +11,13 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb_shell {
 
 enum class PromptParseState { STANDARD, PARSE_BRACKET_TYPE, PARSE_BRACKET_CONTENT, ESCAPED };
 
-void Prompt::AddLiteral(const string &str) {
+void Prompt::AddLiteral(const std::string &str) {
 	if (components.empty() || components.back().type != PromptComponentType::LITERAL) {
 		PromptComponent component;
 		component.type = PromptComponentType::LITERAL;
@@ -21,9 +26,9 @@ void Prompt::AddLiteral(const string &str) {
 	components.back().literal += str;
 }
 
-string Prompt::HandleColor(const PromptComponent &component) {
+std::string Prompt::HandleColor(const PromptComponent &component) {
 	if (!ShellHighlight::IsEnabled()) {
-		return string();
+		return {};
 	}
 	switch (component.type) {
 	case PromptComponentType::SET_COLOR:
@@ -31,7 +36,7 @@ string Prompt::HandleColor(const PromptComponent &component) {
 	case PromptComponentType::SET_INTENSITY:
 		return ShellHighlight::TerminalCode(PrintColor::STANDARD, component.intensity);
 	case PromptComponentType::RESET_COLOR:
-		return ShellHighlight::ResetTerminalCode();
+		return std::string(ShellHighlight::ResetTerminalCode());
 	case PromptComponentType::SET_HIGHLIGHT_ELEMENT: {
 		auto &element = ShellHighlight::GetHighlightElement(component.highlight_element);
 		return ShellHighlight::TerminalCode(element.color, element.intensity);
@@ -41,7 +46,7 @@ string Prompt::HandleColor(const PromptComponent &component) {
 	}
 }
 
-bool Prompt::ParseSetting(const string &bracket_type, const string &value) {
+bool Prompt::ParseSetting(const std::string &bracket_type, const std::string &value) {
 	if (bracket_type == "max_length") {
 		if (value.empty()) {
 			throw InvalidInputException("max_length requires a parameter");
@@ -53,23 +58,16 @@ bool Prompt::ParseSetting(const string &bracket_type, const string &value) {
 	return false;
 }
 
-void Prompt::AddComponent(const string &bracket_type, const string &value) {
+void Prompt::AddComponent(const std::string &bracket_type, const std::string &value) {
 	PromptComponent component;
 	if (bracket_type == "setting") {
 		if (value.empty()) {
 			throw InvalidInputException("setting requires a parameter");
 		}
 		auto supported_settings = GetSupportedSettings();
-		bool found = false;
-		for (auto &entry : supported_settings) {
-			if (value == entry) {
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
+		if (!absl::c_linear_search(supported_settings, value)) {
 			throw InvalidInputException("unsupported setting \"%s\" for setting, supported values: %s", value,
-			                            StringUtil::Join(supported_settings, ", "));
+			                            absl::StrJoin(supported_settings, ", "));
 		}
 		component.type = PromptComponentType::SETTING;
 		component.literal = value;
@@ -93,7 +91,7 @@ void Prompt::AddComponent(const string &bracket_type, const string &value) {
 			component.type = PromptComponentType::RESET_COLOR;
 		} else {
 			// color value
-			string error_msg;
+			std::string error_msg;
 			if (!ShellHighlight::TryGetPrintColor(value.c_str(), component.color, error_msg)) {
 				throw InvalidInputException(error_msg);
 			}
@@ -104,7 +102,7 @@ void Prompt::AddComponent(const string &bracket_type, const string &value) {
 			throw InvalidInputException("highlight_element requires a parameter");
 		}
 		component.type = PromptComponentType::SET_HIGHLIGHT_ELEMENT;
-		string error_msg;
+		std::string error_msg;
 		component.highlight_element = ShellHighlight::TryGetHighlightElement(value.c_str(), error_msg);
 		if (!error_msg.empty()) {
 			throw InvalidInputException(error_msg);
@@ -117,13 +115,13 @@ void Prompt::AddComponent(const string &bracket_type, const string &value) {
 	components.push_back(std::move(component));
 }
 
-void Prompt::ParsePrompt(const string &prompt) {
+void Prompt::ParsePrompt(const std::string &prompt) {
 	components.clear();
 	max_length = optional_idx();
 	PromptParseState parse_state = PromptParseState::STANDARD;
 	PromptParseState prev_state = parse_state;
-	string bracket_type;
-	string literal;
+	std::string bracket_type;
+	std::string literal;
 	for (auto c : prompt) {
 		switch (parse_state) {
 		case PromptParseState::STANDARD:
@@ -155,7 +153,7 @@ void Prompt::ParsePrompt(const string &prompt) {
 			switch (c) {
 			case '}': {
 				// closing bracket - this is a bracket type WITHOUT value
-				string value;
+				std::string value;
 				AddComponent(literal, value);
 				literal.clear();
 				parse_state = PromptParseState::STANDARD;
@@ -214,8 +212,8 @@ duckdb::Connection &Prompt::GetConnection(ShellState &state) {
 	return *state.conn;
 }
 
-vector<string> Prompt::GetSupportedSettings() {
-	return vector<string> {"current_database",
+std::vector<std::string> Prompt::GetSupportedSettings() {
+	return std::vector<std::string> {"current_database",
 	                       "current_schema",
 	                       "current_database_and_schema",
 	                       "connect_name_prefix",
@@ -228,12 +226,12 @@ vector<string> Prompt::GetSupportedSettings() {
 	                       "bytes_read"};
 }
 
-string Prompt::HandleSetting(ShellState &state, const PromptComponent &component) {
+std::string Prompt::HandleSetting(ShellState &state, const PromptComponent &component) {
 	auto &con = GetConnection(state);
 	auto &context = *con.context;
 	if (component.literal == "memory_limit") {
-		auto &config = duckdb::DBConfig::GetConfig(context);
-		return StringUtil::BytesToHumanReadableString(config.options.maximum_memory, 1000);
+		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
+		return StringUtil::BytesToHumanReadableString(buffer_manager.GetMaxMemory(), 1000);
 	}
 	if (component.literal == "memory_usage") {
 		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
@@ -277,9 +275,9 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 		if (component.literal == "connect_display_prefix") {
 			auto connected = context.TryGetConnectedCatalog();
 			if (connected) {
-				return connected->GetCatalog().GetConnectDisplay() + " ";
+				return absl::StrCat(connected->GetCatalog().GetConnectDisplay(), " ");
 			}
-			return string();
+			return {};
 		}
 		if (component.literal == "connect_name_prefix") {
 			auto connected = context.TryGetConnectedCatalog();
@@ -287,15 +285,15 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 				auto &catalog = connected->GetCatalog();
 				// Ephemeral connections (CONNECT '<uri>') have no user-facing name; show the display (URI).
 				if (catalog.GetAttached().IsEphemeral()) {
-					return catalog.GetConnectDisplay() + " ";
+					return absl::StrCat(catalog.GetConnectDisplay(), " ");
 				}
-				return catalog.GetAttached().GetName() + " ";
+				return absl::StrCat(catalog.GetAttached().GetName().GetIdentifierName(), " ");
 			}
-			return string();
+			return {};
 		}
 	}
 	if (component.literal == "connect_name_prefix" || component.literal == "connect_display_prefix") {
-		return string();
+		return {};
 	}
 	auto current_db = duckdb::DatabaseManager::GetDefaultDatabase(context);
 	if (component.literal == "current_database") {
@@ -312,20 +310,20 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 		if (current_schema.empty() || current_schema == "main") {
 			return current_db.GetIdentifierName();
 		} else {
-			return current_db + "." + current_schema;
+			return absl::StrCat(current_db.GetIdentifierName(), ".", current_schema.GetIdentifierName());
 		}
 	}
 	throw InternalException("Unsupported setting %s", component.literal);
 }
 
-string Prompt::HandleText(ShellState &state, const string &text, idx_t &length) {
+std::string Prompt::HandleText(ShellState &state, const std::string &text, idx_t &length) {
 	if (!max_length.IsValid()) {
 		// no max length specified - just use the code
 		return text;
 	}
 	if (length > max_length.GetIndex()) {
 		// max length was already exceeded - skip rendering
-		return string();
+		return {};
 	}
 	auto render_length = state.RenderLength(text);
 	if (length + render_length <= max_length.GetIndex()) {
@@ -338,9 +336,9 @@ string Prompt::HandleText(ShellState &state, const string &text, idx_t &length) 
 	const idx_t max = max_length.GetIndex();
 	const idx_t truncate_budget = max > TRUNCATION_SUFFIX_LENGTH ? max - TRUNCATION_SUFFIX_LENGTH : 0;
 	idx_t start_pos = 0;
-	string truncated_text;
+	std::string truncated_text;
 	for (idx_t i = 1; i <= text.size(); i++) {
-		if (i < text.size() && duckdb::Utf8Proc::IsContinuation(text[i])) {
+		if (i < text.size() && irs::utf8_utils::IsContinuation(text[i])) {
 			// not a character - we cannot partially render at this position
 			continue;
 		}
@@ -364,8 +362,8 @@ string Prompt::HandleText(ShellState &state, const string &text, idx_t &length) 
 	return truncated_text;
 }
 
-string Prompt::ExecuteSQL(ShellState &state, const string &query) {
-	string query_result;
+std::string Prompt::ExecuteSQL(ShellState &state, const std::string &query) {
+	std::string query_result;
 	auto &con = GetConnection(state);
 	auto exec_result = state.ExecuteSQLSingleValue(con, query, query_result);
 	switch (exec_result) {
@@ -385,8 +383,8 @@ string Prompt::ExecuteSQL(ShellState &state, const string &query) {
 	}
 }
 
-string Prompt::GeneratePrompt(ShellState &state) {
-	string prompt;
+std::string Prompt::GeneratePrompt(ShellState &state) {
+	std::string prompt;
 	idx_t length = 0;
 	for (auto &component : components) {
 		switch (component.type) {

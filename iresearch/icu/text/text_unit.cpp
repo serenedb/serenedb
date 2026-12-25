@@ -1,9 +1,9 @@
 #include "iresearch/icu/text/text_unit.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 
 namespace duckdb {
@@ -19,11 +19,11 @@ public:
 	}
 
 	LoadedUnit Load(const TextUnit &unit) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &loaded = units[&unit];
 		if (!loaded) {
-			auto data = unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
-			string error;
+			auto data = std::unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
+			std::string error;
 			if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data, unit.compressed_size, data.get(), unit.size,
 			                                error)) {
 				throw InternalException("Failed to decompress the text data");
@@ -34,9 +34,9 @@ public:
 	}
 
 private:
-	mutex lock;
+	absl::Mutex lock;
 	BlockDecompressor decompressor;
-	unordered_map<const TextUnit *, unique_ptr<uint8_t[]>> units;
+	irs::containers::NodeHashMap<const TextUnit *, std::unique_ptr<uint8_t[]>> units;
 };
 
 } // namespace

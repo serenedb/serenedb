@@ -13,7 +13,7 @@
       {
         "id": 101,
         "name": "label",
-        "type": "string"
+        "type": "std::string"
       }
     ],
     "pointer_type": "none",
@@ -30,13 +30,13 @@
       {
         "id": 100,
         "name": "modifiers",
-        "type": "vector<LogicalTypeModifier>"
+        "type": "std::vector<LogicalTypeModifier>"
       },
       {
         "id": 101,
         "name": "properties",
-        "type": "unordered_map<string, Value>",
-        "default": "unordered_map<string, Value>()"
+        "type": "irs::containers::NodeHashMap<std::string, Value>",
+        "default": "irs::containers::NodeHashMap<std::string, Value>()"
       }
     ]
   },
@@ -55,18 +55,12 @@
       {
         "id": 101,
         "name": "alias",
-        "type": "string"
-      },
-      {
-        "id": 102,
-        "name": "modifiers",
-        "type": "vector<Value>",
-        "status": "deleted"
+        "type": "std::string"
       },
       {
         "id": 103,
         "name": "extension_info",
-        "type": "unique_ptr<ExtensionTypeInfo>"
+        "type": "std::unique_ptr<ExtensionTypeInfo>"
       }
     ]
   },
@@ -95,7 +89,7 @@
       {
         "id": 200,
         "name": "collation",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },
@@ -122,32 +116,6 @@
         "type": "child_list_t<LogicalType>"
       }
     ]
-  },
-  {
-    "class": "LegacyAggregateStateTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "LEGACY_AGGREGATE_STATE_TYPE_INFO",
-    "members": [
-      {
-        "id": 200,
-        "name": "function_name",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
-        "id": 201,
-        "name": "return_type",
-        "type": "LogicalType",
-        "status": "deleted"
-      },
-      {
-        "id": 202,
-        "name": "bound_argument_types",
-        "type": "vector<LogicalType>",
-        "status": "deleted"
-      }
-    ],
-    "constructor_method": "LegacyAggregateStateTypeInfo::LegacyDeserialize"
   },
   {
     "class": "ArrayTypeInfo",
@@ -186,7 +154,7 @@
     "class": "GenericTypeInfo",
     "base": "LogicalTypeInfo",
     "enum": "GENERIC_TYPE_INFO",
-    "custom_switch_code": "result = make_uniq<LogicalTypeInfo>(type);\nbreak;"
+    "custom_switch_code": "result = std::make_unique<LogicalTypeInfo>(type);\nbreak;"
   },
   {
     "class": "AnyTypeInfo",
@@ -225,7 +193,7 @@
       {
         "id": 200,
         "name": "name",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },

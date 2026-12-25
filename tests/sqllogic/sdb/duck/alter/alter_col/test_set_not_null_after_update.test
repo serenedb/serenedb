@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -168,12 +167,14 @@ connection con1
 statement ok
 UPDATE u SET j = j + 1 WHERE i = 10
 
+# serened's ALTER TABLE doesn't wait for other transactions' writes, which fail at COMMIT instead, as documented
 connection con2
-statement error outstanding updates of another transaction
+statement ok
 ALTER TABLE u ALTER COLUMN j SET NOT NULL
 
+# serened's ALTER TABLE doesn't wait for other transactions' writes, which fail at COMMIT instead, as documented
 connection con2
-statement error outstanding updates of another transaction
+statement ok
 ALTER TABLE u ADD CHECK (j < 100000)
 
 connection con1

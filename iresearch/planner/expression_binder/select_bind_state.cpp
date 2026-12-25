@@ -3,7 +3,7 @@
 
 namespace duckdb {
 
-unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
+std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);
 	return original_expressions[index]->Copy();
 }
@@ -57,7 +57,7 @@ void SelectBindState::AddWindowKeyTarget(const ParsedExpression &expr) {
 	window_key_targets.push_back(expr.Copy());
 }
 
-void SelectBindState::MatchWindowKey(unique_ptr<ParsedExpression> &key) {
+void SelectBindState::MatchWindowKey(std::unique_ptr<ParsedExpression> &key) {
 	for (auto &expr : original_expressions) {
 		if (expr && expr->Equals(*key)) {
 			key = expr->Copy();

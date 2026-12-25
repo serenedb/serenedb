@@ -22,7 +22,7 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/planner/bound_statement.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 
 namespace sdb::optimizer {
 
@@ -30,7 +30,7 @@ bool NeedsClientCast(const duckdb::LogicalType& type);
 
 duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type);
 
-void WrapVariantOutputs(duckdb::PlannerExtensionInput& input,
+void WrapVariantOutputs(duckdb::PlannerPassInput& input,
                         duckdb::BoundStatement& statement);
 
 }  // namespace sdb::optimizer

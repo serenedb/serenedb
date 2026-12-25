@@ -1,11 +1,13 @@
 #include "iresearch/function/pragma_function.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 //! A pragma's varargs are a positional list, so it declares "*args" and never a "**kwargs" - an argument named after
 //! no parameter stays an error rather than being absorbed
-static FunctionSignature PragmaSignature(vector<LogicalType> arguments, LogicalType varargs) {
+static FunctionSignature PragmaSignature(std::vector<LogicalType> arguments, LogicalType varargs) {
 	FunctionSignature signature;
 	for (auto &argument : arguments) {
 		signature.AddParameter(std::move(argument));
@@ -17,13 +19,13 @@ static FunctionSignature PragmaSignature(vector<LogicalType> arguments, LogicalT
 }
 
 PragmaFunction::PragmaFunction(Identifier name, PragmaType pragma_type, pragma_query_t query,
-                               pragma_function_t function, vector<LogicalType> arguments, LogicalType varargs)
+                               pragma_function_t function, std::vector<LogicalType> arguments, LogicalType varargs)
     : SimpleFunction(std::move(name), PragmaSignature(std::move(arguments), std::move(varargs))), type(pragma_type),
       query(query), function(function) {
 }
 
 PragmaFunction PragmaFunction::PragmaCall(const Identifier &name, pragma_function_t function,
-                                          vector<LogicalType> arguments, LogicalType varargs) {
+                                          std::vector<LogicalType> arguments, LogicalType varargs) {
 	return PragmaFunction(name, PragmaType::PRAGMA_CALL, nullptr, function, std::move(arguments), std::move(varargs));
 }
 
@@ -42,22 +44,22 @@ PragmaFunction PragmaFunction::PragmaCall(const Identifier &name, pragma_functio
 }
 
 PragmaFunction PragmaFunction::PragmaStatement(const Identifier &name, pragma_query_t query) {
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	return PragmaFunction(name, PragmaType::PRAGMA_STATEMENT, query, nullptr, std::move(types), LogicalType::INVALID);
 }
 
 PragmaFunction PragmaFunction::PragmaStatement(const Identifier &name, pragma_function_t function) {
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	return PragmaFunction(name, PragmaType::PRAGMA_STATEMENT, nullptr, function, std::move(types),
 	                      LogicalType::INVALID);
 }
 
-string PragmaFunction::ToString() const {
+std::string PragmaFunction::ToString() const {
 	switch (type) {
 	case PragmaType::PRAGMA_STATEMENT:
-		return StringUtil::Format("PRAGMA %s", name);
+		return absl::StrCat("PRAGMA ", SQLQuotedIdentifier::ToString(name));
 	case PragmaType::PRAGMA_CALL: {
-		return StringUtil::Format("PRAGMA %s", SimpleFunction::ToString());
+		return absl::StrCat("PRAGMA ", SimpleFunction::ToString());
 	}
 	default:
 		return "UNKNOWN";

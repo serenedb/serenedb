@@ -3,9 +3,9 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundAggregateExpression &aggr,
-                                                                     unique_ptr<Expression> &expr_ptr) {
-	vector<BaseStatistics> stats;
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundAggregateExpression &aggr,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
+	std::vector<BaseStatistics> stats;
 	stats.reserve(aggr.GetChildren().size());
 	for (auto &child : aggr.GetChildrenMutable()) {
 		auto stat = PropagateExpression(child);

@@ -1,0 +1,80 @@
+control substitution on
+
+# DOCS_TEST: set_semantics
+
+# DOCS_TEST_BODY
+
+query ? rowsort
+SELECT *
+FROM (
+    SELECT 'A' AS x
+    UNION
+    SELECT 'B' AS x
+);
+----
+x
+A
+B
+
+# DOCS_TEST: array_distinct
+
+# DOCS_TEST_BODY
+
+query
+SELECT array_distinct(['A', 'A', 'B', NULL, NULL]) AS arr;
+----
+arr
+<slt:ignore>
+
+# DOCS_TEST: threads
+
+# DOCS_TEST_RAW
+#| SET threads = 1;
+
+# DOCS_TEST_BODY
+
+statement ok
+SELECT 1;
+
+# DOCS_TEST: order_by_all
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM (
+    SELECT 'A' AS x
+    UNION
+    SELECT 'B' AS x
+)
+ORDER BY ALL;
+----
+x
+A
+B
+
+# DOCS_TEST: list_sort
+
+# DOCS_TEST_BODY
+
+query
+SELECT list_sort(array_distinct(['A', 'A', 'B', NULL, NULL])) AS i
+ORDER BY i;
+----
+i
+{A,B}
+
+# DOCS_TEST: reset_threads
+
+# Reset the engine-wide thread count: on serened SET threads is global, so the
+# SET threads = 1 above would otherwise leak into every other test sharing this
+# server (and a 1-thread query pipeline can livelock). Not rendered in the docs.
+statement ok
+RESET threads;
+
+# DOCS_TEST: preserve_insertion_order
+
+# DOCS_TEST_BODY
+
+statement ok
+SET preserve_insertion_order = false;

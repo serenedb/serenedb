@@ -21,27 +21,27 @@ public:
 	explicit BoundUnnestExpression(LogicalType return_type);
 
 public:
-	const unique_ptr<Expression> &Child() const {
+	const std::unique_ptr<Expression> &Child() const {
 		return child;
 	}
-	unique_ptr<Expression> &ChildMutable() {
+	std::unique_ptr<Expression> &ChildMutable() {
 		return child;
 	}
 	bool IsFoldable() const override;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	using Expression::Hash;
 	bool Equals(const BaseExpression &other) const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	hash_t NodeHash() const override;
 
 private:
-	unique_ptr<Expression> child;
+	std::unique_ptr<Expression> child;
 };
 } // namespace duckdb

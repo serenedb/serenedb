@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
 
 struct MetricInfo {
-	string name;
-	string metric_type; // "double" | "uint64" | "string" | "map"
-	string description;
-	string unit;
+	std::string name;
+	std::string metric_type; // "double" | "uint64" | "string" | "map"
+	std::string description;
+	std::string unit;
 };
 
 } // namespace duckdb

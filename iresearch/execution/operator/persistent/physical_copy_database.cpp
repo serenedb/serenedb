@@ -16,8 +16,8 @@
 
 namespace duckdb {
 
-PhysicalCopyDatabase::PhysicalCopyDatabase(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                                           idx_t estimated_cardinality, unique_ptr<CopyDatabaseInfo> info_p)
+PhysicalCopyDatabase::PhysicalCopyDatabase(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                           idx_t estimated_cardinality, std::unique_ptr<CopyDatabaseInfo> info_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::COPY_DATABASE, std::move(types), estimated_cardinality),
       info(std::move(info_p)) {
 }
@@ -42,9 +42,12 @@ SourceResultType PhysicalCopyDatabase::GetDataInternal(ExecutionContext &context
 		case CatalogType::SEQUENCE_ENTRY:
 			catalog.CreateSequence(context.client, create_info->Cast<CreateSequenceInfo>());
 			break;
-		case CatalogType::TYPE_ENTRY:
-			catalog.CreateType(context.client, create_info->Cast<CreateTypeInfo>());
+		case CatalogType::TYPE_ENTRY: {
+			auto binder = Binder::CreateBinder(context.client);
+			auto bound_info = binder->BindCreateTypeInfo(std::move(create_info));
+			catalog.CreateType(context.client, *bound_info);
 			break;
+		}
 		case CatalogType::MACRO_ENTRY:
 		case CatalogType::TABLE_MACRO_ENTRY:
 			catalog.CreateFunction(context.client, create_info->Cast<CreateMacroInfo>());

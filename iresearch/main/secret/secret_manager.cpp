@@ -6,7 +6,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/database_file_opener.hpp"
 #include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/buffered_file_reader.hpp"
@@ -20,13 +20,19 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/operator/logical_create_secret.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
-SecretCatalogEntry::SecretCatalogEntry(unique_ptr<const BaseSecret> secret_p, Catalog &catalog)
+SecretCatalogEntry::SecretCatalogEntry(std::unique_ptr<const BaseSecret> secret_p, Catalog &catalog)
     : InCatalogEntry(CatalogType::SECRET_ENTRY, catalog, secret_p->GetName()) {
 	internal = true;
-	secret = make_uniq<SecretEntry>(std::move(secret_p));
+	secret = std::make_unique<SecretEntry>(std::move(secret_p));
 }
 
 const BaseSecret &SecretMatch::GetSecret() const {
@@ -38,12 +44,12 @@ constexpr const char *SecretManager::LOCAL_FILE_STORAGE_NAME;
 constexpr const char *SecretManager::TRANSACTION_STORAGE_NAME;
 
 void SecretManager::Initialize(DatabaseInstance &db) {
-	lock_guard<mutex> lck(manager_lock);
+	absl::MutexLock lck(manager_lock);
 
 	// Construct default path
 	auto &fs = FileSystem::GetLocal(db);
 	config.default_secret_path = fs.GetHomeDirectory();
-	vector<string> path_components = {".duckdb", "stored_secrets"};
+	std::vector<std::string> path_components = {".sdb", "stored_secrets"};
 	for (auto &path_ele : path_components) {
 		config.default_secret_path = fs.JoinPath(config.default_secret_path, path_ele);
 	}
@@ -54,9 +60,6 @@ void SecretManager::Initialize(DatabaseInstance &db) {
 
 	// Set the defaults for persistent storage
 	config.default_persistent_storage = LOCAL_FILE_STORAGE_NAME;
-
-	// Store the current db for enabling autoloading
-	this->db = &db;
 
 	// Register default types
 	for (auto &type : CreateHTTPSecretFunctions::GetDefaultSecretTypes()) {
@@ -69,13 +72,13 @@ void SecretManager::Initialize(DatabaseInstance &db) {
 	}
 }
 
-void SecretManager::LoadSecretStorage(unique_ptr<SecretStorage> storage) {
-	lock_guard<mutex> lck(manager_lock);
+void SecretManager::LoadSecretStorage(std::unique_ptr<SecretStorage> storage) {
+	absl::MutexLock lck(manager_lock);
 	return LoadSecretStorageInternal(std::move(storage));
 }
 
-void SecretManager::LoadSecretStorageInternal(unique_ptr<SecretStorage> storage) {
-	if (StringUtil::CIEquals(storage->GetName(), TRANSACTION_STORAGE_NAME)) {
+void SecretManager::LoadSecretStorageInternal(std::unique_ptr<SecretStorage> storage) {
+	if (absl::EqualsIgnoreCase(storage->GetName(), TRANSACTION_STORAGE_NAME)) {
 		throw InvalidConfigurationException("Secret Storage name '%s' is reserved!", storage->GetName());
 	}
 	if (secret_storages.find(storage->GetName()) != secret_storages.end()) {
@@ -95,13 +98,13 @@ void SecretManager::LoadSecretStorageInternal(unique_ptr<SecretStorage> storage)
 }
 
 // FIXME: use serialization scripts?
-unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializer, const string &secret_path) {
+std::unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializer, const std::string &secret_path) {
 	auto type = deserializer.ReadProperty<Identifier>(100, "type");
 	auto provider = deserializer.ReadProperty<Identifier>(101, "provider");
 	auto name = deserializer.ReadProperty<Identifier>(102, "name");
-	vector<string> scope;
+	std::vector<std::string> scope;
 	deserializer.ReadList(103, "scope",
-	                      [&](Deserializer::List &list, idx_t i) { scope.push_back(list.ReadElement<string>()); });
+	                      [&](Deserializer::List &list, idx_t i) { scope.push_back(list.ReadElement<std::string>()); });
 	auto serialization_type = deserializer.ReadPropertyWithExplicitDefault(104, "serialization_type",
 	                                                                       SecretSerializationType::KEY_VALUE_SECRET);
 
@@ -114,7 +117,7 @@ unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializ
 		break;
 	default:
 		throw IOException("Unrecognized secret serialization type found in secret '%s': %s", secret_path,
-		                  EnumUtil::ToString(serialization_type));
+		                  magic_enum::enum_name(serialization_type));
 	}
 
 	SecretType deserialized_type;
@@ -131,17 +134,17 @@ unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializ
 }
 
 void SecretManager::RegisterSecretType(SecretType &type) {
-	lock_guard<mutex> lck(manager_lock);
+	absl::MutexLock lck(manager_lock);
 	RegisterSecretTypeInternal(type);
 }
 
 void SecretManager::RegisterSecretFunction(CreateSecretFunction function, OnCreateConflict on_conflict) {
-	unique_lock<mutex> lck(manager_lock);
+	absl::MutexLock lck(manager_lock);
 	RegisterSecretFunctionInternal(std::move(function), on_conflict);
 }
 
-unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction transaction,
-                                                              unique_ptr<const BaseSecret> secret,
+std::unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction transaction,
+                                                              std::unique_ptr<const BaseSecret> secret,
                                                               OnCreateConflict on_conflict,
                                                               SecretPersistType persist_type,
                                                               const Identifier &storage) {
@@ -169,7 +172,7 @@ unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction
 	}
 
 	//! Resolve storage
-	string resolved_storage;
+	std::string resolved_storage;
 	if (storage.empty()) {
 		resolved_storage =
 		    persist_type == SecretPersistType::PERSISTENT ? config.default_persistent_storage : TEMPORARY_STORAGE_NAME;
@@ -210,7 +213,7 @@ unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction
 
 optional_ptr<CreateSecretFunction> SecretManager::LookupFunctionInternal(const Identifier &type,
                                                                          const Identifier &provider) {
-	lock_guard<mutex> lck(manager_lock);
+	absl::MutexLock lck(manager_lock);
 	auto lookup = secret_functions.find(type);
 	if (lookup != secret_functions.end() && lookup->second.ProviderExists(provider)) {
 		return &lookup->second.GetFunction(provider.GetIdentifierName());
@@ -218,7 +221,7 @@ optional_ptr<CreateSecretFunction> SecretManager::LookupFunctionInternal(const I
 	return nullptr;
 }
 
-unique_ptr<SecretEntry> SecretManager::CreateSecret(ClientContext &context, const CreateSecretInput &input) {
+std::unique_ptr<SecretEntry> SecretManager::CreateSecret(ClientContext &context, const CreateSecretInput &input) {
 	// Note that a context is required for CreateSecret, as the CreateSecretFunction expects one
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	InitializeSecrets(transaction);
@@ -255,7 +258,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 	}
 	InitializeSecrets(transaction);
 
-	auto type = info.type;
+	const auto &type = info.type;
 	auto provider = info.provider;
 	bool default_provider = false;
 
@@ -265,7 +268,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 		provider = Identifier(secret_type.default_provider);
 	}
 
-	string default_string = default_provider ? "default " : "";
+	const std::string_view default_string = default_provider ? "default " : "";
 
 	auto function = LookupFunctionInternal(type, provider);
 
@@ -285,33 +288,33 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 		}
 
 		// Cast the provided value to the expected type
-		string error_msg;
+		std::string error_msg;
 		auto cast_value = param.second.DefaultTryCastAs(matched_param->second, &error_msg);
 		if (!cast_value) {
 			throw BinderException("Failed to cast option %s to type '%s': '%s'", matched_param->first,
 			                      matched_param->second.ToString(), error_msg);
 		}
 
-		bound_info.options[Identifier(matched_param->first.GetIdentifierName()).GetIdentifierName()] = {*cast_value};
+		bound_info.options[matched_param->first.GetIdentifierName()] = {*cast_value};
 	}
 
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalCreateSecret>(std::move(bound_info));
+	result.plan = std::make_unique<LogicalCreateSecret>(std::move(bound_info));
 	return result;
 }
 
-SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const string &path, const string &type) {
+SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const std::string &path, const std::string &type) {
 	if (transaction.HasContext() && !transaction.GetContext().FileSecretsVisible()) {
 		return SecretMatch();
 	}
 	InitializeSecrets(transaction);
 
 	int64_t best_match_score = NumericLimits<int64_t>::Minimum();
-	unique_ptr<SecretEntry> best_match = nullptr;
+	std::unique_ptr<SecretEntry> best_match = nullptr;
 	if (auto transaction_storage = GetTransactionSecretStorage(transaction)) {
-		auto match = transaction_storage->LookupSecret(path, StringUtil::Lower(type), &transaction);
+		auto match = transaction_storage->LookupSecret(path, absl::AsciiStrToLower(type), &transaction);
 		if (match.HasMatch()) {
 			best_match = std::move(match.secret_entry);
 			best_match_score = match.score;
@@ -322,7 +325,7 @@ SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const st
 		if (!storage_ref.get().IncludeInLookups()) {
 			continue;
 		}
-		auto match = storage_ref.get().LookupSecret(path, StringUtil::Lower(type), &transaction);
+		auto match = storage_ref.get().LookupSecret(path, absl::AsciiStrToLower(type), &transaction);
 		if (match.HasMatch() && match.score > best_match_score) {
 			best_match = std::move(match.secret_entry);
 			best_match_score = match.score;
@@ -336,8 +339,8 @@ SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const st
 	return SecretMatch();
 }
 
-unique_ptr<SecretEntry> SecretManager::GetSecretByName(CatalogTransaction transaction, const string &name,
-                                                       const string &storage_p) {
+std::unique_ptr<SecretEntry> SecretManager::GetSecretByName(CatalogTransaction transaction, const std::string &name,
+                                                       const std::string &storage_p) {
 	if (transaction.HasContext() && !transaction.GetContext().SecretsVisible()) {
 		return nullptr;
 	}
@@ -354,7 +357,7 @@ unique_ptr<SecretEntry> SecretManager::GetSecretByName(CatalogTransaction transa
 		}
 	}
 
-	unique_ptr<SecretEntry> result = nullptr;
+	std::unique_ptr<SecretEntry> result = nullptr;
 	bool found = false;
 
 	if (!storage.empty()) {
@@ -402,7 +405,7 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 		return transaction_storage->DropSecretByName(name, on_entry_not_found, &transaction);
 	}
 
-	vector<reference<SecretStorage>> matches;
+	std::vector<std::reference_wrapper<SecretStorage>> matches;
 
 	// storage to drop from was specified directly
 	if (!storage.empty()) {
@@ -428,23 +431,19 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	}
 
 	if (matches.size() > 1) {
-		string list_of_matches;
-		for (const auto &match : matches) {
-			list_of_matches += match.get().GetName() + ",";
-		}
-		list_of_matches.pop_back(); // trailing comma
-
 		throw InvalidInputException(
 		    "Ambiguity found for secret name %s, secret occurs in multiple storages: [%s] Please specify which "
 		    "secret to drop using: 'DROP <PERSISTENT|TEMPORARY> SECRET [FROM <storage>]'.",
-		    name, list_of_matches);
+		    name, absl::StrJoin(matches, ",", [](std::string *out, const std::reference_wrapper<SecretStorage> &match) {
+			    absl::StrAppend(out, match.get().GetName());
+		    }));
 	}
 
 	if (matches.empty()) {
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			string storage_str;
+			std::string storage_str;
 			if (!storage.empty()) {
-				storage_str = " for storage '" + storage + "'";
+				storage_str = absl::StrCat(" for storage '", storage.GetIdentifierName(), "'");
 			}
 			throw InvalidInputException("Failed to remove non-existent secret with name %s%s", name, storage_str);
 		}
@@ -463,7 +462,7 @@ void SecretManager::RegisterSecretTypeInternal(SecretType &type) {
 }
 
 bool SecretManager::TryLookupTypeInternal(const Identifier &type, SecretType &type_out) {
-	lock_guard<mutex> lck(manager_lock);
+	absl::MutexLock lck(manager_lock);
 	auto lookup = secret_types.find(type);
 	if (lookup != secret_types.end()) {
 		type_out = lookup->second;
@@ -488,13 +487,13 @@ void SecretManager::RegisterSecretFunctionInternal(CreateSecretFunction function
 	}
 	CreateSecretFunctionSet new_set(function.secret_type);
 	new_set.AddFunction(function, OnCreateConflict::ERROR_ON_CONFLICT);
-	secret_functions.insert(make_pair(Identifier(function.secret_type), new_set));
+	secret_functions.insert(std::make_pair(Identifier(function.secret_type), new_set));
 }
 
-vector<SecretEntry> SecretManager::AllSecrets(CatalogTransaction transaction) {
+std::vector<SecretEntry> SecretManager::AllSecrets(CatalogTransaction transaction) {
 	InitializeSecrets(transaction);
 
-	vector<SecretEntry> result;
+	std::vector<SecretEntry> result;
 	if (auto transaction_storage = GetTransactionSecretStorage(transaction)) {
 		auto transaction_secrets = transaction_storage->AllSecrets(&transaction);
 		for (auto &secret : transaction_secrets) {
@@ -513,9 +512,9 @@ vector<SecretEntry> SecretManager::AllSecrets(CatalogTransaction transaction) {
 	return result;
 }
 
-vector<SecretType> SecretManager::AllSecretTypes() {
-	unique_lock<mutex> lck(manager_lock);
-	vector<SecretType> result;
+std::vector<SecretType> SecretManager::AllSecretTypes() {
+	absl::MutexLock lck(manager_lock);
+	std::vector<SecretType> result;
 
 	for (const auto &secret : secret_types) {
 		result.push_back(secret.second);
@@ -524,9 +523,9 @@ vector<SecretType> SecretManager::AllSecretTypes() {
 	return result;
 }
 
-vector<CreateSecretFunction> SecretManager::AllSecretFunctions() {
-	unique_lock<mutex> lck(manager_lock);
-	vector<CreateSecretFunction> result;
+std::vector<CreateSecretFunction> SecretManager::AllSecretFunctions() {
+	absl::MutexLock lck(manager_lock);
+	std::vector<CreateSecretFunction> result;
 
 	for (auto &secret_set : secret_functions) {
 		auto &inner_functions = secret_set.second.GetFunctions();
@@ -559,7 +558,7 @@ bool SecretManager::PersistentSecretsEnabled() {
 	return config.allow_persistent_secrets;
 }
 
-void SecretManager::SetDefaultStorage(const string &storage) {
+void SecretManager::SetDefaultStorage(const std::string &storage) {
 	config.default_persistent_storage = storage;
 }
 
@@ -567,11 +566,11 @@ void SecretManager::ResetDefaultStorage() {
 	config.default_persistent_storage = SecretManager::LOCAL_FILE_STORAGE_NAME;
 }
 
-string SecretManager::DefaultStorage() {
+std::string SecretManager::DefaultStorage() {
 	return config.default_persistent_storage;
 }
 
-void SecretManager::SetPersistentSecretPath(const string &path) {
+void SecretManager::SetPersistentSecretPath(const std::string &path) {
 	ThrowOnSettingChangeIfInitialized();
 	config.secret_path = path;
 }
@@ -581,13 +580,13 @@ void SecretManager::ResetPersistentSecretPath() {
 	config.secret_path = config.default_secret_path;
 }
 
-string SecretManager::PersistentSecretPath() {
+std::string SecretManager::PersistentSecretPath() {
 	return config.secret_path;
 }
 
 void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 	if (!initialized) {
-		lock_guard<mutex> lck(manager_lock);
+		absl::MutexLock lck(manager_lock);
 		if (initialized) {
 			// some sneaky other thread beat us to it
 			return;
@@ -603,7 +602,7 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 
 		// load the connection-scoped storage: secrets created `IN connection_storage` are visible only to the
 		// connection that created them, and are dropped automatically when that connection closes.
-		LoadSecretStorageInternal(make_uniq<ConnectionSecretStorage>(CONNECTION_STORAGE_NAME));
+		LoadSecretStorageInternal(std::make_unique<ConnectionSecretStorage>(CONNECTION_STORAGE_NAME));
 
 		if (config.allow_persistent_secrets) {
 			// load the persistent storage if enabled
@@ -614,12 +613,11 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 	}
 }
 
-void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const string &secret_path) {
-	auto error_message = StringUtil::Format("Secret type %s not found", type);
-	if (!secret_path.empty()) {
-		error_message += StringUtil::Format(", try removing the secret at path '%s'.", secret_path);
-	}
-	throw InvalidInputException(error_message);
+void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const std::string &secret_path) {
+	const bool has_path = !secret_path.empty();
+	throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type), " not found",
+	                                         has_path ? ", try removing the secret at path '" : "", secret_path,
+	                                         has_path ? "'." : ""));
 }
 
 void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider) {
@@ -627,7 +625,7 @@ void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Ide
 }
 
 optional_ptr<SecretStorage> SecretManager::GetSecretStorage(const Identifier &name) {
-	lock_guard<mutex> lock(manager_lock);
+	absl::MutexLock lock(manager_lock);
 
 	auto lookup = secret_storages.find(name);
 	if (lookup != secret_storages.end()) {
@@ -642,7 +640,7 @@ optional_ptr<SecretStorage> SecretManager::GetTransactionSecretStorage(CatalogTr
 		return nullptr;
 	}
 	auto &meta_transaction = MetaTransaction::Get(transaction.GetContext());
-	lock_guard<mutex> guard(meta_transaction.lock);
+	absl::MutexLock guard(meta_transaction.lock);
 	return meta_transaction.transaction_secret_storage.get();
 }
 
@@ -651,17 +649,17 @@ SecretStorage &SecretManager::GetOrCreateTransactionSecretStorage(CatalogTransac
 		throw InvalidInputException("Transaction secrets require an active client transaction");
 	}
 	auto &meta_transaction = MetaTransaction::Get(transaction.GetContext());
-	lock_guard<mutex> guard(meta_transaction.lock);
+	absl::MutexLock guard(meta_transaction.lock);
 	if (!meta_transaction.transaction_secret_storage) {
-		meta_transaction.transaction_secret_storage = make_uniq<TransactionSecretStorage>(TRANSACTION_STORAGE_NAME);
+		meta_transaction.transaction_secret_storage = std::make_unique<TransactionSecretStorage>(TRANSACTION_STORAGE_NAME);
 	}
 	return *meta_transaction.transaction_secret_storage;
 }
 
-vector<reference<SecretStorage>> SecretManager::GetSecretStorages() {
-	lock_guard<mutex> lock(manager_lock);
+std::vector<std::reference_wrapper<SecretStorage>> SecretManager::GetSecretStorages() {
+	absl::MutexLock lock(manager_lock);
 
-	vector<reference<SecretStorage>> result;
+	std::vector<std::reference_wrapper<SecretStorage>> result;
 
 	for (const auto &storage : secret_storages) {
 		result.push_back(*storage.second);

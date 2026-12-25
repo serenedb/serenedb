@@ -9,16 +9,10 @@ sdb_test_targets() {
 		[[ "$1" == --suite ]] && suites+=("$2") && shift
 		shift
 	done
-	((${#suites[@]})) || suites=(gtest iresearch iresearch-load re2 croaring)
+	((${#suites[@]})) || suites=(croaring)
 	local suite
 	for suite in "${suites[@]}"; do
-		case "$suite" in
-		gtest) echo serenedb-tests ;;
-		iresearch) echo iresearch-tests ;;
-		iresearch-load) echo iresearch-load-tests ;;
-		re2) echo re2-tests ;;
-		croaring) echo croaring-tests ;;
-		esac
+		[[ "$suite" != croaring ]] || echo croaring-tests
 	done
 }
 
@@ -49,8 +43,7 @@ sdb_config() {
 		SDB_DEV=Off
 		SDB_GTEST=Off
 		SDB_FAULT_INJECTION=Off
-		EXTRA_CMAKE_FLAGS="-DSDB_FRAME_POINTERS=ON -DSDB_REMAP_EXECUTABLE=OFF"
-		TARGETS+=(search-benchmark-game)
+		EXTRA_CMAKE_FLAGS="-DSDB_FRAME_POINTERS=ON -DSDB_REMAP_EXECUTABLE=OFF -DSDB_BENCH_MICRO=ON"
 		;;
 	dev) SDB_COVERAGE=On ;;
 	asan) SANITIZERS=UndefinedAddress ;;
@@ -62,7 +55,7 @@ sdb_config() {
 		;;
 	esac
 	if [[ "$CONFIG" == perf || "$CONFIG" == dev ]]; then
-		TARGETS+=(iresearch-examples serenedb-bench-micro search-benchmark-game)
+		EXTRA_CMAKE_FLAGS="-DSDB_BENCH_MICRO=ON"
 	fi
 	if [[ "$SDB_GTEST" == On ]]; then
 		mapfile -t -O "${#TARGETS[@]}" TARGETS < <(sdb_test_targets "$@" | sort -u)

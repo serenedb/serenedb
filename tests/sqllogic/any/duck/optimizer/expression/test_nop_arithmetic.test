@@ -84,16 +84,26 @@ SELECT a // 0 FROM test
 <REGEX>:.*Division by zero.*
 
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
 # a / 0 => NULL without error_on_division_by_zero
+onlyif duckdb
 query rowsort
 SELECT a // 0 FROM test
 ----
 NULL
 NULL
 
+skipif duckdb
+query error
+SELECT a // 0 FROM test
+----
+db error: ERROR: Division by zero in expression (a // 0). Use TRY(...) to return NULL for this expression.
+
+
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=true;
 
@@ -137,11 +147,19 @@ SELECT 0 / rowid FROM test
 <REGEX>:.*Division by zero.*
 
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
+onlyif duckdb
 query rowsort
 SELECT 0 / rowid FROM test
 ----
 0
 NULL
+
+skipif duckdb
+query error
+SELECT 0 / rowid FROM test
+----
+db error: ERROR: Division by zero in expression (0 // rowid). Use TRY(...) to return NULL for this expression.

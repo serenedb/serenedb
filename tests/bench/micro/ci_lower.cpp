@@ -25,7 +25,7 @@
 // sequence is fastest for the fused path. Folds an L-byte runtime buffer in
 // place; reports ns/buffer.
 //
-//   taskset -c N ./serenedb-bench-micro ci_lower --benchmark_min_time=0.3s \
+//   taskset -c N ./serenedb bench-micro ci_lower --benchmark_min_time=0.3s \
 //     --benchmark_repetitions=12 --benchmark_report_aggregates_only=true
 
 #include <benchmark/benchmark.h>

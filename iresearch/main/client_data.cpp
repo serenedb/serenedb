@@ -7,7 +7,6 @@
 #include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -47,7 +46,7 @@ public:
 	}
 
 public:
-	shared_ptr<BlockHandle> AllocateTemporaryMemory(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
+	std::shared_ptr<BlockHandle> AllocateTemporaryMemory(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
 		auto result = buffer_manager.AllocateTemporaryMemory(tag, block_size, can_destroy);
 		// Track allocation based on actual allocated size from the handle
 		if (result) {
@@ -55,7 +54,7 @@ public:
 		}
 		return result;
 	}
-	shared_ptr<BlockHandle> AllocateMemory(MemoryTag tag, BlockManager *block_manager,
+	std::shared_ptr<BlockHandle> AllocateMemory(MemoryTag tag, BlockManager *block_manager,
 	                                       bool can_destroy = true) override {
 		auto result = buffer_manager.AllocateMemory(tag, block_manager, can_destroy);
 		// Track allocation based on actual allocated size from the handle
@@ -65,7 +64,7 @@ public:
 		return result;
 	}
 	BufferHandle Allocate(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(tag, block_size, can_destroy);
+		auto result = buffer_manager.Allocate(context, tag, block_size, can_destroy);
 		// Track allocation based on actual allocated size from the handle
 		if (result.GetBlockHandle()) {
 			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
@@ -73,7 +72,7 @@ public:
 		return result;
 	}
 	BufferHandle Allocate(MemoryTag tag, BlockManager *block_manager, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(tag, block_manager, can_destroy);
+		auto result = buffer_manager.Allocate(context, tag, block_manager, can_destroy);
 		// Track allocation based on actual allocated size from the handle
 		if (result.GetBlockHandle()) {
 			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
@@ -95,13 +94,13 @@ public:
 		}
 		return result;
 	}
-	BufferHandle Pin(shared_ptr<BlockHandle> &handle) override {
-		return Pin(QueryContext(), handle);
+	BufferHandle Pin(std::shared_ptr<BlockHandle> &handle) override {
+		return Pin(context, handle);
 	}
-	BufferHandle Pin(const QueryContext &context, shared_ptr<BlockHandle> &handle) override {
+	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.Pin(context, handle);
 	}
-	void Prefetch(QueryContext context, vector<shared_ptr<BlockHandle>> &handles) override {
+	void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) override {
 		return buffer_manager.Prefetch(context, handles);
 	}
 	void Unpin(BlockMemory &memory) override {
@@ -132,20 +131,20 @@ public:
 		if (!config.operator_memory_limit.IsValid()) {
 			return global_budget;
 		}
-		return MinValue(global_budget, config.operator_memory_limit.GetIndex());
+		return std::min(global_budget, config.operator_memory_limit.GetIndex());
 	}
 
-	shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) override {
+	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) override {
 		auto result = buffer_manager.RegisterTransientMemory(size, block_manager);
 		TrackMemoryAllocation(size);
 		return result;
 	}
-	shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size) override {
+	std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size) override {
 		auto result = buffer_manager.RegisterSmallMemory(size);
 		TrackMemoryAllocation(size);
 		return result;
 	}
-	shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag, const idx_t size) override {
+	std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag, const idx_t size) override {
 		auto result = buffer_manager.RegisterSmallMemory(tag, size);
 		TrackMemoryAllocation(size);
 		return result;
@@ -154,13 +153,7 @@ public:
 	Allocator &GetBufferAllocator() override {
 		return buffer_manager.GetBufferAllocator();
 	}
-	void ReserveMemory(idx_t size) override {
-		return buffer_manager.ReserveMemory(size);
-	}
-	void FreeReservedMemory(idx_t size) override {
-		return buffer_manager.FreeReservedMemory(size);
-	}
-	vector<MemoryInformation> GetMemoryUsageInfo() const override {
+	std::vector<MemoryInformation> GetMemoryUsageInfo() const override {
 		return buffer_manager.GetMemoryUsageInfo();
 	}
 	void SetMemoryLimit(idx_t limit = (idx_t)-1) override {
@@ -173,20 +166,20 @@ public:
 	BlockManager &GetTemporaryBlockManager() override {
 		return buffer_manager.GetTemporaryBlockManager();
 	}
-	vector<TemporaryFileInformation> GetTemporaryFiles() override {
+	std::vector<TemporaryFileInformation> GetTemporaryFiles() override {
 		return buffer_manager.GetTemporaryFiles();
 	}
-	const string &GetTemporaryDirectory() const override {
+	std::string GetTemporaryDirectory() const override {
 		return buffer_manager.GetTemporaryDirectory();
 	}
-	void SetTemporaryDirectory(const string &new_dir) override {
+	void SetTemporaryDirectory(const std::string &new_dir) override {
 		return buffer_manager.SetTemporaryDirectory(new_dir);
 	}
 	bool HasTemporaryDirectory() const override {
 		return buffer_manager.HasTemporaryDirectory();
 	}
 
-	unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, unique_ptr<FileBuffer> &&source,
+	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
 	                                              FileBufferType type = FileBufferType::MANAGED_BUFFER) override {
 		return buffer_manager.ConstructManagedBuffer(size, block_header_size, std::move(source), type);
 	}
@@ -203,11 +196,11 @@ public:
 		return buffer_manager.GetTemporaryMemoryManager();
 	}
 
-	shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
 	                                               const BlockCopyName &copy_name) override {
 		return buffer_manager.RegisterUnloadedMemory(block_size, destroy_buffer_upon, copy_name);
 	}
-	BufferHandle LoadClaimed(const QueryContext &context, shared_ptr<BlockHandle> &handle) override {
+	BufferHandle LoadClaimed(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.LoadClaimed(context, handle);
 	}
 	BlockLoad PrepareLoad(BlockMemory &memory, idx_t block_size) override {
@@ -227,8 +220,8 @@ public:
 	                           FileBuffer &buffer) override {
 		return buffer_manager.TryWriteTemporaryCopy(context, tag, block_id, copy_name, buffer);
 	}
-	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, MemoryTag tag, BlockHandle &block,
-	                                           unique_ptr<FileBuffer> buffer) override {
+	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, MemoryTag tag, BlockHandle &block,
+	                                           std::unique_ptr<FileBuffer> buffer) override {
 		return buffer_manager.ReadTemporaryBuffer(context, tag, block, std::move(buffer));
 	}
 	void DeleteTemporaryFile(BlockMemory &memory) override {
@@ -246,28 +239,34 @@ private:
 	BufferManager &buffer_manager;
 };
 
-ClientData::ClientData(ClientContext &context, shared_ptr<AttachedDatabase> shared_temporary_objects)
+ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase> shared_temporary_objects)
     : temporary_objects(std::move(shared_temporary_objects)),
-      catalog_search_path(make_uniq<CatalogSearchPath>(context)) {
+      catalog_search_path(std::make_unique<CatalogSearchPath>(context)) {
 	auto &db = DatabaseInstance::GetDatabase(context);
 
-	default_database = DatabaseManager::Get(db).GetDefaultDatabase();
+	SetDefaultDatabase(db, DatabaseManager::Get(db).GetDefaultDatabase());
 	if (Settings::Get<PreserveIdentifierCaseSetting>(context) != IdentifierCaseMode::PRESERVE_CASE) {
-		prepared_statements = identifier_map_t<shared_ptr<PreparedStatementEntry>>(0, IdentifierHashFunction(true),
+		prepared_statements = identifier_map_t<std::shared_ptr<PreparedStatementEntry>>(0, IdentifierHashFunction(true),
 		                                                                           IdentifierEquality(true));
 	}
-	profiler = make_shared_ptr<QueryProfiler>(context);
-	random_engine = make_uniq<RandomEngine>();
-	sequence_session = make_uniq<SequenceSession>();
-	file_opener = make_uniq<ClientContextFileOpener>(context);
-	client_file_system = make_uniq<ClientFileSystem>(context);
-	client_buffer_manager = make_uniq<ClientBufferManager>(context, db.GetBufferManager());
+	profiler = std::make_shared<QueryProfiler>(context);
+	random_engine = std::make_unique<RandomEngine>();
+	sequence_session = std::make_unique<SequenceSession>();
+	file_opener = std::make_unique<ClientContextFileOpener>(context);
+	client_file_system = std::make_unique<ClientFileSystem>(context);
+	client_buffer_manager = std::make_unique<ClientBufferManager>(context, db.GetBufferManager());
 
 	if (!temporary_objects) {
-		temporary_objects = make_shared_ptr<AttachedDatabase>(db, AttachedDatabaseType::TEMP_DATABASE);
+		temporary_objects = std::make_shared<AttachedDatabase>(db, AttachedDatabaseType::TEMP_DATABASE);
 		temporary_objects->oid = DatabaseManager::Get(db).NextOid();
 		temporary_objects->Initialize();
 	}
+}
+
+void ClientData::SetDefaultDatabase(DatabaseInstance &db, const Identifier &name) {
+	default_database = name;
+	auto attached = db.GetDatabaseManager().GetDatabase(name);
+	object_cache = attached ? GlobalObjectCache::Handle(*attached) : GlobalObjectCache::Handle(db);
 }
 
 ClientData::~ClientData() {

@@ -26,13 +26,13 @@ public:
 	DeleteQueryNode();
 
 	//! The condition for the DELETE (WHERE clause)
-	unique_ptr<ParsedExpression> condition;
+	std::unique_ptr<ParsedExpression> condition;
 	//! The table to delete from
-	unique_ptr<TableRef> table;
+	std::unique_ptr<TableRef> table;
 	//! USING clauses
-	vector<unique_ptr<TableRef>> using_clauses;
+	std::vector<std::unique_ptr<TableRef>> using_clauses;
 	//! keep track of optional returningList if statement contains a RETURNING keyword
-	vector<unique_ptr<ParsedExpression>> returning_list;
+	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 	//! True iff this DeleteQueryNode was synthesized from a TRUNCATE TABLE
 	//! statement. Carries the user's intent past the parser so downstream
 	//! catalogs can dispatch to a truncate-specific physical operator
@@ -40,15 +40,15 @@ public:
 	bool is_truncate = false;
 	bool truncate_cascade = false;
 	bool truncate_restart_identity = false;
-	vector<unique_ptr<TableRef>> truncate_group;
+	std::vector<std::unique_ptr<TableRef>> truncate_group;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const QueryNode *other) const override;
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

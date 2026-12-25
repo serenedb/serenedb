@@ -27,36 +27,38 @@ public:
 public:
 	LogicalInsert(TableCatalogEntry &table, TableIndex table_index);
 
-	vector<vector<unique_ptr<Expression>>> insert_values;
+	std::vector<std::vector<std::unique_ptr<Expression>>> insert_values;
 	//! The expected types for the INSERT statement (obtained from the column types)
-	vector<LogicalType> expected_types;
+	std::vector<LogicalType> expected_types;
 	//! The base table to insert into
 	TableCatalogEntry &table;
 	TableIndex table_index;
 	//! if returning option is used, return actual chunk to projection
 	bool return_chunk;
 	//! The default statements used by the table
-	vector<unique_ptr<Expression>> bound_defaults;
+	std::vector<std::unique_ptr<Expression>> bound_defaults;
 	//! The constraints used by the table
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	OnConflictAction action_type = OnConflictAction::THROW;
-	unordered_set<column_t> on_conflict_filter;
-	vector<PhysicalIndex> set_columns;
+	irs::containers::NodeHashSet<column_t> on_conflict_filter;
+	std::vector<PhysicalIndex> set_columns;
 	bool replace_in_place = false;
+	//! The columns the rows hold values for, if the server fills in the others (RemoteCapability::APPLY_DEFAULTS)
+	std::vector<PhysicalIndex> columns;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 protected:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	void ResolveTypes() override;
 
 	idx_t EstimateCardinality(ClientContext &context) override;
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 private:
-	LogicalInsert(ClientContext &context, const unique_ptr<CreateInfo> table_info);
+	LogicalInsert(ClientContext &context, const std::unique_ptr<CreateInfo> table_info);
 };
 } // namespace duckdb

@@ -1,7 +1,11 @@
 #include "iresearch/function/type_constructor.hpp"
 
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_binder.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -14,7 +18,7 @@ LogicalType BindIdentityType(BindLogicalTypeInput &input) {
 } // namespace
 
 FunctionSignature TypeConstructor::Signature() {
-	return FunctionSignature(vector<FunctionParameter>(), LogicalType::TYPE());
+	return FunctionSignature(std::vector<FunctionParameter>(), LogicalType::TYPE());
 }
 
 TypeConstructor::TypeConstructor(Identifier name, FunctionSignature signature_p, bind_logical_type_function_t bind)
@@ -67,57 +71,59 @@ LogicalType MatchType(const TypeArgument &arg) {
 
 //! How a constructor reads in an error: MAP(key TYPE, value TYPE). Deliberately not SimpleFunction::ToString(),
 //! which quotes identifiers and appends the "-> TYPE" return that every constructor trivially shares.
-string ConstructorToString(const Identifier &type_name, const TypeConstructor &constructor) {
-	const auto &sig = constructor.GetSignature();
-	vector<string> parts;
-	for (auto &param : sig.GetParameters()) {
-		switch (param.GetKind()) {
-		case FunctionParameterKind::VAR_POSITIONAL:
-			parts.push_back(param.GetType().ToString() + "...");
-			continue;
-		case FunctionParameterKind::VAR_KEYWORD:
-			parts.push_back(param.GetName().GetIdentifierName() + " := " + param.GetType().ToString() + "...");
-			continue;
-		default:
-			break;
-		}
-		string part = param.GetName().GetIdentifierName() + " " + param.GetType().ToString();
-		if (param.HasDefaultValue()) {
-			part += " := " + param.GetDefaultValue()->ToString();
-		}
-		parts.push_back(std::move(part));
-	}
-	return type_name.GetIdentifierName() + "(" + StringUtil::Join(parts, ", ") + ")";
+std::string ConstructorToString(const Identifier &type_name, const TypeConstructor &constructor) {
+	return absl::StrCat(
+	    type_name.GetIdentifierName(), "(",
+	    absl::StrJoin(constructor.GetSignature().GetParameters(), ", ",
+	                  [](std::string *out, const FunctionParameter &param) {
+		                  switch (param.GetKind()) {
+		                  case FunctionParameterKind::VAR_POSITIONAL:
+			                  absl::StrAppend(out, param.GetType().ToString(), "...");
+			                  return;
+		                  case FunctionParameterKind::VAR_KEYWORD:
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " := ",
+			                                  param.GetType().ToString(), "...");
+			                  return;
+		                  default:
+			                  break;
+		                  }
+		                  if (param.HasDefaultValue()) {
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " ", param.GetType().ToString(),
+			                                  " := ", param.GetDefaultValue()->ToString());
+		                  } else {
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " ", param.GetType().ToString());
+		                  }
+	                  }),
+	    ")");
 }
 
 //! The type parameters of the call being bound, as (VARCHAR, INTEGER)
-string ArgumentsToString(const vector<TypeArgument> &arguments) {
-	vector<string> parts;
-	for (auto &arg : arguments) {
-		string part;
-		if (arg.HasName()) {
-			part = arg.GetName() + " := ";
-		}
-		parts.push_back(part + arg.GetType().ToString());
-	}
-	return "(" + StringUtil::Join(parts, ", ") + ")";
+std::string ArgumentsToString(const std::vector<TypeArgument> &arguments) {
+	return absl::StrCat("(", absl::StrJoin(arguments, ", ", [](std::string *out, const TypeArgument &arg) {
+		                    if (arg.HasName()) {
+			                    absl::StrAppend(out, arg.GetName(), " := ", arg.GetType().ToString());
+		                    } else {
+			                    absl::StrAppend(out, arg.GetType().ToString());
+		                    }
+	                    }),
+	                    ")");
 }
 
-string CandidateList(const Identifier &type_name, const vector<shared_ptr<const TypeConstructor>> &constructors,
-                     const vector<idx_t> &offsets) {
-	string result = "\n\tCandidate definitions:";
+std::string CandidateList(const Identifier &type_name, const std::vector<std::shared_ptr<const TypeConstructor>> &constructors,
+                     const std::vector<idx_t> &offsets) {
+	std::string result = "\n\tCandidate definitions:";
 	for (auto offset : offsets) {
-		result += "\n\t" + ConstructorToString(type_name, *constructors[offset]);
+		absl::StrAppend(&result, "\n\t", ConstructorToString(type_name, *constructors[offset]));
 	}
 	return result;
 }
 
 //! How a modifier is referred to in errors: by its parameter name where it has one, by its position otherwise.
-string ArgumentName(const Identifier &name, idx_t position) {
+std::string ArgumentName(const Identifier &name, idx_t position) {
 	if (name.empty()) {
-		return StringUtil::Format("%llu", position + 1);
+		return absl::StrCat(position + 1);
 	}
-	return StringUtil::Format("%s", name);
+	return SQLQuotedIdentifier::ToString(name);
 }
 
 bool KeepsTypeArgument(const TypeArgument &arg, const LogicalType &target) {
@@ -125,7 +131,7 @@ bool KeepsTypeArgument(const TypeArgument &arg, const LogicalType &target) {
 }
 
 //! Cast a modifier to the type its parameter declares. Overload selection already established the cast is possible.
-Value CastArgument(const Identifier &type_name, const string &arg_name, const Value &value, const LogicalType &target,
+Value CastArgument(const Identifier &type_name, const std::string &arg_name, const Value &value, const LogicalType &target,
                    QueryLocation location) {
 	if (target.id() == LogicalTypeId::ANY) {
 		return value;
@@ -136,7 +142,7 @@ Value CastArgument(const Identifier &type_name, const string &arg_name, const Va
 	if (value.type() == target) {
 		return value;
 	}
-	string error;
+	std::string error;
 	auto result = value.DefaultTryCastAs(target, &error);
 	if (!result) {
 		throw BinderException(location,
@@ -149,15 +155,15 @@ Value CastArgument(const Identifier &type_name, const string &arg_name, const Va
 //! Reorder the call arguments into the constructor's declared parameter order, filling in defaults, and cast every
 //! value to the type its parameter declares. Any argument beyond the declared parameters is appended in call order
 //! with its name preserved.
-vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const TypeConstructor &constructor,
-                                        const vector<TypeArgument> &arguments, QueryLocation type_location) {
+std::vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const TypeConstructor &constructor,
+                                        const std::vector<TypeArgument> &arguments, QueryLocation type_location) {
 	const auto &sig = constructor.GetSignature();
 	const auto param_count = sig.GetPositionalParameterCount();
 
-	vector<TypeArgument> result;
-	vector<optional_ptr<const TypeArgument>> slots(param_count);
+	std::vector<TypeArgument> result;
+	std::vector<optional_ptr<const TypeArgument>> slots(param_count);
 	// the position is the argument's index in the call, used to refer to unnamed arguments in errors
-	vector<pair<idx_t, reference<const TypeArgument>>> varargs;
+	std::vector<std::pair<idx_t, std::reference_wrapper<const TypeArgument>>> varargs;
 
 	idx_t positional_count = 0;
 	for (idx_t i = 0; i < arguments.size(); i++) {
@@ -239,7 +245,7 @@ vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const TypeC
 } // namespace
 
 LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const LogicalType &base_type,
-                                     const vector<TypeArgument> &arguments, QueryLocation query_location) const {
+                                     const std::vector<TypeArgument> &arguments, QueryLocation query_location) const {
 	D_ASSERT(!functions.empty());
 
 	// Fast path for the common case: a single constructor taking no modifiers, which is every type that is not
@@ -250,14 +256,14 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 			if (!arguments.empty()) {
 				throw BinderException(query_location, "Type %s does not take any type parameters", name);
 			}
-			vector<TypeArgument> modifiers;
+			std::vector<TypeArgument> modifiers;
 			BindLogicalTypeInput input {context, base_type, modifiers, query_location};
 			return functions[0]->GetBindFunction()(input);
 		}
 	}
 
-	vector<LogicalType> positional;
-	vector<pair<Identifier, LogicalType>> named;
+	std::vector<LogicalType> positional;
+	std::vector<std::pair<Identifier, LogicalType>> named;
 	for (auto &arg : arguments) {
 		if (arg.HasName()) {
 			named.emplace_back(Identifier(arg.GetName()), MatchType(arg));
@@ -275,7 +281,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 	ErrorData error;
 	auto candidates = FunctionOverloads::Candidates(context, name, *this, positional, named, error);
 	if (candidates.empty()) {
-		vector<idx_t> all;
+		std::vector<idx_t> all;
 		for (idx_t i = 0; i < functions.size(); i++) {
 			all.push_back(i);
 		}

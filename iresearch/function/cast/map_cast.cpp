@@ -10,16 +10,16 @@
 
 namespace duckdb {
 
-unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(BindCastInput &input, const LogicalType &source,
                                                              const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto source_key = MapType::KeyType(source);
 	auto target_key = MapType::KeyType(target);
 	auto source_val = MapType::ValueType(source);
 	auto target_val = MapType::ValueType(target);
 	auto key_cast = input.GetCastFunction(source_key, target_key);
 	auto value_cast = input.GetCastFunction(source_val, target_val);
-	return make_uniq<MapBoundCastData>(std::move(key_cast), std::move(value_cast));
+	return std::make_unique<MapBoundCastData>(std::move(key_cast), std::move(value_cast));
 }
 
 static bool MapToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -61,8 +61,8 @@ static bool MapToVarcharCast(Vector &source, Vector &result, idx_t count, CastPa
 	auto value_strlen_func = value_text.length;
 	auto value_write_func = value_text.write;
 
-	unsafe_unique_array<bool> key_needs_quotes;
-	unsafe_unique_array<bool> value_needs_quotes;
+	std::unique_ptr<bool[]> key_needs_quotes;
+	std::unique_ptr<bool[]> value_needs_quotes;
 	idx_t needs_quotes_length = DConstants::INVALID_INDEX;
 	auto result_data = FlatVector::Writer<string_t>(result, count);
 	for (idx_t i = 0; i < count; i++) {
@@ -75,8 +75,8 @@ static bool MapToVarcharCast(Vector &source, Vector &result, idx_t count, CastPa
 		auto list = list_data[i];
 
 		if (!key_needs_quotes || list.length > needs_quotes_length) {
-			key_needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(list.length);
-			value_needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(list.length);
+			key_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
+			value_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
 			needs_quotes_length = list.length;
 		}
 		for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {

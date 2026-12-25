@@ -20,12 +20,12 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_POSITIONAL_JOIN;
 
 public:
-	LogicalPositionalJoin(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right);
+	LogicalPositionalJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
 
 public:
-	static unique_ptr<LogicalOperator> Create(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right);
+	static std::unique_ptr<LogicalOperator> Create(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right);
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

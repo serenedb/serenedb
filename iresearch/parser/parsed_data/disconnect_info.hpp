@@ -21,11 +21,11 @@ public:
 	}
 
 public:
-	unique_ptr<DisconnectInfo> Copy() const;
-	string ToString() const;
+	std::unique_ptr<DisconnectInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

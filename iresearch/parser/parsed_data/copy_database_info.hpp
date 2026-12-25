@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
@@ -31,11 +31,11 @@ public:
 	Identifier target_database;
 
 	// The catalog entries that are going to be created in the destination DB
-	vector<unique_ptr<CreateInfo>> entries;
+	std::vector<std::unique_ptr<CreateInfo>> entries;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

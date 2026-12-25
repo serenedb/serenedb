@@ -14,12 +14,12 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/table_index.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 #include "iresearch/common/enums/database_modification_type.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 
 namespace duckdb {
 
@@ -58,6 +58,11 @@ enum class StatementType : uint8_t {
 	DISCONNECT_STATEMENT,
 	EXTERNAL_RESOURCE_STATEMENT,
 	PASSTHROUGH_STATEMENT,
+	REINDEX_STATEMENT,
+	IMPORT_STATEMENT,
+	DISCARD_STATEMENT,
+	CHECKPOINT_STATEMENT,
+	EXECUTE_JOB_STATEMENT,
 	ENUM_SIZE // This has to stay the last entry of the type!
 };
 
@@ -74,7 +79,7 @@ class CatalogEntry;
 class ClientContext;
 
 struct FileGrant {
-	string path;
+	std::string path;
 	RoleCapability capability = RoleCapability::None;
 };
 
@@ -114,7 +119,7 @@ struct StatementProperties {
 	identifier_map_t<CatalogIdentity> read_databases;
 	//! The set of databases this statement will modify
 	identifier_map_t<ModificationInfo> modified_databases;
-	vector<DataRead> data_reads;
+	std::vector<DataRead> data_reads;
 	bool point_reads_only = false;
 	bool layout_dependent = false;
 	//! Whether or not the statement requires a valid transaction. Almost all statements require this, with the
@@ -134,8 +139,8 @@ struct StatementProperties {
 	bool executes_prepared_statement = false;
 	bool parallel_unsafe = false;
 	idx_t binding_generation = 0;
-	vector<FileGrant> file_grants;
-	vector<string> storage_locations;
+	std::vector<FileGrant> file_grants;
+	std::vector<std::string> storage_locations;
 	bool hide_secrets = false;
 
 	bool IsReadOnly() {

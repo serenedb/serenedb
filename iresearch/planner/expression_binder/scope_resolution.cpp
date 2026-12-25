@@ -3,13 +3,15 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
+
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -27,7 +29,7 @@ ExpressionBinder &ExpressionBinder::ScopeAt(idx_t depth) {
 	return enclosing[enclosing.size() - depth];
 }
 
-static QueryLocation ExtractLocation(const unordered_map<string, string> &info) {
+static QueryLocation ExtractLocation(const irs::containers::NodeHashMap<std::string, std::string> &info) {
 	auto pos_entry = info.find("position");
 	if (pos_entry == info.end()) {
 		return QueryLocation();
@@ -41,7 +43,7 @@ static QueryLocation ExtractLocation(const unordered_map<string, string> &info) 
 	if (location_entry != info.end()) {
 		// value is formatted as "[start,length]"
 		auto comma = location_entry->second.find(',');
-		if (comma != string::npos) {
+		if (comma != std::string::npos) {
 			auto len_str = location_entry->second.substr(comma + 1);
 			if (!len_str.empty() && len_str.back() == ']') {
 				len_str.pop_back();
@@ -75,7 +77,7 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		// error does not concern the same name/column
 		return false;
 	}
-	auto column_name = current_entry->second;
+	const auto &column_name = current_entry->second;
 	current_entry = current_info.find("candidates");
 	new_entry = new_info.find("candidates");
 	if (current_entry == current_info.end()) {
@@ -88,28 +90,30 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		return true;
 	}
 	// both errors have candidates - combine the candidates
-	auto current_candidates = StringUtil::Split(current_entry->second, ",");
-	auto new_candidates = StringUtil::Split(new_entry->second, ",");
+	std::vector<std::string_view> current_candidates = absl::StrSplit(current_entry->second, ',', absl::SkipEmpty());
+	if (current_candidates.empty()) {
+		current_candidates.emplace_back(current_entry->second);
+	}
+	std::vector<std::string_view> new_candidates = absl::StrSplit(new_entry->second, ',', absl::SkipEmpty());
+	if (new_candidates.empty()) {
+		new_candidates.emplace_back(new_entry->second);
+	}
 	current_candidates.insert(current_candidates.end(), new_candidates.begin(), new_candidates.end());
 
 	// run the similarity ranking on both sets of candidates
-	unordered_set<string> candidates;
-	vector<pair<string, double>> scores;
-	for (auto &candidate : current_candidates) {
-		// split by "." since the candidates might be in the form "table.column"
-		auto column_splits = StringUtil::Split(candidate, ".");
-		if (column_splits.empty()) {
-			continue;
-		}
-		auto &candidate_column = column_splits.back();
-		auto entry = candidates.find(candidate);
-		if (entry != candidates.end()) {
+	irs::containers::NodeHashSet<std::string_view> candidates;
+	std::vector<std::pair<std::string, double>> scores;
+	for (auto candidate : current_candidates) {
+		if (!candidates.insert(candidate).second) {
 			// already found
 			continue;
 		}
-		auto score = StringUtil::SimilarityRating(candidate_column, column_name);
-		candidates.insert(candidate);
-		scores.emplace_back(std::move(candidate), score);
+		// split by "." since the candidates might be in the form "table.column"
+		auto candidate_column = candidate;
+		for (auto part : absl::StrSplit(candidate, '.', absl::SkipEmpty())) {
+			candidate_column = part;
+		}
+		scores.emplace_back(candidate, StringUtil::SimilarityRating(candidate_column, column_name));
 	}
 	// get a new top-n
 	auto top_candidates = StringUtil::TopNStrings(scores);
@@ -188,7 +192,7 @@ ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &co
 	return ResolveColumn(colref, 0, false);
 }
 
-unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
+std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
 	auto &parameter = binder.global_binder_state->macro_parameters[colref.MacroParameter().GetIndex()];
 	auto result = parameter.argument->Copy();
 	auto &names = colref.ColumnNames();
@@ -206,8 +210,8 @@ unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const Colu
 //! scope, so a parameter that happens to share a name with an outer column must not pull the
 //! expression out to that scope. The parameter names are read exactly as `ColumnQualifier` reads them,
 //! so the resolver sees the same names a real bind would.
-static void CollectResolvableColumns(ParsedExpression &expr, vector<identifier_set_t> &lambda_params,
-                                     vector<reference<ColumnRefExpression>> &result) {
+static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identifier_set_t> &lambda_params,
+                                     std::vector<std::reference_wrapper<ColumnRefExpression>> &result) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::SUBQUERY:
 		return;
@@ -226,19 +230,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, vector<identifier_s
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
-		string error_message;
-		auto parameters = lambda.ExtractColumnRefExpressions(error_message);
-		if (!error_message.empty()) {
-			// the LHS is not a parameter list, so this is the JSON arrow operator: both sides are
-			// ordinary expressions and nothing is bound by the lambda
-			CollectResolvableColumns(*lambda.LeftMutable(), lambda_params, result);
-			CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
-			return;
-		}
-		lambda_params.emplace_back();
-		for (auto &parameter : parameters) {
-			lambda_params.back().emplace(parameter.get().Cast<ColumnRefExpression>().GetName());
-		}
+		lambda_params.push_back(lambda.ParameterNames());
 		// only the body can reference anything outside the lambda
 		CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
 		lambda_params.pop_back();
@@ -252,8 +244,8 @@ static void CollectResolvableColumns(ParsedExpression &expr, vector<identifier_s
 }
 
 optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggregate, idx_t start) {
-	vector<reference<ColumnRefExpression>> columns;
-	vector<identifier_set_t> lambda_params;
+	std::vector<std::reference_wrapper<ColumnRefExpression>> columns;
+	std::vector<identifier_set_t> lambda_params;
 	for (auto &child : aggregate.GetArgumentsMutable()) {
 		CollectResolvableColumns(*child.GetExpressionMutable(), lambda_params, columns);
 	}
@@ -282,7 +274,7 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggrega
 	return found ? optional_idx(owner) : optional_idx();
 }
 
-optional_idx ExpressionBinder::ResolveOuterGroup(vector<reference<ParsedExpression>> &expressions, idx_t start) {
+optional_idx ExpressionBinder::ResolveOuterGroup(std::vector<std::reference_wrapper<ParsedExpression>> &expressions, idx_t start) {
 	for (idx_t depth = start; depth < ScopeCount(); depth++) {
 		bool all_match = true;
 		for (auto &expr : expressions) {

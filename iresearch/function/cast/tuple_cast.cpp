@@ -17,14 +17,14 @@ static bool TupleToVarcharCast(Vector &source, Vector &result, idx_t count, Cast
 
 	auto &children = StructVector::GetEntries(varchar_tuple);
 	auto source_validity = varchar_tuple.Validity();
-	vector<VectorIterator<string_t>> child_iterators;
+	std::vector<VectorIterator<string_t>> child_iterators;
 	child_iterators.reserve(children.size());
 	for (auto &child : children) {
 		child_iterators.emplace_back(child.Values<string_t>());
 	}
 	static constexpr idx_t SEP_LENGTH = 2;
 	static constexpr idx_t NULL_LENGTH = 4;
-	auto value_needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(children.size());
+	auto value_needs_quotes = std::make_unique_for_overwrite<bool[]>(children.size());
 	auto &child_texts = cast_data.child_texts;
 
 	auto result_data = FlatVector::Writer<string_t>(result, count);

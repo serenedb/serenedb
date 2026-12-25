@@ -6,7 +6,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -75,8 +75,9 @@ struct ICUListRange : public ICUDateFunc {
 
 		uint64_t ListLength(timestamp_tz_t start_value, timestamp_tz_t end_value, interval_t increment_value,
 		                    bool inclusive_bound, TZCalendar &calendar) {
-			bool is_positive = increment_value.months > 0 || increment_value.days > 0 || increment_value.micros > 0;
-			bool is_negative = increment_value.months < 0 || increment_value.days < 0 || increment_value.micros < 0;
+			constexpr interval_t ZERO {0, 0, 0};
+			const bool is_positive = increment_value > ZERO;
+			const bool is_negative = increment_value < ZERO;
 			if (!is_negative && !is_positive) {
 				// interval is 0: no result
 				return 0;
@@ -86,10 +87,6 @@ struct ICUListRange : public ICUDateFunc {
 				throw InvalidInputException("Interval infinite bounds not supported");
 			}
 
-			if (is_negative && is_positive) {
-				// we don't allow a mix of
-				throw InvalidInputException("Interval with mix of negative/positive entries not supported");
-			}
 			if (start_value > end_value && is_positive) {
 				return 0;
 			}
@@ -149,10 +146,10 @@ struct ICUListRange : public ICUDateFunc {
 				list.WriteElement().WriteValue(range_value);
 			}
 		}
-		result.Verify(args.size());
+		result.Verify();
 	}
 
-	static void AddICUListRangeFunction(ExtensionLoader &loader) {
+	static void AddICUListRangeFunction(BuiltinFunctions &loader) {
 		ScalarFunctionSet range("range");
 		ScalarFunction range_fun({}, LogicalType::LIST(LogicalType::TIMESTAMP_TZ), ICUListRangeFunction<false>, Bind);
 		range_fun.GetSignature()
@@ -162,7 +159,7 @@ struct ICUListRange : public ICUDateFunc {
 		range.AddFunction(range_fun);
 		// throws for infinite or mixed-sign intervals
 		range.SetFallible();
-		loader.RegisterFunction(range);
+		loader.AddFunction(range);
 
 		// generate_series: similar to range, but inclusive instead of exclusive bounds on the RHS
 		ScalarFunctionSet generate_series("generate_series");
@@ -176,11 +173,11 @@ struct ICUListRange : public ICUDateFunc {
 
 		// throws for infinite or mixed-sign intervals
 		generate_series.SetFallible();
-		loader.RegisterFunction(generate_series);
+		loader.AddFunction(generate_series);
 	}
 };
 
-void RegisterICUListRangeFunctions(ExtensionLoader &loader) {
+void RegisterICUListRangeFunctions(BuiltinFunctions &loader) {
 	ICUListRange::AddICUListRangeFunction(loader);
 }
 

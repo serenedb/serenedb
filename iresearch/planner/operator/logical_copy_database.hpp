@@ -18,20 +18,20 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_COPY_DATABASE;
 
 public:
-	explicit LogicalCopyDatabase(unique_ptr<CopyDatabaseInfo> info_p);
+	explicit LogicalCopyDatabase(std::unique_ptr<CopyDatabaseInfo> info_p);
 	~LogicalCopyDatabase() override;
 
-	unique_ptr<CopyDatabaseInfo> info;
+	std::unique_ptr<CopyDatabaseInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalCopyDatabase(unique_ptr<ParseInfo> info_p);
+	explicit LogicalCopyDatabase(std::unique_ptr<ParseInfo> info_p);
 };
 
 } // namespace duckdb

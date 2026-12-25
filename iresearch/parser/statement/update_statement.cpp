@@ -2,6 +2,12 @@
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 UpdateSetInfo::UpdateSetInfo() {
@@ -16,26 +22,19 @@ UpdateSetInfo::UpdateSetInfo(const UpdateSetInfo &other) : columns(other.columns
 	}
 }
 
-string UpdateSetInfo::ToString() const {
-	string result;
-	result += "SET ";
+std::string UpdateSetInfo::ToString() const {
 	D_ASSERT(columns.size() == expressions.size());
-	for (idx_t i = 0; i < columns.size(); i++) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLIdentifier(columns[i]);
-		result += " = ";
-		result += expressions[i]->ToString();
-	}
-	return result;
+	return absl::StrCat("SET ",
+	                    absl::StrJoin(std::views::iota(size_t {0}, columns.size()), ", ", [&](std::string *out, size_t i) {
+		                    absl::StrAppend(out, SQLIdentifier::ToString(columns[i]), " = ", expressions[i]->ToString());
+	                    }));
 }
 
-unique_ptr<UpdateSetInfo> UpdateSetInfo::Copy() const {
-	return unique_ptr<UpdateSetInfo>(new UpdateSetInfo(*this));
+std::unique_ptr<UpdateSetInfo> UpdateSetInfo::Copy() const {
+	return std::unique_ptr<UpdateSetInfo>(new UpdateSetInfo(*this));
 }
 
-bool UpdateSetInfo::Equals(const unique_ptr<UpdateSetInfo> &left, const unique_ptr<UpdateSetInfo> &right) {
+bool UpdateSetInfo::Equals(const std::unique_ptr<UpdateSetInfo> &left, const std::unique_ptr<UpdateSetInfo> &right) {
 	if (!left && !right) {
 		return true;
 	}
@@ -56,22 +55,22 @@ bool UpdateSetInfo::Equals(const unique_ptr<UpdateSetInfo> &left, const unique_p
 	return ParsedExpression::Equals(left->condition, right->condition);
 }
 
-UpdateStatement::UpdateStatement() : SQLStatement(StatementType::UPDATE_STATEMENT), node(make_uniq<UpdateQueryNode>()) {
+UpdateStatement::UpdateStatement() : SQLStatement(StatementType::UPDATE_STATEMENT), node(std::make_unique<UpdateQueryNode>()) {
 }
 
 UpdateStatement::~UpdateStatement() {
 }
 
 UpdateStatement::UpdateStatement(const UpdateStatement &other)
-    : SQLStatement(other), node(unique_ptr_cast<QueryNode, UpdateQueryNode>(other.node->Copy())) {
+    : SQLStatement(other), node(irs::utils::downCast<UpdateQueryNode>(other.node->Copy())) {
 }
 
-string UpdateStatement::ToString() const {
+std::string UpdateStatement::ToString() const {
 	return node->ToString();
 }
 
-unique_ptr<SQLStatement> UpdateStatement::Copy() const {
-	return unique_ptr<UpdateStatement>(new UpdateStatement(*this));
+std::unique_ptr<SQLStatement> UpdateStatement::Copy() const {
+	return std::unique_ptr<UpdateStatement>(new UpdateStatement(*this));
 }
 
 } // namespace duckdb

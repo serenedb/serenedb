@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 control comparemode duckdb
 
@@ -6,20 +5,21 @@ control substitution on
 
 # description: test paging in constrained memory
 
+# the columns are named unquoted, as the query names them: serened folds an unquoted name to lower case, as PostgreSQL does
 statement ok
 CREATE or replace TABLE big_table AS
     SELECT
-    (i % 500)::int16 AS "Pid",
-    (i % 5000)::int16 AS "Planid",
-    left(uuid()::VARCHAR, 10) AS "Claimid",
+    (i % 500)::int16 AS Pid,
+    (i % 5000)::int16 AS Planid,
+    left(uuid()::VARCHAR, 10) AS Claimid,
     FROM range(2e7::int) tbl(i);
 
 statement ok
-PRAGMA temp_directory='${__TEST_DIR__}/window_paging'
+SET temp_directory='${__TEST_DIR__}/window_paging'
 
 # This query would take ~2.5GB of memory
 statement ok
-PRAGMA memory_limit='1GB'
+SET memory_limit='1GB'
 
 query
 WITH new_table as (SELECT

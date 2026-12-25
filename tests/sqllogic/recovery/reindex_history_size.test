@@ -1,0 +1,133 @@
+control substitution on
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(0, 10) t(i)) TO '${__TEST_DIR__}/rhs_1.parquet' (FORMAT parquet)
+
+
+statement ok
+CREATE VIEW rhs_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/rhs_*.parquet')
+
+
+statement ok
+CREATE INDEX rhs_idx ON rhs_v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0)
+
+
+query
+SHOW sdb_reindex_history_size;
+----
+sdb_reindex_history_size
+1024
+
+
+statement ok
+REINDEX INDEX rhs_idx;
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 20) t(i)) TO '${__TEST_DIR__}/rhs_2.parquet' (FORMAT parquet)
+
+
+statement ok
+REINDEX INDEX rhs_idx;
+
+
+query
+SELECT schema_name, index_name, trigger, action, files_added, finish_time >= start_time AS ordered
+FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rhs_idx' ORDER BY finish_time;
+----
+schema_name	index_name	trigger	action	files_added	ordered
+public	rhs_idx	manual	up_to_date	0	t
+public	rhs_idx	manual	delta	1	t
+
+
+statement ok
+SET GLOBAL sdb_reindex_history_size = 2;
+
+
+connection other
+query
+SHOW sdb_reindex_history_size;
+----
+sdb_reindex_history_size
+2
+
+
+connection default
+statement ok
+REINDEX INDEX rhs_idx;
+
+
+connection default
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rhs_idx' ORDER BY finish_time;
+----
+action
+delta
+up_to_date
+
+
+connection default
+statement ok
+SET GLOBAL sdb_reindex_history_size = 1;
+
+
+connection default
+query
+SELECT count(*) FROM sdb_reindex_runs();
+----
+count
+1
+
+
+connection default
+statement ok
+SET sdb_reindex_history_size = 0;
+
+
+connection default
+statement ok
+REINDEX INDEX rhs_idx;
+
+
+connection other
+query
+SELECT count(*) FROM sdb_reindex_runs();
+----
+count
+0
+
+
+connection default
+statement ok
+RESET GLOBAL sdb_reindex_history_size;
+
+
+connection default
+statement ok
+REINDEX INDEX rhs_idx;
+
+
+connection other
+query
+SHOW sdb_reindex_history_size;
+----
+sdb_reindex_history_size
+1024
+
+
+connection default
+query
+SELECT count(*) FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rhs_idx';
+----
+count
+1
+
+
+connection default
+statement ok
+DROP INDEX rhs_idx;
+
+
+connection default
+statement ok
+DROP VIEW rhs_v;

@@ -34,12 +34,14 @@
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
+#include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
@@ -78,7 +80,7 @@ bool IsNumbers(irs::DictRef dict) {
   return dict.member == irs::DictMember::Numbers;
 }
 
-class OracleTerms final : public irs::TermIterator {
+class OracleTerms final : public tests::MockTerms {
  public:
   explicit OracleTerms(const std::vector<Entry>& entries)
     : _entries{&entries} {}
@@ -93,10 +95,8 @@ class OracleTerms final : public irs::TermIterator {
 
   irs::bytes_view value() const noexcept final { return _value; }
 
-  const irs::PostingMeta& cookie() const noexcept final { return _meta; }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::memory::make_managed<tests::FormatTestCase::TestPostings>(
+  irs::TermPostings::ptr MakePostings(irs::IndexFeatures) const final {
+    return std::make_unique<tests::FormatTestCase::TestPostings>(
       (*_entries)[_next - 1].docs);
   }
 
@@ -107,13 +107,11 @@ class OracleTerms final : public irs::TermIterator {
  private:
   const std::vector<Entry>* _entries;
   irs::bytes_view _value;
-  irs::PostingMeta _meta;
   size_t _next = 0;
 };
 
 uint64_t CacheMisses() {
-  return duckdb::ExternalFileCache::Get(
-           irs::DuckDBEngine::Instance().instance())
+  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db())
     .GetStatistics()
     .misses;
 }
@@ -161,7 +159,7 @@ std::array<size_t, 3> BlockKinds(const irs::term_dict::TermReaderImpl& reader) {
 Docs MakeDocs(size_t count, uint32_t seed) {
   Docs docs;
   docs.reserve(count);
-  irs::doc_id_t doc = irs::doc_limits::min() + seed % 7;
+  irs::doc_id_t doc = seed % 7;
   for (size_t i = 0; i != count; ++i) {
     docs.emplace_back(doc, 1);
     doc += 1 + (seed + i) % 3;
@@ -174,7 +172,11 @@ std::vector<irs::PostingMeta> BatchLookup(
   std::vector<irs::PostingMeta> metas(terms.size());
   reader.LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t i, const irs::PostingMeta& meta) { metas[i] = meta; });
+    [&](size_t i, const irs::PostingMeta& meta,
+        irs::TermReader::PositionsOf positions) {
+      metas[i] = meta;
+      EXPECT_EQ(reader.LookupRecord(terms[i]).pos, positions());
+    });
   return metas;
 }
 
@@ -200,8 +202,12 @@ void AssertSameMeta(const irs::PostingMeta& expected,
                     const irs::PostingMeta& actual) {
   ASSERT_EQ(expected.docs_count, actual.docs_count);
   ASSERT_EQ(expected.freq, actual.freq);
+  ASSERT_EQ(expected.first, actual.first);
+  ASSERT_EQ(expected.last, actual.last);
+  ASSERT_EQ(expected.best_freq, actual.best_freq);
+  ASSERT_EQ(expected.best_norm, actual.best_norm);
+  ASSERT_EQ(expected.index, actual.index);
   ASSERT_EQ(expected.doc_start, actual.doc_start);
-  ASSERT_EQ(expected.doc_delta, actual.doc_delta);
 }
 
 uint32_t KeyWidth(const std::vector<Entry>& entries) {
@@ -308,9 +314,7 @@ class EntriesReader final : public irs::BasicTermReader {
     key_width = KeyWidth(field.entries);
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return _field->id; }
   irs::FieldProperties properties() const final {
     return {.index_features = IsNumbers(_field->dict)
@@ -351,20 +355,27 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     DirectoryTestCaseBase::TearDown();
   }
 
+  struct Split {
+    irs::field_id id;
+    std::vector<size_t> cuts;
+    uint32_t ordinal = 0;
+  };
+
   void Write(std::span<const Field> fields, bool compaction = false,
-             uint64_t keyed_bound = 0) {
-    irs::doc_id_t docs = 0;
+             uint64_t keyed_bound = 0, uint64_t budget = 0,
+             std::span<const Split> splits = {}) {
+    irs::doc_id_t last = irs::doc_limits::kInvalid;
     for (const auto& field : fields) {
       for (const auto& entry : field.entries) {
         for (const auto& [doc, freq] : entry.docs) {
-          docs = std::max(docs, doc);
+          last = std::max(last, doc);
         }
       }
     }
-    _docs = docs;
+    _docs = last + 1;
     irs::FlushState state{
       .tracker = dir().Tracker(kSegment),
-      .doc_count = docs,
+      .doc_count = _docs,
       .index_features = irs::IndexFeatures::None,
     };
     irs::IndexWriter idx{dir().Tracker(kSegment)};
@@ -381,9 +392,21 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       return std::tie(lhs->id, lhs->dict.member) <
              std::tie(rhs->id, rhs->dict.member);
     });
+    _steps = 0;
+    const auto drain = [&] {
+      do {
+        ++_steps;
+      } while (writer.Step(budget));
+    };
     for (const auto* field : ordered) {
       if (!irs::IsTermMember(field->dict.member)) {
         ASSERT_EQ(1, field->entries.size());
+        if (budget != 0) {
+          tests::FormatTestCase::TestPostings slot{field->entries.front().docs};
+          writer.StartSlot(field->id, field->dict, slot);
+          drain();
+          continue;
+        }
         std::vector<irs::doc_id_t> docs;
         for (const auto& [doc, freq] : field->entries.front().docs) {
           docs.push_back(doc);
@@ -392,9 +415,70 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         continue;
       }
       EntriesReader reader{*field};
+      const auto split = absl::c_find_if(
+        splits, [&](const Split& s) { return s.id == field->id; });
+      if (split != splits.end()) {
+        const auto step = budget != 0 ? budget : irs::kNoBudget;
+        const auto fsst = irs::term_dict::TrainDictFsst(reader);
+        std::vector<size_t> bounds{0};
+        bounds.insert(bounds.end(), split->cuts.begin(), split->cuts.end());
+        bounds.push_back(field->entries.size());
+        std::vector<Field> slices;
+        slices.reserve(bounds.size() - 1);
+        for (size_t k = 0; k + 1 != bounds.size(); ++k) {
+          slices.push_back({
+            .id = field->id,
+            .entries = {field->entries.begin() + bounds[k],
+                        field->entries.begin() + bounds[k + 1]},
+            .sample = field->sample,
+            .dict = field->dict,
+          });
+        }
+        irs::term_dict::SplitDocs split_docs{_docs};
+        std::vector<std::unique_ptr<EntriesReader>> readers;
+        std::vector<std::unique_ptr<irs::term_dict::DictPart>> parts;
+        for (size_t k = 0; k != slices.size(); ++k) {
+          readers.push_back(std::make_unique<EntriesReader>(slices[k]));
+          const irs::FlushState part_state{
+            .tracker = dir().Tracker(absl::StrCat(kSegment, "_part_", k)),
+            .doc_count = _docs,
+            .index_features = irs::IndexFeatures::None,
+          };
+          parts.push_back(std::make_unique<irs::term_dict::DictPart>(
+            part_state, *readers.back(),
+            reader.key_width <= irs::term_dict::kMaxStride ? reader.key_width
+                                                           : 0,
+            fsst, split_docs, writer.OrdinalWidth(), k == 0, split->ordinal));
+          while (parts.back()->Step(step)) {
+          }
+        }
+        writer.StartSplit(field->dict, reader, fsst, split_docs);
+        while (writer.Step(step)) {
+        }
+        for (auto& part : parts) {
+          writer.StartAppend(*part);
+          while (writer.Step(step)) {
+          }
+        }
+        writer.StartEndSplit();
+        while (writer.Step(step)) {
+        }
+        continue;
+      }
+      if (budget != 0) {
+        writer.Start(field->dict, reader);
+        ASSERT_TRUE(writer.Step(0));
+        drain();
+        continue;
+      }
       writer.write(field->dict, reader);
     }
-    writer.end();
+    if (budget != 0) {
+      writer.StartEnd();
+      drain();
+    } else {
+      writer.end();
+    }
     dir().Seal(kSegment, idx.Commit({}, {}).meta);
     Open(dir());
   }
@@ -481,6 +565,25 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
+  static void AssertBlockIndex(const irs::TermReader& reader,
+                               const Entry& entry,
+                               const irs::PostingMeta& meta) {
+    if (entry.docs.size() <= irs::doc_limits::kBlockSize) {
+      return;
+    }
+    irs::BlockCursor<duckdb::InputFileReader> cursor;
+    cursor.Arm(meta, irs::BlockIndexShapeOf(reader.meta().index_features,
+                                            reader.HasScoreBounds()));
+    const duckdb::InputFileReader in{*reader.Handles().doc};
+    const auto& index = cursor.Loaded(in);
+    ASSERT_EQ(irs::BlockIndex::Blocks(meta.docs_count), index.Size());
+    for (uint32_t k = 0; k != index.Size(); ++k) {
+      const auto last = std::min<size_t>(
+        (k + 1) * size_t{irs::doc_limits::kBlockSize}, entry.docs.size());
+      ASSERT_EQ(entry.docs[last - 1].first, index.Last(k)) << "block " << k;
+    }
+  }
+
   static void AssertField(const irs::TermReader& reader,
                           const std::vector<Entry>& entries) {
     ASSERT_EQ(entries.size(), reader.size());
@@ -494,6 +597,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         ASSERT_LT(i, entries.size());
         ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
         ASSERT_EQ(entries[i].docs.size(), it->cookie().docs_count);
+        AssertBlockIndex(reader, entries[i], it->cookie());
       }
       ASSERT_EQ(entries.size(), i);
       ASSERT_FALSE(it->next());
@@ -594,12 +698,10 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
                                     const irs::PostingMeta& meta) const {
     std::vector<irs::doc_id_t> docs;
     if (meta.docs_count == 1) {
-      docs.push_back(irs::doc_limits::min() + meta.doc_delta);
+      docs.push_back(meta.first);
       return docs;
     }
-    auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta,
-                                           reader.HasScoreBounds());
+    auto it = tests::PostingsOf(reader, meta);
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
     while (const auto n = it->NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);
@@ -929,7 +1031,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   std::unique_ptr<irs::SegmentReader> _reader;
-  irs::doc_id_t _docs = 0;
+  uint32_t _docs = 0;
+  uint64_t _steps = 0;
 };
 
 TEST_P(TermDictTest, edge_keys) {
@@ -1100,15 +1203,13 @@ TEST_P(TermDictTest, fixed_keys_stay_within_their_samples_reach) {
   for (uint64_t i = 0; i != kLists; ++i) {
     Docs docs;
     for (irs::doc_id_t j = 0; j != kListDocs; ++j) {
-      docs.emplace_back(irs::doc_limits::min() + j * kSpread +
-                          static_cast<irs::doc_id_t>(i % kSpread),
-                        1);
+      docs.emplace_back(j * kSpread + i % kSpread, 1);
     }
     entries.push_back({.key = key(i), .docs = std::move(docs)});
   }
   for (uint64_t i = 0; i != kShared; ++i) {
     entries.push_back(
-      {.key = key(kLists + i), .docs = {{irs::doc_limits::min(), 1}}});
+      {.key = key(kLists + i), .docs = {{irs::doc_limits::kMin, 1}}});
   }
   const Field field{.id = 1, .entries = std::move(entries)};
   Write({&field, 1});
@@ -1252,9 +1353,11 @@ TEST_P(TermDictTest, fsst_codes_only_overflowing_blocks_a_dictionary_owns) {
   for (const auto id : {1, 3}) {
     SCOPED_TRACE(testing::Message("field ") << id);
     const auto& small = Blocks(*Get(id));
-    ASSERT_EQ(1, small.Blocks());
+    ASSERT_GE(2, small.Blocks());
     ASSERT_EQ(nullptr, small.Fsst());
-    ASSERT_EQ(irs::term_dict::BlockKind::Var, kind_of(small, 0));
+    for (uint32_t block = 0; block != small.Blocks(); ++block) {
+      ASSERT_EQ(irs::term_dict::BlockKind::Var, kind_of(small, block));
+    }
   }
   const auto& words = Blocks(*Get(2));
   ASSERT_NE(nullptr, words.Fsst());
@@ -1603,6 +1706,69 @@ TEST_P(TermDictTest, many_blocks) {
   const auto* reader = Get(2);
   ASSERT_NE(nullptr, reader);
   AssertField(*reader, fields[0].entries);
+}
+
+TEST_P(TermDictTest, sampled_keys_land_a_step_of_terms_apart) {
+  std::mt19937 rng{29};
+  std::vector<irs::bstring> keys;
+  for (size_t i = 0; i != 30000; ++i) {
+    auto key = Bytes(absl::StrCat("w", absl::Dec(i, absl::kZeroPad5)));
+    if (i >= 15000) {
+      for (size_t c = 0; c != 200; ++c) {
+        key.push_back(static_cast<irs::byte_type>('a' + rng() % 26));
+      }
+    }
+    keys.push_back(std::move(key));
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
+    {.id = 2, .entries = MakeEntries(std::move(keys))},
+    {.id = 3, .entries = MakeEntries({Bytes("false"), Bytes("true")})},
+  };
+  Write(fields);
+  const auto* reader = Get(2);
+  ASSERT_NE(nullptr, reader);
+  const auto& impl = Blocks(*reader);
+  const uint32_t blocks = impl.Blocks();
+  ASSERT_LT(64, blocks);
+  ASSERT_NE(0, impl.FirstEntry());
+  const auto& entries = fields[1].entries;
+  std::vector<uint64_t> block_terms(blocks);
+  for (const auto& entry : entries) {
+    ++block_terms[BlockOf(impl, entry.key)];
+  }
+  ASSERT_LT(4 * absl::c_min_element(block_terms)[0],
+            absl::c_max_element(block_terms)[0]);
+  struct Sampling {
+    uint64_t step = 0;
+    uint64_t offset = 0;
+  };
+  const Sampling samplings[]{
+    {1, 0}, {7, 3}, {13, 0}, {1000, 0}, {4285, 2000}, {100000, 7},
+  };
+  for (const auto& [step, offset] : samplings) {
+    SCOPED_TRACE(testing::Message("step ") << step << " offset " << offset);
+    std::vector<uint64_t> ranks{0};
+    for (uint64_t rank = offset; rank < entries.size(); rank += step) {
+      if (rank != 0) {
+        ranks.push_back(rank);
+      }
+    }
+    ranks.push_back(entries.size());
+    size_t sample = 0;
+    reader->SampleKeys(
+      step, offset,
+      [&](irs::bytes_view before, irs::bytes_view key, uint64_t weight) {
+        ASSERT_LT(sample + 1, ranks.size());
+        const auto rank = ranks[sample++];
+        EXPECT_EQ(irs::bytes_view{entries[rank].key}, key);
+        EXPECT_EQ(rank == 0 ? irs::bytes_view{}
+                            : irs::bytes_view{entries[rank - 1].key},
+                  before);
+        EXPECT_EQ(ranks[sample] - rank, weight);
+      });
+    EXPECT_EQ(ranks.size() - 1, sample);
+  }
 }
 
 TEST_P(TermDictTest, seeks_find_every_term_in_any_order) {
@@ -1958,7 +2124,7 @@ struct RecordShape {
 };
 
 struct EncodedRecord {
-  irs::PostingMeta meta;
+  irs::PostingRecord record;
 };
 
 std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
@@ -1975,19 +2141,25 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
   uint64_t vec_start = below(uint64_t{1} << 40);
   uint64_t at = below(irs::PosGroup::kPositions);
   for (uint32_t i = 0; i != shape.count; ++i) {
-    irs::PostingMeta meta;
+    irs::PostingRecord record;
+    auto& meta = record.meta;
+    auto& pos = record.pos;
     if (percent(shape.singles)) {
       meta.docs_count = 1;
-      meta.doc_delta = static_cast<uint32_t>(below(uint64_t{1} << 31));
+      meta.first = below(irs::doc_limits::kMaxDocs);
+      meta.last = meta.first;
     } else {
       const bool big = percent(shape.big);
       meta.docs_count = big ? irs::doc_limits::kBlockSize + 1 +
                                 static_cast<uint32_t>(below(1 << 20))
-                            : 2 + static_cast<uint32_t>(below(127));
-      doc_start += 1 + below(1 << 20);
-      meta.doc_start = doc_start;
-      if (big) {
-        meta.doc_delta = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
+                        : percent(25) ? 2
+                                      : 2 + static_cast<uint32_t>(below(127));
+      meta.first = below(uint64_t{1} << 30);
+      meta.last = meta.first + (meta.docs_count - 1) +
+                  (percent(50) ? 0 : below(uint64_t{1} << 29));
+      if (percent(80)) {
+        meta.best_freq = 1 + static_cast<uint32_t>(below(1 << 17));
+        meta.best_norm = static_cast<uint32_t>(below(1 << 17));
       }
     }
     if (has(irs::IndexFeatures::Freq)) {
@@ -2001,47 +2173,56 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
           static_cast<uint32_t>(below(3 * irs::PosGroup::kPositions));
       }
     }
+    switch (irs::ShapeOf(meta)) {
+      case irs::PostingShape::Stream:
+        doc_start += 1 + below(1 << 20);
+        meta.doc_start = doc_start;
+        if (meta.docs_count > irs::doc_limits::kBlockSize) {
+          meta.index = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
+        }
+        break;
+      case irs::PostingShape::Pair:
+        meta.index = meta.freq > 2
+                       ? 1 + static_cast<uint32_t>(below(meta.freq - 1))
+                       : meta.freq / 2;
+        break;
+      default:
+        break;
+    }
     if (has(irs::IndexFeatures::Pos)) {
-      meta.pos_offset = static_cast<uint16_t>(at % irs::PosGroup::kPositions);
-      if (i != 0 &&
-          records.back().meta.pos_offset + uint64_t{records.back().meta.freq} >=
-            irs::PosGroup::kPositions) {
+      pos.pos_offset = static_cast<uint32_t>(at % irs::PosGroup::kPositions);
+      if (i != 0 && records.back().record.pos.pos_offset +
+                        uint64_t{records.back().record.meta.freq} >=
+                      irs::PosGroup::kPositions) {
         pos_start += 1 + below(1 << 16);
         pay_start += 1 + below(1 << 16);
       }
-      meta.pos_start = pos_start;
+      pos.pos_start = pos_start;
       if (has(irs::IndexFeatures::Offs)) {
-        meta.pay_start = pay_start;
-      }
-      if (meta.freq > irs::pos_limits::kBlockSize) {
-        meta.pos_extent = static_cast<uint32_t>(below(uint64_t{1} << 31));
-        if (has(irs::IndexFeatures::Offs)) {
-          meta.pay_extent = static_cast<uint32_t>(below(uint64_t{1} << 31));
-        }
+        pos.pay_start = pay_start;
       }
       at = at % irs::PosGroup::kPositions + meta.freq;
+      if (irs::pos_limits::kBlockSize < meta.freq) {
+        pos.pos_extent = 1 + static_cast<uint32_t>(below(1 << 24));
+        if (has(irs::IndexFeatures::Offs)) {
+          pos.pay_extent = 1 + static_cast<uint32_t>(below(1 << 24));
+        }
+      }
     } else if (has(irs::IndexFeatures::Vec)) {
       vec_start += below(1 << 12);
-      meta.pay_start = vec_start;
-      meta.pos_offset = static_cast<uint16_t>(below(64));
+      pos.pay_start = vec_start;
+      pos.pos_offset = static_cast<uint32_t>(below(64));
     }
-    records.push_back({.meta = meta});
+    records.push_back({.record = record});
   }
   return records;
 }
 
 void ExpectRecord(const EncodedRecord& expected,
+                  irs::term_dict::RecordDecoder& decoder,
                   const irs::PostingMeta& actual) {
-  auto meta = expected.meta;
-  ASSERT_EQ(meta.docs_count, actual.docs_count);
-  ASSERT_EQ(meta.freq, actual.freq);
-  ASSERT_EQ(meta.doc_delta, actual.doc_delta);
-  ASSERT_EQ(meta.doc_start, actual.doc_start);
-  ASSERT_EQ(meta.pos_start, actual.pos_start);
-  ASSERT_EQ(meta.pay_start, actual.pay_start);
-  ASSERT_EQ(meta.pos_offset, actual.pos_offset);
-  ASSERT_EQ(meta.pos_extent, actual.pos_extent);
-  ASSERT_EQ(meta.pay_extent, actual.pay_extent);
+  AssertSameMeta(expected.record.meta, actual);
+  ASSERT_EQ(expected.record.pos, decoder.Positions());
 }
 
 TEST(TermDictRecordsTest, runs_decode_every_record_in_any_order) {
@@ -2086,58 +2267,91 @@ TEST(TermDictRecordsTest, runs_decode_every_record_in_any_order) {
   for (const auto& shape : shapes) {
     SCOPED_TRACE(absl::StrCat("features ", static_cast<int>(shape.features),
                               " count ", shape.count));
-    const auto records = MakeRecords(shape, rng);
-    irs::term_dict::RecordRun run;
-    run.Start(shape.features);
-    for (const auto& record : records) {
-      run.Commit(record.meta, run.Stage(record.meta));
-    }
-    duckdb::MemoryStream out;
-    run.Write(out);
-    ASSERT_EQ(run.Bytes(), out.GetPosition());
-    irs::bstring bytes{out.GetData(), out.GetPosition()};
-    bytes.resize(bytes.size() + irs::term_dict::kSlack);
+    const auto with_best = MakeRecords(shape, rng);
+    uint64_t with_best_bytes = 0;
+    for (const bool bounds : {true, false}) {
+      SCOPED_TRACE(absl::StrCat("bounds ", bounds));
+      auto records = with_best;
+      bool multis = false;
+      for (auto& record : records) {
+        multis |= record.record.meta.docs_count != 1;
+        if (!bounds) {
+          record.record.meta.best_freq = 0;
+          record.record.meta.best_norm = 0;
+        }
+      }
+      irs::term_dict::RecordRun run;
+      run.Start(shape.features, bounds);
+      for (const auto& record : records) {
+        run.Commit(record.record, run.Stage(record.record));
+      }
+      duckdb::MemoryStream out;
+      run.Write(out);
+      ASSERT_EQ(run.Bytes(), out.GetPosition());
+      if (bounds) {
+        with_best_bytes = out.GetPosition();
+      } else if (multis) {
+        ASSERT_LE(out.GetPosition() + 2, with_best_bytes);
+      }
+      irs::bstring bytes{out.GetData(), out.GetPosition()};
+      bytes.resize(bytes.size() + irs::term_dict::kSlack);
+      ASSERT_EQ(bounds && multis,
+                irs::term_dict::ParseRun(bytes.data(), shape.features).best);
 
-    irs::term_dict::RecordDecoder decoder{shape.features};
-    decoder.Reset(bytes.data());
-    irs::PostingMeta meta;
-    for (uint32_t i = 0; i != records.size(); ++i) {
-      if (i == 0) {
-        decoder.Seek(0, meta);
-      } else {
-        decoder.Next(meta);
+      irs::term_dict::RecordDecoder decoder{shape.features};
+      decoder.Reset(bytes.data());
+      irs::PostingMeta meta;
+      for (uint32_t i = 0; i != records.size(); ++i) {
+        if (i == 0) {
+          decoder.Seek(0, meta);
+        } else {
+          decoder.Next(meta);
+        }
+        ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], decoder, meta));
       }
-      ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], meta));
-    }
-    std::vector<uint32_t> order(records.size());
-    absl::c_iota(order, 0);
-    absl::c_shuffle(order, rng);
-    for (const auto i : order) {
-      decoder.Seek(i, meta);
-      ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], meta));
-      if (i + 1 != records.size()) {
-        decoder.Next(meta);
-        ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i + 1], meta));
+      for (uint32_t i = 0; i != records.size(); ++i) {
+        if (i % 41 == 0) {
+          decoder.Seek(i, meta);
+        } else {
+          decoder.Next(meta);
+        }
+        if (i % 5 == 3) {
+          ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], decoder, meta));
+        }
       }
+      std::vector<uint32_t> order(records.size());
+      absl::c_iota(order, 0);
+      absl::c_shuffle(order, rng);
+      for (const auto i : order) {
+        decoder.Seek(i, meta);
+        ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], decoder, meta));
+        if (i + 1 != records.size()) {
+          decoder.Next(meta);
+          ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i + 1], decoder, meta));
+        }
+      }
+      ASSERT_SQL_ERROR(
+        decoder.Seek(static_cast<uint32_t>(records.size()), meta),
+        ERRCODE_INDEX_CORRUPTED);
+      decoder.Seek(static_cast<uint32_t>(records.size() - 1), meta);
+      ASSERT_SQL_ERROR(decoder.Next(meta), ERRCODE_INDEX_CORRUPTED);
     }
-    ASSERT_SQL_ERROR(decoder.Seek(static_cast<uint32_t>(records.size()), meta),
-                     ERRCODE_INDEX_CORRUPTED);
-    decoder.Seek(static_cast<uint32_t>(records.size() - 1), meta);
-    ASSERT_SQL_ERROR(decoder.Next(meta), ERRCODE_INDEX_CORRUPTED);
   }
 }
 
 TEST(TermDictRecordsTest, runs_refuse_corruption) {
   constexpr auto features = irs::IndexFeatures::Freq;
   irs::term_dict::RecordRun run;
-  run.Start(irs::IndexFeatures::Freq);
+  run.Start(irs::IndexFeatures::Freq, false);
   for (uint32_t i = 0; i != 3; ++i) {
-    irs::PostingMeta meta;
+    irs::PostingRecord record;
+    auto& meta = record.meta;
     meta.docs_count = i == 1 ? 5 : 1;
     meta.freq = meta.docs_count;
     meta.doc_start = 100;
-    meta.doc_delta = i;
-    run.Commit(meta, run.Stage(meta));
+    meta.first = i;
+    meta.last = meta.first + meta.docs_count - 1;
+    run.Commit(record, run.Stage(record));
   }
   duckdb::MemoryStream out;
   run.Write(out);
@@ -2152,20 +2366,35 @@ TEST(TermDictRecordsTest, runs_refuse_corruption) {
   };
   refused(0, 0);
   refused(1, 0);
-  refused(1, 0x10 | bytes[1]);
+  refused(1, 0x20 | bytes[1]);
   refused(3, irs::term_dict::kMaxRecordBits + 1);
   const auto view = irs::term_dict::ParseRun(bytes.data(), features);
   ASSERT_TRUE(view.multi_bits);
   refused(static_cast<size_t>(view.multi_bits - bytes.data()), 0);
+
+  irs::term_dict::RecordRun singles;
+  singles.Start(features, true);
+  irs::PostingRecord single;
+  single.meta.docs_count = 1;
+  single.meta.freq = 1;
+  singles.Commit(single, singles.Stage(single));
+  duckdb::MemoryStream singles_out;
+  singles.Write(singles_out);
+  irs::bstring singles_bytes{singles_out.GetData(), singles_out.GetPosition()};
+  singles_bytes.resize(singles_bytes.size() + irs::term_dict::kSlack);
+  ASSERT_FALSE(irs::term_dict::ParseRun(singles_bytes.data(), features).best);
+  singles_bytes[1] |= irs::term_dict::kRunBest;
+  ASSERT_SQL_ERROR(irs::term_dict::ParseRun(singles_bytes.data(), features),
+                   ERRCODE_INDEX_CORRUPTED);
 }
 
 TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
   const auto encode = [](irs::IndexFeatures index,
-                         std::span<irs::PostingMeta> metas) {
+                         std::span<irs::PostingRecord> records) {
     irs::term_dict::RecordRun run;
-    run.Start(index);
-    for (auto& meta : metas) {
-      run.Commit(meta, run.Stage(meta));
+    run.Start(index, false);
+    for (auto& record : records) {
+      run.Commit(record, run.Stage(record));
     }
     duckdb::MemoryStream out;
     run.Write(out);
@@ -2179,70 +2408,142 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
 
   {
     constexpr auto features = irs::IndexFeatures::None;
-    irs::PostingMeta metas[2];
-    metas[0].docs_count = 5;
-    metas[0].doc_start = 100;
-    metas[1].docs_count = irs::doc_limits::kBlockSize + 100;
-    metas[1].doc_start = 200;
-    metas[1].doc_delta = 77;
-    const auto bytes = encode(irs::IndexFeatures::None, metas);
+    irs::PostingRecord records[3];
+    records[0].meta.docs_count = 5;
+    records[0].meta.last = 4;
+    records[1].meta.docs_count = 3;
+    records[1].meta.first = 7;
+    records[1].meta.last = 20;
+    records[1].meta.doc_start = 100;
+    records[2].meta.docs_count = irs::doc_limits::kBlockSize + 100;
+    records[2].meta.first = 10;
+    records[2].meta.last = 10 + irs::doc_limits::kBlockSize + 99;
+    records[2].meta.doc_start = 200;
+    records[2].meta.index = 77;
+    ASSERT_EQ(irs::PostingShape::Range, irs::ShapeOf(records[0].meta));
+    ASSERT_EQ(irs::PostingShape::Stream, irs::ShapeOf(records[1].meta));
+    const auto bytes = encode(irs::IndexFeatures::None, records);
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(1, view.big.count);
     ASSERT_NE(0, view.big.keys.bits);
-    const size_t count = offset(bytes, view.docs.data) - 3;
+    ASSERT_EQ(2, view.streams);
+    ASSERT_EQ(8, view.stream_docs.bits);
+    ASSERT_NE(nullptr, view.stream_bits);
+    const size_t count = offset(bytes, view.stream_bits) - 5;
     ASSERT_EQ(1, bytes[count]);
     auto wide = bytes;
-    wide[count] = 5;
+    wide[count] = 3;
     ASSERT_SQL_ERROR(irs::term_dict::ParseRun(wide.data(), features),
                      ERRCODE_INDEX_CORRUPTED);
     irs::term_dict::RecordDecoder decoder{irs::IndexFeatures::None};
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
-    decoder.Seek(1, meta);
-    ASSERT_EQ(77, meta.doc_delta);
+    for (uint32_t i = 0; i != std::size(records); ++i) {
+      decoder.Seek(i, meta);
+      AssertSameMeta(records[i].meta, meta);
+    }
     auto lost = bytes;
     lost[offset(bytes, view.big.keys.data)] = 0;
     decoder.Reset(lost.data());
+    ASSERT_SQL_ERROR(decoder.Seek(2, meta), ERRCODE_INDEX_CORRUPTED);
+    auto escaped = bytes;
+    escaped[offset(bytes, view.stream_docs.data)] = 0xFF;
+    decoder.Reset(escaped.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    auto dense = bytes;
+    for (size_t at = offset(bytes, view.stream_holes.data);
+         at != offset(bytes, view.stream_holes.data) +
+                 irs::term_dict::PackedBytes(2, view.stream_holes.bits);
+         ++at) {
+      dense[at] = 0;
+    }
+    decoder.Reset(dense.data());
+    ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    for (const irs::byte_type bits : {0, 7}) {
+      auto uniform = bytes;
+      uniform[offset(bytes, view.stream_bits)] = bits;
+      ASSERT_SQL_ERROR(irs::term_dict::ParseRun(uniform.data(), features),
+                       ERRCODE_INDEX_CORRUPTED);
+    }
   }
 
   {
     constexpr auto kIndex = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
     constexpr auto features = kIndex;
-    irs::PostingMeta metas[2];
-    metas[0].docs_count = 2;
-    metas[0].freq = 2;
-    metas[0].doc_start = 100;
-    metas[0].pos_offset = 200;
-    metas[0].pos_start = 1000;
-    metas[1].docs_count = 2;
-    metas[1].freq = irs::pos_limits::kBlockSize + 100;
-    metas[1].doc_start = 200;
-    metas[1].pos_offset = 202;
-    metas[1].pos_start = 1000;
-    metas[1].pos_extent = 77;
-    const auto bytes = encode(kIndex, metas);
+    irs::PostingRecord records[2];
+    records[0].meta.docs_count = 2;
+    records[0].meta.freq = 2;
+    records[0].meta.last = 1;
+    records[0].meta.index = 1;
+    records[0].pos.pos_offset = 200;
+    records[0].pos.pos_start = 1000;
+    records[1].meta.docs_count = 2;
+    records[1].meta.freq = irs::pos_limits::kBlockSize + 100;
+    records[1].meta.last = 1;
+    records[1].meta.index = 100;
+    records[1].pos.pos_offset = 202;
+    records[1].pos.pos_start = 1000;
+    records[1].pos.pos_extent = 777;
+    const auto bytes = encode(kIndex, records);
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(200, view.pos_offset);
-    ASSERT_EQ(1, view.extents.count);
-    ASSERT_NE(0, view.extents.keys.bits);
     const irs::byte_type pos_offset[]{0xC8, 0x01};
-    const auto header = bytes.substr(0, offset(bytes, view.docs.data));
+    const auto header = bytes.substr(0, offset(bytes, view.firsts.data));
     const auto at = header.find(irs::bytes_view{pos_offset, 2});
     ASSERT_NE(irs::bstring::npos, at);
     auto far = bytes;
     far[at + 1] = 0x7F;
     ASSERT_SQL_ERROR(irs::term_dict::ParseRun(far.data(), features),
                      ERRCODE_INDEX_CORRUPTED);
-    auto lost = bytes;
     irs::term_dict::RecordDecoder decoder{kIndex};
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
+    decoder.Seek(0, meta);
+    AssertSameMeta(records[0].meta, meta);
     decoder.Seek(1, meta);
-    ASSERT_EQ(77, meta.pos_extent);
-    lost[offset(bytes, view.extents.keys.data)] = 0;
+    AssertSameMeta(records[1].meta, meta);
+    ASSERT_EQ(records[1].pos, decoder.Positions());
+    ASSERT_EQ(1, view.pair_freqs.count);
+    auto lost = bytes;
+    lost[offset(bytes, view.pair_freqs.keys.data)] ^= 1;
     decoder.Reset(lost.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    ASSERT_EQ(1, view.extents.count);
+    ASSERT_NE(0, view.extents.keys.bits);
+    auto no_extent = bytes;
+    no_extent[offset(bytes, view.extents.keys.data)] = 0;
+    decoder.Reset(no_extent.data());
+    decoder.Seek(1, meta);
+    ASSERT_SQL_ERROR(decoder.Positions(), ERRCODE_INDEX_CORRUPTED);
+  }
+
+  {
+    constexpr auto features = irs::IndexFeatures::None;
+    irs::PostingRecord records[2];
+    records[0].meta.docs_count = 5;
+    records[0].meta.last = 4;
+    records[1].meta.docs_count = 2;
+    records[1].meta.last = 1000;
+    const auto bytes = encode(features, records);
+    const auto view = irs::term_dict::ParseRun(bytes.data(), features);
+    irs::term_dict::RecordDecoder decoder{features};
+    irs::PostingMeta meta;
+    decoder.Reset(bytes.data());
+    for (uint32_t i = 0; i != std::size(records); ++i) {
+      decoder.Seek(i, meta);
+      AssertSameMeta(records[i].meta, meta);
+    }
+    auto long_range = bytes;
+    auto* const spans =
+      long_range.data() + offset(bytes, view.inline_spans.data);
+    const uint64_t mask = (uint64_t{1} << view.inline_spans.bits) - 1;
+    absl::little_endian::Store64(
+      spans, (absl::little_endian::Load64(spans) & ~mask) |
+               (uint64_t{irs::doc_limits::kBlockSize - 2} << 1 | 1));
+    decoder.Reset(long_range.data());
+    ASSERT_SQL_ERROR(decoder.Seek(0, meta), ERRCODE_INDEX_CORRUPTED);
+    decoder.Seek(1, meta);
+    AssertSameMeta(records[1].meta, meta);
   }
 }
 
@@ -2611,7 +2912,7 @@ TEST_P(TermDictTest, json_layout_holds_six_dictionaries) {
     ASSERT_NE(nullptr, reader);
     ASSERT_EQ(field.id, reader->meta().id);
     ASSERT_EQ(field.dict.member == irs::DictMember::Strings,
-              irs::get<irs::FreqAttr>(*reader) != nullptr);
+              reader->total_term_freq() != 0);
     if (field.entries.size() > 1) {
       const auto& impl = Blocks(*reader);
       ASSERT_EQ(irs::bytes_view(&ordinal, 1), impl.KeyPrefix());
@@ -3125,11 +3426,11 @@ TEST_P(TermDictTest, infix_hits_refuse_corrupt_fsst_suffixes) {
     }
     const auto* end = view.suffixes + irs::term_dict::SuffixOffset(view, 1);
     const auto* coded = view.suffixes + irs::term_dict::HeaderAt(view, 0).len;
-    if (end - coded < 2 || end[-2] == FSST_ESC) {
+    if (end - coded < 2 || end[-2] == irs::fsst::kEscape) {
       continue;
     }
     std::vector<irs::byte_type> copy(bytes.begin(), bytes.end());
-    copy[end - 1 - bytes.data()] = FSST_ESC;
+    copy[end - 1 - bytes.data()] = irs::fsst::kEscape;
     irs::term_dict::BlockCursor cursor{impl.Fsst()};
     cursor.Open({copy.data(), copy.size()}, irs::term_dict::kNoEntry);
     irs::term_dict::InfixFilter filter{infix};
@@ -3840,7 +4141,9 @@ TEST_P(TermDictTest, mapped_batch_lookups_do_not_allocate) {
   const uint64_t before = ThreadAllocatedBytes();
   reader->LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t, const irs::PostingMeta&) { ++found; });
+    [&](size_t, const irs::PostingMeta&, irs::TermReader::PositionsOf) {
+      ++found;
+    });
   ASSERT_EQ(before, ThreadAllocatedBytes());
   ASSERT_EQ(terms.size(), found);
 }
@@ -3880,7 +4183,7 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
   size_t found = 0;
   reader->LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t i, const irs::PostingMeta& meta) {
+    [&](size_t i, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
       metas[i] = meta;
       ++found;
       duckdb::PageResidency::Invalidate();
@@ -3895,6 +4198,158 @@ TEST_P(TermDictTest, range_levels_oracle) { RangeLevelsOracle(false); }
 
 TEST_P(TermDictTest, range_levels_oracle_compaction) {
   RangeLevelsOracle(true);
+}
+
+TEST_P(TermDictTest, any_step_budget_writes_the_same_bytes) {
+  std::vector<std::pair<int64_t, irs::doc_id_t>> numbers;
+  for (irs::doc_id_t doc = 1; doc <= 20000; ++doc) {
+    numbers.emplace_back(int64_t{doc % 5000} * 3, doc);
+  }
+  Docs all;
+  for (irs::doc_id_t doc = 1; doc <= 1000; ++doc) {
+    all.emplace_back(doc, 1);
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(3000, 5))},
+    {.id = 2,
+     .entries = NumericEntries(numbers),
+     .dict = irs::NumericLayout::kNumbers},
+    {.id = 3,
+     .entries = {{.key = irs::bstring{irs::kSlotTerm}, .docs = all}},
+     .dict = irs::StringLayout::kNulls},
+    {.id = 4, .entries = MakeEntries({Bytes("solo")})},
+  };
+  uint64_t blocks = 0;
+  for (const auto& field : fields) {
+    for (const auto& entry : field.entries) {
+      blocks += (entry.docs.size() + irs::doc_limits::kBlockSize - 1) /
+                irs::doc_limits::kBlockSize;
+    }
+  }
+  const auto bytes = [&] {
+    std::vector<irs::bstring> out;
+    for (const auto kind :
+         {irs::kIdxFile, irs::kDocFile, irs::kPosFile, irs::kPayFile}) {
+      const auto name = irs::FileName(kSegment, kind);
+      out.push_back(dir().Has(name) ? dir().ReadWhole(name) : irs::bstring{});
+    }
+    return out;
+  };
+  Write(fields, true, 0, irs::kNoBudget);
+  const auto expected = bytes();
+  const auto full_steps = _steps;
+  ASSERT_FALSE(expected.front().empty());
+  for (const uint64_t budget : {uint64_t{1}, uint64_t{2}, uint64_t{129}}) {
+    SCOPED_TRACE(budget);
+    Write(fields, true, 0, budget);
+    EXPECT_EQ(expected, bytes());
+    if (budget == 1) {
+      EXPECT_LT(full_steps, _steps);
+      EXPECT_LE(blocks, _steps);
+    }
+  }
+  for (const auto& field : fields) {
+    if (irs::IsTermMember(field.dict.member) && field.entries.size() > 1) {
+      SCOPED_TRACE(testing::Message("field ") << field.id);
+      AssertField(*Get(field), field.entries);
+    }
+  }
+}
+
+TEST_P(TermDictTest, split_dictionaries_read_back_like_whole_ones) {
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(200, 3))},
+    {.id = 2, .entries = MakeEntries(Words(30000, 11))},
+    {.id = 3, .entries = MakeEntries(Words(30000, 13)), .sample = false},
+    {.id = 4, .entries = MakeEntries({Bytes("alone")})},
+    {.id = 5, .entries = {{.key = Bytes("ghost"), .docs = {}}}},
+    {.id = 6, .entries = MakeEntries(Words(3000, 17))},
+  };
+  Write(fields, true);
+  const auto whole = TakeTerms();
+  const size_t second = fields[1].entries.size();
+  const size_t third = fields[2].entries.size();
+  ASSERT_LT(1000, second);
+  ASSERT_LT(1000, third);
+  const Split splits[]{
+    {.id = 2, .cuts = {1, second / 3, second / 3 + 1, second * 2 / 3}},
+    {.id = 3, .cuts = {0, third / 2, third / 2}},
+    {.id = 4, .cuts = {1}},
+    {.id = 5, .cuts = {}},
+  };
+  Write(fields, true, 0, 0, splits);
+  const auto split = TakeTerms();
+  ASSERT_EQ(whole.fields.size(), split.fields.size());
+  for (size_t i = 0; i != whole.fields.size(); ++i) {
+    const auto& lhs = whole.fields[i];
+    const auto& rhs = split.fields[i];
+    SCOPED_TRACE(testing::Message("field ") << lhs.id);
+    EXPECT_EQ(lhs.id, rhs.id);
+    EXPECT_EQ(lhs.member, rhs.member);
+    EXPECT_EQ(lhs.term_count, rhs.term_count);
+    EXPECT_EQ(lhs.doc_count, rhs.doc_count);
+    EXPECT_EQ(lhs.single_valued, rhs.single_valued);
+    EXPECT_EQ(lhs.text.total_freq, rhs.text.total_freq);
+    EXPECT_EQ(lhs.min, rhs.min);
+    EXPECT_EQ(lhs.max, rhs.max);
+    EXPECT_EQ(irs::ViewCast<char>(
+                irs::bytes_view{lhs.record.bytes.data(), lhs.record.size}),
+              irs::ViewCast<char>(
+                irs::bytes_view{rhs.record.bytes.data(), rhs.record.size}));
+    EXPECT_EQ(lhs.fsst_table, rhs.fsst_table);
+  }
+  EXPECT_EQ(nullptr, Get(fields[4]));
+  for (const auto& field : fields) {
+    if (field.id == 5) {
+      continue;
+    }
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    AssertField(*reader, field.entries);
+    if (field.entries.size() > 1) {
+      AssertWalk(*reader, field.entries,
+                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(
+                   std::string_view{".*ation.*"})});
+    }
+  }
+}
+
+TEST_P(TermDictTest, placeholder_ordinals_patch_to_the_real_ones) {
+  auto keys = Words(3000, 23);
+  for (size_t i = 0; i != 4; ++i) {
+    keys.emplace_back(4100 + i * 3000, static_cast<irs::byte_type>('k' + i));
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(300, 5))},
+    {.id = 2, .entries = MakeEntries(std::move(keys))},
+    {.id = 3, .entries = MakeEntries(Words(300, 7))},
+  };
+  const auto bytes = [&] {
+    std::vector<irs::bstring> out;
+    for (const auto kind :
+         {irs::kIdxFile, irs::kDocFile, irs::kPosFile, irs::kPayFile}) {
+      const auto name = irs::FileName(kSegment, kind);
+      out.push_back(dir().Has(name) ? dir().ReadWhole(name) : irs::bstring{});
+    }
+    return out;
+  };
+  const size_t size = fields[1].entries.size();
+  ASSERT_LT(100, size);
+  const std::vector<size_t> cuts{size / 4, size / 2, size - 10};
+  const Split placeholder[]{{.id = 2, .cuts = cuts, .ordinal = 0}};
+  const Split real[]{{.id = 2, .cuts = cuts, .ordinal = 1}};
+  Write(fields, true, 0, 0, real);
+  const auto expected = bytes();
+  ASSERT_FALSE(TakeTerms().spans.empty());
+  Write(fields, true, 0, 0, placeholder);
+  EXPECT_EQ(expected, bytes());
+  Write(fields, true, 0, 1, placeholder);
+  EXPECT_EQ(expected, bytes());
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    AssertField(*Get(field), field.entries);
+  }
 }
 
 TEST_P(TermDictTest, range_top_level_is_capped_by_segment_docs) {

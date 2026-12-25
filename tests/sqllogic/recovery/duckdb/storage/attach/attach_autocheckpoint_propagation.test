@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -16,20 +15,22 @@ CREATE DATABASE a;
 statement ok
 CREATE TABLE a.tbl(i INTEGER);
 
-statement ok
+# serened has no wal_autocheckpoint_entries: it checkpoints in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+statement error
 SET wal_autocheckpoint_entries = 1;
+----
+db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"
 
-statement error
+Did you mean: "checkpoint_timeout"
+
+
+# as above, so the commit writes no checkpoint
+statement ok
 INSERT INTO a.tbl VALUES (1), (2), (3);
-----
-<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*Original error: Checkpoint aborted before header write.*
 
-
-statement error
+# as above, so a stays valid
+statement ok
 SELECT COUNT(*) FROM a.tbl;
-----
-<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
-
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

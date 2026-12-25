@@ -24,12 +24,12 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -101,7 +101,7 @@ struct ICUScalarFast {
 		if (new_year < 1 || new_year > 9999) {
 			return false;
 		}
-		const auto new_day = MinValue<int32_t>(day_of_month, Date::MonthDays(int32_t(new_year), new_month));
+		const auto new_day = std::min<int32_t>(day_of_month, Date::MonthDays(int32_t(new_year), new_month));
 		const auto start = Date::FromDate(int32_t(new_year), new_month, new_day);
 		return lut.TryResolve(int64_t(start.days) * Interval::MICROS_PER_DAY + time, result);
 	}
@@ -352,7 +352,7 @@ struct ICUScalarFast {
 			return false;
 		}
 		const auto &lut = *info.lut;
-		unordered_map<string, unique_ptr<StrfTimeFormat>> cache;
+		irs::containers::NodeHashMap<std::string, std::unique_ptr<StrfTimeFormat>> cache;
 		string_t last_spec;
 		optional_ptr<StrfTimeFormat> last_format;
 		BinaryExecutor::Execute<T, string_t, string_t>(source, formats, result, count, [&](T input, string_t spec) {
@@ -360,14 +360,14 @@ struct ICUScalarFast {
 				return StringVector::AddString(result, Date::ToInfinity(input));
 			}
 			if (!last_format || spec != last_spec) {
-				const auto key = spec.GetString();
-				auto entry = cache.find(key);
+				auto entry = cache.find(spec.AsView());
 				if (entry == cache.end()) {
-					auto format = make_uniq<StrfTimeFormat>();
+					auto key = spec.GetString();
+					auto format = std::make_unique<StrfTimeFormat>();
 					if (!StrTimeFormat::ParseFormatSpecifier(key, *format).empty()) {
 						return fallback(input, spec);
 					}
-					entry = cache.emplace(key, std::move(format)).first;
+					entry = cache.emplace(std::move(key), std::move(format)).first;
 				}
 				last_spec = spec;
 				last_format = entry->second.get();
@@ -613,9 +613,9 @@ struct ICUScalarFast {
 		}
 		const auto &lut = *info.lut;
 		BinaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t, int64_t>(
-		    start, end, result, count, [&](timestamp_tz_t a, timestamp_tz_t b) -> optional<int64_t> {
+		    start, end, result, count, [&](timestamp_tz_t a, timestamp_tz_t b) -> std::optional<int64_t> {
 			    if (!a.IsFinite() || !b.IsFinite()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 			    int64_t value = 0;
 			    if (!TryDifferenceRow(lut, part, truncate, a.value, b.value, value)) {
@@ -638,15 +638,15 @@ struct ICUScalarFast {
 		bool last_supported = false;
 		DatePartSpecifier last_part = DatePartSpecifier::INVALID;
 		TernaryExecutor::Execute<string_t, timestamp_tz_t, timestamp_tz_t, int64_t>(
-		    parts, start, end, result, [&](string_t spec, timestamp_tz_t a, timestamp_tz_t b) -> optional<int64_t> {
+		    parts, start, end, result, [&](string_t spec, timestamp_tz_t a, timestamp_tz_t b) -> std::optional<int64_t> {
 			    if (!a.IsFinite() || !b.IsFinite()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 			    if (!have_last || spec != last_spec) {
 				    last_spec = spec;
 				    have_last = true;
 				    last_supported =
-				        TryGetDatePartSpecifier(spec.GetString(), last_part) && SupportedPart(last_part, truncate);
+				        TryGetDatePartSpecifier(spec.AsView(), last_part) && SupportedPart(last_part, truncate);
 			    }
 			    int64_t value = 0;
 			    if (!last_supported || !TryDifferenceRow(lut, last_part, truncate, a.value, b.value, value)) {

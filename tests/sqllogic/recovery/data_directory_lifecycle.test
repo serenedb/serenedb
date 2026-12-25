@@ -43,7 +43,7 @@ CHECKPOINT dlc_db;
 
 
 statement ok
-CREATE TABLE dlc_oids AS
+CREATE TABLE dlc_oids WITH (compaction_interval = 0) AS
   SELECT 'db' AS name, oid FROM pg_database WHERE datname = 'dlc_db'
   UNION ALL
   SELECT table_name, table_oid FROM sdb_tables()

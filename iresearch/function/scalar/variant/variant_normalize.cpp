@@ -99,7 +99,7 @@ void VariantNormalizer::VisitTimestampTZNanos(timestamp_tz_ns_t val, VariantNorm
 
 void VariantNormalizer::VisitString(const string_t &str, VariantNormalizerState &state) {
 	auto length = str.GetSize();
-	state.blob_size += VarintEncode(length, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), length);
 	memcpy(state.GetDestination(), str.GetData(), length);
 	state.blob_size += length;
 }
@@ -118,12 +118,12 @@ void VariantNormalizer::VisitBitstring(const string_t &bits, VariantNormalizerSt
 
 void VariantNormalizer::VisitArray(const UnifiedVariantVectorData &variant, idx_t row,
                                    const VariantNestedData &nested_data, idx_t depth, VariantNormalizerState &state) {
-	state.blob_size += VarintEncode(nested_data.child_count, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), nested_data.child_count);
 	if (!nested_data.child_count) {
 		return;
 	}
 	idx_t result_children_idx = state.children_size;
-	state.blob_size += VarintEncode(result_children_idx, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), result_children_idx);
 	state.children_size += nested_data.child_count;
 
 	for (idx_t i = 0; i < nested_data.child_count; i++) {
@@ -142,18 +142,18 @@ void VariantNormalizer::VisitArray(const UnifiedVariantVectorData &variant, idx_
 
 void VariantNormalizer::VisitObject(const UnifiedVariantVectorData &variant, idx_t row,
                                     const VariantNestedData &nested_data, idx_t depth, VariantNormalizerState &state) {
-	state.blob_size += VarintEncode(nested_data.child_count, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), nested_data.child_count);
 	if (!nested_data.child_count) {
 		return;
 	}
 	uint32_t children_idx = state.children_size;
 	uint32_t keys_idx = state.keys_size;
-	state.blob_size += VarintEncode(children_idx, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
 	state.children_size += nested_data.child_count;
 	state.keys_size += nested_data.child_count;
 
 	//! First iterate through all fields to populate the map of key -> field
-	map<string, idx_t> sorted_fields;
+	std::map<std::string, idx_t> sorted_fields;
 	for (idx_t i = 0; i < nested_data.child_count; i++) {
 		auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
 		auto &key = variant.GetKey(row, keys_index);
@@ -181,7 +181,7 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData &variant, idx
 }
 
 void VariantNormalizer::VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantNormalizerState &state) {
-	throw InternalException("VariantLogicalType(%s) not handled", EnumUtil::ToString(type_id));
+	throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
 }
 
 void VariantNormalizer::Normalize(const Vector &variant_vec, Vector &result) {
@@ -260,7 +260,7 @@ static void VariantNormalizeFunction(DataChunk &input, ExpressionState &state, V
 	VariantNormalizer::Normalize(variant_vec, result);
 }
 
-static unique_ptr<BaseStatistics> VariantNormalizeStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> VariantNormalizeStats(ClientContext &context, FunctionStatisticsInput &input) {
 	// variant_normalize re-encodes the VARIANT in a canonical binary form, but does not change any values
 	return input.child_stats[0].ToUnique();
 }

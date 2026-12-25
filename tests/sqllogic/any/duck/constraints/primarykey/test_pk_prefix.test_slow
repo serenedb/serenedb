@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 control substitution on
@@ -19,10 +18,11 @@ endloop
 
 loop i 1 300
 
+# serened words this error as PostgreSQL does
 statement error
 INSERT INTO test VALUES (${i}, 'hello');
 ----
-<REGEX>:.*violates primary key constraint.*
+<REGEX>:.*(violates primary key constraint|duplicate key value violates unique constraint "test_pkey").*
 
 
 endloop

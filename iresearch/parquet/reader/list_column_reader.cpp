@@ -13,7 +13,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
@@ -113,7 +113,7 @@ idx_t ListColumnReader::ReadInternal(ColumnReaderInput &input, optional_ptr<Vect
 			// if we have not read enough, we read another vector
 			// if we have read enough, we leave any unhandled elements in the overflow vector for a subsequent read
 			auto child_req_num_values =
-			    MinValue<idx_t>(STANDARD_VECTOR_SIZE, child_column_reader->GroupRowsAvailable());
+			    std::min<idx_t>(STANDARD_VECTOR_SIZE, child_column_reader->GroupRowsAvailable());
 			read_vector.ResetFromCache(read_cache);
 
 			ColumnReaderInput child_input(child_req_num_values, child_defines_ptr, child_repeats_ptr);
@@ -194,7 +194,7 @@ idx_t ListColumnReader::Read(ColumnReaderInput &input, Vector &result) {
 }
 
 ListColumnReader::ListColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-                                   unique_ptr<ColumnReader> child_column_reader_p)
+                                   std::unique_ptr<ColumnReader> child_column_reader_p)
     : ColumnReader(reader, schema), child_column_reader(std::move(child_column_reader_p)),
       read_cache(reader.allocator, ListType::GetChildType(Type())), read_vector(read_cache), overflow_child_count(0) {
 	child_defines.resize(reader.allocator, STANDARD_VECTOR_SIZE);

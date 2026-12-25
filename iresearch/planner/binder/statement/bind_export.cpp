@@ -15,17 +15,17 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
 
 //! Sanitizes a string to have only low case chars and underscores
-string SanitizeExportIdentifier(const Identifier &str) {
+std::string SanitizeExportIdentifier(const Identifier &str) {
 	// Copy the original string to result
-	string result(str.GetIdentifierName());
+	std::string result(str.GetIdentifierName());
 
 	for (idx_t i = 0; i < result.length(); ++i) {
 		auto c = result[i];
@@ -113,25 +113,24 @@ void ReorderTableEntries(catalog_entry_vector_t &tables) {
 	tables = ordered;
 }
 
-string CreateFileName(const string &id_suffix, TableCatalogEntry &table, const string &extension) {
+std::string CreateFileName(std::string_view id_suffix, TableCatalogEntry &table, std::string_view extension) {
 	auto name = SanitizeExportIdentifier(table.name);
 	if (table.ParentSchemaName() == DEFAULT_SCHEMA) {
-		return StringUtil::Format("%s%s.%s", name, id_suffix, extension);
+		return absl::StrCat(name, id_suffix, ".", extension);
 	}
-	auto schema = SanitizeExportIdentifier(table.ParentSchemaName());
-	return StringUtil::Format("%s_%s%s.%s", schema, name, id_suffix, extension);
+	return absl::StrCat(SanitizeExportIdentifier(table.ParentSchemaName()), "_", name, id_suffix, ".", extension);
 }
 
-static unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, child_list_t<LogicalType> &select_list) {
-	auto ref = make_uniq<BaseTableRef>();
+static std::unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, child_list_t<LogicalType> &select_list) {
+	auto ref = std::make_unique<BaseTableRef>();
 	ref->SetQualifiedName(stmt.info->GetQualifiedName());
 
-	auto statement = make_uniq<SelectNode>();
+	auto statement = std::make_unique<SelectNode>();
 	statement->from_table = std::move(ref);
 
-	vector<unique_ptr<ParsedExpression>> expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> expressions;
 	for (auto &col : select_list) {
-		auto expression = make_uniq_base<ParsedExpression, ColumnRefExpression>(col.first);
+		std::unique_ptr<ParsedExpression> expression = std::make_unique<ColumnRefExpression>(col.first);
 		expressions.push_back(std::move(expression));
 	}
 
@@ -139,7 +138,7 @@ static unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, child_li
 	return std::move(statement);
 }
 
-unique_ptr<LogicalOperator> Binder::UnionOperators(vector<unique_ptr<LogicalOperator>> nodes, idx_t column_count,
+std::unique_ptr<LogicalOperator> Binder::UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count,
                                                    TableIndex table_index) {
 	if (nodes.empty()) {
 		return nullptr;
@@ -150,7 +149,7 @@ unique_ptr<LogicalOperator> Binder::UnionOperators(vector<unique_ptr<LogicalOper
 	if (!table_index.IsValid()) {
 		table_index = GenerateTableIndex();
 	}
-	return make_uniq<LogicalSetOperation>(table_index, column_count, std::move(nodes),
+	return std::make_unique<LogicalSetOperation>(table_index, column_count, std::move(nodes),
 	                                      LogicalOperatorType::LOGICAL_UNION, true, false);
 }
 
@@ -175,7 +174,7 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 	}
 
 	// gather a list of all the tables
-	string catalog = stmt.database;
+	std::string catalog = stmt.database;
 	catalog_entry_vector_t tables;
 	auto schemas = Catalog::GetSchemas(context, catalog);
 	for (auto &schema : schemas) {
@@ -213,13 +212,13 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 	// now generate the COPY statements for each of the tables
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	auto exported_tables = make_uniq<BoundExportData>();
+	auto exported_tables = std::make_unique<BoundExportData>();
 
-	unordered_set<string> table_name_index;
-	vector<unique_ptr<LogicalOperator>> export_nodes;
+	irs::containers::NodeHashSet<std::string> table_name_index;
+	std::vector<std::unique_ptr<LogicalOperator>> export_nodes;
 	for (auto &t : tables) {
 		auto &table = t.get().Cast<TableCatalogEntry>();
-		auto info = make_uniq<CopyInfo>();
+		auto info = std::make_unique<CopyInfo>();
 		// we copy the options supplied to the EXPORT
 		info->format = stmt.info->format;
 		info->options = stmt.info->options;
@@ -227,11 +226,9 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 
 		idx_t id = 0;
 		while (true) {
-			string id_suffix = id == 0 ? string() : "_" + to_string(id);
-			auto name = CreateFileName(id_suffix, table, copy_function.function.extension);
-			auto directory = stmt.info->file_path;
-			auto full_path = fs.JoinPath(directory, name);
-			info->file_path = full_path;
+			const auto id_suffix = id == 0 ? std::string() : absl::StrCat("_", id);
+			info->file_path = fs.JoinPath(stmt.info->file_path,
+			                              CreateFileName(id_suffix, table, copy_function.function.extension));
 			auto insert_result = table_name_index.insert(info->file_path);
 			if (insert_result.second) {
 				// this name was not yet taken: take it
@@ -246,7 +243,7 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 		// We can not export generated columns
 		child_list_t<LogicalType> select_list;
 		// Let's verify if any on these columns have not null constraints
-		vector<Identifier> not_null_columns;
+		std::vector<Identifier> not_null_columns;
 		for (auto &constraint : table.GetConstraints()) {
 			if (constraint->type == ConstraintType::NOT_NULL) {
 				auto &not_null_constraint = constraint->Cast<NotNullConstraint>();
@@ -312,7 +309,7 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 	auto &function = copy_function.function;
 	if (function.copy_options) {
 		auto copy_options = GetFullCopyOptionsList(function, CopyOptionMode::READ_ONLY);
-		vector<Identifier> erased_options;
+		std::vector<Identifier> erased_options;
 		for (auto &entry : options) {
 			if (copy_options.find(entry.first) == copy_options.end()) {
 				erased_options.push_back(entry.first);
@@ -325,7 +322,7 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 
 	// create the export node
 	auto export_node =
-	    make_uniq<LogicalExport>(copy_function.function, std::move(stmt.info), std::move(exported_tables));
+	    std::make_unique<LogicalExport>(copy_function.function, std::move(stmt.info), std::move(exported_tables));
 
 	if (child_operator) {
 		export_node->children.push_back(std::move(child_operator));

@@ -9,32 +9,35 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/base/no_destructor.h>
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
 
 namespace duckdb {
 
-class Allocator;
-class AttachedDatabase;
-class DatabaseInstance;
 struct BlockQueue;
 
 class BlockAllocator {
+	friend class absl::NoDestructor<BlockAllocator>;
 	friend class BlockAllocatorThreadLocalState;
+	friend class BufferPool;
+
+	BlockAllocator(idx_t block_size, idx_t virtual_memory_size);
+	void ValidateSize(idx_t bytes) const;
+	void Resize(idx_t bytes, bool grow_only);
 
 public:
-	BlockAllocator(Allocator &allocator, idx_t block_size, idx_t virtual_memory_size, idx_t physical_memory_size);
-	~BlockAllocator();
+	static BlockAllocator &Get();
 
-public:
-	static BlockAllocator &Get(DatabaseInstance &db);
+	static data_ptr_t AllocateUnpooled(idx_t size);
+	static void FreeUnpooled(data_ptr_t pointer);
+	static data_ptr_t ReallocateUnpooled(data_ptr_t pointer, idx_t new_size);
 
 	//! Resize physical memory (can only be increased)
 	void Resize(idx_t new_physical_memory_size);
+	idx_t GetPhysicalMemorySize() const;
 
 	//! Allocation functions (same API as Allocator)
 	data_ptr_t AllocateData(idx_t size) const;
@@ -67,12 +70,8 @@ private:
 	void FreeContiguousBlocks(uint32_t block_id_start, uint32_t block_id_end_including) const;
 
 private:
-	//! Identifier
-	const hugeint_t uuid;
-	//! Fallback allocator
-	Allocator &allocator;
 	//! Memory freed since the last flush
-	mutable atomic<idx_t> deallocated_since_flush {0};
+	mutable std::atomic<idx_t> deallocated_since_flush {0};
 
 	//! Block size (power of two)
 	const idx_t block_size;
@@ -82,20 +81,17 @@ private:
 	//! Size of the virtual memory
 	const idx_t virtual_memory_size;
 	//! Pointer to the start of the virtual memory
-	atomic<data_ptr_t> virtual_memory_space;
+	std::atomic<data_ptr_t> virtual_memory_space;
 
 	//! Mutex for modifying physical memory size
-	mutex physical_memory_lock;
+	absl::Mutex physical_memory_lock;
 	//! Size of the physical memory
-	atomic<idx_t> physical_memory_size;
+	std::atomic<idx_t> physical_memory_size;
 
 	//! Untouched block IDs
-	unsafe_unique_ptr<BlockQueue> untouched;
+	std::unique_ptr<BlockQueue> untouched;
 	//! Touched by block IDs
-	unsafe_unique_ptr<BlockQueue> touched;
-
-	//! Token used to indicate whether current BlockAllocator is alive.
-	shared_ptr<atomic<bool>> alive_token;
+	std::unique_ptr<BlockQueue> touched;
 };
 
 } // namespace duckdb

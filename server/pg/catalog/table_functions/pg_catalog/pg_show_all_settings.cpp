@@ -19,14 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/synchronization/mutex.h>
 
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
-#include <memory>
 #include <optional>
-#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,34 +56,13 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
   return duckdb::Settings::FormatDisplayValue(context, value).ToString();
 }
 
-struct SettingNames {
-  const duckdb::DBConfig* config;
-  duckdb::idx_t version;
-  std::vector<duckdb::Identifier> names;
-};
-
-absl::Mutex gSettingNamesLock;
-std::shared_ptr<const SettingNames> gSettingNames
-  ABSL_GUARDED_BY(gSettingNamesLock);
-
-SystemRows<duckdb::Identifier> LoadSettings(SystemScan& scan) {
-  auto& config = duckdb::DBConfig::GetConfig(scan.Context());
-  const auto version = config.user_settings.GetSettings().version;
-  std::shared_ptr<const SettingNames> cached;
-  {
-    absl::ReaderMutexLock guard{&gSettingNamesLock};
-    cached = gSettingNames;
-  }
-  if (!cached || cached->config != &config || cached->version != version) {
-    auto built = std::make_shared<SettingNames>(
-      SettingNames{&config, version, duckdb::DBConfig::GetOptionNames()});
-    built->names.append_range(std::views::keys(config.GetExtensionSettings()));
-    absl::c_sort(built->names);
-    absl::MutexLock guard{&gSettingNamesLock};
-    gSettingNames = built;
-    cached = std::move(built);
-  }
-  return {cached->names, cached};
+SystemRows<duckdb::Identifier> LoadSettings(SystemScan&) {
+  static const auto names = [] {
+    auto result = duckdb::DBConfig::GetOptionNames();
+    absl::c_sort(result);
+    return result;
+  }();
+  return std::span<const duckdb::Identifier>{names};
 }
 
 constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
@@ -96,8 +73,7 @@ constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
 struct Setting {
   duckdb::ClientContext& context;
   const duckdb::Identifier& name;
-  duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-  const duckdb::ExtensionOption& extension;
+  const duckdb::ConfigurationOption& option;
   mutable std::optional<std::optional<std::string>> boot;
   mutable std::optional<duckdb::Value> current;
   mutable std::optional<std::optional<std::string>> displayed;
@@ -105,8 +81,8 @@ struct Setting {
 
   const std::optional<std::string>& Boot() const {
     if (!boot) {
-      auto initial = extension.default_value;
-      duckdb::DBConfig::TryGetDefaultValue(option, initial);
+      duckdb::Value initial;
+      duckdb::DBConfig::TryGetDefaultValue(&option, initial);
       boot.emplace(Display(context, initial));
     }
     return *boot;
@@ -115,8 +91,8 @@ struct Setting {
   const duckdb::Value& Current() const {
     if (!current) {
       auto& value = current.emplace();
-      if (option && option->get_setting) {
-        value = option->get_setting(context);
+      if (option.get_setting) {
+        value = option.get_setting(context);
       } else if (auto lookup = context.TryGetCurrentSetting(name, value)) {
         session = lookup.GetScope() == duckdb::SettingScope::LOCAL;
       }
@@ -150,10 +126,8 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
 
   static constexpr auto kSetting = Shape<kSql, const Setting>(
     Col<"name">([](const auto& row) -> const auto& { return row.name; }),
-    Col<"short_desc">([](const auto& row) {
-      return row.option ? std::string_view{row.option->description}
-                        : std::string_view{row.extension.description};
-    }),
+    Col<"short_desc">(
+      [](const auto& row) { return std::string_view{row.option.description}; }),
     Col<"source">([](const auto& row) {
       return std::string_view{row.Session() ? "session" : "default"};
     }),
@@ -165,8 +139,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"category">(
       [](const auto&) { return std::string_view{"Customized Options"}; }),
     Col<"context">([](const auto& row) {
-      switch (row.option ? row.option->access.context
-                         : row.extension.access.context) {
+      switch (row.option.access.context) {
         case duckdb::SettingContext::USER:
           return std::string_view{"user"};
         case duckdb::SettingContext::SUPERUSER:
@@ -177,28 +150,18 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
       SDB_UNREACHABLE();
     }),
     Col<"vartype">([](const auto& row) {
-      return VarType(row.option ? duckdb::DBConfig::ParseLogicalType(
-                                    row.option->parameter_type)
-                                : row.extension.type);
+      return VarType(
+        duckdb::DBConfig::ParseLogicalType(row.option.parameter_type));
     }));
 
   void Row(const duckdb::Identifier& name) {
     auto& context = Context();
     const auto option = duckdb::DBConfig::GetOptionByName(name);
-    duckdb::ExtensionOption extension;
-    if (!option) {
-      duckdb::DBConfig::GetConfig(context).TryGetExtensionOption(name,
-                                                                 extension);
-    }
-    if ((option ? option->is_debug || option->is_deprecated
-                : extension.is_debug || extension.is_deprecated) ||
+    if (!option || option->is_debug || option->is_deprecated ||
         !duckdb::Settings::IsVisible(context, Role(), name)) {
       return;
     }
-    Emit<kSetting>({.context = context,
-                    .name = name,
-                    .option = option,
-                    .extension = extension});
+    Emit<kSetting>({.context = context, .name = name, .option = *option});
   }
 };
 

@@ -1,7 +1,5 @@
 add_subdirectory(search-benchmark-game)
 
-if(IRESEARCH_BENCH)
-    return()
+if(SDB_BENCH_MICRO)
+    add_subdirectory(micro)
 endif()
-
-add_subdirectory(micro)

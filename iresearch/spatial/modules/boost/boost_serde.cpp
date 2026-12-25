@@ -1,5 +1,6 @@
 #include "iresearch/spatial/modules/boost/boost_serde.hpp"
 
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/binary_writer.hpp"
 
@@ -80,6 +81,7 @@ void ReadCollectionParts(BinaryReader &reader, std::vector<BoostSingle> &out) {
 }
 
 void ReadSingle(BinaryReader &reader, std::vector<BoostSingle> &out) {
+	StackDepth::Check();
 	const auto header = ReadHeader(reader);
 
 	switch (header.type) {

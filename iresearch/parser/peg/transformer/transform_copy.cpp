@@ -1,20 +1,23 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyStatement(PEGTransformer &transformer,
-                                                                       unique_ptr<SQLStatement> copy_variations) {
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyStatement(PEGTransformer &transformer,
+                                                                       std::unique_ptr<SQLStatement> copy_variations) {
 	return copy_variations;
 }
 
-void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &options) {
+void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOption> &options) {
 	identifier_set_t option_names;
 	for (auto &option : options) {
 		if (option.name == "PARTITIONED_BY") {
@@ -32,15 +35,17 @@ void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &optio
 				if (option.children.empty()) {
 					throw BinderException("%s expects a column list or * as parameter", option.name);
 				}
-				vector<unique_ptr<ParsedExpression>> func_children;
+				std::vector<std::unique_ptr<ParsedExpression>> func_children;
 				for (const auto &partition : option.children) {
-					func_children.push_back(make_uniq<ColumnRefExpression>(partition.GetValue<Identifier>()));
+					func_children.push_back(std::make_unique<ColumnRefExpression>(partition.GetValue<Identifier>()));
 				}
-				auto row_func = make_uniq<FunctionExpression>("row", std::move(func_children));
+				auto row_func = std::make_unique<FunctionExpression>("row", std::move(func_children));
 				info->parsed_options[option.name] = std::move(row_func);
 			}
 		} else if (option.name == "HEADER" || option.name == "ESCAPE") {
-			if (option.children.empty()) {
+			if (option.expression) {
+				info->parsed_options[option.name] = std::move(option.expression);
+			} else if (option.children.empty()) {
 				info->parsed_options[option.name] = nullptr;
 			} else {
 				info->parsed_options[option.name] = ConstantExpression::FromValue(option.children[0]);
@@ -64,21 +69,21 @@ void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &optio
 		if (format_option->second.empty()) {
 			throw ParserException("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'");
 		}
-		info->format = format_option->second[0].GetValue<string>();
+		info->format = format_option->second[0].GetValue<std::string>();
 		info->is_format_auto_detected = false;
 		info->options.erase(format_option);
 	}
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
-    PEGTransformer &transformer, unique_ptr<SelectStatement> select_statement_internal,
-    unique_ptr<ParsedExpression> copy_file_name, const optional<vector<GenericCopyOption>> &copy_options) {
-	auto result = make_uniq<CopyStatement>();
-	auto info = make_uniq<CopyInfo>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
+    PEGTransformer &transformer, std::unique_ptr<SelectStatement> select_statement_internal,
+    std::unique_ptr<ParsedExpression> copy_file_name, const std::optional<std::vector<GenericCopyOption>> &copy_options) {
+	auto result = std::make_unique<CopyStatement>();
+	auto info = std::make_unique<CopyInfo>();
 	info->is_from = false;
 	if (copy_file_name->GetExpressionClass() == ExpressionClass::CONSTANT) {
 		auto &const_expr = copy_file_name->Cast<ConstantExpression>();
-		info->file_path = const_expr.GetLiteral().ToValue().GetValue<string>();
+		info->file_path = const_expr.GetLiteral().ToValue().GetValue<std::string>();
 	} else {
 		info->file_path_expression = std::move(copy_file_name);
 	}
@@ -92,21 +97,17 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCopyFromDatabaseWithFlag(PEGTransformer &transformer, const Identifier &col_id,
                                                          const Identifier &col_id_1,
                                                          const CopyDatabaseType &copy_database_flag) {
-	return make_uniq<CopyDatabaseStatement>(Identifier(col_id), Identifier(col_id_1), copy_database_flag);
+	return std::make_unique<CopyDatabaseStatement>(Identifier(col_id), Identifier(col_id_1), copy_database_flag);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabaseWithoutFlag(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabaseWithoutFlag(PEGTransformer &transformer,
                                                                                      const Identifier &col_id,
                                                                                      const Identifier &col_id_1) {
-	auto result = make_uniq<PragmaStatement>();
-	result->info->name = "copy_database";
-	result->info->parameters.emplace_back(ConstantExpression::String(col_id.GetIdentifierName()));
-	result->info->parameters.emplace_back(ConstantExpression::String(col_id_1.GetIdentifierName()));
-	return std::move(result);
+	return std::make_unique<CopyDatabaseStatement>(col_id, col_id_1, CopyDatabaseType::COPY_SCHEMA_AND_DATA);
 }
 
 CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer &transformer,
@@ -114,11 +115,11 @@ CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer
 	return schema_or_data;
 }
 
-string PEGTransformerFactory::ExtractFormat(const string &file_path) {
-	auto format = StringUtil::Lower(file_path);
-	if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+std::string PEGTransformerFactory::ExtractFormat(const std::string &file_path) {
+	auto format = absl::AsciiStrToLower(file_path);
+	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		format = format.substr(0, format.size() - 3);
-	} else if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		format = format.substr(0, format.size() - 4);
 	}
 	size_t dot_pos = format.rfind('.');
@@ -129,25 +130,25 @@ string PEGTransformerFactory::ExtractFormat(const string &file_path) {
 	return format.substr(dot_pos + 1);
 }
 
-string PEGTransformerFactory::ResolveCopyFormat(const string &format, const string &file_path) {
+std::string PEGTransformerFactory::ResolveCopyFormat(const std::string &format, const std::string &file_path) {
 	// COPY format is resolved at parse (not bind) so the pg-wire COPY-TO-STDOUT
 	// routing sees it: an explicit FORMAT wins; else the file extension; else
 	// PG's text default (STDIN/STDOUT and extensionless paths).
 	if (!format.empty()) {
-		return StringUtil::Lower(format);
+		return absl::AsciiStrToLower(format);
 	}
 	auto extracted = ExtractFormat(file_path);
 	return extracted.empty() ? "text" : extracted;
 }
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, unique_ptr<BaseTableRef> base_table_name,
-                                          const optional<vector<string>> &insert_column_list, const bool &from_or_to,
-                                          unique_ptr<ParsedExpression> copy_file_name,
-                                          const optional<vector<GenericCopyOption>> &copy_options,
-                                          optional<unique_ptr<ParsedExpression>> where_clause) {
-	auto result = make_uniq<CopyStatement>();
-	auto info = make_uniq<CopyInfo>();
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, std::unique_ptr<BaseTableRef> base_table_name,
+                                          const std::optional<std::vector<std::string>> &insert_column_list, const bool &from_or_to,
+                                          std::unique_ptr<ParsedExpression> copy_file_name,
+                                          const std::optional<std::vector<GenericCopyOption>> &copy_options,
+                                          std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+	auto result = std::make_unique<CopyStatement>();
+	auto info = std::make_unique<CopyInfo>();
 
 	info->SetQualifiedName(base_table_name->GetQualifiedName());
 	if (insert_column_list) {
@@ -156,7 +157,7 @@ PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, unique_pt
 	info->is_from = from_or_to;
 	if (copy_file_name->GetExpressionClass() == ExpressionClass::CONSTANT) {
 		auto &const_expr = copy_file_name->Cast<ConstantExpression>();
-		info->file_path = const_expr.GetLiteral().ToValue().GetValue<string>();
+		info->file_path = const_expr.GetLiteral().ToValue().GetValue<std::string>();
 	} else {
 		info->file_path_expression = std::move(copy_file_name);
 	}
@@ -187,14 +188,14 @@ bool PEGTransformerFactory::TransformCopyTo(PEGTransformer &transformer) {
 	return false;
 }
 
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameStringLiteral(PEGTransformer &transformer,
-                                                                                       const string &string_literal) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameStringLiteral(PEGTransformer &transformer,
+                                                                                       const std::string &string_literal) {
 	return ConstantExpression::String(string_literal);
 }
 
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameIdentifier(PEGTransformer &transformer,
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameIdentifier(PEGTransformer &transformer,
                                                                                     const Identifier &identifier) {
-	string file_name;
+	std::string file_name;
 	if (identifier == "stdin") {
 		file_name = "/dev/stdin";
 	} else if (identifier == "stdout") {
@@ -202,35 +203,34 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameIdentif
 	} else {
 		file_name = identifier.GetIdentifierName();
 	}
-	return ConstantExpression::String(file_name);
+	return ConstantExpression::String(std::move(file_name));
 }
 
-unique_ptr<ParsedExpression>
+std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCopyFileNameIdentifierColId(PEGTransformer &transformer,
                                                             const Identifier &identifier_col_id) {
 	return ConstantExpression::String(identifier_col_id.GetIdentifierName());
 }
 
 Identifier PEGTransformerFactory::TransformIdentifierColId(PEGTransformer &transformer, const Identifier &identifier,
-                                                           const vector<Identifier> &copy_file_name_suffix) {
-	string result = identifier.GetIdentifierName();
+                                                           const std::vector<Identifier> &copy_file_name_suffix) {
+	auto result = identifier.GetIdentifierName();
 	for (const auto &suffix : copy_file_name_suffix) {
-		result += ".";
-		result += suffix.GetIdentifierName();
+		absl::StrAppend(&result, ".", suffix.GetIdentifierName());
 	}
-	return Identifier(result);
+	return Identifier(std::move(result));
 }
 
-vector<GenericCopyOption>
+std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformCopyOptions(PEGTransformer &transformer, const bool &has_result,
-                                            const vector<GenericCopyOption> &copy_option_list) {
+                                            const std::vector<GenericCopyOption> &copy_option_list) {
 	return copy_option_list;
 }
 
-vector<GenericCopyOption> PEGTransformerFactory::TransformSpecializedOptionList(
+std::vector<GenericCopyOption> PEGTransformerFactory::TransformSpecializedOptionList(
     PEGTransformer &transformer, const GenericCopyOption &specialized_option,
-    const optional<vector<GenericCopyOption>> &specialized_option_tail) {
-	vector<GenericCopyOption> result {specialized_option};
+    const std::optional<std::vector<GenericCopyOption>> &specialized_option_tail) {
+	std::vector<GenericCopyOption> result {specialized_option};
 	if (specialized_option_tail) {
 		result.insert(result.end(), specialized_option_tail->begin(), specialized_option_tail->end());
 	}
@@ -244,18 +244,18 @@ GenericCopyOption PEGTransformerFactory::TransformSpecializedOptionTail(PEGTrans
 }
 
 GenericCopyOption PEGTransformerFactory::TransformEncodingOption(PEGTransformer &transformer,
-                                                                 const string &string_literal) {
+                                                                 const std::string &string_literal) {
 	return GenericCopyOption("encoding", string_literal);
 }
 
 GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(PEGTransformer &transformer,
-                                                                   const optional<bool> &force_quote,
-                                                                   const vector<string> &star_symbol_column_list) {
-	string func_name = force_quote ? "force_quote" : "quote";
+                                                                   const std::optional<bool> &force_quote,
+                                                                   const std::vector<std::string> &star_symbol_column_list) {
+	std::string func_name = force_quote ? "force_quote" : "quote";
 	auto result = GenericCopyOption();
 	result.name = Identifier(func_name);
 	if (star_symbol_column_list.empty()) {
-		result.expression = make_uniq<StarExpression>();
+		result.expression = std::make_unique<StarExpression>();
 		return result;
 	}
 	for (auto &col : star_symbol_column_list) {
@@ -265,13 +265,13 @@ GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(PEGTransforme
 }
 
 GenericCopyOption PEGTransformerFactory::TransformQuoteAsOption(PEGTransformer &transformer, const bool &has_result,
-                                                                const string &string_literal) {
+                                                                const std::string &string_literal) {
 	return GenericCopyOption("quote", string_literal);
 }
 
 GenericCopyOption PEGTransformerFactory::TransformForceNullOption(PEGTransformer &transformer,
-                                                                  const optional<bool> &force_not_null,
-                                                                  const vector<string> &column_list) {
+                                                                  const std::optional<bool> &force_not_null,
+                                                                  const std::vector<std::string> &column_list) {
 	auto result = GenericCopyOption();
 	result.name = force_not_null ? "force_not_null" : "force_null";
 	for (auto &col : column_list) {
@@ -281,11 +281,11 @@ GenericCopyOption PEGTransformerFactory::TransformForceNullOption(PEGTransformer
 }
 
 GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(PEGTransformer &transformer,
-                                                                    const vector<string> &partition_by_column_list) {
+                                                                    const std::vector<std::string> &partition_by_column_list) {
 	auto result = GenericCopyOption();
 	result.name = "partition_by";
 	if (partition_by_column_list.empty()) {
-		result.expression = make_uniq<StarExpression>();
+		result.expression = std::make_unique<StarExpression>();
 		return result;
 	}
 	for (auto &col : partition_by_column_list) {
@@ -294,32 +294,32 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(PEGTransform
 	return result;
 }
 
-vector<string> PEGTransformerFactory::TransformStarPartitionByColumnList(PEGTransformer &transformer) {
+std::vector<std::string> PEGTransformerFactory::TransformStarPartitionByColumnList(PEGTransformer &transformer) {
 	return {};
 }
 
-vector<string> PEGTransformerFactory::TransformParenthesizedPartitionByColumnList(PEGTransformer &transformer,
-                                                                                  const vector<string> &column_list) {
+std::vector<std::string> PEGTransformerFactory::TransformParenthesizedPartitionByColumnList(PEGTransformer &transformer,
+                                                                                  const std::vector<std::string> &column_list) {
 	return column_list;
 }
 
-vector<string> PEGTransformerFactory::TransformSinglePartitionByColumnList(PEGTransformer &transformer,
+std::vector<std::string> PEGTransformerFactory::TransformSinglePartitionByColumnList(PEGTransformer &transformer,
                                                                            const Identifier &col_id) {
 	return {col_id.GetIdentifierName()};
 }
 
 GenericCopyOption PEGTransformerFactory::TransformNullAsOption(PEGTransformer &transformer, const bool &has_result,
-                                                               const string &string_literal) {
+                                                               const std::string &string_literal) {
 	return GenericCopyOption("null", string_literal);
 }
 
 GenericCopyOption PEGTransformerFactory::TransformDelimiterAsOption(PEGTransformer &transformer, const bool &has_result,
-                                                                    const string &string_literal) {
+                                                                    const std::string &string_literal) {
 	return GenericCopyOption("delimiter", string_literal);
 }
 
 GenericCopyOption PEGTransformerFactory::TransformEscapeAsOption(PEGTransformer &transformer, const bool &has_result,
-                                                                 const string &string_literal) {
+                                                                 const std::string &string_literal) {
 	return GenericCopyOption("escape", string_literal);
 }
 

@@ -6,15 +6,18 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <absl/algorithm/container.h>
+#include <span>
+
 namespace duckdb {
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
-                                 shared_ptr<DynamicFilterData> dynamic_filter_p)
+                                 std::shared_ptr<DynamicFilterData> dynamic_filter_p)
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
 }
 
-bool SortKeyBoundary::Get(string &result) const {
-	const annotated_lock_guard<annotated_mutex> guard {lock};
+bool SortKeyBoundary::Get(std::string &result) const {
+	const absl::ReaderMutexLock guard {lock};
 	if (is_set) {
 		result = key;
 	}
@@ -24,7 +27,7 @@ bool SortKeyBoundary::Get(string &result) const {
 bool SortKeyBoundary::Update(string_t new_key) {
 	Value value;
 	{
-		const annotated_lock_guard<annotated_mutex> guard {lock};
+		const absl::MutexLock guard {lock};
 		if (is_set && !(new_key < string_t(key))) {
 			return false;
 		}
@@ -46,10 +49,10 @@ bool SortKeyBoundary::Update(string_t new_key) {
 	return true;
 }
 
-void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx_t limit) {
-	string bound;
+void SortKeyBoundary::Contribute(idx_t producer, std::vector<Quantile> quantiles, idx_t limit) {
+	std::string bound;
 	{
-		const annotated_lock_guard<annotated_mutex> guard {lock};
+		const absl::MutexLock guard {lock};
 		if (producer >= reports.size()) {
 			reports.resize(producer + 1);
 		}
@@ -77,7 +80,8 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 		auto need = limit;
 		while (last - first > 1) {
 			const auto mid = first + (last - first) / 2;
-			std::nth_element(first, mid, last, by_key);
+			const std::span<Point> range(first, last);
+			absl::c_nth_element(range, range.begin() + (mid - first), by_key);
 			idx_t left = 0;
 			for (auto it = first; it != mid; ++it) {
 				left += it->rows;
@@ -98,7 +102,7 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 }
 
 void SortKeyBoundary::Reset() {
-	const annotated_lock_guard<annotated_mutex> guard {lock};
+	const absl::MutexLock guard {lock};
 	key.clear();
 	is_set = false;
 	reports.clear();
@@ -109,8 +113,8 @@ void SortKeyBoundary::Reset() {
 	}
 }
 
-SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const vector<LogicalType> &types,
-                                             vector<OrderModifiers> modifiers_p)
+SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const std::vector<LogicalType> &types,
+                                             std::vector<OrderModifiers> modifiers_p)
     : modifiers(std::move(modifiers_p)), comparison_cache(allocator, LogicalType::TINYINT),
       comparison(comparison_cache), ties(STANDARD_VECTOR_SIZE) {
 	D_ASSERT(modifiers.size() == types.size());
@@ -161,7 +165,7 @@ const int8_t *SortKeyBoundaryFilter::DictionaryOrders(const Vector &input, idx_t
 			return nullptr;
 		}
 		if (dictionary_size > dictionary_capacity) {
-			dictionary_orders = make_uniq<Vector>(LogicalType::TINYINT, dictionary_size);
+			dictionary_orders = std::make_unique<Vector>(LogicalType::TINYINT, dictionary_size);
 			dictionary_capacity = dictionary_size;
 		}
 		dictionary_id.clear();

@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Recursive CTEs with complex pipelines
 
 skipif postgres
@@ -162,7 +164,7 @@ LIMIT 1;
 
 # A post-LEFT filter in an EXISTS controls convergence of the recursion.
 statement ok
-SET max_execution_time=5000
+SET max_execution_time = 5000 * ${SDB_SLOWDOWN}
 
 query
 WITH RECURSIVE t(step, r, v) AS (

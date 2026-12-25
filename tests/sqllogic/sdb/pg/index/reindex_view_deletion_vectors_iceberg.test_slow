@@ -32,8 +32,12 @@ SELECT count(*) FROM rvdv_two_idx;
 count
 6
 
+statement ok
+REINDEX INDEX rvdv_one_idx;
+
+
 query
-SELECT action FROM sdb_reindex('rvdv_one_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvdv_one_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -41,8 +45,12 @@ up_to_date
 system ok
 printf 2 > $__TEST_DIR__/rvdv_one/metadata/version-hint.text && printf 00003-multi-blob > $__TEST_DIR__/rvdv_two/metadata/version-hint.text
 
+statement ok
+REINDEX INDEX rvdv_one_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvdv_one_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvdv_one_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -59,8 +67,12 @@ SELECT count(*) FROM rvdv_one_idx WHERE col = 0;
 count
 0
 
+statement ok
+REINDEX INDEX rvdv_two_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvdv_two_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvdv_two_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -80,14 +92,22 @@ SELECT count(*) FROM (
 count
 0
 
+statement ok
+REINDEX INDEX rvdv_one_idx;
+
+
 query
-SELECT action FROM sdb_reindex('rvdv_one_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvdv_one_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
 
+statement ok
+REINDEX INDEX rvdv_two_idx;
+
+
 query
-SELECT action FROM sdb_reindex('rvdv_two_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvdv_two_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date

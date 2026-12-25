@@ -10,11 +10,12 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 
+#include <absl/strings/ascii.h>
 #include <string>
 
 namespace duckdb {
 
-static string SnapshotOperationToString(IcebergSnapshotOperationType type) {
+static std::string SnapshotOperationToString(IcebergSnapshotOperationType type) {
 	switch (type) {
 	case IcebergSnapshotOperationType::APPEND:
 		return "append";
@@ -36,9 +37,9 @@ struct IcebergSnaphotsBindData : public TableFunctionData {
 
 struct IcebergSnapshotGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<IcebergSnaphotsBindData>();
-		auto global_state = make_uniq<IcebergSnapshotGlobalTableFunctionState>();
+		auto global_state = std::make_unique<IcebergSnapshotGlobalTableFunctionState>();
 
 		global_state->metadata = bind_data.metadata.Copy();
 
@@ -48,15 +49,15 @@ public:
 	}
 
 	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}};
-	unordered_map<int64_t, IcebergSnapshot>::iterator snapshot_it;
+	irs::containers::NodeHashMap<int64_t, IcebergSnapshot>::iterator snapshot_it;
 };
 
-static unique_ptr<FunctionData> IcebergSnapshotsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto bind_data = make_uniq<IcebergSnaphotsBindData>();
+static std::unique_ptr<FunctionData> IcebergSnapshotsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto bind_data = std::make_unique<IcebergSnaphotsBindData>();
 	IcebergOptions options;
 	for (auto &kv : input.named_parameters) {
-		auto loption = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		if (loption == "metadata_compression_codec") {
 			options.metadata_compression_codec = StringValue::Get(kv.second);
 		} else if (loption == "version") {
@@ -121,7 +122,7 @@ static void IcebergSnapshotsFunction(ClientContext &context, TableFunctionInput 
 		if (snapshot.manifest_list.empty()) {
 			FlatVector::SetNull(output.data[3], i, true);
 		} else {
-			string_t manifest_string_t = StringVector::AddString(output.data[3], string_t(snapshot.manifest_list));
+			string_t manifest_string_t = StringVector::AddString(output.data[3], snapshot.manifest_list);
 			FlatVector::GetDataMutable<string_t>(output.data[3])[i] = manifest_string_t;
 		}
 		auto operation_str = SnapshotOperationToString(snapshot.operation);

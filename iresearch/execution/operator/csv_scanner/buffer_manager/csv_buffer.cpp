@@ -3,6 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/formats/row_remote.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include <mutex>
 
 namespace duckdb {
 
@@ -21,7 +22,7 @@ CSVBuffer::CSVBuffer(ClientContext &context, idx_t buffer_size_p, CSVFileHandle 
 }
 
 CSVBuffer::CSVBuffer(CSVFileHandle &file_handle, ClientContext &context, idx_t buffer_size,
-                     idx_t global_csv_current_position, idx_t buffer_idx_p, shared_ptr<CSVBuffer> recycled)
+                     idx_t global_csv_current_position, idx_t buffer_idx_p, std::shared_ptr<CSVBuffer> recycled)
     : context(context), requested_size(buffer_size), global_csv_start(global_csv_current_position),
       buffer_idx(buffer_idx_p) {
 	Load(file_handle, std::move(recycled));
@@ -29,11 +30,11 @@ CSVBuffer::CSVBuffer(CSVFileHandle &file_handle, ClientContext &context, idx_t b
 
 CSVBuffer::CSVBuffer(ClientContext &context, idx_t requested_size_p, idx_t actual_size, idx_t global_csv_start_p,
                      idx_t buffer_idx_p, bool last_buffer_p)
-    : last_buffer(last_buffer_p), context(context), actual_buffer_size(actual_size), requested_size(requested_size_p),
-      global_csv_start(global_csv_start_p), random_access(true), buffer_idx(buffer_idx_p) {
+    : last_buffer(last_buffer_p), random_access(true), context(context), actual_buffer_size(actual_size),
+      requested_size(requested_size_p), global_csv_start(global_csv_start_p), buffer_idx(buffer_idx_p) {
 }
 
-void CSVBuffer::Load(CSVFileHandle &file_handle, shared_ptr<CSVBuffer> recycled) {
+void CSVBuffer::Load(CSVFileHandle &file_handle, std::shared_ptr<CSVBuffer> recycled) {
 	if (recycled && recycled->requested_size >= requested_size && recycled->Reusable()) {
 		handle = std::move(recycled->handle);
 		block = std::move(recycled->block);
@@ -50,9 +51,9 @@ void CSVBuffer::Load(CSVFileHandle &file_handle, shared_ptr<CSVBuffer> recycled)
 	last_buffer = file_handle.FinishedReading();
 }
 
-shared_ptr<CSVBuffer> CSVBuffer::Next(CSVFileHandle &file_handle, idx_t buffer_size,
-                                      shared_ptr<CSVBuffer> recycled) const {
-	auto next_csv_buffer = make_shared_ptr<CSVBuffer>(
+std::shared_ptr<CSVBuffer> CSVBuffer::Next(CSVFileHandle &file_handle, idx_t buffer_size,
+                                      std::shared_ptr<CSVBuffer> recycled) const {
+	auto next_csv_buffer = std::make_shared<CSVBuffer>(
 	    file_handle, context, buffer_size, global_csv_start + actual_buffer_size, buffer_idx + 1, std::move(recycled));
 	if (next_csv_buffer->GetBufferSize() == 0) {
 		// We are done reading
@@ -63,7 +64,7 @@ shared_ptr<CSVBuffer> CSVBuffer::Next(CSVFileHandle &file_handle, idx_t buffer_s
 
 BufferHandle CSVBuffer::AllocateBuffer(idx_t buffer_size) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	return buffer_manager.Allocate(MemoryTag::CSV_READER, MaxValue<idx_t>(buffer_manager.GetBlockSize(), buffer_size),
+	return buffer_manager.Allocate(MemoryTag::CSV_READER, std::max<idx_t>(buffer_manager.GetBlockSize(), buffer_size),
 	                               random_access);
 }
 
@@ -81,17 +82,17 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle &file_handle, bool parallel) {
 	auto loaded = AllocateBuffer(actual_buffer_size);
 	const auto data = loaded.GetDataMutable();
 	const idx_t pieces =
-	    parallel ? MinValue<idx_t>(TaskScheduler::QueryThreads(context), actual_buffer_size / LOAD_PIECE) : 1;
+	    parallel ? std::min<idx_t>(TaskScheduler::QueryThreads(context), actual_buffer_size / LOAD_PIECE) : 1;
 	if (pieces <= 1) {
 		if (actual_buffer_size > 0) {
 			file_handle.ReadAt(data, actual_buffer_size, global_csv_start);
 		}
 	} else {
 		const idx_t piece = AlignValue<idx_t, LOAD_ALIGNMENT>((actual_buffer_size + pieces - 1) / pieces);
-		vector<FileRead> reads;
+		std::vector<FileRead> reads;
 		for (idx_t begin = 0; begin < actual_buffer_size; begin += piece) {
 			reads.push_back(
-			    FileRead {data + begin, MinValue(piece, actual_buffer_size - begin), global_csv_start + begin});
+			    FileRead {data + begin, std::min(piece, actual_buffer_size - begin), global_csv_start + begin});
 		}
 		ReadConcurrently(TaskScheduler::GetScheduler(context), file_handle.Handle(), reads, context);
 	}
@@ -99,8 +100,8 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle &file_handle, bool parallel) {
 	Adopt(std::move(loaded));
 }
 
-shared_ptr<CSVBufferHandle> CSVBuffer::Pin(CSVFileHandle &file_handle, bool parallel) {
-	lock_guard<mutex> guard(load_lock);
+std::shared_ptr<CSVBufferHandle> CSVBuffer::Pin(CSVFileHandle &file_handle, bool parallel) {
+	absl::MutexLock guard(load_lock);
 	if (random_access && !IsInMemory()) {
 		block = nullptr;
 		LoadRandomAccess(file_handle, parallel);
@@ -108,8 +109,8 @@ shared_ptr<CSVBufferHandle> CSVBuffer::Pin(CSVFileHandle &file_handle, bool para
 	return CreatePin();
 }
 
-bool CSVBuffer::TryPin(shared_ptr<CSVBufferHandle> &pinned) {
-	unique_lock<mutex> guard(load_lock);
+bool CSVBuffer::TryPin(std::shared_ptr<CSVBufferHandle> &pinned) {
+	std::unique_lock<absl::Mutex> guard(load_lock);
 	if (!guard.owns_lock() || !IsInMemory()) {
 		return false;
 	}
@@ -117,9 +118,9 @@ bool CSVBuffer::TryPin(shared_ptr<CSVBufferHandle> &pinned) {
 	return true;
 }
 
-shared_ptr<CSVBufferHandle> CSVBuffer::CreatePin() {
+std::shared_ptr<CSVBufferHandle> CSVBuffer::CreatePin() {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	auto pinned = make_shared_ptr<CSVBufferHandle>(buffer_manager.Pin(block), actual_buffer_size, requested_size,
+	auto pinned = std::make_shared<CSVBufferHandle>(buffer_manager.Pin(block), actual_buffer_size, requested_size,
 	                                               last_buffer, buffer_idx);
 	if (random_access) {
 		// Random-access buffers can always be re-read

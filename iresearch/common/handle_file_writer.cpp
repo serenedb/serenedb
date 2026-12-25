@@ -2,9 +2,9 @@
 
 namespace duckdb {
 
-HandleFileWriter::HandleFileWriter(unique_ptr<FileHandle> handle_p, QueryContext context_p, bool sequential_p)
+HandleFileWriter::HandleFileWriter(std::unique_ptr<FileHandle> handle_p, QueryContext context_p, bool sequential_p)
     : handle(std::move(handle_p)), context(context_p), sequential(sequential_p),
-      buffer(make_unsafe_uniq_array_uninitialized<data_t>(BUFFER_SIZE)) {
+      buffer(std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)) {
 }
 
 HandleFileWriter::~HandleFileWriter() {
@@ -42,15 +42,16 @@ bool HandleFileWriter::Append(const_data_ptr_t data, idx_t nr_bytes) {
 	return true;
 }
 
-void HandleFileWriter::Close() {
+std::string HandleFileWriter::Close() {
 	if (!handle) {
-		return;
+		return {};
 	}
 	if (unhinted != 0) {
 		handle->HintWriteback(written - unhinted, unhinted);
 	}
 	handle->Close();
 	handle.reset();
+	return {};
 }
 
 void HandleFileWriter::Abort() noexcept {

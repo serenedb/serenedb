@@ -296,8 +296,8 @@ def test_the_reference_server_runs_as_the_runner_as_pg_regress_runs_postgresql(m
         def __init__(self, log_dir, prefix):
             pass
 
-        def run(self, name, image, ports, extra):
-            seen["extra"] = extra
+        def run(self, name, image, *args, ports, extra):
+            seen["args"], seen["extra"] = args, extra
             return "pg"
 
         def address(self, name, port):
@@ -316,6 +316,8 @@ def test_the_reference_server_runs_as_the_runner_as_pg_regress_runs_postgresql(m
     assert extra[extra.index("--user") + 1] == ids
     assert f"{r.tmp / 'passwd'}:/etc/passwd:ro" in extra
     assert f":{ids}:" in (r.tmp / "passwd").read_text()
+    assert seen["args"] == ("-c", "fsync=off")
+    assert "POSTGRES_INITDB_ARGS=--no-locale --encoding=UTF8 --no-sync" in extra
     assert seen["stopped"]
     [argv] = calls
     assert argv[argv.index("--target") + 1] == "postgres" and "--libdir" in argv

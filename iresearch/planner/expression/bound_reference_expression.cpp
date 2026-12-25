@@ -1,8 +1,9 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -14,16 +15,16 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type, storage_t i
     : BoundReferenceExpression(Identifier(), std::move(type), index) {
 }
 
-string BoundReferenceExpression::ToString() const {
+std::string BoundReferenceExpression::ToString() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return StringUtil::Format("#%llu (%s)", index, return_type.ToString());
+		return absl::StrCat("#", index, " (", return_type.ToString(), ")");
 	}
 #endif
 	if (!alias.empty()) {
 		return alias.GetIdentifierName();
 	}
-	return "#" + to_string(index);
+	return absl::StrCat("#", index);
 }
 
 bool BoundReferenceExpression::Equals(const BaseExpression &other_p) const {
@@ -38,8 +39,8 @@ hash_t BoundReferenceExpression::NodeHash() const {
 	return CombineHash(Expression::NodeHash(), duckdb::Hash<idx_t>(index));
 }
 
-unique_ptr<Expression> BoundReferenceExpression::Copy() const {
-	return make_uniq<BoundReferenceExpression>(alias, return_type, index);
+std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {
+	return std::make_unique<BoundReferenceExpression>(alias, return_type, index);
 }
 
 } // namespace duckdb

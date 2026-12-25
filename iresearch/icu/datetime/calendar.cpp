@@ -10,6 +10,7 @@
 #include "iresearch/icu/datetime/japanese.hpp"
 #include "iresearch/icu/datetime/persian.hpp"
 
+#include <absl/strings/match.h>
 #include <chrono>
 #include <cmath>
 
@@ -104,7 +105,7 @@ static constexpr int64_t MIN_MILLIS = int64_t(MIN_JULIAN - JULIAN_1970_CE) * MIL
 //===--------------------------------------------------------------------===//
 // Construction
 //===--------------------------------------------------------------------===//
-FieldCalendar::FieldCalendar(unique_ptr<TimeZone> zone_p)
+FieldCalendar::FieldCalendar(std::unique_ptr<TimeZone> zone_p)
     : gregorian_year(0), gregorian_month(0), gregorian_dom(0), gregorian_doy(0), zone(std::move(zone_p)), time(0),
       fields(), stamp(), next_stamp(STAMP_MINIMUM_USER), time_set(false), fields_set(false), all_fields_set(false),
       fields_virtually_set(false), failed(false), first_day_of_week(CAL_SUNDAY), minimal_days_in_first_week(1) {
@@ -128,7 +129,7 @@ int64_t Calendar::GetNow() {
 	return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
-void FieldCalendar::SetTimeZone(unique_ptr<TimeZone> zone_p) {
+void FieldCalendar::SetTimeZone(std::unique_ptr<TimeZone> zone_p) {
 	if (!zone_p) {
 		return;
 	}
@@ -154,7 +155,7 @@ void FieldCalendar::SetFirstDayOfWeek(int32_t dow) {
 }
 
 void FieldCalendar::SetMinimalDaysInFirstWeek(int32_t days) {
-	days = MinValue<int32_t>(MaxValue<int32_t>(days, 1), 7);
+	days = std::min<int32_t>(std::max<int32_t>(days, 1), 7);
 	if (minimal_days_in_first_week != days) {
 		minimal_days_in_first_week = days;
 		fields_set = false;
@@ -173,7 +174,7 @@ void FieldCalendar::SetTimeChecked(int64_t millis) {
 	if (failed) {
 		return;
 	}
-	time = MinValue<int64_t>(MaxValue<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
+	time = std::min<int64_t>(std::max<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
 	fields_set = false;
 	all_fields_set = false;
 	time_set = true;
@@ -357,7 +358,7 @@ CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
 					complete = false;
 					break;
 				}
-				line_stamp = MaxValue(line_stamp, s);
+				line_stamp = std::max(line_stamp, s);
 			}
 			if (!complete || line_stamp <= best_stamp) {
 				continue;
@@ -396,8 +397,8 @@ int64_t FieldCalendar::ComputeMillisInDay() const {
 	// together with the half of the day
 	int64_t millis_in_day = 0;
 	const auto hour_of_day_stamp = stamp[CAL_HOUR_OF_DAY];
-	const auto hour_stamp = MaxValue(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
-	const auto best_stamp = MaxValue(hour_stamp, hour_of_day_stamp);
+	const auto hour_stamp = std::max(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
+	const auto best_stamp = std::max(hour_stamp, hour_of_day_stamp);
 	if (best_stamp != STAMP_UNSET) {
 		if (best_stamp == hour_of_day_stamp) {
 			// values are deliberately not normalized, so that they carry into the next period
@@ -1198,7 +1199,7 @@ void FieldCalendar::PrepareGetActual(CalendarField field, bool is_minimum) {
 		break;
 	case CAL_YEAR_WOY:
 		Set(CAL_WEEK_OF_YEAR, GetLimit(CAL_WEEK_OF_YEAR, LimitType::GREATEST_MINIMUM));
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case CAL_MONTH:
 		Set(CAL_DATE, GetLimit(CAL_DATE, LimitType::GREATEST_MINIMUM));
 		break;
@@ -1229,9 +1230,9 @@ void FieldCalendar::PrepareGetActual(CalendarField field, bool is_minimum) {
 	Set(field, GetLimit(field, LimitType::GREATEST_MINIMUM));
 }
 
-unique_ptr<FieldCalendar> FieldCalendar::CopyFields() const {
+std::unique_ptr<FieldCalendar> FieldCalendar::CopyFields() const {
 	auto result = Copy();
-	return unique_ptr<FieldCalendar>(static_cast<FieldCalendar *>(result.release()));
+	return std::unique_ptr<FieldCalendar>(static_cast<FieldCalendar *>(result.release()));
 }
 
 int32_t FieldCalendar::GetActualHelper(CalendarField field, int32_t start_value, int32_t end_value) {
@@ -1324,70 +1325,70 @@ void FieldCalendar::PinField(CalendarField field) {
 //===--------------------------------------------------------------------===//
 // Calendar systems
 //===--------------------------------------------------------------------===//
-unique_ptr<Calendar> Calendar::TryCreate(const string &type, unique_ptr<TimeZone> zone) {
+std::unique_ptr<Calendar> Calendar::TryCreate(const std::string &type, std::unique_ptr<TimeZone> zone) {
 	if (!zone) {
 		return nullptr;
 	}
-	if (type.empty() || StringUtil::CIEquals(type, "gregorian")) {
+	if (type.empty() || absl::EqualsIgnoreCase(type, "gregorian")) {
 		// Postgres always assumes times are given in the proleptic Gregorian calendar
-		return make_uniq<GregorianCalendar>(std::move(zone), true);
+		return std::make_unique<GregorianCalendar>(std::move(zone), true);
 	}
-	if (StringUtil::CIEquals(type, "buddhist")) {
-		return make_uniq<BuddhistCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "buddhist")) {
+		return std::make_unique<BuddhistCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "roc")) {
-		return make_uniq<ROCCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "roc")) {
+		return std::make_unique<ROCCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "iso8601")) {
-		return make_uniq<ISO8601Calendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "iso8601")) {
+		return std::make_unique<ISO8601Calendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "coptic")) {
-		return make_uniq<CopticCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "coptic")) {
+		return std::make_unique<CopticCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "ethiopic")) {
-		return make_uniq<EthiopicCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "ethiopic")) {
+		return std::make_unique<EthiopicCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "ethiopic-amete-alem")) {
-		return make_uniq<EthiopicAmeteAlemCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "ethiopic-amete-alem")) {
+		return std::make_unique<EthiopicAmeteAlemCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "persian")) {
-		return make_uniq<PersianCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "persian")) {
+		return std::make_unique<PersianCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "indian")) {
-		return make_uniq<IndianCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "indian")) {
+		return std::make_unique<IndianCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic")) {
-		return make_uniq<IslamicCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "islamic")) {
+		return std::make_unique<IslamicCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-rgsa")) {
-		return make_uniq<IslamicRGSACalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "islamic-rgsa")) {
+		return std::make_unique<IslamicRGSACalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-civil")) {
-		return make_uniq<IslamicCivilCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "islamic-civil")) {
+		return std::make_unique<IslamicCivilCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-tbla")) {
-		return make_uniq<IslamicTBLACalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "islamic-tbla")) {
+		return std::make_unique<IslamicTBLACalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-umalqura")) {
-		return make_uniq<IslamicUmalquraCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "islamic-umalqura")) {
+		return std::make_unique<IslamicUmalquraCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "hebrew")) {
-		return make_uniq<HebrewCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "hebrew")) {
+		return std::make_unique<HebrewCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "japanese")) {
-		return make_uniq<JapaneseCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "japanese")) {
+		return std::make_unique<JapaneseCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "chinese")) {
-		return make_uniq<ChineseCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "chinese")) {
+		return std::make_unique<ChineseCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "dangi")) {
-		return make_uniq<DangiCalendar>(std::move(zone));
+	if (absl::EqualsIgnoreCase(type, "dangi")) {
+		return std::make_unique<DangiCalendar>(std::move(zone));
 	}
 	return nullptr;
 }
 
-const vector<string> &Calendar::GetAvailableTypes() {
-	static const vector<string> TYPES = {
+const std::vector<std::string> &Calendar::GetAvailableTypes() {
+	static const std::vector<std::string> TYPES = {
 	    "buddhist",     "chinese",          "coptic",  "dangi",    "ethiopic",      "ethiopic-amete-alem",
 	    "gregorian",    "hebrew",           "indian",  "islamic",  "islamic-civil", "islamic-rgsa",
 	    "islamic-tbla", "islamic-umalqura", "iso8601", "japanese", "persian",       "roc"};

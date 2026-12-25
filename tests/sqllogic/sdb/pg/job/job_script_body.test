@@ -476,7 +476,7 @@ query
 SELECT trim(replace(body, chr(10), ' ')) AS body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_commented';
 ----
 body
-INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
+-- the first step INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
 
 
 statement ok
@@ -514,7 +514,7 @@ EXECUTE JOB jsb_child;
 
 
 statement ok
-CREATE JOB jsb_lazy AFTER 1 HOUR AS $$CREATE TABLE jsb_made AS SELECT 7 AS v; PRAGMA table_info('jsb_made'); DROP TABLE jsb_made;$$;
+CREATE JOB jsb_lazy AFTER 1 HOUR AS $$CREATE TABLE jsb_made AS SELECT 7 AS v; PRAGMA storage_info('jsb_made'); DROP TABLE jsb_made;$$;
 
 
 statement ok

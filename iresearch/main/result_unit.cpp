@@ -8,7 +8,7 @@ ResultUnit::ResultUnit(idx_t row_count_p, idx_t byte_size_p) : row_count(row_cou
 ResultUnit::~ResultUnit() {
 }
 
-ChunkUnit::ChunkUnit(unique_ptr<DataChunk> chunk_p)
+ChunkUnit::ChunkUnit(std::unique_ptr<DataChunk> chunk_p)
     : ResultUnit(chunk_p->size(), chunk_p->GetDataSize()), chunk(std::move(chunk_p)) {
 }
 

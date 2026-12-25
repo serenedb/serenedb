@@ -1,5 +1,10 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -11,18 +16,19 @@ struct NormalizeFrame {
 	const JSONNode *next_element;
 };
 
-static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, vector<const JSONNode *> &keys,
-                            vector<NormalizeFrame> &frames) {
+static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, std::vector<const JSONNode *> &keys,
+                            std::vector<NormalizeFrame> &frames) {
 	auto node = &root;
 	while (true) {
 		switch (node->type) {
 		case JSONValueType::OBJECT: {
 			const auto begin = keys.size();
+			irs::containers::ReserveMore(keys, node->size);
 			for (auto &key : node->Keys()) {
 				keys.push_back(&key);
 			}
-			std::sort(keys.begin() + NumericCast<int64_t>(begin), keys.end(),
-			          [](const JSONNode *a, const JSONNode *b) { return a->GetString() < b->GetString(); });
+			absl::c_sort(std::span {keys}.subspan(begin),
+			             [](const JSONNode *a, const JSONNode *b) { return a->GetString() < b->GetString(); });
 			writer.StartObject();
 			frames.push_back({true, node->size, begin, begin, nullptr});
 			break;
@@ -73,8 +79,8 @@ static void NormalizeFunction(DataChunk &args, ExpressionState &state, Vector &r
 	args.data[0].ToUnifiedFormat(input_data);
 	auto inputs = UnifiedVectorFormat::GetData<string_t>(input_data);
 
-	vector<const JSONNode *> keys;
-	vector<NormalizeFrame> frames;
+	std::vector<const JSONNode *> keys;
+	std::vector<NormalizeFrame> frames;
 	auto result_data = FlatVector::Writer<string_t>(result, count);
 	for (idx_t i = 0; i < count; i++) {
 		auto idx = input_data.sel->get_index(i);

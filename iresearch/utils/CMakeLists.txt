@@ -7,9 +7,13 @@ target_sources(
         conjunction_acceptor.cpp
         cpu_features.cpp
         crash_handler.cpp
-        duckdb_engine.cpp
+        crypto_hash.cpp
+        fsst.cpp
+        fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
+        jaro_winkler.cpp
+        number_of_cores.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp
@@ -19,10 +23,24 @@ target_sources(
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp
+        registry.cpp
         remap_executable.cpp
-        resource_manager.cpp
+        startup.cpp
+        utf8_grapheme.cpp
+        utf8_utils.cpp
         wildcard_utils.cpp
 )
+set_source_files_properties(
+    startup.cpp
+    TARGET_DIRECTORY iresearch
+    PROPERTIES
+        COMPILE_OPTIONS
+            "${SDB_ARCH_BASELINE_FLAGS};-fno-sanitize=all;-fno-stack-protector;-fno-builtin"
+        COMPILE_DEFINITIONS "SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>"
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(iresearch INTERFACE "LINKER:-e,SdbStart")
+endif()
 
 if(IRESEARCH_BENCH)
     return()
@@ -37,5 +55,6 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
+        settings.cpp
         snowball_stemmer.cpp
 )

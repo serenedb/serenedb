@@ -119,17 +119,27 @@ set(SDB_EXTERNAL_DIRS
     "directories outside this tree, absolute or relative to it, built after it with its settings, so their code can link into serenedb"
 )
 
-option(SDB_GTEST "build the gtest suites under tests/" OFF)
+option(
+    SDB_GTEST
+    "link the gtest suites under tests/ and the iresearch examples into serenedb as its test commands"
+    OFF
+)
+
+option(
+    SDB_BENCH_MICRO
+    "link the micro benchmarks and the search benchmark game tools into serenedb as serenedb bench-micro, search-benchmark-game-build and search-benchmark-game-query"
+    OFF
+)
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
     OFF
 )
-if(IRESEARCH_BENCH AND SDB_GTEST)
+if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
     message(
         FATAL_ERROR
-        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST off"
+        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST and SDB_BENCH_MICRO off"
     )
 endif()
 
@@ -152,14 +162,10 @@ set_property(
             native
 )
 
-set(SDB_ALLOC
-    SYS
-    CACHE STRING
-    "allocator: SYS (system), JE (jemalloc) or TC (tcmalloc)"
-)
-set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE TC)
-if(NOT SDB_ALLOC MATCHES "^(SYS|JE|TC)$")
-    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS, JE or TC")
+set(SDB_ALLOC SYS CACHE STRING "allocator: SYS (system) or JE (jemalloc)")
+set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE)
+if(NOT SDB_ALLOC MATCHES "^(SYS|JE)$")
+    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS or JE")
 endif()
 option(SDB_JEMALLOC_PROF "jemalloc heap profiling, with SDB_ALLOC=JE" OFF)
 
@@ -329,6 +335,12 @@ add_compile_definitions(ABSL_MAX_VLOG_VERBOSITY=-1 ABSL_MIN_LOG_LEVEL=3)
 if(SDB_DEV)
     add_compile_definitions(SDB_DEV=1 DEBUG)
 
+    if(NOT SDB_SANITIZE)
+        add_compile_definitions(
+            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
+        )
+    endif()
+
     # TODO(mbkkt) add_compile_definitions(_FORTIFY_SOURCE=3)
 else()
     add_compile_definitions(NDEBUG)
@@ -342,11 +354,9 @@ if(SDB_FAULT_INJECTION)
     add_compile_definitions(SDB_FAULT_INJECTION=1)
 endif()
 
-# TODO(mbkkt) -fnew-alignment=8 and tcmalloc is nothrow -- ABSL_ALLOCATOR_NOTHROW
+# TODO(mbkkt) -fnew-alignment=8
 if(SDB_ALLOC STREQUAL "JE")
     add_compile_definitions(SERENEDB_HAVE_JEMALLOC=1)
-elseif(SDB_ALLOC STREQUAL "TC")
-    add_compile_definitions(SERENEDB_HAVE_TCMALLOC=1)
 endif()
 
 ################################################################################
@@ -365,7 +375,10 @@ if(SDB_LTO)
         " -flto=thin -faddrsig -ffunction-sections -fdata-sections"
     )
     # -fforce-emit-vtables -fwhole-program-vtables
-    string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-icf=safe -Wl,--gc-sections")
+    string(
+        APPEND CMAKE_EXE_LINKER_FLAGS
+        " -Wl,-icf=safe -Wl,--gc-sections -Wl,-mllvm,-coro-elide-branch-ratio=0"
+    )
 endif()
 string(APPEND CMAKE_C_FLAGS " ${SDB_CODEGEN_FLAGS}")
 string(
@@ -404,6 +417,7 @@ add_compile_options(
     -fcoverage-compilation-dir=.
     $<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>
     $<$<COMPILE_LANGUAGE:CXX>:-nostdlib++>
+    "SHELL:-mllvm -coro-elide-branch-ratio=0"
 )
 
 if(SDB_GEN_PGO)
@@ -627,8 +641,6 @@ set(CMAKE_SKIP_INSTALL_RULES FALSE)
 
 if(SDB_ALLOC STREQUAL "JE")
     link_libraries(jemalloc)
-elseif(SDB_ALLOC STREQUAL "TC")
-    link_libraries(tcmalloc::tcmalloc)
 endif()
 
 ################################################################################
@@ -697,10 +709,24 @@ if(SDB_COVERAGE)
     add_compile_definitions(SDB_COVERAGE)
 endif()
 
+find_package(Git QUIET)
+add_custom_target(
+    serene_build_commit
+    COMMAND
+        ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DSOURCE_DIR=${serenedb_SOURCE_DIR}
+        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.h -P
+        ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.h
+    VERBATIM
+)
+
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)
     add_subdirectory(server)
-    add_subdirectory(examples/iresearch EXCLUDE_FROM_ALL)
+endif()
+if(SDB_GTEST)
+    add_subdirectory(examples/iresearch)
 endif()
 add_subdirectory(tests)
 foreach(dir IN LISTS SDB_EXTERNAL_DIRS)

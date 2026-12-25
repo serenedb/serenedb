@@ -15,7 +15,7 @@
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb_parquet {
 struct ColumnChunk;

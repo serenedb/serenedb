@@ -4,30 +4,27 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <algorithm>
 #include <bit>
 
 namespace duckdb {
 
-string RoleOptionsToSQL(RoleOption set_options, RoleOption clear_options) {
-	string result;
-	for (auto &named : ROLE_OPTIONS) {
-		if (HasOption(set_options, named.option)) {
-			result += " ";
-			result += named.keyword;
-		} else if (HasOption(clear_options, named.option)) {
-			result += " NO";
-			result += named.keyword;
+std::string RoleOptionsToSQL(RoleOption set_options, RoleOption clear_options) {
+	return absl::StrJoin(ROLE_OPTIONS, "", [&](std::string *out, const auto &named) {
+		const bool set = HasOption(set_options, named.option);
+		if (set || HasOption(clear_options, named.option)) {
+			absl::StrAppend(out, set ? " " : " NO", named.keyword);
 		}
-	}
-	return result;
+	});
 }
 
 static bool FilterMayContain(std::span<const uint64_t> filter, idx_t member) {
@@ -147,9 +144,9 @@ AclMode RoleAccess::GrantableModes(std::span<const AclItem> acl) const {
 	return Held(*this, acl, &AclItem::grant_option);
 }
 
-vector<idx_t> SecuritySnapshot::Reachable(idx_t role, bool Membership::*option) const {
-	unordered_set<idx_t> seen {role};
-	vector<idx_t> work {role};
+std::vector<idx_t> SecuritySnapshot::Reachable(idx_t role, bool Membership::*option) const {
+	irs::containers::NodeHashSet<idx_t> seen {role};
+	std::vector<idx_t> work {role};
 	while (!work.empty()) {
 		auto node = Find(work.back());
 		work.pop_back();
@@ -162,13 +159,13 @@ vector<idx_t> SecuritySnapshot::Reachable(idx_t role, bool Membership::*option) 
 			}
 		}
 	}
-	vector<idx_t> result(seen.begin(), seen.end());
+	std::vector<idx_t> result(seen.begin(), seen.end());
 	absl::c_sort(result);
 	return result;
 }
 
 SecuritySnapshot::Role SecuritySnapshot::Compute(idx_t role) const {
-	vector<idx_t> administered;
+	std::vector<idx_t> administered;
 	auto memberships = Reachable(role, nullptr);
 	for (auto member : memberships) {
 		for (auto &edge : Find(member)->member_of) {
@@ -186,13 +183,13 @@ SecuritySnapshot::Role SecuritySnapshot::Compute(idx_t role) const {
 }
 
 static idx_t NextSnapshotVersion() {
-	static atomic<idx_t> versions {0};
+	static std::atomic<idx_t> versions {0};
 	return ++versions;
 }
 
-SecuritySnapshot::SecuritySnapshot(unordered_map<idx_t, Node> nodes_p, unordered_map<string, idx_t> database_owners_p)
+SecuritySnapshot::SecuritySnapshot(irs::containers::NodeHashMap<idx_t, Node> nodes_p, irs::containers::NodeHashMap<std::string, idx_t> database_owners_p)
     : version(NextSnapshotVersion()), nodes(std::move(nodes_p)), database_owners(std::move(database_owners_p)) {
-	vector<Role> roles_p;
+	std::vector<Role> roles_p;
 	roles_p.reserve(nodes.size());
 	for (auto &[oid, node] : nodes) {
 		by_name.emplace(node.name, oid);
@@ -205,7 +202,7 @@ SecuritySnapshot::SecuritySnapshot(unordered_map<idx_t, Node> nodes_p, unordered
 	for (auto &database : database_owners) {
 		const auto owner = database.second;
 		if (!derived.count(owner) && nodes.count(owner)) {
-			derived.emplace(owner, make_shared_ptr<const SecuritySnapshot>(*this, owner));
+			derived.emplace(owner, std::make_shared<const SecuritySnapshot>(*this, owner));
 		}
 	}
 }
@@ -215,7 +212,7 @@ SecuritySnapshot::SecuritySnapshot(const SecuritySnapshot &base_p, idx_t owner)
 	auto &node = nodes.emplace(owner, *base_p.Find(owner)).first->second;
 	const auto database_owner = PredefinedRoleOid(RoleCapability::DatabaseOwner);
 	node.member_of.push_back(Membership {database_owner, database_owner, false, true, true});
-	vector<Role> roles_p;
+	std::vector<Role> roles_p;
 	for (auto &access : base_p.roles) {
 		if (access.role == owner || absl::c_binary_search(access.memberships, owner)) {
 			roles_p.push_back(Compute(access.role));
@@ -224,7 +221,7 @@ SecuritySnapshot::SecuritySnapshot(const SecuritySnapshot &base_p, idx_t owner)
 	Install(std::move(roles_p));
 }
 
-void SecuritySnapshot::Install(vector<Role> roles_p) {
+void SecuritySnapshot::Install(std::vector<Role> roles_p) {
 	absl::c_sort(roles_p, [](const Role &lhs, const Role &rhs) { return lhs.role < rhs.role; });
 	idx_t total = 0;
 	for (auto &role : roles_p) {
@@ -285,8 +282,8 @@ void SecuritySnapshot::Install(vector<Role> roles_p) {
 SecuritySnapshot::~SecuritySnapshot() {
 }
 
-shared_ptr<const SecuritySnapshot> SecuritySnapshot::Build(Catalog &catalog, CatalogTransaction transaction) {
-	unordered_map<idx_t, Node> nodes;
+std::shared_ptr<const SecuritySnapshot> SecuritySnapshot::Build(Catalog &catalog, CatalogTransaction transaction) {
+	irs::containers::NodeHashMap<idx_t, Node> nodes;
 	catalog.Scan(transaction, CatalogType::ROLE_ENTRY, [&](CatalogEntry &entry) {
 		auto &role = entry.Cast<RoleEntry>();
 		auto member_of = role.MemberOf();
@@ -295,11 +292,11 @@ shared_ptr<const SecuritySnapshot> SecuritySnapshot::Build(Catalog &catalog, Cat
 		});
 		nodes[role.oid] = Node {role.name.GetIdentifierName(), role.Options(), std::move(member_of)};
 	});
-	unordered_map<string, idx_t> database_owners;
+	irs::containers::NodeHashMap<std::string, idx_t> database_owners;
 	catalog.Scan(transaction, CatalogType::DATABASE_ENTRY, [&](CatalogEntry &entry) {
 		database_owners.emplace(entry.name.GetIdentifierName(), entry.permissions.owner);
 	});
-	return make_shared_ptr<const SecuritySnapshot>(std::move(nodes), std::move(database_owners));
+	return std::make_shared<const SecuritySnapshot>(std::move(nodes), std::move(database_owners));
 }
 
 optional_ptr<const SecuritySnapshot> SecuritySnapshot::InDatabase(std::string_view database) const {
@@ -341,8 +338,8 @@ std::string_view SecuritySnapshot::NameOf(idx_t role) const {
 	return node ? std::string_view(node->name) : std::string_view();
 }
 
-vector<idx_t> SecuritySnapshot::InheritedRoles(idx_t role) const {
-	vector<idx_t> result {role};
+std::vector<idx_t> SecuritySnapshot::InheritedRoles(idx_t role) const {
+	std::vector<idx_t> result {role};
 	for (idx_t i = 0; i < result.size(); i++) {
 		auto node = Find(result[i]);
 		if (!node) {
@@ -376,11 +373,11 @@ void SessionSecurity::SetCurrentRole(ClientContext &context, idx_t role) {
 	Install(context, base ? base : context.db->GetSecurity());
 }
 
-void SessionSecurity::Install(ClientContext &context, shared_ptr<const SecuritySnapshot> installed) {
+void SessionSecurity::Install(ClientContext &context, std::shared_ptr<const SecuritySnapshot> installed) {
 	database = ClientData::Get(context).default_database;
 	base = std::move(installed);
 	auto in_database = base ? base->InDatabase(database.GetIdentifierName()) : nullptr;
-	snapshot = in_database ? shared_ptr<const SecuritySnapshot>(base, in_database.get()) : base;
+	snapshot = in_database ? std::shared_ptr<const SecuritySnapshot>(base, in_database.get()) : base;
 	if (current_role_id == DConstants::INVALID_INDEX) {
 		current_role = &RoleAccess::System();
 		return;

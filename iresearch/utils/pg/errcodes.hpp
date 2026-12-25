@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cerrno>
+#include <cstddef>
 
 // SQLSTATE error codes lifted from PostgreSQL
 // (src/backend/utils/errcodes.txt, generated as utils/errcodes.h).
@@ -494,6 +495,15 @@
 #define ERRCODE_INDEX_CORRUPTED MAKE_SQLSTATE('X', 'X', '0', '0', '2')
 
 namespace irs::pg {
+
+inline constexpr size_t kSqlStateSize = 5;
+
+constexpr void UnpackSqlState(char* out, int sql_state) noexcept {
+  for (size_t i = 0; i != kSqlStateSize; ++i) {
+    out[i] = static_cast<char>(PGUNSIXBIT(sql_state));
+    sql_state >>= 6;
+  }
+}
 
 constexpr int ErrcodeForFileAccess(int error) noexcept {
   switch (error) {

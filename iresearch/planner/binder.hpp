@@ -19,12 +19,13 @@
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/parser/column_definition.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
@@ -51,6 +52,8 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 //! fwd declare
 namespace duckdb_re2 {
 class RE2;
@@ -76,8 +79,10 @@ class LogicalGet;
 class LogicalUpdate;
 class CopyQueryNode;
 class LogicalVacuum;
+struct VacuumInfo;
 
 class ColumnList;
+struct DomainInfo;
 class ExternalDependency;
 class FunctionSignature;
 class TableFunction;
@@ -141,7 +146,7 @@ struct CorrelatedColumnInfo {
 
 struct CorrelatedColumns {
 private:
-	using container_type = vector<CorrelatedColumnInfo>;
+	using container_type = std::vector<CorrelatedColumnInfo>;
 
 public:
 	CorrelatedColumns() : delim_index(1ULL << 63) {
@@ -232,19 +237,19 @@ struct MacroBodyUse {
 };
 
 struct BoundMacroArgument {
-	unique_ptr<Expression> expression;
+	std::unique_ptr<Expression> expression;
 	optional_ptr<const ExpressionBinder> owner;
 };
 
 struct MacroParameterReference {
-	unique_ptr<ParsedExpression> argument;
+	std::unique_ptr<ParsedExpression> argument;
 	optional_ptr<const ExpressionBinder> caller;
 	idx_t names;
 };
 
 struct MacroCall {
 	optional_ptr<const ExpressionBinder> caller;
-	vector<optional_idx> references;
+	std::vector<optional_idx> references;
 };
 
 enum class MacroFunctionKind : uint8_t {
@@ -270,13 +275,13 @@ struct MacroFunctionLookup {
 struct GlobalBinderState {
 	//! The count of bound_tables
 	idx_t bound_tables = 0;
-	unordered_map<const MacroFunction *, MacroBodyUse> macro_body_uses;
-	unordered_map<pair<const ScalarMacroCatalogEntry *, const RoleAccess *>, Value> constant_macros;
-	unordered_map<pair<const ScalarMacroCatalogEntry *, const RoleAccess *>, Value> unchecked_constant_macros;
+	irs::containers::NodeHashMap<const MacroFunction *, MacroBodyUse> macro_body_uses;
+	irs::containers::NodeHashMap<std::pair<const ScalarMacroCatalogEntry *, const RoleAccess *>, Value> constant_macros;
+	irs::containers::NodeHashMap<std::pair<const ScalarMacroCatalogEntry *, const RoleAccess *>, Value> unchecked_constant_macros;
 	qualified_name_map_t<MacroFunctionLookup> macro_functions;
 	idx_t shared_macro_arguments = 0;
 	identifier_map_t<BoundMacroArgument> bound_macro_arguments;
-	vector<MacroParameterReference> macro_parameters;
+	std::vector<MacroParameterReference> macro_parameters;
 	absl::flat_hash_map<std::tuple<uint32_t, uint32_t, uint32_t>, uint32_t> macro_places;
 	idx_t macro_type_probing = 0;
 	idx_t relation_references = 0;
@@ -288,16 +293,16 @@ struct GlobalBinderState {
 	BindingMode mode = BindingMode::STANDARD_BINDING;
 	bool ignore_expression_errors = false;
 	//! Table names extracted for BindingMode::EXTRACT_NAMES or BindingMode::EXTRACT_QUALIFIED_NAMES.
-	unordered_set<string> table_names;
+	irs::containers::NodeHashSet<std::string> table_names;
 	//! Replacement Scans extracted for BindingMode::EXTRACT_REPLACEMENT_SCANS
-	identifier_map_t<unique_ptr<TableRef>> replacement_scans;
+	identifier_map_t<std::unique_ptr<TableRef>> replacement_scans;
 	//! Using column sets
-	vector<unique_ptr<UsingColumnSet>> using_column_sets;
+	std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
 	//! The set of parameter expressions bound by this binder
 	optional_ptr<BoundParameterMap> parameters;
 	//! Tables whose triggers have already been expanded in this query (recursion detection)
 	reference_set_t<TableCatalogEntry> trigger_expanded_tables;
-	reference_map_t<QueryNode, vector<Identifier>> trigger_bases;
+	reference_map_t<QueryNode, std::vector<Identifier>> trigger_bases;
 	//! Set during CREATE TRIGGER body validation to detect self-recursive writes
 	optional_ptr<TableCatalogEntry> trigger_creation_table;
 	//! Name of the trigger being created (for error messages)
@@ -310,22 +315,22 @@ struct GlobalBinderState {
   tables and columns in the catalog. In the process, it also resolves types of
   all expressions.
 */
-class Binder : public enable_shared_from_this<Binder> {
+class Binder : public std::enable_shared_from_this<Binder> {
 	friend class ColumnQualifier;
 	friend class ExpressionBinder;
 	friend class RecursiveDependentJoinPlanner;
 
 public:
-	DUCKDB_API static shared_ptr<Binder> CreateBinder(ClientContext &context, optional_ptr<Binder> parent = nullptr,
+	DUCKDB_API static std::shared_ptr<Binder> CreateBinder(ClientContext &context, optional_ptr<Binder> parent = nullptr,
 	                                                  BinderType binder_type = BinderType::REGULAR_BINDER);
-	static vector<QualifiedName> TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table);
+	static std::vector<QualifiedName> TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table);
 	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
 	                                 const IdentifierEquality &equals);
 	static Identifier FreeSequenceName(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                   const Identifier &table, const Identifier &column);
-	static string SequenceText(const QualifiedName &name);
+	static std::string SequenceText(const QualifiedName &name);
 	//! Returns the correlated-column scope name for a given event type ("new" for INSERT, "old" for DELETE).
-	static string RowScopeName(TriggerEventType event_type);
+	static std::string RowScopeName(TriggerEventType event_type);
 
 	//! The client context
 	ClientContext &context;
@@ -339,13 +344,13 @@ public:
 	//! Macro parameter bindings (if any)
 	optional_ptr<DummyBinding> macro_binding;
 
-	unordered_map<TableIndex, LogicalOperator *> recursive_ctes;
+	irs::containers::NodeHashMap<TableIndex, LogicalOperator *> recursive_ctes;
 
 public:
 	//! Whether the expression is COUNT(tbl.*)
 	static bool IsQualifiedCountStar(const ParsedExpression &expr);
 	//! Rewrites COUNT(tbl.*) into a COUNT that skips the rows NULL-extended by an outer join, or returns nullptr
-	unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(const ParsedExpression &expr);
+	std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(const ParsedExpression &expr);
 
 public:
 	DUCKDB_API BoundStatement Bind(SQLStatement &statement);
@@ -356,32 +361,34 @@ public:
 	void CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, CopyInfo &info);
 	identifier_map_t<CopyOption> GetFullCopyOptionsList(const CopyFunction &function, CopyOptionMode mode);
 
-	unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(unique_ptr<CreateInfo> info);
-	unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
-	unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
-	                                                     vector<unique_ptr<Expression>> &bound_defaults,
+	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
-	static unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(unique_ptr<CreateInfo> info,
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
+	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
 	//! The lone LOGICAL_GET reached through identity projections, or nullptr if `op` is not a bare
 	//! table-function passthrough.
 	static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(LogicalOperator &op);
 
-	vector<unique_ptr<BoundConstraint>> BindConstraints(const vector<unique_ptr<Constraint>> &constraints,
+	std::vector<std::unique_ptr<BoundConstraint>> BindConstraints(const std::vector<std::unique_ptr<Constraint>> &constraints,
 	                                                    const Identifier &table_name, const ColumnList &columns);
-	vector<unique_ptr<BoundConstraint>> BindConstraints(const TableCatalogEntry &table);
-	vector<unique_ptr<BoundConstraint>> BindNewConstraints(BoundCreateTableInfo &info);
+	std::vector<std::unique_ptr<BoundConstraint>> BindConstraints(const TableCatalogEntry &table);
+	std::vector<std::unique_ptr<BoundConstraint>> BindNewConstraints(BoundCreateTableInfo &info);
 	//! A binder that binds the expressions of a table in this schema
-	static shared_ptr<Binder> CreateTableBinder(ClientContext &context, const SchemaCatalogEntry &schema,
+	static std::shared_ptr<Binder> CreateTableBinder(ClientContext &context, const SchemaCatalogEntry &schema,
 	                                            optional_ptr<Binder> parent = nullptr);
 	//! A copy of a table's expression to bind inside another statement: its names mean there what they mean in
 	//! the table
-	static unique_ptr<ParsedExpression> QualifiedGeneratedExpression(ClientContext &context,
+	static std::unique_ptr<ParsedExpression> QualifiedGeneratedExpression(ClientContext &context,
 	                                                                 const TableCatalogEntry &table,
 	                                                                 const ColumnDefinition &column);
-	static unique_ptr<ParsedExpression> QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
+	static std::unique_ptr<ParsedExpression> QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
 	                                                          const ColumnDefinition &column);
 	//! Fails when a name in the table's expressions would resolve differently once the table is in the target schema
 	static void VerifyMovedTableExpressions(ClientContext &context, TableCatalogEntry &table,
@@ -390,20 +397,26 @@ public:
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpression &expression);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ColumnDefinition &column);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, CreateTableInfo &info);
-	unique_ptr<BoundConstraint> BindConstraint(const Constraint &constraint, const Identifier &table,
+	void QualifyUserFunctions(const SchemaCatalogEntry &home, DomainInfo &info);
+	void BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain_name, DomainInfo &info,
+	                    const LogicalType &base_type, LogicalDependencyList &dependencies);
+	static std::vector<std::unique_ptr<BoundConstraint>>
+	BindDomainConstraints(ClientContext &context, const SchemaCatalogEntry &schema, const Identifier &domain_name,
+	                      const DomainInfo &info, const LogicalType &value_type);
+	std::unique_ptr<BoundConstraint> BindConstraint(const Constraint &constraint, const Identifier &table,
 	                                           const ColumnList &columns);
-	unique_ptr<BoundConstraint> BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
+	std::unique_ptr<BoundConstraint> BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
 	                                                 const ColumnList &columns);
 
-	BoundStatement BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry, unique_ptr<AlterInfo> alter_info);
+	BoundStatement BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry, std::unique_ptr<AlterInfo> alter_info);
 
 	void SetCatalogLookupCallback(catalog_entry_callback_t callback);
 	void BindCreateViewInfo(CreateViewInfo &base);
 	static void BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
 	                     const Identifier &catalog_name, const Identifier &schema_name,
-	                     optional_ptr<LogicalDependencyList> dependencies, optional_ptr<vector<NameBinding>> resolved,
-	                     bool as_owner, const vector<Identifier> &aliases, vector<LogicalType> &result_types,
-	                     vector<Identifier> &result_names);
+	                     optional_ptr<LogicalDependencyList> dependencies, optional_ptr<std::vector<NameBinding>> resolved,
+	                     bool as_owner, const std::vector<Identifier> &aliases, std::vector<LogicalType> &result_types,
+	                     std::vector<Identifier> &result_names);
 
 	void SearchSchema(CreateInfo &info);
 	static QualifiedName ResolveCatalog(CatalogEntryRetriever &retriever, const QualifiedName &name,
@@ -422,9 +435,9 @@ public:
 	SchemaCatalogEntry &BindCreateFunctionInfo(CreateInfo &info);
 	SchemaCatalogEntry &BindCreateTriggerInfo(CreateTriggerInfo &info);
 	SchemaCatalogEntry &BindCreateJobInfo(CreateJobInfo &info);
-	void BindJobSchedule(JobSchedule &schedule, unique_ptr<JobScheduleInfo> &parsed_schedule);
+	void BindJobSchedule(JobSchedule &schedule, std::unique_ptr<JobScheduleInfo> &parsed_schedule);
 
-	unique_ptr<BoundPragmaInfo> BindPragma(PragmaInfo &info, QueryErrorContext error_context);
+	std::unique_ptr<BoundPragmaInfo> BindPragma(PragmaInfo &info, QueryErrorContext error_context);
 
 	BoundStatement Bind(TableRef &ref);
 
@@ -448,7 +461,7 @@ public:
 	const RoleAccess &ActsAs() const;
 	const RoleAccess &Role() const;
 	optional_idx BoundRole() const;
-	shared_ptr<const vector<CatalogSearchEntry>> BoundSearchPath() const;
+	std::shared_ptr<const std::vector<CatalogSearchEntry>> BoundSearchPath() const;
 	const RoleAccess &FunctionBodyRole(optional_idx owner, const CatalogEntry &routine);
 	void BindAsFunctionBody(const RoleAccess &role);
 	void BindUnchecked();
@@ -456,10 +469,10 @@ public:
 	void Execute(const CatalogEntry &function);
 	void Execute(const MacroCatalogEntry &function, const MacroFunction &overload);
 	void RequireIndexCalls(TableCatalogEntry &table, const RelationChecks &checks,
-	                       optional_ptr<const vector<PhysicalIndex>> changed);
+	                       optional_ptr<const std::vector<PhysicalIndex>> changed);
 	void RequirePlacement(Catalog &catalog, const CreateInfo &info, optional_ptr<const CatalogEntry> indexed);
-	bool OwnsSearchPath(const vector<string> &config, const Catalog &catalog, optional_idx owner);
-	void UseFunctionSearchPath(const vector<string> &config, const Catalog &catalog,
+	bool OwnsSearchPath(const std::vector<std::string> &config, const Catalog &catalog, optional_idx owner);
+	void UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog,
 	                           const CatalogEntryRetriever &caller);
 	void BindAsTriggerBody(const TriggerCatalogEntry &trigger);
 	BoundStatement BindTarget(TableRef &ref, TableRefUse use, AclMode target = AclMode::NoRights);
@@ -487,10 +500,10 @@ public:
 	optional_ptr<CatalogEntry> BindRoutine(const QualifiedName &name, RoutineReference &routine, AclMode use,
 	                                       OnEntryNotFound if_not_found, CatalogType type = CatalogType::MACRO_ENTRY,
 	                                       bool every_overload = false, bool named_by_statement = false);
-	void BindOwnedBy(const vector<Identifier> &path, const Catalog &catalog, const vector<Identifier> &schema_path);
+	void BindOwnedBy(const std::vector<Identifier> &path, const Catalog &catalog, const std::vector<Identifier> &schema_path);
 	optional_ptr<RoleEntry> BindRole(const RoleSpec &role,
 	                                 OnEntryNotFound if_not_found = OnEntryNotFound::THROW_EXCEPTION);
-	string RoleName(idx_t role);
+	std::string RoleName(idx_t role);
 	static void RequireUserSchema(const SchemaCatalogEntry &schema, const Identifier &name);
 	void RequireParentCreate(SchemaCatalogEntry &schema);
 	static void RefuseSystemTablespace(const CatalogEntry &entry);
@@ -512,31 +525,31 @@ public:
 	void FinishSubqueryBind();
 
 	//! The scopes enclosing this binder, stored outermost first
-	const vector<reference<ExpressionBinder>> &GetEnclosingScopes() const;
+	const std::vector<std::reference_wrapper<ExpressionBinder>> &GetEnclosingScopes() const;
 	//! Add an enclosing scope that expressions bound by this binder can resolve against
 	void PushScope(ExpressionBinder &binder);
 	//! Remove the innermost enclosing scope
 	void PopScope();
 	//! Remove and return the scopes added since the chain had `count` entries
-	vector<reference<ExpressionBinder>> SaveScopesAfter(idx_t count);
+	std::vector<std::reference_wrapper<ExpressionBinder>> SaveScopesAfter(idx_t count);
 	//! Restore scopes previously removed by SaveScopesAfter
-	void RestoreScopes(const vector<reference<ExpressionBinder>> &scopes);
+	void RestoreScopes(const std::vector<std::reference_wrapper<ExpressionBinder>> &scopes);
 
 	void MergeCorrelatedColumns(CorrelatedColumns &other);
 	//! Add a correlated column to this binder (if it does not exist)
 	void AddCorrelatedColumn(const CorrelatedColumnInfo &info);
 
-	unique_ptr<LogicalOperator> BindUpdateSet(LogicalOperator &op, unique_ptr<LogicalOperator> root,
+	std::unique_ptr<LogicalOperator> BindUpdateSet(LogicalOperator &op, std::unique_ptr<LogicalOperator> root,
 	                                          UpdateSetInfo &set_info, TableCatalogEntry &table,
 	                                          const RelationChecks &target,
-	                                          const vector<unique_ptr<Expression>> &bound_defaults,
-	                                          vector<PhysicalIndex> &columns,
+	                                          const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+	                                          std::vector<PhysicalIndex> &columns,
 	                                          bool prioritize_table_when_binding = false);
-	void BindUpdateSet(TableIndex proj_index, unique_ptr<LogicalOperator> &root, UpdateSetInfo &set_info,
-	                   TableCatalogEntry &table, const RelationChecks &target, vector<PhysicalIndex> &columns,
-	                   const vector<unique_ptr<Expression>> &bound_defaults,
-	                   vector<unique_ptr<Expression>> &update_expressions,
-	                   vector<unique_ptr<Expression>> &projection_expressions,
+	void BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperator> &root, UpdateSetInfo &set_info,
+	                   TableCatalogEntry &table, const RelationChecks &target, std::vector<PhysicalIndex> &columns,
+	                   const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+	                   std::vector<std::unique_ptr<Expression>> &update_expressions,
+	                   std::vector<std::unique_ptr<Expression>> &projection_expressions,
 	                   bool prioritize_table_when_binding = false);
 
 	void BindVacuumTable(LogicalVacuum &vacuum);
@@ -562,8 +575,8 @@ public:
 
 	void SetBindingMode(BindingMode mode);
 	BindingMode GetBindingMode();
-	void AddTableName(string table_name);
-	void AddReplacementScan(const Identifier &table_name, unique_ptr<TableRef> replacement);
+	void AddTableName(std::string table_name);
+	void AddReplacementScan(const Identifier &table_name, std::unique_ptr<TableRef> replacement);
 	CatalogEntryRetriever &EntryRetriever() {
 		return entry_retriever;
 	}
@@ -572,42 +585,38 @@ public:
 	//! Returns a ColumnRefExpression after it was resolved (i.e. past the STAR expression/USING clauses)
 	static optional_ptr<ParsedExpression> GetResolvedColumnExpression(ParsedExpression &root_expr);
 
-	void SetCanContainNulls(bool can_contain_nulls);
-	bool CanContainNulls() const;
 	void SetAlwaysRequireRebind();
 	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
 	bool IsInsideSubquery() const;
 
 	StatementProperties &GetStatementProperties();
-	static void ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_ptr<ParsedExpression> &replacement);
-	static string ReplaceColumnsAlias(const string &alias, const string &column_name,
+	static void ReplaceStarExpression(std::unique_ptr<ParsedExpression> &expr, std::unique_ptr<ParsedExpression> &replacement);
+	static std::string ReplaceColumnsAlias(std::string_view alias, const std::string &column_name,
 	                                  optional_ptr<duckdb_re2::RE2> regex);
 
-	unique_ptr<LogicalOperator> UnionOperators(vector<unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
+	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 
-	void BindDefaultValue(const ColumnDefinition &column, vector<unique_ptr<Expression>> &bound_defaults,
+	void BindDefaultValue(const ColumnDefinition &column, std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                      const SchemaCatalogEntry &schema);
-	unique_ptr<ParsedExpression> GetSQLValueFunction(const Identifier &column_name);
+	std::unique_ptr<ParsedExpression> GetSQLValueFunction(const Identifier &column_name);
 
 private:
 	//! The parent binder (if any)
-	shared_ptr<Binder> parent;
+	std::shared_ptr<Binder> parent;
 	//! What kind of node we are binding using this binder
 	BinderType binder_type = BinderType::REGULAR_BINDER;
 	//! Global binder state
-	shared_ptr<GlobalBinderState> global_binder_state;
+	std::shared_ptr<GlobalBinderState> global_binder_state;
 	//! Active binders
-	vector<reference<ExpressionBinder>> active_binders;
+	std::vector<std::reference_wrapper<ExpressionBinder>> active_binders;
 	//! Whether or not outside dependent joins have been planned and flattened
 	bool is_outside_flattened = true;
-	//! LEGACY: Whether or not the binder can contain NULLs as the root of expressions
-	bool legacy_can_contain_nulls = false;
 	//! Whether this binder is inside a subquery boundary
 	bool inside_subquery = false;
 	//! Whether procedure calls are allowed (set by CALL statement binding)
@@ -622,25 +631,25 @@ private:
 	struct CTEChain {
 		explicit CTEChain(Binder &root_p) : root(root_p) {
 		}
-		reference<Binder> root;
-		absl::flat_hash_map<Identifier, absl::InlinedVector<pair<idx_t, reference<CTEBinding>>, 1>,
+		std::reference_wrapper<Binder> root;
+		absl::flat_hash_map<Identifier, absl::InlinedVector<std::pair<idx_t, std::reference_wrapper<CTEBinding>>, 1>,
 		                    IdentifierHashFunction, IdentifierEquality>
 		    bindings;
 	};
-	shared_ptr<CTEChain> cte_chain;
+	std::shared_ptr<CTEChain> cte_chain;
 	idx_t cte_chain_position = 0;
 
 private:
 	//! Bind the expressions of generated columns to check for errors
 	void BindGeneratedColumns(BoundCreateTableInfo &info, bool creates);
 	//! Bind the default values of the columns of a table
-	void BindDefaultValues(const ColumnList &columns, vector<unique_ptr<Expression>> &bound_defaults,
+	void BindDefaultValues(const ColumnList &columns, std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                       const SchemaCatalogEntry &schema,
 	                       const std::function<bool(const ColumnDefinition &)> &evaluated = nullptr);
-	void BindDefaultValues(const TableCatalogEntry &table, vector<unique_ptr<Expression>> &bound_defaults,
+	void BindDefaultValues(const TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                       const std::function<bool(const ColumnDefinition &)> &evaluated = nullptr);
 	//! Bind a limit value (LIMIT or OFFSET)
-	BoundLimitNode BindLimitValue(OrderBinder &order_binder, unique_ptr<ParsedExpression> limit_val,
+	BoundLimitNode BindLimitValue(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> limit_val,
 	                              LimitValueType value_type, bool is_offset);
 
 	//! Move correlated expressions from the child binder to this binder
@@ -657,13 +666,18 @@ private:
 	BoundStatement Bind(CreateStatement &stmt);
 	BoundStatement Bind(DropStatement &stmt);
 	BoundStatement Bind(AlterStatement &stmt);
-	unique_ptr<LogicalOperator> BindAlter(unique_ptr<AlterInfo> &info);
+	std::unique_ptr<LogicalOperator> BindAlter(std::unique_ptr<AlterInfo> &info);
 	BoundStatement Bind(PrepareStatement &stmt);
 	BoundStatement Bind(ExecuteStatement &stmt);
 	BoundStatement Bind(TransactionStatement &stmt);
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
+	BoundStatement BindVacuumMaintenance(VacuumStatement &stmt);
+	BoundStatement Bind(ReindexStatement &stmt);
+	BoundStatement Bind(DiscardStatement &stmt);
+	BoundStatement Bind(CheckpointStatement &stmt);
+	BoundStatement Bind(ExecuteJobStatement &stmt);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);
@@ -678,10 +692,10 @@ private:
 	BoundStatement Bind(DisconnectStatement &stmt);
 	BoundStatement Bind(ExternalResourceStatement &stmt);
 	//! Bind + constant-fold a single EXTERNAL RESOURCE expression (a create param, or the REGISTER handle).
-	Value BindExternalResourceValue(unique_ptr<ParsedExpression> &expr);
+	Value BindExternalResourceValue(std::unique_ptr<ParsedExpression> &expr);
 	//! Bind + constant-fold the create params of an EXTERNAL RESOURCE statement or clause.
-	void BindExternalResourceParams(case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_params,
-	                                unordered_map<string, Value> &params);
+	void BindExternalResourceParams(case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_params,
+	                                irs::containers::NodeHashMap<std::string, Value> &params);
 	//! Bind the `ATTACH/CONNECT TO EXTERNAL RESOURCE ...` clause. Shared by ATTACH and CONNECT.
 	void BindExternalResource(ExternalResourceOptions &external_resource);
 
@@ -692,26 +706,26 @@ private:
 	bool BindDropCatalogLevel(const DropInfo &info, const ObjectReference &object);
 	bool BindAlterPermissions(AlterPermissionsInfo &info, StatementProperties &properties);
 	void ResolveOwned(AlterOwnedInfo &info);
-	void BindRowIdColumns(TableCatalogEntry &table, LogicalGet &get, vector<unique_ptr<Expression>> &expressions);
+	void BindRowIdColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<std::unique_ptr<Expression>> &expressions);
 	//! Append references to the scanned pre-update (OLD) value of every physical column, in table order, to the
 	//! UPDATE child projection (before rowid). Records the input-chunk offset of the OLD block on the update.
 	void BindOldRowCapture(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj, LogicalUpdate &update);
 	//! Build a mapping from storage column index to scan chunk index for RETURNING.
 	//! Ensures all physical columns are present in the scan.
 	//! return_columns[storage_idx] = scan_chunk_idx
-	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns);
+	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns);
 	//! Overload for MERGE INTO: also creates projection expressions and maps to projection indices
 	//! return_columns[storage_idx] = projection_expr_idx
-	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns,
-	                                vector<unique_ptr<Expression>> &projection_expressions,
+	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns,
+	                                std::vector<std::unique_ptr<Expression>> &projection_expressions,
 	                                LogicalOperator &target_binding);
-	BoundStatement BindReturning(QueryNode &node, vector<unique_ptr<ParsedExpression>> returning_list,
+	BoundStatement BindReturning(QueryNode &node, std::vector<std::unique_ptr<ParsedExpression>> returning_list,
 	                             TableCatalogEntry &table, const RelationChecks &target, const Identifier &alias,
-	                             TableIndex update_table_index, unique_ptr<LogicalOperator> child_operator,
+	                             TableIndex update_table_index, std::unique_ptr<LogicalOperator> child_operator,
 	                             virtual_column_map_t virtual_columns = virtual_column_map_t(),
-	                             optional_ptr<vector<column_t>> bound_virtual_columns = nullptr);
+	                             optional_ptr<std::vector<column_t>> bound_virtual_columns = nullptr);
 
-	unique_ptr<QueryNode> BindTableMacro(FunctionExpression &function, MacroCatalogEntry &macro_func, idx_t depth,
+	std::unique_ptr<QueryNode> BindTableMacro(FunctionExpression &function, MacroCatalogEntry &macro_func, idx_t depth,
 	                                     optional_ptr<MacroFunction> &definition, BodyScope &scope);
 
 	BoundStatement BindCTE(const Identifier &ctename, CommonTableExpressionInfo &info);
@@ -721,37 +735,37 @@ private:
 	BoundStatement BindNode(RecursiveCTENode &node);
 	BoundStatement BindNode(QueryNode &node);
 	BoundStatement BindNode(InsertQueryNode &node);
-	vector<const_reference<TriggerCatalogEntry>> FiringTriggers(TableCatalogEntry &table, TriggerTiming timing,
+	std::vector<std::reference_wrapper<const TriggerCatalogEntry>> FiringTriggers(TableCatalogEntry &table, TriggerTiming timing,
 	                                                            TriggerEventType event_type, TriggerForEach for_each);
-	unique_ptr<BoundStatement> TryExpandTriggers(QueryNode &node, TableCatalogEntry &table,
+	std::unique_ptr<BoundStatement> TryExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	                                             TriggerEventType event_type);
 	BoundStatement ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
-	                              const vector<const_reference<TriggerCatalogEntry>> &before_triggers,
-	                              const vector<const_reference<TriggerCatalogEntry>> &after_triggers);
-	unique_ptr<BoundStatement> TryExpandRowTriggers(QueryNode &node,
-	                                                vector<unique_ptr<ParsedExpression>> &returning_list,
+	                              const std::vector<std::reference_wrapper<const TriggerCatalogEntry>> &before_triggers,
+	                              const std::vector<std::reference_wrapper<const TriggerCatalogEntry>> &after_triggers);
+	std::unique_ptr<BoundStatement> TryExpandRowTriggers(QueryNode &node,
+	                                                std::vector<std::unique_ptr<ParsedExpression>> &returning_list,
 	                                                TableCatalogEntry &table, TriggerEventType event_type);
-	BoundStatement ExpandRowTriggers(QueryNode &node, vector<unique_ptr<ParsedExpression>> &returning_list,
+	BoundStatement ExpandRowTriggers(QueryNode &node, std::vector<std::unique_ptr<ParsedExpression>> &returning_list,
 	                                 const TableCatalogEntry &table,
-	                                 const vector<const_reference<TriggerCatalogEntry>> &triggers,
+	                                 const std::vector<std::reference_wrapper<const TriggerCatalogEntry>> &triggers,
 	                                 TriggerEventType event_type);
-	BoundStatement BindTriggerChain(QueryNode &chain, QueryNode &base, vector<Identifier> old_capture_names);
+	BoundStatement BindTriggerChain(QueryNode &chain, QueryNode &base, std::vector<Identifier> old_capture_names);
 	//! Registers a row scope binding (named "new" for INSERT, "old" for DELETE) so child binders resolve
 	//! NEW.col / OLD.col at depth=1. The returned binder is pushed as an enclosing scope.
 	//! The caller must keep it alive until the matching pop_back().
-	unique_ptr<ExpressionBinder> SetupRowScope(TableIndex table_index, const vector<Identifier> &col_names,
-	                                           const vector<LogicalType> &col_types, const string &scope_name);
+	std::unique_ptr<ExpressionBinder> SetupRowScope(TableIndex table_index, const std::vector<Identifier> &col_names,
+	                                           const std::vector<LogicalType> &col_types, const std::string &scope_name);
 	BoundStatement BindNode(UpdateQueryNode &node);
 	BoundStatement BindNode(DeleteQueryNode &node);
 	void VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table);
 	BoundStatement BindNode(MergeQueryNode &node, bool inserts_checked = false);
 	BoundStatement BindNode(CopyQueryNode &node);
 
-	unique_ptr<LogicalOperator> VisitQueryNode(BoundQueryNode &node, unique_ptr<LogicalOperator> root);
-	unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
-	unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, unique_ptr<LogicalOperator> root);
-	unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);
-	unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode &node);
+	std::unique_ptr<LogicalOperator> VisitQueryNode(BoundQueryNode &node, std::unique_ptr<LogicalOperator> root);
+	std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
+	std::unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> root);
+	std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);
+	std::unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode &node);
 
 	void BuildUnionByNameInfo(BoundSetOperationNode &result);
 
@@ -770,68 +784,67 @@ private:
 	BoundStatement Bind(PivotRef &expr);
 	BoundStatement Bind(ShowRef &ref);
 
-	unique_ptr<SelectNode> BindPivot(PivotRef &expr, vector<unique_ptr<ParsedExpression>> all_columns);
-	unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
-	                                   vector<unique_ptr<ParsedExpression>> all_columns,
-	                                   unique_ptr<ParsedExpression> &where_clause);
+	std::unique_ptr<SelectNode> BindPivot(PivotRef &expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
+	std::unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
+	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	BoundStatement BindBoundPivot(PivotRef &expr);
-	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, vector<UnpivotEntry> &unpivot_entries);
-	void ExtractUnpivotColumnName(ParsedExpression &expr, vector<Identifier> &result);
+	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
+	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);
 
-	unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
+	std::unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
 
 	bool BindTableFunctionParameters(TableFunctionCatalogEntry &table_function,
-	                                 vector<unique_ptr<ParsedExpression>> &expressions,
-	                                 vector<unique_ptr<Expression>> &positional_arguments,
-	                                 vector<pair<Identifier, unique_ptr<Expression>>> &named_arguments,
+	                                 std::vector<std::unique_ptr<ParsedExpression>> &expressions,
+	                                 std::vector<std::unique_ptr<Expression>> &positional_arguments,
+	                                 std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> &named_arguments,
 	                                 BoundStatement &subquery, bool &table_in_out, ErrorData &error);
-	void BindTableInTableOutFunction(vector<unique_ptr<ParsedExpression>> &expressions, BoundStatement &subquery);
+	void BindTableInTableOutFunction(std::vector<std::unique_ptr<ParsedExpression>> &expressions, BoundStatement &subquery);
 	BoundStatement BindTableFunctionInternal(BoundTableFunction &table_function, const TableFunctionRef &ref,
-	                                         vector<Value> parameters, named_argument_map_t named_parameters,
-	                                         vector<LogicalType> input_table_types,
-	                                         vector<Identifier> input_table_names,
-	                                         optional_ptr<unique_ptr<LogicalOperator>> input_plan);
+	                                         std::vector<Value> parameters, named_argument_map_t named_parameters,
+	                                         std::vector<LogicalType> input_table_types,
+	                                         std::vector<Identifier> input_table_names,
+	                                         optional_ptr<std::unique_ptr<LogicalOperator>> input_plan);
 
-	unique_ptr<LogicalOperator> CreatePlan(BoundJoinRef &ref);
+	std::unique_ptr<LogicalOperator> CreatePlan(BoundJoinRef &ref);
 
 	BoundStatement BindCopyFrom(CopyStatement &stmt, const CopyFunction &function);
 
 	void PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, BoundQueryNode &result);
-	void BindModifiers(BoundQueryNode &result, TableIndex table_index, const vector<Identifier> &names,
-	                   const vector<LogicalType> &sql_types, const SelectBindState &bind_state);
+	void BindModifiers(BoundQueryNode &result, TableIndex table_index, const std::vector<Identifier> &names,
+	                   const std::vector<LogicalType> &sql_types, const SelectBindState &bind_state);
 
-	unique_ptr<BoundResultModifier> BindLimit(OrderBinder &order_binder, LimitModifier &limit_mod);
-	unique_ptr<Expression> BindOrderExpression(OrderBinder &order_binder, unique_ptr<ParsedExpression> expr);
+	std::unique_ptr<BoundResultModifier> BindLimit(OrderBinder &order_binder, LimitModifier &limit_mod);
+	std::unique_ptr<Expression> BindOrderExpression(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> expr);
 
-	unique_ptr<LogicalOperator> PlanFilter(unique_ptr<Expression> condition, unique_ptr<LogicalOperator> root);
+	std::unique_ptr<LogicalOperator> PlanFilter(std::unique_ptr<Expression> condition, std::unique_ptr<LogicalOperator> root);
 
-	void PlanSubqueries(unique_ptr<Expression> &expr, unique_ptr<LogicalOperator> &root);
-	unique_ptr<Expression> PlanSubquery(BoundSubqueryExpression &expr, unique_ptr<LogicalOperator> &root);
-	unique_ptr<LogicalOperator> PlanLateralJoin(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right,
+	void PlanSubqueries(std::unique_ptr<Expression> &expr, std::unique_ptr<LogicalOperator> &root);
+	std::unique_ptr<Expression> PlanSubquery(BoundSubqueryExpression &expr, std::unique_ptr<LogicalOperator> &root);
+	std::unique_ptr<LogicalOperator> PlanLateralJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
 	                                            CorrelatedColumns &correlated_columns,
 	                                            JoinType join_type = JoinType::INNER,
-	                                            unique_ptr<Expression> condition = nullptr);
+	                                            std::unique_ptr<Expression> condition = nullptr);
 
-	unique_ptr<LogicalOperator> CastLogicalOperatorToTypes(const vector<LogicalType> &source_types,
-	                                                       const vector<LogicalType> &target_types,
-	                                                       unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> CastLogicalOperatorToTypes(const std::vector<LogicalType> &source_types,
+	                                                       const std::vector<LogicalType> &target_types,
+	                                                       std::unique_ptr<LogicalOperator> op);
 
-	BindingAlias FindBinding(const Identifier &using_column, const string &join_side);
-	bool TryFindBinding(const Identifier &using_column, const string &join_side, BindingAlias &result);
+	BindingAlias FindBinding(const Identifier &using_column, const std::string &join_side);
+	bool TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result);
 
-	void AddUsingBindingSet(unique_ptr<UsingColumnSet> set);
+	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 	BindingAlias RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
-	                                  const Identifier &column_name, const string &join_side);
+	                                  const Identifier &column_name, const std::string &join_side);
 
-	void ExpandStarExpressions(vector<unique_ptr<ParsedExpression>> &select_list,
-	                           vector<unique_ptr<ParsedExpression>> &new_select_list);
-	void ExpandStarExpression(unique_ptr<ParsedExpression> expr, vector<unique_ptr<ParsedExpression>> &new_select_list);
-	StarExpressionType FindStarExpression(unique_ptr<ParsedExpression> &expr, StarExpression **star, bool is_root,
+	void ExpandStarExpressions(std::vector<std::unique_ptr<ParsedExpression>> &select_list,
+	                           std::vector<std::unique_ptr<ParsedExpression>> &new_select_list);
+	void ExpandStarExpression(std::unique_ptr<ParsedExpression> expr, std::vector<std::unique_ptr<ParsedExpression>> &new_select_list);
+	StarExpressionType FindStarExpression(std::unique_ptr<ParsedExpression> &expr, StarExpression **star, bool is_root,
 	                                      bool in_columns);
-	void ReplaceUnpackedStarExpression(unique_ptr<ParsedExpression> &expr,
-	                                   vector<unique_ptr<ParsedExpression>> &replacements, StarExpression &star,
+	void ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression> &expr,
+	                                   std::vector<std::unique_ptr<ParsedExpression>> &replacements, StarExpression &star,
 	                                   optional_ptr<duckdb_re2::RE2> regex);
-	void BindWhereStarExpression(unique_ptr<ParsedExpression> &expr);
+	void BindWhereStarExpression(std::unique_ptr<ParsedExpression> &expr);
 	void NormalizeFilterStarExpression(ParsedExpression &expr);
 	void NormalizeFilterStarExpressions(SelectNode &statement);
 
@@ -844,57 +857,64 @@ private:
 	SchemaCatalogEntry &BindCreateSchema(CreateInfo &info);
 	idx_t MergeMacroOverloads(CreateInfo &info);
 
-	vector<CatalogSearchEntry> GetSearchPath(const Catalog &catalog, const Identifier &schema_name,
+	std::vector<CatalogSearchEntry> GetSearchPath(const Catalog &catalog, const Identifier &schema_name,
 	                                         bool default_schema_precedence = false);
 
 	BoundStatement BindSelectNode(SelectNode &statement, BoundStatement from_table);
 
-	unique_ptr<LogicalOperator> BindCopyDatabaseSchema(Catalog &source_catalog, const Identifier &target_database_name);
-	unique_ptr<LogicalOperator> BindCopyDatabaseData(Catalog &source_catalog, const Identifier &target_database_name);
+	std::unique_ptr<LogicalOperator> BindCopyDatabaseSchema(Catalog &source_catalog, const Identifier &target_database_name);
+	std::unique_ptr<LogicalOperator> BindCopyDatabaseData(Catalog &source_catalog, const Identifier &target_database_name);
 
 	BoundStatement BindDescribeQuery(ShowRef &ref);
 	BoundStatement BindDescribeTable(ShowRef &ref);
 	//! Describes a ShowRef target: its query if it has one, otherwise the named table
 	BoundStatement BindDescribe(ShowRef &ref);
-	//! Binds the Postgres-style "SHOW name" (settings-first, with a deprecated table/query describe fallback)
 	BoundStatement BindShow(ShowRef &ref);
-	//! Binds "SHOW name" to the value of the setting "name", returns false if no such setting exists
-	bool TryBindShowSetting(ShowRef &ref, BoundStatement &result);
 	BoundStatement BindShowSetting(const Identifier &setting_name);
 	BoundStatement BindSummarize(ShowRef &ref);
 
-	void BindInsertColumnList(TableCatalogEntry &table, vector<Identifier> &columns, bool default_values,
-	                          vector<LogicalIndex> &named_column_map, vector<LogicalType> &expected_types,
+	void BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
+	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
-	void TryReplaceDefaultExpression(unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
+	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
 	                                 const ColumnDefinition &column);
+	//! Unmaps the columns that are DEFAULT in every row, if the server fills them in
+	static void OmitRemoteDefaults(const TableCatalogEntry &table, const std::vector<LogicalIndex> &named_column_map,
+	                               std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
+	//! Drops the values of the unmapped columns and returns the mapped ones
+	static std::vector<PhysicalIndex> EraseOmitted(const IndexVector<idx_t, PhysicalIndex> &column_index_map,
+	                                               std::vector<std::unique_ptr<Expression>> &values);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
 	                               optional_ptr<ExpressionListRef> values_list,
-	                               const vector<LogicalIndex> &named_column_map);
+	                               const std::vector<LogicalIndex> &named_column_map,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
-	unique_ptr<LogicalOperator> ResolveInputProjection(LogicalInsert &insert,
+	std::unique_ptr<LogicalOperator> ResolveInputProjection(LogicalInsert &insert,
 	                                                   const IndexVector<idx_t, PhysicalIndex> &column_index_map,
-	                                                   unique_ptr<LogicalOperator> root,
-	                                                   const vector<LogicalType> &source_types);
+	                                                   std::unique_ptr<LogicalOperator> root,
+	                                                   const std::vector<LogicalType> &source_types);
 	//! Expand a stored generated column's expression into a self-contained parsed expression by inlining every
 	//! reference to another generated column, so chains resolve without an ordering pass.
-	void ExpandStoredGeneratedExpression(unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table);
+	void ExpandStoredGeneratedExpression(std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table);
 	//! As above, but `substitute` may also replace a reference with a caller-supplied value (the assigned value
 	//! in UPDATE); every other reference is left for the caller to bind.
 	void
-	ExpandStoredGeneratedExpression(unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table,
-	                                absl::FunctionRef<unique_ptr<ParsedExpression>(const Identifier &name)> substitute);
+	ExpandStoredGeneratedExpression(std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table,
+	                                absl::FunctionRef<std::unique_ptr<ParsedExpression>(const Identifier &name)> substitute);
 	//! Fill the stored-generated slots of `column_values` (indexed by physical position; non-generated slots
 	//! already filled) by expanding each generated expression and inlining the surrounding value expressions.
-	void ComputeStoredGeneratedColumns(TableCatalogEntry &table, vector<unique_ptr<Expression>> &column_values);
+	void ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &column_values);
 
-	unique_ptr<BoundMergeIntoAction>
+	std::unique_ptr<BoundMergeIntoAction>
 	BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, LogicalGet &get, TableIndex proj_index,
-	                vector<unique_ptr<Expression>> &expressions, MergeIntoAction &action,
-	                const vector<BindingAlias> &source_aliases, const vector<Identifier> &source_names,
+	                std::vector<std::unique_ptr<Expression>> &expressions, MergeIntoAction &action,
+	                const std::vector<BindingAlias> &source_aliases, const std::vector<Identifier> &source_names,
 	                const RelationChecks &target, bool inserts_checked);
 
-	unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table);
+	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
+	                                                 std::unique_ptr<TableRef> source,
+	                                                 const IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);
@@ -902,16 +922,16 @@ private:
 	BoundCTEData PrepareCTE(const Identifier &ctename, CommonTableExpressionInfo &statement, bool continues_chain);
 	BoundStatement FinishCTE(BoundCTEData &bound_cte, BoundStatement child_data);
 
-	shared_ptr<Binder> CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name);
-	static unique_ptr<ParsedExpression> QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
-	                                                           unique_ptr<ParsedExpression> expression);
+	std::shared_ptr<Binder> CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name);
+	static std::unique_ptr<ParsedExpression> QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
+	                                                           std::unique_ptr<ParsedExpression> expression);
 	static void RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
 	                                   const Identifier &target);
 
-	bool DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_ptr<LogicalOperator> &root);
+	bool DebugAggregateStateExportVerify(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> &root);
 
 private:
-	Binder(ClientContext &context, shared_ptr<Binder> parent, BinderType binder_type);
+	Binder(ClientContext &context, std::shared_ptr<Binder> parent, BinderType binder_type);
 };
 
 class BinderScope {
@@ -921,7 +941,7 @@ public:
 	BinderScope(const BinderScope &) = delete;
 	BinderScope &operator=(const BinderScope &) = delete;
 
-	void UseFunctionSearchPath(const vector<string> &config, const Catalog &catalog);
+	void UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog);
 
 private:
 	Binder &binder;

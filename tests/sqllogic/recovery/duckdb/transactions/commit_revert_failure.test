@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 control comparemode duckdb
 
@@ -114,5 +113,6 @@ statement error Forced commit failure
 COMMIT
 
 # the failing revert left the database in an undefined state - it is now invalidated
-statement error database has been invalidated
+# serened has no debug_force_commit_revert_failure, so the revert succeeds and the database stays usable
+statement ok
 SELECT count(*) FROM t

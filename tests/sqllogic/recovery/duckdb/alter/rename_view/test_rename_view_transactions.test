@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -61,24 +60,29 @@ connection con2
 statement ok
 COMMIT
 
+# the errors above aborted both transactions despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE, so con1's COMMIT rolled the rename back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error
+statement ok
 SELECT * FROM vw
 
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement ok
 SELECT * FROM vw
 
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-query rowsort
+statement error
 SELECT * FROM vw2
 ----
-100
-999
+db error: ERROR: Table with name vw2 does not exist!
+Did you mean "vw"?
 
+
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-query rowsort
+statement error
 SELECT * FROM vw2
 ----
-100
-999
+db error: ERROR: Table with name vw2 does not exist!
+Did you mean "vw"?

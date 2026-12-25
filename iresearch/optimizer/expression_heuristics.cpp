@@ -18,7 +18,7 @@ namespace duckdb {
 namespace {
 
 struct ExpressionCosts {
-	unique_ptr<Expression> expr;
+	std::unique_ptr<Expression> expr;
 	idx_t cost;
 
 	bool operator==(const ExpressionCosts &p) const {
@@ -29,8 +29,8 @@ struct ExpressionCosts {
 	}
 };
 
-vector<ExpressionCosts> ReorderAlways(vector<unique_ptr<Expression>> &expressions) {
-	vector<ExpressionCosts> expression_costs;
+std::vector<ExpressionCosts> ReorderAlways(std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::vector<ExpressionCosts> expression_costs;
 	expression_costs.reserve(expressions.size());
 	for (auto &expr : expressions) {
 		expression_costs.push_back({nullptr, ExpressionHeuristics::Cost(*expr)});
@@ -40,8 +40,8 @@ vector<ExpressionCosts> ReorderAlways(vector<unique_ptr<Expression>> &expression
 	return expression_costs;
 }
 
-vector<ExpressionCosts> ReorderSafe(vector<unique_ptr<Expression>> &expressions) {
-	vector<ExpressionCosts> expression_costs;
+std::vector<ExpressionCosts> ReorderSafe(std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::vector<ExpressionCosts> expression_costs;
 	expression_costs.reserve(expressions.size());
 	idx_t block = 0;
 	for (auto &expr : expressions) {
@@ -58,10 +58,10 @@ vector<ExpressionCosts> ReorderSafe(vector<unique_ptr<Expression>> &expressions)
 	return expression_costs;
 }
 
-vector<ExpressionCosts> ReorderFast(vector<unique_ptr<Expression>> &expressions) {
-	vector<idx_t> costs(expressions.size());
-	vector<idx_t> non_failing;
-	vector<pair<idx_t, idx_t>> failing;
+std::vector<ExpressionCosts> ReorderFast(std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::vector<idx_t> costs(expressions.size());
+	std::vector<idx_t> non_failing;
+	std::vector<std::pair<idx_t, idx_t>> failing;
 	idx_t max_cost = 0;
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		costs[i] = ExpressionHeuristics::Cost(*expressions[i]);
@@ -70,12 +70,12 @@ vector<ExpressionCosts> ReorderFast(vector<unique_ptr<Expression>> &expressions)
 			max_cost = 0;
 		} else {
 			non_failing.push_back(i);
-			max_cost = MaxValue(max_cost, costs[i]);
+			max_cost = std::max(max_cost, costs[i]);
 		}
 	}
 	sort(non_failing.begin(), non_failing.end(), [&](idx_t l, idx_t r) { return costs[l] < costs[r]; });
 
-	vector<ExpressionCosts> expression_costs;
+	std::vector<ExpressionCosts> expression_costs;
 	expression_costs.reserve(expressions.size());
 	auto emit = [&](idx_t i) {
 		expression_costs.push_back({std::move(expressions[i]), costs[i]});
@@ -96,7 +96,7 @@ vector<ExpressionCosts> ReorderFast(vector<unique_ptr<Expression>> &expressions)
 
 } // namespace
 
-unique_ptr<LogicalOperator> ExpressionHeuristics::Rewrite(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> ExpressionHeuristics::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	if (Settings::Get<FilterReorderSetting>(optimizer.context) != FilterReorder::NEVER) {
 		VisitOperator(*op);
 	}
@@ -116,19 +116,19 @@ void ExpressionHeuristics::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-unique_ptr<Expression> ExpressionHeuristics::VisitReplace(BoundConjunctionExpression &expr,
-                                                          unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(BoundConjunctionExpression &expr,
+                                                          std::unique_ptr<Expression> *expr_ptr) {
 	ReorderExpressions(expr.GetChildrenMutable());
 	return nullptr;
 }
 
-void ExpressionHeuristics::ReorderExpressions(vector<unique_ptr<Expression>> &expressions) {
+void ExpressionHeuristics::ReorderExpressions(std::vector<std::unique_ptr<Expression>> &expressions) {
 	for (auto &expr : expressions) {
 		if (ExpressionBarrier::Contains(*expr)) {
 			return;
 		}
 	}
-	vector<ExpressionCosts> expression_costs;
+	std::vector<ExpressionCosts> expression_costs;
 	switch (Settings::Get<FilterReorderSetting>(optimizer.context)) {
 	case FilterReorder::NEVER:
 		return;
@@ -337,7 +337,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter &filter) {
 	return Cost(expr);
 }
 
-vector<idx_t> ExpressionHeuristics::GetInitialOrder(const TableFilterSet &table_filters) {
+std::vector<idx_t> ExpressionHeuristics::GetInitialOrder(const TableFilterSet &table_filters) {
 	struct FilterCost {
 		idx_t index;
 		idx_t cost;
@@ -349,7 +349,7 @@ vector<idx_t> ExpressionHeuristics::GetInitialOrder(const TableFilterSet &table_
 			return cost < p.cost;
 		}
 	};
-	vector<FilterCost> filter_costs;
+	std::vector<FilterCost> filter_costs;
 	idx_t filter_index = 0;
 	for (auto &entry : table_filters) {
 		FilterCost cost;
@@ -360,7 +360,7 @@ vector<idx_t> ExpressionHeuristics::GetInitialOrder(const TableFilterSet &table_
 	}
 	// sort by cost and put back in place
 	sort(filter_costs.begin(), filter_costs.end());
-	vector<idx_t> initial_permutation;
+	std::vector<idx_t> initial_permutation;
 	for (idx_t i = 0; i < filter_costs.size(); i++) {
 		initial_permutation.push_back(filter_costs[i].index);
 	}

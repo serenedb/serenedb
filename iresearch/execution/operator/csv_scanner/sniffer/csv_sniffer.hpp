@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/vector.hpp"
+#include <map>
+#include <vector>
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 #include "iresearch/formats/csv_sniff.hpp"
 #include "iresearch/execution/operator/csv_scanner/header_value.hpp"
@@ -20,10 +20,10 @@ namespace duckdb {
 struct DateTimestampSniffing {
 	bool initialized = false;
 	bool had_match = false;
-	vector<string> format;
-	string generated_separator;
-	vector<string> generated;
-	vector<const StrpTimeFormat *> generated_formats;
+	std::vector<std::string> format;
+	std::string generated_separator;
+	std::vector<std::string> generated;
+	std::vector<const StrpTimeFormat *> generated_formats;
 };
 
 struct QuoteEscapeCombination {
@@ -51,20 +51,20 @@ struct DialectCandidates {
 	explicit DialectCandidates(const CSVStateMachineOptions &options);
 
 	//! Static functions to get defaults of the search space
-	static vector<string> GetDefaultDelimiter();
+	static std::vector<std::string> GetDefaultDelimiter();
 	//! Default Quote/Escape combinations in priority order
-	static vector<QuoteEscapeCombination> GetDefaultQuoteEscapeCombination();
+	static std::vector<QuoteEscapeCombination> GetDefaultQuoteEscapeCombination();
 
-	static vector<char> GetDefaultComment();
+	static std::vector<char> GetDefaultComment();
 
-	string Print();
+	std::string Print();
 
 	//! Candidates for the delimiter
-	vector<string> delim_candidates;
+	std::vector<std::string> delim_candidates;
 	//! Candidates for the comment
-	vector<char> comment_candidates;
+	std::vector<char> comment_candidates;
 	//! Candidates for combinations of quotes and escapes
-	vector<QuoteEscapeCombination> quote_escape_candidates;
+	std::vector<QuoteEscapeCombination> quote_escape_candidates;
 };
 
 //! Struct used to know if we have a date or timestamp type already identified in this CSV File
@@ -77,7 +77,7 @@ struct HasType {
 class CSVSniffer {
 public:
 	explicit CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file_options,
-	                    shared_ptr<CSVBufferManager> buffer_manager_p, bool default_null_to_varchar = true);
+	                    std::shared_ptr<CSVBufferManager> buffer_manager_p, bool default_null_to_varchar = true);
 
 	//! Main method that sniffs the CSV file, returns the types, names and options as a result
 	//! CSV Sniffing consists of five steps:
@@ -103,7 +103,7 @@ public:
 	//! If a string_t value can be cast to a type
 	static bool CanYouCastIt(ClientContext &context, const string_t value, const LogicalType &type,
 	                         const DialectOptions &dialect_options, const bool is_null, const char decimal_separator,
-	                         const char thousands_separator, string &number_buffer);
+	                         const char thousands_separator, std::string &number_buffer);
 	static idx_t FirstUncastValue(ClientContext &context, const string_t *values, const ValidityMask &validity,
 	                              idx_t row, idx_t end, const LogicalType &type, const DialectOptions &dialect_options,
 	                              char decimal_separator, char thousands_separator);
@@ -117,23 +117,27 @@ public:
 private:
 	//! If all our candidates failed due to lines being bigger than the max line size.
 	bool all_fail_max_line_size = true;
+	bool best_candidate_is_strict = false;
+	//! If when finding a SQLNULL type in type detection we default it to varchar
+	const bool default_null_to_varchar;
+	//! If the file only has a header
+	bool single_row_file = false;
 	CSVError line_error;
 	//! Highest number of columns found
 	idx_t max_columns_found = 0;
 	idx_t max_columns_found_error = 0;
-	bool best_candidate_is_strict = false;
 	//! Current Candidates being considered
-	vector<unique_ptr<CsvColumnCounter>> candidates;
+	std::vector<std::unique_ptr<CsvColumnCounter>> candidates;
 	//! Reference to original CSV Options, it will be modified as a result of the sniffer.
 	CSVReaderOptions &options;
 	//! The multi-file reader options
 	const MultiFileOptions &file_options;
 	//! Buffer being used on sniffer
-	shared_ptr<CSVBufferManager> buffer_manager;
+	std::shared_ptr<CSVBufferManager> buffer_manager;
 	//! Information regarding columns that were set by user/query
 	SetColumns set_columns;
-	shared_ptr<CSVErrorHandler> error_handler;
-	shared_ptr<CSVErrorHandler> detection_error_handler;
+	std::shared_ptr<CSVErrorHandler> error_handler;
+	std::shared_ptr<CSVErrorHandler> detection_error_handler;
 	//! Number of lines sniffed in this sniffer
 	idx_t lines_sniffed;
 	//! Sets the result options
@@ -146,12 +150,12 @@ private:
 	void DetectDialect();
 	//! Functions called in the main DetectDialect(); function
 	//! 1. Generates the search space candidates for the state machines
-	void GenerateStateMachineSearchSpace(vector<unique_ptr<CsvColumnCounter>> &column_count_scanners,
+	void GenerateStateMachineSearchSpace(std::vector<std::unique_ptr<CsvColumnCounter>> &column_count_scanners,
 	                                     const DialectCandidates &dialect_candidates);
 
 	//! 2. Analyzes if a dialect candidate is a good candidate to be considered, if so, it adds it to the candidates
-	void AnalyzeDialectCandidate(unique_ptr<CsvColumnCounter>, CandidateStats &stats,
-	                             vector<unique_ptr<CsvColumnCounter>> &successful_candidates);
+	void AnalyzeDialectCandidate(std::unique_ptr<CsvColumnCounter>, CandidateStats &stats,
+	                             std::vector<std::unique_ptr<CsvColumnCounter>> &successful_candidates);
 	//! 3. Refine Candidates over remaining chunks
 	void RefineCandidates(CsvCandidateBytes &bytes);
 
@@ -166,66 +170,62 @@ private:
 	void DetectTypes();
 	//! Change the date format for the type to the string
 	//! Try to cast a string value to the specified sql type
-	void SetDateFormat(CSVStateMachine &candidate, const string &format_specifier, const LogicalTypeId &sql_type);
-	const StrpTimeFormat &ParsedDateFormat(const string &format_specifier);
-	void GenerateDateFormats(DateTimestampSniffing &format_candidate, const string &separator, LogicalTypeId sql_type);
+	void SetDateFormat(CSVStateMachine &candidate, const std::string &format_specifier, const LogicalTypeId &sql_type);
+	const StrpTimeFormat &ParsedDateFormat(const std::string &format_specifier);
+	void GenerateDateFormats(DateTimestampSniffing &format_candidate, const std::string &separator, LogicalTypeId sql_type);
 
 	//! Function that initialized the necessary variables used for date and timestamp detection
-	void InitializeDateAndTimeStampDetection(const string &separator, const LogicalType &sql_type);
+	void InitializeDateAndTimeStampDetection(const std::string &separator, const LogicalType &sql_type);
 	//! Sets user defined date and time formats (if any)
 	void SetUserDefinedDateTimeFormat(CSVStateMachine &candidate);
 	//! Functions that performs detection for date and timestamp formats
-	void DetectDateAndTimeStampFormats(CSVStateMachine &candidate, const LogicalType &sql_type, const string &separator,
+	void DetectDateAndTimeStampFormats(CSVStateMachine &candidate, const LogicalType &sql_type, const std::string &separator,
 	                                   const string_t &dummy_val);
 	//! Sniffs the types from a data chunk
 	void SniffTypes(DataChunk &data_chunk, CSVStateMachine &state_machine,
-	                unordered_map<idx_t, vector<LogicalType>> &info_sql_types_candidates, idx_t start_idx_detection);
+	                irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &info_sql_types_candidates, idx_t start_idx_detection);
 
 	//! Variables for Type Detection
 	//! Format Candidates for Date and Timestamp Types
-	const map<LogicalTypeId, vector<const char *>> format_template_candidates = {
+	const std::map<LogicalTypeId, std::vector<const char *>> format_template_candidates = {
 	    {LogicalTypeId::DATE, {"%m-%d-%Y", "%m-%d-%y", "%d-%m-%Y", "%d-%m-%y", "%Y-%m-%d", "%y-%m-%d"}},
 	    {LogicalTypeId::TIMESTAMP,
 	     {"%Y-%m-%d %H:%M:%S.%f", "%m-%d-%Y %I:%M:%S %p", "%m-%d-%y %I:%M:%S %p", "%d-%m-%Y %H:%M:%S",
 	      "%d-%m-%y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%y-%m-%d %H:%M:%S"}},
 	};
-	unordered_map<idx_t, vector<LogicalType>> best_sql_types_candidates_per_column_idx;
-	map<LogicalTypeId, vector<string>> best_format_candidates;
-	unique_ptr<CsvSniffScanner> best_candidate;
-	vector<HeaderValue> best_header_row;
+	irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> best_sql_types_candidates_per_column_idx;
+	std::map<LogicalTypeId, std::vector<std::string>> best_format_candidates;
+	std::unique_ptr<CsvSniffScanner> best_candidate;
+	std::vector<HeaderValue> best_header_row;
 	//! Variable used for sniffing date and timestamp
-	map<LogicalTypeId, DateTimestampSniffing> format_candidates;
-	unordered_map<string, StrpTimeFormat> parsed_date_formats;
+	std::map<LogicalTypeId, DateTimestampSniffing> format_candidates;
+	irs::containers::NodeHashMap<std::string, StrpTimeFormat> parsed_date_formats;
 
 	//! ------------------------------------------------------//
 	//! ------------------ Type Refinement ------------------ //
 	//! ------------------------------------------------------//
 	void RefineTypes();
 	bool TryCastVector(Vector &parse_chunk_col, idx_t size, const LogicalType &sql_type) const;
-	vector<LogicalType> detected_types;
-	//! If when finding a SQLNULL type in type detection we default it to varchar
-	const bool default_null_to_varchar;
+	std::vector<LogicalType> detected_types;
 	//! ------------------------------------------------------//
 	//! ------------------ Header Detection ----------------- //
 	//! ------------------------------------------------------//
 	void DetectHeader();
-	static bool DetectHeaderWithSetColumn(ClientContext &context, vector<HeaderValue> &best_header_row,
+	static bool DetectHeaderWithSetColumn(ClientContext &context, std::vector<HeaderValue> &best_header_row,
 	                                      const SetColumns &set_columns, CSVReaderOptions &options);
-	static vector<Identifier>
-	DetectHeaderInternal(ClientContext &context, vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
+	static std::vector<Identifier>
+	DetectHeaderInternal(ClientContext &context, std::vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
 	                     const SetColumns &set_columns,
-	                     unordered_map<idx_t, vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
+	                     irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
 	                     CSVReaderOptions &options, const MultiFileOptions &file_options,
 	                     CSVErrorHandler &error_handler);
-	vector<Identifier> names;
-	//! If the file only has a header
-	bool single_row_file = false;
+	std::vector<Identifier> names;
 
 	//! ------------------------------------------------------//
 	//! ------------------ Type Replacement ----------------- //
 	//! ------------------------------------------------------//
 	void ReplaceTypes();
-	vector<bool> manually_set;
+	std::vector<bool> manually_set;
 };
 
 } // namespace duckdb

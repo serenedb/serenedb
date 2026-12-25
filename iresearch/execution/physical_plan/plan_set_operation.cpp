@@ -15,14 +15,14 @@
 
 namespace duckdb {
 
-static vector<unique_ptr<Expression>> CreatePartitionedRowNumExpression(ClientContext &client,
-                                                                        const vector<LogicalType> &types) {
-	vector<unique_ptr<Expression>> res;
+static std::vector<std::unique_ptr<Expression>> CreatePartitionedRowNumExpression(ClientContext &client,
+                                                                        const std::vector<LogicalType> &types) {
+	std::vector<std::unique_ptr<Expression>> res;
 	auto expr = GetBuiltinWindowFunction(client, RowNumberFun::Name, {})->Bind(client);
 	expr->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 	expr->WindowEndMutable() = WindowBoundary::UNBOUNDED_FOLLOWING;
 	for (idx_t i = 0; i < types.size(); i++) {
-		expr->PartitionsMutable().push_back(make_uniq<BoundReferenceExpression>(types[i], i));
+		expr->PartitionsMutable().push_back(std::make_unique<BoundReferenceExpression>(types[i], i));
 		ExpressionBinder::PushCollation(client, expr->PartitionsMutable().back(), types[i],
 		                                CollationType::EQUALITY_COLLATIONS);
 	}
@@ -31,8 +31,8 @@ static vector<unique_ptr<Expression>> CreatePartitionedRowNumExpression(ClientCo
 }
 
 static JoinCondition CreateNotDistinctComparison(ClientContext &context, const LogicalType &type, idx_t i) {
-	auto left = make_uniq<BoundReferenceExpression>(type, i);
-	auto right = make_uniq<BoundReferenceExpression>(type, i);
+	auto left = std::make_unique<BoundReferenceExpression>(type, i);
+	auto right = std::make_unique<BoundReferenceExpression>(type, i);
 	JoinCondition cond(std::move(left), std::move(right), ExpressionType::COMPARE_NOT_DISTINCT_FROM);
 	ExpressionBinder::PushCollation(context, cond.LeftReference(), type, CollationType::EQUALITY_COLLATIONS);
 	ExpressionBinder::PushCollation(context, cond.RightReference(), type, CollationType::EQUALITY_COLLATIONS);
@@ -41,7 +41,7 @@ static JoinCondition CreateNotDistinctComparison(ClientContext &context, const L
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSetOperation &op) {
-	ArenaLinkedList<reference<PhysicalOperator>> children(physical_plan->ArenaRef());
+	ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children(physical_plan->ArenaRef());
 	for (auto &child : op.children) {
 		children.push_back(CreatePlan(*child));
 	}
@@ -66,7 +66,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSetOperation &op) {
 		auto &left = children[0];
 		auto &right = children[1];
 		auto &types = left.get().GetTypes();
-		vector<JoinCondition> conditions;
+		std::vector<JoinCondition> conditions;
 		// create equality condition for all columns
 		for (idx_t i = 0; i < types.size(); i++) {
 			conditions.push_back(CreateNotDistinctComparison(context, types[i], i));
@@ -74,7 +74,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSetOperation &op) {
 		// For EXCEPT ALL / INTERSECT ALL we push a window operator with a ROW_NUMBER into the scans and join to get bag
 		// semantics.
 		if (op.setop_all) {
-			vector<LogicalType> window_types = types;
+			std::vector<LogicalType> window_types = types;
 			window_types.push_back(LogicalType::BIGINT);
 
 			auto select_list = CreatePartitionedRowNumExpression(context, types);
@@ -107,9 +107,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSetOperation &op) {
 			// plan.
 			op.types.pop_back();
 
-			vector<unique_ptr<Expression>> select_list;
+			std::vector<std::unique_ptr<Expression>> select_list;
 			for (idx_t i = 0; i < types.size(); i++) {
-				select_list.push_back(make_uniq<BoundReferenceExpression>(types[i], i));
+				select_list.push_back(std::make_unique<BoundReferenceExpression>(types[i], i));
 			}
 			auto &proj = Make<PhysicalProjection>(types, std::move(select_list), op.estimated_cardinality);
 			proj.children.push_back(*result);
@@ -124,9 +124,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSetOperation &op) {
 	// if the ALL specifier is not given, we have to ensure distinct results. Hence, push a GROUP BY ALL
 	if (!op.setop_all) { // no ALL, use distinct semantics
 		auto &types = result->GetTypes();
-		vector<unique_ptr<Expression>> groups, aggregates /* left empty */;
+		std::vector<std::unique_ptr<Expression>> groups, aggregates /* left empty */;
 		for (idx_t i = 0; i < types.size(); i++) {
-			groups.push_back(make_uniq<BoundReferenceExpression>(types[i], i));
+			groups.push_back(std::make_unique<BoundReferenceExpression>(types[i], i));
 		}
 		auto &group_by = Make<PhysicalHashAggregate>(context, op.types, std::move(aggregates), std::move(groups),
 		                                             result->estimated_cardinality);

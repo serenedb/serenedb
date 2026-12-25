@@ -22,8 +22,8 @@ struct CatalogTransaction;
 class LogicalDependencyList;
 
 //! The path of (nested) schemas that contain this entry, outermost first (empty for a top-level schema)
-vector<Identifier> GetSchemaPath(const CatalogEntry &entry);
-vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry);
+std::vector<Identifier> GetSchemaPath(const CatalogEntry &entry);
+std::vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry);
 //! Whether an entry of the dependent catalog can depend on an entry of the subject catalog
 bool CanDepend(Catalog &dependent, Catalog &subject);
 
@@ -59,7 +59,7 @@ struct LogicalDependencyEquality {
 //! The LogicalDependencyList containing LogicalDependency objects, not looked up in the catalog yet
 class LogicalDependencyList {
 	using create_info_set_t =
-	    unordered_set<LogicalDependency, LogicalDependencyHashFunction, LogicalDependencyEquality>;
+	    irs::containers::NodeHashSet<LogicalDependency, LogicalDependencyHashFunction, LogicalDependencyEquality>;
 
 public:
 	DUCKDB_API void AddDependency(CatalogEntry &entry);

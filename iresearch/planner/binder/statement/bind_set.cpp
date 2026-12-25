@@ -23,11 +23,6 @@ static void CheckSetAccess(ClientContext &context, const RoleAccess &role, const
 	};
 	if (auto option = DBConfig::GetOptionByName(name)) {
 		check(option->access, PhysicalSet::GetSettingScope(*option, scope));
-		return;
-	}
-	ExtensionOption extension_option;
-	if (DBConfig::GetConfig(context).TryGetExtensionOption(name, extension_option)) {
-		check(extension_option.access, PhysicalSet::GetSettingScope(extension_option, scope));
 	}
 }
 
@@ -38,7 +33,7 @@ BoundStatement Binder::Bind(SetVariableStatement &stmt) {
 
 	// evaluate the scalar value
 	Value value;
-	unique_ptr<LogicalOperator> op;
+	std::unique_ptr<LogicalOperator> op;
 	if (stmt.scope != SetScope::VARIABLE) {
 		CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "SET LOCAL");
 		ConstantBinder default_binder(*this, context, "SET value");
@@ -48,16 +43,16 @@ BoundStatement Binder::Bind(SetVariableStatement &stmt) {
 		}
 		value = ExpressionExecutor::EvaluateScalar(context, *bound_value, true);
 	} else {
-		auto select_node = make_uniq<SelectNode>();
+		auto select_node = std::make_unique<SelectNode>();
 		select_node->select_list.push_back(std::move(stmt.value));
-		select_node->from_table = make_uniq<EmptyTableRef>();
+		select_node->from_table = std::make_unique<EmptyTableRef>();
 		auto bound_select = Bind(*select_node);
 		if (bound_select.types.size() > 1) {
 			throw BinderException("SET variable expected a single input");
 		}
 		op = std::move(bound_select.plan);
 	}
-	result.plan = make_uniq<LogicalSet>(stmt.name, std::move(value), stmt.scope);
+	result.plan = std::make_unique<LogicalSet>(stmt.name, std::move(value), stmt.scope);
 	if (op) {
 		result.plan->children.push_back(std::move(op));
 	}
@@ -74,7 +69,7 @@ BoundStatement Binder::Bind(ResetVariableStatement &stmt) {
 	if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
 		CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "RESET LOCAL");
 	}
-	result.plan = make_uniq<LogicalReset>(stmt.name, stmt.scope);
+	result.plan = std::make_unique<LogicalReset>(stmt.name, stmt.scope);
 
 	auto &properties = GetStatementProperties();
 	properties.return_type = StatementReturnType::NOTHING;

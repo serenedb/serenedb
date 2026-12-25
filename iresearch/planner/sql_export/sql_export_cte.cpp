@@ -1,6 +1,5 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
@@ -44,7 +43,7 @@ LogicalPlanSQLExportResult LogicalMaterializedCTE::ToSQL(LogicalPlanSQLExportCon
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "cte_unreferenced_evaluation", "SQL would discard the unreferenced CTE producer")});
 	}
-	auto info = make_uniq<CommonTableExpressionInfo>();
+	auto info = std::make_unique<CommonTableExpressionInfo>();
 	for (idx_t i = 0; i < producer.GetValue().relation.fields.size(); i++) {
 		info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 	}
@@ -78,20 +77,20 @@ LogicalPlanSQLExportResult LogicalCTERef::ToSQL(LogicalPlanSQLExportContext &exp
 	    {export_context.CreateNamedSource(*name, fields.GetValue(), ref.is_recurring), std::move(fields.GetValue())});
 }
 
-unique_ptr<SelectNode> LogicalPlanSQLExportContext::CreateNamedSource(const Identifier &name,
-                                                                      const vector<LogicalPlanSQLExportField> &fields,
+std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::CreateNamedSource(const Identifier &name,
+                                                                      const std::vector<LogicalPlanSQLExportField> &fields,
                                                                       bool recurring) {
-	auto table = make_uniq<BaseTableRef>();
+	auto table = std::make_unique<BaseTableRef>();
 	table->SetTable(name);
 	if (recurring) {
 		table->SetQualifiedName(Identifier(), Identifier("recurring"), name);
 	}
 	table->alias = NextRelationAlias();
-	auto select = make_uniq<SelectNode>();
+	auto select = std::make_unique<SelectNode>();
 	for (idx_t i = 0; i < fields.size(); i++) {
 		table->column_name_alias.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 		select->select_list.push_back(
-		    make_uniq<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(i), table->alias));
+		    std::make_unique<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(i), table->alias));
 	}
 	select->from_table = std::move(table);
 	return select;
@@ -130,14 +129,14 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(LogicalPlanS
 			empty->select_list.push_back(std::move(value.GetValue()));
 		}
 		empty->where_clause = ConstantExpression::FromValue(Value::BOOLEAN(false));
-		auto recursive_step = make_uniq<SetOperationNode>();
+		auto recursive_step = std::make_unique<SetOperationNode>();
 		recursive_step->setop_type = SetOperationType::UNION;
 		recursive_step->setop_all = true;
 		recursive_step->children.push_back(std::move(step.GetValue().query));
 		recursive_step->children.push_back(std::move(empty));
 		step.GetValue().query = std::move(recursive_step);
 	}
-	auto query = make_uniq<RecursiveCTENode>();
+	auto query = std::make_unique<RecursiveCTENode>();
 	query->ctename = name;
 	query->union_all = cte.union_all;
 	for (idx_t i = 0; i < fields.GetValue().size(); i++) {
@@ -145,7 +144,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(LogicalPlanS
 	}
 	BoundExpressionSQLExportContext key_context;
 	key_context.client_context = &export_context.GetClientContext();
-	key_context.resolve_binding = [&](const ColumnBinding &binding) -> optional<ResolvedSQLColumnReference> {
+	key_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		if (binding.table_index != cte.table_index || binding.column_index.GetIndex() >= cte.internal_types.size()) {
 			return {};
 		}
@@ -155,7 +154,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(LogicalPlanS
 	};
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(cte);
 	idx_t expression_ordinal = 0;
-	unordered_set<ProjectionIndex> key_columns;
+	irs::containers::NodeHashSet<ProjectionIndex> key_columns;
 	for (auto &key : cte.key_targets) {
 		auto exported = export_context.ExportExpression(cte, expressions, expression_ordinal++, key_context, path);
 		if (exported.HasError()) {
@@ -227,8 +226,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(LogicalOperator &op, const Logi
 LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(LogicalPlanSQLExportContext &export_context,
                                                       const LogicalPlanVerificationPath &path) {
 	auto &cte = *this;
-	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING) ||
-	    Settings::Get<DebugDisableOptimizerSetting>(export_context.GetClientContext())) {
+	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING)) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "recursive_cte_materialization",
 		    "The SQL wrapper requires CTE inlining to preserve recursive evaluation")});
@@ -238,7 +236,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(LogicalPlanSQLExportContex
 	if (recursive.HasError()) {
 		return recursive;
 	}
-	auto info = make_uniq<CommonTableExpressionInfo>();
+	auto info = std::make_unique<CommonTableExpressionInfo>();
 	info->aliases = recursive.GetValue().query->Cast<RecursiveCTENode>().aliases;
 	for (auto &key : recursive.GetValue().query->Cast<RecursiveCTENode>().key_targets) {
 		info->key_targets.push_back(key->Copy());

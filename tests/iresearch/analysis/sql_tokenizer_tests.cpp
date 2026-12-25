@@ -23,7 +23,7 @@
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
 #include <iresearch/analysis/sql_tokenizer.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 
 #include "bound_config.hpp"
@@ -251,7 +251,7 @@ TEST(SqlTokenizerTest, bindErrors) {
 }
 
 TEST(SqlTokenizerTest, userMacroRejected) {
-  duckdb::Connection conn{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection conn{irs::Runtime::Get().Db()};
   auto res = conn.Query("CREATE DATABASE sql_tok_userdb");
   ASSERT_FALSE(res->HasError()) << res->GetError();
   res = conn.Query(

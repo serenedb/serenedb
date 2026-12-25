@@ -111,9 +111,9 @@ bool StructToUnionCast::Cast(Vector &source, Vector &result, idx_t count, CastPa
 
 // Bind cast
 
-unique_ptr<BoundCastData> StructToUnionCast::BindData(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> StructToUnionCast::BindData(BindCastInput &input, const LogicalType &source,
                                                       const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	D_ASSERT(source.id() == LogicalTypeId::STRUCT);
 	D_ASSERT(target.id() == LogicalTypeId::UNION);
 
@@ -127,7 +127,7 @@ unique_ptr<BoundCastData> StructToUnionCast::BindData(BindCastInput &input, cons
 		auto child_cast = input.GetCastFunction(source_child, target_child);
 		child_cast_info.push_back(std::move(child_cast));
 	}
-	return make_uniq<StructBoundCastData>(std::move(child_cast_info), target);
+	return std::make_unique<StructBoundCastData>(std::move(child_cast_info), target);
 }
 
 BoundCastInfo StructToUnionCast::Bind(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

@@ -1,6 +1,7 @@
 #include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
+
+#include <absl/strings/str_cat.h>
 
 #include <cmath>
 
@@ -16,7 +17,7 @@ int32_t TerminalProgressBarDisplay::NormalizePercentage(double percentage) {
 	return int32_t(percentage);
 }
 
-string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
+std::string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	// for terminal rendering purposes, we need to make sure the length is always the same
 	// we pad the end with spaces if that is not the case
 	// the maximum length here is "(~10.35 minutes remaining)" (26 bytes)
@@ -25,12 +26,12 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 
 	if (seconds < 0 || seconds == 2147483647) {
 		// Invalid or unknown ETA, skip rendering estimate
-		return string(RENDER_SIZE, ' ');
+		return std::string(RENDER_SIZE, ' ');
 	}
 
 	if (!elapsed && seconds > 3600 * 99) {
 		// estimate larger than 99 hours remaining, treat this as invalid/unknown ETA
-		return string(RENDER_SIZE, ' ');
+		return std::string(RENDER_SIZE, ' ');
 	}
 
 	// Round to nearest centisecond as integer.
@@ -44,40 +45,36 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	uint64_t hours = total_seconds / 3600;
 	uint32_t minutes = static_cast<uint32_t>((total_seconds % 3600) / 60);
 	uint32_t secs = static_cast<uint32_t>(total_seconds % 60);
-	string result;
-	result = "(";
-	if (!elapsed) {
-		if (hours == 0 && minutes == 0 && secs == 0) {
-			result += StringUtil::Format("<1 second");
-		} else if (hours == 0 && minutes == 0) {
-			result += StringUtil::Format("~%u second%s", secs, secs > 1 ? "s" : "");
-		} else if (hours == 0) {
-			auto minute_fraction = static_cast<uint32_t>(static_cast<double>(secs) / 60.0 * 10);
-			result += StringUtil::Format("~%u.%u minutes", minutes, minute_fraction);
-		} else {
-			auto hour_fraction = static_cast<uint32_t>(static_cast<double>(minutes) / 60.0 * 10);
-			result += StringUtil::Format("~%llu.%u hours", hours, hour_fraction);
-		}
-		result += " remaining";
+	std::string result;
+	if (elapsed) {
+		result = absl::StrCat("(", absl::Dec(hours, absl::kZeroPad2), ":", absl::Dec(minutes, absl::kZeroPad2), ":",
+		                      absl::Dec(secs, absl::kZeroPad2), ".", absl::Dec(centiseconds, absl::kZeroPad2),
+		                      " elapsed)");
+	} else if (hours == 0 && minutes == 0 && secs == 0) {
+		result = "(<1 second remaining)";
+	} else if (hours == 0 && minutes == 0) {
+		result = absl::StrCat("(~", secs, secs > 1 ? " seconds" : " second", " remaining)");
+	} else if (hours == 0) {
+		auto minute_fraction = static_cast<uint32_t>(static_cast<double>(secs) / 60.0 * 10);
+		result = absl::StrCat("(~", minutes, ".", minute_fraction, " minutes remaining)");
 	} else {
-		result += StringUtil::Format("%02llu:%02u:%02u.%02llu", hours, minutes, secs, centiseconds);
-		result += " elapsed";
+		auto hour_fraction = static_cast<uint32_t>(static_cast<double>(minutes) / 60.0 * 10);
+		result = absl::StrCat("(~", hours, ".", hour_fraction, " hours remaining)");
 	}
-	result += ")";
 	if (result.size() < RENDER_SIZE) {
-		result += string(RENDER_SIZE - result.size(), ' ');
+		result.append(RENDER_SIZE - result.size(), ' ');
 	}
 	return result;
 }
 
-string TerminalProgressBarDisplay::FormatProgressBar(const ProgressBarDisplayInfo &display, int32_t percentage) {
+std::string TerminalProgressBarDisplay::FormatProgressBar(const ProgressBarDisplayInfo &display, int32_t percentage) {
 	// we divide the number of blocks by the percentage
 	// 0%   = 0
 	// 100% = PROGRESS_BAR_WIDTH
 	// the percentage determines how many blocks we need to draw
 	double blocks_to_draw = static_cast<double>(display.width) * (percentage / 100.0);
 	// because of the power of unicode, we can also draw partial blocks
-	string result;
+	std::string result;
 	result += display.progress_start;
 	idx_t i;
 	for (i = 0; i < idx_t(blocks_to_draw); i++) {
@@ -117,27 +114,14 @@ double TerminalProgressBarDisplay::EstimateRemainingSeconds(double percentage, d
 	// Short-window rates can be noisy, so only let them correct the cumulative baseline within a bounded range.
 	auto minimum_estimate = cumulative_estimate * 0.5;
 	auto maximum_estimate = cumulative_estimate * 2.0;
-	return MaxValue<double>(minimum_estimate, MinValue<double>(maximum_estimate, observed_estimate));
+	return std::max<double>(std::min<double>(observed_estimate, maximum_estimate), minimum_estimate);
 }
 
 void TerminalProgressBarDisplay::PrintProgressInternal(int32_t percentage, double seconds, bool finished) {
-	string result;
-
 	// render the percentage with some padding to ensure everything stays nicely aligned
-	result = "\r";
-	if (percentage < 100) {
-		result += " ";
-	}
-	if (percentage < 10) {
-		result += " ";
-	}
-	result += to_string(percentage) + "%";
-	result += " ";
-	result += FormatProgressBar(display_info, percentage);
-	result += " ";
-	result += FormatETA(seconds, finished);
-
-	Printer::RawPrint(OutputStream::STREAM_STDOUT, result);
+	Printer::RawPrint(OutputStream::STREAM_STDOUT,
+	                  absl::StrCat("\r", percentage < 100 ? " " : "", percentage < 10 ? " " : "", percentage, "% ",
+	                               FormatProgressBar(display_info, percentage), " ", FormatETA(seconds, finished)));
 }
 
 void TerminalProgressBarDisplay::Update(double percentage) {
@@ -196,10 +180,10 @@ double TerminalProgressBarDisplay::UpdateEstimatedRemainingSeconds(double percen
 		auto elapsed_delta = elapsed_seconds - last_eta_update_time;
 		// Avoid large upward ETA jumps; let a later estimate move out at most at wall-clock speed.
 		estimated_completion_time =
-		    MinValue<double>(candidate_completion_time, estimated_completion_time + elapsed_delta);
+		    std::min<double>(estimated_completion_time + elapsed_delta, candidate_completion_time);
 	}
 	last_eta_update_time = elapsed_seconds;
-	return MaxValue<double>(estimated_completion_time - elapsed_seconds, 0.0);
+	return std::max<double>(0.0, estimated_completion_time - elapsed_seconds);
 }
 
 void TerminalProgressBarDisplay::Finish() {

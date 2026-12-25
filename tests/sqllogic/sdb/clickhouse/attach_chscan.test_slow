@@ -58,10 +58,14 @@ id
 3
 
 
-# NOTE: `WHERE note IS NULL` over a Nullable(String) column is intentionally not
-# asserted -- the vendored clickhouse-cpp (v2.6.2) mis-deserializes the null
-# bitmap for Nullable(String) against ClickHouse 24.8 (Nullable numeric types
-# decode correctly). Tracked as a known connector limitation to fix in the lib.
+query
+SELECT id, note FROM ch.chtest.widgets
+WHERE note IS NULL
+ORDER BY id;
+----
+id	note
+2	NULL
+4	NULL
 
 
 # Filter through the attached table feeding a self-join on a projected,

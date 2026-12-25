@@ -1,6 +1,7 @@
 #include "iresearch/json/json_structure.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"
@@ -37,7 +38,7 @@ JSONStructureNode::JSONStructureNode() : count(0), null_count(0) {
 }
 
 JSONStructureNode::JSONStructureNode(const char *key_ptr, const size_t key_len) : JSONStructureNode() {
-	key = make_uniq<string>(key_ptr, key_len);
+	key = std::make_unique<std::string>(key_ptr, key_len);
 }
 
 static void SwapJSONStructureNode(JSONStructureNode &a, JSONStructureNode &b) noexcept {
@@ -52,8 +53,9 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode &&other) noexcept {
 	SwapJSONStructureNode(*this, other);
 }
 
-static void DetachChildren(JSONStructureNode &node, vector<JSONStructureNode> &pending) {
+static void DetachChildren(JSONStructureNode &node, std::vector<JSONStructureNode> &pending) {
 	for (auto &description : node.descriptions) {
+		irs::containers::ReserveMore(pending, description.children.size());
 		for (auto &child : description.children) {
 			pending.push_back(std::move(child));
 		}
@@ -69,7 +71,7 @@ JSONStructureNode::~JSONStructureNode() {
 	if (leaf) {
 		return;
 	}
-	vector<JSONStructureNode> pending;
+	std::vector<JSONStructureNode> pending;
 	DetachChildren(*this, pending);
 	while (!pending.empty()) {
 		auto node = std::move(pending.back());
@@ -214,7 +216,7 @@ void JSONStructureNode::RefineCandidateTypesArray(const JSONNode *vals[], const 
 
 	idx_t offset = 0;
 	auto child_vals = reinterpret_cast<const JSONNode **>(
-	    allocator.AllocateAligned(MaxValue<idx_t>(total_list_size, 1) * sizeof(const JSONNode *)));
+	    allocator.AllocateAligned(std::max<idx_t>(total_list_size, 1) * sizeof(const JSONNode *)));
 
 	for (idx_t i = 0; i < val_count; i++) {
 		if (vals[i] && vals[i]->type != JSONValueType::JSON_NULL) {
@@ -234,15 +236,15 @@ void JSONStructureNode::RefineCandidateTypesObject(const JSONNode *vals[], const
 	auto &desc = descriptions[0];
 
 	const idx_t child_count = desc.children.size();
-	vector<const JSONNode **> child_vals;
+	std::vector<const JSONNode **> child_vals;
 	child_vals.reserve(child_count);
 	for (idx_t child_idx = 0; child_idx < child_count; child_idx++) {
 		child_vals.emplace_back(reinterpret_cast<const JSONNode **>(
-		    allocator.AllocateAligned(MaxValue<idx_t>(val_count, 1) * sizeof(const JSONNode *))));
+		    allocator.AllocateAligned(std::max<idx_t>(val_count, 1) * sizeof(const JSONNode *))));
 	}
 
 	const auto found_keys =
-	    reinterpret_cast<bool *>(allocator.AllocateAligned(sizeof(bool) * MaxValue<idx_t>(child_count, 1)));
+	    reinterpret_cast<bool *>(allocator.AllocateAligned(sizeof(bool) * std::max<idx_t>(child_count, 1)));
 
 	for (idx_t i = 0; i < val_count; i++) {
 		if (vals[i] && vals[i]->type != JSONValueType::JSON_NULL) {
@@ -354,7 +356,7 @@ static void UpdateTimestampOffsetState(JSONStructureDescription &description, co
 
 static bool StringsParse(const LogicalType &type, Vector &string_vector, Vector &result_vector, const idx_t count) {
 	if (!HasValueParser(type)) {
-		string error_message;
+		std::string error_message;
 		return VectorOperations::DefaultTryCast(string_vector, result_vector, count, &error_message, true);
 	}
 	static const StrpTimeFormat NO_FORMAT;
@@ -407,7 +409,7 @@ void JSONStructureNode::EliminateCandidateTypes(const idx_t vec_count, Vector &s
 				candidate_types.pop_back();
 				continue;
 			}
-			string error_message;
+			std::string error_message;
 			if (!VectorOperations::DefaultTryCast(string_vector, result_vector, vec_count, &error_message, true)) {
 				candidate_types.pop_back();
 			} else {
@@ -433,7 +435,7 @@ bool TryParse(const Vector &string_vector, StrpTimeFormat &format, const idx_t c
 	const auto &validity = FlatVector::Validity(string_vector);
 
 	T result;
-	string error_message;
+	std::string error_message;
 	if (validity.CannotHaveNull()) {
 		for (idx_t i = 0; i < count; i++) {
 			if (!OP::template Operation<T>(format, strings[i], result, error_message)) {
@@ -464,17 +466,16 @@ bool JSONStructureNode::EliminateCandidateFormats(const idx_t vec_count, Vector 
 			continue;
 		}
 
-		bool success;
-		switch (type) {
-		case LogicalTypeId::DATE:
-			success = TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
-			break;
-		case LogicalTypeId::TIMESTAMP:
-			success = TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
-			break;
-		default:
-			throw InternalException("No date/timestamp formats for %s", EnumUtil::ToString(type));
-		}
+		const auto success = [&]() -> bool {
+			switch (type) {
+			case LogicalTypeId::DATE:
+				return TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
+			case LogicalTypeId::TIMESTAMP:
+				return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
+			default:
+				throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
+			}
+		}();
 
 		if (success) {
 			return true;
@@ -626,12 +627,12 @@ static void WriteStructure(const JSONStructureNode &node, JSONStringWriter &writ
 		writer.EndObject();
 		return;
 	default:
-		writer.String(EnumUtil::ToChars(desc.type));
+		writer.String(magic_enum::enum_name(desc.type));
 		return;
 	}
 }
 
-static optional<string_t> JSONStructureFunction(const JSONNode *val, JSONFunctionLocalState &lstate, Vector &result) {
+static std::optional<string_t> JSONStructureFunction(const JSONNode *val, JSONFunctionLocalState &lstate, Vector &result) {
 	auto &writer = lstate.writer;
 	const auto structure = ExtractStructureInternal(*val);
 	return JSONCommon::WriteTo(result, 0, writer, [&]() { WriteStructure(structure, writer); });
@@ -856,8 +857,6 @@ static LogicalType StructureToTypeObject(ClientContext &context, const JSONStruc
 
 	if (desc.children.empty()) {
 		if (map_inference_threshold != DConstants::INVALID_INDEX) {
-			// Empty struct - use MAP(VARCHAR, JSON) as a generic container;
-			// JSON() is safe for all output formats and is not affected by ExchangeNullType
 			return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::JSON());
 		} else {
 			return LogicalType::JSON();

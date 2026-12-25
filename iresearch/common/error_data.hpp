@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include <exception>
 
 namespace duckdb {
@@ -35,10 +35,10 @@ public:
 	//! Get the internal exception type of the error.
 	DUCKDB_API const ExceptionType &Type() const;
 	//! Used in clients like C-API, creates the final message and returns a reference to it
-	DUCKDB_API const string &Message() const {
+	DUCKDB_API const std::string &Message() const {
 		return final_message;
 	}
-	DUCKDB_API const string &RawMessage() const {
+	DUCKDB_API const std::string &RawMessage() const {
 		return raw_message;
 	}
 	DUCKDB_API void Merge(const ErrorData &other);
@@ -47,7 +47,7 @@ public:
 	inline bool HasError() const {
 		return initialized;
 	}
-	const unordered_map<string, string> &ExtraInfo() const {
+	const irs::containers::NodeHashMap<std::string, std::string> &ExtraInfo() const {
 		return extra_info;
 	}
 
@@ -66,17 +66,16 @@ private:
 	//! The ExceptionType of the preserved exception
 	ExceptionType type;
 	//! The message the exception was constructed with (does not contain the Exception Type)
-	string raw_message;
-	//! The final message (stored in the preserved error for compatibility reasons with C-API)
-	string final_message;
+	std::string raw_message;
+	std::string final_message;
 	//! Extra exception info
-	unordered_map<string, string> extra_info;
+	irs::containers::NodeHashMap<std::string, std::string> extra_info;
 	//! Original exception
 	std::exception_ptr exception_ptr;
 
 private:
-	DUCKDB_API static string SanitizeErrorMessage(string error);
-	DUCKDB_API string ConstructFinalMessage() const;
+	DUCKDB_API static std::string SanitizeErrorMessage(std::string error);
+	DUCKDB_API std::string ConstructFinalMessage() const;
 };
 
 } // namespace duckdb

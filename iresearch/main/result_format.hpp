@@ -12,10 +12,9 @@
 #include "iresearch/common/enums/result_ordering.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/result_unit.hpp"
@@ -61,8 +60,8 @@ public:
 
 //! Captured on the client thread at submission, because a worker may not read settings while the query runs
 struct ResultFormatContext {
-	vector<LogicalType> types;
-	vector<Identifier> names;
+	std::vector<LogicalType> types;
+	std::vector<Identifier> names;
 	ClientProperties client_properties;
 	ResultOrdering ordering = ResultOrdering::UNORDERED;
 };
@@ -81,16 +80,16 @@ public:
 public:
 	virtual const char *Name() const = 0;
 	//! Runs once, on the submitting thread, before any worker starts
-	virtual unique_ptr<ResultFormatGlobalState> InitGlobal(const ResultFormatContext &context) = 0;
+	virtual std::unique_ptr<ResultFormatGlobalState> InitGlobal(const ResultFormatContext &context) = 0;
 	//! Runs on each producer's own thread, concurrently with other producers' calls, against the shared global state
-	virtual unique_ptr<ResultFormatLocalState> InitLocal(ResultFormatGlobalState &gstate) = 0;
+	virtual std::unique_ptr<ResultFormatLocalState> InitLocal(ResultFormatGlobalState &gstate) = 0;
 	virtual void AppendToUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate, DataChunk &chunk) = 0;
 	//! True while a unit that reached the cap is ready to be taken
 	virtual bool IsUnitFinished(ResultFormatLocalState &lstate) = 0;
 	//! The next finished unit; with none ready, the partial unit under construction; null when empty
-	virtual unique_ptr<ResultUnit> FinishUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate) = 0;
+	virtual std::unique_ptr<ResultUnit> FinishUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate) = 0;
 	//! Called for each producer and once for the global instance the producers are merged into
-	virtual unique_ptr<RetainedResultCollection> CreateCollection(ClientContext &context,
+	virtual std::unique_ptr<RetainedResultCollection> CreateCollection(ClientContext &context,
 	                                                              ResultFormatGlobalState &gstate,
 	                                                              const ResultFormatContext &format_context) = 0;
 
@@ -128,27 +127,27 @@ public:
 	DUCKDB_API explicit ChunkFormat(QueryResultMemoryType memory_type = QueryResultMemoryType::IN_MEMORY);
 
 public:
-	DUCKDB_API static const shared_ptr<ResultFormat> &InMemory();
+	DUCKDB_API static const std::shared_ptr<ResultFormat> &InMemory();
 	//! Rows count against memory_limit and can spill, and the result throws once the database has closed
-	DUCKDB_API static const shared_ptr<ResultFormat> &BufferManaged();
+	DUCKDB_API static const std::shared_ptr<ResultFormat> &BufferManaged();
 
 	DUCKDB_API QueryResultMemoryType MemoryType() const;
 
 public:
 	DUCKDB_API const char *Name() const override;
-	DUCKDB_API unique_ptr<ResultFormatGlobalState> InitGlobal(const ResultFormatContext &context) override;
-	DUCKDB_API unique_ptr<ResultFormatLocalState> InitLocal(ResultFormatGlobalState &gstate) override;
+	DUCKDB_API std::unique_ptr<ResultFormatGlobalState> InitGlobal(const ResultFormatContext &context) override;
+	DUCKDB_API std::unique_ptr<ResultFormatLocalState> InitLocal(ResultFormatGlobalState &gstate) override;
 	DUCKDB_API void AppendToUnit(ResultFormatGlobalState &gstate, ResultFormatLocalState &lstate,
 	                             DataChunk &chunk) override;
 	DUCKDB_API bool IsUnitFinished(ResultFormatLocalState &lstate) override;
-	DUCKDB_API unique_ptr<ResultUnit> FinishUnit(ResultFormatGlobalState &gstate,
+	DUCKDB_API std::unique_ptr<ResultUnit> FinishUnit(ResultFormatGlobalState &gstate,
 	                                             ResultFormatLocalState &lstate) override;
-	DUCKDB_API unique_ptr<RetainedResultCollection>
+	DUCKDB_API std::unique_ptr<RetainedResultCollection>
 	CreateCollection(ClientContext &context, ResultFormatGlobalState &gstate,
 	                 const ResultFormatContext &format_context) override;
 
 public:
-	DUCKDB_API static unique_ptr<T> UnpackUnit(unique_ptr<ResultUnit> unit);
+	DUCKDB_API static std::unique_ptr<T> UnpackUnit(std::unique_ptr<ResultUnit> unit);
 
 private:
 	QueryResultMemoryType memory_type;

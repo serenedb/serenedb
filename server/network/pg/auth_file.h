@@ -31,6 +31,8 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/transaction.h"
+
 namespace sdb::network::pg {
 
 struct AuthToken {
@@ -68,6 +70,10 @@ inline bool IsMemberCheck(const AuthToken& token) {
   return !token.quoted && token.value.starts_with('+');
 }
 
+std::string ToUtf8(std::string text);
+
+std::string LocateAuthPath(std::string_view from, std::string_view name);
+
 std::string WriteAuthConfig(std::string_view what, const std::string& path,
                             std::string_view text);
 
@@ -88,7 +94,10 @@ class AuthConfig {
     _path = std::move(path);
   }
 
-  std::shared_ptr<const T> Get() const { return std::atomic_load(&_live); }
+  std::shared_ptr<const T> Get() const {
+    absl::ReaderMutexLock lock{&_live_mutex};
+    return _live;
+  }
 
   std::string Set(std::string_view text) {
     absl::MutexLock lock{&_mutex};
@@ -100,18 +109,18 @@ class AuthConfig {
     if (error.empty()) {
       Publish(std::move(parsed));
     }
-    return error;
+    return ToUtf8(std::move(error));
   }
 
   std::string Load(std::string& text) {
     absl::MutexLock lock{&_mutex};
     auto error = ReadAuthConfig(_what, _path, text);
     if (!error.empty()) {
-      return error;
+      return ToUtf8(std::move(error));
     }
     auto parsed = _parse(text, _path, error);
     if (!error.empty()) {
-      return absl::StrCat(_what, " config file '", _path, "': ", error);
+      return ToUtf8(absl::StrCat(_what, " config file '", _path, "': ", error));
     }
     Publish(std::move(parsed));
     return {};
@@ -124,12 +133,16 @@ class AuthConfig {
   }
 
   void Publish(T value) {
-    std::atomic_store(&_live, std::make_shared<const T>(std::move(value)));
+    auto live = std::make_shared<const T>(std::move(value));
+    absl::MutexLock lock{&_live_mutex};
+    _live.swap(live);
+    catalog::Transactions::Get().AdvanceAuthEpoch();
   }
 
   std::string_view _what;
   Parser _parse;
-  std::shared_ptr<const T> _live;
+  mutable absl::Mutex _live_mutex;
+  std::shared_ptr<const T> _live ABSL_GUARDED_BY(_live_mutex);
   absl::Mutex _mutex;
   std::string _path ABSL_GUARDED_BY(_mutex);
 };

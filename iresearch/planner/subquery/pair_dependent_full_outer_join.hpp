@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
@@ -15,17 +15,17 @@ namespace duckdb {
 class Binder;
 
 struct PairDependentJoinPlan {
-	unique_ptr<LogicalOperator> plan;
+	std::unique_ptr<LogicalOperator> plan;
 	BindingReplacementGraph output_replacements;
 };
 
 //! Plans the match-domain rewrite for pair-dependent FULL OUTER JOIN predicates.
 class PairDependentFullOuterJoinPlanner {
 public:
-	static PairDependentJoinPlan Plan(Binder &binder, unique_ptr<Expression> condition,
-	                                  unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right,
-	                                  const unordered_set<TableIndex> &left_bindings,
-	                                  const unordered_set<TableIndex> &right_bindings);
+	static PairDependentJoinPlan Plan(Binder &binder, std::unique_ptr<Expression> condition,
+	                                  std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
+	                                  const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                                  const irs::containers::NodeHashSet<TableIndex> &right_bindings);
 };
 
 } // namespace duckdb

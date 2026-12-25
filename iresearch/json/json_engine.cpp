@@ -1,4 +1,5 @@
 #include "iresearch/json/json_engine.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_functions.hpp"
 
 #include "absl/cleanup/cleanup.h"
@@ -23,7 +24,10 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 #include <bit>
 #include <cmath>
 
@@ -31,8 +35,6 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t JSON_MIN_RANGE_BYTES = 1024 * 1024;
-constexpr idx_t JSON_MAX_RANGE_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_READ_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_TAIL_BYTES = 64 * 1024;
 constexpr idx_t JSON_PADDING = RowWindow::PADDING;
@@ -159,11 +161,11 @@ const char *UnitName(JSONFormat format) {
 	return format == JSONFormat::NEWLINE_DELIMITED ? "line" : "record/value";
 }
 
-bool ParseJsonPath(const Value &key, vector<string> &path) {
+bool ParseJsonPath(const Value &key, std::vector<std::string> &path) {
 	if (key.IsNull()) {
 		return false;
 	}
-	string text;
+	std::string text;
 	idx_t len;
 	if (JSONReadFunctionData::CheckPath(key, text, len) != JSONCommon::JSONPathType::REGULAR || len == 0 ||
 	    text[0] != '$') {
@@ -178,7 +180,7 @@ bool ParseJsonPath(const Value &key, vector<string> &path) {
 	return !path.empty();
 }
 
-bool PathOf(const Expression &expr, vector<string> &path, bool &text) {
+bool PathOf(const Expression &expr, std::vector<std::string> &path, bool &text) {
 	if (ExpressionFilter::IsSimpleFilterColumnRef(expr)) {
 		return expr.GetReturnType().id() == LogicalTypeId::STRUCT;
 	}
@@ -271,17 +273,17 @@ void FinishWalk(JsonPathPredicate &predicate, const LogicalType &leaf_type) {
 		const auto less = [](const auto &left, const auto &right) {
 			return LessThan::Operation(left, right);
 		};
-		std::sort(predicate.integers.begin(), predicate.integers.end(), less);
-		std::sort(predicate.reals.begin(), predicate.reals.end(), less);
-		std::sort(predicate.booleans.begin(), predicate.booleans.end());
-		std::sort(predicate.texts.begin(), predicate.texts.end(), [](const string &left, const string &right) {
+		absl::c_sort(predicate.integers, less);
+		absl::c_sort(predicate.reals, less);
+		absl::c_sort(predicate.booleans);
+		absl::c_sort(predicate.texts, [](const std::string &left, const std::string &right) {
 			return LessThan::Operation(string_t(left.data(), UnsafeNumericCast<uint32_t>(left.size())),
 			                           string_t(right.data(), UnsafeNumericCast<uint32_t>(right.size())));
 		});
 	}
 }
 
-bool CollectWalk(const Expression &expr, idx_t column, vector<JsonPathPredicate> &out) {
+bool CollectWalk(const Expression &expr, idx_t column, std::vector<JsonPathPredicate> &out) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_CONJUNCTION: {
 		if (expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
@@ -470,7 +472,7 @@ bool JsonDetectFormat(const char *data, idx_t size, bool complete, JSONTreeParse
 	return complete;
 }
 
-static shared_ptr<CSVBufferManager> OpenJsonFile(ClientContext &context, const OpenFileInfo &file,
+static std::shared_ptr<CSVBufferManager> OpenJsonFile(ClientContext &context, const OpenFileInfo &file,
                                                  FileCompressionType compression) {
 	CSVReaderOptions options;
 	options.compression = compression;
@@ -481,7 +483,7 @@ JsonSource::JsonSource(ClientContext &context, OpenFileInfo file_p, FileCompress
     : ScanFile(context, file_p, OpenJsonFile(context, file_p, compression)) {
 }
 
-JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bind_p, shared_ptr<JsonSource> source_p,
+JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bind_p, std::shared_ptr<JsonSource> source_p,
                                JsonScanColumns columns_p, bool parallel)
     : context(context_p), bind(bind_p), options(bind_p.options), source(std::move(source_p)),
       columns(std::move(columns_p)),
@@ -506,10 +508,9 @@ JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bin
 	if (format == JSONFormat::NEWLINE_DELIMITED && parallel && source->Stream()) {
 		range_bytes = stream_bytes;
 	} else if ((format == JSONFormat::NEWLINE_DELIMITED || split_values) && parallel && !source->Stream()) {
-		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context), JSON_MIN_RANGE_BYTES,
-		                                    JSON_MAX_RANGE_BYTES);
+		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context));
 	}
-	ranges = make_uniq<RowRanges>(BufferAllocator::Get(context), source->Rows(), 0, source->Size(), range_bytes);
+	ranges = std::make_unique<RowRanges>(BufferAllocator::Get(context), source->Rows(), 0, source->Size(), range_bytes);
 	ranges->path = source->Path();
 	parallel_values = split_values && ranges->RangeCount() > 1;
 	if (parallel_values) {
@@ -566,10 +567,11 @@ void JsonScanGlobal::PlanDirect() {
 			}
 		}
 	}
-	column_walk.assign(column_count, vector<idx_t>());
+	column_walk.assign(column_count, std::vector<idx_t>());
 	walk_steps.resize(walk.size());
 	for (idx_t i = 0; i < walk.size(); i++) {
 		column_walk[walk[i].column].push_back(i);
+		irs::containers::ReserveMore(walk_steps[i], walk[i].path.size());
 		for (const auto &key : walk[i].path) {
 			walk_steps[i].push_back(JSONPathStep::Key(key, !walk[i].text));
 		}
@@ -585,7 +587,7 @@ void JsonScanGlobal::PlanDirect() {
 }
 
 bool JsonWalkPushdown(const Expression &expr) {
-	vector<JsonPathPredicate> predicates;
+	std::vector<JsonPathPredicate> predicates;
 	if (!CollectWalk(expr, 0, predicates)) {
 		return false;
 	}
@@ -598,11 +600,11 @@ bool JsonWalkPushdown(const Expression &expr) {
 }
 
 void JsonScanGlobal::Detect() {
-	const idx_t limit = MinValue(options.maximum_object_size * 2, source->Size());
+	const idx_t limit = std::min(options.maximum_object_size * 2, source->Size());
 	auto &allocator = BufferAllocator::Get(context);
 	JSONTreeParser parser(read_flags, allocator);
 	parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
-	idx_t want = MinValue(RowWindow::PIECE, limit);
+	idx_t want = std::min(RowWindow::PIECE, limit);
 	auto detect = allocator.Allocate(want + JSON_PADDING);
 	idx_t read = 0;
 	while (true) {
@@ -624,16 +626,16 @@ void JsonScanGlobal::Detect() {
 		    JsonDetectFormat(data, read, complete, parser, format, record_type)) {
 			return;
 		}
-		want = format == JSONFormat::ARRAY ? limit : MinValue(want * 2, limit);
+		want = format == JSONFormat::ARRAY ? limit : std::min(want * 2, limit);
 		detect.Reallocate(want + JSON_PADDING);
 	}
 }
 
 idx_t JsonScanGlobal::MaxThreads() const {
-	if (ranges->Intake()) {
-		return bind.max_threads.IsValid() ? bind.max_threads.GetIndex() : GlobalTableFunctionState::MAX_THREADS;
+	if (ranges->Intake() && bind.max_threads.IsValid()) {
+		return bind.max_threads.GetIndex();
 	}
-	return ranges->RangeCount();
+	return ranges->MaxThreads(context);
 }
 
 idx_t JsonScanGlobal::BufferCapacity() const {
@@ -664,8 +666,8 @@ bool JsonScanGlobal::Claim(idx_t &unit, idx_t &begin) {
 	return true;
 }
 
-static void ThrowJsonError(const string &message, idx_t line) {
-	throw InvalidInputException(StringUtil::Replace(message, "{line}", to_string(line)));
+static void ThrowJsonError(const std::string &message, idx_t line) {
+	throw InvalidInputException(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}}));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {
@@ -673,7 +675,7 @@ void JsonScanGlobal::Finish(idx_t unit, idx_t records) {
 	errors.Finish(unit, records, ThrowJsonError);
 }
 
-void JsonScanGlobal::AddError(idx_t unit, idx_t record, string message) {
+void JsonScanGlobal::AddError(idx_t unit, idx_t record, std::string message) {
 	errors.Fail(unit, record, std::move(message), ThrowJsonError);
 }
 
@@ -719,7 +721,7 @@ JsonScan::JsonScan(JsonScanGlobal &global_p)
 				trees.back().predicates.push_back(path);
 			}
 		}
-		walk_leaves.resize(MaxValue<idx_t>(walk_leaves.size(), predicates.size()));
+		walk_leaves.resize(std::max<idx_t>(walk_leaves.size(), predicates.size()));
 	}
 }
 
@@ -730,7 +732,7 @@ JsonScan::~JsonScan() {
 }
 
 bool JsonScan::Park(TableFunctionInput &input) {
-	return claimed && !loaded && global.ranges->Intake() && global.ranges->Park(unit, input);
+	return claimed && !loaded && !intake && global.ranges->Intake() && global.ranges->Park(unit, input);
 }
 
 bool JsonScan::Claim() {
@@ -746,15 +748,29 @@ bool JsonScan::Claim() {
 	return true;
 }
 
-void JsonScan::Load() {
+void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	auto &ranges = *global.ranges;
 	if (ranges.Intake()) {
-		RowIntake intake(window);
-		if (!intake.Start(unit, global.stream_bytes)) {
+		if (!intake) {
+			intake.emplace(window);
+			if (!intake->Read(unit, global.stream_bytes)) {
+				intake.reset();
+				claimed = false;
+				return;
+			}
+		}
+		const auto turn = intake->Claim(input);
+		if (turn == RowTurn::PARKED) {
+			return;
+		}
+		absl::Cleanup done_intake = [this] {
+			intake.reset();
+		};
+		if (turn == RowTurn::ENDED) {
 			claimed = false;
 			return;
 		}
-		const auto &claim = intake.claim;
+		const auto &claim = intake->claim;
 		begin = claim.begin;
 		first = begin == 0;
 		data = window.bytes->data;
@@ -766,12 +782,12 @@ void JsonScan::Load() {
 		search.searched_to = claim.resumed ? claim.search.searched_to : begin;
 		limit = CutRecords(search.searched_to);
 		if (limit == DConstants::INVALID_INDEX) {
-			intake.CarryOn(search);
+			intake->CarryOn(search);
 			global.Finish(unit, 0);
 			claimed = false;
 			return;
 		}
-		intake.Cut(limit);
+		intake->Cut(limit);
 		Begin();
 		return;
 	}
@@ -787,7 +803,7 @@ void JsonScan::Load() {
 	file_offset = from;
 	cursor = 0;
 	count = 0;
-	ReadWindow(from, MinValue(limit - from, JSON_READ_BYTES));
+	ReadWindow(from, std::min(limit - from, JSON_READ_BYTES));
 	if (!first) {
 		while (true) {
 			auto newline = NextNewline(data + cursor, size - cursor);
@@ -818,7 +834,7 @@ void JsonScan::LoadValueRange() {
 		ReadWindow(begin, limit - begin);
 		while (file_offset + size < limit && ReadMore()) {
 		}
-		span = MinValue(size, limit - file_offset);
+		span = std::min(size, limit - file_offset);
 		if (publish && first && array) {
 			global.Publish(unit, JsonRangeOrigin::BEFORE_ARRAY,
 			               JsonRangeTransfer(data, span, JsonRangeOrigin::BEFORE_ARRAY, true));
@@ -872,13 +888,13 @@ bool JsonScan::ReadMore(bool may_idle) {
 		idle = true;
 		return false;
 	}
-	const idx_t keep = count != 0 ? MinValue(starts[0], cursor) : cursor;
+	const idx_t keep = count != 0 ? std::min(starts[0], cursor) : cursor;
 	if (may_idle && window.Stitches(file_offset + keep)) {
 		idle = true;
 		return false;
 	}
-	const idx_t rest = limit > window.read_to ? MinValue(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
-	return ReadWindow(file_offset + keep, MaxValue(rest, size - cursor));
+	const idx_t rest = limit > window.read_to ? std::min(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
+	return ReadWindow(file_offset + keep, std::max(rest, size - cursor));
 }
 
 bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
@@ -902,7 +918,7 @@ bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
 }
 
 idx_t JsonScan::CutRecords(idx_t &searched_to) {
-	const idx_t from = MaxValue(searched_to, begin);
+	const idx_t from = std::max(searched_to, begin);
 	const idx_t end = window.Parted() ? window.PartsEnd() : file_offset + size;
 	idx_t last = DConstants::INVALID_INDEX;
 	if (window.Parted()) {
@@ -1132,7 +1148,7 @@ bool JsonScan::Parse(idx_t index, idx_t record, const char *json, idx_t len, idx
 
 bool JsonScan::IgnoreParseError(idx_t record, const JSONParseError &error) {
 	bool can_ignore = options.ignore_errors;
-	string extra;
+	std::string extra;
 	if (global.format != JSONFormat::NEWLINE_DELIMITED) {
 		can_ignore = false;
 		extra = options.ignore_errors ? "Parse errors cannot be ignored for JSON formats other than 'newline_delimited'"
@@ -1149,34 +1165,36 @@ bool JsonScan::IgnoreParseError(idx_t record, const JSONParseError &error) {
 	return true;
 }
 
-void JsonScan::ParseError(idx_t record, const JSONParseError &error, const string &extra) {
-	auto message =
-	    StringUtil::Format("Malformed JSON in file \"%s\", at byte %llu in %s {line}: %s. %s", global.source->Path(),
-	                       error.position + 1, UnitName(global.format), error.message, extra);
-	global.AddError(unit, record, std::move(message));
+void JsonScan::ParseError(idx_t record, const JSONParseError &error, const std::string &extra) {
+	global.AddError(unit, record,
+	                absl::StrCat("Malformed JSON in file \"", global.source->Path(), "\", at byte ", error.position + 1,
+	                             " in ", UnitName(global.format), " {line}: ", error.message, ". ", extra));
 	stopped = true;
 }
 
-void JsonScan::TransformError(idx_t record, const string &message) {
-	auto full = StringUtil::Format("JSON transform error in file \"%s\", in %s {line}: %s", global.source->Path(),
-	                               UnitName(global.format), message);
-	global.AddError(unit, record, std::move(full));
+void JsonScan::TransformError(idx_t record, const std::string &message) {
+	global.AddError(unit, record,
+	                absl::StrCat("JSON transform error in file \"", global.source->Path(), "\", in ",
+	                             UnitName(global.format), " {line}: ", message));
 	stopped = true;
 }
 
-idx_t JsonScan::Scan(DataChunk &output) {
+idx_t JsonScan::Scan(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const idx_t rows = ScanUnit(output);
+	const idx_t rows = ScanUnit(output, input);
 	std::move(fail).Cancel();
 	return rows;
 }
 
-idx_t JsonScan::ScanUnit(DataChunk &output) {
+idx_t JsonScan::ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	output.Reset();
 	if (claimed && !loaded) {
-		Load();
+		Load(input);
+		if (!loaded) {
+			return 0;
+		}
 	}
 	while (claimed && !stopped) {
 		if (!NextRecords()) {
@@ -1201,9 +1219,9 @@ idx_t JsonScan::ScanUnit(DataChunk &output) {
 }
 
 void JsonScan::HoldWindow(Vector &vector) {
-	StringVector::AddAuxiliaryData(vector, make_uniq<RowBytesHolder>(window.bytes));
+	StringVector::AddAuxiliaryData(vector, std::make_unique<RowBytesHolder>(window.bytes));
 	if (direct_base != data) {
-		StringVector::AddAuxiliaryData(vector, make_uniq<RowBytesHolder>(direct_clean));
+		StringVector::AddAuxiliaryData(vector, std::make_unique<RowBytesHolder>(direct_clean));
 	}
 }
 
@@ -1304,22 +1322,19 @@ bool JsonScan::WalkRejects(idx_t column, simdjson::ondemand::document &document)
 			if (null) {
 				return true;
 			}
-			bool kept;
-			switch (predicate.leaf) {
-			case LogicalTypeId::VARCHAR:
-				kept =
-				    CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())), predicate);
-				break;
-			case LogicalTypeId::BOOLEAN:
-				kept = CompareLeaf(bool_leaf, predicate);
-				break;
-			case LogicalTypeId::BIGINT:
-				kept = CompareLeaf(integer_leaf, predicate);
-				break;
-			default:
-				kept = CompareLeaf(double_leaf, predicate);
-				break;
-			}
+			const auto kept = [&]() -> bool {
+				switch (predicate.leaf) {
+				case LogicalTypeId::VARCHAR:
+					return CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())),
+					                   predicate);
+				case LogicalTypeId::BOOLEAN:
+					return CompareLeaf(bool_leaf, predicate);
+				case LogicalTypeId::BIGINT:
+					return CompareLeaf(integer_leaf, predicate);
+				default:
+					return CompareLeaf(double_leaf, predicate);
+				}
+			}();
 			if (!kept) {
 				return true;
 			}
@@ -1362,7 +1377,7 @@ JsonRecordResult JsonScan::DecodeStatus(JsonDecodeStatus status) {
 }
 
 JsonRecordResult JsonScan::NonObjectRecord(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-                                           const vector<Vector *> &vectors) {
+                                           const std::vector<Vector *> &vectors) {
 	JSONParseError error;
 	if (!parser.Validate(json, len, readable, error)) {
 		return JsonRecordResult::SYNTAX;
@@ -1375,13 +1390,13 @@ JsonRecordResult JsonScan::NonObjectRecord(const char *json, idx_t len, idx_t re
 	if (!node || node->type == JSONValueType::JSON_NULL) {
 		return JsonRecordResult::DECODED;
 	}
-	decoder.Fail(StringUtil::Format("Expected OBJECT, but got %s: %s", JSONCommon::ValTypeToString(*node),
-	                                JSONCommon::ValToString(*node, 50)));
+	decoder.Fail(absl::StrCat("Expected OBJECT, but got ", JSONCommon::ValTypeToString(*node), ": ",
+	                          JSONCommon::ValToString(*node, 50)));
 	return DecodeStatus(decoder.Failure());
 }
 
 JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, idx_t row, JsonDirectPass pass,
-                                            const vector<Vector *> &vectors, uint8_t *found) {
+                                            const std::vector<Vector *> &vectors, uint8_t *found) {
 	namespace ondemand = simdjson::ondemand;
 	const uint8_t *skips = global.PassSkips(pass);
 	ondemand::json_type type;
@@ -1434,7 +1449,7 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value &value, id
 }
 
 JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-                                        const vector<Vector *> &vectors) {
+                                        const std::vector<Vector *> &vectors) {
 	namespace ondemand = simdjson::ondemand;
 	decoder.document_end = json + len;
 	decoder.readable_end = json + readable;
@@ -1466,7 +1481,7 @@ JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t reada
 }
 
 JsonRecordResult JsonScan::ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-                                          const vector<Vector *> &vectors) {
+                                          const std::vector<Vector *> &vectors) {
 	if (global.PassSkips(pass)[0] || !vectors[0]) {
 		return JsonRecordResult::DECODED;
 	}
@@ -1476,7 +1491,7 @@ JsonRecordResult JsonScan::ContainerValue(const char *json, idx_t len, idx_t rea
 
 JsonRecordResult JsonScan::CheckedFields(simdjson::ondemand::document &document, simdjson::ondemand::object &object,
                                          const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-                                         const vector<Vector *> &vectors) {
+                                         const std::vector<Vector *> &vectors) {
 	return DirectFields<true>(document, object, json, len, readable, row, pass, vectors);
 }
 
@@ -1503,7 +1518,7 @@ bool JsonScan::OpenRecord(const char *json, idx_t len, idx_t readable, simdjson:
 template <bool CHECKS>
 JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, simdjson::ondemand::object &object,
                                         const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-                                        const vector<Vector *> &vectors) {
+                                        const std::vector<Vector *> &vectors) {
 	namespace ondemand = simdjson::ondemand;
 	const idx_t column_count = vectors.size();
 	const uint8_t *skips = global.PassSkips(pass);
@@ -1612,8 +1627,8 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 }
 
 JsonRecordResult JsonScan::Redecode(std::string_view text, idx_t row, JsonDirectPass pass,
-                                    const vector<Vector *> &vectors) {
-	auto bytes = make_shared_ptr<RowBytes>();
+                                    const std::vector<Vector *> &vectors) {
+	auto bytes = std::make_shared<RowBytes>();
 	bytes->owned = Allocator::DefaultAllocator().Allocate(text.size() + 2 + JSONTreeParser::PADDING);
 	auto out = char_ptr_cast(bytes->owned.get());
 	idx_t len = text.size();
@@ -1626,8 +1641,8 @@ JsonRecordResult JsonScan::Redecode(std::string_view text, idx_t row, JsonDirect
 }
 
 JsonRecordResult JsonScan::Rewrite(const char *json, idx_t len, idx_t row, JsonDirectPass pass,
-                                   const vector<Vector *> &vectors, JSONParseError &error, bool &parsed) {
-	auto bytes = make_shared_ptr<RowBytes>();
+                                   const std::vector<Vector *> &vectors, JSONParseError &error, bool &parsed) {
+	auto bytes = std::make_shared<RowBytes>();
 	idx_t size;
 	parsed = JSONRewritePadded(parser, writer, json, len, options.record_type == JSONRecordType::VALUES, bytes->owned,
 	                           size, error);
@@ -1637,8 +1652,8 @@ JsonRecordResult JsonScan::Rewrite(const char *json, idx_t len, idx_t row, JsonD
 	return DecodeOwned(std::move(bytes), size, row, pass, vectors);
 }
 
-JsonRecordResult JsonScan::DecodeOwned(shared_ptr<RowBytes> bytes, idx_t len, idx_t row, JsonDirectPass pass,
-                                       const vector<Vector *> &vectors) {
+JsonRecordResult JsonScan::DecodeOwned(std::shared_ptr<RowBytes> bytes, idx_t len, idx_t row, JsonDirectPass pass,
+                                       const std::vector<Vector *> &vectors) {
 	auto out = char_ptr_cast(bytes->owned.get());
 	bytes->data = out;
 	bytes->size = len;
@@ -1648,7 +1663,7 @@ JsonRecordResult JsonScan::DecodeOwned(shared_ptr<RowBytes> bytes, idx_t len, id
 	return DirectRecord(out, len, len + JSONTreeParser::PADDING, row, pass, vectors);
 }
 
-JsonRecordResult JsonScan::DecodeRecord(idx_t record, idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors) {
+JsonRecordResult JsonScan::DecodeRecord(idx_t record, idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors) {
 	const char *json;
 	idx_t len;
 	idx_t readable;
@@ -1663,7 +1678,7 @@ JsonRecordResult JsonScan::DecodeRecord(idx_t record, idx_t row, JsonDirectPass 
 	return FailedRecord(record, row, pass, vectors, result);
 }
 
-JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors,
+JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors,
                                         JsonRecordResult result) {
 	if (result == JsonRecordResult::SYNTAX) {
 		JSONParseError error;
@@ -1676,7 +1691,7 @@ JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row, JsonDirectPass 
 		}
 		if (result == JsonRecordResult::SYNTAX) {
 			throw InternalException("JSON that parses does not decode: %s",
-			                        string(data + starts[record], lengths[record]));
+			                        std::string_view(data + starts[record], lengths[record]));
 		}
 	}
 	if (result == JsonRecordResult::CONVERSION) {
@@ -1690,7 +1705,7 @@ void JsonScan::ConversionError(idx_t record) {
 	if (!ParseBatch()) {
 		return;
 	}
-	const string hint =
+	const std::string hint =
 	    options.auto_detect
 	        ? "\nTry increasing 'sample_size', reducing 'maximum_depth', specifying 'columns', 'format' or "
 	          "'records' manually, setting 'ignore_errors' to true, or setting 'union_by_name' to true when "
@@ -1700,7 +1715,7 @@ void JsonScan::ConversionError(idx_t record) {
 	TransformError(unit_records - count + record, message + hint);
 }
 
-void JsonScan::NullRow(idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors) {
+void JsonScan::NullRow(idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors) {
 	const uint8_t *skips = global.PassSkips(pass);
 	for (idx_t column = 0; column < vectors.size(); column++) {
 		if (!vectors[column] || skips[column]) {
@@ -1710,7 +1725,7 @@ void JsonScan::NullRow(idx_t row, JsonDirectPass pass, const vector<Vector *> &v
 	}
 }
 
-bool JsonScan::FinishDirect(idx_t rows, JsonDirectPass pass, const vector<Vector *> &vectors, bool remap) {
+bool JsonScan::FinishDirect(idx_t rows, JsonDirectPass pass, const std::vector<Vector *> &vectors, bool remap) {
 	const uint8_t *skips = global.PassSkips(pass);
 	bool success = true;
 	for (idx_t column = 0; column < vectors.size(); column++) {
@@ -1760,13 +1775,13 @@ void JsonScan::CollectStringTargets(idx_t id) {
 	}
 }
 
-void JsonScan::HoldBytes(const shared_ptr<RowBytes> &bytes) {
+void JsonScan::HoldBytes(const std::shared_ptr<RowBytes> &bytes) {
 	for (auto target : string_targets) {
-		StringVector::AddAuxiliaryData(*target, make_uniq<RowBytesHolder>(bytes));
+		StringVector::AddAuxiliaryData(*target, std::make_unique<RowBytesHolder>(bytes));
 	}
 }
 
-void JsonScan::BindDirect(const vector<Vector *> &vectors) {
+void JsonScan::BindDirect(const std::vector<Vector *> &vectors) {
 	string_targets.clear();
 	for (idx_t column = 0; column < vectors.size(); column++) {
 		decoder.Bind(global.column_nodes[column], *vectors[column], STANDARD_VECTOR_SIZE);
@@ -1798,7 +1813,7 @@ void JsonScan::PrepareDirect(idx_t rows) {
 		if (total == 0) {
 			return;
 		}
-		auto bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : make_shared_ptr<RowBytes>();
+		auto bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : std::make_shared<RowBytes>();
 		if (bytes->owned.GetSize() < total + JSON_PADDING) {
 			bytes->owned = Allocator::DefaultAllocator().Allocate(total + JSON_PADDING);
 		}
@@ -1831,7 +1846,7 @@ void JsonScan::PrepareDirect(idx_t rows) {
 	}
 	const idx_t span_begin = starts[0];
 	const idx_t span = starts[rows - 1] + lengths[rows - 1] - span_begin;
-	auto clean_bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : make_shared_ptr<RowBytes>();
+	auto clean_bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : std::make_shared<RowBytes>();
 	if (clean_bytes->owned.GetSize() < span + JSON_PADDING) {
 		clean_bytes->owned = Allocator::DefaultAllocator().Allocate(span + JSON_PADDING);
 	}
@@ -1852,7 +1867,7 @@ void JsonScan::PrepareDirect(idx_t rows) {
 bool JsonScan::DecodeDirect(DataChunk &output, idx_t &rows) {
 	PrepareDirect(rows);
 	auto &columns = global.columns;
-	vector<Vector *> vectors;
+	std::vector<Vector *> vectors;
 	vectors.reserve(columns.names.size());
 	for (auto i : columns.column_ids) {
 		vectors.push_back(&output.data[i]);
@@ -1957,20 +1972,21 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 	auto &columns = global.columns;
 	ResetBatch();
 	if (!row_lookup) {
-		row_lookup = make_uniq<RowLookup>(*global.ranges);
+		row_lookup = std::make_unique<RowLookup>(*global.ranges);
 	}
 	auto &lookup = *row_lookup;
 	lookup_segments.clear();
 	const bool decode = global.direct && !columns.column_ids.empty();
-	vector<Vector *> vectors;
+	std::vector<Vector *> vectors;
 	if (decode) {
+		vectors.reserve(columns.column_ids.size());
 		for (auto column : columns.column_ids) {
 			vectors.push_back(&output.data[column]);
 		}
 		BindDirect(vectors);
 	}
 	bool failed = false;
-	string failure;
+	std::string failure;
 	idx_t found = 0;
 	for (idx_t i = 0; i < offsets.size(); i++) {
 		if (offsets[i] < 0) {
@@ -2007,7 +2023,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 			if (result == JsonRecordResult::SYNTAX) {
 				result = Rewrite(start, len, found, JsonDirectPass::ALL, vectors, error, parsed);
 				if (parsed && result == JsonRecordResult::SYNTAX) {
-					throw InternalException("JSON that parses does not decode: %s", string(start, len));
+					throw InternalException("JSON that parses does not decode: %s", std::string_view(start, len));
 				}
 			}
 		} else {
@@ -2047,7 +2063,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 		if (options.type == JSONScanType::READ_JSON_OBJECTS) {
 			auto &vector = output.data[columns.column_ids[0]];
 			for (auto &segment : lookup_segments) {
-				StringVector::AddAuxiliaryData(vector, make_uniq<RowBytesHolder>(segment));
+				StringVector::AddAuxiliaryData(vector, std::make_unique<RowBytesHolder>(segment));
 			}
 			auto strings = FlatVector::Writer<string_t>(vector, found);
 			for (idx_t r = 0; r < found; r++) {
@@ -2074,7 +2090,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 			found = approved;
 		}
 	}
-	output.SetCardinality(found);
+	output.SetCardinalityUnsafe(found);
 	return found;
 }
 

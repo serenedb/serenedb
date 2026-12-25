@@ -34,6 +34,7 @@
 #include <iresearch/common/types/variant/variant_builder.hpp>
 #include <iresearch/common/types/variant_iterator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/pg/types/float.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -44,7 +45,6 @@
 
 #include "connector/functions/vector.h"
 #include "connector/search_filter_printer.hpp"
-#include "pg/types/float.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector {
@@ -182,11 +182,13 @@ class Emitter {
       bool gap;
     };
     absl::InlinedVector<Element, 8> elements;
+    elements.reserve(subject.phrase.size());
     for (const auto& position : subject.phrase) {
-      if (position.gap_min != position.gap_max) {
+      if (position.gap_min != position.gap_max || position.gap_min < 0) {
         elements.push_back({&position, true});
       } else {
-        elements.insert(elements.end(), position.gap_min, {nullptr, true});
+        elements.insert(elements.end(), static_cast<size_t>(position.gap_min),
+                        {nullptr, true});
       }
       elements.push_back({&position, false});
     }
@@ -201,7 +203,12 @@ class Emitter {
             return duckdb::string_t{j == 0 ? "max" : "min"};
           },
           [&](duckdb::idx_t j) {
-            Whole(j == 0 ? position->gap_max : position->gap_min);
+            const auto bound = j == 0 ? position->gap_max : position->gap_min;
+            if (bound) {
+              _builder->EmitFixed(VariantLogicalType::INT64, *bound);
+            } else {
+              _builder->EmitNull();
+            }
           });
       } else if (position->terms.size() == 1) {
         Term(subject, position->terms.front());
@@ -243,7 +250,7 @@ class Emitter {
       _builder->EmitNull();
       return;
     }
-    char buffer[pg::kNumberStrMaxLen];
+    char buffer[irs::pg::kNumberStrMaxLen];
     const auto* end =
       duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
                                                                    buffer);
@@ -385,6 +392,13 @@ uint64_t WholeOf(const VariantNode& node) {
   return value && *value > 0 ? static_cast<uint64_t>(*value) : 0;
 }
 
+int64_t IntOf(const VariantNode& node) {
+  if (const auto value = SignedOf(node)) {
+    return *value;
+  }
+  return static_cast<int64_t>(WholeOf(node));
+}
+
 struct Fields {
   VariantNode value;
   VariantNode clauses;
@@ -484,14 +498,16 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
         text += ')';
         break;
       case VariantLogicalType::OBJECT: {
-        uint64_t min = 0;
-        uint64_t max = 0;
+        int64_t min = 0;
+        std::string max = "0";
         for (const auto& entry : element.GetObjectChildren()) {
           const auto key = entry.key.AsView();
           if (key == "min") {
-            min = WholeOf(entry.value);
+            min = IntOf(entry.value);
           } else if (key == "max") {
-            max = WholeOf(entry.value);
+            max = Is(entry.value, VariantLogicalType::VARIANT_NULL)
+                    ? "*"
+                    : absl::StrCat(IntOf(entry.value));
           }
         }
         absl::StrAppend(&text, "?{", min, ",", max, "}");
@@ -574,7 +590,7 @@ void AppendReal(Builder& out, T value) {
     out.Null();
     return;
   }
-  char buffer[pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
   out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});

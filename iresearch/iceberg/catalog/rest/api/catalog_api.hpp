@@ -2,9 +2,9 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
 
@@ -22,8 +22,8 @@ class IcebergTableSchemaVersion;
 
 struct IRCAPISchema {
 	//! The (potentially multiple) levels that the namespace is made up of
-	vector<string> items;
-	string catalog_name;
+	std::vector<std::string> items;
+	std::string catalog_name;
 };
 
 enum class IRCEntryLookupStatus : uint8_t { EXISTS = 0, NOT_FOUND = 1, API_ERROR = 2 };
@@ -38,12 +38,12 @@ public:
 	APIResult() {};
 
 	T result_;
-	HTTPStatusCode status_;
-	optional<rest_api_objects::IcebergErrorResponse> error_;
+	uint16_t status_ = 0;
+	std::optional<rest_api_objects::IcebergErrorResponse> error_;
 };
 
-using IcebergLoadTableResult = APIResult<unique_ptr<const rest_api_objects::LoadTableResult>>;
-using IcebergLoadViewResult = APIResult<unique_ptr<const rest_api_objects::LoadViewResult>>;
+using IcebergLoadTableResult = APIResult<std::unique_ptr<const rest_api_objects::LoadTableResult>>;
+using IcebergLoadViewResult = APIResult<std::unique_ptr<const rest_api_objects::LoadViewResult>>;
 
 //! Owns the request inputs; execution only fetches and parses view metadata.
 //! SQL interpretation and transaction publication remain the caller's responsibility.
@@ -51,12 +51,12 @@ class IcebergLoadViewRequest {
 public:
 	using Result = IcebergLoadViewResult;
 
-	IcebergLoadViewRequest(vector<string> namespace_items, string view_name);
+	IcebergLoadViewRequest(std::vector<std::string> namespace_items, std::string view_name);
 	IcebergLoadViewResult Execute(ClientContext &context, IcebergCatalog &catalog) const;
 
 private:
-	vector<string> namespace_items;
-	string view_name;
+	std::vector<std::string> namespace_items;
+	std::string view_name;
 };
 
 //! Owns the request inputs; execution only fetches and parses a response.
@@ -65,34 +65,34 @@ class IcebergLoadTableRequest {
 public:
 	using Result = IcebergLoadTableResult;
 
-	IcebergLoadTableRequest(vector<string> namespace_items, string table_name);
+	IcebergLoadTableRequest(std::vector<std::string> namespace_items, std::string table_name);
 	IcebergLoadTableResult Execute(ClientContext &context, IcebergCatalog &catalog) const;
 
 private:
-	vector<string> namespace_items;
-	string table_name;
+	std::vector<std::string> namespace_items;
+	std::string table_name;
 };
 
 //! A refused table listing is distinct from a successful, empty listing.
-using IcebergListTablesResult = optional<vector<rest_api_objects::TableIdentifier>>;
+using IcebergListTablesResult = std::optional<std::vector<rest_api_objects::TableIdentifier>>;
 //! Schema listings retain already collected results if a subsequent page is refused; complete is false then.
 struct IcebergListSchemasResult {
-	vector<IRCAPISchema> schemas;
+	std::vector<IRCAPISchema> schemas;
 	bool complete = true;
 };
 //! A refused view listing is distinct from an empty listing (including a missing namespace).
-using IcebergListViewsResult = optional<vector<rest_api_objects::TableIdentifier>>;
+using IcebergListViewsResult = std::optional<std::vector<rest_api_objects::TableIdentifier>>;
 
 //! Owns the namespace; execution fetches all pages without publishing view entries.
 class IcebergListViewsRequest {
 public:
 	using Result = IcebergListViewsResult;
 
-	explicit IcebergListViewsRequest(vector<string> namespace_items);
+	explicit IcebergListViewsRequest(std::vector<std::string> namespace_items);
 	IcebergListViewsResult Execute(ClientContext &context, IcebergCatalog &catalog) const;
 
 private:
-	vector<string> namespace_items;
+	std::vector<std::string> namespace_items;
 };
 
 //! Owns the namespace; execution fetches all pages without publishing catalog entries.
@@ -100,11 +100,11 @@ class IcebergListTablesRequest {
 public:
 	using Result = IcebergListTablesResult;
 
-	explicit IcebergListTablesRequest(vector<string> namespace_items);
+	explicit IcebergListTablesRequest(std::vector<std::string> namespace_items);
 	IcebergListTablesResult Execute(ClientContext &context, IcebergCatalog &catalog) const;
 
 private:
-	vector<string> namespace_items;
+	std::vector<std::string> namespace_items;
 };
 
 //! Owns the parent namespace; execution includes pagination and configured nested-namespace traversal.
@@ -112,11 +112,11 @@ class IcebergListSchemasRequest {
 public:
 	using Result = IcebergListSchemasResult;
 
-	explicit IcebergListSchemasRequest(vector<string> parent);
+	explicit IcebergListSchemasRequest(std::vector<std::string> parent);
 	IcebergListSchemasResult Execute(ClientContext &context, IcebergCatalog &catalog) const;
 
 private:
-	vector<string> parent;
+	std::vector<std::string> parent;
 };
 
 class CommitResult {
@@ -129,64 +129,64 @@ public:
 		return success;
 	}
 	bool IsConflict() const {
-		return status == HTTPStatusCode::Conflict_409;
+		return status == 409;
 	}
-	void Throw(const string &url) const;
+	void Throw(const std::string &url) const;
 
 public:
 	bool success = false;
-	HTTPStatusCode status = HTTPStatusCode::OK_200;
-	string reason;
-	string body;
-	HTTPHeaders headers;
-	optional<rest_api_objects::IcebergErrorResponse> error_;
+	uint16_t status = 200;
+	std::string reason;
+	std::string body;
+	std::vector<std::pair<std::string, std::string>> headers;
+	std::optional<rest_api_objects::IcebergErrorResponse> error_;
 };
 
 class IRCAPI {
 public:
-	static const string API_VERSION_1;
+	static const std::string API_VERSION_1;
 	//! Returns 'nullopt' if the catalog refused the listing, which must not be read as "the schema is empty".
 	static IcebergListTablesResult GetTables(ClientContext &context, IcebergCatalog &catalog,
 	                                         const IcebergSchemaEntry &schema);
 	static bool VerifyResponse(ClientContext &context, IcebergCatalog &catalog, IRCEndpointBuilder &url_builder,
 	                           bool execute_head);
-	static bool VerifySchemaExistence(ClientContext &context, IcebergCatalog &catalog, const string &schema);
-	static vector<string> ParseSchemaName(const string &namespace_name);
+	static bool VerifySchemaExistence(ClientContext &context, IcebergCatalog &catalog, const std::string &schema);
+	static std::vector<std::string> ParseSchemaName(const std::string &namespace_name);
 	static IcebergLoadTableResult GetTable(ClientContext &context, IcebergCatalog &catalog,
-	                                       const IcebergSchemaEntry &schema, const string &table_name);
-	static APIResult<unique_ptr<const rest_api_objects::LoadCredentialsResponse>>
+	                                       const IcebergSchemaEntry &schema, const std::string &table_name);
+	static APIResult<std::unique_ptr<const rest_api_objects::LoadCredentialsResponse>>
 	GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-	                    const string &table_name);
-	static APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>
+	                    const std::string &table_name);
+	static APIResult<std::unique_ptr<const rest_api_objects::GetNamespaceResponse>>
 	GetNamespace(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema);
-	static CommitResult CommitTableUpdate(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-	                                      const string &table_name, const string &body);
-	static void CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-	                              const string &table_name);
-	static void CommitTableRename(ClientContext &context, IcebergCatalog &catalog, const string &body);
-	static CommitResult CommitMultiTableUpdate(ClientContext &context, IcebergCatalog &catalog, const string &body);
-	static void CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catalog, string body);
+	static CommitResult CommitTableUpdate(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+	                                      const std::string &table_name, const std::string &body);
+	static void CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+	                              const std::string &table_name);
+	static void CommitTableRename(ClientContext &context, IcebergCatalog &catalog, const std::string &body);
+	static CommitResult CommitMultiTableUpdate(ClientContext &context, IcebergCatalog &catalog, const std::string &body);
+	static void CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catalog, std::string body);
 	static void CommitNamespaceDrop(ClientContext &context, IcebergCatalog &catalog,
-	                                const vector<string> &namespace_items);
-	static void CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCatalog &catalog, string body,
-	                                            const vector<string> &namespace_items);
+	                                const std::vector<std::string> &namespace_items);
+	static void CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCatalog &catalog, std::string body,
+	                                            const std::vector<std::string> &namespace_items);
 	//! stage create = false, table is created immediately in the IRC
 	//! stage create = true, table is not created, but metadata is initialized and returned
 	static rest_api_objects::LoadTableResult CommitNewTable(ClientContext &context, IcebergCatalog &catalog,
-	                                                        const vector<string> &namespace_items,
+	                                                        const std::vector<std::string> &namespace_items,
 	                                                        const IcebergCreateTableRequest &request);
 	static rest_api_objects::CatalogConfig GetCatalogConfig(ClientContext &context, IcebergCatalog &catalog,
-	                                                        const string &warehouse);
+	                                                        const std::string &warehouse);
 
 	//! View operations
 	static IcebergListViewsResult GetViews(ClientContext &context, IcebergCatalog &catalog,
 	                                       const IcebergSchemaEntry &schema);
 	static IcebergLoadViewResult GetView(ClientContext &context, IcebergCatalog &catalog,
-	                                     const IcebergSchemaEntry &schema, const string &view_name);
+	                                     const IcebergSchemaEntry &schema, const std::string &view_name);
 	static void CommitNewView(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-	                          const string &json_body);
-	static void CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-	                             const string &view_name);
+	                          const std::string &json_body);
+	static void CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+	                             const std::string &view_name);
 };
 
 } // namespace duckdb

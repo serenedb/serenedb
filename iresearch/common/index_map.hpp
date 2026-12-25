@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -27,13 +27,13 @@ struct PhysicalIndexHashFunction {
 };
 
 template <typename T>
-using logical_index_map_t = unordered_map<LogicalIndex, T, LogicalIndexHashFunction>;
+using logical_index_map_t = irs::containers::NodeHashMap<LogicalIndex, T, LogicalIndexHashFunction>;
 
-using logical_index_set_t = unordered_set<LogicalIndex, LogicalIndexHashFunction>;
+using logical_index_set_t = irs::containers::NodeHashSet<LogicalIndex, LogicalIndexHashFunction>;
 
 template <typename T>
-using physical_index_map_t = unordered_map<PhysicalIndex, T, PhysicalIndexHashFunction>;
+using physical_index_map_t = irs::containers::NodeHashMap<PhysicalIndex, T, PhysicalIndexHashFunction>;
 
-using physical_index_set_t = unordered_set<PhysicalIndex, PhysicalIndexHashFunction>;
+using physical_index_set_t = irs::containers::NodeHashSet<PhysicalIndex, PhysicalIndexHashFunction>;
 
 } // namespace duckdb

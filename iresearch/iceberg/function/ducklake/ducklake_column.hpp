@@ -23,7 +23,7 @@ public:
 	bool operator!=(const DuckLakeColumn &other);
 
 public:
-	string FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	std::string FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
 
 public:
 	//! This is the 'field_id' of the iceberg schema
@@ -31,8 +31,8 @@ public:
 	optional_idx parent_column;
 
 	int64_t column_order;
-	string column_name;
-	string column_type;
+	std::string column_name;
+	std::string column_type;
 	Value initial_default;
 	Value default_value;
 	bool nulls_allowed;

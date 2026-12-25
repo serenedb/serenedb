@@ -21,12 +21,12 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
 public:
 	explicit GroupingSetsOptimizer(Optimizer &optimizer, bool mandatory_aggregate_lowering = false);
 
-	void VisitOperator(unique_ptr<LogicalOperator> &op) override;
+	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
 
 private:
-	bool TryRewriteGroupingSets(unique_ptr<LogicalOperator> &op);
-	bool TryExpandGroupingSets(unique_ptr<LogicalOperator> &op);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator> &op);
+	bool TryExpandGroupingSets(std::unique_ptr<LogicalOperator> &op);
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
 private:
 	Optimizer &optimizer;

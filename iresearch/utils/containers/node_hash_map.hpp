@@ -25,11 +25,14 @@
 
 namespace irs::containers {
 
-template<typename K, typename V,
-         typename Hash = typename absl::node_hash_map<K, V>::hasher,
-         typename Eq = typename absl::node_hash_map<K, V, Hash>::key_equal,
-         typename Allocator =
-           typename absl::node_hash_map<K, V, Hash, Eq>::allocator_type>
+template<
+  typename K, typename V,
+  typename Hash =
+    typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultHash,
+  typename Eq =
+    typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultEq,
+  typename Allocator =
+    typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultAlloc>
 using NodeHashMap = absl::node_hash_map<K, V, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

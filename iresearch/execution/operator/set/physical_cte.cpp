@@ -1,7 +1,8 @@
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/logging/log_type.hpp"
@@ -17,7 +18,7 @@ enum class CTECombineState : uint8_t { PENDING, COMBINED };
 
 class CTEConsumerGlobalSourceState : public GlobalSourceState {
 public:
-	CTEConsumerGlobalSourceState(shared_ptr<PipelineBroadcastExchange> exchange_p, idx_t consumer_idx_p)
+	CTEConsumerGlobalSourceState(std::shared_ptr<PipelineBroadcastExchange> exchange_p, idx_t consumer_idx_p)
 	    : exchange(std::move(exchange_p)), consumer_idx(consumer_idx_p) {
 		auto scan_mode = exchange->GetConsumerScanMode(consumer_idx);
 		max_threads = exchange->PreservesOrder() && scan_mode != PipelineBroadcastExchangeScanMode::BATCH
@@ -51,47 +52,47 @@ public:
 		}
 	}
 
-	shared_ptr<PipelineBroadcastExchange> exchange;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
 	idx_t consumer_idx;
 	idx_t max_threads;
-	atomic<bool> unregistered {false};
-	atomic<idx_t> active_scans {0};
+	std::atomic<bool> unregistered {false};
+	std::atomic<idx_t> active_scans {0};
 	//! The exchange total grows while the producer outruns its estimate - keeps the scan progress monotonic
 	MonotonicProgress scan_progress;
 };
 
 class CTEConsumerLocalSourceState : public LocalSourceState {
 public:
-	explicit CTEConsumerLocalSourceState(shared_ptr<PipelineBroadcastExchangeScanState> scan_state_p)
+	explicit CTEConsumerLocalSourceState(std::shared_ptr<PipelineBroadcastExchangeScanState> scan_state_p)
 	    : scan_state(std::move(scan_state_p)) {
 	}
 
-	shared_ptr<PipelineBroadcastExchangeScanState> scan_state;
+	std::shared_ptr<PipelineBroadcastExchangeScanState> scan_state;
 	optional_idx exchange_batch_index;
 	bool scan_finished = false;
 };
 
-PhysicalCTEConsumerSource::PhysicalCTEConsumerSource(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalCTEConsumerSource::PhysicalCTEConsumerSource(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                      idx_t estimated_cardinality, TableIndex cte_index,
-                                                     shared_ptr<PipelineBroadcastExchange> exchange, idx_t consumer_idx)
+                                                     std::shared_ptr<PipelineBroadcastExchange> exchange, idx_t consumer_idx)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::CTE_SCAN, std::move(types), estimated_cardinality),
       cte_index(cte_index), exchange(std::move(exchange)), consumer_idx(consumer_idx) {
 }
 
-unique_ptr<GlobalSourceState> PhysicalCTEConsumerSource::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalCTEConsumerSource::GetGlobalSourceState(ClientContext &context) const {
 	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
 }
 
-unique_ptr<GlobalSourceState>
+std::unique_ptr<GlobalSourceState>
 PhysicalCTEConsumerSource::GetGlobalSourceState(ClientContext &context,
                                                 const OperatorPartitionInfo &partition_info) const {
-	return make_uniq<CTEConsumerGlobalSourceState>(exchange, consumer_idx);
+	return std::make_unique<CTEConsumerGlobalSourceState>(exchange, consumer_idx);
 }
 
-unique_ptr<LocalSourceState> PhysicalCTEConsumerSource::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalCTEConsumerSource::GetLocalSourceState(ExecutionContext &context,
                                                                             GlobalSourceState &gstate) const {
 	gstate.Cast<CTEConsumerGlobalSourceState>().StartScan();
-	return make_uniq<CTEConsumerLocalSourceState>(exchange->GetScanState());
+	return std::make_unique<CTEConsumerLocalSourceState>(exchange->GetScanState());
 }
 
 SourceResultType PhysicalCTEConsumerSource::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -143,21 +144,21 @@ void PhysicalCTEConsumerSource::LocalSourceFinished(ExecutionContext &context, G
 	gstate.Cast<CTEConsumerGlobalSourceState>().FinishScan(*lstate.scan_state);
 }
 
-InsertionOrderPreservingMap<string> PhysicalCTEConsumerSource::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
+InsertionOrderPreservingMap<std::string> PhysicalCTEConsumerSource::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["CTE Index"] = absl::StrCat(cte_index.index);
 	auto consumer_mode = exchange->GetConsumerMode(consumer_idx);
-	result["CTE Mode"] = EnumUtil::ToString(consumer_mode);
-	result["Consumer"] = StringUtil::Format("%llu", consumer_idx);
+	result["CTE Mode"] = magic_enum::enum_name(consumer_mode);
+	result["Consumer"] = absl::StrCat(consumer_idx);
 	if (consumer_mode == PipelineBroadcastExchangeConsumerMode::BUFFERED) {
-		result["Scan Mode"] = EnumUtil::ToString(exchange->GetConsumerScanMode(consumer_idx));
+		result["Scan Mode"] = magic_enum::enum_name(exchange->GetConsumerScanMode(consumer_idx));
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }
 
 PhysicalCTE::PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableIndex table_index,
-                         vector<LogicalType> types, PhysicalOperator &top, PhysicalOperator &bottom,
+                         std::vector<LogicalType> types, PhysicalOperator &top, PhysicalOperator &bottom,
                          idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::CTE, std::move(types), estimated_cardinality),
       table_index(table_index), ctename(std::move(ctename)) {
@@ -174,8 +175,8 @@ PhysicalCTE::~PhysicalCTE() {
 class CTEGlobalState : public GlobalSinkState {
 public:
 	explicit CTEGlobalState(ClientContext &context, const PhysicalCTE &op)
-	    : op(op), working_table_ref(op.working_table.get()),
-	      exchange(op.UseStreamingExchange() ? op.exchange : nullptr), execution_mode(op.GetExecutionMode()) {
+	    : execution_mode(op.GetExecutionMode()), op(op), working_table_ref(op.working_table.get()),
+	      exchange(op.UseStreamingExchange() ? op.exchange : nullptr) {
 		ResetState(context);
 	}
 
@@ -184,13 +185,13 @@ public:
 			exchange->Cancel();
 		}
 	}
+	CTEExecutionMode execution_mode;
 	const PhysicalCTE &op;
 	optional_ptr<ColumnDataCollection> working_table_ref;
-	shared_ptr<PipelineBroadcastExchange> exchange;
-	CTEExecutionMode execution_mode;
-	unique_ptr<BatchedDataCollection> ordered_data;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
+	std::unique_ptr<BatchedDataCollection> ordered_data;
 
-	annotated_mutex lhs_lock;
+	absl::Mutex lhs_lock;
 
 private:
 	void ResetState(ClientContext &context) {
@@ -202,7 +203,7 @@ private:
 			op.working_table->Reset();
 			working_table_ref = op.working_table.get();
 			if (op.use_batch_index) {
-				ordered_data = make_uniq<BatchedDataCollection>(context, op.working_table->Types(),
+				ordered_data = std::make_unique<BatchedDataCollection>(context, op.working_table->Types(),
 				                                                op.working_table->GetAllocatorType());
 			} else {
 				ordered_data.reset();
@@ -224,18 +225,18 @@ public:
 	}
 
 	void MergeIT(ColumnDataCollection &input) {
-		annotated_lock_guard<annotated_mutex> guard(lhs_lock);
+		absl::MutexLock guard(lhs_lock);
 		working_table_ref->Combine(input);
 	}
 
 	void MergeBatches(BatchedDataCollection &input) {
-		annotated_lock_guard<annotated_mutex> guard(lhs_lock);
+		absl::MutexLock guard(lhs_lock);
 		D_ASSERT(ordered_data);
 		ordered_data->Merge(input);
 	}
 
 	void FinalizeBatches() {
-		annotated_lock_guard<annotated_mutex> guard(lhs_lock);
+		absl::MutexLock guard(lhs_lock);
 		if (!ordered_data) {
 			return;
 		}
@@ -253,10 +254,10 @@ public:
 		if (execution_mode != CTEExecutionMode::STREAMING_FANOUT) {
 			D_ASSERT(op.working_table);
 			if (use_batch_index) {
-				lhs_batches = make_uniq<BatchedDataCollection>(context.client, op.working_table->Types(),
+				lhs_batches = std::make_unique<BatchedDataCollection>(context.client, op.working_table->Types(),
 				                                               op.working_table->GetAllocatorType());
 			} else {
-				lhs_data = make_uniq<ColumnDataCollection>(context.client, op.working_table->Types());
+				lhs_data = std::make_unique<ColumnDataCollection>(context.client, op.working_table->Types());
 				lhs_data->InitializeAppend(append_state);
 			}
 		}
@@ -267,16 +268,16 @@ public:
 		}
 	}
 
-	unique_ptr<LocalSinkState> distinct_state;
-	unique_ptr<ColumnDataCollection> lhs_data;
-	unique_ptr<BatchedDataCollection> lhs_batches;
+	std::unique_ptr<LocalSinkState> distinct_state;
+	std::unique_ptr<ColumnDataCollection> lhs_data;
+	std::unique_ptr<BatchedDataCollection> lhs_batches;
 	ColumnDataAppendState append_state;
 	CTEExecutionMode execution_mode;
 	bool use_batch_index;
 	CTESinkExecutionState sink_execution_state = CTESinkExecutionState::ACTIVE;
 	// Combine can be retried after a blocked exchange finish.
 	CTECombineState combine_state = CTECombineState::PENDING;
-	unique_ptr<PipelineBroadcastExchangeLocalState> exchange_state;
+	std::unique_ptr<PipelineBroadcastExchangeLocalState> exchange_state;
 
 	void Append(DataChunk &input) {
 		D_ASSERT(execution_mode != CTEExecutionMode::STREAMING_FANOUT);
@@ -291,12 +292,12 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalCTE::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<CTEGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalCTE::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<CTEGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalCTE::GetLocalSinkState(ExecutionContext &context) const {
-	auto state = make_uniq<CTELocalState>(context, *this);
+std::unique_ptr<LocalSinkState> PhysicalCTE::GetLocalSinkState(ExecutionContext &context) const {
+	auto state = std::make_unique<CTELocalState>(context, *this);
 	return std::move(state);
 }
 
@@ -311,14 +312,14 @@ SinkResultType PhysicalCTE::Sink(ExecutionContext &context, DataChunk &chunk, Op
 		if (result == SinkResultType::BLOCKED) {
 			if (lstate.sink_execution_state != CTESinkExecutionState::BLOCKED) {
 				DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ExchangeBlocked",
-				           {{"mode", EnumUtil::ToString(lstate.execution_mode)}});
+				           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 				lstate.sink_execution_state = CTESinkExecutionState::BLOCKED;
 			}
 			return result;
 		}
 		if (result == SinkResultType::FINISHED && lstate.sink_execution_state != CTESinkExecutionState::STOPPED) {
 			DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerStoppedEarly",
-			           {{"mode", EnumUtil::ToString(lstate.execution_mode)}});
+			           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 			lstate.sink_execution_state = CTESinkExecutionState::STOPPED;
 		} else if (result != SinkResultType::FINISHED) {
 			lstate.sink_execution_state = CTESinkExecutionState::ACTIVE;
@@ -388,7 +389,7 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline &pipeline, Event &event, ClientC
 		gstate.exchange->Finish();
 		gstate.exchange->FinishDirectConsumers();
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerFinished",
-		           {{"mode", EnumUtil::ToString(gstate.execution_mode)}});
+		           {{"mode", magic_enum::enum_name(gstate.execution_mode)}});
 	}
 	return SinkFinalizeType::READY;
 }
@@ -421,13 +422,13 @@ void PhysicalCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline)
 	    exchange ? MetaPipelineDependencyMode::NO_DEPENDENCY : MetaPipelineDependencyMode::ADD_DEPENDENCY);
 	child_meta_pipeline.Build(children[0]);
 	if (exchange) {
-		vector<shared_ptr<Pipeline>> producer_pipelines;
+		std::vector<std::shared_ptr<Pipeline>> producer_pipelines;
 		child_meta_pipeline.GetPipelines(producer_pipelines, false);
 		exchange->SetProducerPipelines(producer_pipelines);
 	}
 
 	for (auto &cte_scan : cte_scans) {
-		state.cte_dependencies.insert(make_pair(cte_scan, reference<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
+		state.cte_dependencies.insert(std::make_pair(cte_scan, std::reference_wrapper<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
 	}
 
 	// If the CTE body has side effects, all MetaPipelines created while building
@@ -436,7 +437,7 @@ void PhysicalCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline)
 	// and the current last child before building children[1], then call AddRecursiveDependencies
 	// with RecursiveDependencyMode::FORCE so ordering is always enforced (not just when pipelines exceed the
 	// thread count, as is the case for join build dependencies).
-	vector<shared_ptr<Pipeline>> side_effect_pipelines;
+	std::vector<std::shared_ptr<Pipeline>> side_effect_pipelines;
 	optional_ptr<MetaPipeline> last_child_ptr;
 	if (cte_body_has_side_effects) {
 		child_meta_pipeline.GetPipelines(side_effect_pipelines, false);
@@ -489,7 +490,7 @@ void PhysicalCTE::RegisterDirectConsumer(Pipeline &pipeline, idx_t consumer_idx)
 	RegisterBatchPreference(pipeline);
 }
 
-vector<reference<Pipeline>> PhysicalCTE::GetProducerPipelines() const {
+std::vector<std::reference_wrapper<Pipeline>> PhysicalCTE::GetProducerPipelines() const {
 	D_ASSERT(exchange);
 	return exchange->GetProducerPipelines();
 }
@@ -532,6 +533,11 @@ void PhysicalCTE::RegisterMaterializedConsumer(idx_t consumer_idx) {
 	exchange->SelectMaterializedConsumer(consumer_idx);
 }
 
+void PhysicalCTE::DemoteBufferedConsumer(idx_t consumer_idx) {
+	D_ASSERT(exchange);
+	exchange->DemoteBufferedConsumerToMaterialized(consumer_idx);
+}
+
 CTEExecutionMode PhysicalCTE::GetExecutionMode() const {
 	if (!exchange) {
 		return CTEExecutionMode::MATERIALIZED;
@@ -569,14 +575,14 @@ bool PhysicalCTE::UseStreamingExchange() const {
 	return GetExecutionMode() != CTEExecutionMode::MATERIALIZED;
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalCTE::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalCTE::GetSources() const {
 	return children[1].get().GetSources();
 }
 
-InsertionOrderPreservingMap<string> PhysicalCTE::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalCTE::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = StringUtil::Format("%llu", table_index.index);
+	result["Table Index"] = absl::StrCat(table_index.index);
 	if (exchange && pipeline_selection_state == CTEPipelineSelectionState::UNRESOLVED) {
 		result["Execution Mode"] = "PIPELINE_DEPENDENT";
 		if (exchange->RunToCompletion()) {
@@ -586,7 +592,7 @@ InsertionOrderPreservingMap<string> PhysicalCTE::ParamsToString() const {
 		return result;
 	}
 	auto execution_mode = GetExecutionMode();
-	result["Execution Mode"] = EnumUtil::ToString(execution_mode);
+	result["Execution Mode"] = magic_enum::enum_name(execution_mode);
 	if (UseStreamingExchange() && exchange->RunToCompletion()) {
 		result["Run To Completion"] = "true";
 	}
@@ -603,19 +609,19 @@ InsertionOrderPreservingMap<string> PhysicalCTE::ParamsToString() const {
 		} else {
 			result["Fanout Mode"] = "MIXED";
 		}
-		result["Consumers"] = StringUtil::Format("%llu", consumer_count);
-		result["Direct Consumers"] = StringUtil::Format("%llu", direct_count);
-		result["Buffered Consumers"] = StringUtil::Format("%llu", buffered_count);
+		result["Consumers"] = absl::StrCat(consumer_count);
+		result["Direct Consumers"] = absl::StrCat(direct_count);
+		result["Buffered Consumers"] = absl::StrCat(buffered_count);
 		result["Chunk Storage"] = buffered_count == 0 ? "NONE" : "POOLED/COLUMN_DATA";
 	}
 	if (exchange) {
 		auto summary = exchange->GetConsumerSummary();
-		result["Order Mode"] = EnumUtil::ToString(exchange->OrderMode());
+		result["Order Mode"] = magic_enum::enum_name(exchange->OrderMode());
 		if (preferred_batch_size.IsValid()) {
-			result["Preferred Batch Size"] = StringUtil::Format("%llu", preferred_batch_size.GetIndex());
+			result["Preferred Batch Size"] = absl::StrCat(preferred_batch_size.GetIndex());
 		}
 		if (summary.materialized > 0) {
-			result["Materialized Consumers"] = StringUtil::Format("%llu", summary.materialized);
+			result["Materialized Consumers"] = absl::StrCat(summary.materialized);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
@@ -628,7 +634,7 @@ ProgressData PhysicalCTE::GetSinkProgress(ClientContext &context, GlobalSinkStat
 	if (state.exchange) {
 		return state.exchange->SinkProgress(source_progress, estimated_cardinality);
 	}
-	annotated_lock_guard<annotated_mutex> guard(state.lhs_lock);
+	absl::MutexLock guard(state.lhs_lock);
 	if (!state.working_table_ref) {
 		return ProgressData {0, 1, true};
 	}

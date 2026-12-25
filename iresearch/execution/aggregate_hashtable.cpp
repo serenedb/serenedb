@@ -1645,7 +1645,7 @@ std::vector<column_t> GroupedAggregateHashTable::GroupColumns(const TupleDataLay
 }
 
 GroupedAggregateHashTable::MergeBuffers::MergeBuffers(const TupleDataLayout &layout)
-    : group_columns(GroupColumns(layout)), hashes(LogicalType::HASH), addresses(LogicalType::POINTER),
+    : keys(layout), group_columns(GroupColumns(layout)), hashes(LogicalType::HASH), addresses(LogicalType::POINTER),
       sources(LogicalType::POINTER), targets(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE),
       selected(STANDARD_VECTOR_SIZE) {
 	TupleDataCollection::InitializeChunkState(gather_state, layout.GetTypes(), group_columns);
@@ -1887,6 +1887,77 @@ void GroupedAggregateHashTable::GatherRows(const TupleDataCollection &source, Ve
 	FlatVector::SetSize(buffers.hashes, count);
 }
 
+GroupedAggregateHashTable::RowKeys::RowKeys(const TupleDataLayout &layout) {
+	const auto &offsets = layout.GetOffsets();
+	const auto add_bytes = [&](const idx_t offset, const idx_t width) {
+		if (!bytes.empty() && bytes.back().offset + bytes.back().width == offset) {
+			bytes.back().width += width;
+		} else if (width != 0) {
+			bytes.push_back({offset, width});
+		}
+	};
+	add_bytes(0, layout.AllConstant() ? offsets[0] : layout.GetHeapSizeOffset());
+	for (idx_t i = 0; i + 1 < layout.ColumnCount(); i++) {
+		const auto type = layout.GetTypes()[i].InternalType();
+		if (TypeIsIntegral(type) || type == PhysicalType::BOOL) {
+			add_bytes(offsets[i], GetTypeIdSize(type));
+		} else if (type == PhysicalType::VARCHAR) {
+			texts.push_back(offsets[i]);
+		} else {
+			compare_by_bytes = false;
+		}
+	}
+}
+
+IRS_FORCE_INLINE bool GroupedAggregateHashTable::RowKeys::AreEqual(const const_data_ptr_t row,
+                                                                   const const_data_ptr_t other) const {
+	for (const auto &part : bytes) {
+		if (memcmp(row + part.offset, other + part.offset, part.width) != 0) {
+			return false;
+		}
+	}
+	for (const auto offset : texts) {
+		if (Load<string_t>(row + offset) != Load<string_t>(other + offset)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void GroupedAggregateHashTable::AdoptRows(const std::span<const data_ptr_t> rows, const idx_t row_count) {
+	static constexpr idx_t PREFETCHED_ROWS = 16;
+	if (Count() + row_count > ResizeThreshold()) {
+		Resize(std::max(capacity * 2, MinimumCapacityForCount(Count() + row_count)));
+	}
+	const auto &keys = merge_buffers->keys;
+	const auto states_offset = layout_ptr->GetAggrOffset();
+	const auto groups = FlatVector::GetDataMutable<data_ptr_t>(merge_buffers->addresses);
+	for (idx_t i = 0; i < row_count; i++) {
+		if (i + PREFETCHED_ROWS < rows.size()) {
+			__builtin_prefetch(rows[i + PREFETCHED_ROWS]);
+			__builtin_prefetch(rows[i + PREFETCHED_ROWS] + states_offset, 1);
+		}
+		const auto row = rows[i];
+		const auto hash = Load<hash_t>(row + hash_offset);
+		const auto salt = ht_entry_t::ExtractSalt(hash);
+		for (auto ht_offset = ApplyBitMask(hash);; SaltIncrementAndWrap(ht_offset, salt, bitmask)) {
+			auto &entry = entries[ht_offset];
+			if (!entry.IsOccupied()) {
+				entry.SetSalt(salt);
+				entry.SetPointer(row);
+				groups[i] = row;
+				count++;
+				break;
+			}
+			const auto group = entry.GetPointer();
+			if (entry.GetSalt() == salt && Load<hash_t>(group + hash_offset) == hash && keys.AreEqual(row, group)) {
+				groups[i] = group;
+				break;
+			}
+		}
+	}
+}
+
 void GroupedAggregateHashTable::MergeRows(const TupleDataCollection &source, std::vector<data_ptr_t> &rows) {
 	D_ASSERT(Count() == 0);
 	adopted_rows = true;
@@ -1898,9 +1969,13 @@ void GroupedAggregateHashTable::MergeRows(const TupleDataCollection &source, std
 		context.InterruptCheck();
 		const auto count = std::min<idx_t>(rows.size() - begin, STANDARD_VECTOR_SIZE);
 		const auto added = rows.data() + begin;
-		Vector locations(LogicalType::POINTER, data_ptr_cast(added), count);
-		GatherRows(source, locations, *FlatVector::IncrementalSelectionVector(), count);
-		FindOrCreateGroupsInternal(buffers.groups, buffers.hashes, buffers.addresses, buffers.new_groups, added);
+		if (buffers.keys.compare_by_bytes) {
+			AdoptRows(std::span<const data_ptr_t>(rows).subspan(begin), count);
+		} else {
+			Vector locations(LogicalType::POINTER, data_ptr_cast(added), count);
+			GatherRows(source, locations, *FlatVector::IncrementalSelectionVector(), count);
+			FindOrCreateGroupsInternal(buffers.groups, buffers.hashes, buffers.addresses, buffers.new_groups, added);
+		}
 		const auto groups_of_rows = FlatVector::GetData<data_ptr_t>(buffers.addresses);
 		idx_t merged = 0;
 		for (idx_t i = 0; i < count; i++) {

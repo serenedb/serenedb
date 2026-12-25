@@ -46,7 +46,6 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/planner/group_limit.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
@@ -64,6 +63,7 @@ class SlotLimit {
             std::shared_ptr<duckdb::DynamicFilterData> filter);
 
   void Add(std::span<const duckdb::sel_t> slots);
+  void Tighten();
   bool Reaches(size_t slot) const {
     return RankOf(slot) <= _last.load(std::memory_order_relaxed);
   }
@@ -87,20 +87,17 @@ class SlotLimit {
   bool IsFound(size_t slot) const {
     return (Word(slot) >> (slot % kWordBits)) & 1;
   }
-  size_t GroupsAt(size_t rank) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Tighten() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
-  const size_t _slots;
   const size_t _limit;
   const Key _key;
   const size_t _values;
   const std::shared_ptr<duckdb::DynamicFilterData> _filter;
   const std::unique_ptr<std::atomic<uint64_t>[]> _found;
+  const std::unique_ptr<std::atomic<uint32_t>[]> _groups_at;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _last;
-  absl::Mutex _mutex;
-  bool _is_reached ABSL_GUARDED_BY(_mutex) = false;
-  size_t _within ABSL_GUARDED_BY(_mutex) = 0;
-  size_t _at_last ABSL_GUARDED_BY(_mutex) = 0;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
+  std::atomic<size_t> _groups_at_next_look;
+  std::atomic<bool> _is_looking{false};
 };
 
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
@@ -270,19 +267,16 @@ class KnownRanges {
     ABSL_GUARDED_BY(_mutex);
 };
 
-using GroupStatistics =
-  std::span<const std::unique_ptr<duckdb::BaseStatistics>>;
-
 class GroupBound {
  public:
   GroupBound(duckdb::Allocator& allocator,
              std::span<const duckdb::LogicalType> group_types,
-             GroupStatistics group_stats,
              const duckdb::GroupLimit& group_limit);
 
   bool Contains(const std::string& key) const;
   void Reset();
 
+  const bool is_by_hash;
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
   const KeyedRows keys;
@@ -301,7 +295,7 @@ class GroupBoundFilter {
  public:
   GroupBoundFilter(duckdb::Allocator& allocator, const GroupBound& bound);
 
-  size_t Select(duckdb::DataChunk& groups, duckdb::SelectionVector& sel);
+  size_t Select(duckdb::DataChunk& keys, duckdb::SelectionVector& sel);
   size_t Select(const duckdb::TupleDataCollection& groups, duckdb::Vector& rows,
                 size_t count, duckdb::SelectionVector& sel);
   void Keep(const duckdb::TupleDataCollection& groups,
@@ -314,7 +308,6 @@ class GroupBoundFilter {
   duckdb::Allocator& _allocator;
   const GroupBound& _bound;
   duckdb::SortKeyBoundaryFilter _filter;
-  duckdb::DataChunk _keys;
   duckdb::DataChunk _gathered;
 };
 
@@ -369,7 +362,8 @@ class BoundedGroups {
   };
 
   void StartCounting(Counting counting);
-  size_t Narrow(const duckdb::DataChunk& groups, size_t count);
+  void ReadKeys(duckdb::DataChunk& groups);
+  size_t Narrow(size_t count);
   void Sample(duckdb::GroupedAggregateHashTable& table, size_t created);
   bool HasEnoughNewGroups(duckdb::GroupedAggregateHashTable& table) const;
   template<typename Use>
@@ -399,6 +393,9 @@ class BoundedGroups {
   size_t _offered = 0;
   const size_t _batch_rows;
   const size_t _counted_rows;
+  bool _has_keys = false;
+  duckdb::Vector _group_hashes{duckdb::LogicalType::HASH};
+  duckdb::Vector _selected_hashes{duckdb::LogicalType::HASH};
   duckdb::DataChunk _keys;
   duckdb::DataChunk _gathered;
   duckdb::DataChunk _keyed;
@@ -450,6 +447,7 @@ class FirstGroups {
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
+  size_t OfferedRows() const { return _offered; }
 
  private:
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
@@ -457,10 +455,12 @@ class FirstGroups {
                 const std::vector<duckdb::idx_t>& filter);
 
   SharedGroups& _first;
+  size_t _offered = 0;
   GrowingSteps _steps;
   ChunkPart _groups;
   ChunkPart _payload;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
+  duckdb::Vector _selected_hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
 };

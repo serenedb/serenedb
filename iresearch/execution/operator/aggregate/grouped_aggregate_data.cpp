@@ -19,6 +19,13 @@ const std::vector<std::vector<ProjectionIndex>> &GroupedAggregateData::GetGroupi
 	return grouping_functions;
 }
 
+bool GroupedAggregateData::KeepsValues() const {
+	return absl::c_any_of(bindings, [](const BoundAggregateExpression *aggregate) {
+		const auto &function = aggregate->Function();
+		return function.HasStateDestructorCallback() || function.GetConcatenation() != AggregateConcatenation::NONE;
+	});
+}
+
 bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
                                           const std::vector<std::unique_ptr<Expression>> &aggregates,
                                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions) {

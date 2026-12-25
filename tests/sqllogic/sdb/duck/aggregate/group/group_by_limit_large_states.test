@@ -84,6 +84,39 @@ FROM (
 count	max
 1500	1499
 
+query
+SELECT count(*), max(host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        ORDER BY host
+        LIMIT 2
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	max
+2	1
+
+query
+SELECT count(*), count(DISTINCT host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        LIMIT 2
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	count
+2	2
+
 statement ok
 CREATE TABLE by_pair AS
 SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
@@ -162,3 +195,32 @@ FROM (
 ----
 count	count
 5000	5000
+
+statement ok
+SET threads = 16;
+
+statement ok
+CREATE TABLE skewed AS
+SELECT CASE WHEN i % 10 = 9 THEN i % 100000 ELSE 100000 + i % 8 END AS client, i
+FROM range(1000000) t(i);
+
+query
+SELECT count(*), max(len(l)) < 1000 AS are_small
+FROM (SELECT [client] AS k, list(i) AS l FROM skewed GROUP BY k LIMIT 10) t;
+----
+count	are_small
+10	t
+
+query
+SELECT count(m), max(n) < 1000 AS are_small
+FROM (SELECT {'c': client} AS k, count(*) AS n, median(i) AS m FROM skewed GROUP BY k LIMIT 3000) t;
+----
+count	are_small
+3000	t
+
+query
+SELECT count(m), max(n) < 1000 AS are_small
+FROM (SELECT client, count(*) AS n, median(i) AS m FROM skewed GROUP BY client LIMIT 3000) t;
+----
+count	are_small
+3000	t

@@ -19,6 +19,7 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/utils/distinct_estimate.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -375,7 +376,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 		rank = GroupRank::TryCreate(radix_ht);
 		if (group_limit.LeadsByGroup(radix_ht.op.GroupCount())) {
 			group_bound = std::make_unique<irs::GroupBound>(BufferAllocator::Get(context), radix_ht.group_types,
-			                                                radix_ht.op.group_stats, group_limit);
+			                                                group_limit);
 		}
 		pruning = TryCreatePruning(radix_ht, rank.get());
 	}
@@ -813,6 +814,29 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	}
 }
 
+static bool GrowForLimit(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	static constexpr double LEAST_ROWS_PER_GROUP = 4;
+	if (!lstate.first_groups || lstate.table_count != 1) {
+		return false;
+	}
+	auto &ht = *lstate.ht;
+	const auto most_groups = irs::SharedGroups::MostGroups(gstate.first_groups->Most(), gstate.number_of_threads);
+	const auto held = static_cast<double>(ht.Count());
+	const auto kept_rows = static_cast<double>(ht.GetSinkCount());
+	const auto groups = irs::ValuesForDistinct(held, kept_rows, std::max(held, static_cast<double>(most_groups)));
+	const auto rows_of_thread =
+	    static_cast<double>(gstate.radix_ht.op.group_limit.input_rows) / static_cast<double>(gstate.number_of_threads);
+	const auto kept_part = kept_rows / static_cast<double>(lstate.first_groups->OfferedRows());
+	if (kept_part * rows_of_thread < LEAST_ROWS_PER_GROUP * groups) {
+		return false;
+	}
+	lstate.local_sink_capacity =
+	    GroupedAggregateHashTable::GetCapacityForCount(LossyNumericCast<idx_t>(groups) + STANDARD_VECTOR_SIZE);
+	ht.Resize(lstate.local_sink_capacity);
+	ht.EnableHLL(false);
+	return true;
+}
+
 // Grow abandoned_data (frozen at the radix bits of when we first went external) up to the current radix bits, so it
 // never has fewer partitions than the data merged into it - Repartition/Combine only handle new >= old.
 void GrowAbandonedDataToRadixBits(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
@@ -1188,15 +1212,22 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 			pruning->Sample(ht);
 			lstate.sampled = true;
 		}
-		if (is_full && !lstate.adapted && !gstate.external && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
-			ht.SkipLookups();
-			ht.EnableHLL(false);
-			lstate.adapted = true;
+		bool has_grown = false;
+		if (is_full && !lstate.adapted && !gstate.external) {
+			if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+				ht.SkipLookups();
+				ht.EnableHLL(false);
+				lstate.adapted = true;
+			} else {
+				has_grown = lstate.adapted = GrowForLimit(gstate, lstate);
+			}
 		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection
 		// This only works because we never resize the HT
 		// We don't do this when running with 1 or 2 threads, it only makes sense when there's many threads
-		lstate.AbandonTable();
+		if (!has_grown) {
+			lstate.AbandonTable();
+		}
 	}
 
 	// Check if we need to repartition

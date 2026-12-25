@@ -406,9 +406,22 @@ private:
 	//! Apply bitmask to get the entry in the HT
 	inline idx_t ApplyBitMask(hash_t hash) const;
 	void InsertRow(data_ptr_t row_location);
+	struct RowKeys {
+		explicit RowKeys(const TupleDataLayout &layout);
+		bool AreEqual(const_data_ptr_t row, const_data_ptr_t other) const;
+
+		struct Bytes {
+			idx_t offset;
+			idx_t width;
+		};
+		std::vector<Bytes> bytes;
+		std::vector<idx_t> texts;
+		bool compare_by_bytes = true;
+	};
 	struct MergeBuffers {
 		explicit MergeBuffers(const TupleDataLayout &layout);
 
+		const RowKeys keys;
 		std::vector<column_t> group_columns;
 		DataChunk groups;
 		TupleDataChunkState gather_state;
@@ -424,6 +437,7 @@ private:
 	std::unique_ptr<MergeBuffers> merge_buffers;
 	MergeBuffers &Buffers();
 	void GatherRows(const TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count);
+	void AdoptRows(std::span<const data_ptr_t> rows, idx_t row_count);
 	template <bool SPARSE>
 	void CombineRowsAt(const data_ptr_t rows[], idx_t count, const sel_t positions[], ValidityMask &alive,
 	                   idx_t offset);

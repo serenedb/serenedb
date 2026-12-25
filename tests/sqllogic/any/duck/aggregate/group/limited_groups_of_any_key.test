@@ -1,0 +1,74 @@
+control substitution on
+
+# description: Threads that meet the same groups under a LIMIT combine them whatever the type of the keys
+
+statement ok
+CREATE TABLE seen AS SELECT i, hash(i) % 3000 AS n FROM range(600000) t(i);
+
+statement ok
+SET threads = 16;
+
+foreach key n%2=0 nullif(n,5)::INTEGER nullif(n,5)::HUGEINT*1000000007 DATE'2020-01-01'+n::INTEGER (n/7)::DECIMAL(12,3) 'k'||n if(n%5=0,NULL,'a~key~of~many~bytes~'||n) if(n%2=0,-0.0::DOUBLE,n::DOUBLE) to_days(n::INTEGER) [n,NULL] {'a':n,'b':'x'||n}
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL;
+
+foreach limit 3 200 2000 2500
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL ORDER BY k, m LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL ORDER BY m DESC, k DESC LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+endloop
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT n AS k, 2 * count(*) AS c, 2 * sum(i) AS s, median(i) AS d FROM seen GROUP BY k;
+
+foreach threads 1 2 3 16
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 1 2 5 2000 2600
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT n AS k, i FROM seen UNION ALL SELECT n AS k, i FROM seen) both_inputs GROUP BY k LIMIT ${limit}) found
+JOIN whole USING (k);
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.d <> whole.d) AS incomplete
+FROM (SELECT k, count(*) AS c, median(i) AS d FROM (SELECT n AS k, i FROM seen UNION ALL SELECT n AS k, i FROM seen) both_inputs GROUP BY k ORDER BY k DESC LIMIT ${limit}) found
+JOIN whole USING (k);
+----
+has_all	incomplete
+1	0
+
+endloop
+
+endloop

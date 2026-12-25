@@ -33,3 +33,9 @@ SELECT count(*) AS groups, min(a) AS least, max(a) AS greatest, sum(c) AS rows F
 ----
 groups	least	greatest	rows
 150000	0	0	150000
+
+query
+SELECT count(*) AS groups, sum(c) = 2 * count(*) AS are_whole FROM (SELECT [b % 500000] AS k, count(*) AS c, list(a) AS l FROM ties GROUP BY k LIMIT 100000) q;
+----
+groups	are_whole
+100000	t

@@ -62,6 +62,9 @@ std::vector<duckdb::BoundOrderByNode> OrdersByColumn(
 
 std::vector<duckdb::column_t> BoundColumns(const duckdb::GroupLimit& limit,
                                            size_t group_count) {
+  if (limit.by_hash) {
+    return {group_count};
+  }
   if (!limit.RanksByAggregate(group_count)) {
     return limit.KeyColumns(group_count);
   }
@@ -71,21 +74,16 @@ std::vector<duckdb::column_t> BoundColumns(const duckdb::GroupLimit& limit,
 }
 
 KeyedRows KeysOf(std::span<const duckdb::LogicalType> group_types,
-                 GroupStatistics group_stats,
                  std::span<const duckdb::column_t> columns,
                  const std::vector<duckdb::OrderModifiers>& modifiers,
                  std::span<const duckdb::LogicalType> beside) {
   std::vector<duckdb::LogicalType> types;
   types.reserve(columns.size() + beside.size());
   for (const auto column : columns) {
-    types.push_back(group_types[column]);
+    types.push_back(column < group_types.size() ? group_types[column]
+                                                : duckdb::LogicalType::HASH);
   }
-  auto orders = OrdersByColumn(types, modifiers);
-  for (size_t i = 0; i < columns.size() && !group_stats.empty(); ++i) {
-    if (const auto& stats = group_stats[columns[i]]) {
-      orders[i].stats = stats->ToUnique();
-    }
-  }
+  const auto orders = OrdersByColumn(types, modifiers);
   std::vector<duckdb::idx_t> output(beside.size());
   absl::c_iota(output, columns.size());
   types.insert(types.end(), beside.begin(), beside.end());
@@ -141,6 +139,21 @@ size_t AddAndShare(duckdb::GroupedAggregateHashTable& table,
   return added;
 }
 
+duckdb::Vector& SelectedHashes(duckdb::Vector& hashes, size_t size,
+                               const duckdb::SelectionVector& sel, size_t count,
+                               duckdb::Vector& selected) {
+  if (count == size) {
+    return hashes;
+  }
+  const auto* const from = FlatVector::GetData<duckdb::hash_t>(hashes);
+  auto* const to = FlatVector::GetDataMutable<duckdb::hash_t>(selected);
+  for (size_t i = 0; i < count; ++i) {
+    to[i] = from[sel.get_index(i)];
+  }
+  FlatVector::SetSize(selected, count);
+  return selected;
+}
+
 void VisitVectors(std::span<duckdb::data_ptr_t> rows, const auto& visit) {
   for (size_t begin = 0; begin < rows.size(); begin += STANDARD_VECTOR_SIZE) {
     const size_t count =
@@ -180,14 +193,15 @@ std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
 
 SlotLimit::SlotLimit(size_t slots, size_t limit, Key key,
                      std::shared_ptr<duckdb::DynamicFilterData> filter)
-  : _slots{slots},
-    _limit{limit},
+  : _limit{limit},
     _key{std::move(key)},
     _values{(size_t{1} << _key.bits) - 1},
     _filter{std::move(filter)},
     _found{std::make_unique<std::atomic<uint64_t>[]>(
       math::DivCeil64(slots, kWordBits))},
-    _last{_values} {
+    _groups_at{std::make_unique<std::atomic<uint32_t>[]>(_values + 1)},
+    _last{_values},
+    _groups_at_next_look{limit} {
   SDB_ASSERT(limit != 0);
 }
 
@@ -219,74 +233,47 @@ duckdb::Value SlotLimit::ValueOf(size_t key) const {
     type, duckdb::Hugeint::Cast<int64_t>(least) + static_cast<int64_t>(steps));
 }
 
-size_t SlotLimit::GroupsAt(size_t rank) const {
-  const size_t together = size_t{1} << _key.shift;
-  size_t groups = 0;
-  for (size_t slot = KeyAt(rank) << _key.shift; slot < _slots;
-       slot += (_values + 1) << _key.shift) {
-    if (together < kWordBits) {
-      const uint64_t mask = (uint64_t{1} << together) - 1;
-      groups += std::popcount((Word(slot) >> (slot % kWordBits)) & mask);
+void SlotLimit::Add(std::span<const duckdb::sel_t> slots) {
+  constexpr size_t kLooksPerLimit = 16;
+  size_t added = 0;
+  for (const duckdb::sel_t slot : slots) {
+    if (!Reaches(slot) || IsFound(slot)) {
       continue;
     }
-    for (size_t i = 0; i != together; i += kWordBits) {
-      groups += std::popcount(Word(slot + i));
+    const uint64_t bit = uint64_t{1} << (slot % kWordBits);
+    const uint64_t before =
+      _found[slot / kWordBits].fetch_or(bit, std::memory_order_relaxed);
+    if ((before & bit) == 0) {
+      _groups_at[RankOf(slot)].fetch_add(1, std::memory_order_relaxed);
+      ++added;
     }
   }
-  return groups;
-}
-
-void SlotLimit::Add(std::span<const duckdb::sel_t> slots) {
-  std::array<duckdb::sel_t, STANDARD_VECTOR_SIZE> added;
-  SDB_ASSERT(slots.size() <= added.size());
-  size_t count = 0;
-  for (const duckdb::sel_t slot : slots) {
-    added[count] = slot;
-    count += Reaches(slot) && !IsFound(slot);
-  }
-  if (count == 0) {
+  if (added == 0) {
     return;
   }
-  const absl::MutexLock lock{&_mutex};
-  const size_t last = _last.load(std::memory_order_relaxed);
-  for (const duckdb::sel_t slot : std::span{added}.first(count)) {
-    const size_t rank = RankOf(slot);
-    if (rank > last || IsFound(slot)) {
-      continue;
-    }
-    _found[slot / kWordBits].store(
-      Word(slot) | uint64_t{1} << (slot % kWordBits),
-      std::memory_order_relaxed);
-    ++_within;
-    _at_last += rank == last;
-  }
-  if (_within >= _limit) {
+  _groups.fetch_add(added);
+  while (_groups.load() >= _groups_at_next_look.load() &&
+         !_is_looking.exchange(true)) {
+    _groups_at_next_look.store(_groups.load() +
+                               std::max<size_t>(_limit / kLooksPerLimit, 1));
     Tighten();
+    _is_looking.store(false);
   }
 }
 
 void SlotLimit::Tighten() {
-  const size_t before = _last.load(std::memory_order_relaxed);
-  size_t rank = before;
-  if (!_is_reached) {
-    _is_reached = true;
-    rank = 0;
-    _within = _at_last = GroupsAt(0);
-    while (_within < _limit) {
-      _at_last = GroupsAt(++rank);
-      _within += _at_last;
+  const size_t last = _last.load(std::memory_order_relaxed);
+  size_t groups = 0;
+  for (size_t rank = 0; rank < last; ++rank) {
+    groups += _groups_at[rank].load(std::memory_order_relaxed);
+    if (groups < _limit) {
+      continue;
     }
-  }
-  while (_within - _at_last >= _limit) {
-    _within -= _at_last;
-    _at_last = GroupsAt(--rank);
-  }
-  if (rank == before) {
+    _last.store(rank, std::memory_order_relaxed);
+    if (const size_t key = KeyAt(rank)) {
+      _filter->SetValue(ValueOf(key));
+    }
     return;
-  }
-  _last.store(rank, std::memory_order_relaxed);
-  if (const size_t key = KeyAt(rank)) {
-    _filter->SetValue(ValueOf(key));
   }
 }
 
@@ -502,13 +489,13 @@ void KnownRanges::Reset() {
 
 GroupBound::GroupBound(duckdb::Allocator& allocator,
                        std::span<const duckdb::LogicalType> group_types,
-                       GroupStatistics group_stats,
                        const duckdb::GroupLimit& group_limit)
-  : columns{BoundColumns(group_limit, group_types.size())},
+  : is_by_hash{group_limit.by_hash},
+    columns{BoundColumns(group_limit, group_types.size())},
     limit{group_limit.limit.GetIndex()},
-    keys{KeysOf(group_types, group_stats, columns,
-                group_limit.KeyOrder(columns.size()), {})},
-    keys_of_rows{KeysOf(group_types, group_stats, columns,
+    keys{KeysOf(group_types, columns, group_limit.KeyOrder(columns.size()),
+                {})},
+    keys_of_rows{KeysOf(group_types, columns,
                         group_limit.KeyOrder(columns.size()),
                         std::array{duckdb::LogicalType{
                           duckdb::LogicalTypeId::POINTER}})},
@@ -536,17 +523,14 @@ GroupBoundFilter::GroupBoundFilter(duckdb::Allocator& allocator,
                                    const GroupBound& bound)
   : _allocator{allocator},
     _bound{bound},
-    _filter{allocator, bound.keys.OrderTypes(), bound.keys.OrderModifiers()} {
-  _keys.InitializeEmpty(bound.keys.OrderTypes());
-}
+    _filter{allocator, bound.keys.OrderTypes(), bound.keys.OrderModifiers()} {}
 
-size_t GroupBoundFilter::Select(duckdb::DataChunk& groups,
+size_t GroupBoundFilter::Select(duckdb::DataChunk& keys,
                                 duckdb::SelectionVector& sel) {
   if (!_bound.boundary.Key().HasValue()) {
-    return groups.size();
+    return keys.size();
   }
-  _keys.ReferenceColumns(groups, _bound.columns);
-  return _filter.Select(_bound.boundary, _keys, true, sel);
+  return _filter.Select(_bound.boundary, keys, true, sel);
 }
 
 size_t GroupBoundFilter::Select(const duckdb::TupleDataCollection& groups,
@@ -694,12 +678,29 @@ void BoundedGroups::StartCounting(Counting counting) {
   _batch.Initialize(_allocator, _bound.keys.Types(), 2 * STANDARD_VECTOR_SIZE);
 }
 
+void BoundedGroups::ReadKeys(duckdb::DataChunk& groups) {
+  if (!_bound.is_by_hash) {
+    _keys.ReferenceColumns(groups, _bound.columns);
+    return;
+  }
+  groups.Hash(_group_hashes);
+  _group_hashes.Flatten();
+  _keys.data[0].Reference(_group_hashes);
+  _keys.SetChildCardinality(groups.size());
+}
+
 size_t BoundedGroups::Select(duckdb::DataChunk& groups) {
-  const size_t count = _filter.Select(groups, _sel);
-  if (!_narrows || count <= 2 * _bound.limit) {
+  const bool narrows = _narrows && groups.size() > 2 * _bound.limit;
+  _has_keys = narrows || _bound.boundary.Key().HasValue();
+  if (!_has_keys) {
+    return groups.size();
+  }
+  ReadKeys(groups);
+  const size_t count = _filter.Select(_keys, _sel);
+  if (!narrows || count <= 2 * _bound.limit) {
     return count;
   }
-  const size_t left = Narrow(groups, count);
+  const size_t left = Narrow(count);
   _narrows = 2 * left <= count;
   return left;
 }
@@ -709,8 +710,15 @@ void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                           const std::vector<duckdb::idx_t>& filter,
                           size_t count) {
   table.KeepNewRows(true);
-  const size_t created =
-    _selected.AddTo(table, groups, payload, filter, _sel, count);
+  size_t created;
+  if (_bound.is_by_hash && _has_keys) {
+    auto& hashes = SelectedHashes(_group_hashes, groups.size(), _sel, count,
+                                  _selected_hashes);
+    created =
+      _selected.AddTo(table, groups, hashes, payload, filter, _sel, count);
+  } else {
+    created = _selected.AddTo(table, groups, payload, filter, _sel, count);
+  }
   if (created == 0) {
     return;
   }
@@ -729,10 +737,9 @@ void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   }
 }
 
-size_t BoundedGroups::Narrow(const duckdb::DataChunk& groups, size_t count) {
+size_t BoundedGroups::Narrow(size_t count) {
   constexpr size_t kBits = 64;
-  const bool is_whole = count == groups.size();
-  _keys.ReferenceColumns(groups, _bound.columns);
+  const bool is_whole = count == _keys.size();
   if (!is_whole) {
     _keys.Slice(_sel, count);
   }
@@ -977,7 +984,8 @@ void BoundedGroups::MovedTo(std::span<const duckdb::data_ptr_t> best_rows) {
 }
 
 GrowingSteps::GrowingSteps(size_t most, size_t threads)
-  : _rows{std::clamp<size_t>(most / threads, kSharedStep,
+  : _rows{std::clamp<size_t>(most / threads,
+                             std::clamp<size_t>(most, 1, kSharedStep),
                              STANDARD_VECTOR_SIZE)} {}
 
 duckdb::DataChunk& ChunkPart::Of(duckdb::DataChunk& chunk, size_t begin,
@@ -999,6 +1007,7 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                         const std::vector<duckdb::idx_t>& filter) {
   const size_t count = groups.size();
+  _offered += count;
   const size_t begin = _steps.Add(
     count, [&] { return !_first.IsFinal(); },
     [&](size_t begin, size_t end) {
@@ -1026,13 +1035,10 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
   if (count == 0) {
     return false;
   }
-  if (count != hashes.size()) {
-    for (size_t i = 0; i < count; ++i) {
-      hashes[i] = hashes[_sel.get_index(i)];
-    }
-    FlatVector::SetSize(_hashes, count);
-  }
-  _selected.AddTo(table, groups, _hashes, payload, filter, _sel, count);
+  _selected.AddTo(
+    table, groups,
+    SelectedHashes(_hashes, hashes.size(), _sel, count, _selected_hashes),
+    payload, filter, _sel, count);
   return true;
 }
 

@@ -1,0 +1,28 @@
+# description: A LIMIT above the number of groups, which the planner can't know, returns all of them with all their rows
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE numbers AS SELECT i FROM range(1000000) t(i);
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, sum(total) AS total, min(n) AS fewest, max(n) AS most
+FROM (SELECT 'key ' || i % 30011 AS k, count(*) AS n, sum(i) AS total FROM numbers GROUP BY k LIMIT 60000) q;
+----
+groups	rows	total	fewest	most
+30011	1000000	499999500000	33	34
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, sum(total) AS total, min(n) AS fewest, max(n) AS most
+FROM (SELECT [i % 30011] AS k, count(*) AS n, sum(i) AS total FROM numbers GROUP BY k LIMIT 60000) q;
+----
+groups	rows	total	fewest	most
+30011	1000000	499999500000	33	34
+
+query
+SELECT count(*) AS groups, min(n) AS fewest, max(n) AS most
+FROM (SELECT 'key ' || i % 90001 AS k, count(*) AS n FROM numbers GROUP BY k LIMIT 40000) q;
+----
+groups	fewest	most
+40000	11	12

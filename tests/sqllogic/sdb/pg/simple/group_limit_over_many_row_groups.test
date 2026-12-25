@@ -95,7 +95,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
-      HASH_GROUP_BY (est=5056964, rows=64, time=0.000000s) Groups: #0; Group Limit: 10
+      HASH_GROUP_BY (est=5056964, rows=10, time=0.000000s) Groups: #0; Group Limit: 10
         TABLE_SCAN (est=8000000, rows=2048, time=0.000000s) Table: many_groups; Projections: k
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 

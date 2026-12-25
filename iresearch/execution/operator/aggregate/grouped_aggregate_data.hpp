@@ -52,6 +52,7 @@ public:
 	bool StopsAtLimit() const {
 		return aggregates.empty() && group_limit.TakesFirstGroups();
 	}
+	bool KeepsValues() const;
 
 	const std::vector<std::vector<ProjectionIndex>> &GetGroupingFunctions() const;
 

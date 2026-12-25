@@ -97,12 +97,15 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		return;
 	}
 	group_limit.limit = limit;
+	group_limit.input_rows = rows;
 	if (limit == 0 || !has_aggregates) {
 		return;
 	}
-	const auto has_order = group_limit.filter || (BoundBeatsHashing(context, limit, rows) &&
-	                                              !GroupedAggregateData::HasNestedKeys(data.groups));
-	if (has_order && !aggregate->TryFuseTopN(context, false, 0) && group_limit.columns.empty()) {
+	if (!group_limit.filter && !data.KeepsValues() && !BoundBeatsHashing(context, limit, rows)) {
+		return;
+	}
+	group_limit.by_hash = !group_limit.filter && GroupedAggregateData::HasNestedKeys(data.groups);
+	if (!aggregate->TryFuseTopN(context, false, 0) && !group_limit.by_hash && group_limit.columns.empty()) {
 		group_limit.columns.push_back(0);
 	}
 }

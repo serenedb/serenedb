@@ -259,12 +259,9 @@ CsvOptionValue ParsePostgresWriteOption(const Identifier &key, const std::vector
 }
 
 CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier &key, const std::vector<Value> &values) {
-	if (dialect.from && key == "file_compression") {
-		if (values.size() != 1) {
-			throw BinderException("file_compression requires one codec");
-		}
+	if (dialect.from && (key == "file_compression" || (key == "compression" && dialect.format != CopyFormat::BINARY))) {
 		auto option = Option(CopyOptionId::COMPRESSION);
-		option.compression = ParseFileCompressionOption(values[0]);
+		option.compression = ParseFileCompressionOption(values, key);
 		return option;
 	}
 	const bool csv = dialect.format == CopyFormat::CSV;
@@ -478,10 +475,8 @@ bool ParseDuckDBBaseOption(const CopyDialect &dialect, const Identifier &key, co
 		option.texts = DuckDBNulls(dialect, value, key);
 	} else if (key == "compression" || (dialect.from && key == "file_compression")) {
 		option.id = CopyOptionId::COMPRESSION;
-		if (dialect.from && value.IsNull()) {
-			throw BinderException("file_compression requires a non-NULL codec");
-		}
-		option.compression = FileCompressionType(CopyOptionString(value, key));
+		option.compression = dialect.from ? ParseFileCompressionOption(value, key)
+		                                  : FileCompressionType(CopyOptionString(value, key));
 	} else if (key == "strict_mode") {
 		option.id = CopyOptionId::STRICT_MODE;
 		option.flag = CopyOptionBool(value, key);
@@ -825,11 +820,18 @@ bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key) {
 	return CopyOptionBool(values[0], key);
 }
 
-FileCompressionType ParseFileCompressionOption(const Value &value) {
+FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key) {
 	if (value.IsNull()) {
-		throw BinderException("file_compression requires a non-NULL codec");
+		throw InvalidInputException("%s requires a non-NULL codec", key);
 	}
-	return FileCompressionType::ParseReadOption(CopyOptionString(value, "file_compression"));
+	return FileCompressionType::ParseReadOption(CopyOptionString(value, key), key.GetIdentifierName());
+}
+
+FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key) {
+	if (values.size() != 1) {
+		throw InvalidInputException("%s requires one codec", key);
+	}
+	return ParseFileCompressionOption(values[0], key);
 }
 
 std::string CopyOptionString(const Value &value, const Identifier &key) {

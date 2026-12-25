@@ -354,6 +354,7 @@ public:
 	DUCKDB_API BoundStatement BindCopyTo(CopyStatement &stmt, const CopyFunction &function, CopyToType copy_to_type);
 	DUCKDB_API BoundStatement Bind(QueryNode &node);
 	void BindCopyOptions(CopyInfo &info);
+	CopyFunction &ResolveCopyFunction(const CopyInfo &info);
 	static void AddGenericCopyOptions(identifier_map_t<CopyOption> &copy_options);
 	void CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, CopyInfo &info);
 	identifier_map_t<CopyOption> GetFullCopyOptionsList(const CopyFunction &function, CopyOptionMode mode);

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/common/enums/file_compression_type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_data/copy_info.hpp>
 
@@ -27,6 +28,9 @@ namespace sdb::connector {
 
 std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info);
+
+duckdb::FileCompressionType TakeStreamCompression(
+  duckdb::ClientContext& context, duckdb::CopyInfo& info);
 
 bool HasForeignCopyOption(const duckdb::CopyInfo& info);
 

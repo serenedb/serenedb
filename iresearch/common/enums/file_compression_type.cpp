@@ -31,17 +31,17 @@ FileCompressionType::FileCompressionType(std::string compression_p) : compressio
 	}
 }
 
-FileCompressionType FileCompressionType::ParseReadOption(std::string value) {
+FileCompressionType FileCompressionType::ParseReadOption(std::string value, std::string_view key) {
 	FileCompressionType type(std::move(value));
 	if (type.IsCompressed() && type != GZIP && type != ZSTD) {
-		throw BinderException("Unknown file_compression '%s'. Expected auto, none, gzip or zstd", type.ToString());
+		throw InvalidInputException("Unknown %s '%s'. Expected auto, none, gzip or zstd", std::string(key), type.ToString());
 	}
 	return type;
 }
 
 void FileCompressionType::SetReadOption(const FileCompressionType &value, bool &specified) {
 	if (specified && *this != value) {
-		throw BinderException("compression and file_compression must specify the same codec");
+		throw InvalidInputException("compression and file_compression must specify the same codec");
 	}
 	*this = value;
 	specified = true;

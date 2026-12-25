@@ -57,6 +57,8 @@ def _drop(conn: psycopg.Connection, table: str) -> None:
     ("FORMAT csv", gzip.compress(b'1,"one\ntwo"\n'), [(1, "one\ntwo")]),
     ("FORMAT csv, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
     ("FORMAT csv, FILE_COMPRESSION none", b"2,raw\n", [(2, "raw")]),
+    ("FORMAT ndjson, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
+    ("FORMAT jsonl, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT json", gzip.compress(b'{"x":3,"label":"fragmented"}\n'), [(3, "fragmented")]),
     ("FORMAT text", gzip.compress(b"1\tone\n\\.\n2\ttwo\n"), [(1, "one")]),
     ("FORMAT csv", b"", []),
@@ -72,6 +74,19 @@ def test_copy_stdin_file_compression(conn, table_name, options, payload, expecte
             assert cur.fetchall() == expected
     finally:
         _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("options, key", [
+    ("COMPRESSION lz4", "compression"),
+    ("FILE_COMPRESSION lz4", "file_compression"),
+    ("COMPRESSION gzip, FILE_COMPRESSION none", "compression"),
+    ("FILE_COMPRESSION none, COMPRESSION gzip", "compression"),
+])
+def test_copy_invalid_codec(conn, options, key):
+    conn.execute("CREATE TEMP TABLE bad_codec(id int)")
+    with pytest.raises(psycopg.errors.InvalidParameterValue, match=key):
+        with conn.cursor().copy(f"COPY bad_codec FROM STDIN (FORMAT csv, {options})"):
+            pass
 
 
 def test_copy_stdin_truncated_gzip_rolls_back(conn, table_name):

@@ -175,7 +175,8 @@ std::string ParseDateFormatOption(LogicalTypeId type, const std::string &text);
 bool CopyOptionBool(const Value &value, const Identifier &key);
 bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key);
 std::string CopyOptionString(const Value &value, const Identifier &key);
-DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value);
+DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key = "file_compression");
+DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key);
 struct CopyCompression {
 	FileCompressionType file = FileCompressionType::AUTO_DETECT;
 	std::optional<BlockCodec> block;

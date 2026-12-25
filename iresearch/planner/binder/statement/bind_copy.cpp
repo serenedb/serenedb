@@ -874,6 +874,41 @@ bool IsDataFileFormat(const std::string &format) {
 }
 } // namespace
 
+CopyFunction &Binder::ResolveCopyFunction(const CopyInfo &info) {
+	// Let's first bind our format
+	// lookup the format in the catalog
+	auto on_entry_do = info.is_format_auto_detected && !IsDataFileFormat(info.format)
+	                       ? OnEntryNotFound::RETURN_NULL
+	                       : OnEntryNotFound::THROW_EXCEPTION;
+	CatalogEntryRetriever entry_retriever {context};
+	auto &catalog = Catalog::GetSystemCatalog(context);
+	auto entry = catalog
+	                 .LookupEntry(entry_retriever,
+	                              EntryLookupInfo(CatalogType::COPY_FUNCTION_ENTRY,
+	                                              QualifiedName(catalog.GetName(), *catalog.GetDefaultSchema(),
+	                                                            Identifier(info.format))),
+	                              on_entry_do)
+	                 .entry;
+
+	if (!entry) {
+		auto lookup_format = [&](const char *name, OnEntryNotFound if_not_found) {
+			return catalog
+			    .LookupEntry(
+			        entry_retriever,
+			        EntryLookupInfo(CatalogType::COPY_FUNCTION_ENTRY,
+			                        QualifiedName(catalog.GetName(), *catalog.GetDefaultSchema(), Identifier(name))),
+			        if_not_found)
+			    .entry;
+		};
+		entry = lookup_format("text", OnEntryNotFound::RETURN_NULL);
+		if (!entry) {
+			entry = lookup_format("csv", OnEntryNotFound::THROW_EXCEPTION);
+		}
+	}
+	auto &copy_function = entry->Cast<CopyFunctionCatalogEntry>();
+	return copy_function.function;
+}
+
 void Binder::BindCopyOptions(CopyInfo &info) {
 	TableFunctionBinder option_binder(*this, context, "Copy", "Copy options", true);
 	bool resolved_path_expression = info.file_path_expression != nullptr;
@@ -965,38 +1000,7 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 		stmt.info->select_statement = std::move(statement);
 	}
 
-	// Let's first bind our format
-	// lookup the format in the catalog
-	auto on_entry_do = stmt.info->is_format_auto_detected && !IsDataFileFormat(stmt.info->format)
-	                       ? OnEntryNotFound::RETURN_NULL
-	                       : OnEntryNotFound::THROW_EXCEPTION;
-	CatalogEntryRetriever entry_retriever {context};
-	auto &catalog = Catalog::GetSystemCatalog(context);
-	auto entry = catalog
-	                 .LookupEntry(entry_retriever,
-	                              EntryLookupInfo(CatalogType::COPY_FUNCTION_ENTRY,
-	                                              QualifiedName(catalog.GetName(), *catalog.GetDefaultSchema(),
-	                                                            Identifier(stmt.info->format))),
-	                              on_entry_do)
-	                 .entry;
-
-	if (!entry) {
-		auto lookup_format = [&](const char *name, OnEntryNotFound if_not_found) {
-			return catalog
-			    .LookupEntry(
-			        entry_retriever,
-			        EntryLookupInfo(CatalogType::COPY_FUNCTION_ENTRY,
-			                        QualifiedName(catalog.GetName(), *catalog.GetDefaultSchema(), Identifier(name))),
-			        if_not_found)
-			    .entry;
-		};
-		entry = lookup_format("text", OnEntryNotFound::RETURN_NULL);
-		if (!entry) {
-			entry = lookup_format("csv", OnEntryNotFound::THROW_EXCEPTION);
-		}
-	}
-	auto &copy_function = entry->Cast<CopyFunctionCatalogEntry>();
-	auto &function = copy_function.function;
+	auto &function = ResolveCopyFunction(*stmt.info);
 
 	if (function.copy_options) {
 		auto copy_options = GetFullCopyOptionsList(function, CopyOptionMode::READ_WRITE);

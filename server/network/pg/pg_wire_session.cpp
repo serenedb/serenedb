@@ -1339,34 +1339,20 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
-  const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
+  auto& info = statement->Cast<duckdb::CopyStatement>().info;
+  info = sdb::connector::BindCopyOptions(*_connection_ctx, *info);
+  auto& copy_info = *info;
+  duckdb::FileCompressionType compression;
   if (IsNativeCopyFormat(format)) {
-    duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                     bound_info->options),
-      true);
+    const auto options = duckdb::ParseCopyFormatOptions(
+      NativeCopyFormat(format), true, copy_info.options);
+    duckdb::CheckCopyFormatOptions(options, true);
+    compression = options.compression;
+    copy_info.options.erase("file_compression");
+    copy_info.options.erase("compression");
+  } else {
+    compression = sdb::connector::TakeStreamCompression(*_connection_ctx, copy_info);
   }
-  auto compression = duckdb::FileCompressionType::AUTO_DETECT;
-  bool specified = false;
-  for (const auto& [key, values] : bound_info->options) {
-    if (key == "file_compression" ||
-        (key == "compression" &&
-         (copy_info.format == "csv" || copy_info.format == "json" ||
-          copy_info.format == "text"))) {
-      if (values.size() != 1) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG(key.GetIdentifierName(), " requires one codec"));
-      }
-      compression.SetReadOption(duckdb::ParseFileCompressionOption(values[0]),
-                                specified);
-      copy_info.options.erase(key);
-      copy_info.parsed_options.erase(key);
-    }
-  }
-  copy_info.options["file_compression"] = {duckdb::Value("none")};
   auto copy_columns = copy_info.select_list.size();
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());

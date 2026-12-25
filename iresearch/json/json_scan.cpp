@@ -120,6 +120,10 @@ void JSONScan::AddAutoDetectParameters(TableFunction &table_function) {
 
 bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const Value &value,
                            JSONReaderOptions &options) {
+	if (key == "compression" || key == "file_compression") {
+		options.compression.SetReadOption(ParseFileCompressionOption(value, key), options.compression_specified);
+		return true;
+	}
 	if (value.IsNull()) {
 		throw BinderException("Cannot use NULL as argument to key %s", key);
 	}
@@ -162,10 +166,6 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		}
 		options.format = lookup->second;
 		options.format_specified = true;
-		return true;
-	}
-	if (key == "compression" || key == "file_compression") {
-		options.compression.SetReadOption(FileCompressionType(StringValue::Get(value)), options.compression_specified);
 		return true;
 	}
 	if (key == "array") {

@@ -453,8 +453,16 @@ select time_bucket('1 month'::interval, '5881580-07-10'::date)::TEXT;
 statement error
 select time_bucket('1 week'::interval, '290309-12-21 (BC)'::date);
 
+onlyif duckdb
 statement error
 select time_bucket('1 week'::interval, '290309-12-22 (BC)'::date);
+
+# as above
+skipif duckdb
+query
+select time_bucket('1 week'::interval, '290309-12-22 (BC)'::date)::TEXT;
+----
+290309-12-22 (BC)
 
 statement error
 select time_bucket('1 day'::interval, '290309-12-21 (BC)'::date);

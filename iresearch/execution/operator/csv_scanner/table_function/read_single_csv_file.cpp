@@ -9,19 +9,17 @@
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/formats/csv_scan.hpp"
 #include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/main/appender.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-#include <ranges>
 
 namespace duckdb {
 
 //! Bind data of read_single_csv_file - the regular CSV read data plus the single file that is read
 struct ReadSingleCSVFileData : public ReadCSVData {
 	OpenFileInfo file;
+	RejectsTables rejects;
 	//! The names/types this file is read with
 	std::vector<Identifier> csv_names;
 	std::vector<LogicalType> csv_types;
@@ -184,6 +182,12 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
 	// lenient about a file whose columns do not line up with them exactly
 	options.multi_file_reader = file_input.multi_file_scan;
 	options.Verify(file_options);
+	if (schema_source) {
+		result->rejects = schema_source->rejects;
+	} else if (options.store_rejects.GetValue()) {
+		result->rejects = RejectedFiles::Of(context).Tables(context, options.rejects_scan_name.GetValue(),
+		                                                    options.rejects_table_name.GetValue());
+	}
 
 	// when the schema of the scan is known upfront the options are verified against it before this file is
 	// sniffed, so that an option that does not match it is reported before any error in the file itself
@@ -258,10 +262,10 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 			if (!exception.error_message.empty()) {
 				throw BinderException(exception.error_message);
 			}
+			const auto types = options.TypesByName(names);
 			for (idx_t i = 0; i < names.size(); i++) {
-				auto entry = options.sql_types_per_column.find(names[i]);
-				if (entry != options.sql_types_per_column.end()) {
-					return_types[i] = options.sql_type_list[entry->second];
+				if (types[i].IsValid()) {
+					return_types[i] = options.sql_type_list[types[i].GetIndex()];
 				}
 			}
 		}
@@ -274,6 +278,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 		VerifyColumnOptions(first.options, names);
 		auto result = std::make_unique<ReadSingleCSVFileData>();
 		result->options = first.options;
+		result->rejects = first.rejects;
 		result->buffer_manager = first.buffer_manager;
 		result->csv_names = names;
 		result->csv_types = return_types;
@@ -319,6 +324,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 	// the options that were sniffed on the first file are the starting point for every file of the scan. The
 	// columns are not set on them - they are carried by the CSV schema, which each file is reconciled with
 	result->options = first_file->options;
+	result->rejects = first_file->rejects;
 	result->options.dialect_options.num_cols = names.size();
 	// the buffer manager of the first file is kept, like the multi-file sniffer does - it tells the scan whether
 	// the files can be read ahead, and the first file does not need to be opened again
@@ -334,13 +340,6 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
                                                                         TableFunctionInitInput &input) {
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
-
-	// create the temporary rejects table
-	if (csv_data.options.store_rejects.GetValue()) {
-		CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
-		                             csv_data.options.rejects_table_name.GetValue())
-		    ->InitializeTable(context, csv_data);
-	}
 
 	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
 
@@ -396,65 +395,20 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(Execu
 	return std::move(result);
 }
 
-static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t file_idx, CSVFileScan &file) {
-	auto &options = file.options;
-	auto &dialect = options.dialect_options;
-	appender.BeginRow();
-	appender.Append(scan_idx);
-	appender.Append(file_idx);
-	appender.Append(string_t(file.GetFileName()));
-	appender.Append(string_t(dialect.state_machine_options.delimiter.FormatValue()));
-	appender.Append(string_t(dialect.state_machine_options.quote.FormatValue()));
-	appender.Append(string_t(dialect.state_machine_options.escape.FormatValue()));
-	appender.Append(string_t(options.NewLineIdentifierToString()));
-	appender.Append(Value::UINTEGER(NumericCast<uint32_t>(dialect.skip_rows.GetValue())));
-	appender.Append(Value::BOOLEAN(dialect.header.GetValue()));
-	auto &types = file.GetTypes();
-	auto &names = file.GetNames();
-	const auto columns = absl::StrCat("{",
-	                                  absl::StrJoin(std::views::iota(size_t {0}, types.size()), ",",
-	                                                [&](std::string *out, size_t i) {
-		                                                absl::StrAppend(out, "'", names[i], "': '",
-		                                                                types[i].ToString(), "'");
-	                                                }),
-	                                  "}");
-	appender.Append(string_t(columns));
-	for (auto type : {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP}) {
-		auto format = dialect.date_format[type].GetValue();
-		if (format.Empty()) {
-			appender.Append(Value());
-		} else {
-			appender.Append(string_t(format.format_specifier));
-		}
-	}
-	appender.Append(string_t(options.GetUserDefinedParameters()));
-	appender.EndRow();
-}
-
-static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
-	auto &options = gstate.csv_data.options;
-	if (!options.store_rejects.GetValue()) {
+static void StoreRejected(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
+	const auto &data = gstate.csv_data;
+	if (!data.options.store_rejects.GetValue()) {
 		return;
 	}
 	auto &context = gstate.context;
-	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
-	                                            options.rejects_table_name.GetValue());
-	const absl::MutexLock lock(rejects->write_lock);
-	auto &errors_table = rejects->GetErrorsTable(context);
-	auto &scans_table = rejects->GetScansTable(context);
-	InternalAppender errors_appender(context, errors_table);
-	InternalAppender scans_appender(context, scans_table);
-	const idx_t scan_idx = context.transaction.GetActiveQuery();
-	const idx_t file_count = gstate.files ? gstate.files->GetTotalFileCount() : 1;
-	const idx_t file_idx = rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), file_count) + file.GetFileIndex();
-	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, *rejects, gstate.csv_data.csv_names,
-	                                     options.rejects_limit);
-	if (rejects->count != 0) {
-		rejects->count = 0;
-		FillScanErrorTable(scans_appender, scan_idx, file_idx, file);
+	const auto scan = context.CurrentQueryNumber();
+	const auto files = gstate.files ? gstate.files->GetTotalFileCount() : 1;
+	const auto number =
+	    RejectedFiles::Of(context).FirstNumber(scan, gstate.scan_op.get(), files) + file.GetFileIndex();
+	const auto rows = file.error_handler->Rejected(data.options.rejects_limit);
+	if (!rows.empty()) {
+		StoreRejects(context, data.rejects, rows, data.csv_names, file, scan, number);
 	}
-	errors_appender.Close();
-	scans_appender.Close();
 }
 
 static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &options, CSVErrorHandler &handler) {
@@ -462,20 +416,19 @@ static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &op
 	if (!rules || !rules->options.ignore_errors) {
 		return;
 	}
-	auto notices = context.registered_state->Get<CopyNotices>(CopyNotices::NAME);
-	if (!notices) {
-		return;
-	}
+	const auto notice = [&](std::string_view message) {
+		context.WarnUser(message, ERRCODE_SUCCESSFUL_COMPLETION);
+	};
 	const auto rows = handler.CopySkippedRows();
 	const auto verbosity = rules->options.log_verbosity;
 	if (verbosity == CopyLogVerbosity::VERBOSE) {
 		for (auto &row : rows) {
-			notices->Notice(row);
+			notice(row);
 		}
 	}
 	if (!rows.empty() && verbosity != CopyLogVerbosity::SILENT) {
-		notices->Notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
-		                             " skipped due to data type incompatibility"));
+		notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
+		                    " skipped due to data type incompatibility"));
 	}
 }
 
@@ -489,7 +442,7 @@ static void FinishFile(ReadSingleCSVFileGlobalState &gstate) {
 	file.Finish();
 	file.error_handler->ErrorIfAny();
 	NoticeSkippedRows(gstate.context, gstate.csv_data.options, *file.error_handler);
-	FillRejectsTable(gstate, file);
+	StoreRejected(gstate, file);
 }
 
 static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFileLocalState &lstate) {

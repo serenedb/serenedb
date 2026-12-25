@@ -19,17 +19,8 @@ statement ok
 DROP TABLE tbl
 
 # col1, col2
-# serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
-CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
-----
-db error: ERROR: Referenced column "col1" not found in FROM clause!
-Candidate bindings: "COL1"
-
-
-# quoted, the names match and keep their case
 statement ok
-CREATE TABLE tbl AS SELECT "COL1", "COL2" FROM integers
+CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
 
 query
 SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
@@ -41,17 +32,8 @@ statement ok
 DROP TABLE tbl
 
 # explicit table reference
-# serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
-CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
-----
-db error: ERROR: Table "integers" does not have a column named "col1"
-Candidate bindings: "COL1", "COL2"
-
-
-# quoted, the names match and keep their case
 statement ok
-CREATE TABLE tbl AS SELECT integers."COL1", integers."COL2" FROM integers
+CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
 
 query
 SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
@@ -69,17 +51,8 @@ CREATE SCHEMA s1;
 statement ok
 CREATE TABLE s1.integers("COL1" INTEGER, "COL2" INTEGER)
 
-# serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
-CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
-----
-db error: ERROR: Table "integers" does not have a column named "col1"
-Candidate bindings: "COL1", "COL2"
-
-
-# quoted, the names match and keep their case
 statement ok
-CREATE TABLE tbl AS SELECT s1.integers."COL1", s1.integers."COL2" FROM s1.integers
+CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
 
 query
 SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name

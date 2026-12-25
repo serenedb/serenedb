@@ -38,6 +38,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <limits>
 
@@ -126,29 +127,16 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
   EXPECT_EQ(row, rows.size());
 }
 
-TEST(vector_test, copied_column_allocator_keeps_the_result_database) {
-  auto& db = tests::Database();
-  duckdb::ColumnDataAllocator original{
-    duckdb::BufferManager::GetBufferManager(db),
-    duckdb::ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES};
-  ASSERT_EQ(original.GetDatabase().get(), &db);
-  duckdb::ColumnDataAllocator copy{original};
-  EXPECT_EQ(copy.GetDatabase().get(), &db);
-  EXPECT_EQ(copy.GetType(),
-            duckdb::ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
-}
-
 TEST(vector_test, collected_array_slices_serialize_every_child_value) {
   constexpr duckdb::idx_t kRows =
     STANDARD_VECTOR_SIZE + STANDARD_VECTOR_SIZE / 2;
-  auto& db = tests::Database();
-  duckdb::Connection connection{db};
+  duckdb::Connection connection;
   auto result = connection.Submit(
     absl::StrCat("SELECT [i::INTEGER, i::INTEGER + 1]::INTEGER[2] FROM range(",
                  kRows, ") t(i)"));
   ASSERT_FALSE(result->HasError()) << result->GetError();
-  duckdb::ColumnDataCollection collection{
-    duckdb::BufferManager::GetBufferManager(db), result->GetTypes()};
+  duckdb::ColumnDataCollection collection{irs::Runtime::Get().Buffers(),
+                                          result->GetTypes()};
   while (auto chunk = result->FetchRaw()) {
     collection.Append(*chunk);
   }

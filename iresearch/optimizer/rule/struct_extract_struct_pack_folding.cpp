@@ -10,8 +10,8 @@ namespace duckdb {
 StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto func = std::make_unique<FunctionExpressionMatcher>();
 	// a bracket subscript on a struct binds to the "array_extract" overload - fold both the same way
-	static const case_insensitive_set_view_t functions {"struct_extract", "array_extract"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"struct_extract", "array_extract"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	func->policy = SetMatcher::Policy::ORDERED;
 	auto packed = std::make_unique<FunctionExpressionMatcher>();
 	packed->function = std::make_unique<SpecificFunctionMatcher>("struct_pack");

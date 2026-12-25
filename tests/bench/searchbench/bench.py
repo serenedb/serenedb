@@ -1,5 +1,6 @@
 import json
 import math
+import re
 
 from testlib.bench import api
 from testlib.bench.compare import OURS, query, row, rows, standing
@@ -11,6 +12,7 @@ PUBLISHED_ON = "GCP n2-standard-32"
 SMOOTH = 0.01
 TIMEOUT = 60
 SYSTEM_FIELDS = ("system", "version", "date", "tags")
+CASE = re.compile(r"Q\d+")
 
 
 def timing(entry, i, part):
@@ -113,6 +115,18 @@ class SearchBench(api.SqlBenchmark):
                 "SEARCHBENCH_DATA_DIR": str(run.work / "data"), "SEARCHBENCH_RESULTS": str(measured),
                 "SEARCHBENCH_PYTHON": str(python)})
         return run.load(measured)
+
+    def query_sources(self, checkout, entry=""):
+        path = "serenedb/queries.sql"
+        found = {}
+        for n, line in enumerate((checkout / path).read_text().splitlines(), 1):
+            head = api.HEADER.match(line.strip())
+            if head and CASE.fullmatch(head.group(1)):
+                name = head.group(1)
+                found[name] = {"path": path, "line": n, "sql": ""}
+            elif found and line.strip() and not head:
+                found[name]["sql"] = f"{found[name]['sql']} {line.strip()}".strip()
+        return found
 
     def compare(self, result, machine, checkout):
         repo = checkout(REPO, "/*/results/*.json")

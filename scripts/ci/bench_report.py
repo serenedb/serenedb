@@ -32,6 +32,8 @@ MONTH_HOURS = 730
 GP3_FREE_IOPS = 3000
 GP3_FREE_MIBPS = 125
 BURSTABLE = re.compile(r"t\d+[a-z]*")
+GITHUB = "https://github.com"
+TITLE_CHARS = 200
 
 
 @dataclass
@@ -75,7 +77,27 @@ def dollars(value):
 
 
 def md_row(*cells):
+    cells = [str(x).replace("|", "\\|") for x in cells]
     return "|" + "|".join(f" {x} " if x else " " for x in cells) + "|"
+
+
+def query_cell(q):
+    if not q.get("url"):
+        return q["query"]
+    sql = " ".join(q.get("sql", "").split())
+    sql = sql if len(sql) <= TITLE_CHARS else sql[:TITLE_CHARS] + "..."
+    title = sql.replace("\\", "\\\\").replace('"', '\\"')
+    return f'[{q["query"]}]({q["url"]} "{title}")'
+
+
+def links(repo, commit, sources):
+    return {name: {"url": f"{GITHUB}/{repo}/blob/{commit}/{s['path']}#L{s['line']}", "sql": s["sql"]}
+            for name, s in sources.items()}
+
+
+def attach(c, found):
+    for q in c.get("queries", []):
+        q.update(found.get(q["query"], {}))
 
 
 def place(p):
@@ -106,8 +128,9 @@ def markdown(c):
         other = "the previous run" if c.get("previous") else "the best other system"
         lines += [f"Slowest against {other}:\n", f"| query | | {OURS} | {other} | x |",
                   "| --- | --- | ---: | --- | ---: |"]
-        lines += [f"| {q['query']} | {q['part']} | {number(q['ours'], q.get('unit', 's'))} | {q['best_system']} "
-                  f"{number(q['best'], q.get('unit', 's'))} | {number(q['ratio'], 'x')} |" for q in worst]
+        lines += [md_row(query_cell(q), q["part"], number(q["ours"], q.get("unit", "s")),
+                         f"{q['best_system']} {number(q['best'], q.get('unit', 's'))}", number(q["ratio"], "x"))
+                  for q in worst]
     return "\n".join(lines) + "\n"
 
 
@@ -132,6 +155,10 @@ def compare(args):
     bench = bench_cloud.benchmarks()[args.benchmark]
     result = json.loads(Path(args.result).read_text())
     found, data = bench.compare(result, args.machine, checkouts(args.work)) if bench.compare else (None, None)
+    source = Path(args.result).with_name("source.json")
+    if found and source.is_file():
+        s = json.loads(source.read_text())
+        attach(found, links(s["repo"], s["commit"], s["queries"]))
     note = (f"{args.benchmark} publishes no results of other systems to compare with." if not bench.compare else
             f"No published results of other systems to compare {args.label} on {args.machine} with.")
     write({"benchmark": args.benchmark, "label": args.label, "machine": args.machine, **(found or {"note": note})},
@@ -171,6 +198,8 @@ def history(args):
                  ours=math.exp(sum(map(math.log, ratios)) / len(ratios)),
                  queries=[{"query": k[0], "part": k[1], "ours": now[k], "best": before[k], "best_system": "previous",
                            "ratio": now[k] / before[k]} for k in common])
+        bench = bench_cloud.benchmarks()[args.benchmark]
+        attach(c, links("serenedb/serenedb", git("-C", ROOT, "rev-parse", "HEAD"), bench.query_sources(ROOT)))
     ours = [row(r["case"], r["metric"], r["head"], "s" if r["kind"] == "time" else "B") for r in cases
             if r.get("kind") in ("time", "size") and r.get("head") is not None]
     write(c, args.out, {"systems": {THIS_RUN: {"system": THIS_RUN}}, "rows": rows(THIS_RUN, ours)})
@@ -315,10 +344,11 @@ def slower(args):
     slow = {key: [q for q in job["comparison"].get("queries", []) if q["ratio"] >= args.threshold]
             for key, job in found.items() if "comparison" in job}
     machines = sorted({machine for _, _, machine in slow})
-    cells = {}
+    cells, named = {}, {}
     for (benchmark, label, machine), worst in slow.items():
         for q in worst:
             cells.setdefault((f"{benchmark} {label}", q["query"], q["part"]), {})[machine] = q["ratio"]
+            named.setdefault((f"{benchmark} {label}", q["query"]), q)
     if not cells:
         return
     shown = f", the {SLOWER_ROWS} slowest below" if len(cells) > SLOWER_ROWS else ""
@@ -326,7 +356,8 @@ def slower(args):
              f"previous run{shown}</summary>\n",
              "| benchmark | query | | " + " | ".join(machines) + " |", "| --- | --- | --- |" + " ---: |" * len(machines)]
     for (bench, q, part), by in sorted(cells.items(), key=lambda kv: -max(kv[1].values()))[:SLOWER_ROWS]:
-        lines.append(md_row(bench, q, part, *(number(by[m], "x") if m in by else "" for m in machines)))
+        lines.append(md_row(bench, query_cell(named[(bench, q)]), part,
+                            *(number(by[m], "x") if m in by else "" for m in machines)))
     print("\n".join(lines) + "\n\n</details>")
 
 

@@ -1223,6 +1223,25 @@ def test_a_published_driver_measures_this_build_and_keeps_its_result(tmp_path, m
     assert (tmp_path / "out" / "bench" / "clickbench" / "driver.log").read_text() == log
     checkout = tmp_path / "data" / "clickbench" / "published" / "ClickBench"
     assert (checkout / "serenedb").is_dir() and not (checkout / "umbra").exists()
+    path = "serenedb/queries.sql"
+    assert json.loads((tmp_path / "out" / "bench" / "clickbench" / "source.json").read_text()) == {
+        "repo": "serenedb/ClickBench", "commit": _git(tmp_path / "origin" / "ClickBench.git", "rev-parse", "main"),
+        "queries": {"Q0": {"path": path, "line": 1, "sql": "SELECT 1;"},
+                    "Q1": {"path": path, "line": 3, "sql": "SELECT 2;"}}}
+
+
+def test_searchbench_names_the_line_and_the_statements_under_each_query_header(tmp_path):
+    (tmp_path / "serenedb").mkdir()
+    (tmp_path / "serenedb" / "queries.sql").write_text(
+        "-- notes about the file\n\n-- Q01 task=count\nSELECT count(*)\nFROM t;\n\n-- Q02 task=top_k\n"
+        "SET a = 1;\n-- a comment\nSELECT 2;\n")
+    found = {b.name: b for b in bench.discover(ROOT)}
+    path = "serenedb/queries.sql"
+    assert found["searchbench"].query_sources(tmp_path) == {
+        "Q01": {"path": path, "line": 3, "sql": "SELECT count(*) FROM t;"},
+        "Q02": {"path": path, "line": 7, "sql": "SET a = 1; SELECT 2;"}}
+    assert found["tpch"].query_sources(ROOT)["Q01"]["path"] == "third_party/dbgen/queries/q01.sql"
+    assert found["tpcds"].query_sources(ROOT)["Q99"]["path"] == "third_party/dsdgen/queries/99.sql"
 
 
 @pytest.mark.parametrize("argv, detail", [

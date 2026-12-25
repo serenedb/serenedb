@@ -195,6 +195,11 @@ class ClickBench(api.SqlBenchmark):
         return result(run.output(), json.loads((entry / "template.json").read_text()),
                       time.strftime("%Y-%m-%d", time.gmtime()), queries)
 
+    def query_sources(self, checkout, entry=""):
+        path = f"{entry or 'serenedb'}/queries.sql"
+        lines = [(n, line) for n, line in enumerate((checkout / path).read_text().split("\n"), 1) if line]
+        return {f"Q{q}": {"path": path, "line": n, "sql": line} for q, (n, line) in enumerate(lines)}
+
     def compare(self, result, machine, checkout):
         repo = checkout(UPSTREAM, PUBLISHED)
         text = (repo.path / PUBLISHED).read_text()

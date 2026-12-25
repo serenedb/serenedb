@@ -371,6 +371,9 @@ class Benchmark:
     def scale_disk(self, scale):
         return self.disk_gb.get(scale)
 
+    def query_sources(self, checkout, entry=""):
+        return {}
+
     def cases(self, side):
         raise NotImplementedError
 

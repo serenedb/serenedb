@@ -231,6 +231,10 @@ def test_the_compare_command_writes_the_comparison_and_the_rows_of_a_result(tmp_
                             ("SDB_BRANCH", "main")):
         monkeypatch.setenv(variable, value)
     (tmp_path / "result.json").write_text(json.dumps(OURS_CLICKBENCH))
+    path = "serenedb/queries.sql"
+    (tmp_path / "source.json").write_text(json.dumps({"repo": "serenedb/ClickBench", "commit": "c0ffee", "queries": {
+        "Q0": {"path": path, "line": 1, "sql": "SELECT COUNT(*) FROM hits;"},
+        "Q1": {"path": path, "line": 3, "sql": "SELECT a || 'b', \"c\" FROM hits;"}}}))
     for name, machine in (("clickbench", "m.large"), ("clickbench", "m.xlarge"), ("tpch", "m.large")):
         out = tmp_path / f"{name}-{machine}"
         assert bench_report.main(["compare", "--benchmark", name, "--result", str(tmp_path / "result.json"),
@@ -240,6 +244,11 @@ def test_the_compare_command_writes_the_comparison_and_the_rows_of_a_result(tmp_
     assert (first["benchmark"], first["label"], first["machine"], first["place"]) == ("clickbench", "serenedb",
                                                                                       "m.large", 2)
     assert (tmp_path / "clickbench-m.large" / "comparison.md").read_text() == bench_report.markdown(first)
+    assert {(q["query"], q["url"]) for q in first["queries"]} == {
+        ("Q0", "https://github.com/serenedb/ClickBench/blob/c0ffee/serenedb/queries.sql#L1"),
+        ("Q1", "https://github.com/serenedb/ClickBench/blob/c0ffee/serenedb/queries.sql#L3")}
+    assert ('| [Q1](https://github.com/serenedb/ClickBench/blob/c0ffee/serenedb/queries.sql#L3 '
+            '"SELECT a \\|\\| \'b\', \\"c\\" FROM hits;") | hot |') in bench_report.markdown(first)
     run = {"date": "2026-12-24", "id": "51565901234-1", "sha": "2bda391", "branch": "main"}
     assert first["run"] == run
     rows = json.loads((tmp_path / "clickbench-m.large" / "rows.json").read_text())
@@ -285,7 +294,11 @@ def test_tpc_runs_compare_with_the_previous_run_of_main_on_the_same_machine_and_
     assert [(q["query"], q["ratio"]) for q in c["queries"]] == [("Q01", 0.5), ("Q02", 2.0)]
     assert "**x1.00** of the time of the previous run of main on this machine and scale, 0123456789 of " in (
         tmp_path / "comparison.md").read_text()
-    assert "| Q02 | time | 2 s | previous 1 s | x2.00 |" in (tmp_path / "comparison.md").read_text()
+    head = bench_report.git("-C", ROOT, "rev-parse", "HEAD")
+    url = f"{bench_report.GITHUB}/serenedb/serenedb/blob/{head}/third_party/dbgen/queries/q02.sql#L1"
+    assert c["queries"][1]["url"] == url and c["queries"][1]["sql"].split()[:3] == ["SELECT", "s_acctbal,", "s_name,"]
+    assert f'| [Q02]({url} "SELECT s_acctbal, s_name' in (tmp_path / "comparison.md").read_text()
+    assert '...") | time | 2 s | previous 1 s | x2.00 |' in (tmp_path / "comparison.md").read_text()
     rows = json.loads((tmp_path / "rows.json").read_text())
     assert list(rows["systems"]) == ["SereneDB (this run)"]
     assert values_of(rows, "SereneDB (this run)") == {("Q01", "time"): 1.0, ("Q02", "time"): 2.0,
@@ -338,7 +351,9 @@ def slow(query, part, ratio):
 def test_the_queries_slower_than_the_threshold_are_one_collapsed_table_by_machine(tmp_path, capsys, monkeypatch):
     found = [{"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
               "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0,
-              "queries": [slow("Q33", "hot", 75.0), slow("Q1", "hot", 1.1), slow("Q5", "cold", 2.0),
+              "queries": [slow("Q33", "hot", 75.0), slow("Q1", "hot", 1.1),
+                          {**slow("Q5", "cold", 2.0), "url": "https://github.com/o/r/blob/abc1234/q.sql#L6",
+                           "sql": "SELECT\n  1;"},
                           slow("Q2", "hot", 1.3), slow("Q9", "hot", 1.2)]},
              {"benchmark": "clickbench", "label": "serenedb", "machine": "m.small", "place": 1, "systems": 3,
               "ours": 1.2, "unit": "x", "leader": "Slow", "leader_score": 1.4, "queries": [slow("Q33", "hot", 60.0)]},
@@ -349,7 +364,8 @@ def test_the_queries_slower_than_the_threshold_are_one_collapsed_table_by_machin
         (tmp_path / str(i)).mkdir()
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
     table = ["| benchmark | query | | c7i.24xlarge | m.large | m.small |", "| --- | --- | --- | ---: | ---: | ---: |",
-             "| clickbench serenedb | Q33 | hot | | x75 | x60 |", "| clickbench serenedb | Q5 | cold | | x2.00 | |",
+             "| clickbench serenedb | Q33 | hot | | x75 | x60 |",
+             '| clickbench serenedb | [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") | cold | | x2.00 | |',
              "| clickbench serenedb | Q2 | hot | | x1.30 | |", "| clickbench serenedb | Q9 | hot | | x1.20 | |"]
     summary = "<details><summary>4 queries slower than x1.15 against the best other system or the previous run"
     assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0

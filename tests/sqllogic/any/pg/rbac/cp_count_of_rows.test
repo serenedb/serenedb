@@ -1,0 +1,73 @@
+# count(t) and count(t.*) read whole rows, so SELECT on some of the columns is not enough
+
+statement ok
+CREATE TABLE ccr_a (id INT)
+
+statement ok
+CREATE TABLE ccr_p (id INT, v INT)
+
+statement ok
+INSERT INTO ccr_a VALUES (1), (2)
+
+statement ok
+INSERT INTO ccr_p VALUES (2, 20)
+
+statement ok
+CREATE ROLE ccr_reader
+
+statement ok
+GRANT SELECT ON ccr_a TO ccr_reader
+
+statement ok
+GRANT SELECT (id) ON ccr_p TO ccr_reader
+
+statement ok
+SET ROLE ccr_reader
+
+query
+SELECT count(p.id) AS ids FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+----
+ids
+1
+
+statement error
+SELECT count(p.*) FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+----
+db error: ERROR: permission denied for table ccr_p
+
+
+statement error
+SELECT count(p) FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+----
+db error: ERROR: permission denied for table ccr_p
+
+
+statement error
+SELECT to_json(p) FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+----
+db error: ERROR: permission denied for table ccr_p
+
+
+statement ok
+RESET ROLE
+
+statement ok
+GRANT SELECT ON ccr_p TO ccr_reader
+
+statement ok
+SET ROLE ccr_reader
+
+query
+SELECT count(p.*) AS by_star, count(p) AS by_name FROM ccr_a a LEFT JOIN ccr_p p ON a.id = p.id
+----
+by_star	by_name
+1	1
+
+statement ok
+RESET ROLE
+
+statement ok
+DROP TABLE ccr_a, ccr_p
+
+statement ok
+DROP ROLE ccr_reader

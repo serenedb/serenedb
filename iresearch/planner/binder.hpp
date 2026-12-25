@@ -347,7 +347,7 @@ public:
 public:
 	//! Whether the expression is COUNT(tbl.*)
 	static bool IsQualifiedCountStar(const ParsedExpression &expr);
-	//! Rewrites COUNT(tbl.*) and COUNT(tbl) into a COUNT that skips the rows NULL-extended by an outer join, or returns nullptr
+	//! Rewrites COUNT(tbl.*) and COUNT(tbl) to skip the rows NULL-extended by an outer join, or returns nullptr
 	std::unique_ptr<ParsedExpression> TryRewriteCountOfRows(ParsedExpression &expr);
 
 public:
@@ -493,6 +493,7 @@ public:
 			Deny(Check(context, *checks.role, PrivilegeTarget::Columns(table, {}), use), checks);
 		}
 	}
+	void CheckRowRead(Binding &binding);
 	void CheckColumnRead(Binding &binding, const Identifier &column);
 	void AdoptPrivilegeChecks(Binder &other);
 	void CheckPrivileges();

@@ -358,7 +358,8 @@ bool Binder::IsQualifiedCountStar(const ParsedExpression &expr) {
 }
 
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of tbl is counted
-static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &star, BindContext &bind_context) {
+static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &star, Binder &binder) {
+	auto &bind_context = binder.bind_context;
 	if (bind_context.GetBindingsList().empty()) {
 		// nothing to resolve the relation against (e.g. when verifying a macro definition)
 		return nullptr;
@@ -366,7 +367,11 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 	ErrorData error;
 	auto binding = bind_context.GetBinding(star.RelationName(), error);
 	if (binding) {
-		return binding->IsNullExtended() ? bind_context.CreateRowMarker(*binding) : nullptr;
+		if (!binding->IsNullExtended()) {
+			return nullptr;
+		}
+		binder.CheckRowRead(*binding);
+		return bind_context.CreateRowMarker(*binding);
 	}
 	// struct.*
 	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), star);
@@ -386,6 +391,9 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteCountOfRows(ParsedExpression
 	}
 	auto &argument = *GetFunctionArgumentsMutable(expr)[0].GetExpressionMutable();
 	if (auto row = BindContext::GetNullableRow(argument)) {
+		if (auto relation = bind_context.GetMarkedBinding(row->when_expr->Cast<ColumnRefExpression>())) {
+			CheckRowRead(*relation);
+		}
 		auto result = expr.Copy();
 		GetFunctionArgumentsMutable(*result)[0] = FunctionArgument(row->when_expr->Copy());
 		return result;
@@ -400,7 +408,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteCountOfRows(ParsedExpression
 	}
 	auto &arguments = GetFunctionArgumentsMutable(*result);
 	auto &star = arguments[0].GetExpressionMutable()->Cast<StarExpression>();
-	auto count_argument = GetCountStarArgument(star, bind_context);
+	auto count_argument = GetCountStarArgument(star, *this);
 	if (count_argument) {
 		arguments[0] = FunctionArgument(std::move(count_argument));
 	} else {

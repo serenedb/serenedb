@@ -240,8 +240,7 @@ bool ColumnsChanged(const duckdb::CatalogEntry& before,
       after.type != duckdb::CatalogType::TABLE_ENTRY) {
     return false;
   }
-  const duckdb::IdentifierEquality equals{
-    before.ParentCatalog().IsCaseSensitive()};
+  const duckdb::IdentifierEquality equals{true};
   const auto& columns = after.Cast<duckdb::TableCatalogEntry>().GetColumns();
   for (const auto& column :
        before.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {

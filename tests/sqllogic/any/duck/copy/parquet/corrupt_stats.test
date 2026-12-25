@@ -6,7 +6,7 @@ control substitution on
 
 onlyif duckdb
 statement error
-SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
+SELECT "A" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY "A";
 ----
 Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
 
@@ -14,13 +14,13 @@ Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 excee
 # DUCKDB_ERROR: Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
 skipif duckdb
 statement error
-SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
+SELECT "A" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY "A";
 
 
 statement ok
 PRAGMA disable_optimizer
 
 query
-SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
+SELECT "A" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY "A";
 ----
 2021-01-01 12:00:00

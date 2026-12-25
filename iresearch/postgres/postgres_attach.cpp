@@ -41,7 +41,7 @@ static std::unique_ptr<FunctionData> AttachBind(ClientContext &context, TableFun
 	}
 
 	return_types.push_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 

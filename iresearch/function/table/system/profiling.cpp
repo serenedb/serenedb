@@ -31,6 +31,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -50,6 +51,14 @@ struct ProfilingState final : GlobalTableFunctionState {
 
   const sdb::catalog::RoleAccess& role;
 };
+
+std::unique_ptr<FunctionData> BindProfiling(ClientContext& context,
+                                            TableFunctionBindInput& input,
+                                            std::vector<LogicalType>& types,
+                                            std::vector<Identifier>& names) {
+  input.binder->GetStatementProperties().parallel_unsafe = true;
+  return BindSuccess(context, input, types, names);
+}
 
 std::unique_ptr<FunctionData> BindEnableProfiling(
   ClientContext& context, TableFunctionBindInput& input,
@@ -71,7 +80,7 @@ std::unique_ptr<FunctionData> BindEnableProfiling(
     }
   }
   options->metrics = input.inputs[0];
-  BindSuccess(context, input, types, names);
+  BindProfiling(context, input, types, names);
   return options;
 }
 
@@ -147,7 +156,7 @@ void RegisterProfiling(BuiltinFunctions& builtins) {
   functions.AddFunction(enable(LogicalType::LIST(LogicalType::VARCHAR)));
   builtins.AddFunction(std::move(functions));
   builtins.AddFunction(
-    TableFunction{"disable_profiling", {}, DisableProfiling, BindSuccess});
+    TableFunction{"disable_profiling", {}, DisableProfiling, BindProfiling});
 }
 
 }  // namespace duckdb

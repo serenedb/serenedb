@@ -233,7 +233,7 @@ The rows of one storage segment get consecutive identifiers (0, 1, ...) as long 
 
 <SqlLogicTest id="reference/sql/select/index/example_011" />
 
-On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction or once the transaction has changed data; a `rowid` carried from an earlier snapshot can update or delete a different row.
+On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads. On a table that keeps its [insertion order](../../postgresql-compatibility/behavior-differences.md#insertion-order), it counts the rows in that order. On any other table, the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction or once the transaction has changed data; a `rowid` carried from an earlier snapshot can update or delete a different row.
 
 <DocCallout type="bestPractice">
 Don't use `rowid` values as identifiers of rows.
@@ -405,9 +405,9 @@ Region- and language-specific collations, such as German, are available, so a qu
 
 `LIMIT` sets the most rows the query returns, and `OFFSET` the number of rows to skip before the first one returned. Both apply last, after the rows are sorted.
 
-Without `ORDER BY`, the rows that `LIMIT` keeps can differ from one run to the next. That is still handy for a quick look at some of the data.
+Without `ORDER BY`, the rows that `LIMIT` keeps can differ from one run to the next. That is still handy for a quick look at some of the data. With the `preserve_insertion_order` setting on, a query that only filters a table keeps the same first rows in every run; see [Row order without ORDER BY](../../postgresql-compatibility/behavior-differences.md#row-order-without-order-by).
 
-A query without `ORDER BY` whose rows come in no guaranteed [order](../../postgresql-compatibility/behavior-differences.md), such as one that reads a table or has a `GROUP BY` or a join, sends the client a `WARNING` notice when it has an `OFFSET`: the rows it skips may differ between runs.
+A query without `ORDER BY` whose rows come in no guaranteed [order](../../postgresql-compatibility/behavior-differences.md), such as one that has a `GROUP BY` or a join, or that reads a table while `preserve_insertion_order` is off, sends the client a `WARNING` notice when it has an `OFFSET`: the rows it skips may differ between runs.
 
 Return the first five rows of `addresses`:
 

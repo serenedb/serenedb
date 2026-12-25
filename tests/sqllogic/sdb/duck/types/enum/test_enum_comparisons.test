@@ -3,6 +3,9 @@ show-column-names false
 # description: ENUM tests
 
 statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
 CREATE TYPE mood AS ENUM ('sad', 'quackity-quack', 'happy', 'ok');
 
 statement ok
@@ -153,9 +156,8 @@ t
 
 # Tests in the WHERE clause where null-ness matters
 # as above
-# ORDER BY: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
-query
-SELECT * FROM person_pet_den WHERE (person_mood == pet_mood) IS NULL ORDER BY person_name
+query rowsort
+SELECT * FROM person_pet_den WHERE (person_mood == pet_mood) IS NULL
 ----
 Diego	Vacilo	sad	beaming
 Tim	Chorizo	ok	NULL
@@ -233,9 +235,8 @@ insert into test values (NULL, 'very super rich')
 
 # Repeat test with where clause
 # as above
-# ORDER BY: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
-SELECT * FROM test where (a = b) is NULL ORDER BY a, b
+SELECT * FROM test where (a = b) is NULL
 ----
 happy	rich
 ok	poor

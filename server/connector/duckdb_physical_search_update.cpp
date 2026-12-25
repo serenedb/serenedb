@@ -144,7 +144,7 @@ SereneDBSearchUpdate::GetGlobalSinkState(duckdb::ClientContext& context) const {
   target.store = _table.Storage();
   target.catalog = &_table.catalog;
   target.table_id = _table.oid;
-  transaction.SearchTxn().RegisterWriter(target.store, _table);
+  transaction.SearchTxn().RegisterWriter(context, target.store, _table);
   _table.RequireCurrentSchema();
 
   const auto& columns = _table.GetColumns();

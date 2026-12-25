@@ -387,7 +387,7 @@ optional_idx TableBinding::RowIdColumn() const {
 		return row_id_columns[0];
 	}
 	if (entry && entry->type == CatalogType::TABLE_ENTRY) {
-		return entry->Cast<TableCatalogEntry>().GetRowIdColumns()[0];
+		return entry->Cast<TableCatalogEntry>().GetNamedRowIdColumn();
 	}
 	if (virtual_columns.find(COLUMN_IDENTIFIER_ROW_ID) != virtual_columns.end()) {
 		return COLUMN_IDENTIFIER_ROW_ID;

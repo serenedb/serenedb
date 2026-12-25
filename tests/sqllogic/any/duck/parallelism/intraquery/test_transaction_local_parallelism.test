@@ -31,40 +31,21 @@ count	sum	max
 
 # insertion order is preserved when copying a transaction-local table
 statement ok
-CREATE TABLE t2 AS SELECT rowid AS source_rowid, i FROM t
+CREATE TABLE t2 AS SELECT * FROM t
 
 query rowsort
-SELECT i FROM t2 ORDER BY i LIMIT 3 OFFSET 777777
+SELECT i FROM t2 LIMIT 3 OFFSET 777777
 ----
 i
 777777
 777778
 777779
 
-onlyif duckdb
 query
-SELECT count(*) FROM (SELECT i, rowid - min(rowid) OVER () AS pos FROM t2) WHERE i <> pos
+SELECT count(*) AS count FROM (SELECT i, rowid - min(rowid) OVER () AS pos FROM t2) WHERE i <> pos
 ----
-count_star()
+count
 0
-
-skipif duckdb
-query
-SELECT count(*) AS n, count(*) FILTER (WHERE (rowid & 4294967295) <> pos) AS misplaced
-FROM (
-    SELECT rowid, row_number() OVER (PARTITION BY rowid >> 32 ORDER BY rowid) - 1 AS pos
-    FROM t2
-)
-----
-n	misplaced
-1000000	0
-
-query
-SELECT count(*) AS n, count(*) FILTER (WHERE t2.i IS DISTINCT FROM t.i) AS mismatched
-FROM t2 JOIN t ON t2.source_rowid = t.rowid
-----
-n	mismatched
-1000000	0
 
 # the scan of t runs while the insert appends to t
 statement ok

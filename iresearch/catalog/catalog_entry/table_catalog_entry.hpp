@@ -179,6 +179,7 @@ public:
 	DUCKDB_API static void AddPostgresSystemColumns(virtual_column_map_t &virtual_columns);
 
 	virtual std::vector<column_t> GetRowIdColumns() const;
+	virtual column_t GetNamedRowIdColumn() const;
 
 	//! The set a MERGE registers the target rows it matched in, to find a row matched twice
 	virtual std::unique_ptr<RowIdSet> GetMatchedRowSet(ClientContext &context, std::vector<LogicalType> row_id_types) const;

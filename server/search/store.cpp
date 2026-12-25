@@ -716,11 +716,17 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
   StoreDelta delta;
+  if (state.insertion_order) {
+    delta.insertion_order = 0;
+  }
   for (const auto& entry : state.entries) {
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
       delta.add.push_back(entry->segment->Entry());
+      if (state.insertion_order) {
+        delta.runs.push_back(entry->runs);
+      }
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -900,11 +906,22 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
       return;
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
-    _views.reserve(_claim.Segments().size());
-    _entries.reserve(_claim.Segments().size());
-    for (const auto* segment : _claim.Segments()) {
+    const auto entry_of = [&](const irs::SegmentView* segment) -> const auto& {
+      return _cold->entries[segment - _cold->Segments().data()];
+    };
+    std::vector<const irs::SegmentView*> segments{_claim.Segments().begin(),
+                                                  _claim.Segments().end()};
+    if (_cold->insertion_order) {
+      absl::c_sort(segments, [&](const auto* lhs, const auto* rhs) {
+        return entry_of(lhs)->runs->front().place <
+               entry_of(rhs)->runs->front().place;
+      });
+    }
+    _views.reserve(segments.size());
+    _entries.reserve(segments.size());
+    for (const auto* segment : segments) {
       _views.push_back(*segment);
-      _entries.push_back(_cold->entries[segment - _cold->Segments().data()]);
+      _entries.push_back(entry_of(segment));
     }
     _id = irs::NextSegmentId(*catalog::SegmentIds());
     _merger.Reset(_views);
@@ -1235,8 +1252,10 @@ bool Store::FinishReplay() {
   }
   const bool replayed = _replay.Replayed();
   const auto memory_end = _replay.MemoryEnd();
+  const bool insertion_order = _replay.InsertionOrder();
   auto manifest = _replay.Manifest();
-  Recover(std::move(_replay).Entries(*this), memory_end, std::move(manifest));
+  Recover(std::move(_replay).Entries(*this), memory_end, insertion_order,
+          std::move(manifest));
   _replay = StoreReplay{};
   return replayed;
 }

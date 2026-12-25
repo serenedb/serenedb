@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Test views with changing schema
 
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # create a table
 statement ok
 CREATE TABLE t1(i INTEGER)
@@ -37,8 +40,8 @@ CREATE TABLE t1(i DATE)
 db error: ERROR: relation "t1" already exists
 
 
-# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# the view still reads the first t1
+query
 SELECT * FROM v1
 ----
 41
@@ -63,8 +66,8 @@ db error: ERROR: relation "t1" already exists
 
 
 # again querying the view fails: there are extra columns present
-# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# the view still reads the first t1
+query
 SELECT * FROM v1
 ----
 41
@@ -89,8 +92,8 @@ db error: ERROR: relation "t1" already exists
 
 
 # names returned by the view have changed
-# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# the view still reads the first t1
+query
 SELECT * FROM v1
 ----
 41
@@ -114,8 +117,8 @@ db error: ERROR: relation "t1" already exists
 
 
 # now we can query again!
-# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# the view still reads the first t1
+query
 SELECT * FROM v1
 ----
 41
@@ -127,8 +130,8 @@ statement ok
 ALTER TABLE t1 ALTER i TYPE VARCHAR;
 
 # serened's view follows the column's new type, as docs/reference/sql/statements/alter-table.md allows, and reads the
-# same rows, in no fixed order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# same rows
+query
 select * from v1;
 ----
 41
@@ -139,8 +142,8 @@ select * from v1;
 statement ok
 ALTER TABLE t1 ALTER i TYPE INTEGER
 
-# serened's view follows the column's type back, in no fixed row order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# serened's view follows the column's type back
+query
 SELECT * FROM v1
 ----
 41
@@ -151,8 +154,8 @@ SELECT * FROM v1
 statement ok
 ALTER TABLE t1 RENAME i TO j
 
-# serened's view follows the rename (docs/reference/sql/statements/create-view.md), in no fixed row order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+# serened's view follows the rename (docs/reference/sql/statements/create-view.md)
+query
 SELECT * FROM v1
 ----
 41

@@ -219,6 +219,7 @@ public:
 private:
 	//! Tells the progress verifier (if any) that a new run of this pipeline starts
 	void NotifyProgressReset();
+	OperatorPartitionInfo SourcePartitionInfo() const;
 
 private:
 	//! Whether or not the pipeline has been readied

@@ -1,5 +1,3 @@
-control substitution on
-
 # description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first
 
 skipif postgres
@@ -10,10 +8,7 @@ statement ok
 SET threads=16
 
 statement ok
-COPY (SELECT range AS i FROM range(2000000)) TO '${__TEST_DIR__}/early.parquet' (ROW_GROUP_SIZE 122880);
-
-statement ok
-CREATE VIEW t AS FROM read_parquet('${__TEST_DIR__}/early.parquet');
+CREATE TABLE t AS SELECT range AS i FROM range(2000000)
 
 query
 WITH d AS MATERIALIZED (SELECT i FROM t)

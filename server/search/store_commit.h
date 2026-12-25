@@ -36,6 +36,7 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -82,9 +83,11 @@ struct SegmentDelta {
 };
 
 struct StoreDelta {
+  std::optional<uint64_t> insertion_order;
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
   std::vector<irs::SegmentEntry> add;
+  std::vector<std::shared_ptr<const RowRuns>> runs;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
@@ -156,8 +159,11 @@ struct OwnWrites {
   uint64_t rows_id = OwnRowsId(0);
   std::span<const irs::field_id> row_columns;
   std::span<const irs::WrittenSegment> segments;
+  std::span<const RowRuns> runs;
+  uint64_t segment_rows = 0;
   std::span<const std::shared_ptr<const irs::DocRemoval>> removals;
   std::span<const SegmentPatch> patches;
+  bool insertion_order = false;
 };
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
@@ -168,9 +174,12 @@ inline bool HasOwn(const OwnWrites& own) noexcept {
 struct StoreCommit {
   irs::WrittenSegment piece;
   std::vector<irs::WrittenSegment> segments;
+  std::vector<RowRuns> runs;
+  uint64_t segment_rows = 0;
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
+  bool insertion_order = false;
 };
 
 [[noreturn]] void ThrowConcurrentUpdate();

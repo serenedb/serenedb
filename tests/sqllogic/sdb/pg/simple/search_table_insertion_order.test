@@ -1,0 +1,321 @@
+# With preserve_insertion_order on, a table filled on many threads keeps its rows
+# in the order of their source, rowid and row_number() count them in it, and every
+# read without ORDER BY gives them back in that order.
+
+control substitution on
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE sio AS SELECT i FROM range(3000000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> i) AS misplaced FROM sio;
+----
+n	misplaced
+3000000	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE number <> i + 1) AS misnumbered
+FROM (SELECT i, row_number() OVER () AS number FROM sio);
+----
+n	misnumbered
+3000000	0
+
+query
+SELECT i, number FROM (SELECT i, row_number() OVER () AS number FROM sio) ORDER BY i DESC LIMIT 2;
+----
+i	number
+2999999	3000000
+2999998	2999999
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER () AS prev FROM sio);
+----
+n	misplaced
+3000000	0
+
+query
+SELECT i FROM sio LIMIT 3;
+----
+i
+0
+1
+2
+
+query
+SELECT i FROM sio LIMIT 3 OFFSET 2222222;
+----
+i
+2222222
+2222223
+2222224
+
+query
+SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
+----
+i
+2500007
+2501007
+2502007
+
+query
+WITH c AS MATERIALIZED (SELECT i FROM sio WHERE i % 2 = 0)
+SELECT i FROM c LIMIT 3 OFFSET 1000000;
+----
+i
+2000000
+2000002
+2000004
+
+statement ok
+COPY sio TO '${__TEST_DIR__}/sio.parquet' (FORMAT parquet);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE i <> file_row_number) AS misplaced
+FROM read_parquet('${__TEST_DIR__}/sio.parquet', file_row_number = true);
+----
+n	misplaced
+3000000	0
+
+statement ok
+COPY (SELECT i, 'v' || i AS v FROM sio WHERE i % 3 = 0) TO '${__TEST_DIR__}/sio.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE i <> 3 * line) AS misplaced
+FROM (SELECT i, row_number() OVER () - 1 AS line FROM read_csv('${__TEST_DIR__}/sio.csv', header = true));
+----
+n	misplaced
+1000000	0
+
+# A filtered LIMIT and a COPY take the row groups of the table by their number.
+# With the option off they take the rows as they come.
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
+----
+QUERY PLAN
+LIMIT (est=0) Limit: 3; Offset: 2500
+  IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
+
+query
+EXPLAIN (FORMAT compact) COPY sio TO '${__TEST_DIR__}/unused.parquet' (FORMAT parquet);
+----
+QUERY PLAN
+BATCH_COPY_TO_FILE FORMAT: PARQUET
+  IRESEARCH_SCAN (est=3000000) Table: sio; Projections: i
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3; Offset: 2500
+  IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
+
+query
+EXPLAIN (FORMAT compact) COPY sio TO '${__TEST_DIR__}/unused.parquet' (FORMAT parquet);
+----
+QUERY PLAN
+COPY_TO_FILE FORMAT: PARQUET
+  IRESEARCH_SCAN (est=3000000) Table: sio; Projections: i
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Both tables of a POSITIONAL JOIN give their rows in order.
+
+statement ok
+CREATE TABLE sio_squares AS SELECT i, i * i AS square FROM range(3000000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE a.i <> b.i) AS mismatched FROM sio a POSITIONAL JOIN sio_squares b;
+----
+n	mismatched
+3000000	0
+
+# Deleted rows leave no holes in the numbers of row_number(), and what a DELETE
+# returns as rowid is what a SELECT reads.
+
+query
+SELECT i, rowid FROM sio_squares WHERE i IN (5, 1234567) ORDER BY i;
+----
+i	rowid
+5	5
+1234567	1234567
+
+query ?? rowsort
+DELETE FROM sio_squares WHERE i IN (5, 1234567) RETURNING i, rowid;
+----
+i	rowid
+1234567	1234567
+5	5
+
+statement ok
+DELETE FROM sio_squares WHERE i % 3 = 0;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE number <> place) AS misnumbered
+FROM (SELECT row_number() OVER () AS number, i - i // 3 - CASE WHEN i > 5 THEN 1 ELSE 0 END - CASE WHEN i > 1234567 THEN 1 ELSE 0 END AS place FROM sio_squares);
+----
+n	misnumbered
+1999998	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER () AS prev FROM sio_squares);
+----
+n	misplaced
+1999998	0
+
+# ctid sorts the rows as rowid does, and COUNT(t.*) counts a row without values.
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER (ORDER BY ctid) AS prev FROM sio_squares);
+----
+n	misplaced
+1999998	0
+
+statement ok
+CREATE TABLE sio_nulls AS SELECT CASE WHEN i % 2 = 0 THEN i END AS i FROM range(4) t(i);
+
+query
+SELECT count(*) AS n, count(b.*) AS b_rows, count(b.i) AS b_values
+FROM (VALUES (1), (2), (NULL)) a(i) LEFT JOIN sio_nulls b ON b.i IS NOT DISTINCT FROM a.i;
+----
+n	b_rows	b_values
+4	3	1
+
+query
+DELETE FROM sio_nulls WHERE i = 2 RETURNING i, ctid IS NOT NULL AS has_ctid;
+----
+i	has_ctid
+2	t
+
+statement error
+SELECT iresearch_pk FROM sio_nulls;
+----
+db error: ERROR: Referenced column "iresearch_pk" not found in FROM clause!
+Candidate bindings: "i"
+
+
+statement ok
+DROP TABLE sio_nulls;
+
+# From another table, through a filter that keeps one row in a thousand of most
+# batches and every row of the last ones.
+
+statement ok
+CREATE TABLE sio_filtered (i BIGINT, v TEXT);
+
+statement ok
+INSERT INTO sio_filtered SELECT i, 'value ' || i FROM sio WHERE i % 1000 = 0 OR i >= 2600000;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced, count(*) FILTER (WHERE v <> 'value ' || i) AS wrong
+FROM (SELECT i, v, lag(i) OVER (ORDER BY rowid) AS prev FROM sio_filtered);
+----
+n	misplaced	wrong
+402600	0	0
+
+# The branches of a UNION ALL follow each other.
+
+statement ok
+CREATE TABLE sio_union AS
+SELECT i FROM range(700000) t(i)
+UNION ALL
+SELECT i + 700000 FROM sio WHERE i < 300000
+UNION ALL
+SELECT 1000000;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER (ORDER BY rowid) AS prev FROM sio_union);
+----
+n	misplaced
+1000001	0
+
+# One thread reads a small table, so an aggregate gets the rows of its inserts
+# one after the other, whichever of them brought more.
+
+statement ok
+CREATE TABLE sio_small AS SELECT 1 AS i;
+
+statement ok
+INSERT INTO sio_small VALUES (2), (3);
+
+statement ok
+INSERT INTO sio_small VALUES (4), (5), (6);
+
+query
+SELECT list(i) AS numbers FROM sio_small;
+----
+numbers
+{1,2,3,4,5,6}
+
+# COPY FROM keeps the order of the file in every format.
+
+statement ok
+CREATE TABLE sio_copied (i BIGINT, v TEXT);
+
+statement ok
+COPY sio_copied FROM '${__TEST_DIR__}/sio.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced, count(*) FILTER (WHERE v <> 'v' || i) AS wrong
+FROM (SELECT i, v, lag(i) OVER (ORDER BY rowid) AS prev FROM sio_copied);
+----
+n	misplaced	wrong
+1000000	0	0
+
+statement ok
+CREATE TABLE sio_source AS SELECT * FROM sio_copied;
+
+foreach format text binary parquet json
+
+statement ok
+COPY sio_source TO '${__TEST_DIR__}/sio_${format}' (FORMAT ${format});
+
+statement ok
+TRUNCATE sio_copied;
+
+statement ok
+COPY sio_copied FROM '${__TEST_DIR__}/sio_${format}' (FORMAT ${format});
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced, count(*) FILTER (WHERE v <> 'v' || i) AS wrong
+FROM (SELECT i, v, lag(i) OVER (ORDER BY rowid) AS prev FROM sio_copied);
+----
+n	misplaced	wrong
+1000000	0	0
+
+endloop
+
+statement ok
+DROP TABLE sio;
+
+statement ok
+DROP TABLE sio_squares;
+
+statement ok
+DROP TABLE sio_filtered;
+
+statement ok
+DROP TABLE sio_union;
+
+statement ok
+DROP TABLE sio_small;
+
+statement ok
+DROP TABLE sio_copied;
+
+statement ok
+DROP TABLE sio_source;

@@ -15,9 +15,8 @@ statement ok
 set threads=1
 
 # creates a new file after every chunk, 5 chunks in total, so 5 parquet files
-# serened's scan order varies (https://github.com/serenedb/serenedb/issues/2105) and a short chunk read before a full one shares its row group, so the rows are sorted
 statement ok
-COPY (FROM bigdata ORDER BY col_a) TO '${__TEST_DIR__}/row_groups_per_file1' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 1)
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file1' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 1)
 
 query
 SELECT count(*) FROM '${__TEST_DIR__}/row_groups_per_file1/*.parquet'
@@ -30,9 +29,8 @@ SELECT count(*) FROM glob('${__TEST_DIR__}/row_groups_per_file1/*.parquet')
 5
 
 # new file after every other chunk, 3 in total
-# serened's scan order varies (https://github.com/serenedb/serenedb/issues/2105) and a short chunk read before a full one shares its row group, so the rows are sorted
 statement ok
-COPY (FROM bigdata ORDER BY col_a) TO '${__TEST_DIR__}/row_groups_per_file2' (FORMAT PARQUET, ROW_GROUP_SIZE 4000, ROW_GROUPS_PER_FILE 1)
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file2' (FORMAT PARQUET, ROW_GROUP_SIZE 4000, ROW_GROUPS_PER_FILE 1)
 
 query
 SELECT count(*) FROM '${__TEST_DIR__}/row_groups_per_file2/*.parquet'
@@ -45,9 +43,8 @@ SELECT count(*) FROM glob('${__TEST_DIR__}/row_groups_per_file2/*.parquet')
 3
 
 # new row group after every chunk, new file after every 2 row groups, again 3 in total
-# serened's scan order varies (https://github.com/serenedb/serenedb/issues/2105) and a short chunk read before a full one shares its row group, so the rows are sorted
 statement ok
-COPY (FROM bigdata ORDER BY col_a) TO '${__TEST_DIR__}/row_groups_per_file3' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 2)
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file3' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 2)
 
 query
 SELECT count(*) FROM '${__TEST_DIR__}/row_groups_per_file3/*.parquet'

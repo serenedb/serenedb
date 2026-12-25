@@ -33,6 +33,15 @@
 
 namespace sdb::connector {
 
+enum class InsertOrder : uint8_t {
+  Any,
+  OneThread,
+  Batches,
+};
+
+InsertOrder PlanInsertOrder(duckdb::ClientContext& context,
+                            duckdb::PhysicalOperator& source, bool sorted);
+
 class SereneDBSearchInsert : public duckdb::PhysicalOperator {
  public:
   // Insert mode: pre-existing target table. `return_chunk` is RETURNING: the
@@ -42,19 +51,28 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
     std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk);
+    bool return_chunk, InsertOrder order);
 
   // CTAS mode: create the target table from `info` in GetGlobalSinkState.
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan,
                        std::unique_ptr<duckdb::BoundCreateTableInfo> info,
-                       duckdb::idx_t estimated_cardinality);
+                       duckdb::idx_t estimated_cardinality, InsertOrder order);
 
   std::string GetName() const final {
     return _ctas_info ? "CREATE_TABLE_AS" : "INSERT";
   }
 
   bool IsSink() const final { return true; }
-  bool ParallelSink() const final { return true; }
+  bool ParallelSink() const final { return _order != InsertOrder::OneThread; }
+  bool SinkOrderDependent() const final {
+    return _order == InsertOrder::OneThread;
+  }
+  duckdb::PipelineExternalInputSupport GetExternalInputSupport() const final {
+    return _order == InsertOrder::Batches
+             ? duckdb::PipelineExternalInputSupport::SUPPORTED
+             : duckdb::PipelineExternalInputSupport::UNSUPPORTED;
+  }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final;
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
@@ -79,17 +97,21 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
 
   void MarkMergeInsert(search::KeyConflict conflict) noexcept {
     _conflict = conflict;
+    _order = InsertOrder::Any;
   }
 
  protected:
   void InitSinkState(duckdb::ClientContext& context,
                      duckdb::GlobalSinkState& state) const;
+  void InitLocalState(duckdb::ClientContext& context,
+                      duckdb::LocalSinkState& state) const;
 
   // Insert mode: the pre-existing target. Unset in CTAS mode, where the table
   // does not exist until the sink runs.
   duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
   std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
   bool _return_chunk = false;
+  InsertOrder _order;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
 
  private:
@@ -110,7 +132,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
     std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk, bool replace, bool in_place,
+    bool return_chunk, InsertOrder order, bool replace, bool in_place,
     std::vector<ColumnId> target, std::vector<ReplacedColumn> patched,
     std::vector<duckdb::PhysicalIndex> assigned);
 

@@ -27,11 +27,10 @@ COPY integers TO '${__TEST_DIR__}/integers.parquet' (ROW_GROUP_SIZE 77777)
 statement ok
 CREATE TABLE integers_parquet AS FROM '${__TEST_DIR__}/integers.parquet';
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM integers_parquet LIMIT 5
 ----
+i
 0
 1
 2
@@ -41,13 +40,12 @@ SELECT * FROM integers_parquet LIMIT 5
 query rowsort
 SELECT * FROM integers_parquet LIMIT 5 OFFSET 773654
 ----
+i
 773654
 773655
 773656
 773657
 773658
-
-mode unskip
 
 # FIXME: does this even make sense?
 # Verify that reading without preserving insertion order creates a same size table.

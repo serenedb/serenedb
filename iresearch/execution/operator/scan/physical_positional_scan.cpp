@@ -42,7 +42,7 @@ class PositionalScanGlobalSourceState : public GlobalSourceState {
 public:
 	PositionalScanGlobalSourceState(ClientContext &context, const PhysicalPositionalScan &op) {
 		for (const auto &table : op.child_tables) {
-			global_states.emplace_back(table.get().GetGlobalSourceState(context));
+			global_states.emplace_back(table.get().GetGlobalSourceState(context, OperatorPartitionInfo::InOrder()));
 		}
 	}
 

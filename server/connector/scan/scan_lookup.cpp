@@ -210,6 +210,9 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
   if (bind.ts_dict.Active()) {
     return false;
   }
+  if (bind.relation.IsSearchTable()) {
+    info.row_id_names = {"rowid"};
+  }
   const auto by_pk = LooksUpByPk(bind);
   const auto& column_ids = get.GetColumnIds();
   for (duckdb::idx_t i = 0; i < column_ids.size(); ++i) {

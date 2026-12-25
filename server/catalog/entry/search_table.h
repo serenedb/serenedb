@@ -154,6 +154,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
   duckdb::virtual_column_map_t GetVirtualColumns() const final;
 
   std::vector<duckdb::column_t> GetRowIdColumns() const final;
+  duckdb::column_t GetNamedRowIdColumn() const final;
 
   std::unique_ptr<duckdb::RowIdSet> GetMatchedRowSet(
     duckdb::ClientContext& context,

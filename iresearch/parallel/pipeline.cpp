@@ -234,6 +234,12 @@ bool Pipeline::IsOrderDependent() const {
 	return false;
 }
 
+OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
+	auto result = sink ? sink->RequiredPartitionInfo() : OperatorPartitionInfo::NoPartitionInfo();
+	result.order_dependent = IsOrderDependent();
+	return result;
+}
+
 void Pipeline::SetExternalInput(const std::vector<std::reference_wrapper<Pipeline>> &producer_pipelines) {
 	D_ASSERT(!producer_pipelines.empty());
 	input_mode = PipelineInputMode::EXTERNAL_INPUT;
@@ -440,7 +446,7 @@ void Pipeline::ResetSourceForReschedule() {
 		throw InternalException("Source of pipeline does not have IsSource set");
 	}
 	auto source_state = GetSourceState();
-	auto partition_info = sink ? sink->RequiredPartitionInfo() : OperatorPartitionInfo::NoPartitionInfo();
+	auto partition_info = SourcePartitionInfo();
 	if (allow_reuse && source_state && source_state->SupportsReuse()) {
 		source_state->Reset(client);
 	} else {
@@ -466,7 +472,7 @@ void Pipeline::ResetSource(bool force) {
 	auto source_state = GetSourceState();
 	if (force || !source_state) {
 		NotifyProgressReset();
-		auto partition_info = sink ? sink->RequiredPartitionInfo() : OperatorPartitionInfo::NoPartitionInfo();
+		auto partition_info = SourcePartitionInfo();
 		SetSourceState(ToSharedSourceState(source->GetGlobalSourceState(GetClientContext(), partition_info)));
 	}
 }

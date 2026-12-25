@@ -1,0 +1,549 @@
+# A table filled with preserve_insertion_order on keeps its rows in the order of
+# the statements that wrote them, whatever later writes, flushes, merges and index
+# builds do to its segments, and whatever the option says by then.
+
+control substitution on
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Statements of one transaction, small ones before and after a large one.
+
+statement ok
+CREATE TABLE siw (id BIGINT, v TEXT) WITH (compaction_interval = 0);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO siw SELECT i, 'first' FROM range(0, 10) t(i);
+
+statement ok
+INSERT INTO siw SELECT i, 'large ' || i FROM range(10, 400000) t(i);
+
+statement ok
+INSERT INTO siw SELECT i, 'last' FROM range(400000, 400010) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced
+400010	0
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced
+400010	0
+
+# Statements of their own: rows held in memory lie between segments.
+
+statement ok
+INSERT INTO siw SELECT i, 'large ' || i FROM range(400010, 800000) t(i);
+
+statement ok
+INSERT INTO siw SELECT i, 'small' FROM range(800000, 800010) t(i);
+
+statement ok
+INSERT INTO siw SELECT i, 'large ' || i FROM range(800010, 1200000) t(i);
+
+statement ok
+INSERT INTO siw SELECT i, 'small' FROM range(1200000, 1200010) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced
+1200010	0
+
+statement ok
+VACUUM (FLUSH_TABLE) siw;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced
+1200010	0
+
+statement ok
+DELETE FROM siw WHERE id % 7 = 0;
+
+statement ok
+UPDATE siw SET v = 'patched' WHERE id % 1000 = 1;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE v = 'patched') AS patched
+FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced	patched
+1028580	0	1029
+
+statement ok
+SET sdb_compact_target_segments = 3;
+
+statement ok
+VACUUM (COMPACT_TABLE) siw;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE v = 'patched') AS patched
+FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+----
+n	misplaced	patched
+1028580	0	1029
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('siw') WHERE column_name = 'id';
+----
+segments
+3
+
+statement ok
+RESET sdb_compact_target_segments;
+
+# With the option off, new rows go behind the ones that are there, and a merge
+# still keeps the places of all of them.
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+statement ok
+INSERT INTO siw SELECT i, 'unordered' FROM range(1200010, 1500000) t(i);
+
+query
+SELECT (SELECT max(rowid) FROM siw WHERE id < 1200010) < (SELECT min(rowid) FROM siw WHERE id >= 1200010) AS behind;
+----
+behind
+t
+
+statement ok
+VACUUM (COMPACT_TABLE) siw;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw WHERE id < 1200010);
+----
+n	misplaced
+1028580	0
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM siw WHERE id < 1200010);
+----
+n	misplaced
+1028580	0
+
+# Many small statements make the segments and the row groups they make without the
+# option: a run of rows doesn't start a row group of its own.
+
+foreach option,table true,siw_small false,siw_small_unordered
+
+statement ok
+SET SESSION preserve_insertion_order = ${option};
+
+statement ok
+CREATE TABLE ${table} (id BIGINT) WITH (compaction_interval = 0);
+
+loop flushed 0 6
+
+loop part 0 50
+
+statement ok
+INSERT INTO ${table} SELECT i FROM range((${flushed} * 50 + ${part}) * 1000, (${flushed} * 50 + ${part} + 1) * 1000) t(i);
+
+endloop
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+endloop
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('${table}') WHERE column_name = 'id';
+----
+segments
+6
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table};
+
+query
+SELECT start, count FROM pragma_storage_info('${table}') WHERE column_name = 'id' ORDER BY start;
+----
+start	count
+0	122880
+122880	122880
+245760	54240
+
+endloop
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> id) AS misplaced FROM siw_small;
+----
+n	misplaced
+300000	0
+
+# A merge drops deleted rows. The rows around them move together where nothing lies
+# between them, and stay apart where a segment the merge didn't take does.
+
+statement ok
+SET threads = 1;
+
+foreach table siw_joined siw_apart
+
+statement ok
+CREATE TABLE ${table} (id BIGINT) WITH (compaction_interval = 0);
+
+foreach first,last 0,1000 1000,301000 301000,302000
+
+statement ok
+INSERT INTO ${table} SELECT i FROM range(${first}, ${last}) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+endloop
+
+statement ok
+DELETE FROM ${table} WHERE id BETWEEN 500 AND 1499 OR id BETWEEN 300500 AND 301499;
+
+endloop
+
+statement ok
+SET threads = 8;
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_joined;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> place) AS misplaced
+FROM (SELECT rowid, row_number() OVER (ORDER BY id) - 1 AS place FROM siw_joined);
+----
+n	misplaced
+300000	0
+
+statement ok
+SET sdb_compact_target_segments = 2;
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_apart;
+
+statement ok
+RESET sdb_compact_target_segments;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('siw_apart') WHERE column_name = 'id';
+----
+segments
+2
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE number <= prev_number) AS falling
+FROM (SELECT id, rowid AS number, lag(id) OVER () AS prev, lag(rowid) OVER () AS prev_number FROM siw_apart);
+----
+n	misplaced	falling
+300000	0	0
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_apart;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM siw_apart);
+----
+n	misplaced
+300000	0
+
+# An index build rewrites every segment, and a search through the index returns
+# its rows in the order of the table too.
+
+statement ok
+CREATE TABLE siw_indexed (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO siw_indexed SELECT i, CASE WHEN i % 100 = 0 THEN 'rare word' ELSE 'word' END FROM range(0, 300000) t(i);
+
+statement ok
+INSERT INTO siw_indexed SELECT i, CASE WHEN i % 100 = 0 THEN 'rare word' ELSE 'word' END FROM range(300000, 600000) t(i);
+
+statement ok
+DELETE FROM siw_indexed WHERE id % 7 = 0;
+
+statement ok
+CREATE INDEX siw_indexed_body ON siw_indexed USING inverted (body);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_indexed);
+----
+n	misplaced
+514285	0
+
+statement ok
+INSERT INTO siw_indexed SELECT i, CASE WHEN i % 100 = 0 THEN 'rare word' ELSE 'word' END FROM range(600000, 900000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM siw_indexed WHERE body = 'rare word');
+----
+n	misplaced
+8142	0
+
+query
+SELECT id FROM siw_indexed WHERE body = 'rare word' LIMIT 3 OFFSET 5142;
+----
+id
+600000
+600100
+600200
+
+# So do a type change and a new column with a value.
+
+statement ok
+ALTER TABLE siw_indexed ALTER COLUMN id TYPE INTEGER;
+
+statement ok
+ALTER TABLE siw_indexed ADD COLUMN twice INTEGER DEFAULT 2;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, sum(twice) AS twice
+FROM (SELECT id, twice, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_indexed);
+----
+n	misplaced	twice
+814285	0	1628570
+
+# Segments of a megabyte: every thread writes many of them, from the batches of
+# a function and from those of a CTE.
+
+statement ok
+CREATE TABLE siw_pieces (id BIGINT, v TEXT) WITH (compaction_interval = 0, segment_memory_max = 1048576);
+
+statement ok
+INSERT INTO siw_pieces SELECT i, 'value ' || i FROM range(0, 1000000) t(i);
+
+statement ok
+INSERT INTO siw_pieces
+WITH c AS MATERIALIZED (SELECT id FROM siw_pieces)
+SELECT id + 1000000, 'value ' || (id + 1000000) FROM c;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE v <> 'value ' || id) AS wrong
+FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_pieces);
+----
+n	misplaced	wrong
+2000000	0	0
+
+# The first batch is finished last.
+
+statement ok
+CREATE TABLE siw_late WITH (compaction_interval = 0) AS
+SELECT CASE WHEN i = 0 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE i END AS id FROM range(3000000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> id) AS misplaced FROM siw_late;
+----
+n	misplaced
+3000000	0
+
+# Batches of every size: one that outgrows the memory of a segment, whole row
+# groups, a third of a row group, and a hundred rows. Their columns hold short
+# and long strings, lists, structs and variants.
+
+statement ok
+COPY (SELECT i FROM range(500000) t(i)) TO '${__TEST_DIR__}/siw_large.parquet' (FORMAT parquet, ROW_GROUP_SIZE 500000);
+
+statement ok
+CREATE TABLE siw_kinds (id BIGINT, v TEXT, tags BIGINT[], pair STRUCT(a BIGINT, b TEXT[]), doc VARIANT) WITH (compaction_interval = 0, segment_memory_max = 1048576);
+
+statement ok
+INSERT INTO siw_kinds
+SELECT i,
+       CASE WHEN i % 50000 = 3 THEN repeat('long ', 2000) || i ELSE md5(i::TEXT) || md5((i + 1)::TEXT) END,
+       [i, i % 7],
+       {'a': i, 'b': [i::TEXT, NULL]},
+       {'n': i, 's': i::TEXT}::VARIANT
+FROM (
+  SELECT i FROM read_parquet('${__TEST_DIR__}/siw_large.parquet')
+  UNION ALL
+  SELECT i + 500000 FROM range(500000) t(i)
+  UNION ALL
+  SELECT i + 1000000 FROM range(500000) t(i) WHERE i % 10 < 3
+  UNION ALL
+  SELECT i + 1500000 FROM range(500000) t(i) WHERE i % 1000 = 0
+) s(i);
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE prev >= id) AS misplaced,
+       count(*) FILTER (WHERE v <> CASE WHEN id % 50000 = 3 THEN repeat('long ', 2000) || id ELSE md5(id::TEXT) || md5((id + 1)::TEXT) END) AS wrong_text,
+       count(*) FILTER (WHERE tags <> [id, id % 7]) AS wrong_lists,
+       count(*) FILTER (WHERE pair.a <> id OR pair.b[1] <> id::TEXT OR pair.b[2] IS NOT NULL) AS wrong_structs,
+       count(*) FILTER (WHERE doc::TEXT <> ({'n': id, 's': id::TEXT}::VARIANT)::TEXT) AS wrong_variants
+FROM (SELECT *, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_kinds);
+----
+n	misplaced	wrong_text	wrong_lists	wrong_structs	wrong_variants
+1150500	0	0	0	0	0
+
+# The same rows in a table with a key and an index, which are built from them.
+
+statement ok
+CREATE TABLE siw_kinds_keyed (id BIGINT PRIMARY KEY, v TEXT, tags BIGINT[]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX siw_kinds_keyed_v ON siw_kinds_keyed USING inverted (v);
+
+statement ok
+INSERT INTO siw_kinds_keyed SELECT id, v, tags FROM siw_kinds;
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE prev >= id) AS misplaced,
+       count(*) FILTER (WHERE tags <> [id, id % 7]) AS wrong_lists
+FROM (SELECT *, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_kinds_keyed);
+----
+n	misplaced	wrong_lists
+1150500	0	0
+
+query
+SELECT id, tags FROM siw_kinds_keyed WHERE id IN (7, 499999, 500000, 1000001, 1499000);
+----
+id	tags
+7	{7,0}
+499999	{499999,3}
+500000	{500000,4}
+1000001	{1000001,2}
+1499000	{1499000,6}
+
+query
+SELECT id FROM siw_kinds_keyed WHERE v = md5('1500000') || md5('1500001');
+----
+id
+1500000
+
+statement error
+INSERT INTO siw_kinds_keyed
+SELECT i, 'new', [i] FROM range(2000000, 2300000) t(i)
+UNION ALL
+SELECT 1000001, 'again', [0];
+----
+db error: ERROR: duplicate key value violates unique constraint "siw_kinds_keyed_pkey"
+DETAIL: Key (id)=(1000001) already exists.
+
+
+# ON CONFLICT DO NOTHING keeps the order of the rows it inserts, and RETURNING
+# hands them back in it.
+
+statement ok
+CREATE TABLE siw_keyed (id BIGINT PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO siw_keyed SELECT 2 * i, 'even' FROM range(200000) t(i);
+
+query
+WITH added AS (
+  INSERT INTO siw_keyed SELECT i, 'odd' FROM range(400000) t(i) ON CONFLICT DO NOTHING RETURNING id
+)
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM added);
+----
+n	misplaced
+200000	0
+
+query
+SELECT v, count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, v, lag(id) OVER (PARTITION BY v ORDER BY rowid) AS prev FROM siw_keyed)
+GROUP BY v
+ORDER BY v;
+----
+v	n	misplaced
+even	200000	0
+odd	200000	0
+
+# So does INSERT OR REPLACE.
+
+statement ok
+INSERT OR REPLACE INTO siw_keyed SELECT i, 'replaced' FROM range(300000, 700000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_keyed WHERE id >= 400000);
+----
+n	misplaced
+300000	0
+
+query
+SELECT v, count(*) AS n FROM siw_keyed GROUP BY v ORDER BY v;
+----
+v	n
+even	150000
+odd	150000
+replaced	400000
+
+# A table with a sort key holds the order of its key.
+
+statement ok
+CREATE TABLE siw_sorted (id BIGINT, k BIGINT) SORTED BY (k) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO siw_sorted SELECT i, (i * 7919) % 300000 FROM range(300000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_sorted;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev > k) AS misplaced
+FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM siw_sorted);
+----
+n	misplaced
+300000	0
+
+statement ok
+DROP TABLE siw;
+
+statement ok
+DROP TABLE siw_small;
+
+statement ok
+DROP TABLE siw_small_unordered;
+
+statement ok
+DROP TABLE siw_joined;
+
+statement ok
+DROP TABLE siw_apart;
+
+statement ok
+DROP TABLE siw_late;
+
+statement ok
+DROP TABLE siw_indexed;
+
+statement ok
+DROP TABLE siw_pieces;
+
+statement ok
+DROP TABLE siw_kinds;
+
+statement ok
+DROP TABLE siw_kinds_keyed;
+
+statement ok
+DROP TABLE siw_keyed;
+
+statement ok
+DROP TABLE siw_sorted;

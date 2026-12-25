@@ -432,6 +432,148 @@ std::shared_ptr<const StoreVersion> InitialState(
   return initial;
 }
 
+struct CommitPlaces {
+  uint64_t segments = 0;
+  uint64_t piece = 0;
+  uint64_t end = 0;
+  bool insertion_order = false;
+};
+
+CommitPlaces PlaceCommit(const StoreVersion& state, const StoreCommit& commit) {
+  CommitPlaces places{
+    .segments = state.memory_end,
+    .piece = state.memory_end,
+    .insertion_order = state.insertion_order ||
+                       (commit.insertion_order &&
+                        (commit.piece.segment || !commit.segments.empty())),
+  };
+  if (places.insertion_order) {
+    if (!state.insertion_order) {
+      for (const auto& entry : state.entries) {
+        places.segments += entry->piece ? 0 : entry->Docs();
+      }
+    }
+    places.piece = places.segments + commit.segment_rows;
+  }
+  places.end =
+    places.piece + (commit.piece.segment ? commit.piece.segment->Docs() : 0);
+  return places;
+}
+
+std::shared_ptr<const RowRuns> RunsFrom(uint64_t place,
+                                        std::span<const RowRun> runs) {
+  RowRuns placed{runs.begin(), runs.end()};
+  for (auto& run : placed) {
+    run.place += place;
+  }
+  return std::make_shared<const RowRuns>(std::move(placed));
+}
+
+void KeepInsertionOrder(StoreVersion& state) {
+  const auto put = [](std::shared_ptr<const StoreEntry>& entry,
+                      uint64_t place) {
+    auto placed = std::make_shared<StoreEntry>(*entry);
+    placed->runs = OneRun(place);
+    entry = std::move(placed);
+  };
+  std::vector<std::shared_ptr<const StoreEntry>*> segments;
+  segments.reserve(state.entries.size());
+  for (auto& entry : state.entries) {
+    if (entry->piece) {
+      put(entry, entry->first);
+    } else {
+      segments.push_back(&entry);
+    }
+  }
+  absl::c_sort(segments, [](const auto* lhs, const auto* rhs) {
+    return (*lhs)->Id() < (*rhs)->Id();
+  });
+  for (auto* entry : segments) {
+    put(*entry, state.memory_end);
+    state.memory_end += (*entry)->Docs();
+  }
+  state.insertion_order = true;
+}
+
+struct CarriedRun {
+  uint64_t target = 0;
+  uint64_t row = 0;
+  uint64_t rows = 0;
+  uint64_t place = 0;
+};
+
+void CarryRuns(const StoreEntry& source, std::span<const irs::DocMap> maps,
+               std::vector<CarriedRun>& carried) {
+  const auto* mask = maps.front().mask.get();
+  auto map = maps.begin();
+  uint64_t first = 0;
+  ForEachRun(*source.runs, source.Docs(),
+             [&](uint64_t begin, uint64_t end, uint64_t place) {
+               const auto last = first + (end - begin) -
+                                 (mask ? mask->CountInRange(begin, end) : 0);
+               for (; map != maps.end() && map->rank_begin < last; ++map) {
+                 const auto from = std::max<uint64_t>(first, map->rank_begin);
+                 const auto to = std::min<uint64_t>(last, map->rank_end);
+                 if (from < to) {
+                   carried.push_back({
+                     .target = map->target,
+                     .row = irs::TargetOf(*map, static_cast<uint32_t>(from)),
+                     .rows = to - from,
+                     .place = place + (from - first),
+                   });
+                 }
+                 if (map->rank_end > last) {
+                   break;
+                 }
+               }
+               first = last;
+             });
+}
+
+irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
+  const StoreVersion& state, std::span<const uint64_t> replaced,
+  std::vector<CarriedRun> carried) {
+  const auto by_place = [](const CarriedRun& lhs, const CarriedRun& rhs) {
+    return lhs.place < rhs.place;
+  };
+  const auto follows = [](const CarriedRun& before, const CarriedRun& run) {
+    return before.rows != 0 && before.target == run.target &&
+           before.row + before.rows == run.row;
+  };
+  absl::c_sort(carried, by_place);
+  const auto gap = absl::c_adjacent_find(
+    carried, [&](const CarriedRun& before, const CarriedRun& run) {
+      return follows(before, run) && before.place + before.rows != run.place;
+    });
+  if (gap != carried.end()) {
+    const irs::containers::FlatHashSet<uint64_t> gone{replaced.begin(),
+                                                      replaced.end()};
+    for (const auto& entry : state.entries) {
+      if (gone.contains(entry->Id())) {
+        continue;
+      }
+      irs::containers::ReserveMore(carried, entry->runs->size());
+      for (const auto& run : *entry->runs) {
+        carried.push_back({.place = run.place});
+      }
+    }
+    absl::c_sort(carried, by_place);
+  }
+  irs::containers::FlatHashMap<uint64_t, RowRuns> joined;
+  for (size_t i = 0; i != carried.size(); ++i) {
+    const auto& run = carried[i];
+    if (run.rows != 0 && (i == 0 || !follows(carried[i - 1], run))) {
+      joined[run.target].push_back({.row = run.row, .place = run.place});
+    }
+  }
+  for (auto& [_, runs] : joined) {
+    absl::c_sort(runs, [](const RowRun& lhs, const RowRun& rhs) {
+      return lhs.row < rhs.row;
+    });
+  }
+  return joined;
+}
+
 bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
                 irs::doc_id_t rows) {
   const uint32_t total = rows;
@@ -496,7 +638,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
 bool Empty(const StoreDelta& delta) noexcept {
   return delta.drop.empty() && delta.drop_memory == 0 && delta.add.empty() &&
          delta.rows.empty() && delta.segments.empty() && delta.pieces.empty() &&
-         !delta.manifest;
+         !delta.manifest && !delta.insertion_order;
 }
 
 void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t segment,
@@ -812,6 +954,7 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
   view->tick = state.tick;
   view->layout = state.layout;
   view->memory_end = state.memory_end;
+  view->insertion_order = state.insertion_order;
   view->entries.reserve(state.entries.size() + own.segments.size() + 1);
   for (const auto& entry : state.entries) {
     if (scope == Scope::Cold && entry->Piece()) {
@@ -828,22 +971,32 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     changed->patches = std::move(patches);
     view->entries.push_back(std::move(changed));
   }
+  const bool own_rows = own.rows && own.rows->Count() != 0;
+  if (own.insertion_order && !view->insertion_order &&
+      (own_rows || !own.segments.empty())) {
+    KeepInsertionOrder(*view);
+  }
   const auto add_own =
     [&](std::shared_ptr<const irs::Segment> segment,
-        const std::shared_ptr<const irs::DocumentMask>& deleted) {
+        const std::shared_ptr<const irs::DocumentMask>& deleted,
+        std::span<const RowRun> runs) {
       auto entry = std::make_shared<StoreEntry>();
       entry->deleted = with_own(segment->Id(), deleted);
       entry->patches = with_patches(segment->Id(), nullptr);
       entry->segment = std::move(segment);
+      if (view->insertion_order) {
+        entry->runs = RunsFrom(view->memory_end, runs);
+      }
       view->entries.push_back(std::move(entry));
     };
-  for (const auto& segment : own.segments) {
-    add_own(segment.segment, segment.deleted);
+  for (size_t i = 0; i != own.segments.size(); ++i) {
+    add_own(own.segments[i].segment, own.segments[i].deleted, own.runs[i]);
   }
-  if (own.rows && own.rows->Count() != 0) {
+  if (own_rows) {
+    const RowRun behind{.place = own.segment_rows};
     add_own(OwnRowsSegment(irs::Runtime::Get().Db(), own.rows_id, *own.rows,
                            own.row_columns),
-            nullptr);
+            nullptr, {&behind, 1});
   }
   if (scope == Scope::Cold) {
     view->SealView();
@@ -1033,9 +1186,14 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     deletes[id] = std::make_shared<const irs::DocumentMask>(
       std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical));
   }
+  const auto places = PlaceCommit(state, commit);
+  if (places.insertion_order && !state.insertion_order) {
+    delta.insertion_order = state.memory_end;
+  }
   irs::containers::FlatHashSet<uint64_t> own;
   irs::containers::FlatHashSet<uint64_t> dead;
-  for (const auto& written : commit.segments) {
+  for (size_t i = 0; i != commit.segments.size(); ++i) {
+    const auto& written = commit.segments[i];
     const auto& segment = written.segment;
     const auto id = segment->Id();
     own.insert(id);
@@ -1046,10 +1204,13 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       continue;
     }
     delta.add.push_back(segment->Entry());
+    if (places.insertion_order) {
+      delta.runs.push_back(RunsFrom(places.segments, commit.runs[i]));
+    }
   }
   if (commit.piece.segment) {
     SDB_ASSERT(rows.chunks != 0);
-    rows.first = state.memory_end;
+    rows.first = places.piece;
     delta.rows.push_back(std::move(rows));
   }
   EntryIds ids;
@@ -1106,7 +1267,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     }
     SegmentDelta* target = nullptr;
     if (commit.piece.segment && patch.segment == commit.piece.segment->Id()) {
-      target = &piece(state.memory_end);
+      target = &piece(places.piece);
     } else if (own.contains(patch.segment)) {
       target = &segment(patch.segment);
     } else if (const auto* entry = positions.Find(patch.segment)) {
@@ -1142,15 +1303,27 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     _last_write.store(tick, std::memory_order_release);
   }
   const auto committed = entries.size();
+  const auto places = PlaceCommit(*next, commit);
+  if (places.insertion_order && !next->insertion_order) {
+    KeepInsertionOrder(*next);
+    SDB_ASSERT(next->memory_end == places.segments);
+  }
   if (commit.piece.segment) {
-    auto entry = PieceEntry(std::move(commit.piece), next->memory_end, {});
-    next->memory_end += entry->Docs();
+    auto entry = PieceEntry(std::move(commit.piece), places.piece, {});
+    if (places.insertion_order) {
+      entry->runs = OneRun(places.piece);
+    }
     entries.push_back(std::move(entry));
   }
   irs::containers::ReserveMore(entries, commit.segments.size());
-  for (auto& segment : commit.segments) {
-    entries.push_back(SegmentEntry(std::move(segment)));
+  for (size_t i = 0; i != commit.segments.size(); ++i) {
+    auto entry = SegmentEntry(std::move(commit.segments[i]));
+    if (places.insertion_order) {
+      entry->runs = RunsFrom(places.segments, commit.runs[i]);
+    }
+    entries.push_back(std::move(entry));
   }
+  next->memory_end = places.end;
   struct EntryChange {
     size_t index = 0;
     std::vector<const irs::DocumentMask*> deletes;
@@ -1285,6 +1458,7 @@ Store::Replacement Store::PrepareReplace(
   };
   const EntryPositions positions{state.entries, std::move(ids)};
   Mapped carried;
+  std::vector<CarriedRun> carried_runs;
   const auto to_carried =
     [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
     return carried[map.target];
@@ -1295,10 +1469,16 @@ Store::Replacement Store::PrepareReplace(
       for (const auto& map : source_maps) {
         irs::AddTargets(map, carried[map.target]);
       }
-    } else if (source->deleted) {
+      continue;
+    }
+    if (source->deleted) {
       irs::MapDocs(source_maps, *source->deleted, to_carried);
     }
+    if (state.insertion_order) {
+      CarryRuns(*source, source_maps, carried_runs);
+    }
   }
+  auto runs = JoinRuns(state, replaced, std::move(carried_runs));
   irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
     carried_patches;
   irs::containers::FlatHashMap<
@@ -1341,6 +1521,13 @@ Store::Replacement Store::PrepareReplace(
     }
   }
   for (auto& entry : replacement.added) {
+    if (state.insertion_order) {
+      auto& kept = runs[entry->Id()];
+      if (kept.empty() || kept.front().row != 0) {
+        kept.insert(kept.begin(), RowRun{});
+      }
+      entry->runs = std::make_shared<const RowRuns>(std::move(kept));
+    }
     if (const auto it = carried.find(entry->Id());
         it != carried.end() && !it->second.Empty()) {
       irs::DocumentMaskBuilder mask;
@@ -1370,6 +1557,9 @@ Store::Replacement Store::PrepareReplace(
       continue;
     }
     delta.add.push_back(entry->segment->Entry());
+    if (state.insertion_order) {
+      delta.runs.push_back(entry->runs);
+    }
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;
@@ -1520,13 +1710,14 @@ std::shared_ptr<const StoreVersion> Store::HeadState() const {
 }
 
 void Store::Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
-                    uint64_t memory_end,
+                    uint64_t memory_end, bool insertion_order,
                     std::shared_ptr<const FileManifest> manifest) {
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
   next->entries.assign(std::make_move_iterator(entries.begin()),
                        std::make_move_iterator(entries.end()));
   next->memory_end = memory_end;
+  next->insertion_order = insertion_order;
   next->manifest = std::move(manifest);
   next->config = _config;
   CountPieces(*next);

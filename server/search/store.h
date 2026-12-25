@@ -139,6 +139,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Absent() const;
   bool Opened() const noexcept { return !_root.empty(); }
   bool Remote() const noexcept { return _remote; }
+  bool Sorted() const noexcept { return !_sort.empty(); }
 
   void Open();
 
@@ -245,7 +246,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   void Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
-               uint64_t memory_end,
+               uint64_t memory_end, bool insertion_order,
                std::shared_ptr<const FileManifest> manifest);
 
   struct Piece {

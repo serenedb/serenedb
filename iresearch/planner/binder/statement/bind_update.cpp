@@ -197,13 +197,13 @@ std::unique_ptr<LogicalOperator> Binder::BindUpdateSet(LogicalOperator &op, std:
 
 void Binder::BindRowIdColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<std::unique_ptr<Expression>> &expressions) {
 	auto row_id_columns = table.GetRowIdColumns();
-	auto virtual_columns = table.GetVirtualColumns();
+	auto &virtual_columns = get.virtual_columns;
 	auto &column_ids = get.GetColumnIds();
 	for (auto &row_id_column : row_id_columns) {
 		auto row_id_entry = virtual_columns.find(row_id_column);
 		if (row_id_entry == virtual_columns.end()) {
 			throw InternalException(
-			    "BindRowIdColumns could not find the row id column in the virtual columns list of the table");
+			    "BindRowIdColumns could not find the row id column in the virtual columns list of the scan");
 		}
 		// check if this column has already been projected
 		idx_t column_idx;

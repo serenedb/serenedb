@@ -78,6 +78,7 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
   primary_key::PKColumn _rowid;
   bool _return_chunk = false;
   std::vector<duckdb::idx_t> _return_columns;
+  duckdb::idx_t _place_column = duckdb::DConstants::INVALID_INDEX;
   duckdb::RowIdHandling _row_id_handling;
 };
 

@@ -256,16 +256,7 @@ class DeltaReader final : public FrameReader<T> {
         return;
       }
     }
-    this->_scan = row == this->_next;
-    const auto f = this->FrameOf(row);
-    const auto m = this->Meta(f);
-    const auto end = this->EndRow(f);
-    const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
-    DecodeInto(m, rows, this->Rows(rows), f);
-    this->_view_held.reset();
-    this->Window(reinterpret_cast<const uint8_t*>(this->Rows(rows)),
-                 m.frame.first_entry, end);
-    this->_next = end;
+    this->DecodeWindow(row);
   }
 
   uint64_t DecodeDirect(uint64_t row, uint64_t count, U* out) {
@@ -277,27 +268,30 @@ class DeltaReader final : public FrameReader<T> {
         return this->DecodeBlockDirect(row, count, out);
       }
     }
-    const auto f = this->FrameOf(row);
-    const auto end = this->EndRow(f);
-    const bool first = row == this->FirstRow(f);
-    if (!this->Shuffled() && (first || row == _streamed)) {
-      const auto rows = std::min<uint64_t>(count, end - row);
-      const auto m = this->Meta(f);
-      _stream =
-        WidenPrefixSum<true>(this->Source(f, m, row), rows, this->_f.stored,
-                             first ? static_cast<U>(m.base) : _stream,
-                             static_cast<U>(_own.base), out);
-      _streamed = row + rows;
-      return rows;
+    return this->DecodeRange(row, count, out);
+  }
+
+  void Decode(uint32_t f, uint64_t row, uint32_t rows, U* out) {
+    const auto m = this->Meta(f);
+    const uint64_t first = m.frame.first_entry;
+    const auto lane = this->EndRow(f) - first;
+    if (_streamed <= first || _streamed > row) {
+      _streamed = first;
+      _stream = static_cast<U>(m.base);
     }
-    if (!first || end - row > count) {
-      return 0;
+    if (_streamed != row) {
+      _stream = Sum(this->Source(f, m, first), lane, _streamed - first,
+                    row - first, _stream);
     }
-    const auto rows = static_cast<uint32_t>(end - row);
-    this->_scan = true;
-    DecodeInto(this->Meta(f), rows, out, f);
-    this->_next = end;
-    return rows;
+    const auto* src = this->Source(f, m, row);
+    if constexpr (sizeof(T) > 1) {
+      if (this->Shuffled()) {
+        src = this->Unshuffled(src, lane, rows);
+      }
+    }
+    _stream = WidenPrefixSum<true>(src, rows, this->_f.stored, _stream,
+                                   static_cast<U>(_own.base), out);
+    _streamed = row + rows;
   }
 
   IRS_FORCE_INLINE T FetchApart(uint64_t row, uint64_t next) {
@@ -332,31 +326,22 @@ class DeltaReader final : public FrameReader<T> {
     if (_summed == 0) {
       _sum = static_cast<U>(this->MetaAt(f).base);
     }
-    if (this->Shuffled()) {
-      _sum = static_cast<U>(_sum + uint64_t{item.at + 1 - _summed} * _own.base +
-                            ShuffledSum(item.source, item.rows, this->_f.stored,
-                                        _summed, item.at + 1));
-    } else {
-      _sum = WidenPrefixSum<false>(
-        item.source + size_t{_summed} * this->_f.stored,
-        size_t{item.at} + 1 - _summed, this->_f.stored, _sum,
-        static_cast<U>(_own.base), static_cast<U*>(nullptr));
-    }
+    _sum = Sum(item.source, item.rows, _summed, item.at + 1, _sum);
     _summed = item.at + 1;
     return this->Scaled(_sum);
   }
 
  private:
-  void DecodeInto(const NumericFrameMeta& m, uint32_t rows, U* out,
-                  uint32_t frame) {
-    const auto* src = this->Inflated(m, nullptr, frame, this->_held);
-    if constexpr (sizeof(T) > 1) {
-      if (this->Shuffled()) {
-        src = this->Unshuffled(src, rows);
-      }
+  U Sum(const uint8_t* src, size_t lane, size_t begin, size_t end,
+        U sum) const {
+    if (this->Shuffled()) {
+      return static_cast<U>(
+        sum + uint64_t{end - begin} * _own.base +
+        ShuffledSum(src, lane, this->_f.stored, begin, end));
     }
-    WidenPrefixSum<true>(src, rows, this->_f.stored, static_cast<U>(m.base),
-                         static_cast<U>(_own.base), out);
+    return WidenPrefixSum<false>(
+      src + begin * this->_f.stored, end - begin, this->_f.stored, sum,
+      static_cast<U>(_own.base), static_cast<U*>(nullptr));
   }
 
   DeltaHeader _own;
@@ -634,16 +619,7 @@ class DictionaryReader final : public FrameReader<T> {
       this->DecodeBlock(row);
       return;
     }
-    this->_scan = row == this->_next;
-    const auto f = this->FrameOf(row);
-    const auto m = this->Meta(f);
-    const auto end = this->EndRow(f);
-    const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
-    DecodeInto(m, rows, this->Rows(rows), f);
-    this->_view_held.reset();
-    this->Window(reinterpret_cast<const uint8_t*>(this->Rows(rows)),
-                 m.frame.first_entry, end);
-    this->_next = end;
+    this->DecodeWindow(row);
   }
 
   uint64_t DecodeDirect(uint64_t row, uint64_t count, U* out) {
@@ -653,22 +629,18 @@ class DictionaryReader final : public FrameReader<T> {
     if (this->Packed()) {
       return this->DecodeBlockDirect(row, count, out);
     }
-    const auto f = this->FrameOf(row);
-    const auto end = this->EndRow(f);
-    if (!this->Shuffled()) {
-      const auto rows = std::min<uint64_t>(count, end - row);
-      DecodeCodes(this->Source(f, this->Meta(f), row),
-                  static_cast<uint32_t>(rows), out);
-      return rows;
+    return this->DecodeRange(row, count, out);
+  }
+
+  void Decode(uint32_t f, uint64_t row, uint32_t rows, U* out) {
+    const auto m = this->Meta(f);
+    const auto* src = this->Source(f, m, row);
+    if (this->Shuffled()) {
+      src = this->Unshuffled(src, this->EndRow(f) - m.frame.first_entry, rows);
     }
-    if (this->FirstRow(f) != row || end - row > count) {
-      return 0;
-    }
-    const auto rows = static_cast<uint32_t>(end - row);
-    this->_scan = true;
-    DecodeInto(this->Meta(f), rows, out, f);
-    this->_next = end;
-    return rows;
+    Resolve<StoredAxis<kDictionaryCodeBytes<T>>>(
+      this->_f.stored,
+      [&]<typename C>() IRS_FORCE_INLINE { Gather<C>(src, rows, out); });
   }
 
   IRS_NO_INLINE T FetchApart(uint64_t row, uint64_t next) {
@@ -745,21 +717,6 @@ class DictionaryReader final : public FrameReader<T> {
     }
     return this->Scaled(
       duckdb::Load<U>(this->_base + _own.offset + size_t{code} * sizeof(U)));
-  }
-
-  void DecodeInto(const NumericFrameMeta& m, uint32_t rows, U* out,
-                  uint32_t frame) {
-    const auto* src = this->Inflated(m, nullptr, frame, this->_held);
-    if (this->Shuffled()) {
-      src = this->Unshuffled(src, rows);
-    }
-    DecodeCodes(src, rows, out);
-  }
-
-  void DecodeCodes(const uint8_t* src, uint32_t rows, U* out) const {
-    Resolve<StoredAxis<kDictionaryCodeBytes<T>>>(
-      this->_f.stored,
-      [&]<typename C>() IRS_FORCE_INLINE { Gather<C>(src, rows, out); });
   }
 
   template<typename C>

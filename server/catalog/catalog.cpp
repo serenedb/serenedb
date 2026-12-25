@@ -803,10 +803,12 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   duckdb::optional_ptr<duckdb::PhysicalOperator> plan) {
   SDB_ASSERT(plan);
   const auto& table = SearchTable(op.table);
+  const auto order =
+    connector::PlanInsertOrder(context, *plan, table.Storage()->Sorted());
   if (op.action_type == duckdb::OnConflictAction::THROW) {
     auto& insert = planner.Make<connector::SereneDBSearchInsert>(
       table, std::move(op.bound_constraints), op.types,
-      op.estimated_cardinality, op.return_chunk);
+      op.estimated_cardinality, op.return_chunk, order);
     insert.children.emplace_back(*plan);
     connector::ShareScanPayloads(*plan);
     return insert;
@@ -833,8 +835,8 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   }
   auto& upsert = planner.Make<connector::SereneDBSearchUpsert>(
     table, std::move(op.bound_constraints), op.types, op.estimated_cardinality,
-    op.return_chunk, replace, in_place, std::move(target), std::move(patched),
-    op.set_columns);
+    op.return_chunk, order, replace, in_place, std::move(target),
+    std::move(patched), op.set_columns);
   upsert.children.emplace_back(*plan);
   return upsert;
 }
@@ -873,10 +875,12 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanDelete(
 }
 
 duckdb::PhysicalOperator& SereneDBCatalog::PlanCreateTableAs(
-  duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
+  duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalCreateTable& op, duckdb::PhysicalOperator& plan) {
+  const auto order = connector::PlanInsertOrder(
+    context, plan, !op.info->Base().sort_keys.empty());
   auto& insert = planner.Make<connector::SereneDBSearchInsert>(
-    std::move(op.info), op.estimated_cardinality);
+    std::move(op.info), op.estimated_cardinality, order);
   insert.children.emplace_back(plan);
   connector::ShareScanPayloads(plan);
   return insert;

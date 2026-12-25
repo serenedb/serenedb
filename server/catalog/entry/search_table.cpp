@@ -604,7 +604,7 @@ duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
-  result.insert({connector::kColumnIdentifierDocAddress,
+  result.insert({connector::kColumnIdentifierPlace,
                  duckdb::TableColumn{duckdb::Identifier{"rowid"},
                                      duckdb::LogicalType::ROW_TYPE}});
   AddPostgresSystemColumns(result);
@@ -615,10 +615,14 @@ std::vector<duckdb::column_t> SearchTableEntry::GetRowIdColumns() const {
   return {connector::kColumnIdentifierDocAddress};
 }
 
+duckdb::column_t SearchTableEntry::GetNamedRowIdColumn() const {
+  return connector::kColumnIdentifierPlace;
+}
+
 std::unique_ptr<duckdb::RowIdSet> SearchTableEntry::GetMatchedRowSet(
   duckdb::ClientContext& context, std::vector<duckdb::LogicalType>) const {
   auto& writes = SessionOf(context, catalog).SearchTxn();
-  writes.RegisterWriter(_storage, *this);
+  writes.RegisterWriter(context, _storage, *this);
   return std::make_unique<connector::RowPositionSet>(
     writes.PinnedVersion(context, *_storage).Segments());
 }
@@ -888,7 +892,7 @@ void SearchAppendSink::Append(duckdb::DataChunk& chunk) {
 std::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
   duckdb::ClientContext& context) {
   auto& transaction = SessionOf(context, catalog);
-  transaction.SearchTxn().RegisterWriter(_storage, *this);
+  transaction.SearchTxn().RegisterWriter(context, _storage, *this);
   RequireCurrentSchema();
   return std::make_unique<SearchAppend>(context, *this, _storage,
                                         transaction.SearchTxn());

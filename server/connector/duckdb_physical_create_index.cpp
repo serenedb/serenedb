@@ -515,8 +515,9 @@ duckdb::SinkCombineResultType SereneDBPhysicalCreateIndex::Combine(
   ConnectionContext::Get(context.client)
     .Transaction()
     .SearchTxn()
-    .AddOwnSegments(gstate.index_storage, std::move(lstate.search_trx), flushed,
-                    lstate.version);
+    .AddOwnSegments(context.client, gstate.index_storage,
+                    std::move(lstate.search_trx), flushed, lstate.version,
+                    false);
   return duckdb::SinkCombineResultType::FINISHED;
 }
 

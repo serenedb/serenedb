@@ -40,9 +40,8 @@ SELECT 1::VARIANT LIMIT (SELECT 5);
 statement ok
 CREATE TABLE t AS SELECT [i] l, {'a': i} s, [i, i]::BIGINT[2] a, i::VARIANT v, i FROM range(5000) t(i);
 
-# ORDER BY i gives DuckDB's rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM t ORDER BY i LIMIT (SELECT 3);
+SELECT * FROM t LIMIT (SELECT 3);
 ----
 {0}	(0)	{0,0}	0	0
 {1}	(1)	{1,1}	1	1

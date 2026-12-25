@@ -1061,8 +1061,9 @@ void RewriteOwnRows(duckdb::ClientContext& context,
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
     context, target.shard, *target.catalog,
-    [&](const irs::SegmentView& sub, SearchSinkInsertBaseImpl& sink) {
-      FeedSegment(context, sub, 0, sub.Docs(), source, sink, target);
+    [&](const irs::SegmentView& sub, uint64_t begin, uint64_t end,
+        SearchSinkInsertBaseImpl& sink) {
+      FeedSegment(context, sub, begin, end, source, sink, target);
     });
 }
 

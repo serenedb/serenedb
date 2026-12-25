@@ -563,6 +563,10 @@ std::vector<column_t> TableCatalogEntry::GetRowIdColumns() const {
 	return result;
 }
 
+column_t TableCatalogEntry::GetNamedRowIdColumn() const {
+	return GetRowIdColumns().front();
+}
+
 std::unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &context,
                                                          std::vector<LogicalType> row_id_types) const {
 	return std::make_unique<LockedRowIdSet>(context, std::move(row_id_types));

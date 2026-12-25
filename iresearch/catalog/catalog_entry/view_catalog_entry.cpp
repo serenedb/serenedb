@@ -104,10 +104,11 @@ static void CheckViewReplacement(ClientContext &context, ViewCatalogEntry &view,
 	if (definition.types.size() < columns->types.size()) {
 		throw BinderException("cannot drop columns from view");
 	}
+	const IdentifierEquality same_name {view.ParentCatalog().IsCaseSensitive()};
 	for (idx_t i = 0; i < columns->types.size(); i++) {
 		const auto &old_name = column_name(columns->names, view.aliases, i);
 		const auto &new_name = column_name(definition.names, definition.aliases, i);
-		if (old_name != new_name) {
+		if (!same_name(old_name, new_name)) {
 			throw BinderException("cannot change name of view column \"%s\" to \"%s\"",
 			                      old_name.GetIdentifierName(), new_name.GetIdentifierName());
 		}
@@ -194,9 +195,10 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 		return column_name;
 	}
 	auto &names = view_columns->names;
+	const IdentifierEquality same_name {ParentCatalog().IsCaseSensitive()};
 	for (idx_t i = 0; i < names.size(); i++) {
 		auto &visible_name = i < aliases.size() ? aliases[i] : names[i];
-		if (visible_name == column_name) {
+		if (same_name(visible_name, column_name)) {
 			return names[i];
 		}
 	}

@@ -19,6 +19,7 @@ class Pipeline;
 
 enum class PipelineScheduleStageType : uint8_t { INITIALIZE, EXECUTE, PREPARE_FINISH, FINISH, COMPLETE };
 enum class PipelineScheduleMode : uint8_t { COMPLETE, ACTIVE_SUBSET };
+enum class PipelineScheduleGraph : uint8_t { SCHEDULED, WITH_ANALYSIS };
 
 struct PipelineScheduleStage {
 	PipelineScheduleStage(PipelineScheduleStageType type, std::shared_ptr<Pipeline> pipeline);
@@ -26,6 +27,7 @@ struct PipelineScheduleStage {
 	PipelineScheduleStageType type;
 	std::shared_ptr<Pipeline> pipeline;
 	std::vector<idx_t> dependencies;
+	std::vector<idx_t> analysis_dependencies;
 };
 
 struct PipelineScheduleExternalInputDependency {
@@ -53,11 +55,14 @@ struct PipelineSchedule {
 	std::vector<std::reference_wrapper<Pipeline>> initialize_on_schedule_pipelines;
 	std::vector<PipelineScheduleExternalInputDependency> external_input_dependencies;
 
-	bool HasCycle() const;
-	std::vector<PipelineScheduleEdge> GetCycle() const;
+	bool HasCycle(PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
+	std::vector<PipelineScheduleEdge>
+	GetCycle(PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
 };
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                                    PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
+void AddRuntimeFilterDependencies(PipelineSchedule &schedule);
+void ScheduleRuntimeFilters(PipelineSchedule &schedule);
 
 } // namespace duckdb

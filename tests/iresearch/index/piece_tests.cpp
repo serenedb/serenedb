@@ -232,8 +232,8 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    ep->Reset(e->cookie());
-    ap->Reset(a->cookie());
+    ep->Reset(e->cookie(), e->positions());
+    ap->Reset(a->cookie(), a->positions());
     EXPECT_EQ(ReadPostings(*ep, features), ReadPostings(*ap, features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
@@ -276,8 +276,8 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
   auto actual_norms = actual.Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min();
-       doc != doc_limits::min() + expected.Docs(); ++doc) {
+  for (doc_id_t doc = doc_limits::kMin, end = expected.Docs(); doc != end;
+       ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
@@ -389,12 +389,10 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   uint64_t mapped = 0;
   first = 0;
   for (size_t i = 0; i != kPieceDocs.size(); ++i) {
-    for (doc_id_t doc = doc_limits::min();
-         doc != doc_limits::min() + kPieceDocs[i]; ++doc) {
-      const auto key = keys[first + doc - doc_limits::min()];
-      ASSERT_EQ(kDocs - 1 - key,
-                int64_t{writer[i].remap.Remap(doc) - doc_limits::min()})
-        << i << " " << doc;
+    for (uint32_t row = 0; row != kPieceDocs[i]; ++row) {
+      ASSERT_EQ(kDocs - 1 - keys[first + row],
+                int64_t{writer[i].remap.Remap(row)})
+        << i << " " << row;
       ++mapped;
     }
     first += kPieceDocs[i];
@@ -599,8 +597,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   auto actual_norms = piece->Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kDocs;
-       ++doc) {
+  for (doc_id_t doc = doc_limits::kMin; doc != kDocs; ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
@@ -643,7 +640,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     const auto norm = fields.front()->meta().norm;
     auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
-    EXPECT_EQ(3, norms->Get(doc_limits::min()));
+    EXPECT_EQ(3, norms->Get(doc_limits::kMin));
     const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
@@ -759,8 +756,12 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   field.LookupBatch(
     probes.size(),
     [&](size_t i) { return ViewCast<byte_type>(std::string_view{probes[i]}); },
-    [&](size_t i, const PostingMeta& meta) {
+    [&](size_t i, const PostingMeta& meta, TermReader::PositionsOf positions) {
       EXPECT_NE(0, meta.docs_count);
+      EXPECT_EQ(
+        field.LookupRecord(ViewCast<byte_type>(std::string_view{probes[i]}))
+          .pos,
+        positions());
       found.push_back(i);
     });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);

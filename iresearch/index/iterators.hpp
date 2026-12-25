@@ -73,12 +73,13 @@ struct TermPostings {
 struct PostingsCursor : TermPostings {
   using ptr = std::unique_ptr<PostingsCursor>;
 
-  virtual void Reset(const PostingMeta& meta) = 0;
+  virtual void Reset(const PostingMeta& meta,
+                     const PostingPositions& positions) = 0;
 };
 
 struct ScoreDoc {
   score_t score = 0.0f;
-  doc_id_t doc = doc_limits::eof();
+  doc_id_t doc = doc_limits::kEOF;
   uint32_t segment_idx = 0;
 
   bool operator==(const ScoreDoc& other) const = default;
@@ -105,6 +106,12 @@ class LoserScoreCollector {
     _size = 0;
     _root = 0;
     *_score_threshold = seed;
+  }
+
+  void Seed(score_t threshold) noexcept {
+    if (const auto old = ScoreThreshold(); old < threshold) {
+      RaiseScoreThreshold(old, threshold);
+    }
   }
 
   void SortHits() noexcept;
@@ -134,7 +141,7 @@ class LoserScoreCollector {
     utils::Need<Keep, const uint64_t*> keep) noexcept {
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
-    for (size_t i = 0; i < num_blocks; ++i) {
+    for (uint32_t i = 0; i < num_blocks; ++i) {
       auto word = mask[i];
       if (word == 0) [[likely]] {
         SDB_ASSERT(std::all_of(scores + i * BitsRequired<uint64_t>(),
@@ -168,7 +175,7 @@ class LoserScoreCollector {
   IRS_FORCE_INLINE void ConsumeConstant(
     score_t score, uint64_t* mask, doc_id_t min, size_t num_blocks,
     utils::Need<Keep, const uint64_t*> keep) noexcept {
-    const auto take = [&](size_t i) IRS_FORCE_INLINE {
+    const auto take = [&](uint32_t i) IRS_FORCE_INLINE {
       const auto word = std::exchange(mask[i], 0);
       if constexpr (Keep) {
         return word != 0 ? keep[i] : 0;
@@ -178,7 +185,7 @@ class LoserScoreCollector {
     };
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
-    size_t i = 0;
+    uint32_t i = 0;
     for (; i != num_blocks && score > new_threshold; ++i) {
       auto word = take(i);
       _count += std::popcount(word);
@@ -351,7 +358,7 @@ class LoserScoreCollector {
 // position) occurrence, docs non-decreasing, freq(doc) = run length of
 // equal doc. `pos`/`offs_*` are null when the field lacks the feature.
 struct PostingsSpan {
-  const uint32_t* docs;
+  const doc_id_t* docs;
   const uint32_t* pos;
   const uint32_t* offs_start;
   const uint32_t* offs_end;
@@ -364,7 +371,7 @@ struct PostingsSpan {
 // `span.docs` selects the form.
 struct PostingRows {
   PostingsSpan span;
-  const uint32_t* const* docs_blocks;
+  const doc_id_t* const* docs_blocks;
   const uint32_t* const* pos_blocks;
   const uint32_t* const* offs_start_blocks;
   const uint32_t* const* offs_end_blocks;
@@ -469,6 +476,8 @@ struct TermIterator : Iterator<bytes_view, AttributeProvider> {
   using ptr = std::unique_ptr<TermIterator, Deleter>;
 
   [[nodiscard]] virtual const PostingMeta& cookie() const = 0;
+
+  [[nodiscard]] virtual PostingPositions positions() const = 0;
 };
 
 // Represents a result of seek operation

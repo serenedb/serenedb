@@ -32,6 +32,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -124,22 +125,6 @@ struct IcuBindData : public FunctionData {
 const std::string IcuBindData::FUNCTION_PREFIX = "collate_";
 const std::string IcuBindData::HEX_FUNCTION_PREFIX = "icu_collate_";
 
-//! The two hexadecimal characters of every byte value
-static const uint16_t &HexDigits(uint8_t byte) {
-	static const auto HEX_PAIRS = []() {
-		const char digits[] = "0123456789ABCDEF";
-		std::array<uint16_t, 256> pairs {};
-		for (idx_t value = 0; value < 256; value++) {
-			auto low = static_cast<uint16_t>(digits[value % 16]);
-			auto high = static_cast<uint16_t>(digits[value / 16]);
-			// the pair is stored in the order it is written to memory
-			pairs[value] = static_cast<uint16_t>(high | (low << 8));
-		}
-		return pairs;
-	}();
-	return HEX_PAIRS[byte];
-}
-
 //! Keeps the buffers the collator works in alive across the chunks of a scan, so that
 //! generating sort keys does not allocate
 struct CollatorLocalState : public FunctionLocalState {
@@ -169,12 +154,8 @@ static void ICUCollateFunction(DataChunk &args, ExpressionState &state, Vector &
 			return StringVector::AddStringOrBlob(result, const_char_ptr_cast(key.data()), key_size);
 		}
 		auto str_result = StringVector::EmptyString(result, key_size * 2);
-		auto str_data = str_result.GetDataWriteable();
-		for (idx_t i = 0; i < key_size; i++) {
-			D_ASSERT(key[i] != 0);
-			auto digits = HexDigits(key[i]);
-			memcpy(str_data + i * 2, &digits, sizeof(digits));
-		}
+		absl::BytesToHexStringInternal<true>(reinterpret_cast<const unsigned char *>(key.data()),
+		                                     str_result.GetDataWriteable(), key_size);
 		str_result.Finalize();
 		return str_result;
 	});

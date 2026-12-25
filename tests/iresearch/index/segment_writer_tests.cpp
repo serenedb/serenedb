@@ -53,7 +53,7 @@ class SegmentWriterTests : public TestBase {};
 constexpr irs::field_id kKeyColumn = 0;
 constexpr irs::field_id kPayloadColumn = 1;
 constexpr irs::field_id kKeyField = 1;
-constexpr irs::doc_id_t kStagedDocs = 3 * STANDARD_VECTOR_SIZE + 17;
+constexpr uint32_t kStagedDocs = 3 * STANDARD_VECTOR_SIZE + 17;
 
 struct RawField {
   std::string_view value;
@@ -144,12 +144,11 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      ASSERT_TRUE(
-        tests::InsertField(*writer, i + irs::doc_limits::min(), field));
+      ASSERT_TRUE(tests::InsertField(*writer, i, field));
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -226,11 +225,11 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
     }
@@ -294,11 +293,11 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
@@ -323,12 +322,12 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
     std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
       batch.emplace(*writer, kStagedDocs);
-      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
       ASSERT_TRUE(writer->Valid());
       ASSERT_EQ(kStagedDocs, writer->Docs());
     }
-    for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
+      const irs::doc_id_t doc = i;
       std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
         single.emplace(*writer);
@@ -353,12 +352,12 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
 TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
   const std::vector<irs::SortKey> spec{
     {{.column = kKeyColumn, .order = duckdb::OrderType::DESCENDING}}};
-  constexpr irs::doc_id_t kDocs = 100;
-  const auto key_of = [](irs::doc_id_t i) {
+  constexpr uint32_t kDocs = 100;
+  const auto key_of = [](uint32_t i) {
     return absl::StrCat("key", i % 10, "-", i);
   };
   std::vector<std::string> expected;
-  for (irs::doc_id_t i = 0; i < kDocs; ++i) {
+  for (uint32_t i = 0; i < kDocs; ++i) {
     expected.push_back(key_of(i));
   }
   absl::c_sort(expected, std::greater{});
@@ -373,12 +372,12 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
     std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
       batch.emplace(*writer, kDocs);
-      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
       ASSERT_TRUE(writer->Valid());
       ASSERT_EQ(kDocs, writer->Docs());
     }
-    for (irs::doc_id_t i = 0; i < kDocs; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      const irs::doc_id_t doc = i;
       std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
         single.emplace(*writer);
@@ -407,15 +406,16 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
     EXPECT_EQ(expected, keys);
     const auto& fed_docs = written.fed_docs;
     ASSERT_EQ(kDocs, fed_docs.size());
-    for (irs::doc_id_t i = 0; i < kDocs; ++i) {
-      EXPECT_EQ(key_of(i), keys[fed_docs[i] - irs::doc_limits::min()]) << i;
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      EXPECT_EQ(key_of(i), keys[fed_docs[i]]) << i;
     }
     const auto* field = reader.Field(kKeyField);
     ASSERT_NE(nullptr, field);
     EXPECT_EQ(kDocs, field->size());
     EXPECT_EQ(kDocs, field->docs_count());
-    for (irs::doc_id_t doc = 0; doc != kDocs; ++doc) {
-      const auto& key = keys[doc];
+    for (uint32_t row = 0; row != kDocs; ++row) {
+      const irs::doc_id_t doc = row;
+      const auto& key = keys[row];
       auto terms = field->iterator();
       ASSERT_TRUE(
         terms->seek(irs::ViewCast<irs::byte_type>(std::string_view{key})));
@@ -423,7 +423,7 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
       irs::doc_id_t docs[irs::doc_limits::kBlockSize];
       uint32_t freqs[irs::doc_limits::kBlockSize];
       ASSERT_EQ(1u, postings->NextDocs(docs, freqs)) << key;
-      EXPECT_EQ(doc + irs::doc_limits::min(), docs[0]) << key;
+      EXPECT_EQ(doc, docs[0]) << key;
     }
     writer->Clear();
     ASSERT_EQ(0u, writer->MemoryActive());
@@ -443,12 +443,12 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
     std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
       batch.emplace(*writer, kStagedDocs);
-      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
       ASSERT_TRUE(writer->Valid());
       ASSERT_EQ(kStagedDocs, writer->Docs());
     }
-    for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
+      const irs::doc_id_t doc = i;
       std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
         single.emplace(*writer);
@@ -477,7 +477,7 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
     ASSERT_EQ(kStagedDocs, keys.size());
     const auto payloads = BlobValues(reader, kPayloadColumn);
     ASSERT_EQ(kStagedDocs, payloads.size());
-    for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
       EXPECT_EQ(absl::StrCat(10001 + i), keys[i]);
       EXPECT_EQ(absl::StrCat("payload", kStagedDocs - 1 - i), payloads[i]);
     }
@@ -488,7 +488,7 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
 
 TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
   const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
-  constexpr irs::doc_id_t kDocs = 100;
+  constexpr uint32_t kDocs = 100;
   for (const bool sorted : {true, false}) {
     SCOPED_TRACE(sorted);
     const auto column = sorted ? kPayloadColumn : kKeyColumn;
@@ -498,9 +498,10 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
     ASSERT_EQ(0u, writer->MemoryActive());
     writer->Start(1);
     ASSERT_EQ(0u, writer->MemoryActive());
-    for (irs::doc_id_t i = 0; i < kDocs; ++i) {
+    for (uint32_t i = 0; i < kDocs; ++i) {
       irs::SegmentWriter::Batch batch{*writer};
-      ASSERT_EQ(i + irs::doc_limits::min(), batch.DocId());
+      const irs::doc_id_t doc = i;
+      ASSERT_EQ(doc, batch.DocId());
       ASSERT_TRUE(writer->Valid());
       irs::tests::StoreFieldAt(*writer->Columns(), column, batch.DocId(),
                                RawField{absl::StrCat(kDocs - i)});
@@ -512,17 +513,17 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
     } else {
       ASSERT_EQ(0u, writer->MemoryActive());
     }
-    ASSERT_TRUE(writer->Remove(irs::doc_limits::min() + 7));
+    ASSERT_TRUE(writer->Remove(7));
     const auto written = writer->Flush();
     ASSERT_NE(nullptr, written.segment);
     ASSERT_NE(nullptr, written.deleted);
     EXPECT_EQ(1u, written.deleted->Count());
-    EXPECT_TRUE(written.deleted->Contains(irs::doc_limits::min() + 7));
+    EXPECT_TRUE(written.deleted->Contains(7));
     EXPECT_EQ(kDocs, written.segment->Docs());
     const auto reader = written.View();
     EXPECT_EQ(kDocs - 1, reader.LiveDocs());
     std::vector<std::string> expected;
-    for (irs::doc_id_t i = 0; i < kDocs; ++i) {
+    for (uint32_t i = 0; i < kDocs; ++i) {
       if (i != 7) {
         expected.push_back(absl::StrCat(kDocs - i));
       }
@@ -552,7 +553,7 @@ TEST_F(SegmentWriterTests, reorder) {
       ASSERT_EQ(0u, writer->MemoryActive());
       for (size_t i = 0; i != inserted.size(); ++i) {
         irs::SegmentWriter::Batch batch{*writer};
-        ASSERT_EQ(irs::doc_limits::min() + i, batch.DocId());
+        ASSERT_EQ(static_cast<irs::doc_id_t>(i), batch.DocId());
         ASSERT_TRUE(writer->Valid());
         irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
                                  RawField{kNames[inserted[i]]});
@@ -561,16 +562,14 @@ TEST_F(SegmentWriterTests, reorder) {
       ASSERT_LT(0u, writer->MemoryActive());
       if (remove) {
         const auto removed = std::ranges::find(inserted, 3) - inserted.begin();
-        ASSERT_TRUE(writer->Remove(irs::doc_limits::min() +
-                                   static_cast<irs::doc_id_t>(removed)));
+        ASSERT_TRUE(writer->Remove(removed));
       }
 
       const auto written = writer->Flush();
       ASSERT_NE(nullptr, written.segment);
       EXPECT_EQ(remove ? 1u : 0u,
                 written.deleted ? written.deleted->Count() : 0u);
-      EXPECT_EQ(remove, written.deleted && written.deleted->Contains(
-                                             irs::doc_limits::min() + 3));
+      EXPECT_EQ(remove, written.deleted && written.deleted->Contains(3));
       EXPECT_EQ(5u, written.segment->Docs());
       const auto reader = written.View();
       EXPECT_EQ(remove ? 4u : 5u, reader.LiveDocs());

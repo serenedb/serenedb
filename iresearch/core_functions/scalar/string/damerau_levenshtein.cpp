@@ -103,10 +103,10 @@ static idx_t DamerauLevenshteinDistance(ExpressionState &state, const string_t &
 			} else {
 				cost_diagonal_shift = COST_SUBSTITUTION;
 			}
-			cell(source_idx + 2, target_idx + 2) = MinValue(
+			cell(source_idx + 2, target_idx + 2) = std::min(
 			    cell(source_idx + 1, target_idx + 1) + cost_diagonal_shift,
-			    MinValue(cell(source_idx + 2, target_idx + 1) + COST_INSERTION,
-			             MinValue(cell(source_idx + 1, target_idx + 2) + COST_DELETION,
+			    std::min(cell(source_idx + 2, target_idx + 1) + COST_INSERTION,
+			             std::min(cell(source_idx + 1, target_idx + 2) + COST_DELETION,
 			                      cell(largest_source_chr_matching_target, largest_target_chr_matching_source) +
 			                          (source_idx - largest_source_chr_matching_target) * COST_DELETION +
 			                          COST_TRANSPOSITION +
@@ -122,7 +122,7 @@ static void DamerauLevenshteinFunction(DataChunk &args, ExpressionState &state, 
 	const auto &target_vec = args.data[1];
 
 	BinaryExecutor::Execute<string_t, string_t, int64_t>(
-	    source_vec, target_vec, result, [&](string_t source, string_t target) {
+	    source_vec, target_vec, result, [&](const string_t &source, const string_t &target) {
 		    return UnsafeNumericCast<int64_t>(DamerauLevenshteinDistance(state, source, target));
 	    });
 }

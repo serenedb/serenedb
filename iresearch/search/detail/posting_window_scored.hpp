@@ -43,6 +43,7 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
   using Base::_last;
   using Base::_left_in_leaf;
   using Base::_left_in_list;
+  using Base::_score;
   using Base::kBlock;
   using Base::ReadLeafBelow;
   using Base::ScoresAt;
@@ -64,8 +65,8 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
     this->MakeScore(segment, field, args);
     if (!this->OpenList(meta, doc_in, field.meta().index_features,
                         has_score_bounds)) {
-      _doc = this->SetSingle(meta);
-      this->ScoreLeaf(kBlock - 1, 1);
+      _doc = this->SetInline(meta);
+      this->ScoreLeaf(kBlock - meta.docs_count, meta.docs_count);
     }
   }
 
@@ -105,6 +106,13 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
       [&](const doc_id_t* begin, const doc_id_t* end, bool whole)
         IRS_FORCE_INLINE -> const doc_id_t* {
           if (whole) {
+            if constexpr (!kCounts) {
+              if (end - begin == kBlock &&
+                  AddBits<MergeType>(begin, ScoresAt(begin), min, _score.bits,
+                                     mask, window)) {
+                return end;
+              }
+            }
             AddWhole<MergeType, kCounts>(begin, end, ScoresAt(begin), min,
                                          counts, mask, window);
             return end;
@@ -133,7 +141,7 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
     }
     for (;;) {
       if (_left_in_list == 0) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       const auto len = std::min(_left_in_list, kBlock);
       _left_in_list -= len;

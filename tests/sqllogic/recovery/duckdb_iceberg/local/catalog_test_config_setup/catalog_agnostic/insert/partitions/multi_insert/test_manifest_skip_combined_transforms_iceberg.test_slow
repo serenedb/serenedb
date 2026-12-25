@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -53,10 +48,12 @@ from range(100);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined;
 ----
+count
 400
 
+# Keep Iceberg pruning decisions in memory so sdb_logs can count them.
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
 CALL truncate_sdb_logs();
@@ -65,11 +62,13 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined where region = 'US';
 ----
+count
 200
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 2
 
 statement ok
@@ -80,11 +79,13 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined
 where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;
 ----
+count
 100
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 2
 
 statement ok

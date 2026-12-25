@@ -73,7 +73,7 @@ struct WrittenSegment {
 
 void SyncSegments(std::span<const WrittenSegment> segments);
 
-WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, uint32_t docs,
                          std::shared_ptr<SegmentReader>&& reader,
                          SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -125,9 +125,9 @@ class SegmentWriter {
   void Start(uint64_t id);
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
-  doc_id_t Docs() const noexcept { return _docs; }
+  uint32_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
-    return limits.memory <= MemoryActive() || limits.docs < _docs + batch;
+    return limits.memory <= MemoryActive() || limits.docs - _docs < batch;
   }
 
   template<typename Func>
@@ -225,7 +225,7 @@ class SegmentWriter {
   doc_id_t Begin(doc_id_t size);
   void Finish() noexcept;
   void Rollback() noexcept;
-  doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
+  doc_id_t LastDoc() const noexcept { return _docs - 1; }
   bool KeepsColumns() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Columns;
   }
@@ -304,7 +304,7 @@ class SegmentWriter {
   std::string _error;
   uint64_t _id = 0;
   doc_id_t _docs = 0;
-  doc_id_t _batch_first = doc_limits::eof();
+  doc_id_t _batch_first = doc_limits::kEOF;
   bool _valid = true;
   bool _deferred = false;
 };

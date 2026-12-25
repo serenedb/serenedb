@@ -13,7 +13,7 @@ statement ok
 CALL dbgen(sf=0.0001);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # Q 02: join with JoinType::SINGLE (created when pushing down dependent joins) is converted to LEFT
 statement ok
@@ -103,7 +103,7 @@ EXPLAIN WITH ranked_posts AS (
 )
 SELECT * FROM top_posts ORDER BY post_id;
 ----
-logical_opt	<REGEX>:.*Join Type: (MARK|SEMI).*post_id.*post_id.*user_id = #[0-9]+.*
+logical_opt	<REGEX>:.*Join Type: (MARK|SEMI|RIGHT_SEMI).*post_id.*post_id.*(user_id = #[0-9]+|#[0-9]+ = user_id).*
 
 statement ok
 CREATE TABLE integers(i INTEGER, j integer)

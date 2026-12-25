@@ -1,0 +1,58 @@
+statement error (invalid input syntax for type numeric: "- "|Could not convert string "- " to DECIMAL\(38,10\))
+SELECT '- '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "\+ "|Could not convert string "\+ " to DECIMAL\(38,10\))
+SELECT '+ '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "1e "|Could not convert string "1e " to DECIMAL\(38,10\))
+SELECT '1e '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "1e\+ "|Could not convert string "1e\+ " to DECIMAL\(38,10\))
+SELECT '1e+ '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "1e- "|Could not convert string "1e- " to DECIMAL\(38,10\))
+SELECT '1e- '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "2e3\."|Could not convert string "2e3\." to DECIMAL\(38,10\))
+SELECT '2e3.'::numeric;
+
+
+statement error (invalid input syntax for type numeric: "2e3\. "|Could not convert string "2e3\. " to DECIMAL\(38,10\))
+SELECT '2e3. '::numeric;
+
+
+statement error (invalid input syntax for type numeric: "- "|Could not convert string "- " to DECIMAL\(10,2\))
+SELECT '- '::numeric(10, 2);
+
+
+statement ok
+CREATE TABLE nid_t (id INT, s TEXT);
+
+
+statement ok
+INSERT INTO nid_t VALUES (1, ' 1 '), (2, '-1 '), (3, '+1.5  '), (4, '.5 '), (5, '5. '), (6, '-.5e1 '), (7, '1e2 '), (8, '1e+2'), (9, '12.5e-1 '), (10, '0 '), (11, NULL);
+
+
+query
+SELECT id, s::numeric(10, 2) AS n FROM nid_t ORDER BY id;
+----
+id	n
+1	1.00
+2	-1.00
+3	1.50
+4	0.50
+5	5.00
+6	-5.00
+7	100.00
+8	100.00
+9	1.25
+10	0.00
+11	NULL
+
+statement ok
+DROP TABLE nid_t;

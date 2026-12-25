@@ -184,7 +184,7 @@ void WriteValue(irs::SegmentWriter::Batch& doc, irs::field_id id,
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v, 1);
+  cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
 }
 
 void RemoveTerms(const Writer& writer, irs::field_id field,
@@ -386,9 +386,7 @@ SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
 std::shared_ptr<const irs::SegmentView> AllDeleted(
   const irs::SegmentView& segment) {
   irs::DocumentMaskBuilder all;
-  all.AddRange(
-    irs::doc_limits::min(),
-    static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min()));
+  all.AddRange(irs::doc_limits::kMin, segment.Docs());
   return std::make_shared<const MaskedView>(
     segment,
     std::make_shared<const irs::DocumentMask>(std::move(all).Finish()));
@@ -409,12 +407,12 @@ SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
                 plan.TakeColumns(), plan.TakeInputs(), {})});
 }
 
-MaskedSegment::MaskedSegment(irs::doc_id_t docs, uint64_t every)
+MaskedSegment::MaskedSegment(uint32_t docs, uint64_t every)
   : irs::WrittenSegment{[&] {
       auto written = tests::MakeSegment(0, docs, docs, 0);
       irs::DocumentMaskBuilder deleted;
       for (uint64_t doc = 0; doc < docs; doc += every) {
-        deleted.Add(static_cast<irs::doc_id_t>(doc + irs::doc_limits::min()));
+        deleted.Add(doc);
       }
       written.deleted =
         std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());

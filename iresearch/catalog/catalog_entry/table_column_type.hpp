@@ -12,6 +12,6 @@
 
 namespace duckdb {
 
-enum class TableColumnType : uint8_t { STANDARD = 0, GENERATED_VIRTUAL = 1, GENERATED_STORED = 200 };
+enum class TableColumnType : uint8_t { STANDARD = 0, GENERATED_VIRTUAL = 1, REMOTE_DEFAULT = 2, GENERATED_STORED = 200 };
 
 } // namespace duckdb

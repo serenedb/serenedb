@@ -33,6 +33,7 @@ struct TermReader;
 
 struct PostingsState {
   std::vector<PostingMeta> metas;
+  std::vector<PostingPositions> positions;
   const TermReader* reader{};
   detail::PhraseHandles handles;
 };

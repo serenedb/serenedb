@@ -1,5 +1,6 @@
 #include "iresearch/database_connector/query/query_writer.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -55,14 +56,7 @@ std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config
 }
 
 std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, std::string_view val) {
-	std::string result = config.blob_literal_prefix;
-	for (size_t i = 0; i < val.size(); i++) {
-		uint8_t byte_val = static_cast<uint8_t>(val[i]);
-		result += duckdb::Blob::HEX_TABLE[(byte_val >> 4) & 0xf];
-		result += duckdb::Blob::HEX_TABLE[byte_val & 0xf];
-	}
-	result += config.blob_literal_suffix;
-	return result;
+	return absl::StrCat(config.blob_literal_prefix, absl::BytesToHexString<true>(val), config.blob_literal_suffix);
 }
 
 std::string QueryWriter::WriteConstant(const QueryWriter::Config &config, const duckdb::Value &val) {

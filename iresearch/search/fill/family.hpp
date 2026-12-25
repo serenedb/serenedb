@@ -133,9 +133,8 @@ struct Family {
   static Result MakePosting(const detail::PostingClause& posting,
                             const SegmentView& segment, const DocsContext&,
                             ScoreMergeType) {
-    return posting.state.cookie.docs_count == 1
-             ? MakeSinglePostingDocs(posting)
-             : MakePostingDocs(posting, segment);
+    return IsInline(posting.state.cookie) ? MakeInlinePostingDocs(posting)
+                                          : MakePostingDocs(posting, segment);
   }
 
   static Result MakePosting(const detail::PostingClause& posting,

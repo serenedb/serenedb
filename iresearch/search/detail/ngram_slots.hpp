@@ -89,7 +89,7 @@ class NGramSlots {
     for (;;) {
       Gather([from](Leaf& leaf) { return leaf.Seek(from); }, from);
       if (_live_count < _min_match) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       const auto candidate = _live[0]->Value();
       const auto matches = Agreeing(candidate);
@@ -101,12 +101,14 @@ class NGramSlots {
     }
   }
 
-  doc_id_t Next(doc_id_t doc) { return Seek(doc + 1); }
+  doc_id_t Next(doc_id_t doc) {
+    return doc_limits::eof(doc) ? doc : Seek(doc + 1);
+  }
 
   doc_id_t Probe(doc_id_t target) {
     Gather([target](Leaf& leaf) { return leaf.Probe(target); }, target);
     if (_live_count < _min_match) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     const auto matches = Agreeing(target);
     if (matches >= _min_match) {

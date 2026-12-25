@@ -60,14 +60,13 @@ class SplitDocs {
   uint64_t Bytes() const noexcept {
     return _precomputed_docs_count != 0
              ? 0
-             : bitset::bits_to_words(doc_limits::min() + _docs) *
-                 sizeof(bitset::word_t);
+             : bitset::bits_to_words(_docs) * sizeof(bitset::word_t);
   }
 
   void Fold(const PostingsWriter& part, size_t first_word, size_t end_word) {
     absl::MutexLock lock{&_mutex};
     if (_bits.size() == 0) {
-      _bits.reset(doc_limits::min() + _docs);
+      _bits.reset(_docs);
     }
     part.FoldDocs(_bits, first_word, end_word);
     _first_word = std::min(_first_word, first_word);
@@ -122,7 +121,7 @@ class DictPart {
   uint64_t RetainedBytes() const noexcept;
 
  private:
-  void AddTerm(bytes_view term, const PostingMeta& meta);
+  void AddTerm(bytes_view term, const PostingRecord& record);
   void Cut();
   void Finish();
   bool FoldDocs(uint64_t& budget);

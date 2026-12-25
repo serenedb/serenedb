@@ -1,0 +1,78 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Direct integer lookup uses actual bounds and preserves the hash join executor
+
+# Keep the operator logs across statements.
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown';
+
+statement ok
+CREATE TABLE p AS SELECT i::BIGINT k, i::INTEGER v FROM range(8) t(i);
+
+statement ok
+INSERT INTO p VALUES (NULL, 10);
+
+statement ok
+CREATE TABLE b(k BIGINT, v INTEGER, nested INTEGER[]);
+
+statement ok
+INSERT INTO b VALUES (1, 0, [0]), (1, 10, [10]), (2, 20, [20]), (NULL, 30, [30]);
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*) FROM p SEMI JOIN b USING(k);
+----
+2
+
+query
+SELECT count(*) FROM p ANTI JOIN b ON p.k IS NOT DISTINCT FROM b.k;
+----
+6
+
+query
+SELECT p.v, b.v, b.nested FROM p LEFT JOIN b ON p.k=b.k AND p.v+b.v>5
+ORDER BY p.v NULLS LAST, b.v;
+----
+0	NULL	NULL
+1	10	{10}
+2	20	{20}
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+10	NULL	NULL
+
+query
+SELECT p.v, b.v, b.nested FROM p FULL OUTER JOIN b
+ON p.k IS NOT DISTINCT FROM b.k AND p.v < b.v
+ORDER BY p.v NULLS LAST, b.v;
+----
+0	NULL	NULL
+1	10	{10}
+2	20	{20}
+3	NULL	NULL
+4	NULL	NULL
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+10	30	{30}
+NULL	0	{0}
+
+query
+SELECT count(*) FROM p JOIN b ON p.k=b.k AND p.v=b.v;
+----
+0
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT list_sort(list(info['backend'])) = ['bitmap','bitmap','direct','direct','hash']
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup';
+----
+true

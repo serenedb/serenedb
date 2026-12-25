@@ -151,8 +151,8 @@ ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
 
 #ifdef __APPLE__
 	if (OsxRosettaIsActive()) {
-		DUCKDB_LOG_WARNING(*this, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
-		                          "causes a significant performance degradation: build SereneDB for arm64 instead.");
+		DUCKDB_LOG_WARNING(*db, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
+		                        "causes a significant performance degradation: build SereneDB for arm64 instead.");
 	}
 #endif
 }
@@ -452,7 +452,7 @@ std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view que
 		plan = optimizer.Optimize(std::move(plan));
 
 		ColumnBindingResolver resolver;
-		LogicalPlanVerifier::Verify(*this, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 		resolver.VisitOperator(*plan);
 
 		plan->ResolveOperatorTypes();
@@ -1284,6 +1284,7 @@ ParserOptions ClientContext::GetParserOptions() {
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
+	options.context = *this;
 	return options;
 }
 

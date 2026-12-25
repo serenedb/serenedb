@@ -27,6 +27,8 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -180,6 +182,9 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (!aggr.groups.empty()) {
 		// not possible with groups
+		return;
+	}
+	if (aggr.expressions.empty()) {
 		return;
 	}
 	// check if all aggregates are COUNT(*), MIN or MAX
@@ -538,15 +543,25 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	aggr.distinct_validity = distinct_validity;
 
 	const auto is_ungrouped = aggr.groups.empty();
+	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);
+	const auto empty_set_count = NumericCast<idx_t>(
+	    absl::c_count_if(aggr.grouping_sets, [](const GroupingSet &grouping_set) { return grouping_set.empty(); }));
 	// after we propagate statistics - try to directly execute aggregates using statistics
 	TryExecuteAggregates(aggr, node_ptr);
 
 	if (is_ungrouped) {
-		// Ungrouped aggregate always returns exactly one row, even over empty input
-		return std::make_unique<NodeStatistics>(1U, 1U);
+		// Each empty grouping set returns exactly one row, even over empty input
+		return std::make_unique<NodeStatistics>(grouping_set_count, grouping_set_count);
 	}
 	// the max cardinality of an aggregate is the max cardinality of the input (i.e. when every row is a unique
-	// group)
+	// group), once for every grouping set with keys
+	if (grouping_set_count > 1 && node_stats) {
+		const auto keyed_set_count = grouping_set_count - empty_set_count;
+		NodeStatistics keyed_sets(keyed_set_count, keyed_set_count);
+		NodeStatistics empty_sets(empty_set_count, empty_set_count);
+		MultiplyCardinalities(node_stats, keyed_sets);
+		AddCardinalities(node_stats, empty_sets);
+	}
 	return std::move(node_stats);
 }
 

@@ -14,6 +14,7 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
@@ -28,18 +29,12 @@ namespace {
 constexpr int64_t MIN_TARGET_FILE_SIZE_BYTES = 100;
 
 static QualifiedName ParseRewriteTableName(const std::string &identifier) {
-	auto parts = QualifiedName::ParseComponents(identifier);
-	if (parts.size() != 3) {
+	auto name = IcebergUtils::ParseFullName(identifier);
+	if (!name) {
 		throw InvalidInputException(
 		    "iceberg_rewrite_data_files: table identifier must be 'catalog.schema.table', got '%s'", identifier);
 	}
-	for (auto &part : parts) {
-		if (part.empty()) {
-			throw InvalidInputException("iceberg_rewrite_data_files: table identifier '%s' has an empty component",
-			                            identifier);
-		}
-	}
-	return QualifiedName {parts[0], parts[1], parts[2]};
+	return *std::move(name);
 }
 
 static int64_t ParseByteSizeNamedParameter(const Value &value, const char *parameter_name) {

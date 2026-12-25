@@ -155,8 +155,7 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, s
 }
 
 BlockMemory::~BlockMemory() {
-	D_ASSERT(!pool_slot.queue);
-	D_ASSERT(!session_slot.queue);
+	D_ASSERT(!queue);
 	D_ASSERT(!buffer);
 	D_ASSERT(!has_temporary_file);
 	D_ASSERT(memory_charge.Size() == 0);
@@ -218,7 +217,7 @@ void BlockMemory::SetEvictionQueueIndex(const idx_t index) {
 	D_ASSERT(GetBufferType() == FileBufferType::MANAGED_BUFFER);
 	auto l = GetLock();
 	auto &pool = BufferPool::Get();
-	const bool queued = pool_slot.queue != nullptr;
+	const bool queued = queue != nullptr;
 	pool.RemoveBlock(*this);
 	eviction_queue_idx = index;
 	if (queued) {

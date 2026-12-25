@@ -66,12 +66,6 @@ struct BlockCopyNameHash {
 	}
 };
 
-struct EvictionSlot {
-	EvictionQueue *queue = nullptr;
-	uint32_t stripe = 0;
-	uint32_t slot = 0;
-};
-
 class ABSL_CACHELINE_ALIGNED BlockMemory : public std::enable_shared_from_this<BlockMemory> {
 	friend class BufferPool;
 	friend struct EvictionQueue;
@@ -363,10 +357,11 @@ private:
 	data_ptr_t loaded_data = nullptr;
 	//! A pointer to the loaded data, if any.
 	ABSL_CACHELINE_ALIGNED std::unique_ptr<FileBuffer> buffer;
-	//! The loaded block's places in the eviction queues of the pool and of the session that pays for it, and the
-	//! memory it counts in the pool's queue; each guarded by the lock of its stripe.
-	EvictionSlot pool_slot;
-	EvictionSlot session_slot;
+	//! The eviction queue the loaded block is in, its stripe and slot there, and the memory it counts there; guarded
+	//! by that stripe's lock.
+	optional_ptr<EvictionQueue> queue;
+	idx_t queue_stripe = 0;
+	idx_t queue_slot = 0;
 	idx_t queue_bytes = 0;
 	//! The block handle of this memory.
 	std::weak_ptr<BlockHandle> owner;

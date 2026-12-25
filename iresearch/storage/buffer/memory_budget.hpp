@@ -21,8 +21,6 @@
 
 namespace duckdb {
 
-struct SessionMemory;
-
 struct SharedCounter {
 	static constexpr idx_t kSlots = 64;
 	static constexpr int64_t kBatch = 32 * 1024;
@@ -53,8 +51,7 @@ public:
 
 	explicit constexpr SharedBudget(idx_t limit = kUnlimited) noexcept : _limit(limit) {
 	}
-	SharedBudget(SharedBudget &parent, idx_t limit, SessionMemory *session = nullptr) noexcept
-	    : _parent(&parent), _session(session), _limit(limit) {
+	SharedBudget(SharedBudget &parent, idx_t limit) noexcept : _parent(&parent), _limit(limit) {
 	}
 
 	[[nodiscard]] Failure TryCharge(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
@@ -74,9 +71,6 @@ public:
 	void SetLimit(idx_t bytes) noexcept {
 		_limit.store(bytes);
 	}
-	SessionMemory *Session() const noexcept {
-		return _session;
-	}
 	std::string Usage() const;
 
 private:
@@ -84,7 +78,6 @@ private:
 	void Release(idx_t bytes, idx_t slot, const SharedBudget *stop) noexcept;
 
 	SharedBudget *_parent = nullptr;
-	SessionMemory *_session = nullptr;
 	std::atomic<idx_t> _limit;
 	SharedCounter _reserved;
 };

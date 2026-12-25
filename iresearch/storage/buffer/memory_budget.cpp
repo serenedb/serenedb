@@ -53,7 +53,7 @@ idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
 
 std::string SharedBudget::Usage() const {
 	return absl::StrCat(StringUtil::BytesToHumanReadableString(Used()), "/",
-	                    StringUtil::BytesToHumanReadableString(Limit()), " used", _session ? " by this session" : "");
+	                    StringUtil::BytesToHumanReadableString(Limit()), " used", _parent ? " by this session" : "");
 }
 
 idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {

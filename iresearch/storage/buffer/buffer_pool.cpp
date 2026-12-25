@@ -13,11 +13,10 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
 
-#include <optional>
+#include <span>
 #include <utility>
 
 namespace duckdb {
@@ -39,8 +38,6 @@ constexpr QueueGroup kRemoteFiles {kBlocks.End(), 1, "REMOTE_FILE"};
 constexpr QueueGroup kManagedBuffers {kRemoteFiles.End(), 6, "MANAGED_BUFFER"};
 constexpr QueueGroup kTinyBuffers {kManagedBuffers.End(), 1, "TINY_BUFFER"};
 constexpr std::array kQueueGroups {kBlocks, kRemoteFiles, kManagedBuffers, kTinyBuffers};
-constexpr idx_t kPoolStripes = 64;
-constexpr idx_t kSessionStripes = 8;
 
 const QueueGroup &QueueGroupFor(const BlockMemory &memory) {
 	switch (memory.GetBufferType()) {
@@ -70,11 +67,11 @@ idx_t QueueIndex(const BlockMemory &memory) {
 //! free blocks at once take different locks; eviction goes around the stripes in turn.
 struct EvictionQueue {
 public:
-	EvictionQueue(idx_t stripe_count, bool counts_bytes_p) : stripes(stripe_count), counts_bytes(counts_bytes_p) {
+	explicit EvictionQueue(bool counts_bytes_p) : counts_bytes(counts_bytes_p) {
 	}
 
-	void Add(BlockMemory &memory, EvictionSlot &place) {
-		const auto index = TaskScheduler::GetEstimatedCPUId() % stripes.size();
+	void Add(BlockMemory &memory) {
+		const auto index = TaskScheduler::GetEstimatedCPUId() % STRIPES;
 		auto &stripe = stripes[index];
 		absl::MutexLock guard(stripe.lock);
 		idx_t slot;
@@ -86,7 +83,9 @@ public:
 			stripe.free_slots.pop_back();
 			stripe.slots[slot] = &memory;
 		}
-		place = {this, static_cast<uint32_t>(index), static_cast<uint32_t>(slot)};
+		memory.queue = this;
+		memory.queue_stripe = index;
+		memory.queue_slot = slot;
 		stripe.blocks.store(stripe.blocks.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 		stripe.insertions.store(stripe.insertions.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 		if (counts_bytes) {
@@ -95,13 +94,13 @@ public:
 		}
 	}
 
-	void Remove(BlockMemory &memory, EvictionSlot &place) {
-		auto &stripe = stripes[place.stripe];
+	void Remove(BlockMemory &memory) {
+		auto &stripe = stripes[memory.queue_stripe];
 		absl::MutexLock guard(stripe.lock);
-		D_ASSERT(stripe.slots[place.slot] == &memory);
-		stripe.slots[place.slot] = nullptr;
-		stripe.free_slots.push_back(place.slot);
-		place.queue = nullptr;
+		D_ASSERT(stripe.slots[memory.queue_slot] == &memory);
+		stripe.slots[memory.queue_slot] = nullptr;
+		stripe.free_slots.push_back(memory.queue_slot);
+		memory.queue = nullptr;
 		stripe.blocks.store(stripe.blocks.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
 		if (counts_bytes) {
 			bytes.fetch_sub(memory.queue_bytes, std::memory_order_relaxed);
@@ -112,13 +111,14 @@ public:
 	//! budget of INVALID_INDEX starts at three rounds of the clock: the first clears the marks of used blocks, the
 	//! second evicts them, and the third takes unpinned blocks marked again since, so pins that keep marking blocks
 	//! cannot leave the eviction without a victim while unpinned blocks are loaded.
-	std::shared_ptr<BlockMemory> NextVictim(idx_t &budget) {
-		const idx_t round = GetApproximateSize() + stripes.size();
+	std::shared_ptr<BlockMemory> NextVictim(idx_t &budget, const SharedBudget *owner, std::atomic<idx_t> &owner_stripe) {
+		auto &next = owner ? owner_stripe : next_stripe;
+		const idx_t round = GetApproximateSize() + STRIPES;
 		if (budget == DConstants::INVALID_INDEX) {
 			budget = 3 * round;
 		}
 		while (budget > 0) {
-			auto &stripe = stripes[next_stripe.load(std::memory_order_relaxed) % stripes.size()];
+			auto &stripe = stripes[next.load(std::memory_order_relaxed) % STRIPES];
 			{
 				absl::MutexLock guard(stripe.lock);
 				// Go around this stripe once, then on to the next.
@@ -129,19 +129,20 @@ public:
 						continue;
 					}
 					budget--;
-					if (!memory->IsUnpinnedAndLoaded() || (budget >= round && memory->TakeReferenced())) {
+					if ((owner && &memory->GetBudget() != owner) || !memory->IsUnpinnedAndLoaded() ||
+					    (budget >= round && memory->TakeReferenced())) {
 						continue;
 					}
 					// A block being destroyed waits for the lock to leave the queue, and cannot be locked anymore.
 					auto victim = memory->weak_from_this().lock();
 					if (victim) {
-						next_stripe.fetch_add(1, std::memory_order_relaxed);
+						next.fetch_add(1, std::memory_order_relaxed);
 						return victim;
 					}
 				}
 			}
 			budget -= budget > 0;
-			next_stripe.fetch_add(1, std::memory_order_relaxed);
+			next.fetch_add(1, std::memory_order_relaxed);
 		}
 		return nullptr;
 	}
@@ -166,6 +167,7 @@ public:
 	}
 
 private:
+	static constexpr idx_t STRIPES = 64;
 	struct ABSL_CACHELINE_ALIGNED Stripe {
 		absl::Mutex lock;
 		//! The blocks in the stripe, and the slots of blocks that left it
@@ -177,7 +179,7 @@ private:
 		std::atomic<idx_t> blocks {0};
 		std::atomic<idx_t> insertions {0};
 	};
-	std::vector<Stripe> stripes;
+	std::array<Stripe, STRIPES> stripes;
 	//! The stripe eviction looks at
 	std::atomic<idx_t> next_stripe {0};
 	const bool counts_bytes;
@@ -193,57 +195,19 @@ Allocator &BufferAllocator::Get() {
 	return BufferPool::Get().GetBufferAllocator();
 }
 
-namespace {
-
-auto MakeQueues(idx_t first, idx_t end, idx_t stripes) {
-	std::vector<std::unique_ptr<EvictionQueue>> result;
-	result.reserve(end - first);
-	for (idx_t i = first; i < end; ++i) {
-		result.push_back(std::make_unique<EvictionQueue>(stripes, i == kRemoteFiles.first));
-	}
-	return result;
-}
-
-}
-
 BufferPool::BufferPool()
     : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
       buffer_allocator(&root),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
-      queues(MakeQueues(0, kQueueGroups.back().End(), kPoolStripes)),
       block_allocator(BlockAllocator::Get()) {
-}
-
-SessionMemory::SessionMemory(SharedBudget &root)
-    : budget(root, SharedBudget::kUnlimited, this),
-      queues(MakeQueues(kManagedBuffers.first, kManagedBuffers.End(), kSessionStripes)) {
-}
-
-SessionMemory::~SessionMemory() = default;
-
-void SessionMemoryCloser::operator()(SessionMemory *session) const {
-	BufferPool::Get().CloseSession(std::unique_ptr<SessionMemory>{session});
-}
-
-SessionMemoryHandle BufferPool::OpenSession() {
-	{
-		const absl::MutexLock guard(sessions_lock);
-		const auto idle = absl::c_find_if(closed_sessions, [](const auto &session) { return !session->budget.Used(); });
-		if (idle != closed_sessions.end()) {
-			SessionMemoryHandle session {idle->release()};
-			*idle = std::move(closed_sessions.back());
-			closed_sessions.pop_back();
-			return session;
+	queues.reserve(kQueueGroups.back().End());
+	for (const auto &group : kQueueGroups) {
+		SDB_ASSERT(group.first == queues.size());
+		for (idx_t i = group.first; i < group.End(); ++i) {
+			queues.push_back(std::make_unique<EvictionQueue>(i == kRemoteFiles.first));
 		}
 	}
-	return SessionMemoryHandle {new SessionMemory(root)};
-}
-
-void BufferPool::CloseSession(std::unique_ptr<SessionMemory> session) {
-	session->budget.SetLimit(SharedBudget::kUnlimited);
-	const absl::MutexLock guard(sessions_lock);
-	closed_sessions.push_back(std::move(session));
 }
 
 void BufferPool::OpenDatabase(DBConfig &config) {
@@ -280,21 +244,15 @@ void BufferPool::CloseDatabase() {
 }
 
 void BufferPool::AddBlock(BlockMemory &memory) {
-	if (memory.GetBufferType() == FileBufferType::TINY_BUFFER || memory.pool_slot.queue) {
+	if (memory.GetBufferType() == FileBufferType::TINY_BUFFER || memory.queue) {
 		return;
 	}
-	const auto index = QueueIndex(memory);
-	queues[index]->Add(memory, memory.pool_slot);
-	if (auto *session = memory.GetBudget().Session()) {
-		session->queues[index - kManagedBuffers.first]->Add(memory, memory.session_slot);
-	}
+	queues[QueueIndex(memory)]->Add(memory);
 }
 
 void BufferPool::RemoveBlock(BlockMemory &memory) {
-	for (auto *place : {&memory.pool_slot, &memory.session_slot}) {
-		if (place->queue) {
-			place->queue->Remove(memory, *place);
-		}
+	if (memory.queue) {
+		memory.queue->Remove(memory);
 	}
 }
 
@@ -325,7 +283,7 @@ void BufferPool::ReclaimOrThrow(SharedBudget &account, MemoryTag tag, idx_t byte
 	const auto charge = [&] {
 		return TryCharge(account, tag, bytes);
 	};
-	if (const auto failure = Reclaim(account, bytes, charge)) {
+	if (const auto failure = Reclaim(bytes, charge)) {
 		throw OutOfMemoryException("failed to allocate data of size %s (%s)",
 		                           StringUtil::BytesToHumanReadableString(bytes), failure.full->Usage());
 	}
@@ -345,9 +303,9 @@ idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {
 	return static_cast<int64_t>(total) < 0 ? 0 : total;
 }
 
-SharedBudget::Failure BufferPool::Reclaim(SharedBudget &account, idx_t bytes, TryChargeFunction charge,
+SharedBudget::Failure BufferPool::Reclaim(idx_t bytes, TryChargeFunction charge,
                                           const GlobalObjectCache::Handle &requester) {
-	return EvictUntil(account, bytes, charge, [&](SharedBudget::Failure failure, EvictionGenerations seen) {
+	return EvictUntil(bytes, charge, [&](SharedBudget::Failure failure, EvictionGenerations seen) {
 		FlushOnBulkDeallocation();
 		try {
 			return EvictAny(QueryContext(), failure, seen, requester);
@@ -360,14 +318,12 @@ SharedBudget::Failure BufferPool::Reclaim(SharedBudget &account, idx_t bytes, Tr
 }
 
 SharedBudget::Failure
-BufferPool::EvictUntil(SharedBudget &account, idx_t bytes, TryChargeFunction charge,
+BufferPool::EvictUntil(idx_t bytes, TryChargeFunction charge,
                        absl::FunctionRef<bool(SharedBudget::Failure failure, EvictionGenerations seen)> evict) {
-	const auto *session = account.Session();
 	while (true) {
-		const EvictionGenerations seen {block_progress.Generation(), cache_progress.Generation(),
-		                                session ? session->progress.Generation() : 0};
+		const EvictionGenerations seen {block_progress.Generation(), cache_progress.Generation()};
 		const auto failure = charge();
-		if (!failure || bytes > failure.full->Limit() || (failure.full != &root && !failure.full->Session())) {
+		if (!failure || bytes > failure.full->Limit()) {
 			return failure;
 		}
 		SDB_PARK_ONCE_ON_FAILURE("eviction_before_look");
@@ -399,7 +355,7 @@ BufferPool::EvictBlocks(const DatabaseInstance &requester, QueryContext context,
 		return EvictAny(context, failure, seen, client ? Handle(*client) : Handle(requester), extra_memory,
 		                buffer && !*buffer ? buffer : nullptr);
 	};
-	if (const auto failure = EvictUntil(budget, extra_memory, charge, evict)) {
+	if (const auto failure = EvictUntil(extra_memory, charge, evict)) {
 		return std::unexpected {failure};
 	}
 	FlushAfterAllocation(extra_memory);
@@ -412,16 +368,16 @@ void BufferPool::FlushAfterAllocation(idx_t bytes) {
 	}
 }
 
-EvictionProgress::Scope::~Scope() {
+BufferPool::EvictionProgress::Scope::~Scope() {
 	progress.state.fetch_add((reclaimed ? kGeneration : 0) - 1, std::memory_order_release);
 	progress.state.notify_all();
 }
 
-uint64_t EvictionProgress::Generation() const {
+uint64_t BufferPool::EvictionProgress::Generation() const {
 	return state.load(std::memory_order_acquire) / kGeneration;
 }
 
-bool EvictionProgress::Await(uint64_t generation) const {
+bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
 	while (true) {
 		const auto now = state.load(std::memory_order_acquire);
 		if (now / kGeneration != generation) {
@@ -437,14 +393,13 @@ bool EvictionProgress::Await(uint64_t generation) const {
 bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure, EvictionGenerations seen,
                           const GlobalObjectCache::Handle &requester, idx_t reuse_size,
                           std::unique_ptr<FileBuffer> *buffer) {
-	EvictionRequest request {context, reuse_size, buffer, {}};
+	const auto *owner = failure.full == &root ? nullptr : failure.full;
+	EvictionRequest request {context, reuse_size, buffer, owner, {}};
 	const auto bytes = failure.missing;
-	auto *session = failure.full->Session();
-	if (EvictQueues(request, bytes, session) ||
-	    (session ? session->progress.Await(seen.session) : block_progress.Await(seen.blocks))) {
+	if (EvictQueues(request, bytes) || block_progress.Await(seen.blocks)) {
 		return true;
 	}
-	if (!session && (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache))) {
+	if (!owner && (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache))) {
 		return true;
 	}
 	if (request.spill_error) {
@@ -453,11 +408,12 @@ bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure, E
 	return false;
 }
 
-idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes, SessionMemory *session) {
+idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes) {
 	auto &remote_files = *queues[kRemoteFiles.first];
-	const auto remote_floor = session ? 0 : GetExternalFileCacheMinMemory();
+	const auto remote_floor = request.owner ? 0 : GetExternalFileCacheMinMemory();
+	const std::span all {queues};
 	idx_t freed = 0;
-	for (auto &queue : session ? session->queues : queues) {
+	for (auto &queue : request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count) : all) {
 		const auto keep = queue.get() == &remote_files ? remote_floor : 0;
 		freed += EvictQueue(request, *queue, bytes - freed, keep);
 		if (freed >= bytes || (request.buffer && *request.buffer)) {
@@ -473,16 +429,13 @@ idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes, SessionMemo
 idx_t BufferPool::EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep) {
 	idx_t freed = 0;
 	idx_t budget = DConstants::INVALID_INDEX;
+	std::atomic<idx_t> owner_stripe {TaskScheduler::GetEstimatedCPUId()};
 	while (freed < bytes && (keep == 0 || queue.GetBytes() > keep)) {
-		auto victim = queue.NextVictim(budget);
+		auto victim = queue.NextVictim(budget, request.owner, owner_stripe);
 		if (!victim) {
 			break;
 		}
 		EvictionProgress::Scope scope(block_progress);
-		std::optional<EvictionProgress::Scope> session_scope;
-		if (auto *session = victim->GetBudget().Session()) {
-			session_scope.emplace(session->progress);
-		}
 		auto lock = victim->TryGetLock();
 		if (!lock || !victim->CanUnload()) {
 			continue;
@@ -501,9 +454,6 @@ idx_t BufferPool::EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx
 			continue;
 		}
 		scope.reclaimed = true;
-		if (session_scope) {
-			session_scope->reclaimed = true;
-		}
 		CountEviction(*victim);
 		freed += size;
 		if (request.buffer && unloaded->OwnsInternalBuffer() && unloaded->AllocSize() == request.reuse_size) {
@@ -527,7 +477,7 @@ void BufferPool::ChangeLimit(idx_t limit, const char *exception_postscript) {
 		const auto missing = root.TrySetLimit(limit);
 		return {missing ? &root : nullptr, missing};
 	};
-	if (Reclaim(root, 0, charge)) {
+	if (Reclaim(0, charge)) {
 		throw OutOfMemoryException(
 		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
 		    exception_postscript);

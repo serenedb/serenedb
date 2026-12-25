@@ -104,7 +104,7 @@ public:
 
 	//! The database that this client is connected to
 	std::shared_ptr<DatabaseInstance> db;
-	const SessionMemoryHandle memory;
+	const std::unique_ptr<SessionMemory> memory;
 	//! Interrupt state for the current query
 	std::atomic<ClientInterruptState> interrupt_state {ClientInterruptState::NOT_INTERRUPTED};
 	//! The deadline for the current query (TimePoint ticks)

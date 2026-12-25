@@ -1135,33 +1135,6 @@ TEST_F(BufferPoolTest, ALowerSessionLimitAppliesToTheNextAllocation) {
             duckdb::BufferAllocator::Get(context).Allocate(kMiB).GetSize());
 }
 
-TEST_F(BufferPoolTest, MemoryOfAClosedSessionKeepsItsBudgetUntilItIsFreed) {
-  auto db = Open("db");
-  auto con = std::make_unique<duckdb::Connection>(db);
-  const auto* memory = con->context->memory.get();
-  con->context->memory->budget.SetLimit(2 * kMiB);
-  auto data = duckdb::BufferAllocator::Get(*con->context).Allocate(kMiB);
-  con.reset();
-  data.Reallocate(4 * kMiB);
-  EXPECT_EQ(4 * kMiB, memory->budget.Used());
-
-  std::vector<std::unique_ptr<duckdb::Connection>> sessions;
-  const auto reused = [&] {
-    sessions.clear();
-    for (int i = 0; i < 64; ++i) {
-      sessions.push_back(std::make_unique<duckdb::Connection>(db));
-      if (sessions.back()->context->memory.get() == memory) {
-        return true;
-      }
-    }
-    return false;
-  };
-  EXPECT_FALSE(reused());
-  data.Reset();
-  EXPECT_TRUE(reused());
-  EXPECT_EQ(SharedBudget::kUnlimited, memory->budget.Limit());
-}
-
 TEST_F(BufferPoolTest, AnotherDatabaseAppliesItsExplicitPoolSettings) {
   auto first = Open("first");
   auto& pool = BufferPool::Get();
@@ -1276,10 +1249,8 @@ TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingDatabase) {
   duckdb::AllocatedData pooled;
   {
     auto db = Open("db");
-    duckdb::Connection connection{db};
-    auto& context = *connection.context;
-    plain = duckdb::Allocator::Get(std::as_const(context)).Allocate(kKiB);
-    pooled = duckdb::BufferAllocator::Get(context).Allocate(kMiB);
+    plain = duckdb::Allocator::DefaultAllocator().Allocate(kKiB);
+    pooled = duckdb::BufferAllocator::Get(*db.instance).Allocate(kMiB);
     plain.get()[0] = pooled.get()[0] = 42;
   }
   for (auto* data : {&plain, &pooled}) {

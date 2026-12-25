@@ -139,7 +139,7 @@ struct DebugClientContextState : public ClientContextState {
 
 ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
                              std::shared_ptr<AttachedDatabase> shared_temporary_objects)
-    : db(std::move(database)), memory(BufferPool::Get().OpenSession()),
+    : db(std::move(database)), memory(std::make_unique<SessionMemory>(BufferPool::Get().Root())),
       interrupt_state(ClientInterruptState::NOT_INTERRUPTED), transaction(*this),
       connection_id(DConstants::INVALID_INDEX),
       scheduler_account(TaskScheduler::GetScheduler(*db).CreateAccount(SchedulerClass::FOREGROUND)) {

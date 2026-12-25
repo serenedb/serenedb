@@ -317,11 +317,13 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 			auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
 			for (const auto &[column, filter] : filters) {
 				auto &row_group = *stats.partition_row_group;
-				auto column_stats = row_group.GetColumnStatistics(column);
-				if (!column_stats || !row_group.MinMaxIsExact(column) || row_group.HasPendingWrites()) {
-					// a partition the statistics cannot settle is scanned
+				const auto column_stats = row_group.MinMaxIsExact(column) && !row_group.HasPendingWrites()
+				                              ? row_group.GetColumnStatistics(column)
+				                              : optionally_owned_ptr<const BaseStatistics>();
+				if (!column_stats) {
+					// a partition the statistics cannot settle is scanned, unless another filter rules it out
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
-					break;
+					continue;
 				}
 				auto col_filter_result = filter.CheckStatistics(context, *column_stats);
 				if (col_filter_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {

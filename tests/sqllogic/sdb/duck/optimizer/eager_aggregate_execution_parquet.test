@@ -65,3 +65,39 @@ query
 EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_struct.parquet' WHERE s.a < 5000 AND s.b = 3
 ----
 physical_plan	<!REGEX>:.*4096.*
+
+statement ok
+COPY (SELECT {'a': i, 'n': {'x': i, 'y': i % 10, 'z': i}} AS s FROM range(8192) t(i)) TO '${__TEST_DIR__}/eager_agg_nested.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*), min(s.n.x), max(s.n.x) FROM '${__TEST_DIR__}/eager_agg_nested.parquet' WHERE s.n.x < 5000 AND s.n.y = 3 AND s.a >= 2048
+----
+295	2053	4993
+
+query
+SELECT count(*), min(s.n.x), max(s.n.z) FROM '${__TEST_DIR__}/eager_agg_nested.parquet' WHERE s.n.x < 4096 AND s.n.z < 4096 AND s.a >= 2048
+----
+2048	2048	4095
+
+query
+EXPLAIN SELECT count(*), min(s.n.x), max(s.n.z) FROM '${__TEST_DIR__}/eager_agg_nested.parquet' WHERE s.n.x < 4096 AND s.n.z < 4096 AND s.a >= 2048
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*
+
+statement ok
+COPY (SELECT CASE WHEN i < 2048 THEN 'b' WHEN i % 2 = 0 THEN repeat('a', 1000) END AS t, i FROM range(8192) r(i)) TO '${__TEST_DIR__}/eager_agg_long.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*), max(i) FROM '${__TEST_DIR__}/eager_agg_long.parquet' WHERE t IS NOT NULL AND i < 2048
+----
+2048	2047
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_long.parquet' WHERE t IS NOT NULL AND i < 2048
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_long.parquet' WHERE i < 2048 AND t IS NOT NULL
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*

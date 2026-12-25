@@ -267,10 +267,9 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op,
 	const auto &replace_const = bindings[3].get().Cast<BoundConstantExpression>();
 	const auto &replace_str = StringValue::Get(replace_const.GetValue());
 	int32_t group_index;
-	const char first_group = bind_data.postgres_replacement ? '1' : '0';
 	// Only a bare backreference can be represented by regexp_extract. Replacement literals or
 	// composites such as `x\1`, `\1x`, and `\1\2` must stay on regexp_replace.
-	if (replace_str.size() != 2 || replace_str[0] != '\\' || replace_str[1] < first_group || replace_str[1] > '9') {
+	if (replace_str.size() != 2 || replace_str[0] != '\\' || replace_str[1] < '1' || replace_str[1] > '9') {
 		return nullptr;
 	}
 	group_index = replace_str[1] - '0';

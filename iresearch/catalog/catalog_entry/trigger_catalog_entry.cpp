@@ -91,7 +91,7 @@ std::string TriggerCatalogEntry::ToSQL() const {
 	    "CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing), " ",
 	    magic_enum::enum_name(event_type), has_columns ? " OF " : "",
 	    has_columns ? absl::StrJoin(columns, ", ", SQLIdentifierFormatter()) : std::string(), " ON ",
-	    base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	    base_table->GetQualifiedName().ToString(),
 	    has_referencing ? " REFERENCING" : "", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
 	    referencing_new_table.empty() ? std::string() : SQLIdentifier::ToString(referencing_new_table),
 	    referencing_old_table.empty() ? "" : " OLD TABLE AS ",

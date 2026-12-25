@@ -76,8 +76,7 @@ bool StreamsFrames(const duckdb::LogicalType& type) {
 }
 
 ReadContext::ReadContext(duckdb::DatabaseInstance& db)
-  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
-    _cache{&db.GetObjectCache()} {}
+  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, 0}, _cache{db} {}
 
 ReadContext::ReadContext(const SegmentReader& reader, bool random_access)
   : ReadContext{reader.Database()} {
@@ -177,8 +176,8 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
-    return std::make_unique<duckdb::Block>(*_allocator, block_id, *_mapping,
-                                           offset, size,
+    return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
+                                           block_id, *_mapping, offset, size,
                                            /*block_header_size=*/0);
   }
   duckdb::FilePin pinned;
@@ -191,8 +190,8 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
     pinned = File()->PinCopy(offset, size);
   }
   ColMapping bytes{pinned.Ptr(), size};
-  return std::make_unique<PinnedColBlock>(*_allocator, block_id, bytes, size,
-                                          std::move(pinned));
+  return std::make_unique<PinnedColBlock>(
+    duckdb::BlockAllocator::Get(), block_id, bytes, size, std::move(pinned));
 }
 
 void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {
@@ -208,13 +207,13 @@ void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
             "reads are not supported"));
 }
 
-std::shared_ptr<ReadContext> MergeReadContext(const SegmentReader& reader,
-                                              duckdb::ObjectCache* cache,
-                                              bool streams) {
+std::shared_ptr<ReadContext> MergeReadContext(
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
+  bool streams) {
   auto ctx = std::make_shared<ReadContext>(reader);
   ctx->SetMergeRead(true);
   if (cache) {
-    ctx->SetCache(cache);
+    ctx->SetCache(duckdb::GlobalObjectCache::Handle{*cache});
   }
   ctx->SetStreams(streams);
   return ctx;

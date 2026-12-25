@@ -29,7 +29,7 @@ INSERT INTO cfv_drop_me VALUES (7);
 
 
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'force_commit_failure';
 
 
 connection victim
@@ -137,7 +137,7 @@ ro	t
 
 connection default
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-force_commit_failure';
 
 
 connection victim

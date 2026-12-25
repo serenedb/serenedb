@@ -41,12 +41,23 @@ class WireConn:
             + b"\0"
         )
         self.sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+        self.cancel_key = b""
         while True:
             t, p = self.read_msg()
             if t == "Z":
                 break
+            if t == "K":
+                self.cancel_key = p
             if t == "E":
                 raise RuntimeError(f"startup error: {p!r}")
+
+    def cancel(self):
+        """CancelRequest on a connection of its own; returns once the server took it."""
+        kw = conn_kwargs()
+        with socket.create_connection((kw["host"], kw["port"])) as sock:
+            sock.sendall(struct.pack("!II", 8 + len(self.cancel_key), 80877102)
+                         + self.cancel_key)
+            assert sock.recv(1) == b""
 
     def close(self):
         try:
@@ -2515,7 +2526,7 @@ def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format)
         assert payload == expected[key], key
 
 
-def _soak(conn, query, others, seconds=15):
+def _soak(conn, query, others, seconds=15, clients=()):
     references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
     stop = threading.Event()
     failures = []
@@ -2567,7 +2578,7 @@ def _soak(conn, query, others, seconds=15):
         return True
 
     works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
-    works += [other] * 3
+    works += [other] * 3 + [client(check) for client in clients]
     threads = [threading.Thread(target=session, args=(w,)) for w in works]
     for t in threads:
         t.start()
@@ -5542,6 +5553,101 @@ def test_xact_start_is_the_start_of_each_statements_transaction(conn):
         conn, "ROLLBACK; SELECT state, now() = xact_start AS current " + activity)
     assert not errors(msgs), errors(msgs)
     assert all_fields(msgs) == [b"active", b"t"]
+
+
+def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_before_it_set(conn):
+    msgs = _simple(conn, "SET integer_division = true; SELECT 2 / 4")
+    assert not errors(msgs), errors(msgs)
+    assert all_fields(msgs) == [b"0"]
+
+
+@pytest.mark.parametrize(
+    "query, position",
+    [
+        ("SELECT 1, - - ~ 'a'::BIT;", "13"),
+        ("SELECT 1, - @ 'a'::BIT;", "13"),
+        ("SELECT 1, - - @ - 'a'::BIT;", "17"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "42"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "74"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))) TO STDOUT", "48"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "44"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "76"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))) TO STDOUT", "50"),
+        ("SELECT );", "8"),
+        ("PREPARE p AS SELECT );", "21"),
+        ("/* \u00e9 */ SELECT );", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT );", "29"),
+        ("SELECT\u00a0);", "8"),
+        ("PREPARE p AS SELECT\u00a0);", "21"),
+        ("/* \u00e9 */ SELECT\u00a0);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0);", "29"),
+        ("SELECT\u2003);", "8"),
+        ("PREPARE p AS SELECT\u2003);", "21"),
+        ("/* \u00e9 */ SELECT\u2003);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u2003);", "29"),
+        ("SELECT\u00a0\u2003);", "9"),
+        ("PREPARE p AS SELECT\u00a0\u2003);", "22"),
+        ("/* \u00e9 */ SELECT\u00a0\u2003);", "17"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0\u2003);", "30"),
+        ("/* \U0001f600 */ SELECT nocol", "16"),
+        ("SELECT '\u00e9', nocol", "13"),
+        ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
+        ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
+        ("SELECT a.b 1", "12"),
+        ("SELECT a.b.c 1", "14"),
+        ("SELECT a.select 1", "17"),
+        ("SELECT a.left 1", "15"),
+        ("SELECT left.x 1", "12"),
+        ("SELECT * FROM left.x 1", "19"),
+        ("SELECT a.b.c(1) 2", "17"),
+        ("SELECT a.b[1 2]", "14"),
+        ("SELECT a.b FROM t.u.v 1", "23"),
+        ("CREATE TABLE a.b c.d", "18"),
+        ("SELECT 1::float(0)", "17"),
+    ],
+)
+def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
+    assert [error.get("P") for error in errors(conn.run(query))] == [position]
+    assert [error.get("P") for error in errors(_simple(conn, query))] == [position]
+
+
+def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn):
+    msgs = _simple(conn, "SELECT '\u00e9'; SELECT nocol")
+    assert [error.get("P") for error in errors(msgs)] == ["20"]
+
+
+def test_unicode_spaces_around_a_statement_belong_neither_to_it_nor_to_its_names(conn):
+    msgs = _simple(conn, "SELECT 1;\u00a0\u2003SELECT current_query();")
+    assert not errors(msgs), errors(msgs)
+    assert [first_field([("D", row)]) for row in rows(msgs)] == [b"1", b"SELECT current_query();"]
+    conn.parse("", "SELECT 42\u00a0")
+    conn.describe("S", "")
+    conn.sync()
+    for msgs in (conn.drain_to_ready(), _simple(conn, "SELECT 42\u00a0")):
+        assert not errors(msgs), errors(msgs)
+        assert [name for name, *_ in row_description(msgs)] == ["?column?"]
+
+
+def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_copy (\"\u00e9\" INT)")
+    conn.send("Q", _cstr("COPY error_position_copy (\"\u00e9\") FROM STDIN; SELECT nocol"))
+    conn.send("d", b"1\n")
+    conn.send("c")
+    msgs = conn.drain_to_ready()
+    assert [error.get("P") for error in errors(msgs)] == ["51"]
+
+
+def test_an_execute_that_plans_again_reports_the_position_in_the_statement(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_replan (a INT, b INT)")
+    conn.parse("replan", "/* \u00e9 */ SELECT '\u00e9', a, b FROM error_position_replan")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    conn.run_ok("ALTER TABLE error_position_replan DROP COLUMN b")
+    for run in (lambda: conn.bind("", "replan"), lambda: conn.describe("S", "replan")):
+        run()
+        conn.sync()
+        assert [error.get("P") for error in errors(conn.drain_to_ready())] == ["24"]
 
 
 def test_text_parameters_take_postgres_input_forms(conn):

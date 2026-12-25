@@ -1,0 +1,42 @@
+name: auto | rerun the jobs that lost their AWS VM
+
+run-name: "auto | rerun the jobs of run ${{ inputs.run }} that lost their AWS VM"
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The failed run of build & test, the nightly or the AWS benchmarks
+        required: true
+      attempt:
+        description: Its attempt that failed
+        required: true
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-lost-${{ inputs.run }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun the jobs that lost their AWS VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Rerun them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: python3 scripts/ci/rerun_lost.py --repo "$GITHUB_REPOSITORY" --run "$RUN" --attempt "$ATTEMPT"

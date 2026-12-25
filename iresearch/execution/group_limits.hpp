@@ -46,6 +46,7 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/planner/group_limit.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
@@ -231,10 +232,15 @@ class KnownGroups {
 
 class GroupCounter {
  public:
+  struct Step {
+    std::string last_key;
+    size_t end;
+  };
+
   explicit GroupCounter(KnownGroups& known) : _known{known} {}
 
   void Count(std::span<const duckdb::hash_t> hashes,
-             std::span<const SortedBatch::Quantile> quantiles);
+             std::span<const Step> steps);
 
  private:
   KnownGroups& _known;
@@ -278,6 +284,15 @@ class GroupBound {
   bool Contains(const std::string& key) const;
   void Reset();
 
+  bool KnowsFirstHash() const {
+    return _first_hash.load(std::memory_order_relaxed) != kUnknown;
+  }
+  duckdb::hash_t FirstHash() const {
+    SDB_ASSERT(KnowsFirstHash());
+    return _first_hash.load(std::memory_order_relaxed);
+  }
+  void ChooseFirstHash(std::span<const duckdb::hash_t> hashes);
+
   const bool is_by_hash;
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
@@ -290,7 +305,10 @@ class GroupBound {
   std::unique_ptr<GroupSample> sample;
 
  private:
+  static constexpr duckdb::hash_t kUnknown = 1;
+
   duckdb::Allocator& _allocator;
+  std::atomic<duckdb::hash_t> _first_hash{kUnknown};
 };
 
 class GroupBoundFilter {
@@ -363,6 +381,12 @@ class BoundedGroups {
     ByHash,
   };
 
+  struct NewGroups {
+    SortedBatch sorted;
+    std::string first_key;
+    std::string last_key;
+  };
+
   void StartCounting(Counting counting);
   void ReadKeys(duckdb::DataChunk& groups);
   size_t Narrow(size_t count);
@@ -370,13 +394,12 @@ class BoundedGroups {
   bool HasEnoughNewGroups(duckdb::GroupedAggregateHashTable& table) const;
   template<typename Use>
   void VisitKeys(duckdb::GroupedAggregateHashTable& table, Use use);
-  SortedBatch SortNewGroups(duckdb::GroupedAggregateHashTable& table,
-                            size_t quantiles);
-  void Count(const SortedBatch& batch);
+  NewGroups SortNewGroups(duckdb::GroupedAggregateHashTable& table);
+  void Count(const NewGroups& groups);
   size_t DistinctGroups(std::span<const duckdb::sel_t> rows);
-  bool CountInRange(const SortedBatch& batch);
-  void CountByHash(const SortedBatch& batch);
-  void NoteKeys(const SortedBatch& batch);
+  bool CountInRange(const NewGroups& groups);
+  void CountByHash(const SortedBatch& sorted);
+  void NoteKeys(const NewGroups& groups);
 
   duckdb::Allocator& _allocator;
   GroupBound& _bound;
@@ -398,12 +421,14 @@ class BoundedGroups {
   bool _has_keys = false;
   duckdb::Vector _group_hashes{duckdb::LogicalType::HASH};
   duckdb::Vector _selected_hashes{duckdb::LogicalType::HASH};
+  duckdb::Vector _distances{duckdb::LogicalType::HASH};
   duckdb::DataChunk _keys;
   duckdb::DataChunk _gathered;
   duckdb::DataChunk _keyed;
   duckdb::DataChunk _batch;
   ScratchVector<duckdb::hash_t> _hashes;
   ScratchVector<duckdb::hash_t> _counted;
+  std::vector<GroupCounter::Step> _steps;
   std::vector<uint64_t> _seen;
   BatchSorter _sorter;
   std::vector<KnownRows::Point> _points_in_ranges;

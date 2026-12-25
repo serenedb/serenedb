@@ -129,7 +129,7 @@ class PresortedMergeState {
     }
 
     Item At(size_t input, size_t row);
-    Item Keep(size_t input, size_t row);
+    std::optional<KeyBorder> Ahead(size_t input, size_t begin, size_t row);
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
                 Item* to);
 
@@ -139,7 +139,6 @@ class PresortedMergeState {
 
     const KeyLayout& _layout;
     std::vector<Cursor> _cursors;
-    std::vector<std::unique_ptr<KeyChunk>> _kept;
     duckdb::DataChunk _rows;
   };
 

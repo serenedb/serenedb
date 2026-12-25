@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -650,6 +651,25 @@ TEST(BoundedGroupsTest, GroupsKeepTheirRowsHoweverOftenTheBoundChanges) {
   }
 }
 
+TEST(GroupBoundTest, HashesStartWhereTheFewestRowsLie) {
+  duckdb::GroupLimit limit;
+  limit.limit = 10;
+  limit.by_hash = true;
+  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                        BoundedTable::kTypes, limit};
+  EXPECT_FALSE(bound.KnowsFirstHash());
+  std::vector<duckdb::hash_t> hashes;
+  for (const duckdb::hash_t range : {0, 1, 2, 3, 4, 6, 7}) {
+    hashes.insert(hashes.end(), range == 4 ? 1 : 100, range << 61 | 5);
+  }
+  bound.ChooseFirstHash(hashes);
+  EXPECT_EQ(duckdb::hash_t{5} << 61, bound.FirstHash());
+  bound.ChooseFirstHash({});
+  EXPECT_EQ(duckdb::hash_t{5} << 61, bound.FirstHash());
+  bound.Reset();
+  EXPECT_FALSE(bound.KnowsFirstHash());
+}
+
 TEST(BoundedGroupsTest, ABoundByHashKeepsTheGroupsWithTheSmallestHashes) {
   constexpr size_t kLimit = 10;
   constexpr size_t kGroups = 5000;
@@ -659,27 +679,6 @@ TEST(BoundedGroupsTest, ABoundByHashKeepsTheGroupsWithTheSmallestHashes) {
   for (size_t i = 0; i != keys.size(); ++i) {
     keys[i] = static_cast<int64_t>(i % kGroups);
   }
-  std::vector<std::pair<duckdb::hash_t, int64_t>> by_hash;
-  duckdb::DataChunk chunk;
-  chunk.Initialize(allocator, BoundedTable::kTypes);
-  for (size_t begin = 0; begin < kGroups; begin += STANDARD_VECTOR_SIZE) {
-    const auto some = std::span{keys}.subspan(
-      begin, std::min<size_t>(kGroups - begin, STANDARD_VECTOR_SIZE));
-    SetKeys(chunk, some);
-    duckdb::Vector hashes{LogicalType::HASH};
-    chunk.Hash(hashes);
-    for (size_t i = 0; i != some.size(); ++i) {
-      by_hash.emplace_back(FlatVector::GetData<duckdb::hash_t>(hashes)[i],
-                           some[i]);
-    }
-  }
-  absl::c_sort(by_hash);
-  std::vector<int64_t> wanted;
-  for (size_t i = 0; i != kLimit; ++i) {
-    wanted.push_back(by_hash[i].second);
-  }
-  absl::c_sort(wanted);
-
   duckdb::GroupLimit limit;
   limit.limit = kLimit;
   limit.by_hash = true;
@@ -696,7 +695,31 @@ TEST(BoundedGroupsTest, ABoundByHashKeepsTheGroupsWithTheSmallestHashes) {
     kept[i] = tables[i]->Groups();
     EXPECT_EQ(kept[i].size(), tables[i]->Rows().size());
   }
-  EXPECT_EQ(wanted, Distinct(Joined(kept)));
+
+  std::vector<std::pair<duckdb::hash_t, int64_t>> by_hash;
+  duckdb::DataChunk chunk;
+  chunk.Initialize(allocator, BoundedTable::kTypes);
+  for (size_t begin = 0; begin < kGroups; begin += STANDARD_VECTOR_SIZE) {
+    const auto some = std::span{keys}.subspan(
+      begin, std::min<size_t>(kGroups - begin, STANDARD_VECTOR_SIZE));
+    SetKeys(chunk, some);
+    duckdb::Vector hashes{LogicalType::HASH};
+    chunk.Hash(hashes);
+    for (size_t i = 0; i != some.size(); ++i) {
+      by_hash.emplace_back(
+        FlatVector::GetData<duckdb::hash_t>(hashes)[i] ^ bound.FirstHash(),
+        some[i]);
+    }
+  }
+  absl::c_sort(by_hash);
+  std::vector<int64_t> wanted;
+  for (size_t i = 0; i != kLimit; ++i) {
+    wanted.push_back(by_hash[i].second);
+  }
+  absl::c_sort(wanted);
+  const auto groups = Distinct(Joined(kept));
+  EXPECT_TRUE(absl::c_includes(groups, wanted));
+  EXPECT_LE(groups.size(), 2 * kLimit);
 }
 
 TEST(BoundedGroupsTest, MoreNewGroupsThanTheLimitAreCutByTheirOwnBound) {
@@ -915,6 +938,28 @@ TEST(BoundedGroupsTest, GroupsThatComeAgainCountOnce) {
             std::equal(wanted.begin(), wanted.begin() + limit, groups.begin()));
         }
       }
+    }
+  }
+}
+
+TEST(BoundedGroupsTest, TheBoundOfGroupsThatRepeatEndsNearTheLimit) {
+  constexpr size_t kDistinct = 50000;
+  constexpr size_t kRepeats = 40;
+  Rng rng{18};
+  std::vector<int64_t> keys(kDistinct * kRepeats);
+  for (size_t i = 0; i != keys.size(); ++i) {
+    keys[i] = static_cast<int64_t>(i % kDistinct);
+  }
+  absl::c_shuffle(keys, rng);
+  for (const size_t limit : {100, 1000, 4000}) {
+    for (const size_t threads : {2, 4, 16}) {
+      SCOPED_TRACE(absl::StrCat("limit ", limit, ", threads ", threads));
+      const auto kept = KeptGroups(keys, limit, threads, threads, keys.size());
+      ASSERT_EQ(1 + sizeof(int64_t), kept.bound.size());
+      const auto last = static_cast<int64_t>(
+        absl::big_endian::Load64(kept.bound.data() + 1) ^ (uint64_t{1} << 63));
+      EXPECT_GE(last + 1, limit);
+      EXPECT_LE(last + 1, limit + limit / 4);
     }
   }
 }

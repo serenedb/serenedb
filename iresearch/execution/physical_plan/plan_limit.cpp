@@ -1,4 +1,5 @@
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
@@ -77,6 +78,16 @@ static bool BoundBeatsHashing(ClientContext &context, const idx_t limit, const i
 	       limit <= rows / (ROWS_PER_GROUP * (TaskScheduler::QueryThreads(context) + 1));
 }
 
+static void BoundByKeys(GroupedAggregateData &data) {
+	auto &group_limit = data.group_limit;
+	for (idx_t group = 0; group < data.groups.size(); group++) {
+		if (!irs::IsEncodedKey(data.groups[group]->GetReturnType())) {
+			group_limit.AddColumn(group, OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+		}
+	}
+	group_limit.by_hash = group_limit.columns.empty();
+}
+
 static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
 	if (auto &child = PhysicalProjection::InputOf(plan); child.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
 		child.Cast<PhysicalPerfectHashAggregate>().LimitGroups(limit);
@@ -100,13 +111,13 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	if (limit == 0 || !has_aggregates) {
 		return;
 	}
-	if (!group_limit.filter && !data.KeepsValues() && !BoundBeatsHashing(context, limit, rows)) {
-		return;
+	if (!group_limit.filter) {
+		if (!data.KeepsValues() && !BoundBeatsHashing(context, limit, rows)) {
+			return;
+		}
+		BoundByKeys(data);
 	}
-	group_limit.by_hash = !group_limit.filter && GroupedAggregateData::HasNestedKeys(data.groups);
-	if (!aggregate->TryFuseTopN(context, false, 0) && !group_limit.by_hash && group_limit.columns.empty()) {
-		group_limit.columns.push_back(0);
-	}
+	aggregate->TryFuseTopN(context, false, 0);
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {

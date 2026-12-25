@@ -981,6 +981,26 @@ class PagedRuns {
   std::vector<size_t> _kept;
 };
 
+class RunsReadAhead : public PagedRuns {
+ public:
+  RunsReadAhead(const std::vector<Run>& runs, size_t ahead, size_t round_rows)
+    : PagedRuns{runs, 0, round_rows}, _ahead{ahead} {}
+
+  std::optional<irs::ordering::Border<WordRow>> Ahead(size_t run, size_t begin,
+                                                      size_t row) const {
+    EXPECT_LT(begin, Size(run));
+    EXPECT_LT(begin, row);
+    const size_t last = std::min(row, begin + _ahead);
+    if (last >= Size(run)) {
+      return std::nullopt;
+    }
+    return irs::ordering::Border<WordRow>{At(run, last), run, last};
+  }
+
+ private:
+  size_t _ahead;
+};
+
 struct RunSlice {
   size_t run;
   size_t begin;
@@ -1095,6 +1115,18 @@ TEST(OrderingTest, AMergeKeepsEqualRowsInTheOrderOfItsInputs) {
     const auto runs = RandomRuns(rng, round);
     PagedRuns source{runs, rng() % 2 ? 0 : 1 + rng() % 300,
                      RandomRoundRows(rng)};
+    MergedOrder order{runs};
+    ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}));
+    ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());
+  }
+}
+
+TEST(OrderingTest, AMergeThatReadsAheadKeepsEqualRowsInTheOrderOfItsInputs) {
+  Rng rng{8};
+  for (size_t round = 0; round != 300; ++round) {
+    SCOPED_TRACE(round);
+    const auto runs = RandomRuns(rng, round);
+    RunsReadAhead source{runs, 1 + rng() % 300, RandomRoundRows(rng)};
     MergedOrder order{runs};
     ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}));
     ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());

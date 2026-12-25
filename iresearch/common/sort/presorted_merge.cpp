@@ -104,14 +104,26 @@ ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
   return cursor.probe->Item(0);
 }
 
-ordering::WordRow PresortedMergeState::Source::Keep(size_t input, size_t row) {
-  const Cursor& cursor = _cursors[input];
-  if (_kept.empty() || _kept.back()->Rows() == KeyChunk::kRows) {
-    _kept.push_back(_layout.MakeChunk(KeyChunk::kRows));
+std::optional<KeyBorder> PresortedMergeState::Source::Ahead(size_t input,
+                                                            size_t begin,
+                                                            size_t row) {
+  Cursor& cursor = _cursors[input];
+  const uint64_t kept = cursor.begin + begin;
+  const auto chunk_at = [&](uint64_t first) -> const KeyChunk& {
+    const KeyChunk* const held = Held(cursor, first);
+    return held ? *held : ReadChunk(cursor, kept, first);
+  };
+  const uint64_t wanted = cursor.begin + row;
+  const KeyChunk* chunk = &chunk_at(kept);
+  if (wanted >= chunk->End() && chunk->End() != cursor.end) {
+    chunk = &chunk_at(chunk->End());
   }
-  ReadKeys(_layout, *cursor.reader, cursor.begin + row, 1, _rows,
-           *_kept.back());
-  return _kept.back()->Item(_kept.back()->Rows() - 1);
+  if (wanted >= chunk->End() && chunk->End() == cursor.end) {
+    return std::nullopt;
+  }
+  const uint64_t last = std::min(wanted, chunk->End() - 1);
+  return KeyBorder{chunk->Item(last - chunk->First()), input,
+                   last - cursor.begin};
 }
 
 size_t PresortedMergeState::Source::Load(size_t input, size_t kept,

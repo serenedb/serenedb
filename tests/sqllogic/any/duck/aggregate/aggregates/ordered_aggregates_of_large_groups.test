@@ -60,3 +60,14 @@ FROM numbers WHERE v < 5;
 ----
 a	b	c	d
 {4,3,2,1,0}	{4,3,2,1,0}	{0,1,2,3,4}	{0,2,4,1,3}
+
+query
+SELECT count(DISTINCT g) AS groups, count(*) AS texts, count(*) FILTER (WHERE length(text) <> 10006 OR right(text, 6)::INTEGER <> i) AS broken, bool_and(is_ordered) AS ordered
+FROM (
+    SELECT g, unnest(list(text ORDER BY i DESC)) AS text, unnest(list(i ORDER BY i DESC)) AS i, list(i ORDER BY i DESC) = list_reverse_sort(list(i)) AS is_ordered
+    FROM (SELECT i, CASE WHEN i < 7000 THEN 0 ELSE 1 + i % 40 END AS g, repeat(chr(97 + (i % 26)::INTEGER), 10000) || lpad(i::VARCHAR, 6, '0') AS text FROM range(11000) t(i)) documents
+    GROUP BY g
+) q;
+----
+groups	texts	broken	ordered
+41	11000	0	t

@@ -102,7 +102,7 @@ private:
 	void MakeRoom();
 	void Clean();
 	void DropGroups();
-	void MoveRows(std::vector<data_ptr_t> &rows);
+	void MoveRows(std::vector<data_ptr_t> &rows, idx_t capacity);
 
 	ClientContext &context;
 	const GroupTopNTable &top_n;
@@ -141,6 +141,7 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 }
 
 void GroupTopNRun::MakeRoom() {
+	lookups = 0;
 	bounded.ReadNewGroups(*table);
 	if (bounded.KeptPart(*table) > 0.5) {
 		table->Resize(2 * table->Capacity());
@@ -167,17 +168,17 @@ void GroupTopNRun::DropGroups() {
 	if (table->GetMaterializedCount() < 2 * table->Capacity()) {
 		table->KeepRows(best.data(), best.size());
 	} else {
-		MoveRows(best);
+		MoveRows(best, table->Capacity());
 		bounded.MovedTo(best);
 	}
 }
 
-void GroupTopNRun::MoveRows(std::vector<data_ptr_t> &rows) {
+void GroupTopNRun::MoveRows(std::vector<data_ptr_t> &rows, const idx_t capacity) {
 	if (table->GetAggregateAllocator()->SizeInBytes() == 0) {
 		TupleDataChunkState moved;
 		table->CompactRows(moved, rows.data(), rows.size());
 	} else {
-		auto copy = CreateTable();
+		auto copy = top_n.CreateHT(context, capacity, 0);
 		copy->CopyRows(*table, rows.data(), rows.size());
 		table = std::move(copy);
 	}
@@ -194,7 +195,7 @@ std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
 	kept->bound.Refresh(bound.boundary.Key());
 	kept->rows = bounded.BestRows(*table);
 	if (bound.limit > STANDARD_VECTOR_SIZE && table->GetMaterializedCount() > 2 * kept->rows.size() + FEW_ROWS) {
-		MoveRows(kept->rows);
+		MoveRows(kept->rows, GroupedAggregateHashTable::GetCapacityForCount(kept->rows.size()));
 	}
 	kept->allocator = table->GetAggregateAllocator();
 	kept->data = table->TakePinnedData();
@@ -222,7 +223,7 @@ public:
 	void Release();
 	void Add(std::unique_ptr<KeptGroups> run);
 	void Collect(ClientContext &context, const GroupTopNTable &top_n, std::unique_ptr<KeptGroups> run);
-	void Split(idx_t hash_offset);
+	void Split(ClientContext &context, idx_t hash_offset);
 	void Sort(ClientContext &context, const GroupTopNTable &top_n);
 
 	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
@@ -337,6 +338,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTa
 		const absl::MutexLock guard {lock};
 		runs.push_back(std::move(run));
 	}
+	std::optional<GroupMerger> merger;
 	while (true) {
 		{
 			const absl::MutexLock guard {lock};
@@ -347,13 +349,15 @@ void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTa
 			rows.insert(rows.end(), waiting.begin(), waiting.end());
 			waiting.clear();
 		}
-		GroupMerger merger(context, top_n, *this);
-		merger.Cut(groups, rows);
-		merger.Merge(groups, rows, 2 * bound.limit);
+		if (!merger) {
+			merger.emplace(context, top_n, *this);
+		}
+		merger->Cut(groups, rows);
+		merger->Merge(groups, rows, 2 * bound.limit);
 	}
 }
 
-void GroupTopNGlobalSinkState::Split(const idx_t hash_offset) {
+void GroupTopNGlobalSinkState::Split(ClientContext &context, const idx_t hash_offset) {
 	std::vector<data_ptr_t> collected;
 	{
 		const absl::MutexLock guard {lock};
@@ -364,16 +368,18 @@ void GroupTopNGlobalSinkState::Split(const idx_t hash_offset) {
 	const auto rows_per_part = are_states_apart ? 1 : ROWS_PER_PART;
 	if (!collected.empty()) {
 		auto run = std::make_unique<KeptGroups>();
+		run->bound.Refresh(bound.boundary.Key());
+		irs::GroupBoundFilter(BufferAllocator::Get(context), bound).Keep(runs[0]->Groups(), collected);
 		run->rows = std::move(collected);
 		Add(std::move(run));
 	}
 	std::erase_if(runs, [&](const auto &run) { return !run->rows.empty() && !bound.Contains(run->first_key); });
 	for (const auto &run : runs) {
-		if (runs.size() > 1 && run->partition_ends.empty()) {
+		if (runs.size() > 1 && !run->rows.empty() && run->partition_ends.empty()) {
 			run->Partition(hash_offset, radix_bits);
 		}
 		row_count += run->rows.size();
-		may_exceed_bound = may_exceed_bound || !run->bound.IsNewest(bound.boundary.Key());
+		may_exceed_bound = may_exceed_bound || (!run->rows.empty() && !run->bound.IsNewest(bound.boundary.Key()));
 	}
 	parts.resize(std::clamp<idx_t>(row_count / rows_per_part, row_count == 0 ? 0 : 1,
 	                               RadixPartitioning::NumberOfPartitions(radix_bits)));
@@ -535,7 +541,7 @@ void GroupTopNTable::Combine(ExecutionContext &context, GlobalSinkState &gstate_
 void GroupTopNTable::Finalize(ClientContext &context, GlobalSinkState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
 	gstate.bound.known_groups.Reset();
-	gstate.Split(GetLayout().GetOffsets()[group_types.size()]);
+	gstate.Split(context, GetLayout().GetOffsets()[group_types.size()]);
 	if (is_sorted) {
 		gstate.Sort(context, *this);
 	}

@@ -28,7 +28,6 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 
@@ -115,7 +114,6 @@ std::span<const ordering::WordRow> BatchSorter::RowsOfFirstGroups(
 }
 
 SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
-                              size_t quantiles,
                               ordering::StopCheck check_stop) {
   const auto loaded = Load(rows, begin);
   ordering::WordRow* const items = loaded.data();
@@ -130,7 +128,6 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
     if (!is_in_order) {
       ordering::SelectRows(items, count, _limit - 1, keys);
     }
-    batch.bound = _columns.SortKeyOf(rows, items[_limit - 1].row);
     count = _limit;
   }
   const auto sorted =
@@ -147,14 +144,6 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
                     0, count - 1,
                     [&, last = item_of(count - 1), is_less = keys.LessFrom(0)](
                       size_t row) { return is_less(item_of(row), last); });
-  const auto add_quantile = [&](size_t row) {
-    batch.quantiles.push_back({_columns.SortKeyOf(rows, batch.rows[row]), row});
-  };
-  const size_t step = math::DivCeil64(count, quantiles);
-  for (size_t row = 0; row < count - 1; row += step) {
-    add_quantile(row);
-  }
-  add_quantile(count - 1);
   return batch;
 }
 

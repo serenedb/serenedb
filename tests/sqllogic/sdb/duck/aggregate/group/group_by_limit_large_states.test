@@ -205,18 +205,40 @@ SELECT CASE WHEN i % 10 = 9 THEN i % 100000 ELSE 100000 + i % 8 END AS client, i
 FROM range(1000000) t(i);
 
 query
-SELECT count(*), max(len(l)) < 1000 AS are_small
-FROM (SELECT [client] AS k, list(i) AS l FROM skewed GROUP BY k LIMIT 10) t;
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT [client] AS k, len(list(i)) AS l, median(i) AS m
+        FROM skewed
+        GROUP BY k
+        LIMIT 10
+    )
+    INTERSECT
+    SELECT [client] AS k, count(*) AS l, median(i) AS m
+    FROM skewed
+    GROUP BY k
+) t;
 ----
-count	are_small
-10	t
+count	count
+10	10
 
 query
-SELECT count(m), max(n) < 1000 AS are_small
-FROM (SELECT {'c': client} AS k, count(*) AS n, median(i) AS m FROM skewed GROUP BY k LIMIT 3000) t;
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT {'c': client} AS k, count(*) AS n, median(i) AS m
+        FROM skewed
+        GROUP BY k
+        LIMIT 3000
+    )
+    INTERSECT
+    SELECT {'c': client} AS k, count(*) AS n, median(i) AS m
+    FROM skewed
+    GROUP BY k
+) t;
 ----
-count	are_small
-3000	t
+count	count
+3000	3000
 
 query
 SELECT count(m), max(n) < 1000 AS are_small

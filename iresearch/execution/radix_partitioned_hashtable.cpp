@@ -625,6 +625,7 @@ public:
 	//! Whether we have decided to adapt our strategy
 	bool adapted;
 	bool sampled = false;
+	idx_t last_bytes = 0;
 	idx_t next_check_bytes = 0;
 	idx_t table_count = 1;
 	//! Sink capacity for this thread
@@ -686,6 +687,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	first_groups.reset();
 	bounded_groups.reset();
 	sampled = false;
+	last_bytes = 0;
 	next_check_bytes = 0;
 	table_count = 1;
 	if (!ht) {
@@ -1022,14 +1024,28 @@ static idx_t GenerationBytes(const RadixHTLocalSinkState &lstate) {
 	});
 }
 
+static bool FullTablesAreSmall(ClientContext &context, const RadixHTGlobalSinkState &gstate,
+                               const RadixHTLocalSinkState &lstate) {
+	static constexpr idx_t TABLES_PER_SHARE = 4;
+	const auto &ht = *lstate.ht;
+	const auto share = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / gstate.number_of_threads;
+	const auto full_table = GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity) *
+	                        (ht.GetPartitionedData().SizeInBytes() / std::max<idx_t>(ht.GetMaterializedCount(), 1));
+	return TABLES_PER_SHARE * full_table <= share;
+}
+
 static bool MustLeaveMemory(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
 	static constexpr idx_t CHECKS_PER_DOUBLING = 8;
 	const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
+	const auto added = bytes - std::min(bytes, std::exchange(lstate.last_bytes, bytes));
 	if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
 		return false;
 	}
-	const auto step = bytes / CHECKS_PER_DOUBLING;
+	auto step = bytes / CHECKS_PER_DOUBLING;
 	lstate.next_check_bytes = bytes + step;
+	if (FullTablesAreSmall(context, gstate, lstate)) {
+		return false;
+	}
 	if (gstate.external) {
 		return true;
 	}
@@ -1039,7 +1055,18 @@ static bool MustLeaveMemory(ClientContext &context, RadixHTGlobalSinkState &gsta
 			GrowReservation(context, gstate, lstate.ht->GetAggregateAllocator()->AllocationSize(), bytes);
 		}
 	}
-	return bytes > gstate.GetThreadLimit() && BufferPool::Get().MissingFor(gstate.number_of_threads * step) != 0;
+	if (bytes <= gstate.GetThreadLimit()) {
+		return false;
+	}
+	const auto least_step = 2 * std::max(gstate.block_alloc_size, added);
+	while (BufferPool::Get().MissingFor(gstate.number_of_threads * step) != 0) {
+		if (step <= least_step) {
+			return true;
+		}
+		step /= 2;
+	}
+	lstate.next_check_bytes = bytes + step;
+	return false;
 }
 
 static void KeepWithinLimit(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {

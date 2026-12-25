@@ -20,10 +20,11 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <span>
-#include <vector>
 
 #include "iresearch/utils/ordering/merge_ranges.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
@@ -31,12 +32,14 @@
 namespace irs::ordering {
 namespace detail {
 
+inline constexpr size_t kLeastPieces = 4;
+
 template<typename T, typename Less>
-std::vector<std::span<T>> OrderedPieces(std::span<T> items, Less less) {
-  constexpr size_t kLeastPieces = 4;
+absl::InlinedVector<std::span<T>, kLeastPieces> OrderedPieces(
+  std::span<T> items, Less less) {
   constexpr size_t kItemsPerPiece = 64;
   const size_t n = items.size();
-  std::vector<std::span<T>> pieces;
+  absl::InlinedVector<std::span<T>, kLeastPieces> pieces;
   for (size_t begin = 0; begin != n;) {
     if (pieces.size() == kLeastPieces + begin / kItemsPerPiece) {
       return {};

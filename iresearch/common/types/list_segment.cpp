@@ -670,6 +670,42 @@ static idx_t ScanArrayData(const ListSegmentFunctions &functions, ListSegmentSca
 	return total_read;
 }
 
+static idx_t BytesOfChildren(const ListSegmentFunctions &functions, const_data_ptr_t child_list) {
+	const auto &child_functions = functions.child_functions[0];
+	const auto children = Load<LinkedList>(child_list);
+	return children.total_capacity * child_functions.value_bytes + child_functions.NestedBytes(children);
+}
+
+static idx_t NestedBytesOfList(const ListSegmentFunctions &functions, const ListSegment *segment) {
+	return BytesOfChildren(functions, const_data_ptr_cast(GetListChildData(segment)));
+}
+
+static idx_t NestedBytesOfArray(const ListSegmentFunctions &functions, const ListSegment *segment) {
+	return BytesOfChildren(functions, const_data_ptr_cast(GetArrayChildData(segment)));
+}
+
+static idx_t NestedBytesOfStruct(const ListSegmentFunctions &functions, const ListSegment *segment) {
+	idx_t bytes = 0;
+	const auto children = GetStructData(segment);
+	for (idx_t i = 0; i < functions.child_functions.size(); i++) {
+		const auto &child_functions = functions.child_functions[i];
+		if (child_functions.nested_bytes) {
+			bytes += child_functions.nested_bytes(child_functions, children[i]);
+		}
+	}
+	return bytes;
+}
+
+idx_t ListSegmentFunctions::NestedBytes(const LinkedList &linked_list) const {
+	idx_t bytes = 0;
+	if (nested_bytes) {
+		for (const auto *segment = linked_list.first_segment; segment; segment = segment->next) {
+			bytes += nested_bytes(*this, segment);
+		}
+	}
+	return bytes;
+}
+
 void ListSegmentFunctions::InitializeScan(const LinkedList &linked_list, ListSegmentScanState &state) const {
 	state.segment = linked_list.first_segment;
 	state.offset = 0;
@@ -732,6 +768,7 @@ void SegmentPrimitiveFunction(ListSegmentFunctions &functions) {
 	functions.create_segment = CreatePrimitiveSegment<T>;
 	functions.write_data = WriteDataToPrimitiveSegment<T>;
 	functions.scan_data = ScanPrimitiveData<T>;
+	functions.value_bytes = sizeof(T);
 }
 
 void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType &type) {
@@ -791,11 +828,14 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		functions.create_segment = CreateListSegment;
 		functions.write_data = WriteDataToVarcharSegment;
 		functions.scan_data = ScanVarcharData;
+		functions.nested_bytes = NestedBytesOfList;
+		functions.value_bytes = sizeof(string_t);
 
 		ListSegmentFunctions child_function;
 		child_function.create_segment = CreateVarcharDataSegment;
 		child_function.write_data = nullptr;
 		child_function.scan_data = nullptr;
+		child_function.value_bytes = 1;
 		child_function.initial_capacity = 16;
 		functions.child_functions.push_back(child_function);
 		break;
@@ -804,6 +844,8 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		functions.create_segment = CreateListSegment;
 		functions.write_data = WriteDataToListSegment;
 		functions.scan_data = ScanListData;
+		functions.nested_bytes = NestedBytesOfList;
+		functions.value_bytes = sizeof(list_entry_t);
 
 		// recurse
 		functions.child_functions.emplace_back();
@@ -819,7 +861,12 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		auto child_types = StructType::GetChildTypes(type);
 		for (idx_t i = 0; i < child_types.size(); i++) {
 			functions.child_functions.emplace_back();
-			GetSegmentDataFunctions(functions.child_functions.back(), child_types[i].second);
+			auto &child_functions = functions.child_functions.back();
+			GetSegmentDataFunctions(child_functions, child_types[i].second);
+			functions.value_bytes += child_functions.value_bytes;
+			if (child_functions.nested_bytes) {
+				functions.nested_bytes = NestedBytesOfStruct;
+			}
 		}
 		break;
 	}
@@ -827,6 +874,7 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		functions.create_segment = CreateArraySegment;
 		functions.write_data = WriteDataToArraySegment;
 		functions.scan_data = ScanArrayData;
+		functions.nested_bytes = NestedBytesOfArray;
 
 		// recurse
 		functions.child_functions.emplace_back();

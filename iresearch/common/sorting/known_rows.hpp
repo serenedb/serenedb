@@ -67,36 +67,18 @@ class KnownRows {
 };
 
 struct SortedBatch {
-  struct Quantile {
-    std::string key;
-    size_t row;
-  };
-
-  void MovePoints(std::vector<KnownRows::Point>& points) {
-    size_t begin = 0;
-    for (auto& [key, row] : quantiles) {
-      points.push_back({std::move(key), row + 1 - begin});
-      begin = row + 1;
-    }
-  }
-
   std::vector<duckdb::sel_t> rows;
-  std::vector<Quantile> quantiles;
   size_t rows_before_last_key = 0;
-  std::string bound;
 };
 
 class BatchSorter {
  public:
-  static constexpr size_t kQuantiles = 16;
-
   BatchSorter(const KeyedRows& columns, size_t limit)
     : _columns{columns},
       _limit{limit},
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
-                   size_t quantiles,
                    ordering::StopCheck check_stop = ordering::kNeverStops);
   std::span<const ordering::WordRow> RowsOfFirstGroups(
     const duckdb::DataChunk& rows);

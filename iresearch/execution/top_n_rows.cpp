@@ -29,6 +29,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 
@@ -137,8 +138,13 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 }
 
 void TopNRows::Share() {
-  auto batch = _sorter.Sort(_rows, _shared, BatchSorter::kQuantiles);
-  batch.MovePoints(_points);
+  constexpr size_t kSteps = 16;
+  const auto sorted = _sorter.Sort(_rows, _shared).rows;
+  const size_t step = math::DivCeil64(sorted.size(), kSteps);
+  for (size_t begin = 0; begin < sorted.size(); begin += step) {
+    const size_t end = std::min(begin + step, sorted.size());
+    _points.push_back({_columns.SortKeyOf(_rows, sorted[end - 1]), end - begin});
+  }
   _known.Add(_points);
   _shared = _rows.size();
 }

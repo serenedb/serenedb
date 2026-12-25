@@ -142,6 +142,8 @@ class SortedMerge {
   }
 
  private:
+  static constexpr bool kReadsAhead =
+    requires(Source& source, size_t row) { source.Ahead(row, row, row); };
   static constexpr size_t kSamplesPerRound = 4;
   static constexpr size_t kLongStretch = 8;
   static constexpr size_t kStretchesWatched = size_t{1} << 6;
@@ -465,12 +467,45 @@ class SortedMerge {
     return size;
   }
 
+  Limit NextLimit() {
+    if constexpr (kReadsAhead) {
+      return NearestLimit();
+    } else {
+      return _next_border == _borders.size()
+               ? Limit{}
+               : LimitAt(_borders[_next_border++]);
+    }
+  }
+
+  Limit NearestLimit() {
+    Cursor* nearest = nullptr;
+    for (Cursor& cursor : _cursors) {
+      const auto border =
+        _source.Ahead(cursor.input, cursor.row, cursor.row + cursor.expected);
+      if (border && (!nearest || IsBefore(*border, _nearest))) {
+        _nearest = *border;
+        nearest = &cursor;
+      }
+    }
+    if (!nearest) {
+      return {};
+    }
+    if (2 * _last_round < _round_rows) {
+      nearest->expected = static_cast<uint32_t>(
+        std::min<size_t>(2 * size_t{nearest->expected}, _round_rows));
+    }
+    return LimitAt(_nearest);
+  }
+
+  bool IsBefore(const Border<Item>& lhs, const Border<Item>& rhs) const {
+    return _less(lhs.item, rhs.item) ||
+           (!_less(rhs.item, lhs.item) && lhs.input < rhs.input);
+  }
+
   std::span<const Item> NextRound() {
     while (!_cursors.empty()) {
-      const bool has_border = _next_border != _borders.size();
-      const size_t size =
-        TakeRound(has_border ? LimitAt(_borders[_next_border]) : Limit{});
-      _next_border += has_border;
+      const size_t size = TakeRound(NextLimit());
+      _last_round = size;
       if (size != 0) {
         const size_t most_stretches = 2 * (size - _largest_share) + 1;
         _in_rounds = !StretchesAreCheaper(size, most_stretches);
@@ -489,15 +524,17 @@ class SortedMerge {
   }
 
   void EnterRounds() {
-    if (!std::exchange(_has_borders, true)) {
-      SampleBorders();
-    }
-    if (const RunHead winner = _tree.Winner(); !winner.Done()) {
-      const Cursor& first = _cursors[winner.Run()];
-      while (_next_border != _borders.size() &&
-             !GoesBefore(first, first.head, first.row,
-                         LimitAt(_borders[_next_border]))) {
-        ++_next_border;
+    if constexpr (!kReadsAhead) {
+      if (!std::exchange(_has_borders, true)) {
+        SampleBorders();
+      }
+      if (const RunHead winner = _tree.Winner(); !winner.Done()) {
+        const Cursor& first = _cursors[winner.Run()];
+        while (_next_border != _borders.size() &&
+               !GoesBefore(first, first.head, first.row,
+                           LimitAt(_borders[_next_border]))) {
+          ++_next_border;
+        }
       }
     }
     DropFinished();
@@ -513,20 +550,12 @@ class SortedMerge {
       rows += size - cursor.row;
       for (size_t row = cursor.row + ScatteredRow(cursor.input, step);
            row < size; row += step) {
-        samples.push_back({{ItemToKeep(cursor.input, row), Number(cursor.input),
+        samples.push_back({{_source.At(cursor.input, row), Number(cursor.input),
                             Place(cursor.input, row)},
                            step});
       }
     }
     _borders = ChooseBorders(std::span{samples}, rows / _round_rows + 1, _less);
-  }
-
-  Item ItemToKeep(size_t input, size_t row) {
-    if constexpr (requires { _source.Keep(input, row); }) {
-      return _source.Keep(input, row);
-    } else {
-      return _source.At(input, row);
-    }
   }
 
   RunHead Head(size_t run) const {
@@ -623,6 +652,8 @@ class SortedMerge {
   bool _in_rounds = false;
   bool _has_tree = false;
   size_t _next_border = 0;
+  Border<Item> _nearest{};
+  size_t _last_round = _round_rows;
   size_t _largest_share = 0;
   LoserTree<RunHead, HeadOrder> _tree{HeadOrder{*this}};
   StretchWatch _watch;

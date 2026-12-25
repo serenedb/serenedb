@@ -67,11 +67,14 @@ typedef void (*write_data_to_segment_t)(const ListSegmentFunctions &functions, A
 //! advancing the state - returns the number of rows scanned (less than "count" only if the scan is exhausted)
 typedef idx_t (*scan_data_t)(const ListSegmentFunctions &functions, ListSegmentScanState &state, idx_t count,
                              Vector &result, idx_t result_offset);
+typedef idx_t (*nested_bytes_t)(const ListSegmentFunctions &functions, const ListSegment *segment);
 
 struct ListSegmentFunctions {
 	create_segment_t create_segment;
 	write_data_to_segment_t write_data;
 	scan_data_t scan_data;
+	nested_bytes_t nested_bytes = nullptr;
+	idx_t value_bytes = 0;
 	uint16_t initial_capacity = ListSegment::INITIAL_CAPACITY;
 
 	std::vector<ListSegmentFunctions> child_functions;
@@ -83,6 +86,8 @@ struct ListSegmentFunctions {
 	void AppendListEntry(ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &child_data,
 	                     const list_entry_t &list_entry) const;
 	void BuildListVector(const LinkedList &linked_list, Vector &result, idx_t total_count) const;
+
+	idx_t NestedBytes(const LinkedList &linked_list) const;
 
 	void InitializeScan(const LinkedList &linked_list, ListSegmentScanState &state) const;
 	//! Scans up to STANDARD_VECTOR_SIZE rows into the (freshly initialized) result vector,

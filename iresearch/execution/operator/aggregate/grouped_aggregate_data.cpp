@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
-#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -90,10 +89,6 @@ bool GroupedAggregateData::LimitSavesRows(ClientContext &context, const idx_t li
 	const auto looks_up = TaskScheduler::QueryThreads(context) <= MAXIMUM_THREADS_WITH_LOOKUPS;
 	const auto all_rows = static_cast<double>(rows);
 	return looks_up || part_read * all_rows + ROWS_PER_KEPT_GROUP * static_cast<double>(limit) < all_rows;
-}
-
-bool GroupedAggregateData::HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups) {
-	return absl::c_any_of(groups, [](const auto &group) { return irs::IsEncodedKey(group->GetReturnType()); });
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

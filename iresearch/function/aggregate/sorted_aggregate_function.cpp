@@ -186,6 +186,8 @@ struct SortedAggregateState : ListAggState {};
 struct SortedAggregateFinalizeState : FunctionLocalState {
 	static constexpr idx_t ROWS_OF_TASK = idx_t(1) << 16;
 	static constexpr idx_t ROWS_OF_LARGE_GROUP = 2 * ROWS_OF_TASK;
+	static constexpr idx_t BYTES_OF_TASK = idx_t(1) << 25;
+	static constexpr idx_t BYTES_OF_LARGE_GROUP = 2 * BYTES_OF_TASK;
 
 	explicit SortedAggregateFinalizeState(const SortedAggregateBindData &order_bind_p)
 	    : order_bind(order_bind_p), state_size(InnerStateSize(order_bind)),
@@ -385,8 +387,13 @@ struct SortedAggregateFunction {
 		ArenaAllocator arena;
 	};
 
+	static bool IsLarge(const idx_t row_count, const idx_t bytes) {
+		return row_count >= SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP ||
+		       bytes >= SortedAggregateFinalizeState::BYTES_OF_LARGE_GROUP;
+	}
+
 	static void UpdateLargeGroup(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
-	                             const LinkedList &group, const data_ptr_t state) {
+	                             const LinkedList &group, const idx_t bytes, const data_ptr_t state) {
 		const auto &order_bind = finalize_state.order_bind;
 		const auto &inner = order_bind.function;
 		const auto has_parts = inner.GetConcatenation() != AggregateConcatenation::NONE;
@@ -405,8 +412,9 @@ struct SortedAggregateFunction {
 		for (const ListSegment *segment = group.first_segment; segment; segment = segment->next) {
 			segments.push_back(segment);
 		}
-		const auto tasks =
-		    std::min<idx_t>(group.total_capacity / SortedAggregateFinalizeState::ROWS_OF_TASK, segments.size());
+		const auto tasks = std::clamp<idx_t>(std::max(group.total_capacity / SortedAggregateFinalizeState::ROWS_OF_TASK,
+		                                              bytes / SortedAggregateFinalizeState::BYTES_OF_TASK),
+		                                     1, segments.size());
 		sort.Append(tasks, [&](const idx_t task, const auto &append) {
 			const auto begin = task * segments.size() / tasks;
 			const auto end = (task + 1) * segments.size() / tasks;
@@ -500,15 +508,7 @@ struct SortedAggregateFunction {
 		for (idx_t i = 0; i < count; ++i) {
 			pointers[i] = inner_states.data() + i * state_size;
 		}
-		FlatVector::SetSize(inner_pointers, count_t(count));
 		AggregateStateInput state_input(inner, inner_bind);
-		callbacks.GetStateInitCallback()(state_input, pointers, count);
-		absl::Cleanup destroy = [&, destructor = callbacks.GetStateDestructorCallback()] {
-			if (destructor) {
-				inner_pointers.SetVectorType(VectorType::FLAT_VECTOR);
-				destructor(inner_pointers, inner_input, count);
-			}
-		};
 
 		std::vector<const LinkedList *> groups;
 		groups.reserve(count);
@@ -516,26 +516,41 @@ struct SortedAggregateFunction {
 		for (idx_t i = 0; i < count; ++i) {
 			groups.push_back(&state_values[i].GetValueUnsafe()->linked_list);
 		}
+		const auto most_rows =
+		    std::min(order_bind.threshold, SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP - 1);
 		for (idx_t begin = 0; begin < count;) {
 			order_bind.context.InterruptCheck();
-			if (groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP) {
-				UpdateLargeGroup(finalize_state, inner_input, *groups[begin], pointers[begin]);
-				++begin;
-				continue;
-			}
-			auto end = begin;
 			idx_t row_count = 0;
-			do {
-				row_count += groups[end++]->total_capacity;
-			} while (end < count && row_count + groups[end]->total_capacity <= order_bind.threshold);
-			if (row_count != 0) {
-				Update(finalize_state, inner_input, std::span(groups).subspan(begin, end - begin), pointers[begin],
-				       row_count);
+			idx_t bytes = 0;
+			auto end = begin;
+			for (; end < count; ++end) {
+				const auto rows = groups[end]->total_capacity;
+				const auto nested_bytes = order_bind.buffered_funcs.NestedBytes(*groups[end]);
+				if (end != begin && (row_count + rows > most_rows ||
+				                     bytes + nested_bytes > SortedAggregateFinalizeState::BYTES_OF_TASK)) {
+					break;
+				}
+				row_count += rows;
+				bytes += nested_bytes;
 			}
+			const auto batch = end - begin;
+			FlatVector::SetSize(inner_pointers, count_t(batch));
+			callbacks.GetStateInitCallback()(state_input, pointers, batch);
+			absl::Cleanup destroy = [&, destructor = callbacks.GetStateDestructorCallback()] {
+				inner_pointers.SetVectorType(VectorType::FLAT_VECTOR);
+				if (destructor) {
+					destructor(inner_pointers, inner_input, batch);
+				}
+			};
+			if (batch == 1 && IsLarge(row_count, bytes)) {
+				UpdateLargeGroup(finalize_state, inner_input, *groups[begin], bytes, pointers[0]);
+			} else if (row_count != 0) {
+				Update(finalize_state, inner_input, std::span(groups).subspan(begin, batch), pointers[0], row_count);
+			}
+			inner_pointers.SetVectorType(states.GetVectorType());
+			callbacks.GetStateFinalizeCallback()(inner_pointers, inner_input, result, batch, offset + begin);
 			begin = end;
 		}
-		inner_pointers.SetVectorType(states.GetVectorType());
-		callbacks.GetStateFinalizeCallback()(inner_pointers, inner_input, result, count, offset);
 		result.Verify();
 	}
 };

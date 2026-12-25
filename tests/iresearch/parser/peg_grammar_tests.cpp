@@ -492,6 +492,15 @@ TEST(PegGrammarTest, ResultsAndTokensAreCheckedForTheirBounds) {
             "Token index 4 is out of range (size 3)");
 }
 
+TEST(PegGrammarTest, EveryKindOfSpaceIsSkippedUpToTheEnd) {
+  using duckdb::Tokenizer;
+  EXPECT_EQ(Tokenizer::SkipWhitespace("", 0), 0U);
+  EXPECT_EQ(Tokenizer::SkipWhitespace(" \t\r\n\f\v", 0), 6U);
+  EXPECT_EQ(Tokenizer::SkipWhitespace("\u00A0\u2003\u3000\uFEFF", 0), 11U);
+  EXPECT_EQ(Tokenizer::SkipWhitespace("  a  ", 0), 2U);
+  EXPECT_EQ(Tokenizer::SkipWhitespace("  a  ", 3), 5U);
+}
+
 TEST(PegGrammarTest, WordOfTheGrammarStartsLikeAWord) {
   const auto& words = CompiledGrammar::Base().GetKeywordHelper();
   EXPECT_TRUE(words.IsGrammarWord("Select"));

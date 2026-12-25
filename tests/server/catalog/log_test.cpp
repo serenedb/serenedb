@@ -477,7 +477,7 @@ TEST_F(LogTest, ASnapshotAtTheStartOfItsChunkWithoutItsLogIsRefused) {
 TEST_F(LogTest, AWalFileThatEndsBeforeItsSnapshotIsRefused) {
   {
     auto log = Open();
-    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    Snapshot(*log, log->Append(Bytes(Payload('A'))), {Payload('A')});
   }
   std::filesystem::resize_file(Chunk(0), 2 * Log::kChunkHeaderBytes);
   const auto refusal = Refusal();

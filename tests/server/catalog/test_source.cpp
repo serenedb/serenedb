@@ -86,7 +86,7 @@ class TestSession final : public RemoteSession {
  public:
   explicit TestSession(TestRemote& remote) noexcept : _remote{remote} {}
 
-  void List(RemoteCall&, const RemotePath& parent,
+  void List(RemoteCall&, const RemotePath& parent, std::string_view,
             absl::FunctionRef<void(RemoteObject)> found) final {
     if (parent.empty()) {
       found({.path = {std::string{kSchema}}, .kind = RemoteKind::Namespace});

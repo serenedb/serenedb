@@ -753,8 +753,8 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		const std::string_view fence = (encoding == Vocab::ENCODING_TOML) ? "+++" : "---";
 		result = absl::StrCat(fence, "\n", content, "\n", fence, "\n\n");
 	} else if (element_type == Vocab::TYPE_HEADING) {
-		result = absl::StrCat(
-		    markdown_utils::HeadingToMarkdown(NumericCast<idx_t>(HeadingLevel(attributes, level)), content), "\n\n");
+		result = markdown_utils::HeadingToMarkdown(NumericCast<idx_t>(HeadingLevel(attributes, level)), content);
+		result += "\n\n";
 	} else if (element_type == Vocab::TYPE_PLAIN) {
 		// Pandoc's Plain: a text run with NO paragraph semantics, so no blank line
 		// after it. That single newline is the entire difference between a tight
@@ -780,7 +780,8 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		if (info.empty()) {
 			info = GetAttribute(attributes, "language");
 		}
-		result = absl::StrCat(markdown_utils::CodeBlockToMarkdown(info, content), "\n\n");
+		result = markdown_utils::CodeBlockToMarkdown(info, content);
+		result += "\n\n";
 	} else if (element_type == Vocab::TYPE_BLOCKQUOTE) {
 		// Block quote - add > prefix to each line.
 		// Producers emit the quote's blocks as a Pandoc array rather than as text
@@ -854,7 +855,8 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 			std::vector<std::string> alignments;
 			markdown_utils::RestoreTableFormatting(GetAttribute(attributes, markdown_utils::kTableMarkdown), headers,
 			                                       rows, alignments);
-			result = absl::StrCat(markdown_utils::TableToMarkdown(headers, rows, alignments), "\n");
+			result = markdown_utils::TableToMarkdown(headers, rows, alignments);
+			result += "\n";
 		} else {
 			result = absl::StrCat(content, "\n\n");
 		}
@@ -874,10 +876,9 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		// Image: ![alt](src "title")
 		// Fall back to content as alt text if alt attribute is empty
 		const auto alt = markdown_utils::EscapeMarkdownText(GetAttribute(attributes, "alt"), false);
-		result = absl::StrCat(markdown_utils::ImageToMarkdown(alt.empty() ? content : std::string_view(alt),
-		                                                      GetAttribute(attributes, "src"),
-		                                                      GetAttribute(attributes, "title")),
-		                      "\n\n");
+		result = markdown_utils::ImageToMarkdown(alt.empty() ? content : std::string_view(alt),
+		                                         GetAttribute(attributes, "src"), GetAttribute(attributes, "title"));
+		result += "\n\n";
 	} else if (element_type == Vocab::TYPE_RAW || element_type == "html" || element_type == "md:html_block") {
 		// Raw content - output as-is
 		result = absl::StrCat(content, "\n\n");
@@ -1184,7 +1185,13 @@ enum class MdBlockPlace : uint8_t { Page, TightItem, Line };
 // syntax, so the alternative is prose no reader can tell from body text.
 static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_children, idx_t begin, idx_t end, int depth,
                                       MdBlockPlace place = MdBlockPlace::Page) {
+	static constexpr idx_t MARKUP_SIZE = 4;
+	idx_t size = 0;
+	for (const auto &block : list_children.subspan(begin, end - begin)) {
+		size += block.content.size() + MARKUP_SIZE;
+	}
 	std::string result;
+	result.reserve(size);
 	std::string_view previous_type;
 	idx_t previous_list_end = end;
 	char previous_list_marker = '\0';

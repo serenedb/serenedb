@@ -24,8 +24,8 @@ bool DependsOnlyOnRows(const Expression &expression) {
 	static constexpr std::array<std::string_view, 4> COUNTS = {"count", "count_star", "count_if",
 	                                                           "approx_count_distinct"};
 	static constexpr std::array<std::string_view, 12> EXACT = {
-	    "min",     "max",     "sum",    "sum_no_overflow", "bool_and",      "bool_or",
-	    "bit_and", "bit_or",  "bit_xor", "median",         "quantile_disc", "quantile_cont"};
+	    "min",     "max",    "sum",     "sum_no_overflow", "bool_and",      "bool_or",
+	    "bit_and", "bit_or", "bit_xor", "median",          "quantile_disc", "quantile_cont"};
 	auto &aggregate = expression.Cast<BoundAggregateExpression>();
 	const auto &name = aggregate.Function().GetName().GetIdentifierName();
 	return absl::c_linear_search(COUNTS, name) ||

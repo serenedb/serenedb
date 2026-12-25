@@ -18,11 +18,15 @@ MetaTransaction::MetaTransaction(ClientContext &context_p, timestamp_t start_tim
     : context(context_p), start_timestamp(start_timestamp_p), global_transaction_id(transaction_id_p),
       transaction_validity(*context_p.db, ValidChecker::Scope::TRANSACTION), active_query(MAXIMUM_QUERY_ID),
       modified_database(nullptr), is_read_only(false),
-      used_databases(0, IdentifierHashFunction(DatabaseManager::Get(context_p).CaseSensitiveNames()),
-                     IdentifierEquality(DatabaseManager::Get(context_p).CaseSensitiveNames())) {
+      used_databases(0, IdentifierHashFunction(true), IdentifierEquality(true)) {
 }
 
-MetaTransaction::~MetaTransaction() = default;
+MetaTransaction::~MetaTransaction() {
+	Finalize();
+	for (auto &deleter : deleters) {
+		deleter->TryDelete();
+	}
+}
 
 MetaTransaction &MetaTransaction::Get(ClientContext &context) {
 	return context.transaction.ActiveTransaction();
@@ -205,6 +209,7 @@ void MetaTransaction::Rollback() {
 
 void MetaTransaction::Finalize() {
 	referenced_databases.clear();
+	statement_databases.clear();
 }
 
 idx_t MetaTransaction::GetActiveQuery() {
@@ -232,6 +237,15 @@ optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Iden
 void MetaTransaction::DetachDatabase(AttachedDatabase &database) {
 	absl::MutexLock guard(referenced_database_lock);
 	used_databases.erase(database.GetName());
+}
+
+bool MetaTransaction::HoldsDatabase(AttachedDatabase &database) {
+	absl::MutexLock guard(referenced_database_lock);
+	return referenced_databases.contains(database);
+}
+
+void MetaTransaction::DestroyAtEnd(std::unique_ptr<ResourceDeleter> deleter) {
+	deleters.push_back(std::move(deleter));
 }
 
 AttachedDatabase &MetaTransaction::UseDatabase(std::shared_ptr<AttachedDatabase> &database) {

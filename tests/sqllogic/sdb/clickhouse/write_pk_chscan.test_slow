@@ -194,6 +194,44 @@ DELETE FROM chpk.default.pk_none WHERE a = 1;
 db error: ERROR: Cannot DELETE from ClickHouse table "pk_none": it has no single integer PRIMARY KEY to use as a row identifier
 
 
+# DO NOTHING and a MERGE that only inserts need no row identifier, so they find
+# the existing rows of a table without a single integer key as well.
+statement count 1
+INSERT INTO chpk.default.pk_composite VALUES (1, 2, 'X'), (2, 1, 'c')
+ON CONFLICT DO NOTHING;
+
+query
+SELECT a, b, v FROM chpk.default.pk_composite ORDER BY a, b;
+----
+a	b	v
+1	1	a
+1	2	b
+2	1	c
+
+statement count 1
+INSERT INTO chpk.default.pk_string VALUES ('k2', 'X'), ('k3', 'c')
+ON CONFLICT (id) DO NOTHING;
+
+query
+SELECT id, v FROM chpk.default.pk_string ORDER BY id;
+----
+id	v
+k1	a
+k2	b
+k3	c
+
+statement count 1
+MERGE INTO chpk.default.pk_none t USING (VALUES (2, 'X'), (3, 'c')) s(a, v) ON t.a = s.a
+WHEN NOT MATCHED THEN INSERT VALUES (s.a, s.v);
+
+query
+SELECT a, v FROM chpk.default.pk_none ORDER BY a;
+----
+a	v
+1	a
+2	b
+3	c
+
 # =====================================================================
 # Group D: COMPLEX PK column names round-trip through CREATE/scan/UPDATE/DELETE.
 # =====================================================================

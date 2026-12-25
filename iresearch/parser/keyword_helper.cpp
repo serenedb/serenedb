@@ -1,9 +1,10 @@
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
+#include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -18,11 +19,11 @@ bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
 } // namespace
 
 bool KeywordHelper::IsKeyword(std::string_view text, KeywordCategory category) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text) != category;
+	return KeywordCategoryType(text) != category;
 }
 
 KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
+	return CompiledGrammar::Base().GetKeywordHelper().GetKeywordCategory(text);
 }
 
 bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
@@ -98,6 +99,10 @@ void SQLIdentifierFormatter::operator()(std::string *out, std::string_view ident
 
 void SQLIdentifierFormatter::operator()(std::string *out, const Identifier &identifier) const {
 	(*this)(out, identifier.GetIdentifierName());
+}
+
+std::string IdentifierPathToSQL(const std::vector<Identifier> &path) {
+	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
 }
 
 void SQLStringFormatter::operator()(std::string *out, std::string_view literal) const {

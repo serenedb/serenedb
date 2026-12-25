@@ -25,8 +25,7 @@ public:
 public:
 	explicit SQLStatement(StatementType type) : type(type) {
 	}
-	virtual ~SQLStatement() {
-	}
+	virtual ~SQLStatement() = default;
 
 	//! The statement type
 	StatementType type;

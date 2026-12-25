@@ -1,0 +1,40 @@
+query
+SELECT 7 / 2 AS bare, 7 OPERATOR(pg_catalog./) 2 AS qualified, 7 OPERATOR(/) 2 AS unqualified, -7 OPERATOR(pg_catalog./) 2 AS negative;
+----
+bare	qualified	unqualified	negative
+3	3	3	-3
+
+
+query
+SELECT OPERATOR(pg_catalog.-) 5 AS minus, OPERATOR(pg_catalog.~) 5 AS bit_not, OPERATOR(pg_catalog.@) -5 AS abs, OPERATOR(pg_catalog.+) 5 AS plus;
+----
+minus	bit_not	abs	plus
+-5	-6	5	5
+
+
+query
+SELECT OPERATOR(pg_catalog.-) x AS minus FROM (VALUES (5)) t(x);
+----
+minus
+-5
+
+
+query
+SELECT '{"a":1}'::jsonb OPERATOR(pg_catalog.->) 'a' AS qualified, '{"a":1}'::json OPERATOR(->) 'a' AS unqualified, '{"a":1}'::jsonb OPERATOR(pg_catalog.->>) 'a' AS as_text;
+----
+qualified	unqualified	as_text
+1	1	1
+
+
+query
+SELECT 5 OPERATOR(pg_catalog.=) ANY (ARRAY[1, 5]) AS any_eq, 5 OPERATOR(pg_catalog.<) ALL (ARRAY[6, 7]) AS all_lt, 5 OPERATOR(=) SOME (ARRAY[1, 2]) AS some_eq;
+----
+any_eq	all_lt	some_eq
+t	t	f
+
+
+query
+SELECT 5 OPERATOR(pg_catalog.=) ANY (SELECT x FROM (VALUES (1), (5)) v(x)) AS any_subquery, 'abc' OPERATOR(pg_catalog.~~) ANY (ARRAY['x%', 'a%']) AS any_like;
+----
+any_subquery	any_like
+t	t

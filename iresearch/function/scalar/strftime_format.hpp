@@ -64,8 +64,7 @@ enum class StrTimeSpecifier : uint8_t {
 
 struct StrTimeFormat {
 public:
-	virtual ~StrTimeFormat() {
-	}
+	virtual ~StrTimeFormat() = default;
 
 	DUCKDB_API static std::string ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format);
 
@@ -128,6 +127,7 @@ protected:
 	char *WritePadded2(char *target, uint32_t value) const;
 	char *WritePadded3(char *target, uint32_t value) const;
 	char *WritePadded(char *target, uint32_t value, size_t padding) const;
+	char *WriteYear(char *target, int32_t year) const;
 	bool IsDateSpecifier(StrTimeSpecifier specifier);
 	char *WriteDateSpecifier(StrTimeSpecifier specifier, date_t date, char *target) const;
 	char *WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[], const char *tz_name, size_t tz_len,
@@ -164,8 +164,8 @@ public:
 	};
 
 public:
-	bool operator!=(const StrpTimeFormat &other) const {
-		return format_specifier != other.format_specifier;
+	bool operator==(const StrpTimeFormat &other) const {
+		return format_specifier == other.format_specifier;
 	}
 	DUCKDB_API static bool TryParse(const std::string &format, const std::string &text, ParseResult &result);
 

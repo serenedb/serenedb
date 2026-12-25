@@ -11,7 +11,8 @@
 #include "iresearch/common/arrow/appender/append_data.hpp"
 #include "iresearch/function/table/arrow.hpp"
 
-#include "iresearch/common/bswap.hpp"
+#include <absl/base/internal/endian.h>
+
 
 namespace duckdb {
 
@@ -47,11 +48,10 @@ struct ArrowUUIDBlobConverter {
 	template <class TGT, class SRC>
 	static TGT Operation(hugeint_t input) {
 		// Turn into big-end
-		auto upper = BSwapIfLE(input.lower);
+		auto upper = absl::big_endian::FromHost64(input.lower);
 		// flip Upper MSD
-		auto lower =
-		    BSwapIfLE(static_cast<int64_t>(static_cast<uint64_t>(input.upper) ^ (static_cast<uint64_t>(1) << 63)));
-		return {static_cast<int64_t>(upper), static_cast<uint64_t>(lower)};
+		auto lower = absl::big_endian::FromHost64(static_cast<uint64_t>(input.upper) ^ (static_cast<uint64_t>(1) << 63));
+		return {static_cast<int64_t>(upper), lower};
 	}
 };
 

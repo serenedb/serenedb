@@ -102,8 +102,7 @@ std::unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableF
 	return nullptr;
 }
 
-CSVLogStorage::~CSVLogStorage() {
-}
+CSVLogStorage::~CSVLogStorage() = default;
 
 CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size)
     : BufferingLogStorage(db, buffer_size, normalize) {
@@ -280,8 +279,7 @@ StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, fal
 	RegisterWriter(target_table, std::move(writer));
 }
 
-StdOutLogStorage::~StdOutLogStorage() {
-}
+StdOutLogStorage::~StdOutLogStorage() = default;
 
 FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, true, STANDARD_VECTOR_SIZE), db(db_p) {
 	tables[LoggingTargetTable::ALL_LOGS] = TableWriter();
@@ -293,8 +291,7 @@ FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, tru
 	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>(",");
 }
 
-FileLogStorage::~FileLogStorage() {
-}
+FileLogStorage::~FileLogStorage() = default;
 
 void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable table) {
 	auto &table_writer = tables[table];
@@ -411,6 +408,15 @@ void FileLogStorage::SetPaths(const std::string &base_path) {
 	}
 }
 
+void FileLogStorage::VerifyPath(const std::string &path) {
+	if (path.empty()) {
+		throw InvalidConfigurationException("The 'file' log storage needs a path");
+	}
+	if (DatabaseFileSystem::IsRemote(path)) {
+		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
+	}
+}
+
 void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	auto config_copy = config;
 
@@ -430,6 +436,7 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
 				normalize_contexts_new_value = false;
 			}
+			VerifyPath(path_value);
 			new_path = path_value;
 			to_remove.push_back(it.first);
 		} else if (key == "normalize") {
@@ -576,8 +583,7 @@ void BufferingLogStorage::ResetAllBuffers() {
 
 InMemoryLogStorageScanState::InMemoryLogStorageScanState(LoggingTargetTable table) : LogStorageScanState(table) {
 }
-InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
-}
+InMemoryLogStorageScanState::~InMemoryLogStorageScanState() = default;
 
 InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
 	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
@@ -602,11 +608,9 @@ ColumnDataCollection &InMemoryLogStorage::GetBuffer(LoggingTargetTable table) co
 	return *res->second;
 }
 
-InMemoryLogStorage::~InMemoryLogStorage() {
-}
+InMemoryLogStorage::~InMemoryLogStorage() = default;
 
-BufferingLogStorage::~BufferingLogStorage() {
-}
+BufferingLogStorage::~BufferingLogStorage() = default;
 
 static void WriteLoggingContextsToChunk(DataChunk &chunk, const RegisteredLoggingContext &context, idx_t &col) {
 	auto size = chunk.size();

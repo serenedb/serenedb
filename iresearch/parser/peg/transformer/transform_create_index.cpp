@@ -9,8 +9,9 @@
 namespace duckdb {
 
 std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
-    PEGTransformer &transformer, const std::optional<bool> &unique_index, const std::optional<bool> &if_not_exists,
-    const std::optional<Identifier> &index_name, std::unique_ptr<BaseTableRef> base_table_name,
+    PEGTransformer &transformer, const std::optional<bool> &unique_index, const bool &concurrently,
+    const std::optional<bool> &if_not_exists, const std::optional<Identifier> &index_name,
+    std::unique_ptr<BaseTableRef> base_table_name,
     const std::optional<Identifier> &index_type, IndexColumnsDefinition index_columns,
     std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
     const std::optional<Identifier> &tablespace_clause, std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
@@ -62,15 +63,24 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt
 	}
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-				throw InvalidInputException("Create index option must be a constant value");
-			}
-			index_info->options[option_entry.first] =
-			    option_entry.second->Cast<ConstantExpression>().GetLiteral().ToValue();
+			index_info->options[option_entry.first] = ConstantOptionValue(*option_entry.second, "Create index");
 		}
 	}
 	result->info = std::move(index_info);
 	return result;
+}
+
+Value PEGTransformerFactory::ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind) {
+	if (value.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+		auto &column_ref = value.Cast<ColumnRefExpression>();
+		if (!column_ref.IsQualified()) {
+			return Value(column_ref.GetColumnName().GetIdentifierName());
+		}
+	}
+	if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
+		throw InvalidInputException("%s option must be a constant value", option_kind);
+	}
+	return value.Cast<ConstantExpression>().GetLiteral().ToValue();
 }
 
 std::string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const std::string &col_label,
@@ -181,11 +191,7 @@ std::pair<std::string, Value> PEGTransformerFactory::TransformIndexOpclassOption
 	if (!def_arg) {
 		return {col_label, Value::BOOLEAN(true)};
 	}
-	auto &expr = *def_arg;
-	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw InvalidInputException("Opclass option must be a constant value");
-	}
-	return {col_label, expr->Cast<ConstantExpression>().GetLiteral().ToValue()};
+	return {col_label, ConstantOptionValue(**def_arg, "Opclass")};
 }
 
 case_insensitive_map_t<std::unique_ptr<ParsedExpression>>

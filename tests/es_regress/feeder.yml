@@ -1,0 +1,138 @@
+"Explicit mapping, explicit and generated IDs":
+  - do:
+      indices.create:
+        index: subjects
+        body:
+          mappings:
+            properties:
+              title: {type: keyword}
+  - do:
+      bulk:
+        index: subjects
+        refresh: true
+        body:
+          - index: {_id: s1}
+          - title: one
+          - create: {}
+          - title: two
+          - index: {}
+          - title: three
+  - match: {errors: false}
+  - do:
+      count: {index: subjects}
+  - match: {count: 3}
+  - do:
+      get: {index: subjects, id: s1}
+  - match: {_source: {title: one}}
+
+"Mixed index, create and delete in request order":
+  - do:
+      indices.create:
+        index: virtual_groups
+        body:
+          mappings:
+            properties:
+              name: {type: keyword}
+  - do:
+      bulk:
+        refresh: true
+        body:
+          - index: {_index: virtual_groups, _id: keep}
+          - name: first
+          - create: {_index: virtual_groups, _id: remove}
+          - name: temp
+          - delete: {_index: virtual_groups, _id: remove}
+          - index: {_index: virtual_groups, _id: keep}
+          - name: latest
+          - delete: {_index: virtual_groups, _id: absent}
+  - match: {errors: false}
+  - match: {items.2.delete.result: deleted}
+  - match: {items.3.index.result: updated}
+  - match: {items.4.delete.status: 404}
+  - do:
+      get: {index: virtual_groups, id: keep}
+  - match: {_source: {name: latest}}
+  - do:
+      catch: missing
+      get: {index: virtual_groups, id: remove}
+  - match: {found: false}
+  - do:
+      count: {index: virtual_groups}
+  - match: {count: 1}
+
+"Delete virtual groups in parallel chunks":
+  - do:
+      indices.create:
+        index: virtual_groups
+        body:
+          mappings:
+            properties:
+              name: {type: keyword}
+  - do:
+      bulk:
+        index: virtual_groups
+        refresh: true
+        body:
+          - index: {_id: a}
+          - name: first
+          - index: {_id: b}
+          - name: second
+          - index: {_id: c}
+          - name: third
+          - index: {_id: d}
+          - name: fourth
+          - index: {_id: e}
+          - name: keep
+  - match: {errors: false}
+  - do:
+      parallel_bulk:
+        chunk_size: 2
+        thread_count: 2
+        refresh: true
+        actions:
+          - {_op_type: delete, _index: virtual_groups, _id: a}
+          - {_op_type: delete, _index: virtual_groups, _id: b}
+          - {_op_type: delete, _index: virtual_groups, _id: c}
+          - {_op_type: delete, _index: virtual_groups, _id: d}
+  - match: {errors: false}
+  - match: {items.3.delete.status: 200}
+  - do:
+      count: {index: virtual_groups}
+  - match: {count: 1}
+  - do:
+      catch: missing
+      get: {index: virtual_groups, id: a}
+  - match: {found: false}
+  - do:
+      get: {index: virtual_groups, id: e}
+  - match: {_source: {name: keep}}
+
+"A duplicate create fails only that item":
+  - do:
+      indices.create:
+        index: tickets
+        body:
+          mappings:
+            properties:
+              title: {type: keyword}
+  - do:
+      bulk:
+        index: tickets
+        refresh: true
+        body:
+          - create: {_id: t1}
+          - title: original
+          - create: {_id: t1}
+          - title: duplicate
+          - index: {_id: t2}
+          - title: next
+  - match: {errors: true}
+  - match: {items.1.create.status: 409}
+  - match: {items.1.create.error.type: version_conflict_engine_exception}
+  - match: {items.2.index.status: 201}
+  - do:
+      get: {index: tickets, id: t1}
+  - match: {_source: {title: original}}
+  - do:
+      count: {index: tickets}
+  - match: {count: 2}

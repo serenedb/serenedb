@@ -99,8 +99,7 @@ ListAggregatesBindData::ListAggregatesBindData(const LogicalType &stype_p, std::
     : stype(stype_p), aggr_expr(std::move(aggr_expr_p)) {
 }
 
-ListAggregatesBindData::~ListAggregatesBindData() {
-}
+ListAggregatesBindData::~ListAggregatesBindData() = default;
 
 std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                             FunctionData *bind_data) {
@@ -161,7 +160,7 @@ struct FinalizeValueFunctor {
 struct FinalizeStringValueFunctor {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
-		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::AddStringOrBlob(result, value);
+		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::CopyBlob(result, value);
 	}
 };
 

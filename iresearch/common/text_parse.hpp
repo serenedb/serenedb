@@ -488,6 +488,9 @@ private:
 		while (pos < len) {
 			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
+					if constexpr (!EXPONENT) {
+						return false;
+					}
 					const bool number_before_period = pos > start_pos;
 					pos++;
 					const idx_t start_digit = pos;
@@ -511,6 +514,9 @@ private:
 					}
 				}
 				if (absl::ascii_isspace(buf[pos])) {
+					if (pos == start_pos) {
+						return false;
+					}
 					while (++pos < len) {
 						if (!absl::ascii_isspace(buf[pos])) {
 							return false;
@@ -575,12 +581,12 @@ private:
 	template <class STORE, bool NEGATIVE>
 	static bool AppendDigit(STORE &value, uint8_t digit) {
 		if (NEGATIVE) {
-			if (DUCKDB_UNLIKELY(value < (NumericLimits<STORE>::Minimum() + digit) / 10)) {
+			if (value < (NumericLimits<STORE>::Minimum() + digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 - digit);
 		} else {
-			if (DUCKDB_UNLIKELY(value > (NumericLimits<STORE>::Maximum() - digit) / 10)) {
+			if (value > (NumericLimits<STORE>::Maximum() - digit) / 10) [[unlikely]] {
 				return false;
 			}
 			value = UnsafeNumericCast<STORE>(value * 10 + digit);

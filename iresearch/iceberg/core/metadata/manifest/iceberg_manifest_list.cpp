@@ -446,8 +446,6 @@ namespace manifest_list {
 
 namespace {
 
-using std::optional;
-
 struct AvroBindSchemaMetadata {
 	child_list_t<Value> field_ids;
 	std::vector<Identifier> names;
@@ -802,12 +800,11 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(const std::string
 	}
 	auto ret = std::make_unique<IcebergManifestList>(*snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);
 
-	auto &fs = FileSystem::GetFileSystem(context);
 	if (!snapshot.manifests.empty()) {
 		LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries);
 	} else {
 		auto manifest_list_full_path = options.allow_moved_paths
-		                                   ? IcebergUtils::GetFullPath(iceberg_path, snapshot.manifest_list, fs)
+		                                   ? IcebergUtils::GetFullPath(iceberg_path, metadata.location, snapshot.manifest_list)
 		                                   : snapshot.manifest_list;
 		auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context, manifest_list_full_path,
 		                                       ret->manifest_entries);
@@ -819,7 +816,7 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(const std::string
 
 	//! Read all manifest files, producing 'manifest_entry' items
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options, fs, iceberg_path, metadata, context);
+	    AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options, iceberg_path, metadata, context);
 	auto manifest_file_reader = std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
 
 	while (!manifest_file_reader->Finished()) {

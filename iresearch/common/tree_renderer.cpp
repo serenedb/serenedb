@@ -55,7 +55,6 @@ struct ProfilerPrintFormatEntry {
 static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
     {"default", MakeRenderer<TextTreeRenderer>},
     {"text", MakeRenderer<TextTreeRenderer>},
-    // aliases of "text" used by the profiler (e.g. PRAGMA enable_profiling = 'query_tree')
     {"query_tree", MakeRenderer<TextTreeRenderer>},
     {"query_tree_optimizer", MakeRenderer<TextTreeRenderer>},
     // format that renders no output at all

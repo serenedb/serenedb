@@ -6,8 +6,7 @@
 #include "iresearch/inet/inet_type.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
+#include <bit>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -24,6 +23,7 @@
 #include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/builtins.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -149,17 +149,6 @@ static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 		result_data[i] = StringVector::AddString(result, buffer, written);
 	}
 	return true;
-}
-
-static BoundCastInfo BindInetToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	if (input.context) {
-		auto &context = *input.context;
-		auto db = DatabaseManager::Get(context).GetDatabase(DatabaseManager::TryGetDefaultDatabase(context));
-		if (db && db->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			return BoundCastInfo(InetToVarcharCast<true>);
-		}
-	}
-	return BoundCastInfo(InetToVarcharCast<false>);
 }
 
 struct InetResult {
@@ -288,7 +277,7 @@ static bool RunChildCast(const BoundCastInfo &cast, const std::unique_ptr<Functi
 static const char *InvalidInetReason(uint8_t ip_type, hugeint_t address, uint16_t mask) {
 	switch (ip_type) {
 	case INET_IP_ADDRESS_V4:
-		if (address.upper != 0 || address.lower > NumericLimits<uint32_t>::Maximum()) {
+		if (address.upper != 0 || address.lower > std::numeric_limits<uint32_t>::max()) {
 			return "the IPv4 address is out of range";
 		}
 		return mask > IPV4_DEFAULT_MASK ? "the IPv4 mask exceeds 32" : nullptr;
@@ -559,7 +548,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	}
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
-		if (address_out.lower > 0xffffffff) {
+		if (address_out > uhugeint_t(0xffffffff)) {
 			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
 		}
 	}
@@ -659,7 +648,7 @@ static void BitwiseNotFunction(DataChunk &args, ExpressionState &state, Vector &
 		auto address = from_compatible_address(input.b_val, type);
 		if (type == INET_IP_ADDRESS_V4) {
 			address.upper = 0;
-			address.lower = ~address.lower & NumericLimits<uint32_t>::Maximum();
+			address.lower = ~address.lower & std::numeric_limits<uint32_t>::max();
 		} else {
 			address.upper = ~address.upper;
 			address.lower = ~address.lower;
@@ -734,11 +723,11 @@ static void MergeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 		    const auto right = from_compatible_address(rhs.b_val, type);
 		    idx_t common;
 		    if (type == INET_IP_ADDRESS_V4) {
-			    common = CountZeros<uint32_t>::Leading(static_cast<uint32_t>(left.lower ^ right.lower));
+			    common = std::countl_zero(static_cast<uint32_t>(left.lower ^ right.lower));
 		    } else if (left.upper != right.upper) {
-			    common = CountZeros<uint64_t>::Leading(left.upper ^ right.upper);
+			    common = std::countl_zero(left.upper ^ right.upper);
 		    } else {
-			    common = 64 + CountZeros<uint64_t>::Leading(left.lower ^ right.lower);
+			    common = 64 + std::countl_zero(left.lower ^ right.lower);
 		    }
 		    lhs.c_val = static_cast<uint16_t>(std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
 		    return NetworkOf(lhs);
@@ -757,7 +746,7 @@ static void DifferenceFunction(DataChunk &args, ExpressionState &state, Vector &
 		    const uint64_t borrow = left.lower < right.lower ? 1 : 0;
 		    const auto lower = static_cast<int64_t>(left.lower - right.lower);
 		    const uint64_t upper = left.upper - right.upper - borrow;
-		    if (upper != (lower < 0 ? NumericLimits<uint64_t>::Maximum() : 0)) {
+		    if (upper != (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
 			    throw OutOfRangeException("result is out of range");
 		    }
 		    return lower;
@@ -875,7 +864,7 @@ static constexpr data_t INET_SORT_KEY_MALFORMED = 0xFF;
 
 static bool IsInetSortKeyV4(uint8_t ip_type, hugeint_t compat_address) {
 	return ip_type == INET_IP_ADDRESS_V4 && compat_address.upper == 0 &&
-	       compat_address.lower <= NumericLimits<uint32_t>::Maximum();
+	       compat_address.lower <= std::numeric_limits<uint32_t>::max();
 }
 
 static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
@@ -887,7 +876,7 @@ static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
 
 template <class T>
 static data_ptr_t AppendBigEndian(data_ptr_t out, T value) {
-	Store<T>(BSwapIfLE(value), out);
+	absl::big_endian::Store(out, value);
 	return out + sizeof(T);
 }
 
@@ -1032,7 +1021,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 
@@ -1046,7 +1035,7 @@ void RegisterInet(BuiltinFunctions &loader) {
 	loader.AddType("CIDR", cidr_type);
 
 	// Register cast functions
-	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
 	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));

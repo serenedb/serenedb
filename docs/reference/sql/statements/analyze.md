@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/analyze
-title: ANALYZE
+title: "ANALYZE: table statistics in SereneDB"
+sidebar_label: ANALYZE
 description: "ANALYZE in SereneDB: table statistics follow the rows as they are written, so ANALYZE is accepted for PostgreSQL compatibility and does no work."
 sidebar_position: 4
 split: headings

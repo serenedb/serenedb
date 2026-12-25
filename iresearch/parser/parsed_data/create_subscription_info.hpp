@@ -22,10 +22,7 @@ struct SubscriptionRelation {
 	//! Names this relation's initial synchronization in the subscription's shared state
 	idx_t sync_id = 0;
 
-	bool operator==(const SubscriptionRelation &other) const {
-		return schema == other.schema && table == other.table && state == other.state && lsn == other.lsn &&
-		       sync_id == other.sync_id;
-	}
+	bool operator==(const SubscriptionRelation &other) const = default;
 
 	void Serialize(Serializer &serializer) const;
 	static SubscriptionRelation Deserialize(Deserializer &deserializer);

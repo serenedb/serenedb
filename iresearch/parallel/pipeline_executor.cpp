@@ -1,12 +1,13 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
+
+#include <limits>
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 #include <chrono>
@@ -90,7 +91,7 @@ void PipelineExecutor::InitializeOperators() {
 }
 
 void PipelineExecutor::Reset() {
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(context.client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 
 	// Reset execution flags
 	exhausted_source = false;
@@ -349,7 +350,7 @@ SinkNextBatchType PipelineExecutor::NextBatch(OperatorPartitionData next_data, b
 PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode) {
 	D_ASSERT(pipeline.sink);
 	auto &source_chunk = pipeline.operators.empty() ? final_chunk : *intermediate_chunks[0];
-	ExecutionBudget chunk_budget(NumericLimits<idx_t>::Maximum(), mode);
+	ExecutionBudget chunk_budget(std::numeric_limits<idx_t>::max(), mode);
 
 	do {
 		context.client.InterruptCheck();
@@ -473,7 +474,7 @@ PipelineExecuteResult PipelineExecutor::PushExternal(DataChunk &input,
 		context.thread.profiler.EndOperator(&input);
 	}
 
-	ExecutionBudget chunk_budget(NumericLimits<idx_t>::Maximum());
+	ExecutionBudget chunk_budget(std::numeric_limits<idx_t>::max());
 	return PushInputChunk(input, chunk_budget, PipelineInputChunkMode::PUSH_INPUT);
 }
 
@@ -508,7 +509,7 @@ PipelineExecuteResult PipelineExecutor::FinishExternal(optional_idx source_min_b
 		return finish_batch_result;
 	}
 
-	ExecutionBudget chunk_budget(NumericLimits<idx_t>::Maximum());
+	ExecutionBudget chunk_budget(std::numeric_limits<idx_t>::max());
 	exhausted_source = true;
 	exhausted_pipeline = true;
 	return FlushAndFinalize(chunk_budget);
@@ -616,7 +617,7 @@ OperatorResultType PipelineExecutor::ExecutePushInternal(DataChunk &input, Execu
 			if (sink_result == SinkResultType::BLOCKED) {
 				return OperatorResultType::BLOCKED;
 			} else if (sink_result == SinkResultType::FINISHED) {
-				FinishProcessing(NumericLimits<int32_t>::Maximum());
+				FinishProcessing(std::numeric_limits<int32_t>::max());
 				return OperatorResultType::FINISHED;
 			}
 		}

@@ -498,9 +498,8 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	auto result = LogicalComparisonJoin::CreateJoin(context, ref.type, ref.ref_type, std::move(left), std::move(right),
 	                                                std::move(ref.condition));
 	if (ref.type == JoinType::MARK) {
-		auto &join = result->type == LogicalOperatorType::LOGICAL_FILTER ? *result->children[0] : *result;
-		join.Cast<LogicalJoin>().mark_index = ref.mark_index;
-		PlanMarkJoin(join);
+		result->Cast<LogicalJoin>().mark_index = ref.mark_index;
+		PlanMarkJoin(*result);
 	}
 	return result;
 }

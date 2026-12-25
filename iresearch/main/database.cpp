@@ -56,8 +56,7 @@ DBConfig::DBConfig() {
 	secret_manager = std::make_unique<SecretManager>();
 }
 
-DBConfig::~DBConfig() {
-}
+DBConfig::~DBConfig() = default;
 
 DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
 	config.is_user_config = false;
@@ -269,8 +268,7 @@ std::shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
 DuckDB::DuckDB(DatabaseInstance &instance_p) : instance(instance_p.shared_from_this()) {
 }
 
-DuckDB::~DuckDB() {
-}
+DuckDB::~DuckDB() = default;
 
 SecretManager &DatabaseInstance::GetSecretManager() {
 	return *config.secret_manager;

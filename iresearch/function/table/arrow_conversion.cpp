@@ -459,7 +459,7 @@ static void SetVectorString(Vector &vector, idx_t size, char *cdata, T *offsets,
 		auto source_idx = rows[row_idx];
 		auto cptr = cdata + offsets[source_idx];
 		auto str_len = offsets[source_idx + 1] - offsets[source_idx];
-		if (str_len > NumericLimits<uint32_t>::Maximum()) { // LCOV_EXCL_START
+		if (str_len > std::numeric_limits<uint32_t>::max()) { // LCOV_EXCL_START
 			throw ConversionException("Strings over 4GB are not supported");
 		} // LCOV_EXCL_STOP
 		if (utf8 && VerifyUtf8(cptr, str_len, mode, vector, strings[row_idx])) {
@@ -1447,7 +1447,7 @@ template <class T>
 static void SetSelectionVectorLoopWithChecks(SelectionVector &sel, data_ptr_t indices_p, idx_t size) {
 	auto indices = reinterpret_cast<T *>(indices_p);
 	for (idx_t row = 0; row < size; row++) {
-		if (indices[row] > NumericLimits<uint32_t>::Maximum()) {
+		if (indices[row] > std::numeric_limits<uint32_t>::max()) {
 			throw ConversionException("Only indices that fit on an uint32 are supported");
 		}
 		sel.set_index(row, NumericCast<idx_t>(indices[row]));
@@ -1487,7 +1487,7 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 			SetMaskedSelectionVectorLoop<int16_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
 		case LogicalTypeId::UINTEGER:
-			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
+			if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
 				throw ConversionException("Only indices that fit on an uint32 are supported");
 			}
@@ -1497,14 +1497,14 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 			SetMaskedSelectionVectorLoop<int32_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
 		case LogicalTypeId::UBIGINT:
-			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
+			if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
 				throw ConversionException("Only indices that fit on an uint32 are supported");
 			}
 			SetMaskedSelectionVectorLoop<uint64_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
 		case LogicalTypeId::BIGINT:
-			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
+			if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
 				throw ConversionException("Only indices that fit on an uint32 are supported");
 			}
@@ -1536,7 +1536,7 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 			SetSelectionVectorLoop<int32_t>(sel, indices_p, size);
 			break;
 		case LogicalTypeId::UBIGINT:
-			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
+			if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
 				//! We need to check if our indexes fit in a uint32_t
 				SetSelectionVectorLoopWithChecks<uint64_t>(sel, indices_p, size);
 			} else {
@@ -1544,7 +1544,7 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 			}
 			break;
 		case LogicalTypeId::BIGINT:
-			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
+			if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
 				//! We need to check if our indexes fit in a uint32_t
 				SetSelectionVectorLoopWithChecks<int64_t>(sel, indices_p, size);
 			} else {

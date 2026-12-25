@@ -64,8 +64,7 @@ enum class StrTimeSpecifier : uint8_t {
 
 struct StrTimeFormat {
 public:
-	virtual ~StrTimeFormat() {
-	}
+	virtual ~StrTimeFormat() = default;
 
 	DUCKDB_API static std::string ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format);
 
@@ -165,8 +164,8 @@ public:
 	};
 
 public:
-	bool operator!=(const StrpTimeFormat &other) const {
-		return format_specifier != other.format_specifier;
+	bool operator==(const StrpTimeFormat &other) const {
+		return format_specifier == other.format_specifier;
 	}
 	DUCKDB_API static bool TryParse(const std::string &format, const std::string &text, ParseResult &result);
 

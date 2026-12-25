@@ -15,8 +15,7 @@ namespace duckdb {
 PreparedStatementData::PreparedStatementData(StatementType type) : statement_type(type) {
 }
 
-PreparedStatementData::~PreparedStatementData() {
-}
+PreparedStatementData::~PreparedStatementData() = default;
 
 PreparedStatementEntry::PreparedStatementEntry(std::shared_ptr<PreparedStatementData> plan_p)
     : plan(std::move(plan_p)), prepare_time(Timestamp::GetCurrentTimestamp()) {

@@ -20,8 +20,7 @@ namespace duckdb {
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(context) {
 }
 
-PhysicalPlanGenerator::~PhysicalPlanGenerator() {
-}
+PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
 
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(std::unique_ptr<LogicalOperator> op) {
 	auto &plan = ResolveAndPlan(std::move(op));

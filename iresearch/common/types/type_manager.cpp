@@ -108,7 +108,6 @@ TypeManager::TypeManager() {
 	cast_functions = std::make_unique<CastFunctionSet>();
 }
 
-TypeManager::~TypeManager() {
-}
+TypeManager::~TypeManager() = default;
 
 } // namespace duckdb

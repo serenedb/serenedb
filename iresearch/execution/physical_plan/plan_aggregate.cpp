@@ -205,7 +205,7 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 		}
 
 		// bail out on any range bigger than 2^32
-		if (range >= NumericLimits<int32_t>::Maximum()) {
+		if (range >= std::numeric_limits<int32_t>::max()) {
 			return false;
 		}
 

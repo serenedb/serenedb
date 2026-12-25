@@ -19,8 +19,7 @@ public:
 	static BoundWindowExpression &RebindAggregate(ClientContext &client, BoundWindowExpression &wexpr);
 
 	WindowConstantAggregator(BoundWindowExpression &wexpr, WindowSharedExpressions &shared, ClientContext &context);
-	~WindowConstantAggregator() override {
-	}
+	~WindowConstantAggregator() override = default;
 
 	std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &context, idx_t group_count,
 	                                           const ValidityMask &partition_mask) const override;

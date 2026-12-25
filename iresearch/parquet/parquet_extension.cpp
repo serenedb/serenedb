@@ -52,8 +52,8 @@
 #include "iresearch/common/enums/copy_option_mode.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include <absl/synchronization/mutex.h>
+#include <limits>
 #include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -96,7 +96,7 @@ struct ParquetWriteBindData : public TableFunctionData {
 	duckdb_parquet::CompressionCodec::type codec = duckdb_parquet::CompressionCodec::ZSTD;
 	std::vector<std::pair<std::string, std::string>> kv_metadata;
 	idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-	idx_t row_group_size_bytes = NumericLimits<idx_t>::Maximum();
+	idx_t row_group_size_bytes = std::numeric_limits<idx_t>::max();
 
 	//! Encryption configuration
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
@@ -432,7 +432,7 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionC
 // LCOV_EXCL_START
 
 static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(std::abs(compression_level))
+	return compression_level < 0 ? std::numeric_limits<idx_t>::max() - NumericCast<idx_t>(std::abs(compression_level))
 	                             : NumericCast<idx_t>(compression_level);
 }
 
@@ -443,7 +443,7 @@ static int64_t DeserializeCompressionLevel(const optional_idx compression_level)
 	}
 	if (compression_level.GetIndex() > NumericCast<idx_t>(ZStdFileSystem::MaximumCompressionLevel())) {
 		// restore the negative compression level
-		return -NumericCast<int64_t>(NumericLimits<idx_t>::Maximum() - compression_level.GetIndex());
+		return -NumericCast<int64_t>(std::numeric_limits<idx_t>::max() - compression_level.GetIndex());
 	}
 	return NumericCast<int64_t>(compression_level.GetIndex());
 }

@@ -16,11 +16,7 @@ std::unique_ptr<ExtraDropInfo> ExtraDropTriggerInfo::Copy() const {
 ExtraDropSecretInfo::ExtraDropSecretInfo() : ExtraDropInfo(ExtraDropInfoType::SECRET_INFO) {
 }
 
-ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info)
-    : ExtraDropInfo(ExtraDropInfoType::SECRET_INFO) {
-	persist_mode = info.persist_mode;
-	secret_storage = info.secret_storage;
-}
+ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info) = default;
 
 std::unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
 	return std::make_unique<ExtraDropSecretInfo>(*this);

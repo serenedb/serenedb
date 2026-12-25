@@ -345,6 +345,7 @@ constexpr double kOneMinusCos60 = 0.4999999999999999;
 constexpr double kAsinHalf = 0.5235987755982989;
 constexpr double kAcosHalf = 1.0471975511965979;
 constexpr double kAtanOne = 0.7853981633974483;
+constexpr double kTan45 = 0.9999999999999999;
 
 double SinTo30(double x) {
   return std::sin(x * kRadiansPerDegree) / (2 * kSin30);
@@ -370,8 +371,8 @@ double PositiveAcos(double x) {
 
 struct FoldedAngle {
   double angle;
-  bool left = false;
-  bool below = false;
+  double sine_sign;
+  double cosine_sign;
 };
 
 FoldedAngle FoldAngle(double x) {
@@ -382,44 +383,48 @@ FoldedAngle FoldAngle(double x) {
     }
     x = std::fmod(x, 360);
   }
-  FoldedAngle folded{x};
-  if (folded.angle < 0) {
-    folded.angle = -folded.angle;
-    folded.below = true;
-  }
-  if (folded.angle > 180) {
-    folded.angle = 360 - folded.angle;
-    folded.below = !folded.below;
-  }
-  if (folded.angle > 90) {
-    folded.angle = 180 - folded.angle;
-    folded.left = true;
-  }
-  return folded;
+  const auto turned = std::abs(x);
+  const auto half = std::min(turned, 360 - turned);
+  return {.angle = std::min(half, 180 - half),
+          .sine_sign = x * (180 - turned),
+          .cosine_sign = 90 - half};
 }
 
 double SinDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = SinTo90(folded.angle);
-  return folded.below ? -value : value;
+  return std::copysign(SinTo90(folded.angle), folded.sine_sign);
 }
 
 double CosDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = CosTo90(folded.angle);
-  return folded.left ? -value : value;
+  return std::copysign(CosTo90(folded.angle), folded.cosine_sign);
 }
 
-double TanDegrees(double x) {
-  const auto folded = FoldAngle(x);
-  const auto value = SinTo90(folded.angle) / CosTo90(folded.angle);
-  return folded.left != folded.below && value != 0 ? -value : value;
+double InfiniteCotangent(double x) {
+  const auto turned = std::fmod(x, 360);
+  return std::copysign(std::numeric_limits<double>::infinity(),
+                       turned * (90 - std::abs(turned)));
 }
 
-double CotDegrees(double x) {
-  const auto folded = FoldAngle(x);
-  const auto value = CosTo90(folded.angle) / SinTo90(folded.angle);
-  return folded.left != folded.below && value != 0 ? -value : value;
+template<bool Cotangent>
+double TangentDegrees(double x) {
+  auto angle = std::fma(std::rint(x * (1.0 / 180)), -180, x);
+  const bool within_a_quarter = std::abs(angle) <= 90;
+  if (!within_a_quarter) [[unlikely]] {
+    if (std::isinf(x)) {
+      ThrowInputOutOfRange();
+    }
+    angle = std::remainder(x, 180);
+  }
+  const auto size = std::abs(angle);
+  if (Cotangent && size == 0) [[unlikely]] {
+    return InfiniteCotangent(x);
+  }
+  const auto computed = std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
+  const auto tangent = computed == kTan45 ? 1 : computed;
+  const bool is_result = (size <= 45) != Cotangent;
+  const auto value = (is_result ? tangent : 1) / (is_result ? 1 : tangent);
+  return std::copysign(value, angle) + 0.0;
 }
 
 double AsinDegrees(double x) {
@@ -445,14 +450,15 @@ double Atan2Degrees(double y, double x) {
 template<double (*F)(double)>
 void DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<double, double>(args.data[0], result,
-                                                 args.size(), F);
+  duckdb::UnaryExecutor::Execute<double, double>(
+    args.data[0], result, args.size(), [](double x) { return F(x); });
 }
 
 void Atan2DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<double, double, double>(
-    args.data[0], args.data[1], result, args.size(), Atan2Degrees);
+    args.data[0], args.data[1], result, args.size(),
+    [](double y, double x) { return Atan2Degrees(y, x); });
 }
 
 // make_timestamp(year, month, day, hour, min, sec) -> timestamp
@@ -1396,8 +1402,8 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
   for (const auto& [name, function] : {
          InDegrees{"sind", DegreesFunction<SinDegrees>},
          InDegrees{"cosd", DegreesFunction<CosDegrees>},
-         InDegrees{"tand", DegreesFunction<TanDegrees>},
-         InDegrees{"cotd", DegreesFunction<CotDegrees>},
+         InDegrees{"tand", DegreesFunction<TangentDegrees<false>>},
+         InDegrees{"cotd", DegreesFunction<TangentDegrees<true>>},
          InDegrees{"asind", DegreesFunction<AsinDegrees>},
          InDegrees{"acosd", DegreesFunction<AcosDegrees>},
          InDegrees{"atand", DegreesFunction<AtanDegrees>},

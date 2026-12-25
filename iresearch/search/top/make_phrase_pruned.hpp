@@ -38,24 +38,24 @@ template<irs::detail::PhraseMatch M, typename Result, typename Query,
          typename Make>
 Result BuildPrunedPhrase(const Query& query, const Context& ctx, Make&& make) {
   static_assert(M != irs::detail::PhraseMatch::Slop);
-  if (!query.state.boosts.empty() || !query.state.reader) {
-    return {};
+    if (!query.state.boosts.empty() || !query.state.reader) {
+      return {};
+    }
+    const auto record = query.Stats(ScoredOf(ctx));
+    if (!record.stats) {
+      return {};
+    }
+    const irs::detail::ScoreArgs args{.scorer = record.scorer,
+                                      .stats = record.stats,
+                                      .fetcher = &ctx.fetcher,
+                                      .boost = query.Boost()};
+    return irs::detail::BuildPhrase<M, true, false, false>(
+      query, [&]<typename Slots>(auto&&... rest) -> Result {
+        return make.template operator()<Slots>(
+          query.Segment(), *query.state.reader, args, ctx.bounds,
+          std::forward<decltype(rest)>(rest)...);
+      });
   }
-  const auto record = query.Stats(ScoredOf(ctx));
-  if (!record.stats) {
-    return {};
-  }
-  const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                    .stats = record.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = query.Boost()};
-  return irs::detail::BuildPhrase<M, true, false, false>(
-    query, [&]<typename Slots>(auto&&... rest) -> Result {
-      return make.template operator()<Slots>(
-        query.Segment(), *query.state.reader, args, ctx.bounds,
-        std::forward<decltype(rest)>(rest)...);
-    });
-}
 
 template<irs::detail::PhraseMatch M, typename Query>
 Root::ptr PhraseMaker<M, Query>::Pruned(const Query& query,

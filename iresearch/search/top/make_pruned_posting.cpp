@@ -64,16 +64,16 @@ Root::ptr MakePrunedPosting(
       return MakeShape<PrunedPosting, Input, utils::Empty>(
         ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
         segment, own, args);
-    }
-    return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
-      excludes, exclude_filters, nullptr, segment,
-      PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
-      [&]<typename Exclude>(auto&& negated) -> Root::ptr {
-        return MakeShape<PrunedPosting, Input, Exclude>(
-          ctx, std::forward<decltype(negated)>(negated), meta, doc,
-          irs::detail::LayoutOf(own), segment, own, args);
+  }
+  return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
+    excludes, exclude_filters, nullptr, segment,
+    PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
+    [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+          return MakeShape<PrunedPosting, Input, Exclude>(
+            ctx, std::forward<decltype(negated)>(negated), meta, doc,
+            irs::detail::LayoutOf(own), segment, own, args);
       });
-  });
+    });
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,

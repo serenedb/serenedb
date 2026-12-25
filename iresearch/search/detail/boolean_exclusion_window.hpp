@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <cstdint>
 #include <span>
+
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -30,63 +30,11 @@
 
 namespace irs::detail::builder {
 
-template<typename Family, typename P, typename Ctx>
-Result<Family> MakeScoredNegation(
-  std::span<const PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, ScoreMergeType merge, score_t absorbed,
-  const Ctx& ctx) {
-  return BuildNegationWindow<Result<Family>, P>(
-    excludes, exclude_filters, segment,
-    [&]<typename Lead, typename Excludes>(auto&& lead,
-                                          auto&& excluded) -> Result<Family> {
-      return Family::template MakeWindow<Lead, utils::Empty, utils::Empty,
-                                         Excludes>(
-        ctx, merge, Scored{merge, absorbed}, std::forward<decltype(lead)>(lead),
-        std::forward_as_tuple(), std::forward_as_tuple(),
-        std::forward<decltype(excluded)>(excluded));
-    });
-}
-
 template<typename Family, typename Ctx, typename P>
 Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
   const BooleanQuery& query, const Ctx& ctx, ScoreMergeType merge,
   score_t absorbed, uint64_t candidates) {
-  const auto& segment = query.Segment();
-  const std::span must = query.Terms(Occur::Must);
-  const std::span must_filters = query.Queries(Occur::Must);
-  const std::span excludes = query.Terms(Occur::MustNot);
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
   if constexpr (kScoredPlan<Family, Ctx>) {
-    const std::span should = query.Terms(Occur::Should);
-    const std::span should_filters = query.Queries(Occur::Should);
-    std::span<const PostingClause> terms;
-    std::span<const QueryBuilder::ptr> filters;
-    if (must.empty() && must_filters.empty()) {
-      if (should.empty() && should_filters.empty()) {
-        return MakeScoredNegation<Family, P>(excludes, exclude_filters, segment,
-                                             merge, absorbed, ctx);
-      }
-      if (query.MinShouldMatch() != 1) {
-        return {};
-      }
-      terms = should;
-      filters = should_filters;
-    } else if (must.empty() && must_filters.size() == 1 && should.empty() &&
-               should_filters.empty()) {
-      filters = must_filters;
-    } else {
-      return {};
-    }
-    const duckdb::InputFile* doc = nullptr;
-    std::vector<FillNode::ptr> rest;
-    if (!CollectDense(terms, filters, nullptr, doc, rest,
-                      [&](const QueryBuilder& filter) {
-                        return filter.PlanFill(Family::Scoring(ctx), merge);
-                      })) {
-      return {};
-    }
     const auto scoring =
       ScoringOf<Family>(segment, ctx, merge, query.Uniformity(Occur::Should));
     return BuildWindowExcludes<Result<Family>, P>(

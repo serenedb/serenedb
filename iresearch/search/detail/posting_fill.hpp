@@ -66,82 +66,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
-    this->SetFreqLen(has_freq);
-    if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
-      this->SetInline(meta);
-      _len = meta.docs_count;
-      _at = kBlock - _len;
-      _kind = InlineKindOf(meta);
-    }
-  }
-
-  doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    return Walk(
-      min, max,
-      [&](uint32_t offset)
-        IRS_FORCE_INLINE { SetBit(mask[offset / kBits], offset % kBits); },
-      [&](uint32_t lo, uint32_t hi)
-        IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
-      [&] {
-        if (Inside(min, max)) {
-          OrBlock(mask, Origin() - min, _bitset, _words);
-          return;
-        }
-        Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-          mask[w] |= bits;
-        });
-      });
-  }
 
   uint64_t CountIn(doc_id_t min, doc_id_t max,
-                   const uint64_t* IRS_RESTRICT live) {
-    const uint32_t from = min;
-    uint64_t total = 0;
-    Walk(
-      min, max,
-      [&](uint32_t offset) IRS_FORCE_INLINE {
-        const auto bit = from + offset;
-        total += CheckBit(live[bit / kBits], bit % kBits);
-      },
-      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-        total += CountBitRange(live, from + lo, from + hi);
-      },
-      [&] {
-        if (Inside(min, max)) {
-          total += CountBlock(live, Origin(), _bitset, _words);
-          return;
-        }
-        const auto* const head = live + from / kBits;
-        const auto shift = from % kBits;
-        Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-          auto word = head[w] >> shift;
-          if (shift != 0 && (bits >> (kBits - shift)) != 0) {
-            word |= head[w + 1] << (kBits - shift);
-          }
-          total += std::popcount(word & bits);
-        });
-      });
-    return total;
-  }
-
-  doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    return Walk(
-      min, max,
-      [&](uint32_t offset)
-        IRS_FORCE_INLINE { UnsetBit(mask[offset / kBits], offset % kBits); },
-      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-        roaring::internal::bitset_reset_range(mask, lo, hi);
-      },
-      [&] {
-        if (Inside(min, max)) {
-          ClearBlock(mask, Origin() - min, _bitset, _words);
-          return;
-        }
-        Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-          mask[w] &= ~bits;
-        });
-      });
-  }
 
   template<ScoreMergeType M>
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
@@ -150,11 +76,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       Merge<M>(scores[offset], constant);
     });
   }
-
   uint32_t Keep(const doc_id_t* in, uint32_t n, doc_id_t* out) {
     return Sift<true>(in, n, out);
   }
-
   uint32_t Drop(const doc_id_t* in, uint32_t n, doc_id_t* out) {
     return Sift<false>(in, n, out);
   }
@@ -211,10 +135,11 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     return SeekToLeaf(target, [this, end](doc_id_t prev) IRS_FORCE_INLINE {
       if (prev != _last) [[unlikely]] {
         HintUntil(end);
-      }
-      Load(prev);
-    });
   }
+    Load(prev);
+  });
+}
+
 
   IRS_NO_INLINE void HintUntil(doc_id_t end) {
     SDB_ASSERT(_left_in_list != 0 && _walk.Armed() && !_walk.Pending());
@@ -524,5 +449,80 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   Kind _kind = Kind::DocsTail;
   bool _batches = true;
 };
+
+  this->SetFreqLen(has_freq);
+  if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
+    this->SetInline(meta);
+    _len = meta.docs_count;
+    _at = kBlock - _len;
+    _kind = InlineKindOf(meta);
+  }
+}
+
+doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+  return Walk(
+    min, max,
+    [&](uint32_t offset)
+      IRS_FORCE_INLINE { SetBit(mask[offset / kBits], offset % kBits); },
+    [&](uint32_t lo, uint32_t hi)
+      IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
+    [&] {
+      if (Inside(min, max)) {
+        OrBlock(mask, Origin() - min, _bitset, _words);
+        return;
+      }
+      Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+        mask[w] |= bits;
+      });
+    });
+}
+
+                                         const uint64_t* IRS_RESTRICT live) {
+  const uint32_t from = min;
+  uint64_t total = 0;
+  Walk(
+    min, max,
+    [&](uint32_t offset) IRS_FORCE_INLINE {
+      const auto bit = from + offset;
+      total += CheckBit(live[bit / kBits], bit % kBits);
+    },
+    [&](uint32_t lo, uint32_t hi)
+      IRS_FORCE_INLINE { total += CountBitRange(live, from + lo, from + hi); },
+    [&] {
+      if (Inside(min, max)) {
+        total += CountBlock(live, Origin(), _bitset, _words);
+        return;
+      }
+      const auto* const head = live + from / kBits;
+      const auto shift = from % kBits;
+      Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+        auto word = head[w] >> shift;
+        if (shift != 0 && (bits >> (kBits - shift)) != 0) {
+          word |= head[w + 1] << (kBits - shift);
+        }
+        total += std::popcount(word & bits);
+      });
+    });
+  return total;
+}
+
+doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+  return Walk(
+    min, max,
+    [&](uint32_t offset)
+      IRS_FORCE_INLINE { UnsetBit(mask[offset / kBits], offset % kBits); },
+    [&](uint32_t lo, uint32_t hi)
+      IRS_FORCE_INLINE { roaring::internal::bitset_reset_range(mask, lo, hi); },
+    [&] {
+      if (Inside(min, max)) {
+        ClearBlock(mask, Origin() - min, _bitset, _words);
+        return;
+      }
+      Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+        mask[w] &= ~bits;
+      });
+    });
+}
+
 
 }  // namespace irs::detail

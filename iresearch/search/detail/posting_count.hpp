@@ -49,43 +49,45 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               IndexFeatures layout, bool has_score_bounds, bool has_freq) {
-    this->SetFreqLen(has_freq);
-    if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
-      _doc = this->SetInline(meta);
-    }
+                                      IndexFeatures layout,
+                                      bool has_score_bounds, bool has_freq) {
+  this->SetFreqLen(has_freq);
+  if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
+    _doc = this->SetInline(meta);
+  }
+}
+
+doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts) {
+  SDB_ASSERT(min < max);
+
+  if (!this->Start(min, max)) {
+    return _doc;
   }
 
-  doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts) {
-    SDB_ASSERT(min < max);
-
-    if (!this->Start(min, max)) {
-      return _doc;
-    }
-
-    const auto* const end = std::cend(_docs);
-    for (;;) {
+  const auto* const end = std::cend(_docs);
+  for (;;) {
+    if (_left_in_leaf != 0) {
+      const auto* it = ScanNotBelow(end - _left_in_leaf, end, min);
+      while (it != end && *it < max) {
+        const uint32_t offset = *it - min;
+        ++counts[offset];
+        ++it;
+      }
+      _left_in_leaf = end - it;
       if (_left_in_leaf != 0) {
-        const auto* it = ScanNotBelow(end - _left_in_leaf, end, min);
-        while (it != end && *it < max) {
-          const uint32_t offset = *it - min;
-          ++counts[offset];
-          ++it;
-        }
-        _left_in_leaf = end - it;
-        if (_left_in_leaf != 0) {
-          return _doc = *it;
-        }
-      }
-      if (_left_in_list == 0) {
-        return _doc = doc_limits::kEOF;
-      }
-      ReadLeafDelta(_last);
-      if (_last < min) {
-        _left_in_leaf = 0;
+        return _doc = *it;
       }
     }
+    if (_left_in_list == 0) {
+      return _doc = doc_limits::kEOF;
+    }
+    ReadLeafDelta(_last);
+    if (_last < min) {
+      _left_in_leaf = 0;
+    }
   }
+}
 };
+
 
 }  // namespace irs::detail

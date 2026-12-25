@@ -86,4 +86,25 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
   });
 }
 
+
+template<typename P = NoPins>
+BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
+                          doc_id_t docs_count) {
+  SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
+  SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);
+  BitsetStorage bits{docs_count};
+  FillBitset(buckets, doc, docs_count, bits);
+  auto* const words = bits.Words();
+
+  if constexpr (P::template Pinned<MaskedAxis>(false)) {
+    SDB_ASSERT(buckets.masked == nullptr);
+  } else if (buckets.masked != nullptr) {
+    ResolveDocsMask<P>(*buckets.masked, [&]<DocsMaskType Mask>(Mask mask) {
+      mask.Remove(doc_limits::kMin, bits.End(), words);
+    });
+  }
+  bits.Trim();
+  return bits;
+}
+
 }  // namespace irs::detail

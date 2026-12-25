@@ -42,7 +42,7 @@ typename Family::Result DocsMaker<Family, Kind, Query>::Make(
 template<typename Family, typename Kind, typename Query>
 typename Family::Result MakeConstant(const Query& query,
                                      const typename Family::ScoredContext& ctx,
-                                     score_t value) {
+  score_t value) {
   return Build<typename Family::Result, false>(
     Kind{}, query, Family::Interrogations(ctx),
     [&]<typename Slots>(auto&&... args) -> typename Family::Result {

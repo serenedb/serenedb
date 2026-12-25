@@ -150,4 +150,5 @@ class DisjunctionLead {
   doc_id_t _doc = doc_limits::kInvalid;
 };
 
+
 }  // namespace irs::top

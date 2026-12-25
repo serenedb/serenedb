@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <algorithm>
+
 #include <cstdint>
 #include <span>
 #include <tuple>
@@ -41,55 +41,40 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
                                            score_t absorbed) {
   const auto& segment = query.Segment();
   const std::span must = query.Terms(Occur::Must);
-  const std::span must_filters = query.Queries(Occur::Must);
-  const std::span should = query.Terms(Occur::Should);
-  const std::span should_filters = query.Queries(Occur::Should);
-  const std::span excludes = query.Terms(Occur::MustNot);
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  const auto min_match = query.MinShouldMatch();
-  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
-  const bool no_must = must.empty() && must_filters.empty();
-  const uint64_t docs_count = segment.Docs();
-  uint64_t lead = detail::IncludeCandidates(must, must_filters, segment);
-  if (no_must && min_match != 0) {
-    lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
-  }
-  const auto reach = std::max<uint64_t>(
-    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
-  if constexpr (detail::kScores<Scoring>) {
-    if (absorbed == 0 && min_match == 0 && should.empty() &&
-        should_filters.empty() && must.size() == 1 && must_filters.empty() &&
-        detail::ScoresPerDocTerm(must.front())) {
-      const auto& posting = must.front();
-      const auto& own = *posting.state.reader;
-      const auto* const doc = detail::DocOf(own);
-      return Resolve<P>(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
-        return detail::BuildExcludeSideOf<Node::ptr, Input, P>(
-          excludes, exclude_filters, nullptr, segment, reach, lead,
-          [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
-            return MakeSparse<detail::PostingProbeScored<Input>, utils::Empty,
-                              Exclude>(
-              detail::Inherited{},
-              std::forward_as_tuple(
-                posting.state.cookie, doc, segment, own,
-                scoring.recipe.Args(posting.stats, posting.boost)),
-              std::forward_as_tuple(),
-              std::forward<decltype(excluded)>(excluded));
-          });
-      });
     }
-    auto include =
-      MakeIncluded<P>(query, interrogations, scoring, ctx, absorbed);
-    if (!include) {
-      return {};
-    }
-    return detail::BuildExcludeSide<Node::ptr, P>(
-      excludes, exclude_filters, nullptr, segment, reach, lead,
-      [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
-        return MakeSparse<Erased, utils::Empty, Exclude>(
-          detail::Inherited{}, std::forward_as_tuple(std::move(include)),
-          std::forward_as_tuple(), std::forward<decltype(excluded)>(excluded));
+  if (absorbed == 0 && min_match == 0 && should.empty() &&
+      should_filters.empty() && must.size() == 1 && must_filters.empty() &&
+      detail::ScoresPerDocTerm(must.front())) {
+    const auto& posting = must.front();
+    const auto& own = *posting.state.reader;
+    const auto* const doc = detail::DocOf(own);
+    return Resolve<P>(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+      return detail::BuildExcludeSideOf<Node::ptr, Input, P>(
+        excludes, exclude_filters, nullptr, segment, reach, lead,
+        [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
+          return MakeSparse<detail::PostingProbeScored<Input>, utils::Empty,
+                            Exclude>(
+            detail::Inherited{},
+          std::forward_as_tuple(
+            posting.state.cookie, doc, segment, own,
+            scoring.recipe.Args(posting.stats, posting.boost)),
+          std::forward_as_tuple(),
+          std::forward<decltype(excluded)>(excluded));
       });
+  });
+}
+auto include =
+  MakeIncluded<P>(query, interrogations, scoring, ctx, absorbed);
+if (!include) {
+  return {};
+}
+return detail::BuildExcludeSide<Node::ptr, P>(
+  excludes, exclude_filters, nullptr, segment, reach, lead,
+  [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
+    return MakeSparse<Erased, utils::Empty, Exclude>(
+      detail::Inherited{}, std::forward_as_tuple(std::move(include)),
+      std::forward_as_tuple(), std::forward<decltype(excluded)>(excluded));
+    });
   } else {
     Node::ptr optional;
     if (min_match != 0) {
@@ -114,8 +99,6 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
     if (no_must) {
       if (!optional) {
         if (detail::OnlyMask(excludes, exclude_filters)) {
-          return MakeLiveDocs(segment);
-        }
         return excluded.template operator()<AllDocs, utils::Empty>(
           std::forward_as_tuple(segment), std::forward_as_tuple());
       }

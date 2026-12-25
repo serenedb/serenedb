@@ -78,7 +78,7 @@ Result<Family> MakeBitset(const BooleanGroups& groups,
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   return MakeBooleanBitset<Result<Family>, P>(
     groups, segment, Family::BitsetTable(ctx),
-    Family::BitsetSpan(ctx, docs_count));
+                                           Family::BitsetSpan(ctx, docs_count));
 }
 
 template<typename Family, typename Excludes, typename P = NoPins,
@@ -393,10 +393,10 @@ Result BuildNegationWindow(std::span<const Term> terms,
       return make.template operator()<Lead, utils::Empty>(
         std::forward<decltype(lead)>(lead), std::forward_as_tuple());
     }
-    std::vector<FillNode::ptr> nodes;
-    if (!CollectFills(terms, split.rest, nullptr, segment, nodes)) {
-      return {};
-    }
+  std::vector<FillNode::ptr> nodes;
+  if (!CollectFills(terms, split.rest, nullptr, segment, nodes)) {
+    return {};
+  }
     return make.template operator()<Lead, Excludes>(
       std::forward<decltype(lead)>(lead),
       std::forward_as_tuple(
@@ -409,12 +409,12 @@ Result BuildNegationWindow(std::span<const Term> terms,
     split.masked, segment,
     [&] {
       return with_lead.template operator()<fill::AllDocs>(
-        std::forward_as_tuple(segment));
-    },
-    [&]<DocsMaskType Mask>(Mask docs_mask) -> Result {
-      return with_lead.template operator()<fill::LiveDocs<Mask>>(
-        std::forward_as_tuple(std::move(docs_mask),
-                              static_cast<doc_id_t>(segment.Docs())));
+      std::forward_as_tuple(segment));
+  },
+  [&]<DocsMaskType Mask>(Mask docs_mask) -> Result {
+    return with_lead.template operator()<fill::LiveDocs<Mask>>(
+      std::forward_as_tuple(std::move(docs_mask),
+                            static_cast<doc_id_t>(segment.Docs())));
     });
 }
 
@@ -443,17 +443,7 @@ Result<Family> MakeWindowExclusion(
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
-  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  if (terms.size() + filters.size() == 1) {
-    if (HeadIsTerm(terms, filters)) {
-      const ExcludeCosts<PostingClause> costs{
-        exclude_terms, exclude_filters, candidates,
-        candidates,    docs_count,      ExcludeUse::PerDoc};
-      if (!costs.TakesWindowLead(Family::kWindowLeadDrains,
-                                 Family::kSparseLeadCost,
-                                 Family::kWindowLeadRefills, candidates)) {
-        return {};
-      }
+
       const auto& own = FieldOf(terms.front(), nullptr);
       const auto* const doc = DocOf(own);
       const auto& front = CookieOf(terms.front());
@@ -612,42 +602,6 @@ Result<Family> MakeSparseExclusionOf(
     });
 }
 
-template<typename Family, typename Ctx>
-Result<Family> MakeSparseNegation(
-  std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
-  if (OnlyMask(exclude_terms, exclude_filters)) {
-    return MakeWindowNegation<Family>(exclude_terms, exclude_filters, segment,
-                                      ctx);
-  }
-  const auto split = SplitMask(exclude_filters);
-  if (!split.masked) {
-    auto driven = lead::MakeAllDocs(segment);
-    if (!driven) {
-      return {};
-    }
-    return MakeSparseExclusionOf<Family>(
-      std::move(driven), exclude_terms, exclude_filters, segment, candidates,
-      ctx, ScoreMergeType::Noop, utils::Empty{});
-  }
-  return ResolveDocsMask(
-    segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Result<Family> {
-      using Lead = LiveDocs<Mask>;
-      return BuildRestExcludes<Result<Family>, void, false>(
-        ExcludeUse::PerDoc, exclude_terms, split.rest, exclude_filters, nullptr,
-        segment, candidates, candidates, kNoMaskFold,
-        [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
-          return Family::template MakeSparse<Lead, utils::Empty, utils::Empty,
-                                             Exclude>(
-            ctx, ScoreMergeType::Noop, utils::Empty{},
-            std::forward_as_tuple(std::move(docs_mask),
-                                  static_cast<doc_id_t>(segment.Docs())),
-            std::forward_as_tuple(), std::forward_as_tuple(),
-            std::forward<decltype(exclude)>(exclude));
-        });
-    });
-}
 
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeSparseExclusion(

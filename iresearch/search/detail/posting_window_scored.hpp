@@ -62,13 +62,6 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
-    this->MakeScore(segment, field, args);
-    if (!this->OpenList(meta, doc_in, field.meta().index_features,
-                        has_score_bounds)) {
-      _doc = this->SetInline(meta);
-      this->ScoreLeaf(kBlock - meta.docs_count, meta.docs_count);
-    }
-  }
 
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window)
@@ -157,6 +150,15 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
     }
   }
 };
+
+  this->MakeScore(segment, field, args);
+  if (!this->OpenList(meta, doc_in, field.meta().index_features,
+                      has_score_bounds)) {
+    _doc = this->SetInline(meta);
+    this->ScoreLeaf(kBlock - meta.docs_count, meta.docs_count);
+  }
+}
+
 
 template<typename InputType, ScoreMergeType MergeType>
 using PostingCountScored = PostingWindowScored<InputType, MergeType, true>;

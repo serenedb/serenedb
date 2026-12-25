@@ -66,20 +66,19 @@ SeedRest MakeSeedRest(const BooleanQuery& query, const Context& ctx,
   const auto others = OthersOf(should, rare);
   const auto& segment = query.Segment();
   const std::span excludes{&should[rare], 1};
-  auto rest =
-    others.size() == 1
-      ? MakePrunedPosting(others.front(), excludes, {}, segment, ctx)
-      : irs::detail::ResolveExcludePins(
-          std::span<const QueryBuilder::ptr>{}, segment,
-          [&]<typename P> -> Root::ptr {
-            return PrunedDisjunctionMaker<true, irs::detail::PostingClause,
-                                          P>::Make(others, {},
-                                                   query.Uniformity(
-                                                     Occur::Should),
-                                                   nullptr, nullptr, kNoBoost,
-                                                   excludes, {}, segment, ctx,
-                                                   ScoreMergeType::Sum);
-          });
+  auto rest = others.size() == 1
+                ? MakePrunedPosting(others.front(), excludes, {}, segment, ctx)
+                : irs::detail::ResolveExcludePins(
+                    std::span<const QueryBuilder::ptr>{}, segment,
+                    [&]<typename P> -> Root::ptr {
+                      return PrunedDisjunctionMaker<true, irs::detail::PostingClause,
+                                                    P>::Make(others, {},
+                                                             query.Uniformity(
+                                                               Occur::Should),
+                                                             nullptr, nullptr, kNoBoost,
+                                                             excludes, {}, segment, ctx,
+                                                             ScoreMergeType::Sum);
+                    });
   if (rest) {
     return {.root = std::move(rest)};
   }

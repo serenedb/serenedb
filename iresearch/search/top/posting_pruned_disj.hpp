@@ -198,8 +198,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     if (required) {
       cand_docs.resize(out);
       cand_scores.resize(out);
-    }
   }
+}
 
  private:
   void Mask() noexcept {
@@ -257,5 +257,6 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
   doc_id_t _masked_max = doc_limits::kInvalid;
   bool _masked = false;
 };
+
 
 }  // namespace irs::top

@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <algorithm>
+
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
 #include <memory>
@@ -48,7 +48,7 @@ Root::ptr MakeDisjunctionOf(
   Init& init, size_t size, uint64_t postings,
   std::span<const irs::detail::PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, const Context& ctx) {
+                            const SegmentView& segment, const Context& ctx) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (kExcludes) {
     if (!excludes.empty() || !exclude_filters.empty()) {
@@ -56,16 +56,15 @@ Root::ptr MakeDisjunctionOf(
       return irs::detail::BuildBlockExcludes<Root::ptr, P>(
         excludes, exclude_filters, nullptr, segment, candidates, candidates,
         [&]<typename Exclude>(auto&& negated) -> Root::ptr {
-          return irs::detail::MakeRemovable(
-            std::type_identity<Exclude>{},
-            std::forward<decltype(negated)>(negated),
-            [&]<typename Removable>(auto&& args) -> Root::ptr {
-              return MakeShape<PrunedDisjunction, Leaf, Removable>(
-                ctx, size, docs_count, init,
-                std::forward<decltype(args)>(args));
-            });
+      return irs::detail::MakeRemovable(
+        std::type_identity<Exclude>{},
+        std::forward<decltype(negated)>(negated),
+        [&]<typename Removable>(auto&& args) -> Root::ptr {
+          return MakeShape<PrunedDisjunction, Leaf, Removable>(
+            ctx, size, docs_count, init, std::forward<decltype(args)>(args));
         });
-    }
+    });
+}
   }
   return MakeShape<PrunedDisjunction, Leaf, utils::Empty>(
     ctx, size, docs_count, init, std::forward_as_tuple());
@@ -76,53 +75,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
   irs::detail::Terms uniformity, const TermReader* field, const Scorer* scorer,
   score_t boost, std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, const Context& ctx, ScoreMergeType merge,
-  uint32_t min_match) {
-  SDB_ASSERT(terms.size() + filters.size() > 1);
-  SDB_ASSERT(min_match != 0);
-  SDB_ASSERT(kExcludes || (excludes.empty() && exclude_filters.empty()));
-  if (merge != ScoreMergeType::Sum ||
-      uniformity != irs::detail::Terms::Bounded || min_match != 1) {
-    return {};
-  }
-  for (size_t i = 0; i != terms.size(); ++i) {
-    if (!irs::detail::ScoresOf(terms[i], scorer)) {
-      return {};
-    }
-  }
-  SDB_IF_FAILURE("irs::PruningIterator") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
-  if (!filters.empty()) {
-    std::vector<UnionMember::ptr> members;
-    std::vector<uint32_t> costs;
-    members.reserve(terms.size() + filters.size());
-    costs.reserve(terms.size() + filters.size());
-    uint64_t postings = 0;
-    for (size_t i = 0; i != terms.size(); ++i) {
-      const auto posting =
-        irs::detail::ClauseOf(terms[i], field, scorer, boost);
-      const auto& own = *posting.state.reader;
-      const auto* const doc = irs::detail::DocOf(own);
-      members.push_back(Resolve<P>(
-        irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
-          return std::make_unique<TermUnionMember<Input>>(
-            posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
-            posting.Args(&ctx.fetcher));
-        }));
-      costs.push_back(posting.state.cookie.docs_count);
-      postings += costs.back();
-    }
-    for (const auto& filter : filters) {
-      auto member = MakeUnionMember(*filter, ctx);
-      if (!member) {
-        return {};
-      }
-      members.push_back(std::move(member));
-      costs.push_back(filter->EstimateMax());
-      postings += costs.back();
-    }
+
     const auto init = [&](ErasedUnionLeaf& leaf, size_t i) {
       leaf.Reset(std::move(members[i]));
       return costs[i];
@@ -133,6 +86,13 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   const auto& lead = irs::detail::FieldOf(terms.front(), field);
   const auto* const doc = irs::detail::DocOf(lead);
   return Resolve<P>(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
+
+    return MakeDisjunctionOf<kExcludes, Leaf, P>(
+      init, terms.size(), irs::detail::SumDocs(terms), excludes,
+      exclude_filters, segment, ctx);
+  });
+}
+
     using Leaf = PostingPrunedDisj<Input>;
     const auto init = [&](Leaf& leaf, size_t i) {
       const auto posting =
@@ -143,10 +103,5 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
                    segment, own, posting.Args(&ctx.fetcher));
       return posting.state.cookie.docs_count;
     };
-    return MakeDisjunctionOf<kExcludes, Leaf, P>(
-      init, terms.size(), irs::detail::SumDocs(terms), excludes,
-      exclude_filters, segment, ctx);
-  });
-}
 
 }  // namespace irs::top

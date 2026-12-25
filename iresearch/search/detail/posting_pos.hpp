@@ -71,31 +71,11 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
   void Prepare(const PostingMeta& meta, const PostingPositions& positions,
                const duckdb::InputFile* doc_in, IndexFeatures layout,
-               const duckdb::InputFile& pos_in,
-               const duckdb::InputFile* pay_in) {
-    SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));
-    SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
-    _docs_count = meta.docs_count;
-    if (!this->OpenList(meta, doc_in, layout, Bounds)) {
-      this->SetInline(meta);
-    }
-    this->Walk().Position(positions);
-    PreparePositions(_pos, meta, positions, pos_in, pay_in);
-  }
 
   void PreparePositions(Position& pos, const PostingMeta& meta,
                         const PostingPositions& positions,
                         const duckdb::InputFile& pos_in,
                         const duckdb::InputFile* pay_in) {
-    const DocState state{
-      .pos_in = &pos_in,
-      .pay_in = pay_in,
-      .positions = &positions,
-      .freq = meta.freq,
-      .enc_buf = Enc(),
-    };
-    pos.Prepare(state);
-  }
 
   doc_id_t Value() const noexcept { return _doc; }
 
@@ -105,16 +85,6 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
   bool Covers(doc_id_t target) const noexcept { return target <= _last; }
 
-  bool HintSpans(std::span<const DocSpan> spans) {
-    BlockRun runs[kMostSpans];
-    const auto count = this->RunsToHint(spans, runs);
-    if (count == 0) {
-      return false;
-    }
-    this->HintRuns({runs, count});
-    HintPositions({runs, count});
-    return true;
-  }
 
   std::span<const doc_id_t> Upcoming() const noexcept {
     return {std::cend(_docs) - _left_in_leaf, _left_in_leaf};
@@ -132,10 +102,10 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     if constexpr (Bounds) {
       if (_walk.Armed()) {
         return &_walk.Loaded(In());
-      }
-    }
-    return nullptr;
   }
+  }
+  return nullptr;
+}
 
   uint32_t LeafBlock() const noexcept {
     SDB_ASSERT(_left_in_list < _docs_count);
@@ -235,40 +205,74 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   }
 
  private:
-  IRS_NO_INLINE void HintPositions(std::span<const BlockRun> runs) {
-    const auto n = _walk.Index().Size();
-    duckdb::FileRange ranges[kMostSpans];
-    for (size_t i = 0; i != runs.size(); ++i) {
-      const auto start = _walk.PosStart(runs[i].first);
-      const auto end =
-        runs[i].last + 1 < n ? _walk.PosStart(runs[i].last + 1) : start;
-      ranges[i] = {.offset = start,
-                   .size = end - start + duckdb::PageResidency::PAGE_SIZE};
-    }
-    _pos.File().Hint(std::span{ranges, runs.size()});
+  uint32_t _docs_count = 0;
+                                          const duckdb::InputFile& pos_in,
+                                          const duckdb::InputFile* pay_in) {
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));
+  SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
+  _docs_count = meta.docs_count;
+  if (!this->OpenList(meta, doc_in, layout, Bounds)) {
+    this->SetInline(meta);
   }
+  this->Walk().Position(positions);
+  PreparePositions(_pos, meta, positions, pos_in, pay_in);
+}
 
-  IRS_NO_INLINE bool SeekToLeaf(doc_id_t target) {
-    if (target <= _walk.UpperBound()) [[unlikely]] {
-      if (_left_in_list == 0) [[unlikely]] {
-        return false;
-      }
-      ReadLeafDelta(_last);
-      return true;
-    }
+  const DocState state{
+    .pos_in = &pos_in,
+    .pay_in = pay_in,
+    .positions = &positions,
+    .freq = meta.freq,
+    .enc_buf = Enc(),
+  };
+  pos.Prepare(state);
+}
 
-    _left_in_list = _walk.Seek(target, In());
+bool HintSpans(std::span<const DocSpan> spans) {
+  BlockRun runs[kMostSpans];
+  const auto count = this->RunsToHint(spans, runs);
+  if (count == 0) {
+    return false;
+  }
+  this->HintRuns({runs, count});
+  HintPositions({runs, count});
+  return true;
+}
+
+  IRS_NO_INLINE void HintPositions(std::span<const BlockRun> runs) {
+  const auto n = _walk.Index().Size();
+  duckdb::FileRange ranges[kMostSpans];
+  for (size_t i = 0; i != runs.size(); ++i) {
+    const auto start = _walk.PosStart(runs[i].first);
+    const auto end =
+      runs[i].last + 1 < n ? _walk.PosStart(runs[i].last + 1) : start;
+    ranges[i] = {.offset = start,
+                 .size = end - start + duckdb::PageResidency::PAGE_SIZE};
+  }
+  _pos.File().Hint(std::span{ranges, runs.size()});
+}
+
+IRS_NO_INLINE bool SeekToLeaf(doc_id_t target) {
+  if (target <= _walk.UpperBound()) [[unlikely]] {
     if (_left_in_list == 0) [[unlikely]] {
       return false;
     }
-    const auto last = this->SeekLanding();
-    _pos.Prepare(last);
-    ReadLeafDelta(last.doc);
+    ReadLeafDelta(_last);
     return true;
   }
 
+  _left_in_list = _walk.Seek(target, In());
+  if (_left_in_list == 0) [[unlikely]] {
+    return false;
+  }
+  const auto last = this->SeekLanding();
+  _pos.Prepare(last);
+  ReadLeafDelta(last.doc);
+  return true;
+}
+
   Position _pos;
-  uint32_t _docs_count = 0;
 };
+
 
 }  // namespace irs::detail

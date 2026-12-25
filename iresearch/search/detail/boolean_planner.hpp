@@ -56,6 +56,7 @@
 
 namespace irs::detail::builder {
 
+
 template<typename Family, typename Ctx, typename P>
 struct RequiredMaker {
   static Result<Family> Make(std::span<const PostingClause> must,
@@ -97,6 +98,144 @@ Result<Family> MakeExclusion(const BooleanQuery& query, const Ctx& ctx,
                                 query, ctx, merge, absorbed);
                             });
 }
+
+     template<bool kExcludes, typename Term, typename P = NoPins>
+     struct PrunedDisjunctionMaker {
+       static Root::ptr Make(std::span<const Term> terms,
+                             std::span<const QueryBuilder::ptr> filters,
+                             irs::detail::Terms uniformity, const TermReader* field,
+                             const Scorer* scorer, score_t boost,
+                             std::span<const irs::detail::PostingClause> excludes,
+                             std::span<const QueryBuilder::ptr> exclude_filters,
+                             const SegmentView& segment, const Context& ctx,
+                             ScoreMergeType merge, uint32_t min_match = 1);
+
+template<typename Family, typename Ctx>
+Result<Family> MakeSparseNegation(
+  std::span<const PostingClause> exclude_terms,
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
+  if (OnlyMask(exclude_terms, exclude_filters)) {
+    return MakeWindowNegation<Family>(exclude_terms, exclude_filters, segment,
+                                      ctx);
+  }
+  const auto split = SplitMask(exclude_filters);
+  if (!split.masked) {
+    auto driven = lead::MakeAllDocs(segment);
+    if (!driven) {
+      return {};
+    }
+    return MakeSparseExclusionOf<Family>(
+      std::move(driven), exclude_terms, exclude_filters, segment, candidates,
+      ctx, ScoreMergeType::Noop, utils::Empty{});
+  }
+  return ResolveDocsMask(
+    segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Result<Family> {
+      using Lead = LiveDocs<Mask>;
+      return BuildRestExcludes<Result<Family>, void, false>(
+        ExcludeUse::PerDoc, exclude_terms, split.rest, exclude_filters, nullptr,
+        segment, candidates, candidates, kNoMaskFold,
+        [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
+          return Family::template MakeSparse<Lead, utils::Empty, utils::Empty,
+                                             Exclude>(
+          ctx, ScoreMergeType::Noop, utils::Empty{},
+          std::forward_as_tuple(std::move(docs_mask),
+                                static_cast<doc_id_t>(segment.Docs())),
+          std::forward_as_tuple(), std::forward_as_tuple(),
+          std::forward<decltype(exclude)>(exclude));
+      });
+    });
+}
+
+  const auto& segment = query.Segment();
+  const std::span must = query.Terms(Occur::Must);
+  const std::span must_filters = query.Queries(Occur::Must);
+  const std::span excludes = query.Terms(Occur::MustNot);
+  const std::span exclude_filters = query.Queries(Occur::MustNot);
+  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
+    const std::span should = query.Terms(Occur::Should);
+    const std::span should_filters = query.Queries(Occur::Should);
+    std::span<const PostingClause> terms;
+    std::span<const QueryBuilder::ptr> filters;
+    if (must.empty() && must_filters.empty()) {
+      if (should.empty() && should_filters.empty()) {
+        return MakeScoredNegation<Family, P>(excludes, exclude_filters, segment,
+                                             merge, absorbed, ctx);
+      }
+      if (query.MinShouldMatch() != 1) {
+        return {};
+      }
+      terms = should;
+      filters = should_filters;
+    } else if (must.empty() && must_filters.size() == 1 && should.empty() &&
+               should_filters.empty()) {
+      filters = must_filters;
+    } else {
+      return {};
+    }
+    const duckdb::InputFile* doc = nullptr;
+    std::vector<FillNode::ptr> rest;
+    if (!CollectDense(terms, filters, nullptr, doc, rest,
+                      [&](const QueryBuilder& filter) {
+                        return filter.PlanFill(Family::Scoring(ctx), merge);
+                      })) {
+      return {};
+    }
+    const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+    if (terms.size() + filters.size() == 1) {
+      if (HeadIsTerm(terms, filters)) {
+        const ExcludeCosts<PostingClause> costs{
+          exclude_terms, exclude_filters, candidates,
+                               candidates, docs_count,      ExcludeUse::PerDoc};
+      if (!costs.TakesWindowLead(Family::kWindowLeadDrains,
+                                 Family::kSparseLeadCost,
+                                 Family::kWindowLeadRefills, candidates)) {
+        return {};
+      }
+  const auto& segment = query.Segment();
+  const std::span must = query.Terms(Occur::Must);
+  const std::span must_filters = query.Queries(Occur::Must);
+  const std::span should = query.Terms(Occur::Should);
+  const std::span should_filters = query.Queries(Occur::Should);
+  const std::span excludes = query.Terms(Occur::MustNot);
+  const std::span exclude_filters = query.Queries(Occur::MustNot);
+  const auto min_match = query.MinShouldMatch();
+  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
+  const bool no_must = must.empty() && must_filters.empty();
+  auto candidates = IncludeCandidates(must, must_filters, segment);
+  if (no_must && min_match != 0) {
+    candidates = std::min(candidates, LeadCandidates(should, should_filters));
+    if constexpr (Family::kRoot) {
+      if (auto windowed = ExclusionWindowMaker<Family, Ctx, P>::Make(
+            query, ctx, merge, absorbed, candidates)) {
+        return windowed;
+      }
+    }
+    if (absorbed == 0 && should.empty() && should_filters.empty() &&
+        must.size() == 1 && must_filters.empty() &&
+        ScoresPerDocTerm(must.front())) {
+    if (no_must) {
+      if constexpr (requires {
+                      Family::MakeNegation(query, segment, candidates, ctx);
+                    }) {
+        return Family::MakeNegation(query, segment, candidates, ctx);
+      } else {
+        return NegationMaker<Family, Ctx>::Make(excludes, exclude_filters,
+                                                segment, candidates, ctx);
+      }
+    }
+    if (auto folded =
+          MakeBitset<Family, P>({.must = must,
+                                          .must_filters = must_filters,
+                                          .must_not = excludes,
+                                          .must_not_filters = exclude_filters},
+                                         segment, ctx)) {
+      return folded;
+    }
+    if (auto windowed = ExclusionWindowMaker<Family, Ctx, P>::Make(
+          query, ctx, merge, absorbed, candidates)) {
+      return windowed;
+    }
 
 template<typename Family, typename Ctx>
 Result<Family> Make(const BooleanQuery& query, const Ctx& ctx,

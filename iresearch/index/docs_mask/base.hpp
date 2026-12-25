@@ -109,20 +109,6 @@ class DocsMaskBase {
   }
 
   void Remove(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
-              score_t* IRS_RESTRICT scores, score_t reset) noexcept {
-    if (Self().Probe(min) >= max) {
-      return;
-    }
-    uint64_t dead[detail::kWindowWords];
-    const auto count = DeadWords<false>(min, max, dead);
-    for (size_t w = 0; w != count; ++w) {
-      const auto cleared = words[w] & dead[w];
-      words[w] &= ~dead[w];
-      ForEachSetBit(cleared, [&](uint32_t bit) IRS_FORCE_INLINE {
-        scores[w * 64 + bit] = reset;
-      });
-    }
-  }
 
   template<bool kPadTail>
   size_t DeadWords(doc_id_t min, doc_id_t max,
@@ -150,30 +136,48 @@ class DocsMaskBase {
     return Refill(doc);
   }
 
-  IRS_NO_INLINE doc_id_t Refill(doc_id_t doc) noexcept {
-    if (doc_limits::eof(doc)) {
-      return doc;
-    }
-    const auto span = Self().NextMasked(doc);
-    SDB_ASSERT(doc <= span.first);
-    SDB_ASSERT(span.first < span.last || doc_limits::eof(span.first));
-    _from = doc;
-    _lo = span.first;
-    _hi = span.last;
-    _gap = span.first - doc;
-    _span = span.last - doc;
-    return span.first;
-  }
 
   IRS_FORCE_INLINE Derived& Self() noexcept {
     return static_cast<Derived&>(*this);
   }
 
+  uint32_t _span = 0;
+                                   score_t* IRS_RESTRICT scores,
+                                   score_t reset) noexcept {
+  if (Self().Probe(min) >= max) {
+    return;
+  }
+  uint64_t dead[detail::kWindowWords];
+  const auto count = DeadWords<false>(min, max, dead);
+  for (size_t w = 0; w != count; ++w) {
+    const auto cleared = words[w] & dead[w];
+    words[w] &= ~dead[w];
+    ForEachSetBit(cleared, [&](uint32_t bit) IRS_FORCE_INLINE {
+      scores[w * 64 + bit] = reset;
+    });
+  }
+}
+
+IRS_NO_INLINE doc_id_t Refill(doc_id_t doc) noexcept {
+  if (doc_limits::eof(doc)) {
+    return doc;
+  }
+  const auto span = Self().NextMasked(doc);
+  SDB_ASSERT(doc <= span.first);
+  SDB_ASSERT(span.first < span.last || doc_limits::eof(span.first));
+  _from = doc;
+  _lo = span.first;
+  _hi = span.last;
+  _gap = span.first - doc;
+  _span = span.last - doc;
+  return span.first;
+}
+
   doc_id_t _from = 0;
   doc_id_t _lo = 0;
   doc_id_t _hi = 0;
   uint32_t _gap = 0;
-  uint32_t _span = 0;
+
 };
 
 }  // namespace irs

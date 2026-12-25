@@ -304,6 +304,7 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   const uint64_t* _words = docs_mask::kNoWords;
 };
 
+
 using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 
 template<typename P, typename Make>

@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <absl/algorithm/container.h>
 
 #include <bit>
@@ -91,7 +90,7 @@ class ConjunctionLeaves {
         SortBy(
           Order{size, [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
           estimate),
-        make, emit} {}
+                        make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;
   ConjunctionLeaves& operator=(ConjunctionLeaves&&) = delete;
@@ -131,7 +130,6 @@ class ConjunctionLeaves {
   Leaf& Lead() noexcept { return _leaves.front(); }
 
  private:
-  using Order = containers::Fixed<uint32_t, N>;
 
   template<typename Estimate>
   static const Order& SortBy(Order&& order, Estimate& estimate) {
@@ -140,6 +138,7 @@ class ConjunctionLeaves {
     });
     return order;
   }
+  using Order = containers::Fixed<uint32_t, N>;
 
   template<typename Make, typename Emit>
   ConjunctionLeaves(const Order& order, Make& make, Emit& emit)

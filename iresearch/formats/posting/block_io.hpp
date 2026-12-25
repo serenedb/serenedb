@@ -64,45 +64,6 @@ struct Encoded {
 };
 
 template<typename InputType, typename Prefix, typename Size>
-const byte_type* FetchStraddling(InputType& in, uint32_t* buf, Prefix&& prefix,
-                                 Size&& size) {
-  SDB_ASSERT(buf != nullptr);
-  auto* const data = reinterpret_cast<byte_type*>(buf);
-  data[0] = in.template Read<byte_type>();
-  data[1] = 0;
-  data[2] = 0;
-  const uint32_t head = prefix(data[0]);
-  if (head > 1) {
-    in.ReadData(data + 1, head - 1);
-  }
-  const uint32_t total = size(data);
-  SDB_ASSERT(head <= total && total <= block_codec::kMaxBlockBytes);
-  if (total > head) {
-    in.ReadData(data + head, total - head);
-  }
-  std::memset(data + total, 0, block_codec::kInSlack);
-  return data;
-}
-
-template<typename InputType, typename Prefix>
-const byte_type* PeekHeader(InputType& in, Prefix& prefix) {
-  const auto* const token = in.Peek(1);
-  return token ? in.Peek(std::max<uint32_t>(prefix(token[0]), 3)) : nullptr;
-}
-
-template<typename InputType, typename Prefix, typename Size>
-IRS_NO_INLINE Encoded<InputType> BeginShort(InputType& in, uint32_t* buf,
-                                            Prefix prefix, Size size) {
-  if (const auto* const header = PeekHeader(in, prefix)) {
-    if (const auto* const block =
-          in.Peek(size(header) + block_codec::kInSlack)) {
-      return {block, &in};
-    }
-  }
-  return {FetchStraddling(in, buf, prefix, size), nullptr};
-}
-
-template<typename InputType, typename Prefix, typename Size>
 IRS_FORCE_INLINE Encoded<InputType> Begin(InputType& in, uint32_t* buf,
                                           Prefix&& prefix, Size&& size) {
   if constexpr (InputType::CONTIGUOUS) {
@@ -134,18 +95,6 @@ IRS_FORCE_INLINE void End(Encoded<InputType> encoded,
   if (encoded.in) {
     encoded.in->Consume(static_cast<uint64_t>(end - encoded.begin));
   }
-}
-
-template<typename InputType, typename Prefix, typename Size>
-IRS_NO_INLINE void PassShort(InputType& in, Prefix prefix, Size size) {
-  if (const auto* const header = PeekHeader(in, prefix)) {
-    if (const auto total = size(header); in.Peek(total)) {
-      in.Consume(total);
-      return;
-    }
-  }
-  uint32_t buf[kEncWords];
-  FetchStraddling(in, buf, prefix, size);
 }
 
 template<typename InputType, typename Prefix, typename Size>
@@ -424,7 +373,7 @@ IRS_FORCE_INLINE void SkipTail(uint32_t len, InputType& in) {
   if (len == kBlock) {
     SkipBlock(in);
     return;
-  }
+}
   Pass(
     in, [](uint32_t token) { return Codec::ValuesPrefix(token); },
     [len](const byte_type* p) { return Codec::ValuesTailSize(p, len); });

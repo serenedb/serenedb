@@ -117,30 +117,30 @@ class PhraseSlots {
               Args&&... args)
     : _matcher{terms.metas.size(), std::forward<Args>(args)...},
       _repeats{terms.repeats.size()},
-      _leaves{terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
-              [&](uint32_t j) { return terms.metas[j].docs_count; },
-              [&](uint32_t j) {
-                return std::forward_as_tuple(terms.metas[j], terms.positions[j],
-                                             doc_in, layout, pos_in, pay_in);
-              },
-              [&](uint32_t j, Leaf& leaf) {
-                _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
-                if constexpr (kRepeats) {
-                  for (size_t i = 0; i != terms.repeats.size(); ++i) {
-                    const auto [slot, first, rank] = terms.repeats[i];
-                    if (first != j) {
-                      continue;
-                    }
-                    auto& repeat = _repeats[i];
-                    leaf.PreparePositions(repeat.pos, terms.metas[slot],
-                                          terms.positions[slot], pos_in,
-                                          pay_in);
-                    repeat.lead = &leaf.Positions();
-                    repeat.rank = rank;
-                    _matcher.Position(slot) = {&repeat.pos, intervals[slot]};
-                  }
-                }
-              }} {
+      _leaves{
+        terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
+        [&](uint32_t j) { return terms.metas[j].docs_count; },
+        [&](uint32_t j) {
+          return std::forward_as_tuple(terms.metas[j], terms.positions[j],
+                                       doc_in, layout, pos_in, pay_in);
+        },
+        [&](uint32_t j, Leaf& leaf) {
+          _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
+          if constexpr (kRepeats) {
+            for (size_t i = 0; i != terms.repeats.size(); ++i) {
+              const auto [slot, first, rank] = terms.repeats[i];
+              if (first != j) {
+                continue;
+              }
+              auto& repeat = _repeats[i];
+              leaf.PreparePositions(repeat.pos, terms.metas[slot],
+                                    terms.positions[slot], pos_in, pay_in);
+              repeat.lead = &leaf.Positions();
+              repeat.rank = rank;
+              _matcher.Position(slot) = {&repeat.pos, intervals[slot]};
+            }
+          }
+        }} {
     static_assert(!kVariadic);
     SDB_ASSERT(terms.metas.size() == intervals.size());
     SDB_ASSERT(terms.metas.size() > 1);

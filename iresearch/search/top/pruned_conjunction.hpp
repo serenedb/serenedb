@@ -41,12 +41,6 @@
 
 namespace irs::top {
 
-enum class Walks : uint8_t {
-  Never,
-  Learned,
-  Always,
-};
-
 template<typename Lead, typename Others, typename Joined, typename Excludes,
          typename Table>
 class PrunedConjunction : public Root {

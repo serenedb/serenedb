@@ -49,14 +49,6 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                const SegmentView& segment, const TermReader& field,
-               const ScoreArgs& args) {
-    SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
-    this->SetRecipe(segment, field, args);
-    if (!this->OpenList(meta, doc_in, field.meta().index_features,
-                        field.HasScoreBounds())) {
-      this->SetInline(meta);
-    }
-  }
 
   ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
 
@@ -64,5 +56,15 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
     _gather.data[slot] = _freqs.data[kBlock - _left_in_leaf - 1];
   }
 };
+
+                                           const ScoreArgs& args) {
+  SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
+  this->SetRecipe(segment, field, args);
+  if (!this->OpenList(meta, doc_in, field.meta().index_features,
+                      field.HasScoreBounds())) {
+    this->SetInline(meta);
+  }
+}
+
 
 }  // namespace irs::detail

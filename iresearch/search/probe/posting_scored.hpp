@@ -58,15 +58,6 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                const SegmentView& segment, const TermReader& field,
-               const ScoreArgs& args) {
-    SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
-    this->SetRecipe(segment, field, args);
-    if (!this->OpenList(meta, doc_in, field.meta().index_features,
-                        field.HasScoreBounds())) {
-      this->SetInline(meta);
-      _leaf.Inline(meta.docs_count, InlineKindOf(meta));
-    }
-  }
 
   ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
 
@@ -94,42 +85,54 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
     return _doc = _leaf.Find(std::begin(_docs), _cursor.base, target);
   }
 
-  ScoreMask Hits(const doc_id_t* IRS_RESTRICT targets, uint32_t n) {
-    SDB_ASSERT(n != 0 && n <= kScoreBlock);
-    SDB_ASSERT(std::is_sorted(targets, targets + kScoreBlock));
-    ScoreMask hits = 0;
-    uint32_t index[kScoreBlock];
-    for (auto i = CountLess<kScoreBlock>(targets, _doc); i < n;) {
-      if (_last < targets[i] && !ReadTo(targets[i])) [[unlikely]] {
-        _doc = doc_limits::kEOF;
-        break;
-      }
-      const auto end = CountLess<kScoreBlock>(targets, _last + 1);
-      SDB_ASSERT(i < end && end <= n);
-      ScoreMask found = 0;
-      _doc = _leaf.template Match<kScoreBlock>(std::begin(_docs), _cursor.base,
-                                               targets, i, end, found, index);
-      ForEachSetBit(found, [&](uint32_t j) IRS_FORCE_INLINE {
-        _gather.data[j] = _freqs.data[index[j]];
-      });
-      hits |= found;
-      i = end;
-    }
-    return hits;
-  }
-
- private:
   void ReadLeaf(doc_id_t prev) {
     const auto read = ReadLeafFill(prev);
     _leaf.Reset(read.leaf, read.bitset, read.len);
   }
 
+
+  MaskedLeaf _leaf;
+                                            const ScoreArgs& args) {
+  SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
+  this->SetRecipe(segment, field, args);
+  if (!this->OpenList(meta, doc_in, field.meta().index_features,
+                      field.HasScoreBounds())) {
+    this->SetInline(meta);
+    _leaf.Inline(meta.docs_count, InlineKindOf(meta));
+  }
+}
+
+ScoreMask Hits(const doc_id_t* IRS_RESTRICT targets, uint32_t n) {
+  SDB_ASSERT(n != 0 && n <= kScoreBlock);
+  SDB_ASSERT(std::is_sorted(targets, targets + kScoreBlock));
+  ScoreMask hits = 0;
+  uint32_t index[kScoreBlock];
+  for (auto i = CountLess<kScoreBlock>(targets, _doc); i < n;) {
+    if (_last < targets[i] && !ReadTo(targets[i])) [[unlikely]] {
+      _doc = doc_limits::kEOF;
+      break;
+    }
+    const auto end = CountLess<kScoreBlock>(targets, _last + 1);
+    SDB_ASSERT(i < end && end <= n);
+    ScoreMask found = 0;
+    _doc = _leaf.template Match<kScoreBlock>(std::begin(_docs), _cursor.base,
+                                             targets, i, end, found, index);
+    ForEachSetBit(found, [&](uint32_t j) IRS_FORCE_INLINE {
+      _gather.data[j] = _freqs.data[index[j]];
+    });
+    hits |= found;
+    i = end;
+  }
+  return hits;
+}
+
+ private:
+
   IRS_FORCE_INLINE bool ReadTo(doc_id_t target) {
     return SeekToLeaf(
       target, [this](doc_id_t prev) IRS_FORCE_INLINE { ReadLeaf(prev); });
-  }
-
-  MaskedLeaf _leaf;
+}
 };
+
 
 }  // namespace irs::detail

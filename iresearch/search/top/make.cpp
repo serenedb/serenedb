@@ -143,14 +143,14 @@ Root::ptr MakeAnyPhrase(const Query& query, const Context& ctx) {
   return Resolve<irs::detail::PhraseMatchAxis>(
     query, [&]<irs::detail::PhraseMatch M> -> Root::ptr {
       if constexpr (M != irs::detail::PhraseMatch::Slop) {
-        if (ctx.prune) {
-          if (auto pruned = PhraseMaker<M, Query>::Pruned(query, ctx)) {
-            return pruned;
-          }
+      if (ctx.prune) {
+        if (auto pruned = PhraseMaker<M, Query>::Pruned(query, ctx)) {
+          return pruned;
         }
       }
-      return irs::detail::ScoredMaker<Family, irs::detail::PhraseKind<M>,
-                                      Query>::Make(query, ctx);
+    }
+    return irs::detail::ScoredMaker<Family, irs::detail::PhraseKind<M>,
+                                    Query>::Make(query, ctx);
     });
 }
 
@@ -219,6 +219,7 @@ UnionMember::ptr MakeUnionMember(const QueryBuilder& query,
   }
   return ProfileMember<ProfiledMember>(query, std::move(member));
 }
+
 
 PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
                                         const Context& ctx) {
@@ -290,7 +291,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
           PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
             terms, {}, irs::detail::UniformityOf(*field, scorer), field, scorer,
             query.Boost(), {}, {}, query.Segment(), ctx, ScoreMergeType::Sum)) {
-      return pruned;
+        return pruned;
     }
   }
   return irs::detail::MakeQuery<Family>(query, ctx);

@@ -77,7 +77,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   void ForEachDocs(doc_id_t max, Visitor&& visit) {
     Base::ForEachBlock(max, [&](doc_id_t* docs, uint32_t len) IRS_FORCE_INLINE {
       visit(docs, _freqs.data + (docs - std::begin(_docs)), len);
-    });
+      });
   }
 
   doc_id_t SpanLast(uint32_t blocks) {
@@ -116,7 +116,8 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   }
 
   template<typename Visitor>
-  void ForEachCompetitiveBlock(doc_id_t max, score_t required,
+  void ForEachCompetitiveBlock(
+    doc_id_t max, score_t required,
                                Visitor&& visit) {
     const auto least = LeastFreq(required);
     if (least == 1) {
@@ -222,5 +223,6 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   uint32_t _least_freq = 1;
   uint32_t _most_freq = 0;
 };
+
 
 }  // namespace irs::top

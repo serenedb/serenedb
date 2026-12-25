@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <absl/functional/function_ref.h>
 
 #include <memory>
@@ -105,11 +104,11 @@ class TermUnionMember : public UnionMember {
     T* data;
     uint32_t count;
 
+
     uint32_t size() const noexcept { return count; }
     void resize(uint32_t n) noexcept { count = n; }
     T& operator[](uint32_t i) const noexcept { return data[i]; }
   };
-
   PostingPrunedDisj<Input> _leaf;
 };
 

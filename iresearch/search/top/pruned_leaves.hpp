@@ -49,6 +49,7 @@ struct LeafHits {
   ABSL_CACHELINE_ALIGNED score_t scores[doc_limits::kBlockSize];
 };
 
+
 template<typename Leaf, size_t N = 0>
 class PrunedLeaves {
  public:
@@ -368,8 +369,8 @@ class PrunedLeaves {
   irs::containers::Fixed<Leaf, N> _leaves;
   irs::containers::Fixed<ScoreFunction, N> _scorers;
   irs::containers::Fixed<score_t, N> _remaining;
-  irs::containers::Fixed<score_t, N> _suffix;
   irs::containers::Fixed<uint32_t, N> _order;
+  irs::containers::Fixed<score_t, N> _suffix;
   irs::containers::Fixed<uint32_t, N> _required{_leaves.size()};
   irs::containers::Fixed<ScoreMask, N> _held{_leaves.size()};
   irs::containers::Fixed<std::array<score_t, kScoreBlock>, N> _rows{

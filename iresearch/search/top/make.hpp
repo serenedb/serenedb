@@ -81,6 +81,7 @@ struct PhraseMaker {
 
 UnionMember::ptr MakeUnionMember(const QueryBuilder& query, const Context& ctx);
 
+
 PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
                                         const Context& ctx);
 
@@ -110,15 +111,31 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            const SegmentView& segment, const Context& ctx,
                            ScoreMergeType merge);
 
+    static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
+                          std::span<const QueryBuilder::ptr> filters,
+                          irs::detail::Terms uniformity,
+                          std::span<const irs::detail::PostingClause> excludes,
+                          std::span<const QueryBuilder::ptr> exclude_filters,
+                          const SegmentView& segment, const Context& ctx,
+                          ScoreMergeType merge);
+
+enum class Walks : uint8_t {
+  Never,
+  Learned,
+  Always,
+};
+
+  std::span<const irs::detail::PostingClause> terms;
+};
+
 template<typename P>
 struct PrunedConjunctionMaker {
-  static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
-                        std::span<const QueryBuilder::ptr> filters,
-                        irs::detail::Terms uniformity,
-                        std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SegmentView& segment, const Context& ctx,
-                        ScoreMergeType merge);
+
+struct NestedClause {
+  uint64_t docs = 0;
+  const QueryBuilder* constant = nullptr;
+  const QueryBuilder* phrase = nullptr;
+  score_t bound = 0;
 };
 
 template<typename P>
@@ -131,16 +148,6 @@ struct NestedPrunedConjunctionMaker {
                         ScoreMergeType merge);
 };
 
-template<bool kExcludes, typename Term, typename P = NoPins>
-struct PrunedDisjunctionMaker {
-  static Root::ptr Make(std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters,
-                        irs::detail::Terms uniformity, const TermReader* field,
-                        const Scorer* scorer, score_t boost,
-                        std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SegmentView& segment, const Context& ctx,
-                        ScoreMergeType merge, uint32_t min_match = 1);
 };
 
 }  // namespace irs::top

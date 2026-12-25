@@ -128,12 +128,12 @@ Node::ptr MakeConjunction(std::span<const detail::PostingClause> terms,
                       filters.front().get(), interrogations);
   }
   return BuildMusts<P>(terms, filters, segment, interrogations, scoring, ctx,
-                       [&]<typename Musts>(auto&& musts) -> Node::ptr {
-                         return MakeSparse<Musts, utils::Empty, utils::Empty>(
-                           detail::ScoreOf(scoring, absorbed),
-                           std::forward<decltype(musts)>(musts),
-                           std::forward_as_tuple(), std::forward_as_tuple());
-                       });
+                    [&]<typename Musts>(auto&& musts) -> Node::ptr {
+                      return MakeSparse<Musts, utils::Empty, utils::Empty>(
+                        detail::ScoreOf(scoring, absorbed),
+                        std::forward<decltype(musts)>(musts),
+                        std::forward_as_tuple(), std::forward_as_tuple());
+                    });
 }
 
 template<typename P = NoPins, typename Scoring>
@@ -150,7 +150,7 @@ Node::ptr MakeRequired(const BooleanQuery& query, uint64_t interrogations,
     WithUniformity(scoring, query.Uniformity(Occur::Must));
   if (min_match == 0) {
     return MakeConjunction<P>(must, must_filters, segment, interrogations,
-                              must_scoring, ctx, absorbed);
+                           must_scoring, ctx, absorbed);
   }
   const auto should_scoring =
     WithUniformity(scoring, query.Uniformity(Occur::Should));
@@ -169,17 +169,18 @@ Node::ptr MakeRequired(const BooleanQuery& query, uint64_t interrogations,
   return BuildMusts<P>(
     must, must_filters, segment, interrogations, must_scoring, ctx,
     [&]<typename Musts>(auto&& musts) -> Node::ptr {
-      return MakeSparse<Musts, Erased, utils::Empty>(
-        detail::ScoreOf(scoring, absorbed),
-        std::forward<decltype(musts)>(musts),
-        std::forward_as_tuple(std::move(held)), std::forward_as_tuple());
-    });
+                      return MakeSparse<Musts, Erased, utils::Empty>(
+                        detail::ScoreOf(scoring, absorbed),
+                        std::forward<decltype(musts)>(musts),
+                        std::forward_as_tuple(std::move(held)),
+                        std::forward_as_tuple());
+                    });
 }
 
 template<typename P = NoPins>
 Node::ptr MakeBoost(const BooleanQuery& query, uint64_t interrogations,
-                    const detail::TermScoring& scoring,
-                    const detail::ScoredCtx& ctx, score_t absorbed) {
+                           const detail::TermScoring& scoring,
+                           const detail::ScoredCtx& ctx, score_t absorbed) {
   const auto& segment = query.Segment();
   const std::span must = query.Terms(Occur::Must);
   const std::span must_filters = query.Queries(Occur::Must);
@@ -217,12 +218,12 @@ Node::ptr MakeBoost(const BooleanQuery& query, uint64_t interrogations,
     return BuildMusts<P>(must, must_filters, segment, interrogations,
                          must_scoring, ctx,
                          [&]<typename Head>(auto&& head) -> Node::ptr {
-                           return build.template operator()<Head>(
-                             std::forward<decltype(head)>(head));
-                         });
+                        return build.template operator()<Head>(
+                          std::forward<decltype(head)>(head));
+                      });
   }
   auto head = MakeConjunction<P>(must, must_filters, segment, interrogations,
-                                 must_scoring, ctx, score_t{0});
+                              must_scoring, ctx, score_t{0});
   if (!head) {
     return {};
   }
@@ -262,6 +263,24 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
                                               ctx, absorbed);
     });
 }
+
+  const std::span must_filters = query.Queries(Occur::Must);
+  const std::span should = query.Terms(Occur::Should);
+  const std::span should_filters = query.Queries(Occur::Should);
+  const std::span excludes = query.Terms(Occur::MustNot);
+  const std::span exclude_filters = query.Queries(Occur::MustNot);
+  const auto min_match = query.MinShouldMatch();
+  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
+  const bool no_must = must.empty() && must_filters.empty();
+  const uint64_t docs_count = segment.Docs();
+  uint64_t lead = detail::IncludeCandidates(must, must_filters, segment);
+  if (no_must && min_match != 0) {
+    lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
+  const auto reach = std::max<uint64_t>(
+    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
+  if constexpr (detail::kScores<Scoring>) {
+    return MakeLiveDocs(segment);
+  }
 
 template<typename Scoring>
 Node::ptr MakeBoolean(const BooleanQuery& query, uint64_t interrogations,

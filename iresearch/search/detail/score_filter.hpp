@@ -302,9 +302,9 @@ IRS_FORCE_INLINE uint32_t FilterSpread(
 
 template<typename Docs, typename Scores>
 IRS_FORCE_INLINE void MergeHits(bool required, const doc_id_t* hit_docs,
-                                const uint32_t* slots,
-                                const score_t* hit_scores, uint32_t hits,
-                                Docs& docs, Scores& scores, uint32_t& out) {
+                                       const uint32_t* slots,
+                                       const score_t* hit_scores, uint32_t hits,
+                                       Docs& docs, Scores& scores, uint32_t& out) {
   if (required) {
     for (uint32_t j = 0; j != hits; ++j) {
       docs[out] = hit_docs[j];

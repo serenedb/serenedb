@@ -20,6 +20,7 @@
 
 #pragma once
 
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -51,6 +52,7 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
+
 
 template<typename RunScore, typename BlockScore>
 IRS_FORCE_INLINE uint32_t FirstCompetitive(const BlockIndex& index, uint32_t b,
@@ -93,6 +95,7 @@ inline constexpr detail::LeafShape kPrunedShape{
   .enc = true,
   .delta = true,
 };
+
 
 template<typename InputType, bool Standalone>
 class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
@@ -305,35 +308,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
   }
 
-  uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
-    static_assert(Standalone);
-    const auto& index = _walk.Index();
-    const auto n = index.Size();
-    const auto b = _walk.Block();
-    SDB_ASSERT(b < n);
-    if (b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
-      return 0;
-    }
-    const auto count = CompetitiveBlocks(
-      index, b, _threshold, [&](uint32_t r) { return RunScore(r); },
-      [&](uint32_t c) { return BlockScore(c); }, blocks);
-    if (this->InMemory(blocks[count - 1])) {
-      _hint_at = 0;
-      return 0;
-    }
-    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : n;
-    this->HintBlocks(blocks.first(count));
-    HintNorms(index, blocks.first(count));
-    return count;
-  }
-
-  IRS_NO_INLINE void HintNorms(const BlockIndex& index,
-                               std::span<const uint32_t> blocks) noexcept {
-    for (const auto b : blocks) {
-      _score.fetcher->Hint(index.First(b), index.Last(b));
-    }
-  }
-
   IRS_FORCE_INLINE void Reposition() {
     if (!_needs_reposition) {
       return;
@@ -471,7 +445,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   std::array<score_t, kCachedRuns> _run_scores;
   score_t _root_score = std::numeric_limits<score_t>::max();
   score_t _threshold = std::numeric_limits<score_t>::lowest();
-  uint32_t _hint_at = 0;
   uint32_t _len = 0;
   doc_id_t _base = 0;
   uint32_t _cost = 0;
@@ -682,5 +655,6 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   detail::MaskedLeaf _leaf;
   uint32_t _reads = 0;
 };
+
 
 }  // namespace irs::top

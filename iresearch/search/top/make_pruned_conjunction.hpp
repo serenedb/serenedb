@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
 #include <span>
+
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -92,11 +92,11 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
       if (excludes.empty() && exclude_filters.empty()) {
         return MakeShape<PrunedConjunction, Lead, Others, Joined, utils::Empty>(
           ctx, walks, ctx.fetcher, size, init, joined_args,
-          std::forward_as_tuple());
-      }
-      return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, lead_docs, lead_docs,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+                                         std::forward_as_tuple());
+        }
+        return irs::detail::BuildBlockExcludes<Root::ptr, P>(
+          excludes, exclude_filters, nullptr, segment, lead_docs, lead_docs,
+          [&]<typename Exclude>(auto&& negated) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, Joined, Exclude>(
             ctx, walks, ctx.fetcher, size, init, joined_args,
             std::forward<decltype(negated)>(negated));

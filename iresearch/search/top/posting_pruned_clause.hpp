@@ -190,4 +190,5 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   ABSL_CACHELINE_ALIGNED uint32_t _gather[kScoreBlock]{};
 };
 
+
 }  // namespace irs::top

@@ -80,11 +80,13 @@ struct DocsMaker {
                                       const typename Family::DocsContext& ctx);
 };
 
+
 template<typename Family, typename Kind, typename Query>
 struct ScoredMaker {
   static typename Family::Result Make(
     const Query& query, const typename Family::ScoredContext& ctx);
 };
+
 
 template<typename Family, typename Kind, typename Query, typename Ctx>
 typename Family::Result MakeKind(const Query& query, const Ctx& ctx) {

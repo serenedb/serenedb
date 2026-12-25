@@ -20,14 +20,6 @@ struct BindingAlias;
 class Serializer;
 class Deserializer;
 
-//! Controls how QualifiedName::ToString renders the schema qualification
-enum class QualifiedNameToStringMode : uint8_t {
-	//! Always render every (non-empty) component
-	DEFAULT,
-	//! Omit the schema when it is a system schema (the default/"main" schema)
-	HIDE_DEFAULT_SCHEMA
-};
-
 struct QualifiedName {
 	QualifiedName() = default;
 	//! Construct an unqualified name (no catalog/schema). Implicit so that an Identifier can be passed wherever an
@@ -38,6 +30,7 @@ struct QualifiedName {
 	QualifiedName(Identifier catalog_p, Identifier schema_p, Identifier name_p) {
 		// store the catalog/schema/name as a single path - deeper (nested schema) paths are built with the
 		// vector<Identifier> constructor below
+		path.reserve(3);
 		if (!catalog_p.empty()) {
 			path.push_back(std::move(catalog_p));
 			path.push_back(std::move(schema_p));
@@ -96,14 +89,16 @@ struct QualifiedName {
 	}
 
 	//! Return a copy of this name with the name replaced, keeping the (possibly nested) catalog/schema qualification
-	QualifiedName WithName(Identifier name) const {
-		auto result = *this;
-		if (result.path.empty()) {
-			result.path.push_back(std::move(name));
+	QualifiedName WithName(Identifier name) const & {
+		return QualifiedName(*this).WithName(std::move(name));
+	}
+	QualifiedName WithName(Identifier name) && {
+		if (path.empty()) {
+			path.push_back(std::move(name));
 		} else {
-			result.path.back() = std::move(name);
+			path.back() = std::move(name);
 		}
-		return result;
+		return std::move(*this);
 	}
 	//! Return a copy of this name with the catalog/schema qualification replaced by the given path, keeping the name
 	QualifiedName WithQualification(std::vector<Identifier> schema_path) const {
@@ -139,12 +134,7 @@ struct QualifiedName {
 		for (idx_t i = first; i + 1 < path.size(); i++) {
 			qualification.push_back(path[i]);
 		}
-		auto result = QualifiedName(std::move(qualification), Name());
-		result.main_is_default = main_is_default;
-		return result;
-	}
-	void HideMainSchema() {
-		main_is_default = true;
+		return QualifiedName(std::move(qualification), Name());
 	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
@@ -152,13 +142,13 @@ struct QualifiedName {
 	static QualifiedName Parse(std::string_view input, IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
 	static std::vector<Identifier> ParseComponents(std::string_view input,
 	                                          IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
-	std::string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
+	static bool TryParseComponents(std::string_view input, std::vector<Identifier> &result);
+	std::string ToString() const;
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
-	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
+	std::string QualificationToString() const;
 
 	hash_t Hash() const;
 	bool operator==(const QualifiedName &rhs) const;
-	bool operator!=(const QualifiedName &rhs) const;
 
 	void Serialize(Serializer &serializer) const;
 	static QualifiedName Deserialize(Deserializer &deserializer);
@@ -169,7 +159,6 @@ private:
 	std::vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
-	bool main_is_default = false;
 };
 
 struct QualifiedColumnName {
@@ -191,7 +180,7 @@ struct QualifiedColumnName {
 
 	bool IsQualified() const;
 
-	bool operator==(const QualifiedColumnName &rhs) const;
+	bool operator==(const QualifiedColumnName &rhs) const = default;
 };
 
 } // namespace duckdb

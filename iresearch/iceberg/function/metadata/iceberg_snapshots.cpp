@@ -122,7 +122,7 @@ static void IcebergSnapshotsFunction(ClientContext &context, TableFunctionInput 
 		if (snapshot.manifest_list.empty()) {
 			FlatVector::SetNull(output.data[3], i, true);
 		} else {
-			string_t manifest_string_t = StringVector::AddString(output.data[3], string_t(snapshot.manifest_list));
+			string_t manifest_string_t = StringVector::AddString(output.data[3], snapshot.manifest_list);
 			FlatVector::GetDataMutable<string_t>(output.data[3])[i] = manifest_string_t;
 		}
 		auto operation_str = SnapshotOperationToString(snapshot.operation);

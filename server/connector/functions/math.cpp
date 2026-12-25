@@ -21,15 +21,14 @@
 #include "connector/functions/math.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
 #include <array>
-#include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <cstdint>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/common/enums/date_part_specifier.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/operator/multiply.hpp>
@@ -44,6 +43,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
 #include <iresearch/common/vector_operations/ternary_executor.hpp>
+#include <iresearch/core_functions/scalar/date_part_reader.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -58,6 +58,7 @@
 #include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -666,48 +667,69 @@ std::unique_ptr<duckdb::Expression> TrimScaleExpression(
     value.DefaultCastAs(type));
 }
 
-using Int256 = boost::multiprecision::int256_t;
-
-Int256 Pow10(uint8_t exponent) {
-  return boost::multiprecision::pow(Int256{10}, exponent);
+[[noreturn]] IRS_NO_INLINE void ThrowDivisionByZero() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+                  ERR_MSG("division by zero"));
 }
 
-Int256 ToInt256(duckdb::hugeint_t value) {
-  return Int256{value.upper} * (Int256{1} << 64) + Int256{value.lower};
+[[noreturn]] IRS_NO_INLINE void ThrowNumericOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("value overflows numeric format"));
 }
 
-duckdb::hugeint_t ToHugeint(const Int256& value) {
-  const Int256 magnitude = boost::multiprecision::abs(value);
-  const duckdb::hugeint_t result{
-    static_cast<int64_t>(static_cast<uint64_t>(magnitude >> 64)),
-    static_cast<uint64_t>(magnitude & std::numeric_limits<uint64_t>::max())};
-  return value < 0 ? -result : result;
+absl::uint128 Magnitude(duckdb::hugeint_t value) {
+  return (value < duckdb::hugeint_t{0} ? -value : value).ToUint128();
+}
+
+absl::uint128 TruncatedQuotient(absl::uint128 dividend, absl::uint128 divisor,
+                                int32_t shift) {
+  const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+  if (shift <= 0) {
+    const auto scale = powers[-shift].ToUint128();
+    return divisor > absl::Uint128Max() / scale ? 0
+                                                : dividend / (divisor * scale);
+  }
+  const auto tenth_of_limit =
+    powers[duckdb::Decimal::MAX_WIDTH_DECIMAL - 1].ToUint128();
+  auto quotient = dividend / divisor;
+  auto remainder = dividend % divisor;
+  for (; shift > 0; --shift) {
+    if (quotient >= tenth_of_limit) {
+      ThrowNumericOverflow();
+    }
+    uint32_t digit = 0;
+    absl::uint128 tenfold = 0;
+    for (int32_t i = 0; i < 10; ++i) {
+      tenfold += remainder;
+      if (tenfold >= divisor) {
+        tenfold -= divisor;
+        ++digit;
+      }
+    }
+    remainder = tenfold;
+    quotient = quotient * 10 + digit;
+  }
+  return quotient;
 }
 
 void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                       duckdb::Vector& result) {
-  const auto dividend_scale =
-    duckdb::DecimalType::GetScale(args.data[0].GetType());
-  const auto divisor_scale =
-    duckdb::DecimalType::GetScale(args.data[1].GetType());
-  const auto dividend_factor = Pow10(divisor_scale);
-  const auto divisor_factor = Pow10(dividend_scale);
-  const auto limit = Pow10(duckdb::Decimal::MAX_WIDTH_DECIMAL);
+  const auto shift =
+    int32_t{duckdb::DecimalType::GetScale(args.data[1].GetType())} -
+    int32_t{duckdb::DecimalType::GetScale(args.data[0].GetType())};
   duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
                                   duckdb::hugeint_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
       if (divisor == duckdb::hugeint_t{0}) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                        ERR_MSG("division by zero"));
+        ThrowDivisionByZero();
       }
-      const Int256 quotient = ToInt256(dividend) * dividend_factor /
-                              (ToInt256(divisor) * divisor_factor);
-      if (boost::multiprecision::abs(quotient) >= limit) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("value overflows numeric format"));
-      }
-      return ToHugeint(quotient);
+      const auto quotient = duckdb::hugeint_t::FromUint128(
+        TruncatedQuotient(Magnitude(dividend), Magnitude(divisor), shift));
+      return (dividend < duckdb::hugeint_t{0}) !=
+                 (divisor < duckdb::hugeint_t{0})
+               ? -quotient
+               : quotient;
     });
 }
 
@@ -786,22 +808,18 @@ void DateTruncInZoneFunction(duckdb::DataChunk& args,
                              duckdb::Vector& result) {
   auto& zones = duckdb::ExecuteFunctionState::GetFunctionState(state)
                   ->Cast<duckdb::ICUDateFunc::CalendarCacheState>();
-  auto calendar = SessionCalendar(state);
+  duckdb::DatePartReader parts;
   duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::timestamp_tz_t,
                                    duckdb::string_t, duckdb::timestamp_tz_t>(
     args.data[0], args.data[1], args.data[2], result,
-    [&](duckdb::string_t part, duckdb::timestamp_tz_t instant,
-        duckdb::string_t name) {
+    [&](duckdb::string_t name, duckdb::timestamp_tz_t instant,
+        duckdb::string_t zone) {
       if (!instant.IsFinite()) {
         return instant;
       }
-      const auto truncate = duckdb::ICUDateFunc::TruncationFactory(
-        duckdb::GetDatePartSpecifier(part.AsView()));
-      zones.SetTimeZone(calendar.GetCalendar(), name);
-      auto micros =
-        duckdb::ICUDateFunc::SetTime(calendar.GetCalendar(), instant);
-      truncate(calendar.GetCalendar(), micros);
-      return duckdb::ICUDateFunc::GetTimeUnsafe(calendar.GetCalendar(), micros);
+      const auto part = parts.Read(name);
+      return duckdb::ICUDateFunc::Truncate(
+        zones.GetZone(zone), zones.GetCalendar(zone), part, instant);
     });
 }
 

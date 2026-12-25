@@ -110,8 +110,7 @@ public:
 	    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)), type(SampleType::BLOCKING_SAMPLE),
 	      destroyed(false) {
 	}
-	virtual ~BlockingSample() {
-	}
+	virtual ~BlockingSample() = default;
 
 	//! Add a chunk of data to the sample
 	virtual void AddToReservoir(DataChunk &input) = 0;
@@ -169,12 +168,12 @@ public:
 
 	constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
 	// size is small enough, then the threshold to switch
-	// MinValue between std vec size and fixed sample size.
+	// The smaller of the std vec size and the fixed sample size.
 	// During 'fast' sampling, we want every new vector to have the potential
 	// to add to the sample. If the threshold is too far below the standard vector size, then
 	// samples in the sample have a higher weight than new samples coming in.
 	// i.e during vector_size=2, 2 new samples will not be significant compared 2048 samples from 204800 tuples.
-	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = MinValue<idx_t>(STANDARD_VECTOR_SIZE, 60);
+	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
 
 	// If the table has less than 204800 rows, this is the percentage
 	// of values we save when serializing/returning a sample.

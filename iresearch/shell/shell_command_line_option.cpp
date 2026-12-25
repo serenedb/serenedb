@@ -144,12 +144,9 @@ MetadataResult PsqlCsvOutput(ShellState &state, const std::vector<std::string> &
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
 MetadataResult PsqlOutputFile(ShellState &state, const std::vector<std::string> &args) {
-	std::string cmd = absl::StrCat(".output ", args[1]);
-	auto rc = state.DoMetaCommand(cmd);
-	if (rc != 0) {
-		return MetadataResult::FAIL;
-	}
-	return MetadataResult::SUCCESS;
+	const auto &file = args[1];
+	return state.SetOutputFile({args[0], absl::StrCat(file.starts_with('-') ? "./" : "", file)}, OutputCommand::OUTPUT)
+	           ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
 // psql -l / --list: list available databases and exit. The shell's
@@ -159,7 +156,6 @@ MetadataResult PsqlListDatabases(ShellState &state, const std::vector<std::strin
 	auto rc = state.RunInitialCommand("SHOW DATABASES;", /*bail=*/true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::EXIT;
 }
@@ -292,12 +288,10 @@ static MetadataResult RunConfiguredCommand(ShellState &state, const std::string 
 	std::string expanded_command;
 	if (!state.ExpandCommandParameters(command, expanded_command)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	auto rc = state.RunInitialCommand(expanded_command.c_str(), true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -339,7 +333,6 @@ MetadataResult MarkClientMode(ShellState &state, const std::vector<std::string> 
 	std::string type, secret;
 	if (!ParseConnectionTarget(state, "connect", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	state.command_parameters["type"] = type;
 	if (!secret.empty()) {
@@ -355,14 +348,12 @@ MetadataResult SetServeTarget(ShellState &state, const std::vector<std::string> 
 	std::string type, secret;
 	if (!ParseConnectionTarget(state, "serve", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!absl::EqualsIgnoreCase(type, SERVE_TYPE)) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
 		                         SERVE_TYPE, "' is supported by '-serve'\n"));
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!secret.empty()) {
 		state.command_parameters["serve_secret"] = absl::StrCat(", secret='", QuoteSecretName(secret), "'");
@@ -393,7 +384,6 @@ MetadataResult ProcessFile(ShellState &state, const std::vector<std::string> &ar
 	auto &file = args[1];
 	if (!state.ProcessFile(file)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -422,7 +412,6 @@ MetadataResult RunCommand(ShellState &state, const std::vector<std::string> &arg
 	auto rc = state.RunInitialCommand(cmd.c_str(), bail);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -432,7 +421,6 @@ MetadataResult RunManual(ShellState &state, const std::vector<std::string> &args
 	state.readStdin = false;
 	if (state.DisplayManual(args) == MetadataResult::FAIL) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -633,9 +621,9 @@ static const CommandLineOption command_line_options[] = {
     {"V", 0, "", nullptr, ShowVersionAndExit, "alias for --version"},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr}};
 
-static const CommandLineOption *FindInTable(const CommandLineOption *table, const char *name) {
+static const CommandLineOption *FindInTable(const CommandLineOption *table, std::string_view name) {
 	for (idx_t c = 0; table[c].option; c++) {
-		if (StringUtil::Equals(name, table[c].option)) {
+		if (name == table[c].option) {
 			return &table[c];
 		}
 	}
@@ -645,10 +633,10 @@ static const CommandLineOption *FindInTable(const CommandLineOption *table, cons
 // psql connection-related options. Available only in PSQL mode -- in
 // SHELL mode they'd be meaningless (no auto-connect) and -h is reserved
 // for shell mode's "help" alias.
-static bool IsConnectionOption(const char *name) {
+static bool IsConnectionOption(std::string_view name) {
 	for (const char *conn :
 	     {"h", "host", "p", "port", "d", "dbname", "U", "username", "w", "no-password", "W", "password"}) {
-		if (StringUtil::Equals(name, conn)) {
+		if (name == conn) {
 			return true;
 		}
 	}

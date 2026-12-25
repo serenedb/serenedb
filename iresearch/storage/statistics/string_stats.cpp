@@ -8,11 +8,12 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ bool StringStatsData::HasMinStringLength() const {
 	if (!has_min_string_length) {
 		return false;
 	}
-	return min_string_length != NumericLimits<uint32_t>::Maximum();
+	return min_string_length != std::numeric_limits<uint32_t>::max();
 }
 
 BaseStatistics StringStats::CreateUnknown(LogicalType type) {
@@ -45,7 +46,7 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
 	auto &string_data = GetDataUnsafe(result);
 	string_data.max_string_length = 0;
 	string_data.has_max_string_length = true;
-	string_data.min_string_length = NumericLimits<uint32_t>::Maximum();
+	string_data.min_string_length = std::numeric_limits<uint32_t>::max();
 	string_data.has_min_string_length = true;
 	string_data.total_string_length = 0;
 	string_data.has_total_string_length = true;
@@ -171,7 +172,7 @@ Value StringStats::TryGetValidMin(const BaseStatistics &stats) {
 		return Value(std::move(min));
 	}
 	std::string result;
-	if (!Utf8Proc::ValidLowerBound(min, result)) {
+	if (!irs::utf8_utils::ValidLowerBound(min, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -183,7 +184,7 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 		return Value(std::move(max));
 	}
 	std::string result;
-	if (!Utf8Proc::ValidUpperBound(max, result)) {
+	if (!irs::utf8_utils::ValidUpperBound(max, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -310,7 +311,7 @@ public:
 		if (min_str_len == StringStatsData::MAXIMUM_MIN_STRING_LENGTH) {
 			// we know the min string length is >= MAXIMUM_MIN_STRING_LENGTH
 			// return UINT_MAX to indicate this
-			return NumericLimits<uint32_t>::Maximum();
+			return std::numeric_limits<uint32_t>::max();
 		}
 		if (min_str_len == 0) {
 			throw InternalException("GetMinStringLength() called but min string length is not set");
@@ -375,8 +376,8 @@ void StringStats::Serialize(const BaseStatistics &stats, Serializer &serializer)
 void StringStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) {
 	auto &string_data = GetDataUnsafe(base);
 	auto max_string_length =
-	    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", NumericLimits<uint32_t>::Maximum());
-	if (max_string_length == NumericLimits<uint32_t>::Maximum()) {
+	    deserializer.ReadPropertyWithExplicitDefault(204, "max_string_length", std::numeric_limits<uint32_t>::max());
+	if (max_string_length == std::numeric_limits<uint32_t>::max()) {
 		string_data.has_max_string_length = false;
 	} else {
 		string_data.has_max_string_length = true;
@@ -438,8 +439,8 @@ struct StringData {
 
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
-			auto next_capacity = NextPowerOfTwo(value.GetSize());
-			data = std::make_unique<data_t[]>(next_capacity);
+			auto next_capacity = std::bit_ceil(value.GetSize());
+			data = std::make_unique_for_overwrite<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
 		memcpy(data.get(), value.GetData(), value.GetSize());
@@ -545,9 +546,9 @@ void StringStats::Merge(BaseStatistics &stats, const StringStatsData &other_data
 	MergeStats(stats, string_data.max, string_data.max_type, other_data.max, other_data.max_type, false);
 	string_data.has_unicode = string_data.has_unicode || other_data.has_unicode;
 	string_data.has_max_string_length = string_data.has_max_string_length && other_data.has_max_string_length;
-	string_data.max_string_length = MaxValue<uint32_t>(string_data.max_string_length, other_data.max_string_length);
+	string_data.max_string_length = std::max<uint32_t>(string_data.max_string_length, other_data.max_string_length);
 	string_data.has_min_string_length = string_data.has_min_string_length && other_data.has_min_string_length;
-	string_data.min_string_length = MinValue<uint32_t>(string_data.min_string_length, other_data.min_string_length);
+	string_data.min_string_length = std::min<uint32_t>(string_data.min_string_length, other_data.min_string_length);
 	if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
 		// when expanding bounds we cannot sum total_string_length — the other side may overlap with our data
 		string_data.has_total_string_length = false;
@@ -600,7 +601,7 @@ void StringStats::Merge(BaseStatistics &stats, const StatsWriter<string_t> &stat
 }
 
 FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-                                                array_ptr<const Value> constants) {
+                                                std::span<const Value> constants) {
 	D_ASSERT(stats.CanHaveNoNull());
 	for (auto &constant_value : constants) {
 		D_ASSERT(constant_value.type() == stats.GetType());
@@ -744,12 +745,12 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 			    stats.ToString(), vector.ToString());
 		}
 		if (stats.GetType().id() == LogicalTypeId::VARCHAR && !string_data.has_unicode) {
-			auto unicode = Utf8Proc::Analyze(data, len);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(data, len);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				throw InternalException("Statistics mismatch: string value contains unicode, but statistics says it "
 				                        "shouldn't.\nStatistics: %s\nVector: %s",
 				                        stats.ToString(), vector.ToString());
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw InternalException("Invalid unicode detected in vector: %s", vector.ToString());
 			}
 		}

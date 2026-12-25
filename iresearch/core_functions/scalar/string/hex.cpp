@@ -1,4 +1,3 @@
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -10,6 +9,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -60,7 +60,7 @@ static void WriteHugeIntBinBytes(T x, char *&output, idx_t buffer_size) {
 
 struct HexStrOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto data = input.GetData();
 		auto size = input.GetSize();
 
@@ -77,9 +77,8 @@ struct HexStrOperator {
 
 struct HexIntegralOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		auto num_leading_zero = CountZeros<uint64_t>::Leading(static_cast<uint64_t>(input));
-		idx_t num_bits_to_check = 64 - num_leading_zero;
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t num_bits_to_check = std::bit_width(static_cast<uint64_t>(input));
 		D_ASSERT(num_bits_to_check <= sizeof(INPUT_TYPE) * 8);
 
 		idx_t buffer_size = (num_bits_to_check + 3) / 4;
@@ -106,9 +105,8 @@ struct HexIntegralOperator {
 
 struct HexHugeIntOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		idx_t num_leading_zero = CountZeros<hugeint_t>::Leading(UnsafeNumericCast<hugeint_t>(input));
-		idx_t buffer_size = sizeof(INPUT_TYPE) * 2 - (num_leading_zero / 4);
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t buffer_size = (std::bit_width(static_cast<unsigned __int128>(input.ToUint128())) + 3) / 4;
 
 		// Special case: All bits are zero
 		if (buffer_size == 0) {
@@ -132,9 +130,8 @@ struct HexHugeIntOperator {
 
 struct HexUhugeIntOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		idx_t num_leading_zero = CountZeros<uhugeint_t>::Leading(UnsafeNumericCast<uhugeint_t>(input));
-		idx_t buffer_size = sizeof(INPUT_TYPE) * 2 - (num_leading_zero / 4);
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t buffer_size = (std::bit_width(static_cast<unsigned __int128>(input.ToUint128())) + 3) / 4;
 
 		// Special case: All bits are zero
 		if (buffer_size == 0) {
@@ -165,7 +162,7 @@ static void ToHexFunction(DataChunk &args, ExpressionState &state, Vector &resul
 
 struct BinaryStrOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto data = input.GetData();
 		auto size = input.GetSize();
 
@@ -188,12 +185,9 @@ struct BinaryStrOperator {
 
 struct BinaryIntegralOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		auto num_leading_zero = CountZeros<uint64_t>::Leading(static_cast<uint64_t>(input));
-		idx_t num_bits_to_check = 64 - num_leading_zero;
-		D_ASSERT(num_bits_to_check <= sizeof(INPUT_TYPE) * 8);
-
-		idx_t buffer_size = num_bits_to_check;
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t buffer_size = std::bit_width(static_cast<uint64_t>(input));
+		D_ASSERT(buffer_size <= sizeof(INPUT_TYPE) * 8);
 
 		// Special case: All bits are zero
 		if (buffer_size == 0) {
@@ -217,9 +211,8 @@ struct BinaryIntegralOperator {
 
 struct BinaryHugeIntOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		auto num_leading_zero = CountZeros<hugeint_t>::Leading(UnsafeNumericCast<hugeint_t>(input));
-		idx_t buffer_size = sizeof(INPUT_TYPE) * 8 - num_leading_zero;
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t buffer_size = std::bit_width(static_cast<unsigned __int128>(input.ToUint128()));
 
 		// Special case: All bits are zero
 		if (buffer_size == 0) {
@@ -242,9 +235,8 @@ struct BinaryHugeIntOperator {
 
 struct BinaryUhugeIntOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		auto num_leading_zero = CountZeros<hugeint_t>::Leading(UnsafeNumericCast<uhugeint_t>(input));
-		idx_t buffer_size = sizeof(INPUT_TYPE) * 8 - num_leading_zero;
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		idx_t buffer_size = std::bit_width(static_cast<unsigned __int128>(input.ToUint128()));
 
 		// Special case: All bits are zero
 		if (buffer_size == 0) {
@@ -267,15 +259,15 @@ struct BinaryUhugeIntOperator {
 
 struct FromHexOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto data = input.GetData();
 		auto size = input.GetSize();
 
-		if (size > NumericLimits<uint32_t>::Maximum()) {
+		if (size > std::numeric_limits<uint32_t>::max()) {
 			throw InvalidInputException("Hexadecimal input length larger than 2^32 are not supported");
 		}
 
-		D_ASSERT(size <= NumericLimits<uint32_t>::Maximum());
+		D_ASSERT(size <= std::numeric_limits<uint32_t>::max());
 		auto buffer_size = (size + 1) / 2;
 
 		// Allocate empty space
@@ -304,15 +296,15 @@ struct FromHexOperator {
 
 struct FromBinaryOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto data = input.GetData();
 		auto size = input.GetSize();
 
-		if (size > NumericLimits<uint32_t>::Maximum()) {
+		if (size > std::numeric_limits<uint32_t>::max()) {
 			throw InvalidInputException("Binary input length larger than 2^32 are not supported");
 		}
 
-		D_ASSERT(size <= NumericLimits<uint32_t>::Maximum());
+		D_ASSERT(size <= std::numeric_limits<uint32_t>::max());
 		auto buffer_size = (size + 7) / 8;
 
 		// Allocate empty space

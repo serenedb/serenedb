@@ -73,7 +73,7 @@ struct ClusteredAddOp {
 		              sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
 			constexpr idx_t BLOCK = 32768;
 			for (idx_t start = 0; start < count; start += BLOCK) {
-				const auto end = MinValue<idx_t>(count, start + BLOCK);
+				const auto end = std::min<idx_t>(count, start + BLOCK);
 				int32_t partial = 0;
 				for (idx_t i = start; i < end; i++) {
 					partial += input[i];
@@ -376,7 +376,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundA
 	// swap in.
 	const bool has_no_overflow_variant = internal_type == PhysicalType::INT32 || internal_type == PhysicalType::INT64;
 	const bool sum_fits_in_int64 =
-	    wide_negative > NumericLimits<int64_t>::Minimum() && wide_positive < NumericLimits<int64_t>::Maximum();
+	    wide_negative > std::numeric_limits<int64_t>::min() && wide_positive < std::numeric_limits<int64_t>::max();
 	if (has_no_overflow_variant && sum_fits_in_int64) {
 		expr.FunctionMutable().ReplaceImplementation(GetSumAggregateNoOverflow(internal_type));
 	}

@@ -396,7 +396,7 @@ void JsonExtractFunction(duckdb::DataChunk& args,
     const auto index = inputs[0].sel->get_index(row);
     const auto* tree =
       !inputs[0].validity.RowIsValid(index) || bind.null ? nullptr
-      : bind.constant                                    ? bind.tree
+      : bind.constant ? bind.tree
                       : CompileRow<Args>(local.path, inputs.get(),
                                          args.ColumnCount(), segments, row);
     if (!tree) {
@@ -671,7 +671,7 @@ class JsonSetColumn {
                               json.data() + json.size())) {
         _borrowed = true;
       } else {
-        text = duckdb::StringVector::AddString(_vector, text);
+        text = duckdb::StringVector::CopyString(_vector, text);
       }
     }
     _data[row] = text;
@@ -1609,13 +1609,6 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
   local.writer.Flush(base, targets, count);
 }
 
-void WriteQuoted(duckdb::JSONStringWriter& out, std::string_view text) {
-  auto* begin =
-    out.RawSpace(duckdb::JSONStringWriter::MaxStringLength(text.size()));
-  out.RawEnd(duckdb::JSONStringWriter::WriteString(
-    begin, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE));
-}
-
 template<typename Members>
 void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
                      duckdb::VectorWriter<duckdb::string_t>& writer,
@@ -1632,10 +1625,10 @@ void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
       if (i != 0) {
         out.Raw(", ");
       }
-      WriteQuoted(out, key.GetValue().AsView());
+      out.String(key.GetValue().AsView());
       out.Raw(" : ");
       if (value.IsValid()) {
-        WriteQuoted(out, value.GetValue().AsView());
+        out.String(value.GetValue().AsView());
       } else {
         out.Raw(duckdb::JSONStringWriter::NULL_TEXT);
       }
@@ -1653,7 +1646,7 @@ void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
     args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1680,7 +1673,7 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
         duckdb::VectorListType<duckdb::VectorListType<duckdb::string_t>>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1729,7 +1722,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
     args.data[1].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  duckdb::JSONStringWriter out;
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto key_list = keys[row];
     const auto value_list = values[row];

@@ -7,8 +7,19 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `cmocka` and `yaclib` are the
-exceptions -- they track their upstream remotes and carry no serenedb branches.
+`scripts/check_submodule_pointers.py` enforces it. `cmocka`, `postgres` and
+`yaclib` are the exceptions -- they track their upstream remotes and carry no
+serenedb branches.
+
+A fork's current version branch is its default branch on GitHub: git starts every
+submodule at the remote's default branch, whatever commit it needs, so any other
+default is downloaded beside the commit we use, together with the history between
+the two. `scripts/land.sh` moves the default to a version branch it creates.
+
+Every submodule has two settings in `.gitmodules`. `shallow = true` clones it at
+depth 1. `fetchRecurseSubmodules = false` leaves it to `git submodule update`:
+otherwise `git pull` fetches the commit it moved to, with all the history before
+it when that is a newer upstream.
 
 **2. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
 build system is unusable for us, the submodule stays pristine and our CMakeLists
@@ -20,20 +31,26 @@ produce the same tree as a non-recursive one, or the build depends on how the
 checkout was made and CI stops matching a developer's tree. Remove any that a
 fork introduces, on our version branch.
 
+**4. No heavy files that nothing here reads.** Every checkout pays for them. When a
+fork has tens of MiB of test data, ports to other languages or code for other
+CPUs, one commit of its version branch leaves them out, and its message has the
+`git rm` commands that make it. Data that our tests read moves to
+`tests/resources`, which only test runs check out.
+
 # Layout
 
-32 submodules, all serenedb forks except `cmocka` and `yaclib`.
+29 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
 
-4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
-`openssl-cmake`. Three of them carry generated per-arch config headers:
-`jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
+5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
+`openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch
+config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
+`postgres-cmake` carries the code generated from PostgreSQL.
 
-3 directories in-tree rather than submodules -- historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`.
+2 directories in-tree rather than submodules -- historical, to be fixed:
+`llhttp`, `magic_enum`.
 
-11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
-`tdigest`, `utf8proc`, `vergesort`.
+6 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`parquet`, `pdqsort`, `ska_sort`, `tdigest`, `vergesort`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include
 spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
@@ -47,8 +64,12 @@ ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Three need more, and the
+Bump the submodule pointer onto a newer version branch. Six need more, and the
 directories kept as DuckDB keeps them are ported change by change.
+
+A commit that leaves files out is not rebased onto the newer upstream but made
+again there, with the commands of its message: a rebase would stop at every file
+upstream changed since.
 
 ## dbgen, dsdgen and linenoise
 
@@ -60,10 +81,21 @@ One difference: the headers DuckDB keeps directly in `dsdgen`'s and `linenoise`'
 `include/` sit in `include/dsdgen/` and `include/linenoise/`, as `dbgen`'s sit in
 `include/dbgen/`, so our code includes them by the library's name and none of
 their bare names reach its include paths. Their own files reach them by DuckDB's
-spellings, through a private include path.
+spellings, through a private include path. The answers to scale factors 10 and
+100 are left out, since nothing reads them.
 `linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
 `.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
 and so do we.
+
+## boost
+
+`third_party/boost` has the libraries that this repository's boost includes reach, each whole, so that another header of one of them needs no import. `scripts/update_boost.py` takes them from a boost release and commits in the submodule. Run it after the first `#include` of a library that isn't there, after the last one of a library went, and with a version to update boost (`scripts/update_boost.py 1.93.0`). `--from` takes them from a directory instead: an unpacked release, or a checkout of the boost monorepo after `./b2 headers`.
+
+## PostgreSQL
+
+Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
+
+`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
 
 ## OpenSSL
 
@@ -72,6 +104,25 @@ and so do we.
 ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
 
 The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
+
+## llvm-project
+
+The version branch starts at an import commit instead of on LLVM's history, so that no fetch of it, with a depth or without, brings LLVM's 612 thousand commits. An update imports a newer LLVM commit and replays our commits on it:
+
+```sh
+cd third_party/llvm-project
+git fetch --unshallow origin          # every commit after the import, if they are missing
+ours=$(git rev-parse HEAD)
+import=$(git rev-list --max-parents=0 HEAD)
+git fetch --depth 1 https://github.com/llvm/llvm-project.git <commit>
+git switch --orphan vYYYY.MM.DD-wip
+git checkout <commit> -- .clang-format .clang-format-ignore .clang-tidy .git-blame-ignore-revs \
+    .gitattributes .gitignore LICENSE.TXT cmake libc/LICENSE.TXT libc/hdr libc/include libc/shared \
+    libc/src/__support libcxx libcxxabi libunwind llvm/CMakePresets.json llvm/cmake runtimes
+git rm -rqf libcxx/docs libcxx/test libcxxabi/fuzz libcxxabi/test libcxxabi/www libunwind/docs libunwind/test
+git commit                            # as the import before it, naming <commit>
+git cherry-pick $import..$ours
+```
 
 ## libstemmer_c
 

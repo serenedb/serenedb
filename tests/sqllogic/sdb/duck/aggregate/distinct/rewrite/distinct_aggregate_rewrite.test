@@ -174,7 +174,7 @@ statement ok
 CREATE SEQUENCE distinct_rewrite_seq_grouping_sets START 1;
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # Q16 uses explicit deduplication followed by a regular count; the ORDER BY label remains SQL-level text
 query

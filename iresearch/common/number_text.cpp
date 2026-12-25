@@ -131,6 +131,11 @@ char *NumberText::WriteFloat<NumberText::Json, double>(double value, char *out) 
 	return WriteFloatOf<Json>(value, out);
 }
 
+template <>
+char *NumberText::WriteFloat<NumberText::Json, float>(float value, char *out) {
+	return WriteFloatOf<Json>(value, out);
+}
+
 #if defined(__x86_64__)
 DUCKDB_IFMA_TARGET char *NumberText::Ifma::WriteUnsignedOutOfLine(uint64_t value, char *out) {
 	return WriteUnsigned(value, out);

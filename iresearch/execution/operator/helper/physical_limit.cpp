@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -65,7 +65,7 @@ private:
 	absl::Mutex rows_lock;
 	absl::btree_map<idx_t, idx_t> batch_rows ABSL_GUARDED_BY(rows_lock);
 	idx_t known_rows ABSL_GUARDED_BY(rows_lock) = 0;
-	std::atomic<idx_t> last_batch {NumericLimits<idx_t>::Maximum()};
+	std::atomic<idx_t> last_batch {std::numeric_limits<idx_t>::max()};
 };
 
 class LimitLocalState : public LocalSinkState {
@@ -122,7 +122,7 @@ idx_t PhysicalLimit::GetLimitValue(const Value &val, idx_t null_value) {
 		auto value = val.GetValue<idx_t>();
 		throw BinderException("Max value %llu for LIMIT/OFFSET is %llu", value, MAX_LIMIT_VALUE);
 	}
-	return MinValue<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
+	return std::min<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
 }
 
 bool PhysicalLimit::ComputeOffset(ExecutionContext &context, DataChunk &input, optional_idx &limit,
@@ -222,7 +222,7 @@ SourceResultType PhysicalLimit::GetDataInternal(ExecutionContext &context, DataC
 			gstate.data.InitializeScan(state.scan_state);
 			idx_t total_rows = gstate.data.Count();
 			if (gstate.limit != DConstants::INVALID_INDEX) {
-				total_rows = MinValue<idx_t>(total_rows, gstate.limit + gstate.offset);
+				total_rows = std::min<idx_t>(total_rows, gstate.limit + gstate.offset);
 			}
 			state.total_rows = total_rows;
 			state.initialized = true;
@@ -244,8 +244,8 @@ ProgressData PhysicalLimit::GetProgress(ClientContext &context, GlobalSourceStat
 	auto &state = gstate_p.Cast<LimitSourceState>();
 	idx_t total = state.total_rows;
 	ProgressData progress;
-	progress.total = static_cast<double>(MaxValue<idx_t>(total, 1));
-	progress.done = static_cast<double>(MinValue<idx_t>(state.scanned_rows, total));
+	progress.total = static_cast<double>(std::max<idx_t>(total, 1));
+	progress.done = static_cast<double>(std::min<idx_t>(state.scanned_rows, total));
 	return progress;
 }
 
@@ -261,7 +261,7 @@ bool PhysicalLimit::HandleOffset(DataChunk &input, idx_t &current_offset, idx_t 
 			// however we will reach it in this chunk
 			// we have to copy part of the chunk with an offset
 			idx_t start_position = offset - current_offset;
-			auto chunk_count = MinValue<idx_t>(limit, input.size() - start_position);
+			auto chunk_count = std::min<idx_t>(limit, input.size() - start_position);
 			SelectionVector sel(STANDARD_VECTOR_SIZE);
 			for (idx_t i = 0; i < chunk_count; i++) {
 				sel.set_index(i, start_position + i);
@@ -293,7 +293,7 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext &context, DataChunk &input, c
 	// only evaluate the expression on the first row of the input
 	DataChunk single_row_input;
 	single_row_input.InitializeEmpty(input.GetTypes());
-	single_row_input.Slice(input, 0, MinValue<idx_t>(input.size(), 1));
+	single_row_input.Slice(input, 0, std::min<idx_t>(input.size(), 1));
 	limit_executor.Execute(single_row_input, limit_chunk);
 	auto limit_value = limit_chunk.GetValue(0, 0);
 	return limit_value;

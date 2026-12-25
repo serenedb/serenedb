@@ -38,7 +38,8 @@ pytestmark = pytest.mark.skipif(
 
 def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
          input_text: str | None = None,
-         timeout: float = CLI_TIMEOUT) -> subprocess.CompletedProcess:
+         timeout: float = CLI_TIMEOUT,
+         cwd: Path | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     if env_extra:
         env.update(env_extra)
@@ -49,6 +50,7 @@ def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
         text=True,
         timeout=timeout,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -341,12 +343,28 @@ def test_psql_output_to_file(tmp_path: Path) -> None:
     assert "42" in body, f"output file empty/missing: {body!r}"
 
 
+@pytest.mark.parametrize("name", ["psql out.txt", "it's.txt", "-dash.txt"])
+def test_psql_output_to_a_file_with_an_unusual_name(tmp_path: Path, name: str) -> None:
+    r = _run(_conn_args() + ["-A", "-t", "-o", name, "-c", "SELECT 42;"],
+             cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / name).read_text() == "42\n"
+
+
 def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     out = tmp_path / "psql_out2.txt"
     r = _run(_conn_args() + [f"--output={out}", "-c",
                               "SELECT 7*6 AS answer;"])
     assert r.returncode == 0, r.stderr
     assert "42" in out.read_text()
+
+
+def test_psql_output_to_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    out = tmp_path / "missing" / "psql_out.txt"
+    r = _run(_conn_args() + ["-o", str(out), "-c", "SELECT 42 AS answer;"])
+    assert r.returncode == 1
+    assert "42" not in r.stdout
+    assert str(out) in r.stderr
 
 
 def test_psql_no_psqlrc() -> None:
@@ -1135,9 +1153,9 @@ def test_docs_index_lists_sections() -> None:
 def test_docs_renders_a_page_with_its_sections() -> None:
     r = _docs_shell("search/inverted-index.md")
     assert r.returncode == 0, r.stderr
-    assert "path: search/inverted-index.md#Indexes" in r.stdout
+    assert "path: search/inverted-index.md#Index_types_and_CREATE_INDEX" in r.stdout
     assert "Sections" in r.stdout
-    assert ".docs search/inverted-index.md#Indexes#Index_Types" in r.stdout
+    assert ".docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types" in r.stdout
 
 
 def test_docs_looks_up_an_object_by_name() -> None:
@@ -1176,7 +1194,7 @@ def test_docs_number_opens_an_item_of_the_last_list() -> None:
 def test_docs_number_walks_into_a_page_section() -> None:
     r = _docs_session(".docs search/inverted-index.md", ".docs 1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.count("path: search/inverted-index.md#Indexes") >= 2
+    assert r.stdout.count("path: search/inverted-index.md#Index_types_and_CREATE_INDEX") >= 2
 
 
 def test_docs_all_renders_every_match() -> None:
@@ -1215,8 +1233,14 @@ def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
 def test_docs_a_page_documenting_an_object_is_listed_once() -> None:
     r = _docs_shell("union")
     assert r.returncode == 0, r.stderr
-    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union"
+    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union:_merge_the_tokens_of_several_analyzers"
     assert r.stdout.count(page) == 1
+
+
+def test_docs_a_statement_name_opens_its_page() -> None:
+    r = _docs_shell("COPY")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("path: reference/sql/statements/copy.md#COPY:")
 
 
 _SHELL_PAGE = "reference/cli/serenedb-shell.md"
@@ -1745,7 +1769,7 @@ def test_docs_question_mark_shows_the_index() -> None:
 def test_docs_opens_a_pasted_site_url() -> None:
     r = _docs_shell("https://serenedb.com/docs/sql/indexes#index-types")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("path: search/inverted-index.md#Indexes#Index_Types\n")
+    assert r.stdout.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n")
     site = _docs_shell("https://serenedb.com/docs/sql/functions/search/scoring")
     assert site.stdout == _docs_shell("reference/sql/functions/search/scoring.md").stdout
     assert _docs_shell("sql/functions/search/scoring").stdout == site.stdout

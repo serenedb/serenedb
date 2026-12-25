@@ -1,12 +1,12 @@
 #include "iresearch/duckdb.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
 #include "iresearch/inet/inet_type.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
+#include <bit>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -23,6 +23,7 @@
 #include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/builtins.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -103,74 +104,15 @@ struct HTMLEscapeBuffer {
 	}
 };
 
-static string_t escape_html(string_t input, bool input_quote, HTMLEscapeBuffer &buffer) {
-	auto input_data = input.GetData();
-	auto input_size = input.GetSize();
+static const EntityEscaper HTML_ESCAPER("&<>");
+static const EntityEscaper HTML_QUOTE_ESCAPER("&<>\"'");
 
-	const idx_t QUOTE_SZ = 1;
-	const idx_t AMPERSAND_SZ = 5;
-	const idx_t ANGLE_BRACKET_SZ = 4;
-	const idx_t TRANSLATED_QUOTE_SZ = 6; // e.g. \" is translated to &quot;, \' is translated to &#x27;
-
-	size_t result_size = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			result_size += AMPERSAND_SZ;
-			break;
-		case '<':
-		case '>':
-			result_size += ANGLE_BRACKET_SZ;
-			break;
-		case '\"':
-		case '\'':
-			result_size += input_quote ? TRANSLATED_QUOTE_SZ : QUOTE_SZ;
-			break;
-		default:
-			result_size++;
-		}
-	}
-
-	buffer.Allocate(result_size);
-	auto result_data = buffer.GetData();
-
-	size_t pos = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			memcpy(result_data + pos, "&amp;", AMPERSAND_SZ);
-			pos += AMPERSAND_SZ;
-			break;
-		case '<':
-			memcpy(result_data + pos, "&lt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '>':
-			memcpy(result_data + pos, "&gt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '"':
-			if (input_quote) {
-				memcpy(result_data + pos, "&quot;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		case '\'':
-			if (input_quote) {
-				memcpy(result_data + pos, "&#x27;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		default:
-			result_data[pos++] = input_data[j];
-		}
-	}
-
-	return string_t(result_data, result_size);
+static string_t EscapeHTML(Vector &result, const string_t &input, const EntityEscaper &escaper) {
+	const auto text = input.AsView();
+	auto escaped = StringVector::EmptyString(result, escaper.EscapedSize(text));
+	escaper.Write(escaped.GetDataWriteable(), text);
+	escaped.Finalize();
+	return escaped;
 }
 
 template <bool WITH_MASK, bool JSON = false>
@@ -207,17 +149,6 @@ static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 		result_data[i] = StringVector::AddString(result, buffer, written);
 	}
 	return true;
-}
-
-static BoundCastInfo BindInetToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	if (input.context) {
-		auto &context = *input.context;
-		auto db = DatabaseManager::Get(context).GetDatabase(DatabaseManager::TryGetDefaultDatabase(context));
-		if (db && db->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			return BoundCastInfo(InetToVarcharCast<true>);
-		}
-	}
-	return BoundCastInfo(InetToVarcharCast<false>);
 }
 
 struct InetResult {
@@ -346,7 +277,7 @@ static bool RunChildCast(const BoundCastInfo &cast, const std::unique_ptr<Functi
 static const char *InvalidInetReason(uint8_t ip_type, hugeint_t address, uint16_t mask) {
 	switch (ip_type) {
 	case INET_IP_ADDRESS_V4:
-		if (address.upper != 0 || address.lower > NumericLimits<uint32_t>::Maximum()) {
+		if (address.upper != 0 || address.lower > std::numeric_limits<uint32_t>::max()) {
 			return "the IPv4 address is out of range";
 		}
 		return mask > IPV4_DEFAULT_MASK ? "the IPv4 mask exceeds 32" : nullptr;
@@ -617,7 +548,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	}
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
-		if (address_out.lower > 0xffffffff) {
+		if (address_out > uhugeint_t(0xffffffff)) {
 			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
 		}
 	}
@@ -717,7 +648,7 @@ static void BitwiseNotFunction(DataChunk &args, ExpressionState &state, Vector &
 		auto address = from_compatible_address(input.b_val, type);
 		if (type == INET_IP_ADDRESS_V4) {
 			address.upper = 0;
-			address.lower = ~address.lower & NumericLimits<uint32_t>::Maximum();
+			address.lower = ~address.lower & std::numeric_limits<uint32_t>::max();
 		} else {
 			address.upper = ~address.upper;
 			address.lower = ~address.lower;
@@ -739,7 +670,7 @@ static void BitwiseBinaryFunction(DataChunk &args, ExpressionState &state, Vecto
 		    uhugeint_t address;
 		    address.upper = IS_AND ? left.upper & right.upper : left.upper | right.upper;
 		    address.lower = IS_AND ? left.lower & right.lower : left.lower | right.lower;
-		    return WithAddress(lhs, address, MaxValue(lhs.c_val, rhs.c_val));
+		    return WithAddress(lhs, address, std::max(lhs.c_val, rhs.c_val));
 	    });
 }
 
@@ -792,13 +723,13 @@ static void MergeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 		    const auto right = from_compatible_address(rhs.b_val, type);
 		    idx_t common;
 		    if (type == INET_IP_ADDRESS_V4) {
-			    common = CountZeros<uint32_t>::Leading(static_cast<uint32_t>(left.lower ^ right.lower));
+			    common = std::countl_zero(static_cast<uint32_t>(left.lower ^ right.lower));
 		    } else if (left.upper != right.upper) {
-			    common = CountZeros<uint64_t>::Leading(left.upper ^ right.upper);
+			    common = std::countl_zero(left.upper ^ right.upper);
 		    } else {
-			    common = 64 + CountZeros<uint64_t>::Leading(left.lower ^ right.lower);
+			    common = 64 + std::countl_zero(left.lower ^ right.lower);
 		    }
-		    lhs.c_val = static_cast<uint16_t>(MinValue<idx_t>(common, MinValue(lhs.c_val, rhs.c_val)));
+		    lhs.c_val = static_cast<uint16_t>(std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
 		    return NetworkOf(lhs);
 	    });
 }
@@ -815,7 +746,7 @@ static void DifferenceFunction(DataChunk &args, ExpressionState &state, Vector &
 		    const uint64_t borrow = left.lower < right.lower ? 1 : 0;
 		    const auto lower = static_cast<int64_t>(left.lower - right.lower);
 		    const uint64_t upper = left.upper - right.upper - borrow;
-		    if (upper != (lower < 0 ? NumericLimits<uint64_t>::Maximum() : 0)) {
+		    if (upper != (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
 			    throw OutOfRangeException("result is out of range");
 		    }
 		    return lower;
@@ -853,7 +784,7 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, std::string &o
 	if (const int b = bits % 8; b != 0) {
 		s[length - 1] &= (uint8_t)(0xFF << (8 - b));
 	}
-	const int words = MaxValue((bits + 15) / 16, 2);
+	const int words = std::max((bits + 15) / 16, 2);
 	int zero_start = 0;
 	int zero_length = 0;
 	int run_start = 0;
@@ -933,7 +864,7 @@ static constexpr data_t INET_SORT_KEY_MALFORMED = 0xFF;
 
 static bool IsInetSortKeyV4(uint8_t ip_type, hugeint_t compat_address) {
 	return ip_type == INET_IP_ADDRESS_V4 && compat_address.upper == 0 &&
-	       compat_address.lower <= NumericLimits<uint32_t>::Maximum();
+	       compat_address.lower <= std::numeric_limits<uint32_t>::max();
 }
 
 static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
@@ -945,7 +876,7 @@ static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
 
 template <class T>
 static data_ptr_t AppendBigEndian(data_ptr_t out, T value) {
-	Store<T>(BSwapIfLE(value), out);
+	absl::big_endian::Store(out, value);
 	return out + sizeof(T);
 }
 
@@ -1066,17 +997,15 @@ std::vector<std::string> GetInetCollationFunctions(ClientContext &, const Logica
 }
 
 static void HtmlEscapeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](string_t input) {
-		return StringVector::AddString(result, escape_html(input, true, buffer));
-	});
+	UnaryExecutor::Execute<string_t, string_t>(
+	    args.data[0], result, args.size(),
+	    [&](const string_t &input) { return EscapeHTML(result, input, HTML_QUOTE_ESCAPER); });
 }
 
 static void HtmlEscapeQuoteFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
 	BinaryExecutor::Execute<string_t, bool, string_t>(
-	    args.data[0], args.data[1], result, args.size(), [&](string_t input, bool input_quote) {
-		    return StringVector::AddString(result, escape_html(input, input_quote, buffer));
+	    args.data[0], args.data[1], result, args.size(), [&](const string_t &input, bool input_quote) {
+		    return EscapeHTML(result, input, input_quote ? HTML_QUOTE_ESCAPER : HTML_ESCAPER);
 	    });
 }
 
@@ -1092,7 +1021,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 
@@ -1106,7 +1035,7 @@ void RegisterInet(BuiltinFunctions &loader) {
 	loader.AddType("CIDR", cidr_type);
 
 	// Register cast functions
-	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
 	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));

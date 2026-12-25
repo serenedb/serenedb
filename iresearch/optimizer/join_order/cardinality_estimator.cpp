@@ -47,13 +47,13 @@ static bool IsReliableDistinctCount(DistinctCountSource source) {
 
 static void UpdateMaxDistinctCount(optional_idx &target, idx_t distinct_count) {
 	if (target.IsValid()) {
-		target = MaxValue(target.GetIndex(), distinct_count);
+		target = std::max(target.GetIndex(), distinct_count);
 		return;
 	}
 	target = distinct_count;
 }
 
-DomainEstimate::DomainEstimate() : fallback_distinct_count(NumericLimits<idx_t>::Maximum()) {
+DomainEstimate::DomainEstimate() : fallback_distinct_count(std::numeric_limits<idx_t>::max()) {
 }
 
 idx_t DomainEstimate::GetDistinctCount() const {
@@ -81,7 +81,7 @@ void DomainEstimate::Update(const DistinctCount &distinct_count) {
 	} else if (distinct_count.source == DistinctCountSource::MIN_MAX) {
 		UpdateMaxDistinctCount(min_max_distinct_count, distinct_count.distinct_count);
 	} else {
-		fallback_distinct_count = MinValue(distinct_count.distinct_count, fallback_distinct_count);
+		fallback_distinct_count = std::min(distinct_count.distinct_count, fallback_distinct_count);
 	}
 }
 
@@ -194,8 +194,7 @@ CardinalityEstimator::CardinalityEstimator(JoinRelationSetManager &set_manager,
     : state(std::make_unique<CardinalityEstimatorState>()), set_manager(set_manager), predicate_model(predicate_model) {
 }
 
-CardinalityEstimator::~CardinalityEstimator() {
-}
+CardinalityEstimator::~CardinalityEstimator() = default;
 
 double FilterInfoWithTotalDomains::GetDistinctCount() const {
 	return static_cast<double>(domain_estimate.get().GetDistinctCount());
@@ -564,7 +563,7 @@ double CardinalityEstimator::GetJoinPairCap(JoinRelationSet &join_pair) {
 		if (cardinality <= 0) {
 			return 0;
 		}
-		cap = MinValue(cap, cardinality);
+		cap = std::min(cardinality, cap);
 	}
 	return cap == NumericLimits<double>::Maximum() ? 0 : cap;
 }
@@ -918,7 +917,7 @@ double CardinalityEstimator::ApplyOrFilterSelectivities(JoinRelationSet &new_set
 template <>
 idx_t CardinalityEstimator::EstimateCardinalityWithSet(JoinRelationSet &new_set) {
 	auto cardinality_as_double = EstimateCardinalityWithSet<double>(new_set);
-	auto max = NumericLimits<idx_t>::Maximum();
+	auto max = std::numeric_limits<idx_t>::max();
 	if (cardinality_as_double >= (double)max) {
 		return max;
 	}

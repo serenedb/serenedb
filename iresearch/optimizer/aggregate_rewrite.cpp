@@ -22,10 +22,6 @@ AggregateRewriteSource AggregateRewriteSource::Stage(idx_t stage_index) {
 	return {AggregateRewriteSourceType::STAGE, stage_index};
 }
 
-bool AggregateRewriteSource::operator==(const AggregateRewriteSource &other) const {
-	return type == other.type && stage_index == other.stage_index;
-}
-
 AggregateRewriteStage::AggregateRewriteStage(TableIndex group_index_p, TableIndex aggregate_index_p,
                                              std::vector<AggregateRewriteSource> sources_p,
                                              std::vector<std::unique_ptr<Expression>> groups_p,

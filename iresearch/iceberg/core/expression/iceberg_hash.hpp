@@ -58,7 +58,7 @@ public:
 	static idx_t TruncatedStringLength(const char *data, idx_t size, idx_t width);
 
 	static int32_t TruncateWidth(int64_t width) {
-		if (width <= 0 || width > NumericLimits<int32_t>::Maximum()) {
+		if (width <= 0 || width > std::numeric_limits<int32_t>::max()) {
 			throw InvalidInputException("iceberg_truncate: width must be a positive integer, got %d", width);
 		}
 		return static_cast<int32_t>(width);
@@ -97,10 +97,6 @@ private:
 	static constexpr uint32_t C1 = 0xcc9e2d51;
 	static constexpr uint32_t C2 = 0x1b873593;
 	static constexpr uint32_t SEED = 0;
-
-	static inline uint32_t RotateLeft(uint32_t x, uint8_t r) {
-		return (x << r) | (x >> (32 - r));
-	}
 
 	static inline uint32_t FMix32(uint32_t h) {
 		h ^= h >> 16;

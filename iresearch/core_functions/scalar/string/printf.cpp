@@ -1,9 +1,8 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/core_functions/scalar/simple_printf.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_format.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -165,7 +164,7 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		const auto &format_string = entry.GetValue();
 		const auto format_view = format_string.AsView();
 		FORMAT_FUN::OP(formatted, format_view, row_args);
-		if (!Utf8Proc::IsValid(formatted.c_str(), formatted.size())) {
+		if (!irs::utf8_utils::IsValid(formatted.c_str(), formatted.size())) {
 			throw InvalidInputException("Invalid UTF8 produced by format string \"%s\" - note that %%c writes a "
 			                            "single byte, use chr(...) to write a Unicode code point",
 			                            format_view);

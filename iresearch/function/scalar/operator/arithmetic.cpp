@@ -332,11 +332,11 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunct
 		if (width > max_width) {
 			max_width = width;
 		}
-		max_scale = MaxValue<uint8_t>(scale, max_scale);
-		max_width_over_scale = MaxValue<uint8_t>(width - scale, max_width_over_scale);
+		max_scale = std::max<uint8_t>(scale, max_scale);
+		max_width_over_scale = std::max<uint8_t>(width - scale, max_width_over_scale);
 	}
 	D_ASSERT(max_width > 0);
-	uint8_t required_width = MaxValue<uint8_t>(max_scale + max_width_over_scale, max_width);
+	uint8_t required_width = std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
 	if (!IS_MODULO) {
 		// for addition/subtraction, we add 1 to the width to ensure we don't overflow
 		required_width = NumericCast<uint8_t>(required_width + 1);
@@ -1048,7 +1048,7 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input
 			throw InternalException("Could not convert type %s to a decimal?",
 			                        arguments[i]->GetReturnType().ToString());
 		}
-		max_width = MaxValue<uint8_t>(width, max_width);
+		max_width = std::max<uint8_t>(width, max_width);
 		result_width += width;
 		result_scale += scale;
 	}
@@ -1170,7 +1170,7 @@ hugeint_t DivideOperator::Operation(hugeint_t left, hugeint_t right) {
 template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
-	if (!TryMultiplyOperator::Operation<interval_t, double, interval_t>(left, 1.0 / right, result)) {
+	if (!TryDivideInterval(left, right, result)) {
 		throw OutOfRangeException("Overflow in INTERVAL division");
 	}
 
@@ -1182,10 +1182,7 @@ namespace {
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
 	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
 	                            ". Use TRY(...) to return NULL for this expression.");
-	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
-		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
-	}
-	throw InvalidInputException(message);
+	throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {
@@ -1397,8 +1394,8 @@ bool TryModuloRange(hugeint_t lmin, hugeint_t lmax, hugeint_t rmin, hugeint_t rm
 		return false;
 	}
 	const hugeint_t bound = rmin > zero ? rmax - hugeint_t(1) : -(rmin + hugeint_t(1));
-	min = lmin < zero ? MaxValue<hugeint_t>(lmin, -bound) : zero;
-	max = lmax > zero ? MinValue<hugeint_t>(lmax, bound) : zero;
+	min = lmin < zero ? std::max<hugeint_t>(lmin, -bound) : zero;
+	max = lmax > zero ? std::min<hugeint_t>(lmax, bound) : zero;
 	return true;
 }
 

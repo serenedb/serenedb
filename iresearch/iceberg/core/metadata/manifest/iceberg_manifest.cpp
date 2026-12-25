@@ -23,8 +23,6 @@ namespace duckdb {
 
 namespace {
 
-using std::optional;
-
 using IntIntMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, int64_t>>>;
 using IntStringMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, string_t>>>;
 using Int32ListWriter = VectorWriter<VectorListType<int32_t>>;
@@ -841,7 +839,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	copy.copy_to_get_written_statistics(context, *bind_data, *global_state, stats);
 
 	for (idx_t offset = 0; offset < manifest_entries.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
 		if (offset > 0) {
 			chunk.Reset();
 		}

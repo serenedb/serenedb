@@ -17,7 +17,7 @@
 #include "iresearch/common/allocator.hpp"
 #include <array>
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/helper.hpp"
@@ -47,14 +47,14 @@ static idx_t BitmapAllocationSize(idx_t word_count) {
 	if (size < 64ULL * 1024 * 1024 || size > 4ULL * 1024 * 1024 * 1024) {
 		return size;
 	}
-	const auto rounded = NextPowerOfTwo(size);
+	const auto rounded = std::bit_ceil(size);
 	// Reuse allocator size classes only when padding adds at most 1/16.
 	return rounded - size <= size / 16 ? rounded : size;
 }
 
 idx_t PrefixRangeFilter::ExactBitmapSize(uhugeint_t span) {
 	// LookupKeys uses 32-bit word indices.
-	if (span.upper || (span.lower >> 6) > NumericLimits<uint32_t>::Maximum()) {
+	if (span.upper || (span.lower >> 6) > std::numeric_limits<uint32_t>::max()) {
 		return 0;
 	}
 	return BitmapAllocationSize((span.lower >> 6) + 1);
@@ -207,7 +207,7 @@ public:
 		if (count < PREFETCH_MIN_COUNT || word_count * sizeof(uint64_t) < PREFETCH_MIN_BYTES) {
 			return false;
 		}
-		const auto step = MaxValue<idx_t>(count / 16, 1);
+		const auto step = std::max<idx_t>(count / 16, 1);
 		idx_t min_word = word_count;
 		idx_t max_word = 0;
 		for (idx_t i = 0; i < count; i += step) {
@@ -216,8 +216,8 @@ public:
 				continue;
 			}
 			const auto word_idx = UnsafeNumericCast<idx_t>((distance >> shift) >> WORD_SHIFT);
-			min_word = MinValue(min_word, word_idx);
-			max_word = MaxValue(max_word, word_idx);
+			min_word = std::min(min_word, word_idx);
+			max_word = std::max(max_word, word_idx);
 			if (max_word - min_word >= PREFETCH_MIN_BYTES / sizeof(uint64_t)) {
 				return true;
 			}
@@ -265,7 +265,7 @@ public:
 		const auto bucket_shift = shift;
 		idx_t found_count = 0;
 		for (idx_t offset = 0; offset < count; offset += STANDARD_VECTOR_SIZE) {
-			const auto batch_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
+			const auto batch_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
 			for (idx_t i = 0; i < batch_count; i++) {
 				U distance;
 				const uint32_t valid = read(offset + i, distance);
@@ -452,8 +452,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_TRUE;
 		}
 
-		const auto adjusted_lb = NumericConverter<T>::Convert(MaxValue<T>(lb, bitmap_min));
-		const auto adjusted_ub = NumericConverter<T>::Convert(MinValue<T>(ub, bitmap_max));
+		const auto adjusted_lb = NumericConverter<T>::Convert(std::max<T>(lb, bitmap_min));
+		const auto adjusted_ub = NumericConverter<T>::Convert(std::min<T>(ub, bitmap_max));
 		return bitmap.LookupRange(adjusted_lb, adjusted_ub);
 	}
 
@@ -524,8 +524,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 		}
 
-		lower_bound_comparable = MaxValue<uint32_t>(lower_bound_comparable, bitmap_min);
-		upper_bound_comparable = MinValue<uint32_t>(upper_bound_comparable, bitmap_max);
+		lower_bound_comparable = std::max<uint32_t>(lower_bound_comparable, bitmap_min);
+		upper_bound_comparable = std::min<uint32_t>(upper_bound_comparable, bitmap_max);
 		return bitmap.LookupRange(lower_bound_comparable, upper_bound_comparable);
 	}
 
@@ -551,9 +551,6 @@ bool ComputeSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t 
 }
 
 bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t &result) {
-#ifdef DUCKDB_DEBUG_NO_INLINE
-	return false;
-#else
 	auto lb_value = lower_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	auto ub_value = upper_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	uint32_t res;
@@ -563,7 +560,6 @@ bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound,
 	} else {
 		return false;
 	}
-#endif
 }
 
 std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(const LogicalType &key_type) {
@@ -585,11 +581,7 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(co
 	case PhysicalType::INT64:
 		return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		throw NotImplementedException("Prefix range filter is not implemented for type %s", key_type.ToString());
-#else
 		return std::make_unique<StringPrefixRangeFilter>();
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:
@@ -638,13 +630,8 @@ bool PrefixRangeFilter::SupportedType(const LogicalType &type) {
 	case PhysicalType::INT16:
 	case PhysicalType::INT32:
 	case PhysicalType::INT64:
-		return true;
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		return false;
-#else
 		return true;
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:

@@ -20,8 +20,7 @@ AlterScalarFunctionInfo::AlterScalarFunctionInfo(AlterScalarFunctionType type, c
     : AlterInfo(AlterType::ALTER_SCALAR_FUNCTION, data.GetQualifiedName(), data.if_not_found),
       alter_scalar_function_type(type) {
 }
-AlterScalarFunctionInfo::~AlterScalarFunctionInfo() {
-}
+AlterScalarFunctionInfo::~AlterScalarFunctionInfo() = default;
 
 CatalogType AlterScalarFunctionInfo::GetCatalogType() const {
 	return CatalogType::SCALAR_FUNCTION_ENTRY;
@@ -37,7 +36,7 @@ std::string RenameScalarFunctionInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " RENAME TO ",
 	                    SQLIdentifier::ToString(new_name), ";");
 }
@@ -84,7 +83,7 @@ std::string AlterFunctionAttributesInfo::ToString() const {
 		absl::StrAppend(out, " SET ", Settings::ConfigToSQL(entry));
 	});
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
-	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    GetQualifiedName().ToString(),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", security, volatility, null_input,
 	                    replace_config && config.empty() ? " RESET ALL" : "", settings, ";");
 }
@@ -99,8 +98,7 @@ AddScalarFunctionOverloadInfo::AddScalarFunctionOverloadInfo(const AlterEntryDat
 	this->allow_internal = true;
 }
 
-AddScalarFunctionOverloadInfo::~AddScalarFunctionOverloadInfo() {
-}
+AddScalarFunctionOverloadInfo::~AddScalarFunctionOverloadInfo() = default;
 
 std::unique_ptr<AlterInfo> AddScalarFunctionOverloadInfo::Copy() const {
 	return std::make_unique<AddScalarFunctionOverloadInfo>(

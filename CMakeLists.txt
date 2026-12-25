@@ -90,6 +90,7 @@ project(
 )
 
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
+include(CompilerCache)
 include(SereneDBUtils)
 include(DuckDB)
 
@@ -133,7 +134,7 @@ option(
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides core_functions and icu"
     OFF
 )
 if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
@@ -162,14 +163,10 @@ set_property(
             native
 )
 
-set(SDB_ALLOC
-    SYS
-    CACHE STRING
-    "allocator: SYS (system), JE (jemalloc) or TC (tcmalloc)"
-)
-set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE TC)
-if(NOT SDB_ALLOC MATCHES "^(SYS|JE|TC)$")
-    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS, JE or TC")
+set(SDB_ALLOC SYS CACHE STRING "allocator: SYS (system) or JE (jemalloc)")
+set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE)
+if(NOT SDB_ALLOC MATCHES "^(SYS|JE)$")
+    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS or JE")
 endif()
 option(SDB_JEMALLOC_PROF "jemalloc heap profiling, with SDB_ALLOC=JE" OFF)
 
@@ -358,11 +355,9 @@ if(SDB_FAULT_INJECTION)
     add_compile_definitions(SDB_FAULT_INJECTION=1)
 endif()
 
-# TODO(mbkkt) -fnew-alignment=8 and tcmalloc is nothrow -- ABSL_ALLOCATOR_NOTHROW
+# TODO(mbkkt) -fnew-alignment=8
 if(SDB_ALLOC STREQUAL "JE")
     add_compile_definitions(SERENEDB_HAVE_JEMALLOC=1)
-elseif(SDB_ALLOC STREQUAL "TC")
-    add_compile_definitions(SERENEDB_HAVE_TCMALLOC=1)
 endif()
 
 ################################################################################
@@ -647,8 +642,6 @@ set(CMAKE_SKIP_INSTALL_RULES FALSE)
 
 if(SDB_ALLOC STREQUAL "JE")
     link_libraries(jemalloc)
-elseif(SDB_ALLOC STREQUAL "TC")
-    link_libraries(tcmalloc::tcmalloc)
 endif()
 
 ################################################################################

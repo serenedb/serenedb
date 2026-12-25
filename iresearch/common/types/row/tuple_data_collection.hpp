@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_segment.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
@@ -158,13 +157,13 @@ public:
 	                               data_ptr_t heaps[], const idx_t heap_sizes[], const idx_t count, ADVANCE &&advance) {
 		const auto row_width = layout.GetRowWidth();
 		for (idx_t i = 0; i < count;) {
-			if (DUCKDB_UNLIKELY(!cursor.Fits(HEAP ? heap_sizes[i] : 0))) {
+			if (!cursor.Fits(HEAP ? heap_sizes[i] : 0)) [[unlikely]] {
 				advance(HEAP ? heap_sizes[i] : 0);
 			}
 			auto row = cursor.rows.next;
 			auto heap = cursor.heap.next;
 			const auto heap_limit = cursor.heap.limit;
-			const auto run_end = MinValue(count, i + cursor.rows.Free() / row_width);
+			const auto run_end = std::min(count, i + cursor.rows.Free() / row_width);
 			for (; i < run_end; i++, row += row_width) {
 				if (HEAP) {
 					if (heap_sizes[i] > idx_t(heap_limit - heap)) {

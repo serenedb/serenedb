@@ -423,7 +423,7 @@ void IcebergCatalog::ParsePrefix() {
 	}
 
 	auto decoded_prefix = StringUtil::URLDecode(*prefix_property);
-	if (attach_options.encode_entire_prefix || !StringUtil::Equals(decoded_prefix, *prefix_property)) {
+	if (attach_options.encode_entire_prefix || decoded_prefix != *prefix_property) {
 		prefix.push_back(std::move(decoded_prefix));
 	} else if (!decoded_prefix.empty()) {
 		prefix = absl::StrSplit(absl::StripSuffix(decoded_prefix, "/"), '/');

@@ -142,7 +142,6 @@ class FrameReader {
 
  protected:
   static constexpr uint64_t kNearShare = 32;
-  static constexpr uint64_t kScanCacheDivisor = 2;
 
   struct PackedBlock {
     const uint8_t* packed = nullptr;
@@ -169,7 +168,6 @@ class FrameReader {
       _leaf{LeafOf(codec)},
       _meta_size{static_cast<uint32_t>(FrameMetaSize(
         ShapeOf(codec), frames.flags & kNumericPacked, sizeof(T)))},
-      _cache{slot.touched ? slot.cache : nullptr},
       _slot{slot} {
     if (_f.width != sizeof(T)) [[unlikely]] {
       ThrowCorrupted("numeric", "value width does not match the column");
@@ -309,20 +307,18 @@ class FrameReader {
       return Data(m);
     }
     ScratchVector<uint8_t> admitted;
-    if (_cache && Admitted()) {
+    if (_slot.cache && Admitted()) {
       if (_segment_key.empty()) {
-        _segment_key =
-          SegmentCacheKey<DecodedFrame>(_slot.cache_id, _slot.file_offset);
+        _segment_key = SegmentCacheKey(_slot.cache_id, _slot.file_offset);
       }
       FrameCacheKey(_segment_key, frame, _key);
-      if (auto hit = _cache->Get<DecodedFrame>(_key);
+      auto& cache = duckdb::GlobalObjectCache::Get();
+      if (auto hit = cache.template Get<DecodedFrame>(_slot.cache, _key);
           hit && hit->Bytes().size() == m.frame.raw_len) {
         held = std::move(hit);
         return held->Bytes().data();
       }
-      const auto room = _scan ? _cache->GetMaxMemoryRacy() / kScanCacheDivisor
-                              : _cache->GetMaxMemoryRacy();
-      if (_cache->GetCurrentMemoryRacy() + m.frame.raw_len <= room) {
+      if (cache.CanAdmit(_slot.cache, m.frame.raw_len, _scan)) {
         admitted.resize(m.frame.raw_len);
         dst = admitted.data();
       }
@@ -348,7 +344,7 @@ class FrameReader {
     }
     if (!admitted.empty()) {
       held = std::make_shared<DecodedFrame>(std::move(admitted));
-      _cache->Put(_key, held);
+      duckdb::GlobalObjectCache::Get().Put(_slot.cache, _key, held);
     }
     return dst;
   }
@@ -927,7 +923,6 @@ class FrameReader {
     _bitpacking_frame = f;
   }
 
-  duckdb::ObjectCache* _cache;
   ReadContext::CacheSlot _slot;
   std::string _segment_key;
   std::string _key;

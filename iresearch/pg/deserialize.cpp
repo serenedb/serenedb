@@ -76,6 +76,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/tid.hpp>
 #include <iresearch/pg/types/vector.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -1737,7 +1738,7 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
   if (body.empty()) {
     return true;
   }
-  const auto plain = duckdb::MatchAny('"', ',');
+  const auto plain = duckdb::MatchAny('"', ',', '\\');
   const auto quoted = duckdb::MatchAny('"', '\\');
   size_t i = 0;
   const size_t n = body.size();
@@ -1747,6 +1748,10 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
       i = duckdb::FindSpecial(body, i, plain);
       if (i >= n || body[i] == ',') {
         break;
+      }
+      if (body[i] == '\\') {
+        i += i + 1 < n ? 2 : 1;
+        continue;
       }
       ++i;
       while (true) {
@@ -1988,11 +1993,13 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
-  if (count < 0) {
+  size_t offset = 12 + 8;
+  constexpr size_t kMinEntrySize = 4 + 4 + 2 * 8;
+  if (count < 0 ||
+      static_cast<size_t>(count) > (data.size() - offset) / kMinEntrySize) {
     return false;
   }
   duckdb::ListVector::Reserve(vec, cur + static_cast<duckdb::idx_t>(count));
-  size_t offset = 12 + 8;
   return FinishMap(
     vec, row, cur, static_cast<duckdb::idx_t>(count),
     [&](duckdb::idx_t, duckdb::idx_t index, duckdb::Vector& key_child,
@@ -2434,6 +2441,21 @@ struct TsqueryCore {
     return true;
   }
 };
+
+// 32-bit OID-family types: backed by BIGINT in DuckDB for storage, but travel
+// as 4-byte unsigned OID on the PG wire (typsend = oidsend / typreceive =
+// oidrecv in pg_type.dat). `xid8` is NOT in this set -- it's an 8-byte xid.
+const irs::containers::FlatHashSet<std::string_view> kOidLikeAliases = {
+  kOidAlias,          kRegprocAlias,   kRegprocedureAlias,  kRegoperAlias,
+  kRegoperatorAlias,  kRegclassAlias,  kRegtypeAlias,       kRegroleAlias,
+  kRegnamespaceAlias, kRegconfigAlias, kRegdictionaryAlias, kRegcollationAlias,
+  kXidAlias,          kCidAlias,
+};
+
+bool IsOidLike(const duckdb::LogicalType& type) {
+  SDB_ASSERT(type.id() == duckdb::LogicalTypeId::BIGINT);
+  return kOidLikeAliases.contains(type.GetTypeInfo().alias);
+}
 
 }  // namespace
 

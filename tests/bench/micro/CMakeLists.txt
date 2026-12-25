@@ -10,7 +10,6 @@ target_link_libraries(
         iresearch-test-engine
         simdutf
         simdjson
-        faiss
 )
 target_include_directories(
     serenedb-bench-micro
@@ -65,11 +64,6 @@ add_bench(numeric_ranges)
 add_bench(block_prefixes)
 add_bench(top_term_selector)
 add_bench(random)
-set_property(
-    SOURCE random.cpp
-    APPEND
-    PROPERTY COMPILE_DEFINITIONS USE_PCG_RANDOM
-)
 add_bench(io_buffers)
 add_bench(fp_neg_zero_cmp)
 add_bench(hugeint)
@@ -104,6 +98,11 @@ add_bench(row_gather_density)
 add_bench(filter_prepare)
 add_bench(consecutive_run_length)
 add_bench(parse_query)
+set_property(
+    SOURCE parse_query.cpp
+    APPEND
+    PROPERTY COMPILE_DEFINITIONS "SDB_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
 add_bench(literal_lookup)
 add_bench(ci_hash)
 add_bench(ci_compare)
@@ -122,11 +121,12 @@ add_bench(json_leaf_reader)
 add_bench(simd_utf8_validate)
 add_bench(virtual_column_map)
 add_bench(tokenizer_fill)
+add_bench(geo_wkb)
 add_bench(stemming)
-add_bench(stringzilla_kernels)
+add_bench(string_distance)
+add_bench(unicode_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 add_bench(pg_row_description)
 add_bench(window_frames)

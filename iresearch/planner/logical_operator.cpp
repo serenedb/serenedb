@@ -29,8 +29,7 @@ LogicalOperator::LogicalOperator(LogicalOperatorType type, std::vector<std::uniq
     : type(type), expressions(std::move(expressions)), estimated_cardinality(0), has_estimated_cardinality(false) {
 }
 
-LogicalOperator::~LogicalOperator() {
-}
+LogicalOperator::~LogicalOperator() = default;
 
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
 	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};
@@ -297,7 +296,7 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
 	}
 	idx_t max_cardinality = 0;
 	for (auto &child : children) {
-		max_cardinality = MaxValue(child->EstimateCardinality(context), max_cardinality);
+		max_cardinality = std::max(child->EstimateCardinality(context), max_cardinality);
 	}
 	has_estimated_cardinality = true;
 	estimated_cardinality = max_cardinality;

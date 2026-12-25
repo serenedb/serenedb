@@ -25,8 +25,7 @@ enum class ExtraDropInfoType : uint8_t {
 struct ExtraDropInfo {
 	explicit ExtraDropInfo(ExtraDropInfoType info_type) : info_type(info_type) {
 	}
-	virtual ~ExtraDropInfo() {
-	}
+	virtual ~ExtraDropInfo() = default;
 
 	ExtraDropInfoType info_type;
 

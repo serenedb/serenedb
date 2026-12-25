@@ -2,10 +2,10 @@
 
 #include "iresearch/main/query_profiler.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/parser.hpp"
 
 #include <absl/strings/match.h>
@@ -13,6 +13,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -67,7 +68,7 @@ static const char *ClassifyKind(const std::string &name, bool is_leaf,
 static int64_t ParseCardinality(std::string_view text) {
 	int64_t result = 0;
 	if (fast_float::from_chars(text.data(), text.data() + text.size(), result).ec == std::errc::result_out_of_range) {
-		return text.starts_with('-') ? NumericLimits<int64_t>::Minimum() : NumericLimits<int64_t>::Maximum();
+		return text.starts_with('-') ? std::numeric_limits<int64_t>::min() : std::numeric_limits<int64_t>::max();
 	}
 	return result;
 }
@@ -181,25 +182,7 @@ void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	ss << absl::StrReplaceAll(reinterpret_cast<const char *>(HTML_TEMPLATE), {{"__PLAN_JSON__", json}});
 }
 
-// HTML-escape text for safe embedding in the generated page (matches the viewer's escHtml: & < >).
-static void AppendEscapedHTML(std::string &out, const char *data, idx_t len) {
-	for (idx_t i = 0; i < len; i++) {
-		char c = data[i];
-		switch (c) {
-		case '&':
-			out += "&amp;";
-			break;
-		case '<':
-			out += "&lt;";
-			break;
-		case '>':
-			out += "&gt;";
-			break;
-		default:
-			out += c;
-		}
-	}
-}
+static const EntityEscaper HTML_ESCAPER("&<>");
 
 // Render the query SQL as highlighted HTML using the DuckDB tokenizer (keyword/constant/comment spans). Highlighting is
 // done here, at generation time, so the viewer does not need its own SQL highlighter.
@@ -212,10 +195,9 @@ static std::string HighlightSQL(const std::string &sql) {
 		tokens = Parser::Tokenize(sql);
 	} catch (...) {
 		// tokenization can throw on invalid SQL - fall back to escaped plain text
-		std::string fallback;
-		AppendEscapedHTML(fallback, sql.c_str(), sql.size());
-		return fallback;
+		return HTML_ESCAPER.Escaped(sql);
 	}
+	const std::string_view text = sql;
 	std::string out;
 	idx_t pos = 0;
 	for (idx_t i = 0; i < tokens.size(); i++) {
@@ -229,7 +211,7 @@ static std::string HighlightSQL(const std::string &sql) {
 		}
 		// emit any text before this token (e.g. leading whitespace) unhighlighted
 		if (start > pos) {
-			AppendEscapedHTML(out, sql.c_str() + pos, start - pos);
+			out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));
 		}
 		if (end <= start) {
 			pos = start;
@@ -253,16 +235,15 @@ static std::string HighlightSQL(const std::string &sql) {
 			break;
 		}
 		if (cls) {
-			absl::StrAppend(&out, "<span class=\"", cls, "\">");
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
-			out += "</span>";
+			absl::StrAppend(&out, "<span class=\"", cls, "\">", HTML_ESCAPER.Escaped(text.substr(start, end - start)),
+			                "</span>");
 		} else {
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
+			out += HTML_ESCAPER.Escaped(text.substr(start, end - start));
 		}
 		pos = end;
 	}
 	if (pos < sql.size()) {
-		AppendEscapedHTML(out, sql.c_str() + pos, sql.size() - pos);
+		out += HTML_ESCAPER.Escaped(text.substr(pos));
 	}
 	return out;
 }

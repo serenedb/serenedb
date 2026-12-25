@@ -5,7 +5,6 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/types/variant_visitor.hpp"
 #include "iresearch/function/variant/variant_value_convert.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -31,43 +30,24 @@ bool VariantUtils::IsNestedType(const UnifiedVariantVectorData &variant, idx_t r
 	return type_id == VariantLogicalType::ARRAY || type_id == VariantLogicalType::OBJECT;
 }
 
+static const_data_ptr_t GetValueData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index) {
+	return const_data_ptr_cast(variant.GetData(row).GetData()) + variant.GetByteOffset(row, value_index);
+}
+
 VariantDecimalData VariantUtils::DecodeDecimalData(const UnifiedVariantVectorData &variant, idx_t row,
                                                    uint32_t value_index) {
 	D_ASSERT(variant.GetTypeId(row, value_index) == VariantLogicalType::DECIMAL);
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	auto width = VarintDecode<uint32_t>(ptr);
-	auto scale = VarintDecode<uint32_t>(ptr);
-	auto value_ptr = ptr;
-	return VariantDecimalData(width, scale, value_ptr);
+	return DecodeDecimalData(GetValueData(variant, row, value_index));
 }
 
 string_t VariantUtils::DecodeStringData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index) {
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	auto length = VarintDecode<uint32_t>(ptr);
-	return string_t(reinterpret_cast<const char *>(ptr), length);
+	return DecodeStringData(GetValueData(variant, row, value_index));
 }
 
 VariantNestedData VariantUtils::DecodeNestedData(const UnifiedVariantVectorData &variant, idx_t row,
                                                  uint32_t value_index) {
 	D_ASSERT(IsNestedType(variant, row, value_index));
-	auto byte_offset = variant.GetByteOffset(row, value_index);
-	auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-	auto ptr = data + byte_offset;
-
-	VariantNestedData result;
-	result.child_count = VarintDecode<uint32_t>(ptr);
-	if (result.child_count) {
-		result.children_idx = VarintDecode<uint32_t>(ptr);
-	} else {
-		result.children_idx = 0;
-	}
-	return result;
+	return DecodeNestedData(GetValueData(variant, row, value_index));
 }
 
 std::vector<std::string> VariantUtils::GetObjectKeys(const UnifiedVariantVectorData &variant, idx_t row,
@@ -82,7 +62,7 @@ std::vector<std::string> VariantUtils::GetObjectKeys(const UnifiedVariantVectorD
 
 void VariantUtils::FindChildValues(const UnifiedVariantVectorData &variant, const VariantPathComponent &component,
                                    optional_ptr<const SelectionVector> sel, SelectionVector &res,
-                                   ValidityMask &res_validity, const array_ptr<VariantNestedData> &nested_data,
+                                   ValidityMask &res_validity, std::span<const VariantNestedData> nested_data,
                                    const ValidityMask &validity, idx_t count) {
 	for (idx_t i = 0; i < count; i++) {
 		auto row_index = sel ? sel->get_index(i) : i;
@@ -124,7 +104,7 @@ void VariantUtils::FindChildValues(const UnifiedVariantVectorData &variant, cons
 VariantNestedDataCollectionResult
 VariantUtils::CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
                                 const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
-                                array_ptr<VariantNestedData> child_data, ValidityMask &validity) {
+                                std::span<VariantNestedData> child_data, ValidityMask &validity) {
 	VariantLogicalType wrong_type = VariantLogicalType::VARIANT_NULL;
 	for (idx_t i = 0; i < count; i++) {
 		auto row_index = row.IsValid() ? row.GetIndex() : i;

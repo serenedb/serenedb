@@ -284,7 +284,7 @@ struct SortedAggregateFunction {
 			entries.emplace_back(Vector::Ref(inputs[col]));
 		}
 		Vector packed(order_bind.buffered_struct_type,
-		              make_buffer<VectorStructBuffer>(std::move(entries), capacity_t(count)));
+		              std::make_shared<VectorStructBuffer>(std::move(entries), capacity_t(count)));
 		FlatVector::SetSize(packed, count_t(count));
 		ListUpdateFunction(&packed, aggr_input_data, 1, states, count);
 	}
@@ -476,7 +476,7 @@ struct SortedAggregateFunction {
 						finalize_inner(sorted);
 						create_inner();
 					}
-					const auto input_count = MinValue(state_unprocessed[sorted], scanned.size() - consumed);
+					const auto input_count = std::min(state_unprocessed[sorted], scanned.size() - consumed);
 					for (column_t col_idx = 0; col_idx < scanned.ColumnCount(); ++col_idx) {
 						sliced.data[col_idx].Slice(scanned.data[col_idx], consumed, consumed + input_count);
 					}

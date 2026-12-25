@@ -32,6 +32,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <iresearch/common/json_document.hpp>
@@ -39,6 +40,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/aggregate_state_layout.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
@@ -411,7 +413,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return heap.AddString(text);
+      return heap.CopyString(text);
     });
   return converted;
 }
@@ -519,38 +521,13 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-std::string EscapeXml(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  for (const char c : text) {
-    switch (c) {
-      case '&':
-        out += "&amp;";
-        break;
-      case '<':
-        out += "&lt;";
-        break;
-      case '>':
-        out += "&gt;";
-        break;
-      case '\r':
-        out += "&#x0d;";
-        break;
-      default:
-        out += c;
-        break;
-    }
-  }
-  return out;
-}
-
 std::string NodeToXml(xmlNode* node) {
   if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE) {
     const XmlString text{xmlXPathCastNodeToString(node)};
     if (!text) {
       ThrowOutOfMemory();
     }
-    return EscapeXml(AsView(text.get()));
+    return duckdb::EntityEscaper::Xml().Escaped(AsView(text.get()));
   }
   const std::unique_ptr<xmlBuffer, XmlFree<xmlBufferFree>> buffer{
     xmlBufferCreate()};
@@ -658,7 +635,7 @@ void EvaluateXpath(XmlParser& parser, std::string_view path,
       emit(NumberToXml(object->floatval));
       return;
     case XPATH_STRING:
-      emit(EscapeXml(AsView(object->stringval)));
+      emit(duckdb::EntityEscaper::Xml().Escaped(AsView(object->stringval)));
       return;
     case XPATH_UNDEFINED:
     case XPATH_USERS:
@@ -827,8 +804,8 @@ struct XmlAgg {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("xmlagg result exceeds the maximum string size"));
     }
-    const auto capacity = std::min<size_t>(duckdb::NextPowerOfTwo(size),
-                                           duckdb::string_t::MAX_STRING_SIZE);
+    const auto capacity =
+      std::min<size_t>(std::bit_ceil(size), duckdb::string_t::MAX_STRING_SIZE);
     auto* data = reinterpret_cast<char*>(allocator.Allocate(capacity));
     absl::c_copy(std::string_view{state.data, state.size}, data);
     state.data = data;

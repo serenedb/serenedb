@@ -60,8 +60,7 @@ namespace duckdb {
 Catalog::Catalog(AttachedDatabase &db) : db(db) {
 }
 
-Catalog::~Catalog() {
-}
+Catalog::~Catalog() = default;
 
 DatabaseInstance &Catalog::GetDatabase() {
 	return db.GetDatabase();
@@ -112,11 +111,6 @@ static optional_ptr<Catalog> VisibleCatalog(CatalogEntryRetriever &retriever, co
 optional_ptr<Catalog> Catalog::GetCatalogEntry(ClientContext &context, const Identifier &catalog_name) {
 	CatalogEntryRetriever entry_retriever(context);
 	return GetCatalogEntry(entry_retriever, catalog_name);
-}
-
-SqlCompatibility Catalog::DefaultCompatibility(ClientContext &context) {
-	auto database = DatabaseManager::Get(context).GetDatabase(context, DatabaseManager::TryGetDefaultDatabase(context));
-	return database ? database->GetCatalog().Compatibility() : SqlCompatibility::DUCK;
 }
 
 Catalog &Catalog::GetCatalog(CatalogEntryRetriever &retriever, const Identifier &catalog_name) {
@@ -535,11 +529,6 @@ optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &c
 	return FindSchema(retriever, schema_lookup, if_not_found).schema;
 }
 
-struct SchemaPathCandidateList {
-	std::vector<std::vector<Identifier>> candidates;
-	std::string parse_error;
-};
-
 optional_ptr<SchemaCatalogEntry>
 Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,
                           OnEntryNotFound if_not_found,
@@ -630,7 +619,7 @@ bool Catalog::CheckAmbiguousCatalogOrSchema(ClientContext &context, const Identi
 }
 
 static idx_t ListingRank(Catalog &catalog) {
-	return catalog.Compatibility() == SqlCompatibility::POSTGRES ? 0 : 1;
+	return catalog.IsSereneDBCatalog() ? 0 : 1;
 }
 
 static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
@@ -654,7 +643,7 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 		SimilarCatalogEntry entry;
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
-			entry = schema.GetSimilarEntry(transaction, lookup_info);
+			entry = schema.GetSimilarEntry(transaction, lookup_info, results.empty() ? 0 : results[0].score);
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &) {
@@ -668,14 +657,11 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 			// no similar entry found
 			continue;
 		}
-		if (results.empty() || results[0].score <= entry.score) {
-			if (!results.empty() && results[0].score < entry.score) {
-				results.clear();
-			}
-
-			results.push_back(entry);
-			results.back().schema = &schema;
+		if (!results.empty() && results[0].score < entry.score) {
+			results.clear();
 		}
+		results.push_back(entry);
+		results.back().schema = &schema;
 	}
 	return results;
 }
@@ -1179,8 +1165,7 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 		}
 		if (result.schema) {
 			schemas.insert(*result.schema);
-			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY &&
-			    lookup.catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY && lookup.catalog.IsSereneDBCatalog()) {
 				auto index = result.schema->LookupEntry(
 				    transaction,
 				    EntryLookupInfo(CatalogType::INDEX_ENTRY, QualifiedName(lookup_info.GetEntryIdentifier())));

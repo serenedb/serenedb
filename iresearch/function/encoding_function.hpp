@@ -61,7 +61,7 @@ public:
 		D_ASSERT(lookup_bytes > 0);
 	};
 
-	DUCKDB_API ~EncodingFunction() {};
+	DUCKDB_API ~EncodingFunction() = default;
 
 	DUCKDB_API std::string GetName() const {
 		return name;

@@ -86,8 +86,7 @@ LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
 	log_storage = std::make_unique<InMemoryLogStorage>(db);
 }
 
-LogManager::~LogManager() {
-}
+LogManager::~LogManager() = default;
 
 void LogManager::Initialize() {
 	LoggingContext context(LogContextScope::DATABASE);
@@ -102,7 +101,7 @@ LogManager &LogManager::Get(ClientContext &context) {
 
 RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingContext &context) {
 	auto id = next_registered_logging_context_index.fetch_add(1, std::memory_order_relaxed);
-	if (id == NumericLimits<idx_t>::Maximum()) {
+	if (id == std::numeric_limits<idx_t>::max()) {
 		throw InternalException("Ran out of available log context ids.");
 	}
 	return {id, context};
@@ -110,7 +109,8 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
-	if (log_level == LogLevel::LOG_WARNING && Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
+	if (log_level == LogLevel::LOG_WARNING && context.context.scope != LogContextScope::DATABASE &&
+	    Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
 		throw InvalidInputException(log_message);
 	} else {
 		absl::MutexLock lck(lock);
@@ -195,13 +195,6 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 		return;
 	}
 
-	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
-		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
-		}
-	}
-
 	// Flush the old storage, we are going to replace it.
 	log_storage->FlushAll();
 
@@ -240,7 +233,7 @@ void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_lo
 
 		new_config.enabled_log_types.insert(lookup->name);
 
-		min_log_level = MinValue(min_log_level, lookup->level);
+		min_log_level = std::min(min_log_level, lookup->level);
 	}
 
 	new_config.level = min_log_level;

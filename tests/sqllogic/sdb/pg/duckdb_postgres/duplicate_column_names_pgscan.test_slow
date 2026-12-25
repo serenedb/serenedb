@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS dcn_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_dcn CASCADE');
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_dcn');
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}',
+  'CREATE TABLE s${__DATABASE__}_dcn.docs ("a_1" int, "a" int, "A" int, "b" text, "B" text)');
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}',
+  'INSERT INTO s${__DATABASE__}_dcn.docs VALUES (1, 2, 3, ''pudge'', ''mid'')');
+
+query
+SELECT * FROM dcn_${__DATABASE__}.s${__DATABASE__}_dcn.docs;
+----
+a_1	a	A	b	B
+1	2	3	pudge	mid
+
+query
+SELECT "A", "B" FROM dcn_${__DATABASE__}.s${__DATABASE__}_dcn.docs WHERE "A" = 3 AND a = 2;
+----
+A	B
+3	mid
+
+statement ok
+CALL postgres_execute('dcn_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_dcn CASCADE');
+
+statement ok
+DETACH dcn_${__DATABASE__};

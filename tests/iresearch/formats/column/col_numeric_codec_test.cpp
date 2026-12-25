@@ -37,6 +37,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/dictionary_cache.hpp>
 #include <iresearch/formats/column/codecs/numeric/alp_primitives.hpp>
+#include <iresearch/formats/column/codecs/numeric/numeric_block_kernels.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_kernels.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_layout.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_reader.hpp>
@@ -490,8 +491,7 @@ class ColNumericCodecTest : public TestBase {
     std::string key;
     for (const auto& block : col.DataBlocks()) {
       const auto segment =
-        irs::codecs::SegmentCacheKey<irs::codecs::DecodedFrame>(
-          cache_id, block.file_offset);
+        irs::codecs::SegmentCacheKey(cache_id, block.file_offset);
       for (uint32_t frame = 0; frame < 256; ++frame) {
         irs::codecs::FrameCacheKey(segment, frame, key);
         f(key);
@@ -501,10 +501,11 @@ class ColNumericCodecTest : public TestBase {
 
   std::vector<std::shared_ptr<irs::codecs::DecodedFrame>> CachedFrames(
     irs::SegmentReader& reader, const irs::ColumnReader& col) {
-    auto& cache = Db().GetObjectCache();
+    auto& cache = duckdb::GlobalObjectCache::Get();
     std::vector<std::shared_ptr<irs::codecs::DecodedFrame>> out;
     ForEachFrameKey(reader, col, [&](const std::string& key) {
-      if (auto frame = cache.Get<irs::codecs::DecodedFrame>(key)) {
+      if (auto frame = cache.Get<irs::codecs::DecodedFrame>(
+            duckdb::GlobalObjectCache::Handle{Db()}, key)) {
         out.emplace_back(std::move(frame));
       }
     });
@@ -3553,9 +3554,15 @@ TEST_F(ColNumericCodecTest, ScansLeaveHalfTheFrameCacheToPointReads) {
   scan();
   ASSERT_GT(CachedFrames(r, *col).size(), 2u);
   const auto frames = CachedBytes(r, *col);
-  auto& cache = Db().GetObjectCache();
-  ForEachFrameKey(r, *col, [&](const std::string& key) { cache.Delete(key); });
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  ForEachFrameKey(r, *col, [&](const std::string& key) {
+    cache.Delete<irs::codecs::DecodedFrame>(
+      duckdb::GlobalObjectCache::Handle{Db()}, key);
+  });
   ASSERT_EQ(CachedBytes(r, *col), 0u);
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   cache.SetMaxMemory(2 * cache.GetCurrentMemory() + frames);
   scan();
   EXPECT_GT(CachedBytes(r, *col), 0u);
@@ -5906,14 +5913,15 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  auto& cache = Db().GetObjectCache();
-  const auto segment = irs::codecs::SegmentCacheKey<irs::codecs::DecodedFrame>(
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto segment = irs::codecs::SegmentCacheKey(
     irs::tests::ColCacheId(r, *col), col->DataBlocks().front().file_offset);
   std::vector<std::string> keys(frames);
   for (uint32_t f = 0; f < frames; ++f) {
     irs::codecs::FrameCacheKey(segment, f, keys[f]);
-    cache.Put(keys[f], std::make_shared<irs::codecs::DecodedFrame>(
-                         irs::ScratchVector<uint8_t>(3, 0x5a)));
+    cache.Put(duckdb::GlobalObjectCache::Handle{Db()}, keys[f],
+              std::make_shared<irs::codecs::DecodedFrame>(
+                irs::ScratchVector<uint8_t>(3, 0x5a)));
   }
   const auto scan = [&] {
     auto state = col->InitScan(r.Ctx());
@@ -5931,7 +5939,8 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   scan();
   size_t decoded = 0;
   for (const auto& key : keys) {
-    const auto frame = cache.Get<irs::codecs::DecodedFrame>(key);
+    const auto frame = cache.Get<irs::codecs::DecodedFrame>(
+      duckdb::GlobalObjectCache::Handle{Db()}, key);
     decoded += frame && frame->Bytes().size() != 3;
   }
   EXPECT_GT(decoded, 0u);

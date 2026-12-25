@@ -25,8 +25,7 @@ IcebergMultiFileList::IcebergMultiFileList(std::unique_ptr<IcebergScanPlanner> p
     : planner(std::move(planner_p)), delete_execution(std::move(delete_execution_p)) {
 }
 
-IcebergMultiFileList::~IcebergMultiFileList() {
-}
+IcebergMultiFileList::~IcebergMultiFileList() = default;
 
 IcebergScanPlanner &IcebergMultiFileList::GetScanPlanner() {
 	return *planner;
@@ -80,7 +79,7 @@ std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDe
 
 IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(const IcebergFileScanTask &task) const {
 	IcebergDeleteExecutionContext execution {planner->GetContext(), FileSystem::GetFileSystem(planner->GetContext()),
-	                                         planner->GetPath(), planner->GetOptions(), planner->GetMetadata()};
+	                                         planner->GetMetadata()};
 	return delete_execution->ProcessDeletes(execution, task.original_file_path, task.delete_files);
 }
 

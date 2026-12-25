@@ -270,7 +270,7 @@ void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpressi
 static std::unique_ptr<ParsedExpression> QualifySchemaExpression(ClientContext &context, const SchemaCatalogEntry &schema,
                                                             std::unique_ptr<ParsedExpression> expression) {
 	auto &catalog = schema.ParentCatalog();
-	if (catalog.Compatibility() != SqlCompatibility::POSTGRES || catalog.IsTemporaryCatalog()) {
+	if (!catalog.IsSereneDBCatalog() || catalog.IsTemporaryCatalog()) {
 		return expression;
 	}
 	CatalogEntryRetriever schema_scope(NoCheck, context);
@@ -397,7 +397,7 @@ void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, CreateTableInf
 }
 
 void BoundCreateTableInfo::AddSubDependency(AlterTableType alter, const Identifier &name) {
-	if (schema.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES) {
+	if (!schema.ParentCatalog().IsSereneDBCatalog()) {
 		return;
 	}
 	subdependency = SubDependency {alter, name};
@@ -522,9 +522,7 @@ std::vector<std::unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCr
 			constraints.push_back(std::make_unique<NotNullConstraint>(logical_index));
 			bound_constraints.push_back(std::make_unique<BoundNotNullConstraint>(column_index));
 		}
-		if (info.schema.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			NameConstraints(base);
-		}
+		NameConstraints(base);
 	}
 
 	return bound_constraints;
@@ -649,7 +647,6 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 
 	// Create a new binder because we dont need (or want) these bindings in this scope
 	auto binder = Binder::CreateTableBinder(context, info.schema);
-	const bool postgres = info.schema.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 	optional_ptr<CatalogEntry> user_defined;
 	binder->SetCatalogLookupCallback([&user_defined, callback = entry_retriever.GetCallback()](CatalogEntry &entry) {
 		if (!entry.internal &&
@@ -660,8 +657,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			callback(entry);
 		}
 	});
-	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types,
-	                                       base.columns.IsCaseSensitive());
+	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types, true);
 	auto expr_binder = ExpressionBinder(*binder, context);
 	ErrorData ignore;
 	auto table_binding = binder->bind_context.GetBinding(base.GetTableName(), ignore);
@@ -696,7 +692,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			throw BinderException("Failed to bind generated column %s because the expression contains a subquery",
 			                      col.Name());
 		}
-		bool computed_by_readers = postgres && creates && col.Category() == TableColumnType::GENERATED_VIRTUAL;
+		bool computed_by_readers = creates && col.Category() == TableColumnType::GENERATED_VIRTUAL;
 		SDB_IF_FAILURE("generated_column_unchecked") {
 			computed_by_readers = false;
 		}
@@ -810,7 +806,7 @@ static void ExpressionContainsGeneratedColumn(const ParsedExpression &root_expr,
 }
 
 static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) {
-	identifier_set_t generated_columns;
+	identifier_set_t generated_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 	for (auto &col : table_info.columns.Logical()) {
 		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
@@ -1085,8 +1081,7 @@ Identifier Binder::FreeSequenceName(CatalogTransaction transaction, SchemaCatalo
 	return candidate;
 }
 
-bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
-                                  const IdentifierEquality &equals) {
+bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence) {
 	if (!column.HasDefaultValue() || column.DefaultValue().GetExpressionClass() != ExpressionClass::FUNCTION) {
 		return false;
 	}
@@ -1107,6 +1102,7 @@ bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const Qualifie
 		return false;
 	}
 	auto named = QualifiedName::Parse(literal.ToValue().ToString());
+	const IdentifierEquality equals(true);
 	return (named.Catalog().empty() || equals(named.Catalog(), sequence.Catalog())) &&
 	       (named.Schema().empty() || equals(named.Schema(), sequence.Schema())) &&
 	       equals(named.Name(), sequence.Name());
@@ -1116,7 +1112,6 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 	auto &table = result.Base();
 	auto &catalog = schema.ParentCatalog();
 	auto transaction = catalog.GetCatalogTransaction(context);
-	IdentifierEquality equals(catalog.IsCaseSensitive());
 	for (auto &serial_column : table.serial_columns) {
 		BoundSerialSequence serial;
 		serial.column = serial_column;
@@ -1128,7 +1123,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 		table.columns.GetColumnMutable(serial_column)
 		    .SetDefaultValue(std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
 		for (auto &column : table.columns.Physical()) {
-			if (Binder::DefaultNamesSequence(column, sequence, equals)) {
+			if (Binder::DefaultNamesSequence(column, sequence)) {
 				serial.dependents.push_back(column.Name());
 			}
 		}
@@ -1137,7 +1132,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 }
 
 static bool NamesPendingSerialSequence(BoundCreateTableInfo &info, const Identifier &column) {
-	IdentifierEquality equals(info.Base().columns.IsCaseSensitive());
+	IdentifierEquality equals(true);
 	for (auto &serial : info.serial_sequences) {
 		for (auto &dependent : serial.dependents) {
 			if (equals(dependent, column)) {
@@ -1157,7 +1152,6 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 	auto &dependencies = base.dependencies;
 	dependencies.AddDependency(schema);
 	auto &catalog = schema.ParentCatalog();
-	base.columns.SetCaseSensitive(catalog.IsCaseSensitive());
 	auto depend_on = [&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
 		if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
 			return;
@@ -1177,7 +1171,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 	auto bind_column_type = [&](Binder &type_binder, ColumnDefinition &column) {
 		result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
 		type_binder.BindLogicalType(column.TypeMutable());
-		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+		if (!catalog.IsSereneDBCatalog()) {
 			return;
 		}
 		auto transaction = catalog.GetCatalogTransaction(context);
@@ -1214,16 +1208,17 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 					target_col_names.emplace_back(names[i]);
 				}
 			}
-			ColumnList new_columns(false, base.columns.IsCaseSensitive());
+			ColumnList new_columns(false);
+			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
 			base.columns = std::move(new_columns);
 		} else {
-			const auto case_sensitive = base.columns.IsCaseSensitive();
-			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(case_sensitive),
-			                       IdentifierEquality(case_sensitive));
-			identifier_set_t used(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(true), IdentifierEquality(true));
+			identifier_set_t used(0, IdentifierHashFunction(true), IdentifierEquality(true));
+			used.reserve(names.size());
+			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {
@@ -1238,7 +1233,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
@@ -1248,7 +1243,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all physical column types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
@@ -1260,9 +1255,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 			BindGeneratedColumns(*result, bind_mode == AlterBindMode::BIND_ON_CREATE);
 		}
 		// bind any constraints
-		if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-			NameConstraints(base);
-		}
+		NameConstraints(base);
 		BindCreateTableConstraints(*result, entry_retriever, schema);
 
 		if (AnyConstraintReferencesGeneratedColumn(base)) {

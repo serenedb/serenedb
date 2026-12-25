@@ -186,7 +186,7 @@ static bool TryGetPhysicalType(LogicalTypeId id, const LogicalTypeInfo &info, Ph
 
 namespace {
 
-constexpr idx_t BUILTIN_TYPE_INFO_COUNT = NumericLimits<uint8_t>::Maximum() + 1;
+constexpr idx_t BUILTIN_TYPE_INFO_COUNT = std::numeric_limits<uint8_t>::max() + 1;
 
 struct BuiltinTypeInfos {
 	//! The info for each id - nullptr for an invalid id
@@ -1288,7 +1288,7 @@ bool ApproxEqual(float ldecimal, float rdecimal) {
 	if (Value::IsNan(ldecimal) && Value::IsNan(rdecimal)) {
 		return true;
 	}
-	if (!Value::FloatIsFinite(ldecimal) || !Value::FloatIsFinite(rdecimal)) {
+	if (!std::isfinite(ldecimal) || !std::isfinite(rdecimal)) {
 		return ldecimal == rdecimal;
 	}
 	float epsilon = static_cast<float>(std::fabs(rdecimal) * 0.01 + 0.00000001);
@@ -1299,7 +1299,7 @@ bool ApproxEqual(double ldecimal, double rdecimal) {
 	if (Value::IsNan(ldecimal) && Value::IsNan(rdecimal)) {
 		return true;
 	}
-	if (!Value::DoubleIsFinite(ldecimal) || !Value::DoubleIsFinite(rdecimal)) {
+	if (!std::isfinite(ldecimal) || !std::isfinite(rdecimal)) {
 		return ldecimal == rdecimal;
 	}
 	double epsilon = std::fabs(rdecimal) * 0.01 + 0.00000001;
@@ -1759,6 +1759,16 @@ LogicalType ArrayType::ConvertToList(const LogicalType &type) {
 	return TypeVisitor::VisitReplace(type, [](const LogicalType &part) {
 		return part.id() == LogicalTypeId::ARRAY ? LogicalType::LIST(ArrayType::GetChildType(part)) : part;
 	});
+}
+
+LogicalType ArrayType::ConvertDimensionsToList(const LogicalType &type) {
+	const bool fixed = type.id() == LogicalTypeId::ARRAY;
+	if (!fixed && type.id() != LogicalTypeId::LIST) {
+		return type;
+	}
+	const auto &child = fixed ? GetChildType(type) : ListType::GetChildType(type);
+	auto converted = child.HasAlias() ? child : ConvertDimensionsToList(child);
+	return fixed || converted != child ? LogicalType::LIST(std::move(converted)) : type;
 }
 
 LogicalType LogicalType::ARRAY(const LogicalType &child, optional_idx size) {

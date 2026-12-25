@@ -32,6 +32,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/database_connector/query/query_writer.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -59,7 +60,7 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
   DataChunk found;
   std::vector<bool> seen;
 
-  idx_t MaxThreads() const final { return MaxValue<idx_t>(tasks.size(), 1); }
+  idx_t MaxThreads() const final { return std::max<idx_t>(tasks.size(), 1); }
 };
 
 struct ClickHouseLocalState final : LocalTableFunctionState {
@@ -73,16 +74,6 @@ bool BinaryAsBlob(ClientContext& context) {
          BooleanValue::Get(value);
 }
 
-std::string_view TrimStatement(std::string_view sql) {
-  while (true) {
-    sql = absl::StripTrailingAsciiWhitespace(sql);
-    if (!sql.ends_with(';')) {
-      return sql;
-    }
-    sql.remove_suffix(1);
-  }
-}
-
 void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
             std::vector<Identifier>& names) {
   types = columns.types;
@@ -90,6 +81,10 @@ void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
   for (const auto& name : columns.names) {
     names.emplace_back(name);
   }
+}
+
+void AppendSubquery(std::string& sql, std::string_view query) {
+  absl::StrAppend(&sql, "(", query, "\n)");
 }
 
 std::string ScanSql(const ClickHouseBindData& bind,
@@ -101,7 +96,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
     if (column != COLUMN_IDENTIFIER_ROW_ID) {
       absl::StrAppend(&select, bind.columns.selects[column]);
     } else if (bind.rowid_column.empty()) {
-      absl::StrAppend(&select, "CAST(NULL AS Nullable(Int64))");
+      absl::StrAppend(&select, "toInt64(0)");
     } else {
       absl::StrAppend(&select, "toInt64(",
                       ClickHouseQuoteIdentifier(bind.rowid_column), ")");
@@ -109,7 +104,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
   }
   auto sql = absl::StrCat("SELECT ", select.empty() ? "0" : select, " FROM ");
   if (bind.table.empty()) {
-    absl::StrAppend(&sql, "(", bind.sql, ")");
+    AppendSubquery(sql, bind.sql);
   } else {
     absl::StrAppend(&sql, ClickHouseQuoteIdentifier(bind.database), ".",
                     ClickHouseQuoteIdentifier(bind.table));
@@ -188,7 +183,7 @@ std::vector<std::string> ScanTasks(ClientContext& context,
   const auto rows =
     bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
   const auto parts =
-    MinValue<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
+    std::min<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
   const auto [key, bounds] =
     bind.table.empty() || parts < 2 ||
         !bind.order_by_and_limit.order_by_clause.empty() ||
@@ -443,14 +438,17 @@ std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
   } else {
     bind->params = ClickHouseConnectionParams::Parse(target);
   }
-  bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
+  bind->sql =
+    dbconnector::query::TrimStatement(input.inputs[1].GetValue<std::string>());
   std::string_view schema_sql = bind->sql;
   const auto schema_query = input.named_parameters.find("schema_query");
   if (schema_query != input.named_parameters.end() &&
       !schema_query->second.IsNull()) {
-    schema_sql = StringValue::Get(schema_query->second);
+    schema_sql =
+      dbconnector::query::TrimStatement(StringValue::Get(schema_query->second));
   }
-  const auto describe = absl::StrCat("DESCRIBE (", schema_sql, ")");
+  std::string describe = "DESCRIBE ";
+  AppendSubquery(describe, schema_sql);
   if (!catalog) {
     DescribeClickHouse(context, bind->params, describe, bind->columns);
   } else {
@@ -503,9 +501,9 @@ double ScanProgress(ClientContext&, const FunctionData* bind_data,
   }
   const auto rows =
     state->Cast<ClickHouseGlobalState>().rows.load(std::memory_order_relaxed);
-  return MinValue<double>(100,
-                          100.0 * static_cast<double>(rows) /
-                            static_cast<double>(bind.cardinality.GetIndex()));
+  return std::min<double>(100.0 * static_cast<double>(rows) /
+                            static_cast<double>(bind.cardinality.GetIndex()),
+                          100);
 }
 
 InsertionOrderPreservingMap<std::string> ScanToString(
@@ -571,9 +569,10 @@ std::unique_ptr<FunctionData> BindExecute(ClientContext&,
   auto bind = std::make_unique<ExecuteData>();
   bind->params =
     ClickHouseConnectionParams::Parse(input.inputs[0].GetValue<std::string>());
-  bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
+  bind->sql =
+    dbconnector::query::TrimStatement(input.inputs[1].GetValue<std::string>());
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  names.emplace_back("success");
   return bind;
 }
 
@@ -581,7 +580,7 @@ std::unique_ptr<FunctionData> BindDone(ClientContext&, TableFunctionBindInput&,
                                        std::vector<LogicalType>& types,
                                        std::vector<Identifier>& names) {
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  names.emplace_back("success");
   return std::make_unique<TableFunctionData>();
 }
 

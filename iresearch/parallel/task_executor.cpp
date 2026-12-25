@@ -3,6 +3,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <tuple>
 
 namespace duckdb {
@@ -18,7 +20,10 @@ public:
 
 public:
 	TaskExecutionResult Execute(TaskExecutionMode mode) override {
-		FinishGuard guard(executor, task);
+		absl::Cleanup finish = [&] {
+			task.reset();
+			executor.FinishTask();
+		};
 		if (executor.HasError() || executor.IsCancelled()) {
 			// another task encountered an error, or the executor was cancelled - retire without doing the work
 			return RunGuarded([&]() { task->Cancel(); }, "Unknown exception while cancelling a task");
@@ -37,7 +42,7 @@ public:
 		} // LCOV_EXCL_STOP
 		if (result == TaskExecutionResult::TASK_NOT_FINISHED) {
 			// yielded under PROCESS_PARTIAL: the scheduler re-enqueues this wrapper, keep the task's slot open
-			guard.Dismiss();
+			std::move(finish).Cancel();
 			return TaskExecutionResult::TASK_NOT_FINISHED;
 		}
 		D_ASSERT(result == TaskExecutionResult::TASK_FINISHED);
@@ -67,28 +72,6 @@ public:
 	}
 
 private:
-	//! Settles the executor's task counter on every exit path, so that a drain always terminates
-	class FinishGuard {
-	public:
-		FinishGuard(TaskExecutor &executor, std::unique_ptr<BaseExecutorTask> &task) : executor(executor), task(task) {
-		}
-		~FinishGuard() {
-			if (!dismissed) {
-				task.reset();
-				executor.FinishTask();
-			}
-		}
-		//! Keep the task's slot open across a yield - the wrapper will run again and finish it later
-		void Dismiss() {
-			dismissed = true;
-		}
-
-	private:
-		TaskExecutor &executor;
-		std::unique_ptr<BaseExecutorTask> &task;
-		bool dismissed = false;
-	};
-
 	template <class FUNC>
 	TaskExecutionResult RunGuarded(FUNC &&callback, const char *unknown_error) {
 		try {

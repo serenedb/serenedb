@@ -7,11 +7,12 @@
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/utils/down_cast.hpp"
+
+#include <thread>
 
 namespace duckdb {
 
@@ -108,10 +109,11 @@ std::unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &contex
 		if (definition.types.size() < columns->types.size()) {
 			throw BinderException("cannot drop columns from view");
 		}
+		const IdentifierEquality same_name {true};
 		for (idx_t i = 0; i < columns->types.size(); i++) {
 			auto old_name = column_name(columns->names, aliases, i);
 			auto new_name = column_name(definition.names, definition.aliases, i);
-			if (!(old_name == new_name)) {
+			if (!same_name(old_name, new_name)) {
 				throw BinderException("cannot change name of view column \"%s\" to \"%s\"",
 				                      old_name.GetIdentifierName(), new_name.GetIdentifierName());
 			}
@@ -188,9 +190,10 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 		return column_name;
 	}
 	auto &names = view_columns->names;
+	const IdentifierEquality same_name {true};
 	for (idx_t i = 0; i < names.size(); i++) {
 		auto &visible_name = i < aliases.size() ? aliases[i] : names[i];
-		if (visible_name == column_name) {
+		if (same_name(visible_name, column_name)) {
 			return names[i];
 		}
 	}
@@ -198,7 +201,7 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 }
 
 void ViewCatalogEntry::BindView(ClientContext &context) {
-	if (bind_state == ViewBindState::BINDING && bind_thread == ThreadUtil::GetThreadId()) {
+	if (bind_state == ViewBindState::BINDING && bind_thread == std::this_thread::get_id()) {
 		throw InvalidInputException("View %s was requested to be bound but this thread is already binding that "
 		                            "view - this likely means the view was attempted to be bound recursively",
 		                            name);
@@ -210,7 +213,7 @@ void ViewCatalogEntry::BindView(ClientContext &context) {
 	}
 	auto prev_bind_state = bind_state.load();
 	bind_state = ViewBindState::BINDING;
-	bind_thread = ThreadUtil::GetThreadId();
+	bind_thread = std::this_thread::get_id();
 	try {
 		auto columns = std::make_shared<ViewColumnInfo>();
 		const bool as_owner = BindsAsOwner();

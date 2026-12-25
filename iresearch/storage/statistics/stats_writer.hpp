@@ -8,14 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/main/error_manager.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <limits>
 #include <type_traits>
@@ -116,12 +117,12 @@ static inline int CompareInlineBytes(const_data_ptr_t a, const_data_ptr_t b) {
 	const uint32_t a_prefix = Load<uint32_t>(a);
 	const uint32_t b_prefix = Load<uint32_t>(b);
 	if (a_prefix != b_prefix) {
-		return BSwapIfLE(a_prefix) < BSwapIfLE(b_prefix) ? -1 : 1;
+		return absl::big_endian::ToHost32(a_prefix) < absl::big_endian::ToHost32(b_prefix) ? -1 : 1;
 	}
 	const uint64_t a_rest = Load<uint64_t>(a + sizeof(uint32_t));
 	const uint64_t b_rest = Load<uint64_t>(b + sizeof(uint32_t));
 	if (a_rest != b_rest) {
-		return BSwapIfLE(a_rest) < BSwapIfLE(b_rest) ? -1 : 1;
+		return absl::big_endian::ToHost64(a_rest) < absl::big_endian::ToHost64(b_rest) ? -1 : 1;
 	}
 	return 0;
 }
@@ -158,31 +159,6 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 		}
 		auto data = const_data_ptr_cast(value.GetData());
 		auto size = value.GetSize();
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		// without inlining a short string only has `size` readable bytes
-		auto copy_count = MinValue<idx_t>(size, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-		if (is_set) {
-			// compare to current min/max
-			auto min_cmp_count = MinValue<idx_t>(copy_count, min_size);
-			auto min_cmp = memcmp(data, min, min_cmp_count);
-			if (min_cmp < 0 || (min_cmp == 0 && size < min_size)) {
-				memcpy(min, data, copy_count);
-				min_size = size;
-			}
-			auto max_cmp_count = MinValue<idx_t>(copy_count, max_size);
-			int max_cmp = memcmp(data, max, max_cmp_count);
-			if (max_cmp > 0 || (max_cmp == 0 && size > max_size)) {
-				memcpy(max, data, copy_count);
-				max_size = size;
-			}
-		} else {
-			memcpy(min, data, copy_count);
-			memcpy(max, data, copy_count);
-			min_size = size;
-			max_size = size;
-			is_set = true;
-		}
-#else
 		// a string_t always has CURRENT_MAX_STRING_MINMAX_SIZE readable bytes at its data pointer, zero-padded
 		// past the length when inlined, so min and max are kept as zero-padded prefixes and compared as integers
 		static_assert(StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE == string_t::INLINE_LENGTH,
@@ -207,7 +183,6 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 			max_size = size;
 			is_set = true;
 		}
-#endif
 		if (size > max_string_length) {
 			max_string_length = UnsafeNumericCast<uint32_t>(size);
 		}
@@ -216,10 +191,10 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 		}
 		total_string_length += size;
 		if (is_varchar && !has_unicode) {
-			auto unicode = Utf8Proc::Analyze(const_char_ptr_cast(data), size);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(const_char_ptr_cast(data), size);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				has_unicode = true;
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw ErrorManager::InvalidUnicodeError(std::string_view(const_char_ptr_cast(data), size),
 				                                        "segment statistics update");
 			}

@@ -224,7 +224,7 @@ connection c_ved user=evis_vedernikoff password=evis_pw
 statement error
 VACUUM (FLUSH_TABLE) evis_other_${__DATABASE__}.public.evis_remote;
 ----
-db error: ERROR: database "evis_other_<slt:ignore>" does not exist
+db error: ERROR: relation "evis_remote" does not exist
 
 
 connection c_ved user=evis_vedernikoff password=evis_pw

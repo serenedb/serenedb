@@ -209,7 +209,7 @@ public:
 	virtual bool TryConstantRange(int64_t &min_bucket, int64_t &max_bucket) const {
 		return false;
 	}
-	virtual bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const = 0;
+	virtual bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) = 0;
 	virtual std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const = 0;
 	virtual std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const = 0;
 
@@ -224,6 +224,9 @@ public:
 		return false;
 	}
 	virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const {
+		return nullptr;
+	}
+	virtual std::unique_ptr<BucketRewrite> TryLocalTime() const {
 		return nullptr;
 	}
 };
@@ -606,7 +609,6 @@ public:
 	explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
 	bool operator==(const BoundScalarFunction &rhs) const;
-	bool operator!=(const BoundScalarFunction &rhs) const;
 
 public:
 	//! The function this was bound from. Unaffected by later mutation of the bound function, e.g. statistics

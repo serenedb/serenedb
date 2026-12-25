@@ -121,5 +121,9 @@ std::string QueryWriter::WriteConstant(const QueryWriter::Config &config, const 
 	return val.DefaultCastAs(LogicalType::VARCHAR).ToSQLString();
 }
 
+std::string_view TrimStatement(std::string_view sql) {
+	return sql.substr(0, sql.find_last_not_of(" \t\n\v\f\r;") + 1);
+}
+
 } // namespace query
 } // namespace dbconnector

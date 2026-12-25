@@ -30,8 +30,7 @@ CachingFileSystem::CachingFileSystem(FileSystem &file_system_p, DatabaseInstance
     : file_system(file_system_p), db(db_p) {
 }
 
-CachingFileSystem::~CachingFileSystem() {
-}
+CachingFileSystem::~CachingFileSystem() = default;
 
 CachingFileSystem CachingFileSystem::Get(ClientContext &context) {
 	return CachingFileSystem(FileSystem::GetFileSystem(context), *context.db);
@@ -83,8 +82,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
 	}
 }
 
-CachingFileHandle::~CachingFileHandle() {
-}
+CachingFileHandle::~CachingFileHandle() = default;
 
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto &extended_info_p = path.extended_info;
@@ -269,7 +267,7 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
 	if (location >= size || nr_bytes == 0) {
 		return true;
 	}
-	const auto count = MinValue(nr_bytes, size - location);
+	const auto count = std::min(nr_bytes, size - location);
 	if (!file->HasSource()) {
 		if (file->GetCache().IsHeld(*file, location, count)) {
 			return true;

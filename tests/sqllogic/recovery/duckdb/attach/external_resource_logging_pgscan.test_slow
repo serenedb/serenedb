@@ -1,0 +1,197 @@
+control substitution on
+
+# The memory sink exposes all callback connections to this isolated test.
+statement ok
+CALL enable_logging('ExternalResource', storage := 'memory');
+
+include external_resource_pgscan.inc
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS managed_db;
+
+statement ok
+DESTROY EXTERNAL RESOURCE managed_db;
+
+query
+SELECT operation, outcome, resource_type, resource_name, error, extra_info['state'] AS state
+FROM sdb_logs_parsed('ExternalResource') ORDER BY timestamp;
+----
+operation	outcome	resource_type	resource_name	error	state
+create	ok	postgres@local	managed_db	NULL	NULL
+status	ok	postgres@local	managed_db	NULL	ready
+destroy	ok	postgres@local	managed_db	NULL	NULL
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS anon;
+
+statement ok
+DETACH anon;
+
+query
+SELECT operation, resource_name FROM sdb_logs_parsed('ExternalResource') ORDER BY timestamp;
+----
+operation	resource_name
+create	anon
+status	anon
+destroy	anon
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local';
+
+statement ok
+DISCONNECT;
+
+query
+SELECT operation, resource_name IS NULL AS unnamed FROM sdb_logs_parsed('ExternalResource') ORDER BY timestamp;
+----
+operation	unnamed
+create	t
+status	t
+destroy	t
+
+statement ok
+CREATE MACRO fail_create(p) AS TABLE SELECT CAST('boom' AS INTEGER) AS handle;
+
+statement ok
+CALL register_external_resource_type('fail@local', kind := 'catalog',
+    create_function := '${__DATABASE__}.public.fail_create', status_function := '${__DATABASE__}.public.ready',
+    destroy_function := '${__DATABASE__}.public.destroy');
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'fail@local' AS bad;
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'fail@local' failed: IO Error: create_external_resource: create function "<slt:ignore>public.fail_create" failed: Conversion Error: Could not convert string 'boom' to INT32<slt:ignore>
+
+
+query
+SELECT operation, outcome, error IS NOT NULL AS has_error
+FROM sdb_logs_parsed('ExternalResource') WHERE resource_type = 'fail@local';
+----
+operation	outcome	has_error
+create	error	t
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+CREATE MACRO no_endpoint(h) AS TABLE SELECT 'ready' AS state, MAP {'foo': 'bar'} AS result;
+
+statement ok
+CALL register_external_resource_type('nouri@local', kind := 'compute',
+    create_function := '${__DATABASE__}.public.provision', status_function := '${__DATABASE__}.public.no_endpoint',
+    destroy_function := '${__DATABASE__}.public.destroy');
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'nouri@local' AS missing_uri;
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'nouri@local' returned a NULL uri
+
+
+query
+SELECT operation, outcome FROM sdb_logs_parsed('ExternalResource') ORDER BY timestamp;
+----
+operation	outcome
+create	ok
+status	ok
+destroy	ok
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement error
+REGISTER EXTERNAL RESOURCE 'nouri@local' AS adopted FROM MAP {'id': 'r1'};
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'nouri@local' returned a NULL uri
+
+
+query
+SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy';
+----
+count
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS repl_db;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
+# SereneDB defers teardown until commit, so rollback can restore the original attachment.
+# A different PostgreSQL database forces a real replacement.
+statement ok
+BEGIN;
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS repl_db (TYPE postgres);
+
+query
+SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy';
+----
+count
+0
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy';
+----
+count
+0
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'repl_db';
+----
+count
+1
+
+query
+SELECT * FROM postgres_query('repl_db', 'SELECT current_database() AS db');
+----
+db
+postgres
+
+statement ok
+DETACH repl_db;
+
+query
+SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy' AND resource_name = 'repl_db';
+----
+count
+1
+
+# Rolling back the replacement must also undo the original attachment in the same transaction.
+statement ok
+BEGIN;
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS fresh;
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS fresh (TYPE postgres);
+
+statement ok
+ROLLBACK;
+
+query
+SELECT (SELECT count(*) FROM sdb_databases() WHERE database_name = 'fresh') AS aliases,
+       (SELECT count(*) FROM sdb_logs_parsed('ExternalResource')
+        WHERE operation = 'destroy' AND outcome = 'ok' AND resource_name = 'fresh') AS destroyed;
+----
+aliases	destroyed
+0	1

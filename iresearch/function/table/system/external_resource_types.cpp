@@ -1,3 +1,4 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -59,7 +60,7 @@ static std::unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientCont
 	// enforces the same invariants for extensions registering types directly.
 
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 
@@ -85,69 +86,19 @@ static void RegisterExternalResourceTypeFunction(ClientContext &context, TableFu
 // duckdb_external_resource_types()
 //===--------------------------------------------------------------------===//
 
-struct ExternalResourceTypesData : public GlobalTableFunctionState {
-	ExternalResourceTypesData() : offset(0) {
-	}
-	std::vector<ExternalResourceType> types;
-	idx_t offset;
+static constexpr std::tuple EXTERNAL_RESOURCE_TYPE_COLUMNS {
+    Col {"name", &ExternalResourceType::name},
+    Col {"kind", &ExternalResourceType::kind},
+    Col {"create_function", &ExternalResourceType::create_function},
+    Col {"status_function", [](auto &type) { return NonEmptyText(type.status_function); }},
+    Col {"destroy_function", [](auto &type) { return NonEmptyText(type.destroy_function); }},
+    Col {"resolve_function", [](auto &type) { return NonEmptyText(type.resolve_function); }},
+    Col {"list_function", [](auto &type) { return NonEmptyText(type.list_function); }},
+    Col {"origin", &ExternalResourceType::origin},
 };
 
-static std::unique_ptr<FunctionData> ExternalResourceTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                          std::vector<LogicalType> &return_types,
-                                                          std::vector<Identifier> &names) {
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("kind");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("create_function");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("status_function");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("destroy_function");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("resolve_function");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("list_function");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("origin");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	return nullptr;
-}
-
-static std::unique_ptr<GlobalTableFunctionState> ExternalResourceTypesInit(ClientContext &context,
-                                                                      TableFunctionInitInput &input) {
-	auto result = std::make_unique<ExternalResourceTypesData>();
-	result->types = ExternalResourceTypeRegistry::Get(context).List();
-	return std::move(result);
-}
-
-static Value OptionalString(const std::string &s) {
-	return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
-}
-
-static void ExternalResourceTypesFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<ExternalResourceTypesData>();
-	auto &name = output.data[0];
-	auto &kind = output.data[1];
-	auto &create = output.data[2];
-	auto &status = output.data[3];
-	auto &destroy = output.data[4];
-	auto &resolve = output.data[5];
-	auto &list = output.data[6];
-	auto &origin = output.data[7];
-	idx_t count = 0;
-	while (data.offset < data.types.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &t = data.types[data.offset++];
-		name.Append(Value(t.name));
-		kind.Append(Value(t.kind));
-		create.Append(Value(t.create_function));
-		status.Append(OptionalString(t.status_function));
-		destroy.Append(OptionalString(t.destroy_function));
-		resolve.Append(OptionalString(t.resolve_function));
-		list.Append(OptionalString(t.list_function));
-		origin.Append(Value(t.origin));
-		count++;
-	}
+static ListedRows<ExternalResourceType> ListExternalResourceTypes(ClientContext &context, TableFunctionInitInput &) {
+	return ExternalResourceTypeRegistry::Get(context).List();
 }
 
 //===--------------------------------------------------------------------===//
@@ -173,10 +124,10 @@ void RegisterExternalResourceTypeFun::RegisterFunction(BuiltinFunctions &set) {
 }
 
 void DuckDBExternalResourceTypesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(Identifier("sdb_external_resource_types"), {}, ExternalResourceTypesFunction,
-	                 ExternalResourceTypesBind, ExternalResourceTypesInit);
-	fn.required_capability = RoleCapability::Superuser;
-	set.AddFunction(fn);
+	auto function =
+	    ListingFunction<EXTERNAL_RESOURCE_TYPE_COLUMNS, ListExternalResourceTypes>("sdb_external_resource_types");
+	function.required_capability = RoleCapability::Superuser;
+	set.AddFunction(std::move(function));
 }
 
 } // namespace duckdb

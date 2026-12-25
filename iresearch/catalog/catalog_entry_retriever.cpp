@@ -9,6 +9,11 @@
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -83,6 +88,37 @@ CatalogEntryLookup CatalogEntryRetriever::FindSchema(AclMode use, const Identifi
 		ReturnAndCallback(found.entry);
 	}
 	return found;
+}
+
+SchemaCatalogEntry &CatalogEntryRetriever::ResolveSchema(AclMode use, const Identifier &catalog,
+                                                         std::string_view name) {
+	std::vector<Identifier> path;
+	if (!QualifiedName::TryParseComponents(name, path)) {
+		path.clear();
+		path.emplace_back(name);
+		return *GetSchema(use, catalog, path, OnEntryNotFound::THROW_EXCEPTION);
+	}
+	if (name.empty() || name.back() == '.' ||
+	    absl::c_any_of(path, [](const Identifier &part) { return part.empty(); })) {
+		path.clear();
+		path.emplace_back(name);
+		if (auto schema = GetSchema(use, catalog, path, OnEntryNotFound::RETURN_NULL)) {
+			return *schema;
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME), ERR_MSG("invalid schema path \"", name, "\""),
+		                ERR_HINT("A schema path has no empty components. Double-quote a schema name that contains a "
+		                         "period or a double quote, as in '\"my.schema\"'."));
+	}
+	if (path.size() == 1 && path[0].GetIdentifierName() == name) {
+		return *GetSchema(use, catalog, path, OnEntryNotFound::THROW_EXCEPTION);
+	}
+	if (auto schema = GetSchema(use, catalog, path, OnEntryNotFound::RETURN_NULL)) {
+		return *schema;
+	}
+	if (auto schema = GetSchema(use, catalog, {Identifier(name)}, OnEntryNotFound::RETURN_NULL)) {
+		return *schema;
+	}
+	return *GetSchema(use, catalog, path, OnEntryNotFound::THROW_EXCEPTION);
 }
 
 const RoleAccess &CatalogEntryRetriever::LookupRole() const {
@@ -197,7 +233,7 @@ void CatalogEntryRetriever::SetSearchPath(std::vector<CatalogSearchEntry> entrie
 
 void CatalogEntryRetriever::SetTableSearchPath(const SchemaCatalogEntry &schema) {
 	auto &catalog = schema.ParentCatalog();
-	if (catalog.Compatibility() != SqlCompatibility::POSTGRES || catalog.IsTemporaryCatalog()) {
+	if (!catalog.IsSereneDBCatalog() || catalog.IsTemporaryCatalog()) {
 		SetSearchPath({CatalogSearchEntry(catalog.GetName(), schema.name)});
 		return;
 	}

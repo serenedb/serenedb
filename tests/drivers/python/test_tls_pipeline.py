@@ -25,15 +25,17 @@ pytestmark = pytest.mark.skipif(
 
 class _Server(Serened):
     def argv(self):
-        return [self.binary, self.datadir,
-                f"--listen=postgres://{self.host}:{self.port},"
-                f"https://{self.host}:{self.http_port}?api=es",
-                f"--tls_cert={CERT}", f"--tls_key={CERT}"]
+        listen = f"postgres://{self.host}:{self.port}"
+        for params, port in zip(self.http, self.http_ports):
+            listen += f",https://{self.host}:{port}?{params}"
+        return [self.binary, self.datadir, f"--listen={listen}",
+                f"--tls_cert={CERT}", f"--tls_key={CERT}", *self.extra_args]
 
 
-def _serve(root: Path):
+def _serve(root: Path, *extra_args: str, http: str | None = "api=es"):
     serened = _Server(SERENED_BIN, datadir_root=str(root),
-                      log_path=str(root / "serened.log"), http="api=es")
+                      log_path=str(root / "serened.log"), http=http,
+                      extra_args=extra_args)
     serened.start()
     try:
         yield serened
@@ -49,6 +51,11 @@ def server(tmp_path_factory):
 @pytest.fixture()
 def own_tls_server(tmp_path):
     yield from _serve(tmp_path)
+
+
+@pytest.fixture()
+def own_tls_server_two_io_threads(tmp_path):
+    yield from _serve(tmp_path, "--io_threads=2", http=None)
 
 
 class _Tls:
@@ -140,6 +147,40 @@ def test_pipelined_queries_whose_records_arrive_together_are_all_answered(server
         rest = _ready_for_query(tls, b"", 1)
         tls.write(_message(b"Q", b"SELECT 1\0"), _message(b"Q", b"SELECT 2\0"))
         _ready_for_query(tls, rest, 2)
+
+
+@pytest.mark.faults
+def test_tls_starts_after_the_read_of_its_request_has_completed(
+        own_tls_server_two_io_threads):
+    server = own_tls_server_two_io_threads
+    with psycopg.connect(server.dsn(), sslmode="disable", autocommit=True) as control:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+            time.sleep(0.3)
+            control.execute("SET sdb_faults='pause_recv_committed'")
+            sock.sendall(struct.pack("!II", 8, 80877103))
+            assert sock.recv(1) == b"S"
+            time.sleep(0.3)
+            control.execute("SET sdb_faults='pause_recv_committed:release'")
+            tls = _Tls(sock)
+            params = b"user\0postgres\0database\0postgres\0\0"
+            tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
+            rest = _ready_for_query(tls, b"", 1)
+            tls.write(_message(b"Q", b"SELECT 1\0"))
+            _ready_for_query(tls, rest, 1)
+
+
+@pytest.mark.faults
+def test_a_connection_whose_tls_cannot_start_is_closed(own_tls_server):
+    server = own_tls_server
+    with psycopg.connect(server.dsn(), sslmode="disable", autocommit=True) as control:
+        control.execute("SET sdb_faults='ssl_new_fails'")
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+            sock.sendall(struct.pack("!II", 8, 80877103))
+            assert sock.recv(1) == b"S"
+            assert sock.recv(1) == b""
+        control.execute("RESET sdb_faults")
+    with psycopg.connect(server.dsn(), sslmode="require") as conn:
+        assert conn.execute("SELECT 1").fetchone() == (1,)
 
 
 def test_session_tickets_go_to_https_clients_only(server):

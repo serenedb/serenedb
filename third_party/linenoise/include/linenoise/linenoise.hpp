@@ -11,6 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include <absl/base/no_destructor.h>
 #include <queue>
 #include "terminal.hpp"
 #include "linenoise.h"
@@ -73,6 +74,8 @@ struct TabCompletion {
 enum class RenderTruncation { NO_TRUNCATE, TRUNCATE_TOP, TRUNCATE_BOTTOM, TRUNCATE_BOTH };
 
 struct BufferedKeyPresses {
+	friend class absl::NoDestructor<BufferedKeyPresses>;
+
 public:
 	static BufferedKeyPresses &Get();
 
@@ -175,7 +178,7 @@ public:
 	static bool AllWhitespace(const char *z);
 	static bool IsSpace(char c);
 
-	static CompletionType GetCompletionType(const char *data);
+	static CompletionType GetCompletionType(std::string_view type);
 	TabCompletion TabComplete() const;
 
 	static void EnableCompletionRendering();

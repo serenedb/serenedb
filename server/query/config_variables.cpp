@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <bit>
 #include <cmath>
 #include <deque>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
@@ -37,7 +38,6 @@
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/string.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/main/builtins.hpp>
@@ -48,6 +48,7 @@
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -90,11 +91,33 @@ constexpr std::pair<std::string_view, double> kTimeUnits[] = {
 
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms) {
-  const auto trimmed = absl::StripAsciiWhitespace(text);
+  auto trimmed = absl::StripAsciiWhitespace(text);
+  const bool negative = trimmed.starts_with('-');
+  if (negative || trimmed.starts_with('+')) {
+    trimmed.remove_prefix(1);
+  }
+  const char* const begin = trimmed.data();
+  const char* const end = begin + trimmed.size();
+  const bool hex = trimmed.size() > 2 &&
+                   absl::StartsWithIgnoreCase(trimmed, "0x") &&
+                   absl::ascii_isxdigit(trimmed[2]);
+  const auto octal_digits =
+    std::min(trimmed.find_first_not_of("01234567"), trimmed.size());
+  const bool octal =
+    octal_digits > 1 && trimmed[0] == '0' &&
+    trimmed.find_first_of("89.eE", octal_digits) != octal_digits;
   double number = 0;
-  const auto [ptr, ec] = fast_float::from_chars(
-    trimmed.data(), trimmed.data() + trimmed.size(), number);
-  if (ec != std::errc{} || !std::isfinite(number)) {
+  const auto [ptr, ec] = [&] -> fast_float::from_chars_result {
+    if (!hex && !octal) {
+      return fast_float::from_chars(begin, end, number);
+    }
+    uint64_t integer = 0;
+    const auto result =
+      fast_float::from_chars(begin + (hex ? 2 : 1), end, integer, hex ? 16 : 8);
+    number = static_cast<double>(integer);
+    return result;
+  }();
+  if (ec != std::errc{} || !std::isfinite(number) || trimmed.starts_with('-')) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
@@ -116,7 +139,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
     }
     scale = it->second;
   }
-  const auto ms = std::round(number * scale);
+  const auto ms = std::rint((negative ? -number : number) * scale);
   if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::StrFormat("%g", ms),
@@ -337,15 +360,13 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
     duckdb::Value::BIGINT(0));
 }
 
-void SetObjectCacheSize(duckdb::ClientContext& context,
-                        const duckdb::Value& value) {
-  auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
+void SetObjectCacheSize(const duckdb::Value& value) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
     return;
   }
-  cache.SetAutomaticMaxMemory(
-    duckdb::DBConfig::GetConfig(context).options.maximum_memory);
+  cache.SetAutomaticMaxMemory(duckdb::BufferPool::Get().GetMaxMemory());
 }
 
 template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
@@ -843,8 +864,10 @@ constexpr std::pair<std::string_view, VariableDescription>
         kHiddenSetting,
         LogicalTypeId::VARCHAR,
         "Fault injection control. SET sdb_faults = 'name' to add a failure "
-        "point, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
-        "clear all and release parked threads. Superuser only: the "
+        "point, SET sdb_faults = 'name=value' to add one with a value in "
+        "place of its earlier value, SET sdb_faults = '-name' to remove one, "
+        "RESET sdb_faults to clear all and release parked threads. Superuser "
+        "only: the "
         "failure-point registry is "
         "process-global, so an armed point fires for every session.",
         [] { return duckdb::Value{""}; },
@@ -1357,15 +1380,16 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::UBIGINT,
-        "Bytes the database's object cache may hold: decoded columnstore "
-        "dictionaries, idle tokenizers and other reusable objects, evicted "
-        "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
-        "Default 0. Server-global; only a superuser may change it.",
+        "Bytes all databases share for cached objects such as decoded "
+        "columnstore dictionaries and idle tokenizers. Each database evicts "
+        "its least recently used objects first. The default 0 uses an eighth "
+        "of memory_limit, at least 256 MB. Only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
-        [](duckdb::ClientContext& context, duckdb::SetScope,
-           duckdb::Value& value) { SetObjectCacheSize(context, value); },
-        [](duckdb::ClientContext& context, duckdb::SetScope) {
-          SetObjectCacheSize(context, duckdb::Value::UBIGINT(0));
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          SetObjectCacheSize(value);
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          SetObjectCacheSize(duckdb::Value::UBIGINT(0));
         },
         duckdb::SetScope::GLOBAL,
       },
@@ -2031,7 +2055,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   if (name == kBlockSizeSetting) {
     auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
     const auto n = result.GetValue<uint32_t>();
-    if (!duckdb::IsPowerOfTwo(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
+    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
         n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

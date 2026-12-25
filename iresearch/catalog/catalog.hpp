@@ -17,7 +17,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/catalog_lookup_behavior.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include <map>
@@ -29,7 +28,6 @@
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
@@ -113,11 +111,16 @@ class SQLStatement;
 //!    may push down non-query statements (DDL) to this catalog.
 //!  - CONNECT: `RemoteExecute(string)` is implemented; the CONNECT chokepoint may route raw SQL
 //!    to this catalog.
+//!  - APPLY_DEFAULTS: the server fills in the columns a write leaves out or gives as DEFAULT, so an
+//!    insert holds values for the others only and an update hands DEFAULT on.
+//!  - UNIQUE_KEYS: the server itself refuses a second row with the same primary or unique key.
 enum class RemoteCapability : uint8_t {
 	IS_REMOTE,
 	EXECUTE_QUERY_NODE,
 	EXECUTE_STATEMENT,
 	CONNECT,
+	APPLY_DEFAULTS,
+	UNIQUE_KEYS,
 };
 
 struct ConflictReplace {
@@ -153,12 +156,8 @@ public:
 	DUCKDB_API const AttachedDatabase &GetAttached() const;
 	DUCKDB_API DatabaseInstance &GetDatabase();
 
-	virtual SqlCompatibility Compatibility() const {
-		return SqlCompatibility::DUCK;
-	}
-	DUCKDB_API static SqlCompatibility DefaultCompatibility(ClientContext &context);
-	bool IsCaseSensitive() const {
-		return Compatibility() == SqlCompatibility::POSTGRES;
+	virtual bool IsSereneDBCatalog() const {
+		return false;
 	}
 
 	virtual bool LogsSequences() const {
@@ -289,11 +288,6 @@ public:
 	DUCKDB_API virtual optional_ptr<SchemaCatalogEntry> LookupSchema(CatalogTransaction transaction,
 	                                                                 const EntryLookupInfo &schema_lookup,
 	                                                                 OnEntryNotFound if_not_found) = 0;
-
-	//! Whether schema strings can denote nested paths as well as literal schema names.
-	bool SupportsNestedSchemas() const {
-		return false;
-	}
 
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);

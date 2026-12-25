@@ -16,11 +16,11 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 #include <span>
@@ -116,8 +116,7 @@ std::unique_ptr<FunctionData> ListSortBindData::Deserialize(Deserializer &deseri
 	                                   std::move(sort_key), std::move(default_collation));
 }
 
-ListSortBindData::~ListSortBindData() {
-}
+ListSortBindData::~ListSortBindData() = default;
 
 struct ListSortEntry {
 	static constexpr idx_t PREFIX_SIZE = 2 * sizeof(uint64_t);
@@ -126,9 +125,9 @@ struct ListSortEntry {
 	ListSortEntry(const string_t &key, sel_t index_p)
 	    : length(UnsafeNumericCast<uint32_t>(key.GetSize())), index(index_p) {
 		data_t prefix[PREFIX_SIZE] = {};
-		memcpy(prefix, key.GetData(), MinValue<idx_t>(length, PREFIX_SIZE));
-		high = BSwapIfLE(Load<uint64_t>(prefix));
-		low = BSwapIfLE(Load<uint64_t>(prefix + sizeof(uint64_t)));
+		memcpy(prefix, key.GetData(), std::min<idx_t>(length, PREFIX_SIZE));
+		high = absl::big_endian::Load64(prefix);
+		low = absl::big_endian::Load64(prefix + sizeof(uint64_t));
 	}
 
 	uint64_t high;
@@ -145,7 +144,7 @@ static bool ListSortLess(const ListSortEntry &l, const ListSortEntry &r, const s
 		return l.low < r.low;
 	}
 	if (l.length > ListSortEntry::PREFIX_SIZE && r.length > ListSortEntry::PREFIX_SIZE) {
-		const auto rest = MinValue(l.length, r.length) - ListSortEntry::PREFIX_SIZE;
+		const auto rest = std::min(l.length, r.length) - ListSortEntry::PREFIX_SIZE;
 		const auto cmp = memcmp(keys[l.index].GetData() + ListSortEntry::PREFIX_SIZE,
 		                        keys[r.index].GetData() + ListSortEntry::PREFIX_SIZE, rest);
 		if (cmp != 0) {
@@ -188,7 +187,7 @@ static void CreateListSortKeys(ListSortLocalState &lstate, const ListSortBindDat
 	lstate.keys.resize(total);
 	lstate.key_vectors.clear();
 	for (idx_t start = 0; start < total; start += STANDARD_VECTOR_SIZE) {
-		const auto batch = MinValue<idx_t>(STANDARD_VECTOR_SIZE, total - start);
+		const auto batch = std::min<idx_t>(STANDARD_VECTOR_SIZE, total - start);
 		const SelectionVector batch_sel(lstate.positions.data() + start, batch);
 		Vector elements(child, batch_sel, batch);
 		auto &batch_keys = lstate.key_vectors.emplace_back(LogicalType::BLOB, batch);

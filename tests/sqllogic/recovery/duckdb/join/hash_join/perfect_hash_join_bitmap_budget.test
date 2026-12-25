@@ -10,10 +10,6 @@ statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,compressed_materialization'
 
 statement ok
-SET VARIABLE check_activation = NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer')
-
-statement ok
 CREATE TABLE b AS SELECT (i % 500000) * 200 k FROM range(4000000) t(i)
 
 statement ok
@@ -37,7 +33,7 @@ statement ok
 CALL disable_logging()
 
 query
-SELECT NOT getvariable('check_activation') OR count(*) = 1
+SELECT count(*) = 1
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='bitmap'
 ----
@@ -101,7 +97,7 @@ statement ok
 CALL disable_logging()
 
 query
-SELECT NOT getvariable('check_activation') OR list_sort(list(parameters['Join Type'] || '/' || info['backend'])) = ['RIGHT_SEMI/bitmap']
+SELECT list_sort(list(parameters['Join Type'] || '/' || info['backend'])) = ['RIGHT_SEMI/bitmap']
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup' AND parameters['Join Type']='RIGHT_SEMI'
 ----

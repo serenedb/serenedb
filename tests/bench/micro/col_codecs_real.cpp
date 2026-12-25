@@ -68,9 +68,10 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace {
 
@@ -905,7 +906,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
+    return i < source.size() && irs::utf8_utils::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {
@@ -948,7 +949,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
                               Data().type, STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     const auto sel_data =
-      duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+      std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
     duckdb::SelectionVector sel;
     state.ResumeTiming();
     kept = 0;
@@ -1107,7 +1108,7 @@ void Register() {
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
-    CsDb().GetObjectCache().SetMaxMemory(0);
+    duckdb::GlobalObjectCache::Get().SetMaxMemory(0);
   }
   Register();
   benchmark::Initialize(&argc, argv);

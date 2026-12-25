@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"

@@ -32,12 +32,12 @@ static int64_t TargetTypeCost(const LogicalType &type) {
 		return 123;
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return 124;
-	case LogicalTypeId::BIT:
-		return 111;
 	case LogicalTypeId::VARCHAR:
 		return 149;
 	case LogicalTypeId::BLOB:
 		return 150;
+	case LogicalTypeId::BIT:
+		return 151;
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::MAP:
@@ -387,13 +387,13 @@ int64_t ImplicitCastToUnionMember(const LogicalType &from, const LogicalType &to
 	// check if the union contains something castable from the source type
 	// in which case the least expensive (most specific) cast should be used
 	bool found = false;
-	auto cost = NumericLimits<int64_t>::Maximum();
+	auto cost = std::numeric_limits<int64_t>::max();
 	for (idx_t i = 0; i < UnionType::GetMemberCount(to); i++) {
 		auto target_member = UnionType::GetMemberType(to, i);
 		auto target_cost = CastRules::ImplicitCast(from, target_member);
 		if (target_cost != -1) {
 			found = true;
-			cost = MinValue(cost, target_cost);
+			cost = std::min(cost, target_cost);
 		}
 	}
 	return found ? cost : -1;
@@ -551,7 +551,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 					auto &to_member_type = UnionType::GetMemberType(to, to_member_idx);
 
 					auto child_cost = CastRules::ImplicitCast(from_member_type, to_member_type);
-					cost = MaxValue(cost, child_cost);
+					cost = std::max(cost, child_cost);
 					found = true;
 					break;
 				}
@@ -614,7 +614,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 				if (child_cost == -1) {
 					return -1;
 				}
-				cost = MaxValue(cost, child_cost);
+				cost = std::max(cost, child_cost);
 			}
 		} else {
 			// Match the source members to the target members by position
@@ -625,7 +625,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 				if (child_cost == -1) {
 					return -1;
 				}
-				cost = MaxValue(cost, child_cost);
+				cost = std::max(cost, child_cost);
 			}
 		}
 		return cost;

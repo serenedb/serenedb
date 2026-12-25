@@ -125,7 +125,7 @@ void IcebergTableSet::ScanEagerEntries(ClientContext &context, const std::functi
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	auto &transaction = IcebergTransaction::Get(context, catalog);
 	const auto window_size =
-	    MinValue<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
+	    std::min<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
 	std::deque<std::unique_ptr<PendingTableLoad>> pending;
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto entry = entries.begin();
@@ -225,14 +225,6 @@ void IcebergTableSet::Scan(ClientContext &context, const std::function<void(Cata
 		auto &table = *entry.second;
 		transaction.ReferenceTable(entry.second);
 		callback(GetScanEntry(table));
-	}
-}
-
-void IcebergTableSet::ScanTables(ClientContext &context, const std::function<void(IcebergTable &)> &callback) {
-	absl::MutexLock lock(entry_lock);
-	LoadEntriesInternal(context);
-	for (auto &entry : entries) {
-		callback(*entry.second);
 	}
 }
 
@@ -722,7 +714,7 @@ void IcebergTableSet::ScanViews(ClientContext &context, const std::function<void
 	};
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	const auto window_size =
-	    MinValue<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
+	    std::min<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
 	std::deque<PendingViewLoad> pending;
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto name = names.begin();

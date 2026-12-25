@@ -35,6 +35,7 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/bit.hpp>
@@ -73,12 +74,13 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/utf8_character_utils.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc.hpp>
 #include <utility>
 #include <vector>
 
@@ -324,7 +326,6 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
       const auto& column = columns.GetColumn(column_key);
       auto& catalog = relation->ParentCatalog();
       const auto transaction = catalog.GetCatalogTransaction(context);
-      const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
       for (const auto& owned : catalog::OwnedEntries(transaction, *relation)) {
         auto& sequence = owned.get();
         if (sequence.type != CatalogType::SEQUENCE_ENTRY ||
@@ -337,7 +338,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
         if (owner.IsValid()
               ? owner.GetIndex() != column.CatalogOid()
               : !duckdb::Binder::DefaultNamesSequence(
-                  column, schema.GetQualifiedName(sequence.name), equals)) {
+                  column, schema.GetQualifiedName(sequence.name))) {
           continue;
         }
         return duckdb::StringVector::AddString(
@@ -1149,24 +1150,16 @@ void ReferenceVersion(duckdb::Vector& result, duckdb::idx_t count,
 
 void UnicodeVersionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
-  ReferenceVersion(result, args.size(), duckdb::utf8proc_unicode_version());
-}
-
-void IcuUnicodeVersionFunction(duckdb::DataChunk& args,
-                               duckdb::ExpressionState&,
-                               duckdb::Vector& result) {
   ReferenceVersion(result, args.size(), duckdb::text::text_unicode_version);
 }
 
 bool UnicodeAssigned(std::string_view text) {
-  const auto* bytes = reinterpret_cast<const utf8proc_uint8_t*>(text.data());
-  const auto size = static_cast<utf8proc_ssize_t>(text.size());
-  for (utf8proc_ssize_t pos = 0; pos < size;) {
-    utf8proc_int32_t codepoint = 0;
-    const auto length =
-      duckdb::utf8proc_iterate(bytes + pos, size - pos, &codepoint);
-    if (length <= 0 ||
-        duckdb::utf8proc_category(codepoint) == duckdb::UTF8PROC_CATEGORY_CN) {
+  for (size_t pos = 0; pos < text.size();) {
+    uint32_t codepoint = 0;
+    const auto length = irs::utf8_utils::DecodeWellFormed(
+      text.data() + pos, text.size() - pos, codepoint);
+    if (length == 0 || irs::utf8_utils::CharGeneralCategory(codepoint) ==
+                         irs::utf8_utils::GeneralCategory('C', 'n')) {
       return false;
     }
     pos += length;
@@ -1188,10 +1181,6 @@ constexpr int64_t kArrayHeaderSize = 16;
 constexpr int64_t kArrayDimensionSize = 8;
 constexpr int64_t kTupleHeaderSize = 23;
 constexpr int64_t kInetHeaderSize = 2;
-
-int64_t AlignUp(int64_t offset, int64_t alignment) {
-  return (offset + alignment - 1) / alignment * alignment;
-}
 
 int64_t Alignment(char align) {
   if (align == 'd') {
@@ -1264,16 +1253,17 @@ int64_t ArrayDatumSize(const duckdb::Value& value) {
         nulls = true;
         continue;
       }
-      data = AlignUp(data + DatumSize(child), alignment);
+      data = duckdb::AlignValue(data + DatumSize(child), alignment);
     }
   };
   visit(value, 0);
   if (items == 0) {
     return kArrayHeaderSize;
   }
-  return AlignUp(kArrayHeaderSize + kArrayDimensionSize * dimensions +
-                   (nulls ? BitmapSize(items) : 0),
-                 kMaxAlign) +
+  return duckdb::AlignValue(kArrayHeaderSize +
+                              kArrayDimensionSize * dimensions +
+                              (nulls ? BitmapSize(items) : 0),
+                            kMaxAlign) +
          data;
 }
 
@@ -1281,10 +1271,10 @@ int64_t TupleDatumSize(const duckdb::Value& value) {
   const auto& fields = duckdb::StructValue::GetChildren(value);
   const bool nulls = absl::c_any_of(
     fields, [](const duckdb::Value& field) { return field.IsNull(); });
-  auto size =
-    AlignUp(kTupleHeaderSize +
-              (nulls ? BitmapSize(static_cast<int64_t>(fields.size())) : 0),
-            kMaxAlign);
+  auto size = duckdb::AlignValue(
+    kTupleHeaderSize +
+      (nulls ? BitmapSize(static_cast<int64_t>(fields.size())) : 0),
+    kMaxAlign);
   for (const auto& field : fields) {
     if (field.IsNull()) {
       continue;
@@ -1295,7 +1285,7 @@ int64_t TupleDatumSize(const duckdb::Value& value) {
         datum - kVarHdrSz + 1 <= kShortVarlenaMax) {
       size += datum - kVarHdrSz + 1;
     } else {
-      size = AlignUp(size, Alignment(column.align)) + datum;
+      size = duckdb::AlignValue(size, Alignment(column.align)) + datum;
     }
   }
   return size;
@@ -1966,7 +1956,7 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});
   RegisterScalar(loader, pg_catalog, "icu_unicode_version", CONSISTENT, nullptr,
-                 {duckdb::ScalarFunction{{}, text, IcuUnicodeVersionFunction}});
+                 {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});
   RegisterScalar(
     loader, pg_catalog, "unicode_assigned", CONSISTENT, nullptr,
     {duckdb::ScalarFunction{{text}, boolean, UnicodeAssignedFunction}});

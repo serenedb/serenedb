@@ -1,5 +1,6 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/marked_name.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -22,6 +23,12 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, 
 	}
 	if (IsEmptyQuotedIdentifier(sql, start, end, type)) {
 		throw ParserException::SyntaxError(sql, "zero-length delimited identifier", optional_idx(start));
+	}
+	if (type == TokenType::IDENTIFIER) {
+		const auto name = sql.substr(start, end - start);
+		if (IsMarkedName(name.starts_with('"') ? name.substr(1) : name)) {
+			throw ParserException::SyntaxError(sql, "a name can't start with U+FFFE or U+FFFF", optional_idx(start));
+		}
 	}
 	TokenizerBehavior::PushToken(start, end, type, unterminated);
 }

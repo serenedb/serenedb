@@ -971,6 +971,8 @@ One kind of query works in PostgreSQL and is an error in SereneDB: the exact nam
 
 A name keeps all its characters. PostgreSQL cuts it after 63 bytes. **Why:** the columns of files can have longer names, and two of them that begin alike stay two columns.
 
+A name can't start with U+FFFE or U+FFFF. **Why:** Unicode reserves these two characters for the internal use of programs, and SereneDB marks hidden columns of a query with them.
+
 ### Other Databases and Foreign Servers
 
 - **A query can use tables of other databases:** `SELECT * FROM shop.public.orders`. PostgreSQL has the error `cross-database references are not implemented`. **Why:** one query can join them, and no data has to be copied between databases. [`USE`](../sql/statements/use.md) changes the current database of a session, where PostgreSQL needs a new connection. Both need the `CONNECT` privilege on the database.

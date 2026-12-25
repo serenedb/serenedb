@@ -55,9 +55,7 @@ std::unique_ptr<ParsedExpression> RepeatedColumn(
 
 const Identifier& ShownName(const ColumnRefExpression& column) {
   const auto& name = column.GetColumnName();
-  return name.StartsWith(kHiddenColumn) || name.StartsWith(kRepeatedColumn)
-           ? column.GetAlias()
-           : name;
+  return IsMarkedName(name.GetIdentifierName()) ? column.GetAlias() : name;
 }
 
 }  // namespace

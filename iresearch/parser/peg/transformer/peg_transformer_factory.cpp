@@ -1,6 +1,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/common/marked_name.hpp"
 
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
@@ -110,6 +111,10 @@ void PEGTransformerFactory::RequireName(std::string_view name) {
   if (name.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("zero-length delimited identifier"));
+  }
+  if (IsMarkedName(name)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("a name can't start with U+FFFE or U+FFFF"));
   }
 }
 

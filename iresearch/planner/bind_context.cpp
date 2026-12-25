@@ -1246,7 +1246,8 @@ std::unique_ptr<ParsedExpression> BindContext::PresenceOf(
     AddBinding(std::make_unique<Binding>(
       BindingType::BASE, QualifiedName{alias},
       std::vector<LogicalType>{LogicalType::BOOLEAN},
-      ColumnNames{.bound = {kIsThere}}, added));
+      ColumnNames{.bound = {kIsThere}, .shown = {Identifier{"is_there"}}},
+      added));
     mark = row_marks.insert(row_marks.end(), {index, std::move(alias)});
   }
   return ColumnRefExpression::Resolved(kIsThere, QualifiedName{mark->alias});

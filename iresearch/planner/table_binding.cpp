@@ -265,8 +265,7 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression& colref,
     return;
   }
   const auto& name = colref.GetColumnName();
-  colref.SetAlias(name.StartsWith(kHiddenColumn) ||
-                      name.StartsWith(kRepeatedColumn)
+  colref.SetAlias(IsMarkedName(name.GetIdentifierName())
                     ? GetColumnDisplayNames()[column]
                     : name);
 }

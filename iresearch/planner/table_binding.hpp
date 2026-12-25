@@ -36,6 +36,7 @@
 #include "connector/relation_column.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -64,9 +65,6 @@ struct RelationChecks {
   optional_ptr<const sdb::catalog::RoleAccess> role;
   idx_t reference = 0;
 };
-
-inline constexpr std::string_view kHiddenColumn = "\xFF";
-inline constexpr std::string_view kRepeatedColumn = "\xFE";
 
 struct ColumnNames {
   const std::vector<Identifier>& Shown() const {

@@ -101,3 +101,21 @@ query
 EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_long.parquet' WHERE i < 2048 AND t IS NOT NULL
 ----
 physical_plan	<!REGEX>:.*AGGREGATE.*
+
+query
+SELECT count(*), min(s.n.x::INTEGER), max(s.n.x::INTEGER) FROM '${__TEST_DIR__}/eager_agg_nested.parquet' WHERE s.a >= 2048
+----
+6144	2048	8191
+
+query
+EXPLAIN SELECT count(*), min(s.n.x::INTEGER), max(s.n.x::INTEGER) FROM '${__TEST_DIR__}/eager_agg_nested.parquet' WHERE s.a >= 2048
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*
+
+statement ok
+COPY (SELECT {'a': i, 'b': i % 10}::VARIANT AS v FROM range(8192) t(i)) TO '${__TEST_DIR__}/eager_agg_variant.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*), min(v.a::INTEGER), max(v.a::INTEGER) FROM '${__TEST_DIR__}/eager_agg_variant.parquet'
+----
+8192	0	8191

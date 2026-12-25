@@ -42,8 +42,6 @@ static void ArrayFixedCombine(DataChunk &args, ExpressionState &state, Vector &r
 	auto &lhs_child = ArrayVector::GetChildMutable(args.data[0]);
 	auto &rhs_child = ArrayVector::GetChildMutable(args.data[1]);
 	auto &res_child = ArrayVector::GetChildMutable(result);
-	lhs_child.Flatten();
-	rhs_child.Flatten();
 
 	const auto &lhs_child_validity = FlatVector::Validity(lhs_child);
 	const auto &rhs_child_validity = FlatVector::Validity(rhs_child);

@@ -125,8 +125,6 @@ static void ArrayBinaryFold(DataChunk &args, ExpressionState &state, Vector &res
 	const auto count = args.size();
 	auto &lhs_child = ArrayVector::GetChildMutable(args.data[0]);
 	auto &rhs_child = ArrayVector::GetChildMutable(args.data[1]);
-	lhs_child.Flatten();
-	rhs_child.Flatten();
 
 	const auto &lhs_child_validity = FlatVector::Validity(lhs_child);
 	const auto &rhs_child_validity = FlatVector::Validity(rhs_child);
@@ -233,7 +231,6 @@ static void ArrayNorm(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &input = args.data[0];
 	const auto count = args.size();
 	auto &child = ArrayVector::GetChildMutable(input);
-	child.Flatten();
 	const auto &child_validity = FlatVector::Validity(child);
 	const auto array_size = ArrayType::GetSize(input.GetType());
 
@@ -311,7 +308,6 @@ static void ArrayNormalize(DataChunk &args, ExpressionState &state, Vector &resu
 	auto &input = args.data[0];
 	const auto count = args.size();
 	auto &child = ArrayVector::GetChildMutable(input);
-	child.Flatten();
 	const auto &child_validity = FlatVector::Validity(child);
 	const auto array_size = ArrayType::GetSize(input.GetType());
 

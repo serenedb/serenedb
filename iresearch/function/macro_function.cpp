@@ -393,8 +393,7 @@ LogicalType MacroFunction::WithoutTypmod(const LogicalType &type, optional_ptr<C
 		return LogicalType::LIST(WithoutTypmod(ListType::GetChildType(type), context));
 	}
 	if (type.id() == LogicalTypeId::ARRAY) {
-		const auto size = ArrayType::IsAnySize(type) ? optional_idx() : optional_idx(ArrayType::GetSize(type));
-		return LogicalType::ARRAY(WithoutTypmod(ArrayType::GetChildType(type), context), size);
+		return LogicalType::ARRAY(WithoutTypmod(ArrayType::GetChildType(type), context), ArrayType::GetSize(type));
 	}
 	return type;
 }

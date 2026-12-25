@@ -104,7 +104,7 @@ In this dataset `day` is a `DATE`, and the leading zeros make `warehouse` a `VAR
 
 Use it for folders such as `month=01`, and for timestamps in folders that `COPY` writes, where the space and the colons are [percent-encoded](#null-and-special-characters-in-folder-names).
 
-A lowercase name in `hive_types` finds its partition key whatever the letter case of the folder name is, such as `year` for the folder `Year=2025`. A name with capitals has to match exactly. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
+A name in `hive_types` finds its partition key in any letter case, such as `year` for the folder `Year=2025`. A key with exactly this name goes first. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
 
 <SqlLogicTest id="data/partitioned-files/hive_types_errors" />
 

@@ -23,9 +23,12 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <span>
+
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parsed_data/create_function_info.hpp"
+#include "iresearch/parser/peg/matcher_token.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -146,15 +149,22 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateMacroStmt(
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
   }
   info->overloads.reserve(overloads.size());
-  for (auto& overload : overloads) {
-    const auto type = TypeOf(keyword, overload.function, overload.of_language);
+  for (auto& [function, text, of_language] : overloads) {
+    const auto type = TypeOf(keyword, function, of_language);
     if (!info->overloads.empty() && type != info->type) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
         ERR_MSG("Cannot mix table and scalar macro function definitions"));
     }
+    if (!text.empty()) {
+      const bool is_value =
+        std::holds_alternative<SharedExpression>(function.body);
+      function.body = is_value && type != Type::ScalarMacro
+                        ? absl::StrCat("SELECT ", text)
+                        : std::move(text);
+    }
     info->type = type;
-    info->overloads.push_back(std::move(overload.function));
+    info->overloads.push_back(std::move(function));
   }
   return info;
 }
@@ -188,14 +198,15 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
     function.returns_table = returned->is_table;
   }
   const bool in_sql = merged.language.has_value();
-  const bool sql = in_sql || !body.after_as;
+  const bool sql = in_sql || body.text.empty();
   if (parameters) {
     TakeParameters(function, std::move(*parameters), sql);
   }
-  if (in_sql && body.after_as) {
-    if (const auto* text = TextOf(function)) {
-      function.body = std::string{*text};
-    }
+  if (const auto* quoted =
+        in_sql && !body.text.empty() ? TextOf(function) : nullptr) {
+    function.body = std::string{*quoted};
+  } else {
+    result.text = std::move(body.text);
   }
   if (sql) {
     transformer.ClearParameters();
@@ -207,8 +218,12 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
 }
 
 FunctionBodyClause PEGTransformerFactory::TransformAsMacroBody(
-  PEGTransformer& transformer, FunctionBodyClause body) {
-  body.after_as = true;
+  PEGTransformer& transformer, FunctionBodyClause body,
+  std::span<const MatcherToken> tokens) {
+  const bool after_table = std::holds_alternative<Queries>(body.body);
+  const auto& first = tokens[after_table ? 2 : 1].text;
+  const auto& last = tokens.back().text;
+  body.text = {first.data(), last.data() + last.size()};
   return body;
 }
 

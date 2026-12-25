@@ -42,7 +42,7 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
-#include <iresearch/planner/name_finder.hpp>
+#include <iresearch/planner/stored_definition.hpp>
 #include <memory>
 #include <vector>
 

@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "catalog/kind.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 
@@ -33,7 +34,6 @@ struct Broken {
   enum class How : uint8_t {
     Gone,
     Type,
-    RowType,
     Macro,
     IndexedResult,
     Result,
@@ -47,6 +47,6 @@ struct Broken {
 };
 
 std::vector<Broken> BrokenBy(const Object& before, const Object& after);
-bool Breaks(const Broken& broken, const Object& user, Oid part);
+bool Breaks(const Broken& broken, Kind user) noexcept;
 
 }  // namespace sdb::catalog

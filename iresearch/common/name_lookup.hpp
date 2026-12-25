@@ -35,13 +35,9 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
-
-enum class NameCase : uint8_t {
-  Exact,
-  Any,
-};
 
 struct NameMatch {
   explicit operator bool() const noexcept { return found; }
@@ -56,30 +52,23 @@ inline bool HasCapital(std::string_view name) noexcept {
   return absl::c_any_of(name, absl::ascii_isupper);
 }
 
-inline NameCase CaseOf(std::string_view written) noexcept {
-  return HasCapital(written) ? NameCase::Exact : NameCase::Any;
-}
-
 template<typename Names, typename NameOf = std::identity>
 NameMatch FindName(const Names& names, std::string_view written,
-                   NameCase name_case, NameOf name_of = {}) {
+                   NameOf name_of = {}) {
   NameMatch match;
-  bool is_lower = false;
   size_t position = 0;
   for (const auto& each : names) {
     const std::string_view name = std::invoke(name_of, each);
     if (name == written) {
       return {.name = name, .position = position, .found = true};
     }
-    if (name_case == NameCase::Any && !is_lower && name != match.name &&
-        absl::EqualsIgnoreCase(name, written)) {
-      is_lower = !HasCapital(name);
-      const bool fits = is_lower || match.name.empty();
+    if (name != match.name && absl::EqualsIgnoreCase(name, written)) {
+      const bool is_only = match.name.empty();
       match = {
         .name = name,
         .position = position,
-        .found = fits,
-        .is_ambiguous = !fits,
+        .found = is_only,
+        .is_ambiguous = !is_only,
       };
     }
     ++position;
@@ -89,22 +78,44 @@ NameMatch FindName(const Names& names, std::string_view written,
 
 [[noreturn]] void ThrowAmbiguousName(std::string_view written,
                                      QueryLocation location = {});
+[[noreturn]] void ThrowListedTwice(std::string_view column,
+                                   std::string_view option);
+[[noreturn]] void ThrowTwoMeanings(std::string_view written,
+                                   std::string_view nearer,
+                                   QueryLocation location);
 
 template<typename Names, typename NameOf = std::identity>
 NameMatch FindListed(const Names& names, std::string_view written,
                      NameOf name_of = {}) {
-  const auto match = FindName(names, written, CaseOf(written), name_of);
+  const auto match = FindName(names, written, name_of);
   if (match.is_ambiguous) {
     ThrowAmbiguousName(written);
   }
   return match;
 }
 
-NameMatch FindField(const LogicalType& type, std::string_view written,
-                    NameCase name_case);
+NameMatch FindField(const LogicalType& type, std::string_view written);
+
+bool EndsWithIgnoringCase(const QualifiedName& name,
+                          const QualifiedNameView& written);
 
 std::vector<optional_idx> MatchFields(const LogicalType& known,
                                       const LogicalType& type);
+
+template<typename Is>
+idx_t FindNext(size_t count, size_t& next, const Is& is) {
+  for (auto left = count; left != 0; --left) {
+    const auto position = next;
+    next = position + 1 == count ? 0 : position + 1;
+    if (is(position)) {
+      return position;
+    }
+  }
+  return DConstants::INVALID_INDEX;
+}
+
+std::vector<idx_t> MatchNames(std::span<const std::string_view> wanted,
+                              std::span<const std::string_view> names);
 
 class NameIndex final {
  public:
@@ -118,7 +129,8 @@ class NameIndex final {
   bool Contains(std::string_view name) const {
     return _positions.contains(name);
   }
-  NameMatch Find(std::string_view written, NameCase name_case) const;
+  NameMatch FindExactly(std::string_view written) const;
+  NameMatch Find(std::string_view written) const;
   NameMatch FindListed(std::string_view written) const;
   std::vector<NameMatch> Match(std::span<const std::string_view> names) const;
 

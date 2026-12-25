@@ -126,9 +126,6 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
     outside_body = parent->outside_body;
     from_level = parent->from_level;
   }
-  if (parent->binds_function_body) {
-    StartBody();
-  }
 }
 
 BoundStatement Binder::Bind(SQLStatement& statement) {
@@ -247,21 +244,34 @@ BoundStatement Binder::BindTarget(TableRef& ref, TableRefUse use,
            : Bind(ref);
 }
 
-optional_ptr<CTEBinding> Binder::GetCTEBinding(const QualifiedName& name) {
+optional_ptr<CTEBinding> Binder::GetCTEBinding(const QualifiedName& name,
+                                               bool any_case) {
   std::reference_wrapper<Binder> current = *this;
   optional_ptr<CTEBinding> circular;
   bool generated_only = false;
   while (true) {
     auto& binder = current.get();
+    if (binder.caller) {
+      current = *binder.caller;
+      continue;
+    }
     if (binder.cte_chain) {
       auto& chain = *binder.cte_chain;
-      const auto entry = chain.bindings.find(name.name);
+      auto entry = chain.bindings.find(name.name);
+      if (any_case) {
+        const auto match = FindName(
+          chain.bindings, name.name,
+          [](const auto& known) -> std::string_view { return known.first; });
+        entry =
+          match ? chain.bindings.find(match.name) : chain.bindings.end();
+      }
       if (entry != chain.bindings.end()) {
         for (const auto& [position, candidate] :
              std::views::reverse(entry->second)) {
           auto& binding = candidate.get();
           if (position > binder.cte_chain_position ||
-              !binding.GetBindingAlias().EndsWith(name) ||
+              !(any_case ? EndsWithIgnoringCase(binding.GetBindingAlias(), name)
+                         : binding.GetBindingAlias().EndsWith(name)) ||
               (generated_only && !binding.trigger_generated)) {
             continue;
           }
@@ -272,7 +282,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const QualifiedName& name) {
         }
       }
       current = chain.root;
-    } else if (auto binding = binder.bind_context.GetCTEBinding(name);
+    } else if (auto binding = binder.bind_context.GetCTEBinding(name, any_case);
                binding && (!generated_only || binding->trigger_generated)) {
       if (binding->CanBeReferenced()) {
         return binding;
@@ -318,6 +328,34 @@ void Binder::BeginSubqueryBind(Binder& parent, ExpressionBinder& binder) {
   active_binders = parent.active_binders;
   active_binders.push_back(binder);
   outside_body = cte_barrier ? active_binders.size() : parent.outside_body;
+}
+
+bool Binder::KnowsFurtherOut(const Identifier& name) const {
+  return (macro_binding && macro_binding->HasMatchingBinding(name)) ||
+         absl::c_any_of(ScopesOfBody(), [&](const ExpressionBinder& scope) {
+           return scope.GetBinder().bind_context.Knows(name);
+         });
+}
+
+bool Binder::KnowsFurtherOut(const ColumnRefExpression& column) const {
+  const auto& parts = column.ColumnNames();
+  if (const auto index = column.MacroParameter(); index.IsValid()) {
+    const auto& parameter =
+      global_binder_state->macro_parameters[index.GetIndex()];
+    if (parts[parameter.names - 1] == parameter.name) {
+      return true;
+    }
+  }
+  return (macro_binding && macro_binding->HasMatchingBinding(parts.front())) ||
+         absl::c_any_of(ScopesOfBody(), [&](const ExpressionBinder& scope) {
+           return scope.GetBinder().bind_context.Knows(column);
+         });
+}
+
+bool Binder::KnowsTableFurtherOut(const QualifiedNameView& table) const {
+  return absl::c_any_of(ScopesOfBody(), [&](const ExpressionBinder& scope) {
+    return scope.GetBinder().bind_context.KnowsTable(table);
+  });
 }
 
 std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(
@@ -403,13 +441,18 @@ sdb::catalog::Relation Binder::GetRelation(const QualifiedName& name,
                                            const BoundAtClause* at) const {
   return InScope(
     reference ? scope->lookup.GetRelation(reference, seen, location, at)
-              : scope->lookup.GetRelation(
-                  {.name = name, .location = location, .at = at}));
+              : scope->lookup.GetRelation({
+                  .name = name,
+                  .location = location,
+                  .at = at,
+                  .any_case = true,
+                }));
 }
 
 FoundFunctions Binder::FindFunctions(
   const QualifiedName& name, const Reference& reference,
-  const sdb::catalog::ArgumentNames& arguments, QueryLocation location) {
+  const sdb::catalog::ArgumentNames& arguments, QueryLocation location,
+  bool any_case) {
   FoundFunctions result;
   const auto add = [&](const auto& function) {
     switch (function->header.kind) {
@@ -448,38 +491,32 @@ FoundFunctions Binder::FindFunctions(
     if (!function) {
       ThrowGone(name, NameSet::Functions, location);
     }
-    const auto& version = View().VersionOf(reference.oid);
-    if (reference.any_overload) {
-      const auto schema = version.SchemaOf(*function);
-      if (context.uses) {
-        context.uses->NoteFunctions(version, schema, function->header.name);
-      }
-      version.ForEachFunction(schema, function->header.name, add);
-    } else {
-      if (context.uses) {
-        context.uses->NoteObject(*function);
-      }
-      add(function);
+    if (context.uses) {
+      context.uses->NoteObject(*function);
     }
+    add(function);
   } else {
-    absl::c_for_each(scope->lookup.FindFunctions(
-                       {.name = name, .location = location}, arguments),
-                     add);
+    absl::c_for_each(
+      scope->lookup.FindFunctions(
+        {.name = name, .location = location, .any_case = any_case}, arguments),
+      add);
   }
   return result;
 }
 
-FoundFunctions Binder::FindFunctions(const FunctionExpression& call) {
+FoundFunctions Binder::FindFunctions(const FunctionExpression& call,
+                                     bool any_case) {
   return FindFunctions(call.GetQualifiedName(), call.reference,
                        WrittenArguments{call.GetArguments()},
-                       call.GetQueryLocation());
+                       call.GetQueryLocation(), any_case);
 }
 
 const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
                                 const Reference& reference,
-                                QueryLocation location) {
+                                QueryLocation location, bool any_case) {
   if (!reference) {
-    return scope->lookup.Get(set, {.name = name, .location = location});
+    return scope->lookup.Get(
+      set, {.name = name, .location = location, .any_case = any_case});
   }
   if (reference.builtin != Kind::None) {
     const auto& builtins = sdb::catalog::Builtins::Get();
@@ -490,7 +527,7 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
     }
     return *object;
   }
-  const auto& object = View().Find(reference.oid);
+  const auto& object = View().Holding(reference.oid);
   if (!object) {
     ThrowGone(name, set, location);
   }

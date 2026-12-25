@@ -1,3 +1,4 @@
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/vector_size.hpp"
@@ -261,9 +262,14 @@ std::vector<optional_idx> CSVReaderOptions::TypesByName(
   }
   const NameIndex known{names};
   for (const auto& [written, type] : sql_types_per_column) {
-    if (const auto column = known.FindListed(written)) {
-      types[column.position] = type;
+    const auto column = known.FindListed(written);
+    if (!column) {
+      continue;
     }
+    if (types[column.position].IsValid()) {
+      ThrowListedTwice(column.name, "COLUMN_TYPES");
+    }
+    types[column.position] = type;
   }
   return types;
 }

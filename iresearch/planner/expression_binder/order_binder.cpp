@@ -84,9 +84,9 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 			break;
 		}
 		auto &binder = binders[0].get();
-		auto output = bind_state.FindOutput(binder, colref, NameCase::Exact);
+		auto output = bind_state.FindOutputExactly(binder, colref);
 		if (!output && (!extra_list || colref.IsQualified() || !binder.bind_context.Knows(colref.GetColumnName()))) {
-			output = bind_state.FindOutput(binder, colref, colref.CaseOfPart(colref.ColumnNames().size() - 1));
+			output = bind_state.FindOutput(binder, colref);
 		}
 		return output ? optional_idx(output.position) : optional_idx();
 	}

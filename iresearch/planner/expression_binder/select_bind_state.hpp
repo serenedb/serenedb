@@ -41,7 +41,8 @@ public:
 	void NoteItem(Binder &binder, idx_t item) const;
 	bool HasAlias(const ColumnRefExpression &written) const;
 	NameMatch FindAlias(Binder &binder, const ColumnRefExpression &written) const;
-	NameMatch FindOutput(Binder &binder, const ColumnRefExpression &written, NameCase name_case) const;
+	NameMatch FindOutputExactly(Binder &binder, const ColumnRefExpression &written) const;
+	NameMatch FindOutput(Binder &binder, const ColumnRefExpression &written) const;
 	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {
@@ -59,8 +60,7 @@ public:
 	ProjectionIndex GetFinalIndex(idx_t index) const;
 
 private:
-	NameMatch FindItem(Binder &binder, const NameIndex &names, const ColumnRefExpression &written,
-	                   NameCase name_case) const;
+	NameMatch TakeItem(Binder &binder, const ColumnRefExpression &written, NameMatch match) const;
 
 	//! The set of referenced aliases
 	irs::containers::NodeHashSet<idx_t> referenced_aliases;

@@ -135,7 +135,7 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
         }
       }
     } else if constexpr (std::is_same_v<D, catalog::ViewDefinition>) {
-      Columns(object, ViewColumns(Context(), object));
+      Columns(object, definition.columns);
     } else if constexpr (std::is_same_v<D, catalog::TypeDefinition>) {
       if (definition.domain) {
         OfPart(object, definition.domain->not_null_oid, kPgConstraintTable);

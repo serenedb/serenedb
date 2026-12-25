@@ -1562,7 +1562,7 @@ bigint	bigint	bigint	text
 bigint	bigint	bigint	text
 
 statement ok
-CREATE FUNCTION mn_wsum(x bigint) RETURNS bigint LANGUAGE sql RETURN sum(x)
+CREATE MACRO mn_wsum(x bigint) RETURNS bigint AS sum(x)
 
 query
 SELECT mn_pick(mn_wsum(i) OVER ()) AS b FROM range(2) t(i)
@@ -1830,7 +1830,7 @@ statement ok
 DROP MACRO mn_pick
 
 statement ok
-DROP FUNCTION mn_wsum
+DROP MACRO mn_wsum
 
 statement ok
 DROP MACRO mn_body_max

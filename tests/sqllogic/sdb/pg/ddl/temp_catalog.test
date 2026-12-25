@@ -47,8 +47,15 @@ mixed	folded
 1	2
 
 
-statement error
+query
 SELECT * FROM tempmixed;
+----
+a
+1
+
+
+statement error
+ALTER TABLE tempmixed ADD COLUMN b INT;
 ----
 db error: ERROR: relation "tempmixed" does not exist
 HINT: Did you mean "TempMixed"?

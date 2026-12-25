@@ -134,7 +134,8 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
   auto& column_ids = _source->GetMutableColumnIds();
   duckdb::idx_t column = 0;
   InitProjection(context, columns,
-                 {multi_bd.names.begin(), multi_bd.names.end()},
+                 std::vector<std::string_view>{multi_bd.names.begin(),
+                                               multi_bd.names.end()},
                  [&](duckdb::idx_t file_col_idx) {
                    SDB_ASSERT(file_col_idx < multi_bd.types.size());
                    if (reader_bind.file_row_number_idx == file_col_idx) {

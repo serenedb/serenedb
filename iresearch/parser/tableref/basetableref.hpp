@@ -57,7 +57,7 @@ class BaseTableRef final : public TableRef {
 
   Reference reference;
   SeenRelation seen;
-  uint32_t of_caller = 0;
+  uint32_t in_text = 0;
   std::unique_ptr<AtClause> at_clause;
 
  private:

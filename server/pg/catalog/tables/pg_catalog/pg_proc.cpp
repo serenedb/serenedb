@@ -123,7 +123,7 @@ struct Function {
     all.reserve(definition.parameters.size() + definition.result.size());
     for (const auto& parameter : definition.parameters) {
       const auto mode = ModeOf(parameter.mode);
-      all.emplace_back(mode, TypeOidOf(parameter), parameter.name);
+      all.emplace_back(mode, ParameterTypeOid(parameter), parameter.name);
       only_inputs = only_inputs && mode == 'i';
     }
     if (only_inputs && ReturnsSet()) {
@@ -291,10 +291,9 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
                : std::optional{arguments |
                                std::views::transform(&Argument::name)};
     }),
-    Col<"prosrc">([](const auto& row, SystemScan& scan) {
-      return HasSqlBody(row.definition)
-               ? std::string{}
-               : BodyText({scan.View(), scan.Area().place}, row.definition);
+    Col<"prosrc">([](const auto& row) {
+      const auto* text = std::get_if<std::string>(&row.definition.body);
+      return text ? std::string_view{*text} : std::string_view{};
     }),
     Col<"prosqlbody">(
       [](const auto& row, SystemScan& scan) -> std::optional<std::string> {

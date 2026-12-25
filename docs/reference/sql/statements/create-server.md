@@ -255,7 +255,7 @@ DROP SERVER analytics;
 
 After the drop the server is gone from `pg_foreign_server` and from `SHOW DATABASES`, and querying through it errors. `DROP SERVER IF EXISTS` on a missing server is a no-op.
 
-`RESTRICT` is the default: while a view, a macro or a trigger reads through the server, the statement fails with `cannot drop server analytics because other objects depend on it`, and the detail lists them. `CASCADE` drops them together with the server. To connect to another address instead, change the server's options with [`ALTER SERVER`](#alter-server).
+`RESTRICT` is the default: while a view, a function or a trigger reads through the server, the statement fails with `cannot drop server analytics because other objects depend on it`, and the detail lists them. `CASCADE` drops them together with the server. To connect to another address instead, change the server's options with [`ALTER SERVER`](#alter-server).
 
 ### What `DROP SCHEMA` and `DROP DATABASE` do
 

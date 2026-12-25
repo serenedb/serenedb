@@ -50,43 +50,46 @@ The output column is `cosineofpi`, since the unquoted alias folds to lowercase.
 
 The names of tables, columns, schemas and other objects follow these rules:
 
-- An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
-- A quoted name keeps its case and matches only that spelling.
+- An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`.
+- A quoted name keeps its case: `CREATE TABLE "Customers"` creates `Customers`.
 - Folding changes only the ASCII letters `A` to `Z`.
 
-A table created with a quoted name needs the quotes in every query. Its columns [do not](#columns-in-queries):
+Names that differ only in case are different names, so `customers` and `"Customers"` can be two tables:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted_case" />
-
-A table created without quotes is not found under a quoted name that keeps capitals:
-
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/unquoted_case" />
 
 Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/ascii_folding" />
 
-### Columns in queries {#columns-in-queries}
+### Names in queries {#columns-in-queries}
 
-A query finds a column written without quotes whatever its case is, such as the column `UserId` of a file or of another database. The column keeps its own name in the result:
+A query looks for a name in two steps:
+
+1. It looks for the exact name, as PostgreSQL does. For a column that is the `FROM` clause of the query, then the outer queries, then the parameters of the function. For a table, a function or a type it is the `search_path`.
+2. Only when nothing has the exact name, it looks in the same places again and ignores case. Quotes make no difference in this step.
+
+So a query finds the names that a file or another database brings, such as `UserId`, however it writes them. The result shows each name as it is saved:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
 
-With quotes, only the exact spelling is found:
+A name that can mean two things is an error in two cases:
 
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted_column" />
-
-When several columns of the `FROM` clause differ only in case, the lowercase one is meant. Without a lowercase one, the query has to write the name in quotes:
+- Several names differ from it only in case, and none is the exact one. Write the one you mean as it is saved, in quotes:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/several_spellings" />
 
-A subquery takes a column of its own `FROM` clause, whatever its case is, before one of the outer query. To read the outer column, name its table:
+- The exact name belongs to an outer query or is a parameter, and a column of the query itself differs from it only in case. Add the name of the table or the function, or write the column as it is saved:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/subquery_column" />
 
-This holds for every place of a statement that reads or writes a column, such as `WHERE`, `USING`, `EXCLUDE`, the column list of an `INSERT`, and options that name columns, such as `PARTITION_BY`. The parameters of functions, macros and lambdas follow the same rules, in the body and as named arguments of a call such as `f(userid => 1)`. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
+These rules hold for all names of a query: columns, fields, tables, schemas, servers, functions, types and parameters, also the parameters of lambdas and the names of arguments, as in `f(userid => 1)`. Options that name columns, such as `PARTITION_BY`, follow them too. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
 
-Statements that change the columns of a table or the rights on them, such as `ALTER TABLE`, `COMMENT` and `GRANT`, match only the exact name, and so does `NATURAL JOIN`.
+Only the exact name matches in these places:
+
+- Statements that create, change or drop an object, or change the rights on it, such as `CREATE`, `ALTER`, `DROP`, `COMMENT` and `GRANT`. So `DROP TABLE IF EXISTS users` leaves a table `"Users"` alone.
+- Names in a string, such as `'users'::regclass` and `nextval('ids')`.
+- `NATURAL JOIN`, which joins the columns of the same name.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 
@@ -94,7 +97,7 @@ The keys of a `MAP` are case-sensitive, so the key `A` does not find the key `a`
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/map_keys" />
 
-The field names of a `STRUCT` follow the rules for columns: a field written without quotes is found whatever its case is. A key given as a string, also the tag of a `UNION`, matches only that spelling:
+The field names of a `STRUCT` follow the [rules for names in queries](#columns-in-queries). A key given as a string, also the tag of a `UNION`, matches only that spelling:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/struct_keys" />
 

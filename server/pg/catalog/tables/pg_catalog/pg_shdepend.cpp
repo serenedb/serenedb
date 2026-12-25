@@ -110,7 +110,7 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
   }
 
   void DependPart(const Object& object, Oid part, Oid role) {
-    if (const auto attnum = AttnumOf(Context(), object, part)) {
+    if (const auto attnum = AttnumOf(object, part)) {
       Put(object, {.classid = ClassOf(object.header.kind),
                    .objid = object.header.oid,
                    .objsubid = attnum,

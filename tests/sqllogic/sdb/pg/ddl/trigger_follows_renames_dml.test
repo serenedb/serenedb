@@ -250,7 +250,7 @@ INSERT INTO tfd_mb VALUES (3, 10), (4, 30);
 
 
 statement ok
-CREATE MACRO tfd_mac() AS TABLE SELECT * FROM tfd_ma JOIN tfd_mb USING (k);
+CREATE FUNCTION tfd_mac() RETURNS TABLE (k INT, a INT, b INT) BEGIN ATOMIC SELECT * FROM tfd_ma JOIN tfd_mb USING (k); END;
 
 
 statement ok

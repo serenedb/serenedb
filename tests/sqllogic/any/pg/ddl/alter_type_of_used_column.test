@@ -1,0 +1,166 @@
+# A view, a function whose body is a statement and a trigger have the types of the
+# day when they were made, so the type of a column that they use can't change. A
+# body that is a string is looked up at every call and stops nothing.
+
+statement ok
+CREATE TABLE atu_t (id INT PRIMARY KEY, a INT, b INT, c INT DEFAULT 5 CHECK (c > 0), d INT);
+
+
+statement ok
+INSERT INTO atu_t VALUES (1, 10, 20, 30, 40);
+
+
+statement ok
+CREATE INDEX atu_i ON atu_t (c);
+
+
+statement ok
+CREATE VIEW atu_v AS SELECT a FROM atu_t WHERE d > 0;
+
+
+statement error
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view atu_v depends on column "a"
+
+
+statement error
+ALTER TABLE atu_t ALTER COLUMN d SET DATA TYPE TEXT USING d::text;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view atu_v depends on column "d"
+
+
+# Nothing of the statement happens.
+statement error
+ALTER TABLE atu_t ADD COLUMN e INT, ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view atu_v depends on column "a"
+
+
+query
+SELECT * FROM atu_t;
+----
+id	a	b	c	d
+1	10	20	30	40
+
+
+# What the view doesn't use can change, with its default, its check and its index.
+statement ok
+ALTER TABLE atu_t ALTER COLUMN b TYPE BIGINT, ALTER COLUMN c TYPE BIGINT;
+
+
+query
+SELECT a FROM atu_v;
+----
+a
+10
+
+
+# A star uses the columns that the table had when the view was made.
+statement ok
+CREATE VIEW atu_star AS SELECT * FROM atu_t;
+
+
+statement ok
+ALTER TABLE atu_t ADD COLUMN e INT;
+
+
+statement ok
+ALTER TABLE atu_t ALTER COLUMN e TYPE BIGINT;
+
+
+statement error
+ALTER TABLE atu_t ALTER COLUMN b TYPE INT;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view atu_star depends on column "b"
+
+
+statement ok
+DROP VIEW atu_v, atu_star;
+
+
+statement ok
+CREATE FUNCTION atu_tree(x INT) RETURNS INT LANGUAGE sql RETURN (SELECT max(a) FROM atu_t WHERE id = x);
+
+
+statement ok
+CREATE FUNCTION atu_string() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(b) FROM atu_t';
+
+
+statement error
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter type of a column used by a function or procedure
+DETAIL: function atu_tree(integer) depends on column "a"
+
+
+statement ok
+ALTER TABLE atu_t ALTER COLUMN b TYPE INT;
+
+
+query
+SELECT atu_tree(1) AS tree, atu_string() AS string;
+----
+tree	string
+10	1
+
+
+statement ok
+DROP FUNCTION atu_tree(INT);
+
+
+statement ok
+CREATE TABLE atu_log (x INT);
+
+
+onlyif postgres
+statement ok
+CREATE FUNCTION atu_fire() RETURNS TRIGGER LANGUAGE plpgsql AS 'BEGIN INSERT INTO atu_log VALUES (1); RETURN NULL; END';
+
+
+onlyif postgres
+statement ok
+CREATE TRIGGER atu_g AFTER UPDATE OF a ON atu_t FOR EACH STATEMENT EXECUTE FUNCTION atu_fire();
+
+
+skipif postgres
+statement ok
+CREATE TRIGGER atu_g AFTER UPDATE OF a ON atu_t FOR EACH STATEMENT INSERT INTO atu_log VALUES (1);
+
+
+statement error
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter type of a column used in a trigger definition
+DETAIL: trigger atu_g on table atu_t depends on column "a"
+
+
+statement ok
+ALTER TABLE atu_t ALTER COLUMN b TYPE BIGINT;
+
+
+statement ok
+DROP TRIGGER atu_g ON atu_t;
+
+
+statement ok
+ALTER TABLE atu_t ALTER COLUMN a TYPE BIGINT;
+
+
+query
+SELECT pg_typeof(a) AS a, pg_typeof(b) AS b, pg_typeof(c) AS c, pg_typeof(d) AS d FROM atu_t;
+----
+a	b	c	d
+bigint	bigint	bigint	integer
+
+
+statement ok
+DROP TABLE atu_t;
+
+
+statement ok
+DROP TABLE atu_log;

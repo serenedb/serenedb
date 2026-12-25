@@ -275,21 +275,8 @@ struct ViewColumn {
   bool operator==(const ViewColumn&) const = default;
 
   Oid oid = 0;
-  Oid source = 0;
   std::string name;
   duckdb::LogicalType type;
-};
-
-struct UsedDefinition {
-  Oid oid = 0;
-  std::weak_ptr<const Definition> definition;
-};
-
-struct ColumnsNow {
-  std::shared_ptr<const std::vector<ViewColumn>> columns;
-  std::vector<UsedDefinition> from;
-  bool reads_outside = false;
-  bool renamed = false;
 };
 
 struct ViewDefinition : Definition {
@@ -302,11 +289,19 @@ struct ViewDefinition : Definition {
   Oid rule = 0;
   Oid row_type = 0;
   Oid array_type = 0;
-  bool has_star = false;
   bool security_invoker = false;
   bool secure = false;
-  irs::Derived<ColumnsNow> now;
+  irs::Derived<std::vector<ViewColumn>> text_columns;
 };
+
+template<typename Each>
+void ForEachColumn(const Object& relation, const Each& each) {
+  if (const auto* table = relation.If<TableDefinition>()) {
+    absl::c_for_each(table->columns, each);
+  } else if (const auto* view = relation.If<ViewDefinition>()) {
+    absl::c_for_each(view->columns, each);
+  }
+}
 
 inline constexpr std::string_view kInvertedIndexTypeName = "inverted";
 inline constexpr std::string_view kIvfKeyMethod = "ivf";

@@ -70,7 +70,7 @@ The `temp_directory` [setting](../../settings.md) names the directory for rows o
 
 ## `CREATE OR REPLACE`
 
-The `CREATE OR REPLACE` syntax allows a new table to be created or for an existing table to be overwritten by the new table. The rows, constraints, indexes and triggers of the existing table go, and the table has what the statement gives it. It keeps its owner and its grants, those on columns with the same name included. Views, macros and functions that use the table keep working with the new one. When one of them doesn't fit the new columns, or a foreign key of another table references the table, the statement fails and changes nothing.
+The `CREATE OR REPLACE` syntax allows a new table to be created or for an existing table to be overwritten by the new table. The rows, constraints, indexes and triggers of the existing table go, and the table has what the statement gives it. It keeps its owner and its grants, those on columns with the same name included. Views and functions that use the table keep working with the new one. When one of them doesn't fit the new columns, or a foreign key of another table references the table, the statement fails and changes nothing. A [macro](./create-macro.md#text-of-a-macro), and a function whose body is a string, are not checked: when they don't fit, their next call fails.
 
 Create a table with two integer columns (i and j) even if t1 already exists:
 

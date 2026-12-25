@@ -269,6 +269,70 @@ SELECT count(*) AS c FROM mp WHERE mp_between(mp_sq(b + 1), 0, 100)
 c
 1000
 
+# A constant search query reaches the index at every place where the body reads it.
+statement ok
+CREATE TABLE mp_docs (id INT PRIMARY KEY, body TEXT)
+
+statement ok
+INSERT INTO mp_docs SELECT i, 'word' || (i % 7) || ' common' FROM range(200) r(i)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mp_words AS split_text() WITH (frequency, position, norm)
+
+statement ok
+CREATE INDEX mp_docs_idx ON mp_docs USING inverted(id, body mp_words)
+
+statement ok
+CREATE MACRO mp_found(q) AS TABLE SELECT id FROM mp_docs_idx WHERE body @@ q UNION ALL SELECT id FROM mp_docs_idx WHERE body @@ q
+
+statement ok
+CREATE FUNCTION mp_ffound(q tsquery) RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM mp_docs_idx WHERE body @@ q UNION ALL SELECT id FROM mp_docs_idx WHERE body @@ q'
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp_found(to_tsquery('word1'))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  UNION
+    IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+      Index Filter:
+        Term {Field: body(string); Value: word1}
+    IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+      Index Filter:
+        Term {Field: body(string); Value: word1}
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp_ffound(to_tsquery('word1'))
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=80) Projections: 42
+    UNION
+      IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: body(string); Value: word1}
+      IRESEARCH_SCAN (est=40) Index: mp_docs_idx; Lookup: search; Projections: id
+        Index Filter:
+          Term {Field: body(string); Value: word1}
+
+query
+SELECT (SELECT count(*) FROM mp_found(to_tsquery('word1'))) AS macro, (SELECT count(*) FROM mp_ffound(to_tsquery('word1'))) AS function
+----
+macro	function
+58	58
+
+statement ok
+DROP FUNCTION mp_ffound
+
+statement ok
+DROP MACRO TABLE mp_found
+
+statement ok
+DROP TABLE mp_docs
+
+statement ok
+DROP TEXT SEARCH DICTIONARY mp_words
+
 statement ok
 DROP MACRO mp_sq
 

@@ -145,13 +145,9 @@ class ViewRow final {
       _types{rows.types},
       _bindings{rows.plan->GetColumnBindings()} {}
 
-  std::unique_ptr<duckdb::Expression> Column(
-    size_t position, const duckdb::LogicalType& type) const {
-    return duckdb::BoundCastExpression::AddCastToType(
-      _context,
-      std::make_unique<duckdb::BoundColumnRefExpression>(_types[position],
-                                                         _bindings[position]),
-      type);
+  std::unique_ptr<duckdb::Expression> Column(size_t position) const {
+    return std::make_unique<duckdb::BoundColumnRefExpression>(
+      _types[position], _bindings[position]);
   }
 
   std::unique_ptr<duckdb::Expression> Compute(
@@ -162,8 +158,7 @@ class ViewRow final {
       duckdb::BoundColumnRefExpression>(
       bound, [&](const duckdb::BoundColumnRefExpression& column,
                  std::unique_ptr<duckdb::Expression>& reference) {
-        reference = Column(column.Binding().column_index.GetIndex(),
-                           column.GetReturnType());
+        reference = Column(column.Binding().column_index.GetIndex());
       });
     return bound;
   }
@@ -240,8 +235,6 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
                  "\" calls a function whose result depends on the session or "
                  "the query, so its index would hold one reader's rows."));
   }
-  const auto numbers = IndexedColumns(context, view, definition);
-  RequireColumns(index, view, numbers);
 
   IndexRows result;
   duckdb::IndexInput input;
@@ -291,9 +284,7 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
     if (part.expression.empty()) {
       if (!absl::c_linear_search(input.columns, part.column)) {
         input.columns.push_back(part.column);
-        values.push_back(
-          row.Column(absl::c_find(numbers, part.column) - numbers.begin(),
-                     definition.seen.columns[part.column].type));
+        values.push_back(row.Column(part.column));
       }
     } else if (!absl::c_linear_search(input.expressions, part.field)) {
       input.expressions.push_back(part.field);

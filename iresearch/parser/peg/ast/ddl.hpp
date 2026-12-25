@@ -151,11 +151,12 @@ struct ParameterClause {
 
 struct FunctionBodyClause {
   decltype(ParsedFunction::body) body;
-  bool after_as = false;
+  std::string text;
 };
 
 struct FunctionWithType {
   ParsedFunction function;
+  std::string text;
   bool of_language = false;
 };
 

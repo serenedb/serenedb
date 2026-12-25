@@ -1,5 +1,6 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/value.hpp"

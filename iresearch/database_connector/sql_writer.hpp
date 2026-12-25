@@ -29,6 +29,11 @@
 
 namespace sdb::remote {
 
+struct NamePattern {
+  std::string_view name;
+  bool any_case = false;
+};
+
 void AppendName(const SqlDialect& dialect, std::string& out,
                 std::string_view name);
 void AppendText(const SqlDialect& dialect, std::string& out,
@@ -37,6 +42,8 @@ void AppendPath(const SqlDialect& dialect, std::string& out,
                 std::span<const std::string> path);
 std::string QuotedName(const SqlDialect& dialect, std::string_view name);
 std::string QuotedText(const SqlDialect& dialect, std::string_view text);
+std::string AndNamed(const SqlDialect& dialect, std::string_view column,
+                     const NamePattern& pattern);
 
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter);

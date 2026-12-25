@@ -200,7 +200,7 @@ SELECT pg_get_viewdef('rs.v_star'::regclass) AS star,
        pg_get_viewdef('rs.v_unnest'::regclass) AS unnested;
 ----
 star	by_name	unnested
-SELECT * FROM (SELECT * FROM rs.t) AS v_star(x);	SELECT * FROM ((SELECT a, b FROM rs.t) UNION ALL BY NAME (SELECT b, a FROM rs.t)) AS v_by_name(x, y);	SELECT * FROM (SELECT unnest(s), n FROM rs.nested) AS v_unnest(x, y, z);
+SELECT * FROM (SELECT * FROM rs.t) AS v_star(x);	SELECT * FROM ((SELECT a, b FROM rs.t) UNION ALL BY NAME (SELECT b, a FROM rs.t)) AS v_by_name(x, y);	SELECT (s).p AS x, (s).q AS y, n AS z FROM rs.nested;
 
 
 query
@@ -316,7 +316,7 @@ FROM pg_proc WHERE pronamespace = 'rs'::regnamespace ORDER BY proname;
 ----
 proname	def
 add1	CREATE OR REPLACE FUNCTION rs.add1(x integer, y integer)\n RETURNS integer\n LANGUAGE sql\nAS $function$SELECT x + y$function$\n
-m	CREATE MACRO rs.m (a, b := 3) AS ((a + b))\n
+m	CREATE MACRO rs.m (a, b := 3) AS a + b\n
 p	CREATE OR REPLACE PROCEDURE rs.p(IN x integer)\n LANGUAGE sql\nAS $procedure$SELECT 1$procedure$\n
 tf	CREATE OR REPLACE FUNCTION rs.tf(n integer)\n RETURNS TABLE(i integer, s text)\n LANGUAGE sql\nAS $function$SELECT n, 'x'$function$\n
 

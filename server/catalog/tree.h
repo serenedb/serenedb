@@ -35,6 +35,10 @@ struct TreeVisitor {
   absl::FunctionRef<void(duckdb::QueryNode&)> query;
 };
 
+struct ReplacingTreeVisitor : TreeVisitor {
+  absl::FunctionRef<void(std::unique_ptr<duckdb::ParsedExpression>&)> replace;
+};
+
 struct TreeReader {
   absl::FunctionRef<void(const duckdb::ParsedExpression&)> expression;
   absl::FunctionRef<void(const duckdb::TableRef&)> relation;
@@ -47,6 +51,9 @@ struct ScopedTreeReader : TreeReader {
 
 void VisitTree(duckdb::ParsedExpression& tree, const TreeVisitor& visitor);
 void VisitTree(duckdb::QueryNode& tree, const TreeVisitor& visitor);
+void VisitTree(duckdb::ParsedExpression& tree,
+               const ReplacingTreeVisitor& visitor);
+void VisitTree(duckdb::QueryNode& tree, const ReplacingTreeVisitor& visitor);
 void VisitTree(const duckdb::ParsedExpression& tree, const TreeReader& reader);
 void VisitTree(const duckdb::QueryNode& tree, const TreeReader& reader);
 void VisitTree(const duckdb::ParsedExpression& tree,

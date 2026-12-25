@@ -47,21 +47,6 @@ bool HasQuotes(const MatcherToken& token) {
   return token.text.starts_with('"');
 }
 
-uint16_t PartsInAnyCase(std::span<const MatcherToken> tokens) {
-  constexpr size_t kParts = std::numeric_limits<uint16_t>::digits;
-  uint16_t any_case = 0;
-  for (size_t part = 0; part < kParts; ++part) {
-    const auto name = 2 * part;
-    if (!HasQuotes(tokens[name])) {
-      any_case |= uint16_t{1} << part;
-    }
-    if (name + 2 >= tokens.size() || tokens[name + 1].text != ".") {
-      break;
-    }
-  }
-  return any_case;
-}
-
 }  // namespace
 
 //! Only an unqualified star (e.g. COUNT(*)) refers to the rows themselves - a qualified star (e.g. COUNT(tbl.*))
@@ -259,8 +244,7 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformColumnReference(
   PEGTransformer& transformer, std::unique_ptr<ColumnRefExpression> child,
   std::span<const MatcherToken> tokens) {
-  child->any_case = PartsInAnyCase(tokens);
-  if (child->IsQualified() || child->any_case == 0) {
+  if (child->IsQualified() || HasQuotes(tokens[0])) {
     return child;
   }
   if (child->GetColumnName() == "user") {
@@ -326,7 +310,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
     PEGTransformer &transformer, QualifiedName function, MethodArguments function_expression_arguments,
     std::optional<std::vector<OrderByNode>> within_group_clause,
     std::optional<std::unique_ptr<ParsedExpression>> filter_clause, const bool &has_result,
-    std::optional<std::unique_ptr<WindowExpression>> over_clause, std::span<const MatcherToken> tokens) {
+    std::optional<std::unique_ptr<WindowExpression>> over_clause) {
 	auto &name = function.name;
 	const bool has_schema = !function.schema.empty();
 	const bool builtin = !function.temporary && function.place.empty() &&
@@ -436,9 +420,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 	auto result = std::make_unique<FunctionExpression>(std::move(function), std::move(function_children),
 	                                            std::move(filter_expr), std::move(order_modifier), distinct, false,
 	                                            export_clause);
-	if (has_schema) {
-		result->any_case = PartsInAnyCase(tokens);
-	}
 
 	return std::move(result);
 }
@@ -2032,11 +2013,8 @@ PEGTransformerFactory::TransformDotMethodOperator(PEGTransformer &transformer,
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformDotColumnOperator(PEGTransformer& transformer,
-                                                  const std::string& col_label,
-                                                  std::span<const MatcherToken> tokens) {
-  auto field = ConstantExpression::String(col_label);
-  field->any_case = HasQuotes(tokens[1]) ? 0 : 1;
-  return field;
+                                                  const std::string& col_label) {
+  return ConstantExpression::String(col_label);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDotStarOperator(PEGTransformer &transformer) {
@@ -2201,11 +2179,9 @@ PEGTransformerFactory::TransformStarExpression(
   const std::optional<qualified_column_set_t>& exclude_list,
   std::optional<identifier_map_t<std::unique_ptr<ParsedExpression>>>
     replace_list,
-  const std::optional<qualified_column_map_t<std::string>>& rename_list,
-  std::span<const MatcherToken> tokens) {
+  const std::optional<qualified_column_map_t<std::string>>& rename_list) {
   auto result = std::make_unique<StarExpression>();
   if (star_qualifier_list) {
-    result->any_case = PartsInAnyCase(tokens);
     if (star_qualifier_list->size() > 1) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Did not expect more than one column in front "

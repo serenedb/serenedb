@@ -28,7 +28,6 @@
 #include <utility>
 
 #include "catalog/print.h"
-#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -66,18 +65,6 @@ void RequireReadOnly(const QueryNode& query) {
       default:
         break;
     }
-  }
-}
-
-std::span<const ViewColumn> ColumnsBefore(ClientContext& context,
-                                          const Object& view) {
-  try {
-    return Binder::ColumnsOfView(context, view);
-  } catch (const std::exception& error) {
-    if (ErrorData{error}.Type() == ExceptionType::INTERRUPT) {
-      throw;
-    }
-    return view.As<ViewDefinition>().columns;
   }
 }
 
@@ -160,17 +147,14 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
     RequireUsage(binder, type);
   }
   definition->query = std::move(stored.tree);
-  definition->names = IdentifiersToStrings(
-    renamed && !stored.has_star ? stored.names : info.columns);
-  const auto columns_before = old ? ColumnsBefore(binder.context, *old)
-                                  : std::span<const ViewColumn>{};
+  definition->names =
+    IdentifiersToStrings(renamed ? stored.names : info.columns);
+  const auto columns_before =
+    before ? std::span{before->columns} : std::span<const ViewColumn>{};
   definition->columns.reserve(stored.names.size());
   for (size_t i = 0; i != stored.names.size(); ++i) {
-    const auto known =
-      i < columns_before.size() ? columns_before[i].oid : sdb::catalog::Oid{0};
     definition->columns.push_back({
-      .oid = known != 0 ? known : new_oid(),
-      .source = stored.sources[i],
+      .oid = i < columns_before.size() ? columns_before[i].oid : new_oid(),
       .name = std::string{stored.names[i]},
       .type = std::move(stored.types[i]),
     });
@@ -180,7 +164,6 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
   definition->rule = before ? before->rule : new_oid();
   definition->row_type = before ? before->row_type : new_oid();
   definition->array_type = before ? before->array_type : new_oid();
-  definition->has_star = stored.has_star;
   return {
     .object = std::move(view),
     .before = old ? old->definition : nullptr,

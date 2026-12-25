@@ -110,6 +110,9 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 	// bind the subquery in its own binder
 	auto subquery_binder = Binder::CreateBinder(context, binder);
 	subquery_binder->SetInsideSubquery();
+	if (expr.IsOfBody()) {
+		subquery_binder->StartBody();
+	}
 
 	subquery_binder->BeginSubqueryBind(binder, *this);
 	auto bound_node = subquery_binder->BindNode(*expr.Subquery()->node);

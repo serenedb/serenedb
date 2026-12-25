@@ -46,8 +46,8 @@ class HavingBinder;
 class ColumnAliasBinder;
 
 struct BodyScope;
+struct CallSite;
 struct DummyBinding;
-struct RoutineBody;
 struct SelectBindState;
 struct BoundMacroArgument;
 struct MacroCall;
@@ -70,7 +70,6 @@ struct UnfoldedRoutine {
   const sdb::catalog::Object* function = nullptr;
   optional_ptr<BodyScope> scope;
   bool probed = false;
-  bool own_names = false;
   std::vector<std::unique_ptr<Expression>> shared_arguments;
 };
 
@@ -140,22 +139,16 @@ public:
 	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
 	                                                            const FoundFunctions &found,
 	                                                            const sdb::catalog::Object *builtin, idx_t depth);
-	void ExpandSubqueryArguments(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-	                             const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr, bool sql_function,
-	                             optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
-	std::unique_ptr<TableRef> BindTableMacroArguments(BodyScope &scope, QueryNode &body, DummyBinding &binding,
-	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
+	std::unique_ptr<SubqueryRef> BindTableMacroArguments(BodyScope &scope, QueryNode &body, DummyBinding &binding,
+	                                                     std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+	                                                     const CallSite &site, bool takes_names, bool writes);
+	void AddSqlFunctionParameters(std::unique_ptr<ParsedExpression> &expr, const Identifier &alias,
+	                              const std::vector<Identifier> &names, std::vector<std::unique_ptr<ParsedExpression>> arguments,
+	                              bool sql_function);
 	bool BindsAnywhere(const ParsedExpression &argument);
-	bool BindAnywhere(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
-	void FoldArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
-	bool RunsOutside(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
-	void KeepArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	std::unique_ptr<ParsedExpression> DefaultArgument(const sdb::catalog::Object &function, const ParsedExpression &value,
 	                                                  const LogicalType &type);
-	static std::unique_ptr<SubqueryRef> LiftArguments(const Identifier &alias, idx_t positional, const DummyBinding &binding,
-	                                               std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-	                                               std::vector<FunctionArgument> &call_arguments);
 	void ShareAliasReferences(std::unique_ptr<ParsedExpression> &expr, SelectBindState &bind_state);
 
 	//! The target type that should result from the binder. If the result is not of this type, a cast to this type will
@@ -365,7 +358,6 @@ protected:
 	BindResult BindMacro(FunctionExpression &expr, std::span<const sdb::catalog::Object *const> overloads, idx_t depth,
 	                     std::unique_ptr<ParsedExpression> &expr_ptr);
 	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
-	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, const RoutineBody &body);
 	UnfoldedRoutine UnfoldMacroExpression(FunctionExpression &function,
 	                                      std::span<const sdb::catalog::Object *const> overloads,
 	                                      std::unique_ptr<ParsedExpression> &expr, idx_t depth);
@@ -385,20 +377,23 @@ protected:
 	std::vector<bool> BindSubqueryBodyArguments(const MacroBodyUse &use, DummyBinding &binding,
 	                                       std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans,
-	                                       std::vector<std::unique_ptr<Expression>> &prebound, idx_t depth);
+	                                       std::vector<std::unique_ptr<Expression>> &prebound, MacroCall &call,
+	                                       bool takes_names, idx_t depth);
+	void ExpandSubqueryArguments(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+	                             const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr, bool sql_function,
+	                             MacroCall &call);
+	bool BindAnywhere(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	std::unique_ptr<Expression> BindMacroArgument(const BoundMacroArgument &argument);
 	idx_t MacroParameterReferenceFor(MacroCall &call, const ColumnRefExpression &colref, idx_t names);
 	void MaterializeMacroParameters(std::unique_ptr<ParsedExpression> &expr);
+	std::unique_ptr<ParsedExpression> AsWritten(std::unique_ptr<ParsedExpression> argument, const CallSite &site);
 	void UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters);
-	void AddSqlFunctionParameters(std::unique_ptr<ParsedExpression> &expr, const Identifier &alias,
-	                              const std::vector<Identifier> &names, std::vector<std::unique_ptr<ParsedExpression>> arguments,
-	                              bool sql_function);
 	void AnalyzeMacroBody(ParsedExpression &expr, bool shareable, bool aggregated, bool in_subquery,
 	                      std::vector<identifier_set_t> &lambda_params, DummyBinding &parameters, MacroBodyUse &use);
 	void LiftCallerExpressions(std::unique_ptr<ParsedExpression> &expr, idx_t depth);
 	std::unique_ptr<Expression> BindSubqueryArgument(const ParsedExpression &argument, idx_t depth, ErrorData &error);
 	virtual std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression &input, idx_t depth, ErrorData &error);
-	void BindInCaller(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool aggregated);
+	void BindInCaller(std::unique_ptr<ParsedExpression> &expr, idx_t depth);
 	void ScanMacroArgument(ParsedExpression &argument, MacroArgumentScan &scan);
 	const MacroArgumentScan &ScanMacroArgument(ParsedExpression &argument, std::optional<MacroArgumentScan> &scan);
 

@@ -23,8 +23,8 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -34,7 +34,6 @@
 #include <vector>
 
 #include "catalog/builtin.h"
-#include "catalog/current_names.h"
 #include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -49,8 +48,7 @@ inline constexpr std::array<std::string_view, 3> kSequenceColumns{
   "last_value", "log_cnt", "is_called"};
 
 int16_t AttnumOf(const catalog::TableDefinition& table, catalog::Oid column);
-int16_t AttnumOf(duckdb::ClientContext& context,
-                 const catalog::Object& relation, catalog::Oid column);
+int16_t AttnumOf(const catalog::Object& relation, catalog::Oid column);
 
 inline auto AttnumsOf(const catalog::TableDefinition& table,
                       std::span<const catalog::Oid> columns) {
@@ -99,8 +97,7 @@ struct IndexElement {
 };
 
 std::vector<IndexElement> IndexElements(const catalog::IndexDefinition& index);
-std::vector<int16_t> IndexAttnums(duckdb::ClientContext& context,
-                                  const catalog::Object& index,
+std::vector<int16_t> IndexAttnums(const catalog::Object& index,
                                   const catalog::Object& relation);
 std::vector<std::string> IndexAttributeNames(const catalog::CatalogView& view,
                                              const catalog::Object& index);
@@ -129,7 +126,7 @@ auto WithAttributes(const Session& session, const Relation& relation,
       return each(system->columns);
     }
     if (object.header.kind == catalog::Kind::View) {
-      return each(ViewColumns(*session.context, object));
+      return each(duckdb::Binder::ColumnsOfView(*session.context, object));
     }
   }
   return each(ComputedAttributes(session, relation));

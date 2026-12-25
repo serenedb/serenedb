@@ -3,7 +3,8 @@ from sqllogic_gen import Test
 t = Test("What the server prints for a view, a trigger, a macro or a constraint is read back with the same "
          "meaning: the same session runs what pg_get_viewdef prints, and EXPORT and IMPORT make the same "
          "definitions with the same answers. The same after columns, tables and functions got names that an alias, "
-         "another column or the parameter of a lambda in a definition has already.")
+         "another column or the parameter of a lambda in a definition has already, and after tables got more columns "
+         "or were replaced by ones that have the columns in another order.")
 t.control("substitution on")
 
 DATABASE = "drb_{}_${{__DATABASE__}}"
@@ -222,6 +223,34 @@ SELECT * FROM upto(2)
 SELECT t1.k, (SELECT max(upto.upto) FROM upto(t1.k)) AS n FROM t1
 SELECT s2.t.z, pair.y, twice.i FROM s2.t, pair(3), twice(2)
 SELECT x, i FROM pair(3), twice(2) WHERE i < x
+SELECT t1 FROM t1
+SELECT to_json(t1)::text AS r FROM t1
+SELECT COLUMNS(*) FROM t1
+SELECT COLUMNS('^[kv]$') + 1 FROM t1
+SELECT max(COLUMNS(*)) FROM t1
+SELECT greatest(*COLUMNS(*)) AS g FROM t1
+SELECT * RENAME (k AS kk) FROM t1
+SELECT * FROM t1 NATURAL JOIN u
+SELECT * FROM t1 NATURAL LEFT JOIN u ORDER BY k
+SELECT * FROM t1 UNION ALL BY NAME SELECT * FROM u
+SELECT * FROM t1 UNION ALL SELECT * FROM t2
+SELECT a, s.* FROM t
+SELECT a, (s).* FROM t
+SELECT s.* EXCLUDE (x) FROM t
+SELECT unnest(s) FROM t
+SELECT * FROM t1 WHERE k IN (SELECT k FROM (SELECT * FROM u))
+SELECT column_name, column_type FROM (DESCRIBE t1)
+SELECT column_name, min, max FROM (SUMMARIZE t1)
+SELECT * FROM t1 PIVOT (max(v) FOR k IN (1, 2))
+SELECT * FROM t1 UNPIVOT (val FOR name IN (COLUMNS(*)))
+SELECT * FROM t1 MATCH_RECOGNIZE (ORDER BY k MEASURES count(*) AS c ALL ROWS PER MATCH PATTERN (up+) DEFINE up AS up.k > 0)
+SELECT * FROM twice(3) WHERE i > 0
+SELECT * FROM twice(3) AS x (p, q) ORDER BY p
+SELECT * FROM t1, twice(t1.k)
+SELECT * FROM pair(2) WITH ORDINALITY
+SELECT * EXCLUDE (ordinality) FROM pair(2) WITH ORDINALITY AS x (p, q)
+SELECT * FROM query('SELECT * FROM t1')
+SELECT * FROM query_table('t1')
 """
 
 CAUGHT_TABLES = [
@@ -275,6 +304,21 @@ RENAMES = [
         "ALTER TABLE s2.t RENAME COLUMN z TO b",
         "ALTER FUNCTION twice RENAME TO pair9",
         "ALTER FUNCTION upto(int) SET SCHEMA s2",
+    ],
+]
+
+NEW_COLUMNS = [
+    [f"ALTER TABLE {table} ADD COLUMN {column} int DEFAULT {value}"
+     for table, columns in (("t", {"n": 9, "k": 1, "w": 1, "q": 9, "one": 9}), ("u", {"b": 1, "v": 10, "i": 9}),
+                            ("t1", {"a": 100, "one": 9, "w": 9, "x": 9}), ("t2", {"one": 9, "p": 9, "w": 9}),
+                            ("s2.t", {"b": 9, "k": 9}))
+     for column, value in columns.items()],
+    [
+        "CREATE OR REPLACE TABLE t AS SELECT s, 9 AS n, l, b, a FROM t",
+        "CREATE OR REPLACE TABLE u AS SELECT w, 9 AS b, a, k FROM u",
+        "CREATE OR REPLACE TABLE t1 AS SELECT v, k FROM t1",
+        "CREATE OR REPLACE TABLE t2 AS SELECT v, 9 AS one, k FROM t2",
+        "CREATE OR REPLACE TABLE s2.t AS SELECT z, 9 AS b, a FROM s2.t",
     ],
 ]
 
@@ -420,15 +464,16 @@ for title, queries in (("Operators and expressions.", OPERATORS), ("Clauses and 
             differ(f"{a}.public.{name}", f"{b}.public.{name}")
         end(a, b)
 
-for renames in RENAMES:
+for title, changes in ([("Names that were taken already.", renames) for renames in RENAMES] +
+                       [("Columns that came later.", columns) for columns in NEW_COLUMNS]):
     t.part()
-    t.section("Names that were taken already.")
+    t.section(title)
     a, b = begin(CAUGHT_TABLES)
     names = views(lines(CAUGHT))
     for name in names:
         t.statement(f"CREATE TABLE {name}_before AS SELECT * FROM {name}")
-    for rename in renames:
-        t.statement(rename)
+    for change in changes:
+        t.statement(change)
     for name in names:
         differ(name, f"{name}_before")
         differ(read_back(name), f"{name}_before")

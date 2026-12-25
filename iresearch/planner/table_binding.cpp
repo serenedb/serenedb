@@ -21,6 +21,7 @@
 #include "iresearch/planner/table_binding.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "catalog/definition.h"
@@ -175,7 +176,7 @@ void Binding::Initialize() {
 
 bool Binding::TryGetBindingIndex(const Identifier& column_name,
                                  column_t& result) const {
-  const auto known = name_index.Find(column_name, NameCase::Exact);
+  const auto known = name_index.FindExactly(column_name);
   if (!known) {
     return false;
   }
@@ -184,7 +185,7 @@ bool Binding::TryGetBindingIndex(const Identifier& column_name,
 }
 
 column_t Binding::GetBindingIndex(const Identifier& column_name) const {
-  const auto known = name_index.Find(column_name, NameCase::Exact);
+  const auto known = name_index.FindExactly(column_name);
   SDB_ASSERT(known);
   return known.position;
 }
@@ -204,7 +205,7 @@ const Identifier* Binding::NameOf(const SoughtColumn& sought) const {
     }
     return nullptr;
   }
-  const auto known = name_index.Find(sought.name, NameCase::Exact);
+  const auto known = name_index.FindExactly(sought.name);
   if (sought.by_caller && !shown.empty()) {
     if (const auto it = absl::c_find(shown, sought.name); it != shown.end()) {
       return &bound[it - shown.begin()];
@@ -218,15 +219,12 @@ const Identifier* Binding::NameOf(const SoughtColumn& sought) const {
 }
 
 NameMatch Binding::OtherSpelling(const SoughtColumn& sought) const {
-  const auto find = [&] {
-    return name_index.Find(sought.name, NameCase::Any);
-  };
   if (!sought.by_caller || names.shown.empty()) {
-    return find();
+    return name_index.Find(sought.name);
   }
-  auto match = FindName(names.shown, sought.name, NameCase::Any);
+  auto match = FindName(names.shown, sought.name);
   if (!match && !match.is_ambiguous) {
-    match = find();
+    match = name_index.Find(sought.name);
     if (GetRelation() && match.position < names.bound.size()) {
       return {};
     }
@@ -288,12 +286,15 @@ BindResult Binding::Bind(ColumnRefExpression& colref, idx_t depth) {
   }
   SetBoundColumnAlias(colref, column_index);
   return BindResult(std::make_unique<BoundColumnRefExpression>(
-    colref.GetName(), types[column_index],
-    ColumnBinding(index, ProjectionIndex(column_index)), depth));
+    colref.GetName(), GivenType(column_index),
+    ColumnBinding(index, ProjectionIndex(PlaceOf(column_index))), depth));
 }
 
 ColumnSource Binding::SourceOf(column_t column) const {
-  return column < sources.size() ? sources[column] : ColumnSource{};
+  return column < sources.size()
+           ? sources[column]
+           : ColumnSource{.node = node,
+                          .position = static_cast<uint32_t>(column)};
 }
 
 ColumnSource Binding::PassOn(idx_t column, bool with_source) const {
@@ -335,7 +336,7 @@ TableBinding::TableBinding(
     if (id == COLUMN_IDENTIFIER_EMPTY || id == COLUMN_IDENTIFIER_ROW_NUMBER) {
       continue;
     }
-    const auto own = name_index.Find(column.name, NameCase::Any);
+    const auto own = name_index.Find(column.name);
     if (IsSystemColumn(id) || (!own && !own.is_ambiguous)) {
       name_index.Add(column.name, id);
     }
@@ -364,7 +365,7 @@ std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(
   const auto& table = *sdb::connector::TableOf(
     std::get<sdb::catalog::LocalRelation>(*relation));
   auto expression =
-    SharedGeneratedExpression(table, table.columns[column_index]);
+    SharedGeneratedExpression(table, table.columns[PlaceOf(column_index)]);
   PointToColumns(expression);
   return expression;
 }
@@ -409,9 +410,11 @@ idx_t TableBinding::FindBoundColumn(column_t column_index) {
 }
 
 ColumnBinding TableBinding::GetColumnBinding(column_t column_index) {
-  const auto position = FindBoundColumn(column_index);
+  const auto place =
+    column_index < given.size() ? given[column_index].place : column_index;
+  const auto position = FindBoundColumn(place);
   if (position == bound_column_ids.size()) {
-    bound_column_ids.emplace_back(column_index);
+    bound_column_ids.emplace_back(place);
   }
   return ColumnBinding(index, ProjectionIndex(position));
 }
@@ -426,7 +429,7 @@ BindResult TableBinding::Bind(ColumnRefExpression& colref, idx_t depth) {
   if (virtual_column == virtual_columns.end()) {
     SetBoundColumnAlias(colref, column_index);
     return BindResult(std::make_unique<BoundColumnRefExpression>(
-      colref.GetName(), types[column_index], GetColumnBinding(column_index),
+      colref.GetName(), GivenType(column_index), GetColumnBinding(column_index),
       depth));
   }
   const auto& type = virtual_column->second.type;
@@ -502,15 +505,19 @@ BindResult DummyBinding::Bind(LambdaRefExpression& lambdaref, idx_t depth) {
     lambdaref.LambdaIndex(), depth));
 }
 
-const Identifier* DummyBinding::FindParameter(const Identifier& name,
-                                              NameCase name_case) const {
-  const auto known = name_index.Find(name, name_case);
+const Identifier* DummyBinding::FindParameter(const Identifier& name) const {
+  const auto known = name_index.Find(name);
   return known ? &names.bound[known.position] : nullptr;
 }
 
 const Identifier* DummyBinding::FindParameter(
   const ColumnRefExpression& written, size_t part) const {
-  return FindParameter(written.ColumnNames()[part], written.CaseOfPart(part));
+  return FindParameter(written.ColumnNames()[part]);
+}
+
+bool DummyBinding::IsQualifier(const ColumnRefExpression& written) const {
+  return absl::EqualsIgnoreCase(written.ColumnNames().front(), dummy_name) ||
+         (written.column != 0 && written.column == function);
 }
 
 std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(

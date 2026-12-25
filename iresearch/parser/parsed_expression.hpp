@@ -10,11 +10,9 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <vector>
 #include "iresearch/parser/qualified_name.hpp"
@@ -110,18 +108,10 @@ public:
 	static bool NamedListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
 	                            const std::vector<std::unique_ptr<ParsedExpression>> &right);
 
-	NameCase CaseOfPart(size_t part) const {
-		return part < std::numeric_limits<uint16_t>::digits && (any_case & 1 << part) != 0 ? NameCase::Any
-		                                                                                  : NameCase::Exact;
-	}
-	void SetExact(size_t parts) {
-		any_case = parts < std::numeric_limits<uint16_t>::digits ? any_case >> parts << parts : 0;
-	}
-
 	static constexpr uint32_t kNodeBits = 24;
 	static constexpr uint32_t kScopeBits = 8;
 
-	uint16_t any_case = 0;
+	uint16_t parts_behind = 0;
 	uint32_t node : kNodeBits = 0;
 	uint32_t scope : kScopeBits = 0;
 

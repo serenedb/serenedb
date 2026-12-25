@@ -111,12 +111,6 @@ std::span<const SqlVirtualColumn> RowIds(bool parts) {
   return std::span{kColumns}.first(parts ? 3 : 2);
 }
 
-std::string Named(std::string_view column, std::string_view name) {
-  return name.empty() ? std::string{}
-                      : absl::StrCat(" AND ", column, " = ",
-                                     QuotedText(kPostgresDialect, name));
-}
-
 std::string SchemasSql(std::span<const std::string> shown, bool standard) {
   const std::string_view column = standard ? "schema_name" : "nspname";
   return absl::StrCat(
@@ -143,7 +137,7 @@ std::string SchemaSql(std::string_view schema, bool standard) {
                       QuotedText(kPostgresDialect, schema));
 }
 
-std::string StandardColumnsSql(std::string_view schema, std::string_view name) {
+std::string StandardColumnsSql(std::string_view schema, const NamePattern& name) {
   return absl::StrCat(
     "SELECT t.table_name, CASE WHEN t.table_type = 'VIEW' THEN 'v' ELSE '' "
     "END, 'f', 0, -1, c.column_name, c.ordinal_position, "
@@ -153,11 +147,11 @@ std::string StandardColumnsSql(std::string_view schema, std::string_view name) {
     "LEFT JOIN information_schema.columns c ON c.table_schema = t.table_schema "
     "AND c.table_name = t.table_name\n"
     "WHERE t.table_schema = ",
-    QuotedText(kPostgresDialect, schema), Named("t.table_name", name),
+    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "t.table_name", name),
     "\nORDER BY t.table_name, c.ordinal_position");
 }
 
-std::string ColumnsSql(std::string_view schema, std::string_view name,
+std::string ColumnsSql(std::string_view schema, const NamePattern& name,
                        int version) {
   return absl::StrCat(
     "SELECT c.relname, c.relkind, c.relhassubclass, c.relpages, c.reltuples, "
@@ -182,33 +176,33 @@ std::string ColumnsSql(std::string_view schema, std::string_view name,
     "LEFT JOIN pg_catalog.pg_description cc ON cc.objoid = c.oid AND "
     "cc.classoid = 'pg_catalog.pg_class'::regclass AND cc.objsubid = 0\n"
     "WHERE c.relkind IN ('r', 'v', 'm', 'f', 'p') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), Named("c.relname", name),
+    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
     "\nORDER BY c.relname, a.attnum");
 }
 
-std::string KeysSql(std::string_view schema, std::string_view name) {
+std::string KeysSql(std::string_view schema, const NamePattern& name) {
   return absl::StrCat(
     "SELECT c.relname, k.contype, k.conkey\n"
     "FROM pg_catalog.pg_constraint k\n"
     "JOIN pg_catalog.pg_class c ON c.oid = k.conrelid\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
     "WHERE k.contype IN ('p', 'u') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), Named("c.relname", name),
+    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
     "\nORDER BY c.relname, k.contype, k.oid");
 }
 
-std::string EnumsSql(std::string_view schema, std::string_view name) {
+std::string EnumsSql(std::string_view schema, const NamePattern& name) {
   return absl::StrCat(
     "SELECT t.typname, e.enumlabel\n"
     "FROM pg_catalog.pg_enum e\n"
     "JOIN pg_catalog.pg_type t ON t.oid = e.enumtypid\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace\n"
     "WHERE n.nspname = ",
-    QuotedText(kPostgresDialect, schema), Named("t.typname", name),
+    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "t.typname", name),
     "\nORDER BY t.typname, e.enumsortorder");
 }
 
-std::string CompositesSql(std::string_view schema, std::string_view name) {
+std::string CompositesSql(std::string_view schema, const NamePattern& name) {
   return absl::StrCat(
     "SELECT t.typname, a.attname, a.atttypmod, a.attndims, sn.nspname, "
     "s.typname, s.typtype, e.typtype\n"
@@ -222,17 +216,17 @@ std::string CompositesSql(std::string_view schema, std::string_view name) {
     "LEFT JOIN pg_catalog.pg_type e ON e.oid = s.typelem\n"
     "WHERE t.typtype = 'c' AND n.nspname = ",
     QuotedText(kPostgresDialect, schema),
-    name.empty() ? " AND c.relkind = 'c'" : Named("t.typname", name),
+    name.name.empty() ? " AND c.relkind = 'c'" : AndNamed(kPostgresDialect, "t.typname", name),
     "\nORDER BY t.typname, a.attnum");
 }
 
-std::string IndexesSql(std::string_view schema, std::string_view name) {
+std::string IndexesSql(std::string_view schema, const NamePattern& name) {
   return absl::StrCat(
     "SELECT c.relname\n"
     "FROM pg_catalog.pg_class c\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
     "WHERE c.relkind IN ('i', 'I') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), Named("c.relname", name),
+    QuotedText(kPostgresDialect, schema), AndNamed(kPostgresDialect, "c.relname", name),
     "\nORDER BY c.relname");
 }
 
@@ -494,7 +488,8 @@ class PostgresSession final : public SqlSession {
       _source{source},
       _transaction{source, State(), read_only} {}
 
-  void List(RemoteCall& call, const RemotePath& parent, Found found) final {
+  void List(RemoteCall& call, const RemotePath& parent, std::string_view like,
+            Found found) final {
     const auto& settings = _source.Settings();
     const bool standard = settings.information_schema;
     if (parent.empty()) {
@@ -511,18 +506,19 @@ class PostgresSession final : public SqlSession {
     if (!Shows(schema)) {
       return;
     }
+    const NamePattern name{like, true};
     ReadSchema(call, schema, found, [&](const SchemaReader& reader) {
       if (standard) {
         reader.Relations(
-          Ask(call, StandardColumnsSql(schema, {})).front(), {});
+          Ask(call, StandardColumnsSql(schema, name)).front(), {});
         return;
       }
       const auto results = Ask(
-        call, absl::StrCat(EnumsSql(schema, {}), ";\n",
-                           CompositesSql(schema, {}), ";\n",
-                           ColumnsSql(schema, {}, _source.Version()), ";\n",
-                           KeysSql(schema, {}), ";\n",
-                           IndexesSql(schema, {})));
+        call, absl::StrCat(EnumsSql(schema, name), ";\n",
+                           CompositesSql(schema, name), ";\n",
+                           ColumnsSql(schema, name, _source.Version()), ";\n",
+                           KeysSql(schema, name), ";\n",
+                           IndexesSql(schema, name)));
       reader.Enums(results[0]);
       reader.Composites(results[1]);
       reader.Relations(results[2], results[3]);
@@ -534,7 +530,7 @@ class PostgresSession final : public SqlSession {
                                        const RemotePath& path,
                                        const duckdb::BoundAtClause*) final {
     const std::string_view schema = path.front();
-    const std::string_view name = path.back();
+    const NamePattern name{path.back()};
     std::optional<RemoteObject> described;
     if (!Shows(schema)) {
       return described;

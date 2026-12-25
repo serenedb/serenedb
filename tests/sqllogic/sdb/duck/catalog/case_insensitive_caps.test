@@ -7,15 +7,11 @@ statement ok
 CREATE TABLE mytable(mycolumn INTEGER, myothercolumn INTEGER);
 
 # we can query the column using quoted text
-# a quoted name matches only its own case in serened (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement ok
 SELECT "MYCOLUMN" FROM "MYTABLE";
-----
-db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
-
 
 # we can also alter in this manner
-# as above
+# what changes a table matches only its exact name in serened (docs/reference/sql/identifiers-and-keywords.md)
 statement error
 ALTER TABLE "MYTABLE" DROP COLUMN "MYCOLUMN";
 ----

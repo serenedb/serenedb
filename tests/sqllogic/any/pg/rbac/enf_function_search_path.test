@@ -310,32 +310,16 @@ SELECT v FROM efsp_a.t;
 db error: ERROR: relation "efsp_a.t" does not exist<slt:ignore>
 
 
-onlyif postgres
 statement error
 SELECT efsp_echo(v) OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_echo is not a window function nor an aggregate function
 
 
-skipif postgres
-statement error
-SELECT efsp_echo(v) OVER () FROM efsp_a.t;
-----
-db error: ERROR: Window function macro bodies must contain exactly one aggregate function
-
-
-onlyif postgres
 statement error
 SELECT efsp_definer() OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_definer is not a window function nor an aggregate function
-
-
-skipif postgres
-statement error
-SELECT efsp_definer() OVER () FROM efsp_a.t;
-----
-db error: ERROR: Window function macro bodies must contain exactly one aggregate function
 
 
 onlyif postgres

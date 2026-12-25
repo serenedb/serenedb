@@ -84,6 +84,8 @@ class Change final {
   };
 
   void Set(Oid oid, Operation operation);
+  const Object& Add(Object object);
+  void FollowRow(const Object& before, const Object& after);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;

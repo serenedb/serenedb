@@ -22,52 +22,27 @@ NULL
 2
 3
 
-# serened matches a quoted column name exactly, as PostgreSQL does
-statement error
-SELECT integers.i AS i FROM integers GROUP BY I ORDER BY "integers"."I";
-----
-db error: ERROR: Table "integers" does not have a column named "I"
-Candidate bindings: "i"
-
-
-# serened matches a quoted name exactly, as PostgreSQL does, so "zzz" isn't the output column "ZZZ"
-statement error
-SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz" ORDER BY "integers"."i";
-----
-db error: ERROR: Referenced column "zzz" not found in FROM clause!<slt:ignore>
-
-
-# as above, and "INTEGERS" isn't the table integers
-statement error
-SELECT integers.i AS "ZZZ" FROM integers GROUP BY "ZZZ" ORDER BY "INTEGERS"."i";
-----
-db error: ERROR: Referenced table "INTEGERS" not found!<slt:ignore>
-
-
 query
-SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz ORDER BY "integers"."i";
+SELECT integers.i AS i FROM integers GROUP BY I ORDER BY "integers"."I";
 ----
 NULL
 1
 2
 3
 
-# as above, and cte isn't "CTE"
-statement error
-WITH "CTE"("ZZZ") AS (
-	SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz
-)
-SELECT * FROM cte ORDER BY zZz;
+query
+SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz" ORDER BY "INTEGERS"."i";
 ----
-db error: ERROR: relation "cte" does not exist<slt:ignore>
+NULL
+1
+2
+3
 
-
-# as above
 query
 WITH "CTE"("ZZZ") AS (
-	SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz
+	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz"
 )
-SELECT * FROM "CTE" ORDER BY zZz;
+SELECT * FROM cte ORDER BY zZz;
 ----
 NULL
 1
@@ -141,24 +116,15 @@ CREATE TABLE STRUCTS(S ROW(I ROW(K INTEGER)));
 statement ok
 INSERT INTO structs VALUES ({'i': {'k': 42}});
 
-# serened matches quoted names exactly, as PostgreSQL does, and the table is structs
-statement error
+query
 SELECT structs.S.i.K, "STRUCTS"."S"."I"."K", "structs"."s"."i"."k" FROM structs
 ----
-db error: ERROR: Referenced table "STRUCTS<slt:ignore>" not found!<slt:ignore>
-
-
-# as above
-statement error
-SELECT "STRUCTS"."S"."I"."K" FROM structs GROUP BY "STRUCTS"."S"."I"."K"
-----
-db error: ERROR: Referenced table "STRUCTS<slt:ignore>" not found!<slt:ignore>
-
+42	42	42
 
 query
-SELECT structs.S.i.K, "structs"."s"."i"."k" FROM structs
+SELECT "STRUCTS"."S"."I"."K" FROM structs GROUP BY "STRUCTS"."S"."I"."K"
 ----
-42	42
+42
 
 query
 SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K

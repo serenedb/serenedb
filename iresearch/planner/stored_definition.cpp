@@ -36,7 +36,9 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/builtin.h"
 #include "catalog/references.h"
+#include "catalog/role_graph.h"
 #include "catalog/search_path.h"
 #include "catalog/statement/describe.h"
 #include "catalog/tree.h"
@@ -49,8 +51,10 @@
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -63,38 +67,28 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/name_finder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
 namespace {
 
+using sdb::catalog::Builtins;
 using sdb::catalog::CatalogView;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
+using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;
 using sdb::catalog::ViewDefinition;
 using sdb::connector::RelationColumn;
 using FunctionBody = decltype(FunctionDefinition::body);
-using Stars = DefinitionRecorder::Stars;
-
-bool HasPositions(const Object& holder) {
-  const auto* function = holder.If<FunctionDefinition>();
-  return function && !IsMacro(*function);
-}
-
-bool HasOpenTypes(const FunctionDefinition& function) {
-  return absl::c_any_of(function.parameters, [](const auto& parameter) {
-    return parameter.IsInput() && !parameter.type;
-  });
-}
 
 bool IsPartOf(const Object& holder, sdb::catalog::Oid used) {
   return used == holder.header.oid ||
@@ -110,12 +104,6 @@ bool RunsAsOwner(const Object& holder) {
   }
   const auto* function = holder.If<FunctionDefinition>();
   return !function || function->security_definer;
-}
-
-Stars StarsOf(const Object& holder) {
-  return HasPositions(holder) || holder.header.kind == Kind::Trigger
-           ? Stars::OfToday
-           : Stars::Now;
 }
 
 template<typename Tree>
@@ -299,7 +287,6 @@ class Creation final {
       caller{caller},
       callers{caller.View()},
       view{in.view ? *in.view : callers},
-      recorder{StarsOf(in.holder)},
       rows{recorder.NextNode()},
       binder{NewBinder()} {
     binder->Record(recorder);
@@ -307,22 +294,15 @@ class Creation final {
   Creation(const Creation&) = delete;
 
   template<typename Tree>
-  void BindBody(const std::shared_ptr<Tree>& tree, StoredResult& result) {
-    const auto& function = in.holder.As<FunctionDefinition>();
-    const bool is_open = HasOpenTypes(function);
-    const auto checker = is_open ? NewBinder() : binder;
-    auto bound =
-      BindIfTyped(*checker, in.holder, PlainBody(function, BodyOf(tree)));
-    if (bound && !is_open) {
-      TakeColumns(*std::move(bound), result);
-      return;
-    }
-    FindNames(*binder, in.holder, *tree);
+  void BindBody(const std::shared_ptr<Tree>& tree) {
+    binder->BindBody(
+      in.holder,
+      PlainBody(in.holder.As<FunctionDefinition>(), BodyOf(tree)));
   }
 
   void BindQuery(const std::shared_ptr<QueryNode>& tree, StoredResult& result) {
     if (in.place == StoredPlace::FunctionBody) {
-      BindBody(tree, result);
+      BindBody(tree);
       return;
     }
     const auto copy = tree->Copy();
@@ -390,7 +370,6 @@ class Creation final {
     if (used != 0 && !view.Holding(used) && !IsPartOf(in.holder, used)) {
       ThrowOfAnotherInstance();
     }
-    result.has_star = recorder.HasStar();
   }
 
   const StoredIn& in;
@@ -437,11 +416,6 @@ class Creation final {
     result.types.reserve(bound.types.size());
     for (const auto& type : bound.types) {
       result.types.push_back(WithoutRemoteName(type));
-    }
-    result.sources.reserve(result.names.size());
-    for (size_t i = 0; i != result.names.size(); ++i) {
-      result.sources.push_back(
-        i < bound.sources.size() ? bound.sources[i].column : 0);
     }
   }
 
@@ -506,7 +480,7 @@ class Creation final {
     RowBinder::Clause clause, std::unique_ptr<ParsedExpression>& tree) {
     auto bound = BindRow(in.holder, clause, tree);
     for (const auto& column : recorder.SeenOf(rows).columns) {
-      if (column.column == 0) {
+      if (column.is_virtual) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                         ERR_MSG("cannot use system column \"", column.name,
                                 "\" in ", clause.one));
@@ -577,7 +551,7 @@ Result Written(Creation& creation, std::shared_ptr<Tree> tree, Result result) {
 
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed) {
-  CheckStorable(parsed, HasPositions(in.holder));
+  CheckStorable(parsed, in.place == StoredPlace::FunctionBody);
   Creation creation{binder, in};
   std::shared_ptr<QueryNode> tree{parsed.Copy()};
   creation.recorder.Number(*tree);
@@ -588,15 +562,14 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
 
 StoredExpressionTree Store(Binder& binder, const StoredIn& in,
                            const ParsedExpression& parsed) {
-  CheckStorable(parsed, in.place == StoredPlace::FunctionBody &&
-                          HasPositions(in.holder));
+  CheckStorable(parsed, in.place == StoredPlace::FunctionBody);
   Creation creation{binder, in};
   auto tree = parsed.Copy();
   creation.recorder.Number(*tree);
   StoredExpressionTree result;
   if (in.place == StoredPlace::FunctionBody) {
     std::shared_ptr<ParsedExpression> body{std::move(tree)};
-    creation.BindBody(body, result);
+    creation.BindBody(body);
     return Written(creation, std::move(body), std::move(result));
   }
   result.types.push_back(WithoutRemoteName(creation.BindValue(*tree)));
@@ -641,8 +614,7 @@ void BindAgain(ClientContext& context, const Object& object) {
     return;
   }
   const auto& function = object.As<FunctionDefinition>();
-  if (std::holds_alternative<std::string>(function.body) ||
-      HasOpenTypes(function)) {
+  if (std::holds_alternative<std::string>(function.body)) {
     return;
   }
   binder->Enter(binder->ScopeOf(object));
@@ -651,6 +623,59 @@ void BindAgain(ClientContext& context, const Object& object) {
   const auto bound = InBody(
     object, [&] { return binder->BindBody(object, std::move(body)); });
   CheckResult(context, function, bound.types, gives);
+}
+
+const Object* FindBuiltinCall(const FunctionExpression& call) {
+  const auto& name = call.GetQualifiedName();
+  if (call.IsBuiltin()) {
+    return Builtins::Get().Find(call.reference.builtin, name.name);
+  }
+  if (name.IsQualified() &&
+      (name.temporary || !name.place.empty() ||
+       name.schema != irs::StaticStrings::kPgCatalogSchema)) {
+    return nullptr;
+  }
+  for (const auto kind :
+       {Kind::ScalarFunction, Kind::Function, Kind::Aggregate}) {
+    if (const auto* builtin = Builtins::Get().Find(kind, name.name)) {
+      return builtin;
+    }
+  }
+  return nullptr;
+}
+
+void ReferToTypes(Binder& binder, ParsedExpression& tree) {
+  const auto refer = [&](ParsedExpression& node) {
+    if (node.GetExpressionClass() != ExpressionClass::TYPE) {
+      return;
+    }
+    auto& type = node.Cast<TypeExpression>();
+    if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
+      return;
+    }
+    const auto& object =
+      binder.GetObject(NameSet::Types, type.GetQualifiedName(), type.reference,
+                       type.GetQueryLocation());
+    type.reference = ReferenceToType(object);
+    if (auto recorder = binder.GetRecorder()) {
+      recorder->Found(type.node, object, type.reference);
+    }
+  };
+  VisitTree(tree, {
+                    .expression = refer,
+                    .relation = [](std::unique_ptr<TableRef>&) {},
+                    .query = [](QueryNode&) {},
+                  });
+}
+
+void EnterUnchecked(Binder& binder) {
+  const auto& names = binder.GetLookup();
+  auto acting = names.ActsAs();
+  acting.lookups = &sdb::catalog::RoleAccess::System();
+  auto& scope = binder.NewBodyScope(
+    {binder.context, binder.View(), names.Scope(), acting});
+  scope.unchecked = true;
+  binder.Enter(scope);
 }
 
 LogicalType WithoutRemoteName(const LogicalType& type) {

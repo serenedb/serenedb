@@ -56,7 +56,7 @@ CREATE TABLE named (id INT DEFAULT nextval('cdr_src.public.seq'), v TEXT);
 
 
 statement ok
-CREATE MACRO cdr_src.public.n() AS (SELECT count(*) FROM cdr_src.public.named);
+CREATE FUNCTION cdr_src.public.n() RETURNS bigint RETURN (SELECT count(*) FROM cdr_src.public.named);
 
 
 statement ok

@@ -144,14 +144,9 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
 }
 
 void SpellClause(const WriteTarget& target, OnConflictInfo& clause) {
-  const auto spell = [&](Identifier& name, NameCase name_case) {
-    if (const auto column = target.Find(name, name_case)) {
+  const auto spell = [&](Identifier& name) {
+    if (const auto column = target.Find(name)) {
       name = target.names.bound[*column];
-    }
-  };
-  const auto spell_list = [&](std::vector<Identifier>& names) {
-    for (auto& name : names) {
-      spell(name, CaseOf(name));
     }
   };
   const auto spell_in = [&](std::unique_ptr<ParsedExpression>& expression) {
@@ -160,14 +155,13 @@ void SpellClause(const WriteTarget& target, OnConflictInfo& clause) {
     }
     ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
       *expression, [&](ColumnRefExpression& column) {
-        auto& names = column.ColumnNamesMutable();
-        spell(names.back(), column.CaseOfPart(names.size() - 1));
+        spell(column.ColumnNamesMutable().back());
       });
   };
   absl::c_for_each(clause.target, spell_in);
   spell_in(clause.condition);
   if (auto& set = clause.set_info) {
-    spell_list(set->columns);
+    absl::c_for_each(set->columns, spell);
     absl::c_for_each(set->expressions, spell_in);
     spell_in(set->condition);
   }
@@ -250,7 +244,7 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
         expression.Cast<ColumnRefExpression>().ColumnNames();
       bool is_column = false;
       for (size_t i = 0; i < names.size(); ++i) {
-        const auto column = target.Find(names[i], expression.CaseOfPart(i));
+        const auto column = target.Find(names[i]);
         if (!column) {
           continue;
         }
@@ -437,7 +431,6 @@ class ConflictExpressions final {
     }
     if (parts.size() == 1) {
       parts.insert(parts.begin(), _table);
-      column.any_case <<= 1;
       return;
     }
     if (parts.front() != kExcluded) {
@@ -866,7 +859,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
                   "my_alias\")"));
       }
       const auto& parts = written.ColumnNames();
-      const auto column = target.Find(parts[1], written.CaseOfPart(1));
+      const auto column = target.Find(parts[1]);
       if (!column) {
         return nullptr;
       }
@@ -885,8 +878,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
     ConflictExpressions expressions{name, excluded};
     for (size_t i = 0; i < set->columns.size(); ++i) {
       auto& value = set->expressions[i];
-      const auto column =
-        target.Find(set->columns[i], CaseOf(set->columns[i]));
+      const auto column = target.Find(set->columns[i]);
       if (column && is_omitted(*column) &&
           value->Equals(ColumnRefExpression{set->columns[i],
                                             QualifiedName{kExcluded}})) {
@@ -946,7 +938,7 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
     if (part->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
       const auto& written = part->Cast<ColumnRefExpression>();
       if (const auto& names = written.ColumnNames(); names.size() == 1) {
-        const auto column = target.Get(names.front(), written.CaseOfPart(0));
+        const auto column = target.Get(names.front());
         NoteColumn(target, written, column, 0);
         add_column(column);
         continue;

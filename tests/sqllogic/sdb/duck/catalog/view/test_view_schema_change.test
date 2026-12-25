@@ -123,11 +123,15 @@ SELECT * FROM v1
 43
 
 # Changing the types of the table that the view references also makes the view unusable
-statement ok
+# serened, as PostgreSQL, keeps the type of a column that a view reads (docs/reference/sql/statements/alter-table.md)
+statement error
 ALTER TABLE t1 ALTER i TYPE VARCHAR;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view v1 depends on column "i"
 
-# serened's view follows the column's new type, as docs/reference/sql/statements/alter-table.md allows, and reads the
-# same rows, in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+
+# the rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
 query rowsort
 select * from v1;
 ----
@@ -139,7 +143,7 @@ select * from v1;
 statement ok
 ALTER TABLE t1 ALTER i TYPE INTEGER
 
-# serened's view follows the column's type back, in no fixed row order: https://github.com/serenedb/serenedb/issues/2105
+# the type is the same, and the rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
 query rowsort
 SELECT * FROM v1
 ----

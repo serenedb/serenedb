@@ -105,16 +105,16 @@ class Exporter final {
                      Asked{.name = QualifiedName{Identifier{written.format}}})
                 .As<sdb::catalog::CopyFormatDefinition>()
                 .function},
-      _read{Readable()},
-      _load{sdb::catalog::kScriptHead} {}
+      _read{Readable()} {}
 
   void Run() {
     const auto settings = KeepSettings(_context, kFloatDigits);
     Settings::Restore(_context, kFloatDigits[0], Value::INTEGER(1));
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
+    const auto& caller = _binder->GetLookup();
     const auto script =
-      sdb::catalog::ScriptOf({_context.View(), place, &_context}, place,
+      sdb::catalog::ScriptOf({caller, place}, *caller.Scope().path, place,
                              [](const Object&) { return true; });
     for (const auto* table : script.tables) {
       RequireKept(*table);
@@ -122,8 +122,8 @@ class Exporter final {
     if (!_files.DirectoryExists(directory)) {
       _files.CreateDirectory(directory);
     }
-    Write(kSchemaFile,
-          absl::StrCat(sdb::catalog::kScriptHead, script.before_rows));
+    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
+    _load = script.head;
     for (const auto* table : script.tables) {
       Add(*table);
     }

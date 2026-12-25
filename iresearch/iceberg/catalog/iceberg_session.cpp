@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -137,11 +138,11 @@ api::TableIdentifier IdentifierOf(const RemotePath& path) {
 }  // namespace
 
 void IcebergSession::List(RemoteCall& call, const RemotePath& parent,
-                          Found found) {
+                          std::string_view like, Found found) {
   const duckdb::ClientContext::AccessScope scope{.catalog = true};
   const duckdb::ClientContext::AccessScopeGuard guard{call.session, scope};
   if (!parent.empty()) {
-    ListSchema(call, parent.front(), found);
+    ListSchema(call, parent.front(), like, found);
     return;
   }
   std::vector<std::string> created;
@@ -163,7 +164,7 @@ void IcebergSession::List(RemoteCall& call, const RemotePath& parent,
 }
 
 void IcebergSession::ListSchema(RemoteCall& call, std::string_view schema,
-                                Found found) {
+                                std::string_view like, Found found) {
   std::vector<RemoteObject> own;
   {
     absl::MutexLock lock{&_mutex};
@@ -203,6 +204,9 @@ void IcebergSession::ListSchema(RemoteCall& call, std::string_view schema,
   std::vector<RemotePath> tables;
   const auto list = [&](std::string_view names, RemoteKind kind) {
     _rest.Names(call, schema, names, [&](std::string name) {
+      if (!like.empty() && !absl::EqualsIgnoreCase(name, like)) {
+        return;
+      }
       RemotePath path{std::string{schema}, std::move(name)};
       if (is_own(path)) {
         return;

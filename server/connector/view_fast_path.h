@@ -132,8 +132,7 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   const catalog::Options& index_options);
 
 std::vector<duckdb::idx_t> SourceColumnsOf(
-  const ViewFastPath& view, std::span<const std::string_view> of_view,
-  std::vector<std::string_view> of_source);
+  const ViewFastPath& view, std::span<const std::string_view> of_source);
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 

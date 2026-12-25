@@ -50,7 +50,7 @@ a	a_1
 blue	red
 
 
-# The columns of both views follow the table's, and so do the indexes.
+# Both views read the column of the table under its new name, and show it as before.
 statement ok
 CREATE VIEW ivsj_one AS SELECT * FROM ivsj;
 
@@ -64,9 +64,9 @@ ALTER TABLE ivsj RENAME COLUMN a TO color;
 
 
 query
-SELECT color FROM ivsj_one_i WHERE color = 'red';
+SELECT a FROM ivsj_one_i WHERE a = 'red';
 ----
-color
+a
 red
 
 
@@ -83,9 +83,9 @@ REINDEX INDEX ivsj_i;
 
 
 query
-SELECT k, color_1 FROM ivsj_i WHERE color_1 = 'green' ORDER BY k;
+SELECT k, a_1 FROM ivsj_i WHERE a_1 = 'green' ORDER BY k;
 ----
-k	color_1
+k	a_1
 1	green
 2	green
 

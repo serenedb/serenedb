@@ -70,7 +70,6 @@ void RenameColumn(Change& change, const Object& table, const Column& column,
                   std::string new_name);
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
-void RefuseUsedRowType(const Change& change, const Object& relation);
 [[noreturn]] void ThrowCannotTruncate(const Object& table,
                                       const Object* referencing);
 

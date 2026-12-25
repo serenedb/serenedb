@@ -216,26 +216,31 @@ id
 3
 
 
-# The column may change its type, as long as what uses it still works.
+# The column may change its type: the views have the types of the day when they
+# were made, so the values are converted.
 statement ok
 CREATE VIEW coro_dep_abs AS SELECT abs(id) AS n FROM coro_dep;
 
 
-statement error
-CREATE OR REPLACE TABLE coro_dep (id TEXT);
-----
-db error: ERROR: cannot replace table coro_dep because view coro_dep_abs does not fit it any more<slt:ignore>
-
-
 statement ok
-CREATE OR REPLACE TABLE coro_dep AS SELECT (-4)::BIGINT AS id;
+CREATE OR REPLACE TABLE coro_dep AS SELECT '-4' AS id;
 
 
 query
-SELECT (SELECT id FROM coro_dep_v) AS id, (SELECT n FROM coro_dep_abs) AS n;
+SELECT v.id, a.n, pg_typeof(v.id) AS type FROM coro_dep_v v, coro_dep_abs a;
 ----
-id	n
--4	4
+id	n	type
+-4	4	integer
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT 'x' AS id;
+
+
+statement error
+SELECT id FROM coro_dep_v;
+----
+db error: ERROR: Could not convert string 'x' to INT32<slt:ignore>
 
 
 statement ok
@@ -246,7 +251,24 @@ statement ok
 DROP VIEW coro_dep_v;
 
 
-# A star names no column, so it stops nothing and means the new ones.
+# A star uses the columns of the day when the view was made.
+statement ok
+CREATE VIEW coro_dep_star AS SELECT * FROM coro_dep;
+
+
+statement error
+CREATE OR REPLACE TABLE coro_dep AS SELECT 1 AS x;
+----
+db error: ERROR: cannot replace table coro_dep because other objects depend on it
+DETAIL: view coro_dep_star depends on column id of table coro_dep
+
+
+statement ok
+DROP VIEW coro_dep_star;
+
+
+# A macro looks its names up at every call, so it stops nothing and its star
+# means the new columns.
 statement ok
 CREATE MACRO coro_dep_tm() AS TABLE SELECT * FROM coro_dep;
 
@@ -430,12 +452,36 @@ tag	a
 fired	0
 
 
+# What a trigger writes has to fit the new table.
+statement ok
+CREATE TABLE coro_key (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TRIGGER coro_src_key AFTER INSERT ON coro_src REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT
+  INSERT INTO coro_key SELECT id FROM fresh ON CONFLICT (id) DO NOTHING;
+
+
+statement error
+CREATE OR REPLACE TABLE coro_key (id INT);
+----
+db error: ERROR: cannot replace table coro_key because trigger coro_src_key on table coro_src does not fit it any more<slt:ignore>
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_key (n INT, id INT PRIMARY KEY);
+
+
 statement ok
 DROP TABLE coro_src;
 
 
 statement ok
 DROP TABLE coro_sink;
+
+
+statement ok
+DROP TABLE coro_key;
 
 
 # --- OR REPLACE TABLE ... AS ------------------------------------------------
@@ -3345,8 +3391,8 @@ SELECT parameters, macro_definition FROM sdb_functions()
 WHERE function_name = 'coro_m' AND database_name = current_database() ORDER BY parameters;
 ----
 parameters	macro_definition
-{x,y}	(x + y)
-{z}	(z + 1000)
+{x,y}	x + y
+{z}	z + 1000
 
 
 query
@@ -3998,9 +4044,9 @@ statement ok
 DROP TABLE coro_seq_t;
 
 
-# So does a macro calling nextval() on it.
+# So does a function calling nextval() on it.
 statement ok
-CREATE MACRO coro_seq_next() AS nextval('coro_seq');
+CREATE FUNCTION coro_seq_next() RETURNS bigint RETURN nextval('coro_seq');
 
 
 statement error
@@ -4018,7 +4064,7 @@ n
 
 
 statement ok
-DROP MACRO coro_seq_next;
+DROP FUNCTION coro_seq_next;
 
 
 statement ok
@@ -4328,18 +4374,18 @@ DROP VIEW coro_mood_v;
 
 
 statement ok
-CREATE MACRO coro_mood_f(x) AS CAST(x AS coro_mood);
+CREATE FUNCTION coro_mood_f(x text) RETURNS boolean RETURN CAST(x AS coro_mood) IS NOT NULL;
 
 
 statement error
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
 db error: ERROR: cannot replace type coro_mood because other objects depend on it
-DETAIL: function coro_mood_f(unknown) depends on type coro_mood
+DETAIL: function coro_mood_f(text) depends on type coro_mood
 
 
 statement ok
-DROP MACRO coro_mood_f;
+DROP FUNCTION coro_mood_f;
 
 
 statement ok

@@ -48,7 +48,6 @@ struct ObjectMark {
 struct Reference {
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Kind builtin = sdb::catalog::Kind::None;
-  bool any_overload = false;
   std::vector<std::string> remote;
 
   explicit operator bool() const noexcept {
@@ -64,6 +63,7 @@ struct SeenColumn {
   std::string name;
   sdb::catalog::Oid column = 0;
   LogicalType type;
+  bool is_virtual = false;
 
   bool operator==(const SeenColumn&) const = default;
 
@@ -77,7 +77,6 @@ struct SeenRelation {
   std::string name;
   std::vector<SeenColumn> columns;
   bool complete = false;
-  bool starred = false;
 
   bool operator==(const SeenRelation&) const = default;
 

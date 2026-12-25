@@ -311,6 +311,7 @@ class RemoteSession {
   virtual ~RemoteSession() = default;
 
   virtual void List(RemoteCall& call, const RemotePath& parent,
+                    std::string_view like,
                     absl::FunctionRef<void(RemoteObject)> found) = 0;
   virtual std::optional<RemoteObject> Describe(
     RemoteCall& call, NameSet set, const RemotePath& path,
@@ -565,6 +566,8 @@ const std::shared_ptr<const RemoteObject>& GetRemote(
 const Object* FindRemoteObject(duckdb::ClientContext& context,
                                const Object& server, const RemotePath& path,
                                NameSet set);
+bool SpellRemote(duckdb::ClientContext& context, const Object& server,
+                 NameSet set, RemotePath& path);
 inline const RemoteTypeDefinition* RemoteTypeOf(const Object& object) noexcept {
   return object.header.kind == Kind::Type && object.header.oid == 0
            ? static_cast<const RemoteTypeDefinition*>(object.definition.get())

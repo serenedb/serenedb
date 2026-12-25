@@ -57,7 +57,6 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/operator/logical_build_index.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -101,13 +100,11 @@ struct IndexableColumn {
   Oid oid = 0;
   std::string_view name;
   const LogicalType* type = nullptr;
-  bool by_name = false;
   bool is_virtual = false;
   bool seen = false;
 };
 
-std::vector<IndexableColumn> ColumnsOf(ClientContext& context,
-                                       const Object& relation) {
+std::vector<IndexableColumn> ColumnsOf(const Object& relation) {
   std::vector<IndexableColumn> result;
   if (const auto* table = relation.If<TableDefinition>()) {
     result.reserve(table->columns.size());
@@ -121,20 +118,14 @@ std::vector<IndexableColumn> ColumnsOf(ClientContext& context,
     }
     return result;
   }
-  const auto columns = Binder::ColumnsOfView(context, relation);
-  irs::containers::FlatHashMap<Oid, size_t> first;
+  const auto& columns = relation.As<ViewDefinition>().columns;
   result.reserve(columns.size());
   for (const auto& column : columns) {
-    const auto [it, added] = first.try_emplace(column.oid, result.size());
     result.push_back({
       .oid = column.oid,
       .name = column.name,
       .type = &column.type,
-      .by_name = !added || column.oid == 0,
     });
-    if (!added) {
-      result[it->second].by_name = true;
-    }
   }
   return result;
 }
@@ -167,7 +158,7 @@ class IndexBuilder final {
       _relation{relation},
       _index{index},
       _definition{definition},
-      _columns{ColumnsOf(binder.context, relation)},
+      _columns{ColumnsOf(relation)},
       _owner{binder.ScopeAs(binder.OwnerOf(relation)).run},
       _plain{plain} {
     _by_name.Reserve(_columns.size());
@@ -325,9 +316,7 @@ class IndexBuilder final {
   std::string NameOf(const ParsedExpression& key) const {
     const auto* column = AsColumn(key);
     if (column && !column->IsQualified()) {
-      const auto match =
-        _by_name.Find(column->GetColumnName(), column->CaseOfPart(0));
-      if (match) {
+      if (const auto match = _by_name.Find(column->GetColumnName())) {
         return std::string{_columns[match.position].name};
       }
     }
@@ -336,7 +325,7 @@ class IndexBuilder final {
   }
 
   IndexableColumn* Find(Oid oid, std::string_view name) {
-    const auto match = _by_name.Find(name, NameCase::Exact);
+    const auto match = _by_name.FindExactly(name);
     if (!match) {
       return nullptr;
     }
@@ -349,7 +338,7 @@ class IndexBuilder final {
       return;
     }
     const auto& name = written.GetColumnName();
-    const auto match = _by_name.Find(name, written.CaseOfPart(0));
+    const auto match = _by_name.Find(name);
     if (match || match.is_ambiguous) {
       return;
     }
@@ -390,15 +379,8 @@ class IndexBuilder final {
       ThrowNoColumn(name->GetColumnName());
     }
     element.label = column->name;
-    if (!column->by_name) {
-      element.column = column->oid;
-      element.is_virtual = column->is_virtual;
-      return element;
-    }
-    auto reference =
-      std::make_shared<ColumnRefExpression>(Identifier{column->name});
-    reference->column = column->oid;
-    element.expression = std::move(reference);
+    element.column = column->oid;
+    element.is_virtual = column->is_virtual;
     return element;
   }
 

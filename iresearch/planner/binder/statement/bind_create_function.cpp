@@ -32,6 +32,8 @@
 #include "catalog/search_path.h"
 #include "catalog/source.h"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -126,6 +128,7 @@ class FunctionMaker final {
     }
     TakeResult();
     TakeDefaults();
+    TakeText();
     Declare(change);
   }
 
@@ -148,8 +151,10 @@ class FunctionMaker final {
       change.Drop(known->header.oid);
     }
     auto declared = std::make_shared<FunctionDefinition>(*_definition);
-    if (IsMacro(*declared)) {
-      declared->body = sdb::catalog::StoredExpression{};
+    if (!declared->result.empty()) {
+      declared->body.emplace<sdb::catalog::StoredExpression>(
+        std::make_shared<CastExpression>(ResultTypeOf(*declared),
+                                         ConstantExpression::Null()));
     }
     change.Put({_function.header, std::move(declared)});
   }
@@ -175,6 +180,11 @@ class FunctionMaker final {
     auto outputs = OutputsOf(*_definition);
     const auto& declared = _parsed.result;
     if (outputs.empty()) {
+      if (declared.empty() &&
+          _definition->type == FunctionDefinition::Type::Function) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                        ERR_MSG("function result type must be specified"));
+      }
       _definition->result.reserve(declared.size());
       for (const auto& column : declared) {
         _definition->result.push_back({
@@ -223,6 +233,14 @@ class FunctionMaker final {
     }
   }
 
+  void TakeText() {
+    if (const auto* text = std::get_if<std::string>(&_parsed.body)) {
+      _definition->body = *text;
+      _definition->integer_division =
+        _binder.context.GetParserOptions().integer_division;
+    }
+  }
+
   template<typename Tree>
   auto Stored(const sdb::catalog::CatalogView& view, const Tree& tree) {
     return StoreTree(_binder,
@@ -234,17 +252,14 @@ class FunctionMaker final {
   }
 
   void TakeBody(const sdb::catalog::CatalogView& view) {
-    const bool text = std::visit(
+    const bool checked = std::visit(
       absl::Overload{
-        [&](std::string_view body) {
-          _definition->body = std::string{body};
-          _definition->integer_division =
-            _binder.context.GetParserOptions().integer_division;
-          return true;
+        [&](std::string_view) {
+          return Settings::Get<"check_function_bodies", bool>(_binder.context);
         },
         [&](const std::shared_ptr<const ParsedExpression>& body) {
           _definition->body = Stored(view, *body);
-          return false;
+          return true;
         },
         [&](const std::vector<std::shared_ptr<const QueryNode>>& body) {
           auto& queries =
@@ -254,13 +269,11 @@ class FunctionMaker final {
           for (const auto& query : body) {
             queries.push_back(Stored(view, *query));
           }
-          return false;
+          return true;
         },
       },
       _parsed.body);
-    if (!IsMacro(*_definition) &&
-        (!text ||
-         Settings::Get<"check_function_bodies", bool>(_binder.context))) {
+    if (checked) {
       CheckBody(_binder, view, _function);
     }
   }

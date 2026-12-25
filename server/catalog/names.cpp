@@ -421,6 +421,51 @@ ColumnNames NamesOfColumns(const TableDefinition& table) {
   return names;
 }
 
+ColumnNames NamesOfColumns(const Object& relation) {
+  ColumnNames names;
+  ForEachColumn(relation, [&](const auto& column) {
+    names.emplace(column.oid, column.name);
+  });
+  return names;
+}
+
+std::string_view NameOfColumn(const Object& relation, Oid column) {
+  std::string_view name;
+  ForEachColumn(relation, [&](const auto& each) {
+    if (each.oid == column) {
+      name = each.name;
+    }
+  });
+  return name;
+}
+
+OwnTypes OwnTypesOf(const Object& object) {
+  if (const auto* table = object.If<TableDefinition>()) {
+    return {table->row_type, table->array_type};
+  }
+  if (const auto* view = object.If<ViewDefinition>()) {
+    return {view->row_type, view->array_type};
+  }
+  const auto* type = object.If<TypeDefinition>();
+  return type ? OwnTypes{object.header.oid, type->array_type} : OwnTypes{};
+}
+
+std::vector<Oid> ColumnsOfRow(const CatalogView& view,
+                              const duckdb::LogicalType& type) {
+  std::vector<Oid> columns;
+  if (type.id() != duckdb::LogicalTypeId::STRUCT || IsBuiltin(type.BaseOid())) {
+    return columns;
+  }
+  if (const auto& relation = view.Holding(type.BaseOid())) {
+    ForEachColumn(*relation, [&](const auto& column) {
+      columns.push_back(column.oid);
+    });
+  }
+  SDB_ASSERT(columns.empty() ||
+             columns.size() == duckdb::StructType::GetChildCount(type));
+  return columns;
+}
+
 std::string DefaultConstraintName(const Header& header,
                                   const ColumnNames& names,
                                   const Constraint& constraint) {

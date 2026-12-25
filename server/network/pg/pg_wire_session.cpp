@@ -287,8 +287,8 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
     return found;
   }
   context.RunFunctionInTransaction([&] {
-    const auto relation =
-      catalog::SessionLookup(context).FindRelation({.name = info.table});
+    const auto relation = catalog::SessionLookup(context).FindRelation(
+      {.name = info.table, .any_case = true});
     if (!relation) {
       return;
     }

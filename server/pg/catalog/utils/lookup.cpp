@@ -247,36 +247,19 @@ const catalog::Constraint* KeyOfIndex(const Object& object, Oid index) {
   return it == table->constraints.end() ? nullptr : &*it;
 }
 
-Oid RowTypeOf(const Object& relation) {
-  if (const auto* table = relation.If<catalog::TableDefinition>()) {
-    return table->row_type;
-  }
-  if (const auto* view = relation.If<catalog::ViewDefinition>()) {
-    return view->row_type;
-  }
-  const auto* system = SystemTableOf(relation);
-  return system ? static_cast<Oid>(system->Sql().row_type) : 0;
-}
-
 Oid TypeOidOf(const Object& object) {
-  return object.header.kind == Kind::Type ? object.header.oid
-                                          : RowTypeOf(object);
-}
-
-Oid TypeOidOf(const catalog::Parameter& parameter) {
-  return parameter.type ? irs::pg::CatalogTypeOid(*parameter.type)
-                        : static_cast<Oid>(irs::pg::kUnknown);
+  const auto* system = SystemTableOf(object);
+  return system ? static_cast<Oid>(system->Sql().row_type)
+                : catalog::OwnTypesOf(object).type;
 }
 
 Oid ArrayTypeOf(const Object& object) {
-  if (const auto* type = object.If<catalog::TypeDefinition>()) {
-    return type->array_type;
-  }
-  if (const auto* table = object.If<catalog::TableDefinition>()) {
-    return table->array_type;
-  }
-  const auto* view = object.If<catalog::ViewDefinition>();
-  return view ? view->array_type : 0;
+  return catalog::OwnTypesOf(object).array;
+}
+
+Oid ParameterTypeOid(const catalog::Parameter& parameter) {
+  return parameter.type ? irs::pg::CatalogTypeOid(*parameter.type)
+                        : static_cast<Oid>(irs::pg::kUnknown);
 }
 
 OwnType FindOwnType(const Session& session, uint64_t oid) {

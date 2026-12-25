@@ -162,8 +162,7 @@ WriteTarget::WriteTarget(Relation written, std::vector<RelationColumn> all,
     names{std::move(named)},
     alias{std::move(alias)},
     name{sdb::connector::NameOf(relation)},
-    node{node},
-    star_is_list{seen.complete} {
+    node{node} {
   if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
     source = &sdb::catalog::SourceKindOf(*remote->server);
   }
@@ -189,16 +188,12 @@ WriteTarget::WriteTarget(Relation written, std::vector<RelationColumn> all,
   }
 }
 
-std::optional<uint32_t> WriteTarget::Find(std::string_view column,
-                                          NameCase name_case) const {
+std::optional<uint32_t> WriteTarget::Find(std::string_view column) const {
   if (const auto position = positions.find(column);
       position != positions.end()) {
     return position->second;
   }
-  if (name_case == NameCase::Exact) {
-    return std::nullopt;
-  }
-  const auto match = FindName(names.bound, column, name_case);
+  const auto match = FindName(names.bound, column);
   if (match.is_ambiguous) {
     ThrowAmbiguousName(column);
   }
@@ -222,8 +217,8 @@ bool WriteTarget::HasUnknownDefault(uint32_t column) const {
   return described.hidden_default || described.generated;
 }
 
-uint32_t WriteTarget::Get(std::string_view column, NameCase name_case) const {
-  if (const auto position = Find(column, name_case)) {
+uint32_t WriteTarget::Get(std::string_view column) const {
+  if (const auto position = Find(column)) {
     return *position;
   }
   const auto written = absl::AsciiStrToLower(column);
@@ -328,7 +323,6 @@ WriteTarget Binder::TargetOf(const BoundStatement& scan,
       : nothing,
     table.node,
   };
-  target.star_is_list = table.star_is_list;
   target.checks = NewRelationChecks();
   NoteWrite(target.relation);
   return target;
@@ -378,7 +372,7 @@ std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
   return std::make_unique<BoundColumnRefExpression>(
     is_virtual ? virtual_column->second.name
                : table.GetColumnDisplayNames()[column],
-    is_virtual ? virtual_column->second.type : table.GetColumnTypes()[column],
+    is_virtual ? virtual_column->second.type : table.GivenType(column),
     table.GetColumnBinding(column));
 }
 
@@ -627,7 +621,6 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
     sdb::connector::RowIdOf(target.relation));
   if (!for_triggers) {
     rows->node = target.node;
-    rows->star_is_list = target.star_is_list;
     rows->checks = ReadChecks(target.relation, target.checks);
   }
   return rows;

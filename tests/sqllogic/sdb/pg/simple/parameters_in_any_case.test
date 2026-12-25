@@ -1,4 +1,4 @@
-# A parameter written without quotes is found in any case, one with quotes only by its exact name.
+# A parameter is found by its exact name first, and only if there is none, in any case.
 statement ok
 CREATE FUNCTION pac_return("X" INT) RETURNS INT LANGUAGE sql RETURN x + 1;
 
@@ -42,13 +42,19 @@ prosrc
 SELECT x + 1
 
 
-statement error
+statement ok
 CREATE FUNCTION pac_quoted(x INT) RETURNS INT LANGUAGE sql RETURN "X" + 1;
+
+
+query
+SELECT pac_quoted(1) AS a;
 ----
-db error: ERROR: Referenced column "X" was not found because the FROM clause is missing
+a
+2
 
 
-# A column goes before a parameter, and the exact name before one in another case.
+# A column goes before a parameter. One in another case than the exact parameter
+# is a second meaning.
 statement ok
 CREATE TABLE pac_t (x INT, "Y" INT);
 
@@ -57,37 +63,45 @@ statement ok
 INSERT INTO pac_t VALUES (100, 200);
 
 
-statement ok
+statement error column reference "y" is ambiguous
 CREATE FUNCTION pac_column("X" INT, y INT) RETURNS INT LANGUAGE sql AS 'SELECT x + y FROM pac_t';
 
 
+statement ok
+CREATE FUNCTION pac_only_column("X" INT) RETURNS INT LANGUAGE sql AS 'SELECT x + y FROM pac_t';
+
+
 query
-SELECT pac_column(1, 2) AS a;
+SELECT pac_only_column(1) AS a;
 ----
 a
-102
+300
 
 
 statement ok
-CREATE FUNCTION pac_filter(y INT) RETURNS INT LANGUAGE sql AS 'SELECT y FROM pac_t WHERE y < 10';
+CREATE FUNCTION pac_filter(y INT) RETURNS INT LANGUAGE sql AS 'SELECT pac_filter.y FROM pac_t WHERE pac_filter.y < 10 AND pac_t.y = 200';
 
 
-statement ok
+statement error column reference "y" is ambiguous
 CREATE MACRO pac_from(y) AS TABLE SELECT y AS r FROM pac_t;
 
 
-statement ok
+statement error
 CREATE FUNCTION pac_subquery(y INT) RETURNS INT LANGUAGE sql RETURN (SELECT max(y) FROM pac_t);
+----
+db error: ERROR: column reference "y" is ambiguous
+DETAIL: It could refer to "Y", which is nearer, or to "y", which is written the same way.
+HINT: Write "Y" with quotes, or "y" with the name of its table or function.
 
 
 query
-SELECT pac_filter(3) AS a, (SELECT r FROM pac_from(3)) AS b, pac_subquery(3) AS c;
+SELECT pac_filter(3) AS a;
 ----
-a	b	c
-3	3	3
+a
+3
 
 
-# Of two parameters the lower case one is meant.
+# Of two parameters the exact one is meant.
 statement ok
 CREATE FUNCTION pac_both("X" INT, x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 10 + "X"';
 
@@ -104,16 +118,38 @@ SELECT list_transform([1, 2], lambda "X": x + 1) AS plain,
        list_transform(['a', 'b'], lambda "X": x.upper()) AS method,
        list_transform([{'a': 1}, {'a': 2}], lambda "X": x.a + 1) AS field,
        list_transform([1, 2], lambda "X": list_transform([10], lambda x: x + "X")) AS nested,
-       list_transform([1, 2], lambda "X": list_transform([10], lambda y: x + y)) AS outer_one;
+       list_transform([1, 2], lambda "X": list_transform([10], lambda y: x + y)) AS outer_one,
+       list_transform([1, 2], lambda x: "X" + 1) AS quoted;
 ----
-plain	method	field	nested	outer_one
-{2,3}	{A,B}	{2,3}	{{11},{12}}	{{11},{12}}
+plain	method	field	nested	outer_one	quoted
+{2,3}	{A,B}	{2,3}	{{11},{12}}	{{11},{12}}	{2,3}
+
+
+query
+SELECT list_transform(l, lambda x: x + "X") AS both FROM (SELECT [1, 2] AS l, 10 AS "X");
+----
+both
+{11,12}
 
 
 statement error
-SELECT list_transform([1, 2], lambda x: "X" + 1);
+SELECT list_transform(l, lambda "X": x + 1) FROM (SELECT [1, 2] AS l, 10 AS x);
 ----
-db error: ERROR: Referenced column "X" was not found because the FROM clause is missing
+db error: ERROR: column reference "x" is ambiguous
+DETAIL: <slt:ignore>
+
+
+statement error
+SELECT (SELECT list_transform([1, 2], lambda "X": x + 1)) FROM (SELECT 10 AS x);
+----
+db error: ERROR: column reference "x" is ambiguous
+DETAIL: <slt:ignore>
+
+
+statement error
+SELECT list_transform([1, 2], lambda "X": x.a + 1) FROM (SELECT 10 AS a) x;
+----
+db error: ERROR: Cannot extract field from expression <slt:ignore>
 
 
 # The argument keeps meaning the caller's column.
@@ -129,7 +165,7 @@ a
 
 
 statement ok
-DROP FUNCTION pac_return, pac_text, pac_named, pac_method, pac_column, pac_filter, pac_subquery, pac_both;
+DROP FUNCTION pac_return, pac_text, pac_named, pac_method, pac_quoted, pac_only_column, pac_filter, pac_both;
 
 
 statement ok
@@ -146,10 +182,6 @@ DROP MACRO pac_lambda;
 
 statement ok
 DROP MACRO TABLE pac_rows;
-
-
-statement ok
-DROP MACRO TABLE pac_from;
 
 
 statement ok

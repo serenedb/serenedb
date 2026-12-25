@@ -40,10 +40,11 @@ add_default2
 statement ok
 create macro my_range(x) as table from range(x);
 
+# serened shows the body as it was written, as PostgreSQL's prosrc does
 query
 select macro_definition from sdb_functions() where function_name = 'my_range';
 ----
-SELECT * FROM range(x)
+from range(x)
 
 # without icu/json loaded, the autoloading placeholder overloads (e.g. the icu TIMESTAMPTZ
 # date part overloads) fall back to auto-generated parameter names like col0

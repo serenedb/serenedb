@@ -52,10 +52,10 @@ WHERE database_name = current_database() AND function_name LIKE 'sf_%'
 ORDER BY function_name, function_type, macro_definition
 ----
 function_name	function_type	macro_definition
-sf_mixed	macro	(a * 2)
+sf_mixed	macro	a * 2
 sf_mixed	table_macro	SELECT 99 AS y
-sf_scalar	macro	(a + 1)
-sf_scalar	macro	(a + b)
+sf_scalar	macro	a + 1
+sf_scalar	macro	a + b
 sf_tab	table_macro	SELECT 1 AS x
 
 

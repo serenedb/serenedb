@@ -42,9 +42,10 @@
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/result_modifier.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/planner/bind_context.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression_binder/table_function_binder.hpp>
@@ -52,6 +53,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
+#include <ranges>
 #include <string_view>
 
 #include "catalog/builtin.h"
@@ -204,45 +206,113 @@ const duckdb::ColumnRefExpression* ColumnIn(
   return column.IsQualified() ? nullptr : &column;
 }
 
-std::vector<duckdb::idx_t> PlacesOf(std::span<const std::string_view> wanted,
-                                    std::span<const std::string_view> names) {
-  std::vector<duckdb::idx_t> places;
-  places.reserve(wanted.size());
-  size_t next = 0;
-  for (const auto name : wanted) {
-    auto left = names.size();
-    for (; left != 0; --left, ++next) {
-      next = next < names.size() ? next : 0;
-      if (names[next] == name) {
-        break;
-      }
-    }
-    if (left == 0) {
-      break;
-    }
-    places.push_back(next++);
-  }
-  if (places.size() == wanted.size()) {
-    return places;
-  }
-  duckdb::NameIndex index;
-  index.Reserve(names.size());
-  for (size_t i = 0; i != names.size(); ++i) {
-    index.Add(duckdb::Identifier{names[i]}, i);
-  }
-  places.clear();
-  for (const auto& match : index.Match(wanted)) {
-    places.push_back(match ? match.position
-                           : duckdb::DConstants::INVALID_INDEX);
-  }
-  return places;
+const duckdb::QueryNode* InnerQuery(const duckdb::TableRef& source) {
+  return source.type == duckdb::TableReferenceType::SUBQUERY
+           ? source.Cast<duckdb::SubqueryRef>().subquery->node.get()
+           : nullptr;
 }
 
-const duckdb::TableRef* SourceOf(const catalog::ViewDefinition& view) {
-  if (view.query->type != duckdb::QueryNodeType::SELECT_NODE) {
+struct ShownColumn {
+  duckdb::Identifier name;
+  duckdb::idx_t source = duckdb::DConstants::INVALID_INDEX;
+};
+
+std::vector<ShownColumn> ListedColumns(
+  const duckdb::TableRef& source, std::span<const std::string_view> of_source) {
+  const auto* function =
+    source.type == duckdb::TableReferenceType::TABLE_FUNCTION
+      ? &source.Cast<duckdb::TableFunctionRef>()
+      : nullptr;
+  const auto& seen =
+    function ? function->seen : source.Cast<duckdb::BaseTableRef>().seen;
+  std::vector<std::string_view> names;
+  names.reserve(seen.columns.size());
+  for (const auto& column : seen.columns) {
+    if (!column.is_virtual) {
+      names.push_back(column.name);
+    }
+  }
+  const auto places = duckdb::MatchNames(names, of_source);
+  std::vector<ShownColumn> columns;
+  columns.reserve(names.size() + 1);
+  for (size_t i = 0; i != names.size(); ++i) {
+    columns.emplace_back(duckdb::Identifier{names[i]}, places[i]);
+  }
+  if (function &&
+      function->with_ordinality == duckdb::OrdinalityType::WITH_ORDINALITY) {
+    columns.emplace_back();
+  }
+  return columns;
+}
+
+std::vector<ShownColumn> ShownBy(const duckdb::SelectNode& select,
+                                 std::span<const std::string_view> of_source) {
+  const auto& source = *select.from_table;
+  const auto* inner = InnerQuery(source);
+  auto columns = inner ? ShownBy(inner->Cast<duckdb::SelectNode>(), of_source)
+                       : ListedColumns(source, of_source);
+  const auto& aliases = source.column_name_alias;
+  SDB_ASSERT(aliases.size() <= columns.size());
+  for (size_t i = 0; i != aliases.size(); ++i) {
+    columns[i].name = aliases[i];
+  }
+  std::vector<std::string_view> names;
+  names.reserve(columns.size());
+  for (const auto& column : columns) {
+    names.push_back(column.name);
+  }
+  const auto sources_of = [&](std::span<const std::string_view> wanted) {
+    auto places = duckdb::MatchNames(wanted, names);
+    for (auto& place : places) {
+      place = place < columns.size() ? columns[place].source : place;
+    }
+    return places;
+  };
+  std::vector<ShownColumn> shown;
+  const auto* star = StarOfSource(select);
+  if (!star) {
+    std::vector<std::string_view> read;
+    read.reserve(select.select_list.size());
+    for (const auto& item : select.select_list) {
+      read.emplace_back(ColumnIn(*item)->GetColumnName());
+    }
+    const auto sources = sources_of(read);
+    shown.reserve(read.size());
+    for (size_t i = 0; i != read.size(); ++i) {
+      shown.emplace_back(
+        duckdb::Identifier{select.select_list[i]->GetColumnName()}, sources[i]);
+    }
+    return shown;
+  }
+  shown.reserve(columns.size());
+  for (const auto& column : columns) {
+    const duckdb::QualifiedColumnName listed{column.name};
+    if (star->ExcludeList().contains(listed)) {
+      continue;
+    }
+    auto& added = shown.emplace_back(column);
+    if (const auto it = star->ReplaceList().find(column.name);
+        it != star->ReplaceList().end()) {
+      const auto* other = ColumnIn(*it->second);
+      added.source =
+        other
+          ? sources_of(std::array{std::string_view{other->GetColumnName()}})
+              .front()
+          : duckdb::DConstants::INVALID_INDEX;
+    }
+    if (const auto it = star->RenameList().find(listed);
+        it != star->RenameList().end()) {
+      added.name = it->second;
+    }
+  }
+  return shown;
+}
+
+const duckdb::TableRef* SourceOf(const duckdb::QueryNode& query) {
+  if (query.type != duckdb::QueryNodeType::SELECT_NODE) {
     return nullptr;
   }
-  const auto& select = view.query->Cast<duckdb::SelectNode>();
+  const auto& select = query.Cast<duckdb::SelectNode>();
   if (select.select_list.empty() || select.having || select.qualify ||
       select.sample || !select.groups.group_expressions.empty() ||
       !select.cte_map.map.empty() ||
@@ -255,7 +325,11 @@ const duckdb::TableRef* SourceOf(const catalog::ViewDefinition& view) {
     StarOfSource(select) ||
     absl::c_all_of(select.select_list,
                    [](const auto& item) { return ColumnIn(*item); });
-  return shows_columns ? select.from_table.get() : nullptr;
+  if (!shows_columns) {
+    return nullptr;
+  }
+  const auto* inner = InnerQuery(*select.from_table);
+  return inner ? SourceOf(*inner) : select.from_table.get();
 }
 
 std::optional<ViewFastPath> ExternalFastPath(
@@ -489,7 +563,7 @@ std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, const catalog::ViewDefinition& view,
   const catalog::Options& index_options) {
-  const auto* source = SourceOf(view);
+  const auto* source = SourceOf(*view.query);
   if (!source) {
     return std::nullopt;
   }
@@ -512,75 +586,10 @@ std::optional<ViewFastPath> ResolveViewFastPath(
 }
 
 std::vector<duckdb::idx_t> SourceColumnsOf(
-  const ViewFastPath& view, std::span<const std::string_view> of_view,
-  std::vector<std::string_view> of_source) {
-  const auto& select = view.view->query->Cast<duckdb::SelectNode>();
-  const auto& aliases = select.from_table->column_name_alias;
-  const auto aliased = std::min(aliases.size(), of_source.size());
-  for (size_t i = 0; i != aliased; ++i) {
-    of_source[i] = aliases[i];
-  }
-  const auto* star = StarOfSource(select);
-  if (!star) {
-    std::vector<std::string_view> shown;
-    shown.reserve(select.select_list.size());
-    for (const auto& item : select.select_list) {
-      shown.emplace_back(ColumnIn(*item)->GetColumnName());
-    }
-    return PlacesOf(shown, of_source);
-  }
-  const auto& excluded = star->ExcludeList();
-  const auto& replaced = star->ReplaceList();
-  const auto& renamed = star->RenameList();
-  const bool has_lists =
-    !excluded.empty() || !replaced.empty() || !renamed.empty();
-  std::vector<duckdb::Identifier> outputs;
-  std::vector<duckdb::idx_t> sources;
-  if (has_lists) {
-    outputs.reserve(of_source.size());
-    sources.reserve(of_source.size());
-    for (size_t i = 0; i != of_source.size(); ++i) {
-      duckdb::QualifiedColumnName column{duckdb::Identifier{of_source[i]}};
-      if (excluded.contains(column)) {
-        continue;
-      }
-      auto source = i;
-      if (const auto it = replaced.find(column.column); it != replaced.end()) {
-        const auto* other = ColumnIn(*it->second);
-        source =
-          other ? PlacesOf(std::array{std::string_view{other->GetColumnName()}},
-                           of_source)
-                    .front()
-                : duckdb::DConstants::INVALID_INDEX;
-      }
-      if (const auto it = renamed.find(column); it != renamed.end()) {
-        column.column = it->second;
-      }
-      outputs.push_back(std::move(column.column));
-      sources.push_back(source);
-    }
-    duckdb::MakeDistinct(outputs);
-    of_source.assign(outputs.begin(), outputs.end());
-  }
-  const auto by_place =
-    std::min(of_view.size(), !has_lists && view.function_name == kIcebergScan
-                               ? of_source.size()
-                               : view.view->names.size());
-  std::vector<duckdb::idx_t> places;
-  places.reserve(of_view.size());
-  for (size_t i = 0; i != by_place; ++i) {
-    places.push_back(i < of_source.size() ? i
-                                          : duckdb::DConstants::INVALID_INDEX);
-  }
-  places.append_range(PlacesOf(of_view.subspan(by_place), of_source));
-  if (has_lists) {
-    for (auto& place : places) {
-      if (place != duckdb::DConstants::INVALID_INDEX) {
-        place = sources[place];
-      }
-    }
-  }
-  return places;
+  const ViewFastPath& view, std::span<const std::string_view> of_source) {
+  return ShownBy(view.view->query->Cast<duckdb::SelectNode>(), of_source) |
+         std::views::transform(&ShownColumn::source) |
+         std::ranges::to<std::vector>();
 }
 
 duckdb::LogicalType ViewFastPath::GeneratedPkType() const {

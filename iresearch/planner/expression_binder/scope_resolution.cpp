@@ -146,6 +146,9 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 }
 
 void ExpressionBinder::CombineErrors(ErrorData &current, ErrorData new_error) {
+	if (!new_error.HasError()) {
+		return;
+	}
 	// try to combine missing column exceptions in order to pick the most relevant one
 	if (CombineMissingColumns(current, new_error)) {
 		// keep the old info
@@ -164,11 +167,7 @@ void ExpressionBinder::CombineErrors(ErrorData &current, ErrorData new_error) {
 ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, std::span<const idx_t> scopes,
                                                  bool report_errors) {
 	ColumnResolution result;
-	const auto macro_parameter = colref.MacroParameter();
-	optional_ptr<const ExpressionBinder> caller;
-	if (macro_parameter.IsValid()) {
-		caller = binder.global_binder_state->macro_parameters[macro_parameter.GetIndex()].caller;
-	}
+	const bool is_parameter = colref.MacroParameter().IsValid();
 	const auto last_of_body =
 	    colref.IsMacroArgument() ? binder.GetEnclosingScopes().size() : binder.ScopesOfBody().size();
 	for (idx_t place = 0; place < scopes.size(); place++) {
@@ -177,11 +176,8 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, st
 			continue;
 		}
 		auto &scope = ScopeAt(depth);
-		if (macro_parameter.IsValid() && &scope == caller.get()) {
-			break;
-		}
 		result.place = place;
-		if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref)) {
+		if (!is_parameter && scope.ClaimsAlias(colref)) {
 			// the scope has a select-list alias of this name: it owns the reference even though
 			// qualification cannot produce a replacement for it
 			result.found = true;
@@ -198,7 +194,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, st
 			result.qualified = std::move(qualified);
 			return result;
 		}
-		if (!macro_parameter.IsValid() && scope.MatchesGroup(colref)) {
+		if (!is_parameter && scope.MatchesGroup(colref)) {
 			// the name is one of this scope's groups by alias, which qualification cannot see
 			result.found = true;
 			result.depth = depth;
@@ -214,7 +210,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, st
 }
 
 ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &colref) {
-	return ResolveColumn(colref, SearchOrder(0), false);
+	return colref.IsMacroArgument() ? ColumnResolution {} : ResolveColumn(colref, SearchOrder(0), false);
 }
 
 std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
@@ -232,7 +228,8 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 //! Lambda parameters are skipped for the same reason: they are bound by the lambda rather than by any
 //! scope, so a parameter that happens to share a name with an outer column must not pull the
 //! expression out to that scope.
-static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identifier_set_t> &lambda_params,
+static void CollectResolvableColumns(ParsedExpression &expr, std::vector<MacroParameterReference> &written,
+                                     std::vector<identifier_set_t> &lambda_params,
                                      std::vector<std::reference_wrapper<ColumnRefExpression>> &result) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::SUBQUERY:
@@ -240,6 +237,11 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 	case ExpressionClass::COLUMN_REF: {
 		auto &col_ref = expr.Cast<ColumnRefExpression>();
 		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
+			return;
+		}
+		if (col_ref.IsMacroArgument() && col_ref.MacroParameter().IsValid()) {
+			CollectResolvableColumns(*written[col_ref.MacroParameter().GetIndex()].argument, written, lambda_params,
+			                         result);
 			return;
 		}
 		if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
@@ -252,7 +254,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		auto &lambda = expr.Cast<LambdaExpression>();
 		lambda_params.push_back(lambda.ParameterNames());
 		// only the body can reference anything outside the lambda
-		CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
+		CollectResolvableColumns(*lambda.RightMutable(), written, lambda_params, result);
 		lambda_params.pop_back();
 		return;
 	}
@@ -260,21 +262,24 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		break;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](ParsedExpression &child) { CollectResolvableColumns(child, lambda_params, result); });
+	    expr, [&](ParsedExpression &child) { CollectResolvableColumns(child, written, lambda_params, result); });
 }
 
 optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggregate, idx_t start) {
 	std::vector<std::reference_wrapper<ColumnRefExpression>> columns;
 	std::vector<identifier_set_t> lambda_params;
+	const auto collect = [&](ParsedExpression &expr) {
+		CollectResolvableColumns(expr, binder.global_binder_state->macro_parameters, lambda_params, columns);
+	};
 	for (auto &child : aggregate.GetArgumentsMutable()) {
-		CollectResolvableColumns(*child.GetExpressionMutable(), lambda_params, columns);
+		collect(*child.GetExpressionMutable());
 	}
 	if (aggregate.Filter()) {
-		CollectResolvableColumns(*aggregate.FilterMutable(), lambda_params, columns);
+		collect(*aggregate.FilterMutable());
 	}
 	if (aggregate.OrderBy()) {
 		for (auto &order : aggregate.OrderByMutable()->orders) {
-			CollectResolvableColumns(*order.expression, lambda_params, columns);
+			collect(*order.expression);
 		}
 	}
 	const auto scopes = SearchOrder(start);

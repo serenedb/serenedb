@@ -1,5 +1,8 @@
 control substitution on
 
+# The columns of a view over a file are known by their names after a restart too:
+# the file can have them in another order, but not without one of them.
+
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TEXT SEARCH DICTIONARY vicn_en AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
@@ -7,7 +10,7 @@ CREATE TEXT SEARCH DICTIONARY vicn_en AS
 
 
 statement ok
-COPY (SELECT * FROM (VALUES (1, 'x', 'red fox', 'plain'), (2, 'y', 'grey owl', 'a fox')) AS t(id, secret, body, note)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'plain'), (2, 'grey owl', 'a fox')) AS t(id, body, note)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
 
 
 statement ok
@@ -31,7 +34,7 @@ CREATE INDEX vicn_lost_idx ON vicn_lost USING inverted(id, body vicn_en) WITH (r
 
 
 statement ok
-COPY (SELECT * FROM (VALUES ('plain', 'red fox', 1), ('a fox', 'grey owl', 2)) AS t(note, body, id)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+COPY (SELECT * FROM (VALUES ('new', 'plain', 'red fox', 1), ('new', 'a fox', 'grey owl', 2)) AS t(extra, note, body, id)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
 
 
 statement ok
@@ -50,9 +53,9 @@ connection after_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM vicn_v ORDER BY id;
 ----
-note	body	id
-plain	red fox	1
-a fox	grey owl	2
+id	body	note
+1	red fox	plain
+2	grey owl	a fox
 
 
 connection after_crash
@@ -65,15 +68,15 @@ plain
 
 connection after_crash
 query
-SELECT note FROM vicn_new WHERE upper(note) @@ 'FOX';
+SELECT id, note FROM vicn_new WHERE upper(note) @@ 'FOX';
 ----
-note
-a fox
+id	note
+2	a fox
 
 
 connection after_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT last_status, last_error LIKE 'index "vicn_lost_idx" uses column "body", which view "vicn_lost" does not have%' AS named
+SELECT last_status, last_error LIKE '%column "body" of relation "read_parquet" does not exist%' AS named
 FROM sdb_jobs() WHERE job_name = 'vicn_lost_idx';
 ----
 last_status	named
@@ -82,7 +85,7 @@ failed	t
 
 connection after_crash
 query
-SELECT count(*) FROM vicn_lost_idx WHERE id = 1;
+SELECT count(*) FROM vicn_lost_idx WHERE body @@ 'fox';
 ----
 count
 1
@@ -90,18 +93,16 @@ count
 
 connection after_crash
 statement error
-SELECT id FROM vicn_lost_idx WHERE body @@ 'fox';
+SELECT id FROM vicn_lost;
 ----
-db error: ERROR: Referenced column "body" not found in FROM clause!
-Candidate bindings: "words", "id"
+db error: ERROR: column "body" of relation "read_parquet" does not exist
 
 
 connection after_crash
 statement error
 REINDEX INDEX vicn_lost_idx;
 ----
-db error: ERROR: index "vicn_lost_idx" uses column "body", which view "vicn_lost" does not have
-HINT: Drop the index and create it again with the columns the view has.
+db error: ERROR: column "body" of relation "read_parquet" does not exist
 
 
 connection after_crash

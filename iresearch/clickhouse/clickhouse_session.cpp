@@ -85,23 +85,18 @@ std::string_view TextAt(const duckdb::DataChunk& chunk, size_t column,
     .AsView();
 }
 
-std::string RelationsSql(std::string_view database, std::string_view name) {
+std::string RelationsSql(std::string_view database, const NamePattern& name) {
   const auto in = QuotedText(kClickHouseDialect, database);
-  const auto only = [&](std::string_view column) {
-    return name.empty() ? std::string{}
-                        : absl::StrCat(" AND ", column, " = ",
-                                       QuotedText(kClickHouseDialect, name));
-  };
   return absl::StrCat(
     "SELECT t.name, t.engine, t.comment, t.primary_key, t.total_rows, c.name, "
     "c.type, c.is_in_primary_key, c.default_kind, c.default_expression, "
     "c.comment FROM (SELECT name, engine, comment, primary_key, total_rows "
     "FROM system.tables WHERE database = ",
-    in, only("name"),
+    in, AndNamed(kClickHouseDialect, "name", name),
     ") AS t LEFT JOIN (SELECT table, name, type, is_in_primary_key, "
     "default_kind, default_expression, comment, position FROM system.columns "
     "WHERE database = ",
-    in, only("table"),
+    in, AndNamed(kClickHouseDialect, "table", name),
     ") AS c ON c.table = t.name ORDER BY t.name, c.position");
 }
 
@@ -396,9 +391,10 @@ class ClickHouseSession final : public SqlSession {
   explicit ClickHouseSession(const ClickHouseSettings& settings) noexcept
     : SqlSession{kClickHouseDialect}, _settings{settings} {}
 
-  void List(RemoteCall& call, const RemotePath& parent, Found found) final {
+  void List(RemoteCall& call, const RemotePath& parent, std::string_view like,
+            Found found) final {
     if (!parent.empty()) {
-      ReadRelations(call, parent.front(), {}, found);
+      ReadRelations(call, parent.front(), {like, true}, found);
       return;
     }
     ReadClickHouse(
@@ -423,7 +419,7 @@ class ClickHouseSession final : public SqlSession {
       const auto shows_no_columns = [&] {
         described.reset();
         ReadRelations(
-          call, path.front(), path.back(),
+          call, path.front(), {path.back()},
           [&](RemoteObject object) { described = std::move(object); });
         return described && described->named_only;
       };
@@ -572,7 +568,7 @@ class ClickHouseSession final : public SqlSession {
   }
 
   void ReadRelations(RemoteCall& call, std::string_view database,
-                     std::string_view name, Found found) const {
+                     const NamePattern& name, Found found) const {
     RelationReader reader{database, _settings.binary_as_blob, found};
     ReadClickHouse(Channel(call.session), "reading table columns",
                    RelationsSql(database, name),

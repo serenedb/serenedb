@@ -36,7 +36,8 @@ namespace duckdb {
 class ParameterExpression;
 
 struct RoutineBody {
-  explicit RoutineBody(const sdb::catalog::FunctionDefinition& definition);
+  explicit RoutineBody(const sdb::catalog::FunctionDefinition& definition,
+                       bool is_builtin = false);
 
   static const RoutineBody& Of(const sdb::catalog::Object& function);
 

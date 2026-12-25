@@ -594,7 +594,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `archive_mode` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` | `off` |
 | `bytea_output` | The output format of `bytea` values: `hex` or `escape`. | `VARCHAR` | `SESSION` | `user` | `hex` |
 | `Calendar` | The calendar used to compute the parts of timestamps with time zone, such as `gregorian`. | `VARCHAR` | `SESSION` | `user` | `gregorian` |
-| `check_function_bodies` | Whether `CREATE FUNCTION` and `CREATE PROCEDURE` check a body that is given as a string: that it parses, and that the tables, columns and functions it uses exist. Off, the errors come when the function is called. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `check_function_bodies` | Whether `CREATE FUNCTION` and `CREATE PROCEDURE` check a body that is given as a string, and `CREATE MACRO` the text of the macro: that it parses, and that the tables, columns and functions it uses exist. Off, the errors come when the function is called. A macro has to parse in any case. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
 | `client_min_messages` | The lowest level of the messages that are sent to the client: `notice`, or `warning` and `error` for fewer. The levels below `notice` (`debug5` to `debug1`, `log`, `info`) are accepted for PostgreSQL compatibility and add nothing. | `VARCHAR` | `SESSION` | `user` | `notice` |

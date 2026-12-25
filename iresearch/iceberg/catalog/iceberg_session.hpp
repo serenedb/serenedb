@@ -57,7 +57,8 @@ class IcebergSession final : public catalog::RemoteSession {
     : _context{context}, _rest{rest} {}
 
   void List(catalog::RemoteCall& call, const catalog::RemotePath& parent,
-            Found found) final ABSL_LOCKS_EXCLUDED(_mutex);
+            std::string_view like, Found found) final
+    ABSL_LOCKS_EXCLUDED(_mutex);
   std::optional<catalog::RemoteObject> Describe(
     catalog::RemoteCall& call, catalog::NameSet set,
     const catalog::RemotePath& path, const duckdb::BoundAtClause* at) final
@@ -157,7 +158,8 @@ class IcebergSession final : public catalog::RemoteSession {
                    std::span<const catalog::RemotePath> tables, Found found)
     ABSL_LOCKS_EXCLUDED(_asking, _mutex);
   void ListSchema(catalog::RemoteCall& call, std::string_view schema,
-                  Found found) ABSL_LOCKS_EXCLUDED(_asking, _mutex);
+                  std::string_view like, Found found)
+    ABSL_LOCKS_EXCLUDED(_asking, _mutex);
 
   void Create(catalog::RemoteCall& call, const duckdb::CreateInfo& info,
               const catalog::RemotePath& target)

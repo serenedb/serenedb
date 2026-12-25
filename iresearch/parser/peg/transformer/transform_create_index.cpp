@@ -98,7 +98,7 @@ IndexColumnsClause PEGTransformerFactory::TransformIncludeClause(
 ParsedIndexKey PEGTransformerFactory::TransformIncludedColumn(
   PEGTransformer& transformer, const Identifier& column,
   std::optional<OpclassClause> opclass) {
-  ParsedIndexKey key{.expression = ColumnRefExpression::Listed(column)};
+  ParsedIndexKey key{.expression = std::make_unique<ColumnRefExpression>(column)};
   if (opclass) {
     key.opclass = std::move(opclass->name);
     key.options = std::move(opclass->options);

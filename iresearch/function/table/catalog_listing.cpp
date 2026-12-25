@@ -294,9 +294,6 @@ ListedCatalog ListCatalog(ClientContext& context,
   };
   view.Stored().ForEachIn(0, catalog::NameSet::Places, add_place);
   view.Session().ForEachIn(0, catalog::NameSet::Places, add_place);
-  for (auto& schema : listed.schemas) {
-    schema.context = &context;
-  }
   SDB_PARK_ONCE_ON_FAILURE("catalog_all_schemas_listed");
   return listed;
 }
@@ -338,7 +335,7 @@ catalog::Relation RelationOf(const ListedObject& row) {
 
 catalog::Printer PrinterOf(const ListedSchema& schema,
                            const catalog::Object& object) {
-  return {*schema.view, schema.view->PlaceOf(object), schema.context};
+  return {*schema.view, schema.view->PlaceOf(object)};
 }
 
 std::optional<std::string> CreateText(const ListedObject& row) {

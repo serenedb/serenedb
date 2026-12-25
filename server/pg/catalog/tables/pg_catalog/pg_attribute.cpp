@@ -220,7 +220,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   void Row(const Object& object, const catalog::ViewDefinition&) {
     int16_t attnum = 0;
-    for (const auto& column : ViewColumns(Context(), object)) {
+    for (const auto& column :
+         duckdb::Binder::ColumnsOfView(Context(), object)) {
       Emit<kViewColumn>(
         {{object.header.oid, column.name, ++attnum, column.type},
          object,
@@ -280,9 +281,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
       return catalog::ColumnOf(*table, element.column)->type;
     }
     SDB_ASSERT(index.form);
-    const auto& key = index.form->keys[position];
-    return key.expression.empty() ? index.seen.columns[key.column].type
-                                  : key.type;
+    return index.form->keys[position].type;
   }
 
   connector::NotNullColumns _required;

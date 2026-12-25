@@ -130,7 +130,6 @@ void AddView(const SystemView& view) {
   definition->rule = static_cast<Oid>(view.rule);
   definition->row_type = static_cast<Oid>(view.row_type);
   definition->array_type = static_cast<Oid>(view.row_array_type);
-  definition->has_star = true;
   catalog::Builtins::Get().AddView(
     {
       .oid = static_cast<Oid>(view.oid),

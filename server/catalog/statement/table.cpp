@@ -24,7 +24,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <array>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
@@ -43,7 +42,6 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/dependents.h"
 #include "catalog/names.h"
 #include "catalog/references.h"
 #include "catalog/statement/describe.h"
@@ -196,13 +194,6 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
       relation, name,
       CaseHint(columns | std::views::transform(&ViewColumn::name), name));
   }
-  if (it->oid == 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("column \"", name, "\" came after the view \"",
-              relation.header.name, "\" was created"),
-      ERR_HINT("Write the view again with CREATE OR REPLACE VIEW."));
-  }
   return it->oid;
 }
 
@@ -325,7 +316,6 @@ void NameConstraints(const Change& change, const Header& header,
 void RenameColumn(Change& change, const Object& table, const Column& column,
                   std::string new_name) {
   CheckColumnIsNew(table, new_name);
-  RefuseUsedRowType(change, table);
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());
   for (auto& other : definition->columns) {
@@ -359,38 +349,6 @@ void RenameConstraint(Change& change, const Object& table,
     }
   }
   change.PutNamed({table.header, std::move(definition), table.running});
-}
-
-void RefuseUsedRowType(const Change& change, const Object& relation) {
-  const auto& names = change.Names();
-  const auto user_name = [&](const Object& user, Oid part) {
-    const auto* table = user.If<TableDefinition>();
-    return table && names.Sees(user)
-             ? absl::StrCat("column \"", user.header.name, ".",
-                            ColumnOf(*table, part)->name, "\"")
-             : DescribeDependent(names, user);
-  };
-  const auto types = [&] -> std::array<Oid, 2> {
-    if (const auto* table = relation.If<TableDefinition>()) {
-      return {table->row_type, table->array_type};
-    }
-    const auto& view = relation.As<ViewDefinition>();
-    return {view.row_type, view.array_type};
-  }();
-  for (const auto type : types) {
-    const Broken broken{.referenced = type, .how = Broken::How::RowType};
-    change.View().ForEachReference(type, [&](const ReferenceKey& key) {
-      const auto* user = change.Find(key.object);
-      if (user && key.object != relation.header.oid &&
-          Breaks(broken, *user, key.part)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("cannot alter ", NounOf(relation), " \"",
-                  relation.header.name, "\" because ",
-                  user_name(*user, key.part), " uses its row type"));
-      }
-    });
-  }
 }
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,

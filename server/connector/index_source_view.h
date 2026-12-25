@@ -42,8 +42,6 @@ struct LookupColumns {
   std::span<const duckdb::idx_t> projected;
   std::span<const duckdb::LogicalType> types;
   std::span<const std::string> names;
-  std::span<const duckdb::idx_t> retyped;
-  std::string_view index;
 };
 
 class ViewIndexSourceBase : public irs::IndexSource {
@@ -58,7 +56,7 @@ class ViewIndexSourceBase : public irs::IndexSource {
 
   void InitProjection(
     duckdb::ClientContext& context, const LookupColumns& columns,
-    std::vector<std::string_view> of_source,
+    std::span<const std::string_view> of_source,
     absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column);
   std::unique_ptr<duckdb::Expression> ValueOf(duckdb::ClientContext& context,
                                               size_t column,

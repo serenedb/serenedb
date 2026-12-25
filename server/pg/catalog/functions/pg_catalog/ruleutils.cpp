@@ -20,7 +20,6 @@
 
 #include "pg/catalog/functions/pg_catalog/ruleutils.h"
 
-#include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -228,10 +227,7 @@ Definition PrettyViewByName(const Session& session, std::string_view name,
 }  // namespace
 
 bool HasSqlBody(const catalog::FunctionDefinition& function) {
-  using Type = catalog::FunctionDefinition::Type;
-  return (function.type == Type::Function ||
-          function.type == Type::Procedure) &&
-         !std::holds_alternative<std::string>(function.body);
+  return !std::holds_alternative<std::string>(function.body);
 }
 
 std::string SqlBodyText(const Printer& printer,
@@ -248,24 +244,6 @@ std::string SqlBodyText(const Printer& printer,
                     absl::StrAppend(out, " ", printer.Query(*query), ";\n");
                   }),
     "END");
-}
-
-std::string BodyText(const Printer& printer,
-                     const catalog::FunctionDefinition& function) {
-  return std::visit(absl::Overload{
-                      [](const std::string& body) { return body; },
-                      [&](const catalog::StoredExpression& body) {
-                        return printer.Expression(*body);
-                      },
-                      [&](const std::vector<catalog::StoredQuery>& body) {
-                        return absl::StrJoin(
-                          body, ";\n",
-                          [&](std::string* out, const auto& query) {
-                            out->append(printer.Query(*query));
-                          });
-                      },
-                    },
-                    function.body);
 }
 
 void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {

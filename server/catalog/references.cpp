@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <concepts>
+#include <functional>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
@@ -218,8 +219,7 @@ void Visit(Is<ViewDefinition> auto& view, auto& visitor) {
   for (auto& column : view.columns) {
     visitor.NumberOnly(column.oid);
     visitor.In(column.oid);
-    visitor.Refer(column.source);
-    visitor.TypeOfDay(column.type);
+    visitor.Type(column.type);
   }
   visitor.In(0);
   visitor.Tree(view.query);
@@ -336,35 +336,6 @@ class PartReader : public NothingReader {
   std::vector<Oid>& _parts;
 };
 
-class StarReader : public NothingReader {
- public:
-  explicit StarReader(std::vector<Oid>& relations) : _relations{relations} {}
-
-  void Tree(const auto& tree) {
-    if (!tree) {
-      return;
-    }
-    VisitTree(*tree,
-              TreeReader{
-                .expression = [](const duckdb::ParsedExpression&) {},
-                .relation =
-                  [&](const duckdb::TableRef& node) {
-                    if (node.type != duckdb::TableReferenceType::BASE_TABLE) {
-                      return;
-                    }
-                    const auto& table = node.Cast<duckdb::BaseTableRef>();
-                    if (table.seen.starred) {
-                      _relations.push_back(table.reference.oid);
-                    }
-                  },
-                .query = [](const duckdb::QueryNode&) {},
-              });
-  }
-
- private:
-  std::vector<Oid>& _relations;
-};
-
 class UseReader {
  public:
   explicit UseReader(std::vector<Use>& uses) : _uses{uses} {}
@@ -412,7 +383,16 @@ class UseReader {
           [&](const duckdb::QueryNode& node) { VisitQuery(node, *this); },
       });
   }
-  void Form(const auto&) {}
+  void Form(const auto& form) {
+    if (!form) {
+      return;
+    }
+    for (const auto& key : form->keys) {
+      ++_part;
+      Type(key.type);
+    }
+    _part = 0;
+  }
 
   std::vector<Oid> own;
 
@@ -420,6 +400,38 @@ class UseReader {
   std::vector<Use>& _uses;
   Oid _part = 0;
 };
+
+class TreeUseReader : public NothingReader {
+ public:
+  explicit TreeUseReader(std::vector<Use>& uses) : _reader{uses} {}
+
+  void Tree(const auto& tree) { _reader.Tree(tree); }
+
+ private:
+  UseReader _reader;
+};
+
+duckdb::LogicalType Rebuilt(const duckdb::LogicalType& type, const auto& number,
+                            const auto& instead) {
+  if (!type.ContainsNamed()) {
+    return type;
+  }
+  if (const duckdb::LogicalType* other = instead(type)) {
+    return *other;
+  }
+  const auto rebuilt = [&](const duckdb::LogicalType& part) {
+    return Rebuilt(part, number, instead);
+  };
+  const Oid oid = number(type.Oid());
+  const Oid array_oid = number(type.ArrayOid());
+  if (type.HasBase()) {
+    return rebuilt(type.Base())
+      .Derive(oid, type.Name(), array_oid, type.IsDomain());
+  }
+  auto structure = duckdb::TypeVisitor::ReplaceChildren(type, rebuilt);
+  return oid == 0 ? structure
+                  : structure.WithOid(oid, type.Name(), array_oid);
+}
 
 class Renumber {
  public:
@@ -435,7 +447,15 @@ class Renumber {
   void NumberOnly(Oid& oid) const { Refer(oid); }
   void In(Oid) const {}
 
-  void Type(duckdb::LogicalType& type) const { type = Numbered(type); }
+  void Type(duckdb::LogicalType& type) const {
+    type = Rebuilt(
+      type,
+      [&](Oid oid) {
+        Refer(oid);
+        return oid;
+      },
+      [](const auto&) { return nullptr; });
+  }
   void TypeOfDay(duckdb::LogicalType& type) const { Type(type); }
   void Structure(duckdb::LogicalType& type) const { Type(type); }
 
@@ -476,25 +496,27 @@ class Renumber {
   }
 
  private:
-  duckdb::LogicalType Numbered(const duckdb::LogicalType& type) const {
-    if (!type.ContainsNamed()) {
-      return type;
-    }
-    auto oid = type.Oid();
-    auto array_oid = type.ArrayOid();
-    Refer(oid);
-    Refer(array_oid);
-    if (type.HasBase()) {
-      return Numbered(type.Base())
-        .Derive(oid, type.Name(), array_oid, type.IsDomain());
-    }
-    auto structure = duckdb::TypeVisitor::ReplaceChildren(
-      type, [&](const duckdb::LogicalType& child) { return Numbered(child); });
-    return oid == 0 ? structure
-                    : structure.WithOid(oid, type.Name(), array_oid);
-  }
-
   absl::FunctionRef<Oid(Oid)> _number;
+};
+
+class Retype : public NothingReader {
+ public:
+  explicit Retype(const duckdb::LogicalType& row) : _row{row} {}
+
+  void Type(duckdb::LogicalType& type) {
+    if (HoldsType(type, _row.Oid())) {
+      type = Rebuilt(type, std::identity{}, [&](const auto& part) {
+        return part.Oid() == _row.Oid() ? &_row : nullptr;
+      });
+      changed = true;
+    }
+  }
+  void Structure(duckdb::LogicalType& type) { Type(type); }
+
+  bool changed = false;
+
+ private:
+  const duckdb::LogicalType& _row;
 };
 
 template<typename T>
@@ -534,14 +556,35 @@ std::vector<Use> UsesOf(const Object& object) {
   return uses;
 }
 
-std::vector<Oid> StarredBy(const Object& object) {
-  std::vector<Oid> relations;
+std::vector<Oid> UsesInTrees(const Object& object) {
+  std::vector<Use> uses;
   irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
-    StarReader reader{relations};
+    TreeUseReader reader{uses};
     Visit(object.As<D>(), reader);
   });
-  SortUnique(relations);
-  return relations;
+  return Referenced(uses);
+}
+
+bool HoldsType(const duckdb::LogicalType& type, Oid part) {
+  return duckdb::TypeVisitor::Contains(
+    type, [&](const duckdb::LogicalType& each) {
+      return each.Oid() == part ||
+             (each.HasBase() && HoldsType(each.Base(), part));
+    });
+}
+
+std::shared_ptr<const Definition> Retyped(const Object& object,
+                                          const duckdb::LogicalType& row) {
+  std::shared_ptr<const Definition> retyped;
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    auto definition = std::make_shared<D>(object.As<D>());
+    Retype retype{row};
+    Visit(*definition, retype);
+    if (retype.changed) {
+      retyped = std::move(definition);
+    }
+  });
+  return retyped;
 }
 
 std::vector<Oid> PartsOf(const Object& object) {

@@ -34,12 +34,13 @@ statement ok
 COPY (SELECT 1 AS id, 'five' AS n, {'b': 1} AS s) TO '${__TEST_DIR__}/ivlc.parquet' (FORMAT parquet);
 
 
-query
+statement error
 SELECT id, n FROM ivlc_v;
 ----
-id	n
-1	five
+db error: ERROR: column "body" of relation "read_parquet" does not exist
 
+
+# The catalog doesn't read the file, and neither does an index that has the answer.
 
 query
 SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivlc_idx'::regclass ORDER BY attnum;

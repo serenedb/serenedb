@@ -1,5 +1,8 @@
 control substitution on
 
+# The columns of a view over files keep their types, also when a file has them as
+# something else now: the values are converted, for the view and its index alike.
+
 statement ok
 CREATE SCHEMA ivrt_dicts;
 
@@ -44,69 +47,17 @@ id
 2
 
 
+# The reader takes n for DOUBLE now.
 statement ok
-COPY (SELECT * FROM (VALUES (3, 5.5, 'fox'), (4, 5, '10')) AS t(id, n, code)) TO '${__TEST_DIR__}/ivrt_b.csv' (FORMAT csv, HEADER);
+COPY (SELECT * FROM (VALUES (3, 8.0, 30), (4, 5.0, 10)) AS t(id, n, code)) TO '${__TEST_DIR__}/ivrt_b.csv' (FORMAT csv, HEADER);
 
 
 query
-SELECT id, n, code FROM ivrt_v WHERE n = 5 ORDER BY id;
+SELECT id, n, code, pg_typeof(n) AS type FROM ivrt_v WHERE n = 5 ORDER BY id;
 ----
-id	n	code
-1	5	10
-4	5	10
-
-
-# The index answers with the types that it was built with.
-query
-SELECT id, n, pg_typeof(n) AS type FROM ivrt_idx WHERE n = 5;
-----
-id	n	type
-1	5	bigint
-
-
-query
-SELECT id, code FROM ivrt_idx WHERE upper(code || 'x') @@ '10X';
-----
-id	code
-1	10
-
-
-statement ok
-REINDEX INDEX ivrt_idx;
-
-
-query
-SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivrt_idx' ORDER BY finish_time DESC LIMIT 1;
-----
-action
-rebuild
-
-
-query
-SELECT id, n, pg_typeof(n) AS type FROM ivrt_idx WHERE n = 5 ORDER BY id;
-----
-id	n	type
-1	5	double precision
-4	5	double precision
-
-
-query
-SELECT id, code FROM ivrt_idx WHERE upper(code || 'x') @@ '10X' ORDER BY id;
-----
-id	code
-1	10
-4	10
-
-
-query
-SELECT id FROM ivrt_idx WHERE upper(code || 'x') @@ 'FOXX';
-----
-id
-3
-
-
-statement ok
-COPY (SELECT 5 AS id, 5.25 AS n, 'owl' AS code) TO '${__TEST_DIR__}/ivrt_c.csv' (FORMAT csv, HEADER);
+id	n	code	type
+1	5	10	bigint
+4	5	10	bigint
 
 
 statement ok
@@ -121,6 +72,54 @@ delta
 
 
 query
+SELECT id, n, pg_typeof(n) AS type FROM ivrt_idx WHERE n = 5 ORDER BY id;
+----
+id	n	type
+1	5	bigint
+4	5	bigint
+
+
+query
+SELECT id, code FROM ivrt_idx WHERE upper(code || 'x') @@ '10X' ORDER BY id;
+----
+id	code
+1	10
+4	10
+
+
+# A value that doesn't convert is an error, and the index stays as it was.
+statement ok
+COPY (SELECT 5 AS id, 9 AS n, 'owl' AS code) TO '${__TEST_DIR__}/ivrt_c.csv' (FORMAT csv, HEADER);
+
+
+statement error
+SELECT code FROM ivrt_v WHERE id = 5;
+----
+db error: ERROR: Could not convert string 'owl' to INT64<slt:ignore>
+
+
+statement error
+REINDEX INDEX ivrt_idx;
+----
+db error: ERROR: Could not convert string 'owl' to INT64<slt:ignore>
+
+
+query
+SELECT count(*) AS rows FROM ivrt_idx;
+----
+rows
+4
+
+
+statement ok
+COPY (SELECT 5 AS id, 9 AS n, 50 AS code) TO '${__TEST_DIR__}/ivrt_c.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+REINDEX INDEX ivrt_idx;
+
+
+query
 SELECT id FROM ivrt_idx WHERE n > 5 ORDER BY id;
 ----
 id
@@ -129,36 +128,7 @@ id
 5
 
 
-statement ok
-COPY (SELECT 1 AS id, 5 AS n) TO '${__TEST_DIR__}/ivrtd_a.csv' (FORMAT csv, HEADER);
-
-
-statement ok
-CREATE VIEW ivrt_doubled AS SELECT * REPLACE (n * 2 AS n) FROM read_csv('${__TEST_DIR__}/ivrtd_*.csv');
-
-
-statement ok
-CREATE INDEX ivrt_doubled_idx ON ivrt_doubled USING inverted(id, n);
-
-
-statement ok
-COPY (SELECT 2 AS id, 5.5 AS n) TO '${__TEST_DIR__}/ivrtd_b.csv' (FORMAT csv, HEADER);
-
-
-statement ok
-REINDEX INDEX ivrt_doubled_idx;
-
-
-query
-SELECT id FROM ivrt_doubled_idx WHERE n >= 10 ORDER BY id;
-----
-id
-1
-2
-
-
-# The indexed file itself has another type now: the index goes on answering with what it stores,
-# a value that it has to read from the file is out of date.
+# A value that the index has to read from the file is converted too.
 statement ok
 COPY (SELECT * FROM (VALUES (1, 5), (2, 7)) AS t(id, n)) TO '${__TEST_DIR__}/ivrt_one.parquet' (FORMAT parquet);
 
@@ -172,29 +142,22 @@ CREATE INDEX ivrt_one_idx ON ivrt_one USING inverted(n) INCLUDE (id);
 
 
 statement ok
-COPY (SELECT * FROM (VALUES (1, 5.5::DOUBLE), (2, 7.5::DOUBLE)) AS t(id, n)) TO '${__TEST_DIR__}/ivrt_one.parquet' (FORMAT parquet);
+COPY (SELECT * FROM (VALUES (1, '5'), (2, '70')) AS t(id, n)) TO '${__TEST_DIR__}/ivrt_one.parquet' (FORMAT parquet);
 
 
 query
-SELECT * FROM ivrt_one ORDER BY id;
+SELECT *, pg_typeof(n) AS type FROM ivrt_one ORDER BY id;
 ----
-id	n
-1	5.5
-2	7.5
+id	n	type
+1	5	integer
+2	70	integer
 
 
 query
-SELECT id FROM ivrt_one_idx WHERE n = 5;
+SELECT id, n, pg_typeof(n) AS type FROM ivrt_one_idx WHERE n = 5;
 ----
-id
-1
-
-
-statement error
-SELECT id, n FROM ivrt_one_idx WHERE n = 5;
-----
-db error: ERROR: index "ivrt_one_idx" is out of date: the type of column "n" changed
-HINT: Run REINDEX INDEX "ivrt_one_idx".
+id	n	type
+1	5	integer
 
 
 statement ok
@@ -202,15 +165,14 @@ REINDEX INDEX ivrt_one_idx;
 
 
 query
-SELECT id, n FROM ivrt_one_idx WHERE n > 5 ORDER BY id;
+SELECT id, n FROM ivrt_one_idx WHERE n > 5;
 ----
 id	n
-1	5.5
-2	7.5
+2	70
 
 
 statement ok
-DROP VIEW ivrt_v, ivrt_doubled, ivrt_one CASCADE;
+DROP VIEW ivrt_v, ivrt_one CASCADE;
 
 
 statement ok

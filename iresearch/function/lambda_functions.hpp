@@ -115,6 +115,8 @@ public:
 	//! Returns the parameter type for binary lambdas
 	static LogicalType BindBinaryChildren(const std::vector<LogicalType> &function_child_types, const idx_t parameter_idx);
 
+	static void RequireLambda(const Expression &argument);
+
 	//! Checks for NULL list parameter and prepared statements and adds bound cast expression
 	static std::unique_ptr<FunctionData> ListLambdaPrepareBind(std::vector<std::unique_ptr<Expression>> &arguments,
 	                                                      ClientContext &context, BoundScalarFunction &bound_function);

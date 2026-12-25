@@ -35,8 +35,8 @@ static std::vector<Identifier> PathInSchema(const IcebergTableSchema &schema, co
 	auto path = written.ColumnNames();
 	const auto *level = &schema.columns;
 	for (idx_t i = 0; i < path.size(); i++) {
-		const auto found = FindName(*level, path[i], written.CaseOfPart(i),
-		                            [](const auto &column) -> std::string_view { return column->name; });
+		const auto found =
+		    FindName(*level, path[i], [](const auto &column) -> std::string_view { return column->name; });
 		if (found.is_ambiguous) {
 			ThrowAmbiguousName(path[i], written.GetQueryLocation());
 		}
@@ -83,14 +83,8 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 			break;
 		}
 		auto fields = base->Cast<ColumnRefExpression>().ColumnNames();
-		const auto field_part = fields.size();
 		fields.emplace_back(field_literal.text);
-		ColumnRefExpression path(std::move(fields));
-		path.any_case = base->any_case;
-		if (field->CaseOfPart(0) == NameCase::Any) {
-			path.any_case |= 1 << field_part;
-		}
-		return FromExpression(path, schema, source_columns);
+		return FromExpression(ColumnRefExpression(std::move(fields)), schema, source_columns);
 	}
 	case ExpressionType::FUNCTION: {
 		auto &funcexpr = expr.Cast<FunctionExpression>();

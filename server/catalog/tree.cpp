@@ -66,7 +66,7 @@ class Walk {
       }
     } else {
       for (auto& child : node.ChildrenMutable()) {
-        Expression(*child);
+        Expression(child);
       }
     }
     switch (node.GetExpressionClass()) {
@@ -111,6 +111,9 @@ class Walk {
   void Expression(Owned<duckdb::ParsedExpression>& node) {
     if (node) {
       Expression(*node);
+      if constexpr (std::is_same_v<Visitor, ReplacingTreeVisitor>) {
+        _visitor.replace(node);
+      }
     }
   }
 
@@ -345,6 +348,15 @@ void VisitTree(duckdb::ParsedExpression& tree, const TreeVisitor& visitor) {
 }
 
 void VisitTree(duckdb::QueryNode& tree, const TreeVisitor& visitor) {
+  Walk{visitor}.Query(tree);
+}
+
+void VisitTree(duckdb::ParsedExpression& tree,
+               const ReplacingTreeVisitor& visitor) {
+  Walk{visitor}.Expression(tree);
+}
+
+void VisitTree(duckdb::QueryNode& tree, const ReplacingTreeVisitor& visitor) {
   Walk{visitor}.Query(tree);
 }
 

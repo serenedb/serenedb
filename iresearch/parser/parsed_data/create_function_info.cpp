@@ -40,16 +40,6 @@ bool IsMacro(Type type) {
   return type == Type::ScalarMacro || type == Type::TableMacro;
 }
 
-std::string MacroBody(const ParsedFunction& macro) {
-  if (const auto* expression =
-        std::get_if<std::shared_ptr<const ParsedExpression>>(&macro.body)) {
-    return absl::StrCat("(", (*expression)->ToString(), ")");
-  }
-  const auto& queries =
-    std::get<std::vector<std::shared_ptr<const QueryNode>>>(macro.body);
-  return absl::StrCat("TABLE (", queries.front()->ToString(), ")");
-}
-
 }  // namespace
 
 std::string FunctionAttributes::Flags() const {
@@ -130,9 +120,10 @@ std::string ParsedFunction::Returns() const {
 std::string ParsedFunction::ToString(Type type) const {
   if (IsMacro(type)) {
     const auto returns = Returns();
-    return absl::StrCat("(", Arguments(type, " := "), ")",
-                        returns.empty() ? "" : " RETURNS ", returns,
-                        attributes.ToString(), " AS ", MacroBody(*this));
+    return absl::StrCat(
+      "(", Arguments(type, " := "), ")", returns.empty() ? "" : " RETURNS ",
+      returns, attributes.ToString(), " AS ",
+      type == Type::TableMacro ? "TABLE " : "", std::get<std::string>(body));
   }
   auto sql = absl::StrCat("(", Arguments(type, " DEFAULT "), ")\n");
   const auto add_line = [&](std::string_view keyword, std::string_view line) {

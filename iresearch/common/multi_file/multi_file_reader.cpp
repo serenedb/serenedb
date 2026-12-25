@@ -1,4 +1,5 @@
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/function/partition_stats.hpp"
 
 #include "iresearch/common/bind_helpers.hpp"
@@ -566,7 +567,7 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 
 		for (auto &part : partitions) {
 			idx_t hive_partitioning_index;
-			if (const auto known = FindName(names, part.first, NameCase::Any)) {
+			if (const auto known = FindName(names, part.first)) {
 				const idx_t idx = known.position;
 				if (bind_data.filename_idx == idx) {
 					throw BinderException(
@@ -1088,7 +1089,7 @@ void UnionByName::CombineUnionTypes(const std::vector<std::string>& col_names,
   const auto matches = union_names.Match(names);
   for (idx_t i = 0; i < names.size(); ++i) {
     const auto known =
-      matches[i] ? matches[i] : union_names.Find(names[i], NameCase::Exact);
+      matches[i] ? matches[i] : union_names.FindExactly(names[i]);
     if (known) {
       auto& type = union_col_types[known.position];
       type = LogicalType::DefaultForceMaxLogicalType(type, sql_types[i]);
@@ -1205,7 +1206,9 @@ void MultiFileOptions::FindHiveTypes(
       throw InvalidInputException(
         "Unknown hive_type: %s does not appear to be a partition", written);
     }
-    found.insert_or_assign(Identifier{partition.name}, std::move(type));
+    if (!found.try_emplace(Identifier{partition.name}, std::move(type)).second) {
+      ThrowListedTwice(partition.name, "HIVE_TYPES");
+    }
   }
   hive_types_schema = std::move(found);
 }

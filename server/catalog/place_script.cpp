@@ -26,12 +26,14 @@
 
 #include <cstddef>
 #include <iresearch/common/sql_identifier.hpp>
+#include <iresearch/parser/parsed_data/alter_role_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "catalog/definition.h"
 #include "catalog/kind.h"
@@ -101,13 +103,23 @@ bool IsMadeLater(const Object& object, Oid used) {
          });
 }
 
+bool IsText(const FunctionDefinition& function) {
+  return std::holds_alternative<std::string>(function.body);
+}
+
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
                                         std::vector<const Object*> objects) {
-  absl::c_sort(objects, [](const Object* a, const Object* b) {
-    const bool a_is_schema = a->header.kind == Kind::Schema;
-    const bool b_is_schema = b->header.kind == Kind::Schema;
-    return a_is_schema != b_is_schema ? a_is_schema
-                                      : a->header.oid < b->header.oid;
+  const auto place = [](const Object& object) {
+    const auto& header = object.header;
+    const auto* function = object.If<FunctionDefinition>();
+    const bool is_text = function && IsText(*function);
+    const bool binds_texts =
+      header.kind == Kind::View || (function && !is_text);
+    return std::tuple{header.kind != Kind::Schema, !is_text, binds_texts,
+                      header.oid};
+  };
+  absl::c_sort(objects, [&](const Object* a, const Object* b) {
+    return place(*a) < place(*b);
   });
   irs::containers::FlatHashMap<Oid, const Object*> left;
   left.reserve(objects.size());
@@ -209,13 +221,22 @@ void AddStatements(std::string& script, const Object& object,
                   "SET integer_division = false;\n");
 }
 
+std::string SetPath(std::string path) {
+  const duckdb::SettingChange change{"search_path", std::move(path)};
+  return absl::StrCat(change.ToString(), ";\n");
+}
+
 }  // namespace
 
-PlaceScript ScriptOf(const Printer& printer, Oid place,
+PlaceScript ScriptOf(const Printer& printer, const SearchPath& path, Oid place,
                      absl::FunctionRef<bool(const Object&)> wanted) {
   const auto& view = printer.View();
   const auto objects = InOrderOfUse(view, ObjectsOf(view, place, wanted));
-  PlaceScript script;
+  const auto set_path = SetPath(ToString(path));
+  PlaceScript script{
+    .head = absl::StrCat(set_path, "SET check_function_bodies = false;\n",
+                         "SET integer_division = false;\n"),
+  };
   for (const auto* object : NeededBy(view, objects)) {
     absl::StrAppend(
       &script.before_rows, script.before_rows.empty() ? "-- Needs:\n" : "",
@@ -240,7 +261,13 @@ PlaceScript ScriptOf(const Printer& printer, Oid place,
                     absl::StrCat(text, ";\n"));
     }
     if (header.oid != place) {
-      AddStatements(script.after_rows, *object, printer.AfterRows(*object));
+      auto statements = printer.AfterRows(*object);
+      if (const auto* job = object->If<JobDefinition>();
+          job && std::holds_alternative<std::string>(job->work)) {
+        statements =
+          absl::StrCat(SetPath(job->search_path), statements, set_path);
+      }
+      AddStatements(script.after_rows, *object, statements);
       absl::StrAppend(&script.after_rows, printer.Comments(*object));
     }
     if (header.kind == Kind::Table) {

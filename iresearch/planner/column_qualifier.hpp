@@ -44,7 +44,8 @@ class ColumnAliasBinder;
 class HavingBinder;
 
 std::unique_ptr<ParsedExpression> StructField(
-  std::unique_ptr<ParsedExpression> base, const Identifier& field);
+  std::unique_ptr<ParsedExpression> base, const Identifier& field,
+  sdb::catalog::Oid column = 0);
 std::unique_ptr<ParsedExpression> StructField(
   std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& written,
   size_t part);
@@ -73,6 +74,7 @@ std::unique_ptr<ColumnRefExpression> QualifierOf(
   Binder& binder, const FunctionExpression& call);
 void TakeQualifier(FunctionExpression& call,
                    std::unique_ptr<ParsedExpression> qualifier);
+void SpellCall(FunctionExpression& call, const FoundFunctions& found);
 
 class ColumnQualifier final {
  public:
@@ -113,6 +115,8 @@ class ColumnQualifier final {
     std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& column,
     uint32_t used_parts);
   Resolved Resolve(const ColumnRefExpression& column, ErrorData& error);
+  bool IsOfLambda(const ColumnRefExpression& column,
+                  const std::vector<identifier_set_t>& lambda_params) const;
   Resolved ResolveLambdaParameter(const ColumnRefExpression& column,
                                   bool needs_field);
   Resolved ResolveUnqualified(const ColumnRefExpression& column);
@@ -127,6 +131,8 @@ class ColumnQualifier final {
                             const DummyBinding& parameters);
   Resolved ReferenceTo(const ColumnRefExpression& written, const Binding& table,
                        const SoughtColumn& sought, uint32_t part);
+  void RecordTable(const ColumnRefExpression& column, size_t table_parts,
+                   const Binding& table) const;
   bool IsColumnOfEnclosingTable(const ColumnRefExpression& column) const;
   std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ColumnOfRow(ParsedExpression& access);

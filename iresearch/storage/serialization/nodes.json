@@ -662,11 +662,6 @@
         "id": 102,
         "name": "remote",
         "type": "std::vector<std::string>"
-      },
-      {
-        "id": 103,
-        "name": "any_overload",
-        "type": "bool"
       }
     ],
     "pointer_type": "none"
@@ -693,6 +688,11 @@
         "name": "type",
         "type": "LogicalType",
         "default": "LogicalType()"
+      },
+      {
+        "id": 103,
+        "name": "is_virtual",
+        "type": "bool"
       }
     ],
     "pointer_type": "none"
@@ -726,11 +726,6 @@
       {
         "id": 104,
         "name": "complete",
-        "type": "bool"
-      },
-      {
-        "id": 105,
-        "name": "starred",
         "type": "bool"
       }
     ],

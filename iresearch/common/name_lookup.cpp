@@ -29,15 +29,24 @@
 
 namespace duckdb {
 
-NameMatch FindField(const LogicalType& type, std::string_view written,
-                    NameCase name_case) {
+NameMatch FindField(const LogicalType& type, std::string_view written) {
   if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::UNION) {
     return {};
   }
-  return FindName(StructType::GetChildTypes(type), written, name_case,
+  return FindName(StructType::GetChildTypes(type), written,
                   [](const auto& field) -> std::string_view {
                     return field.first;
                   });
+}
+
+bool EndsWithIgnoringCase(const QualifiedName& name,
+                          const QualifiedNameView& written) {
+  const auto is = [](std::string_view known, std::string_view part) {
+    return part.empty() || absl::EqualsIgnoreCase(known, part);
+  };
+  return is(name.name, written.name) && is(name.schema, written.schema) &&
+         is(name.place, written.place) &&
+         (!written.temporary || name.temporary);
 }
 
 std::vector<optional_idx> MatchFields(const LogicalType& known,
@@ -65,6 +74,34 @@ std::vector<optional_idx> MatchFields(const LogicalType& known,
   }
   for (const auto& match : index.Match(names)) {
     positions.push_back(match ? optional_idx{match.position} : optional_idx{});
+  }
+  return positions;
+}
+
+std::vector<idx_t> MatchNames(std::span<const std::string_view> wanted,
+                              std::span<const std::string_view> names) {
+  std::vector<idx_t> positions;
+  positions.reserve(wanted.size());
+  size_t next = 0;
+  for (const auto name : wanted) {
+    const auto position = FindNext(
+      names.size(), next, [&](size_t at) { return names[at] == name; });
+    if (position == DConstants::INVALID_INDEX) {
+      break;
+    }
+    positions.push_back(position);
+  }
+  if (positions.size() == wanted.size()) {
+    return positions;
+  }
+  NameIndex index;
+  index.Reserve(names.size());
+  for (size_t i = 0; i != names.size(); ++i) {
+    index.Add(Identifier{names[i]}, i);
+  }
+  positions.clear();
+  for (const auto& match : index.Match(wanted)) {
+    positions.push_back(match ? match.position : DConstants::INVALID_INDEX);
   }
   return positions;
 }
@@ -104,39 +141,37 @@ void NameIndex::AddFolded(const Identifier& name) {
   }
 }
 
-NameMatch NameIndex::Find(std::string_view written, NameCase name_case) const {
-  const auto exact = [&](std::string_view name) -> NameMatch {
-    const auto known = _positions.find(name);
-    if (known == _positions.end()) {
-      return {};
-    }
-    return {.name = known->first, .position = known->second, .found = true};
-  };
-  auto match = exact(written);
-  if (match || name_case == NameCase::Exact) {
+NameMatch NameIndex::FindExactly(std::string_view written) const {
+  const auto known = _positions.find(written);
+  if (known == _positions.end()) {
+    return {};
+  }
+  return {.name = known->first, .position = known->second, .found = true};
+}
+
+NameMatch NameIndex::Find(std::string_view written) const {
+  auto match = FindExactly(written);
+  if (match) {
     return match;
   }
   std::string lowered;
   if (HasCapital(written)) {
     lowered = absl::AsciiStrToLower(written);
     written = lowered;
-    match = exact(written);
-  }
-  if (match || _folded.empty()) {
-    return match;
+    match = FindExactly(written);
   }
   const auto folded = _folded.find(written);
   if (folded == _folded.end()) {
-    return {};
+    return match;
   }
-  if (folded->second.empty()) {
+  if (match || folded->second.empty()) {
     return {.is_ambiguous = true};
   }
-  return exact(folded->second);
+  return FindExactly(folded->second);
 }
 
 NameMatch NameIndex::FindListed(std::string_view written) const {
-  const auto match = Find(written, CaseOf(written));
+  const auto match = Find(written);
   if (match.is_ambiguous) {
     ThrowAmbiguousName(written);
   }
@@ -149,7 +184,7 @@ std::vector<NameMatch> NameIndex::Match(
   matches.reserve(names.size());
   irs::containers::FlatHashMap<std::string, size_t> spellings;
   for (const auto name : names) {
-    if (!matches.emplace_back(Find(name, NameCase::Exact))) {
+    if (!matches.emplace_back(FindExactly(name))) {
       ++spellings[absl::AsciiStrToLower(name)];
     }
   }
@@ -167,7 +202,7 @@ std::vector<NameMatch> NameIndex::Match(
                        spellings[absl::AsciiStrToLower(names[i])] != 1)) {
       continue;
     }
-    const auto match = Find(names[i], NameCase::Any);
+    const auto match = Find(names[i]);
     if (match && !taken.contains(match.position)) {
       matches[i] = match;
     }
@@ -197,6 +232,24 @@ void ThrowAmbiguousName(std::string_view written, QueryLocation location) {
                   ERR_HINT("Several names differ only in case. Write the one "
                            "you mean with quotes."),
                   CURSOR_POS(location.CursorPosition()));
+}
+
+void ThrowListedTwice(std::string_view column, std::string_view option) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+    ERR_MSG("Duplicate column \"", column, "\" in ", option));
+}
+
+void ThrowTwoMeanings(std::string_view written, std::string_view nearer,
+                      QueryLocation location) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+    ERR_MSG("column reference \"", written, "\" is ambiguous"),
+    ERR_DETAIL("It could refer to \"", nearer, "\", which is nearer, or to \"",
+               written, "\", which is written the same way."),
+    ERR_HINT("Write \"", nearer, "\" with quotes, or \"", written,
+             "\" with the name of its table or function."),
+    CURSOR_POS(location.CursorPosition()));
 }
 
 }  // namespace duckdb

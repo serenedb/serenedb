@@ -169,7 +169,7 @@ With two or more values, the word `row` can be left out. This query returns the 
 
 ### Updating the Schema
 
-[`ALTER TABLE`](../statements/alter-table.md) adds, drops and renames the fields of a struct column. Each change rewrites the stored values of the column, and an added field is `NULL` in every row. A dotted path such as `s.sub.field` names a field of a nested struct.
+[`ALTER TABLE`](../statements/alter-table.md) adds, drops and renames the fields of a struct column. Each change rewrites the stored values of the column, and an added field is `NULL` in every row. A dotted path such as `s.sub.field` names a field of a nested struct. Another field is another type of the column, so this fails while a [view uses the column](../statements/create-view.md#change-the-tables-behind-a-view).
 
 The examples use this table:
 

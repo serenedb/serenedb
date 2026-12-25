@@ -4,6 +4,7 @@
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"

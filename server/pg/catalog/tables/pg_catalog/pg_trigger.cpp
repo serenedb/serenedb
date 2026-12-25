@@ -111,12 +111,11 @@ class PgTrigger final : public SystemTableScan<kPgTriggerSql> {
     Col<"tgtype">([](const auto& row) { return TriggerType(row.trigger); }),
     Col<"tgenabled">(
       [](const auto& row) { return Tgenabled(row.trigger.firing); }),
-    Col<"tgattr">([](const auto& row, SystemScan& scan) {
+    Col<"tgattr">([](const auto& row) {
       return row.trigger.columns |
              std::views::transform(
-               [&context = scan.Context(),
-                &relation = row.relation](catalog::Oid column) {
-                 return AttnumOf(context, relation, column);
+               [&relation = row.relation](catalog::Oid column) {
+                 return AttnumOf(relation, column);
                });
     }),
     Col<"tgoldtable">([](const auto& row) {

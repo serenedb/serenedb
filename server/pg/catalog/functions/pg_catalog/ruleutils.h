@@ -28,8 +28,6 @@
 namespace sdb::pg {
 
 bool HasSqlBody(const catalog::FunctionDefinition& function);
-std::string BodyText(const catalog::Printer& printer,
-                     const catalog::FunctionDefinition& function);
 std::string SqlBodyText(const catalog::Printer& printer,
                         const catalog::FunctionDefinition& function);
 

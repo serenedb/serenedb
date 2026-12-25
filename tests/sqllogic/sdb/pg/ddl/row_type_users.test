@@ -1,5 +1,8 @@
-# A definition that has the row type of a table holds its columns, so the
-# columns can't change while a column, a type or a function uses the row type.
+# As any/pg/ddl/row_type_of_changed_table, for what only SereneDB allows or
+# refuses. Functions, views and types follow the row type of a table or a view, but
+# a value that is written for the old columns has to fit the new ones. A stored row
+# would have to be rewritten, so a column or an index that has one refuses every
+# change.
 
 statement ok
 CREATE TABLE rtu_t (a INT);
@@ -9,14 +12,12 @@ statement ok
 CREATE FUNCTION rtu_f(r rtu_t) RETURNS INT LANGUAGE sql RETURN (r).a;
 
 
-statement error
-ALTER TABLE rtu_t ADD COLUMN b INT;
-----
-db error: ERROR: cannot alter table "rtu_t" because function rtu_f(rtu_t) uses its row type
+statement ok
+ALTER TABLE rtu_t ADD COLUMN b INT DEFAULT 2;
 
 
 query
-SELECT rtu_f(ROW(3)::rtu_t) AS f;
+SELECT rtu_f(ROW(3, 4)::rtu_t) AS f;
 ----
 f
 3
@@ -26,12 +27,36 @@ statement ok
 DROP FUNCTION rtu_f;
 
 
+# A value for the row type.
 statement ok
-CREATE FUNCTION rtu_g() RETURNS rtu_t LANGUAGE sql RETURN ROW(1)::rtu_t;
+CREATE FUNCTION rtu_g() RETURNS rtu_t LANGUAGE sql RETURN ROW(1, 2)::rtu_t;
+
+
+statement ok
+ALTER TABLE rtu_t RENAME COLUMN a TO c;
+
+
+query
+SELECT * FROM rtu_g();
+----
+c	b
+1	2
 
 
 statement error
-ALTER TABLE rtu_t RENAME COLUMN a TO b;
+ALTER TABLE rtu_t ADD COLUMN d INT;
+----
+db error: ERROR: cannot alter table "rtu_t" because function rtu_g() does not fit it any more<slt:ignore>
+
+
+statement error
+ALTER TABLE rtu_t DROP COLUMN b;
+----
+db error: ERROR: cannot alter table "rtu_t" because function rtu_g() does not fit it any more<slt:ignore>
+
+
+statement error
+ALTER TABLE rtu_t ALTER COLUMN c TYPE BIGINT;
 ----
 db error: ERROR: cannot alter table "rtu_t" because function rtu_g() uses its row type
 
@@ -41,36 +66,147 @@ DROP FUNCTION rtu_g;
 
 
 statement ok
-CREATE TYPE rtu_ty AS (x rtu_t);
+CREATE VIEW rtu_r AS SELECT ROW(1, 2)::rtu_t AS r;
+
+
+statement ok
+ALTER TABLE rtu_t RENAME COLUMN c TO a;
+
+
+query
+SELECT (r).a, (r).b FROM rtu_r;
+----
+a	b
+1	2
+
+
+statement error
+ALTER TABLE rtu_t ADD COLUMN d INT;
+----
+db error: ERROR: cannot alter table "rtu_t" because view rtu_r does not fit it any more<slt:ignore>
 
 
 statement error
 ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
 ----
-db error: ERROR: cannot alter table "rtu_t" because type rtu_ty uses its row type
+db error: ERROR: cannot alter table "rtu_t" because rule _RETURN on view rtu_r uses its row type
+
+
+statement ok
+DROP VIEW rtu_r;
+
+
+# Values that fit whatever the columns are.
+statement ok
+CREATE VIEW rtu_n AS SELECT NULL::rtu_t AS r, 'rtu_t'::regtype AS type;
+
+
+statement ok
+ALTER TABLE rtu_t ADD COLUMN d INT;
+
+
+query
+SELECT (r).d IS NULL AS empty, type FROM rtu_n;
+----
+empty	type
+t	rtu_t
+
+
+statement ok
+ALTER TABLE rtu_t DROP COLUMN d;
+
+
+statement ok
+DROP VIEW rtu_n;
+
+
+# A default and a check of another table.
+statement ok
+CREATE TABLE rtu_d (x TEXT DEFAULT (ROW(1, 2)::rtu_t)::text);
+
+
+statement error
+ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter table "rtu_t" because default value for column x of table rtu_d uses its row type
+
+
+statement ok
+DROP TABLE rtu_d;
+
+
+statement ok
+CREATE TABLE rtu_d (x INT, CONSTRAINT rtu_c CHECK ((ROW(x, 2)::rtu_t).a > 0));
+
+
+statement error
+ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter table "rtu_t" because constraint rtu_c on table rtu_d uses its row type
+
+
+statement error
+ALTER TABLE rtu_t DROP COLUMN a;
+----
+db error: ERROR: cannot drop column a of table rtu_t because other objects depend on it
+DETAIL: constraint rtu_c on table rtu_d depends on column a of table rtu_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE rtu_d;
+
+
+# A type.
+statement ok
+CREATE TYPE rtu_ty AS (x rtu_t);
+
+
+statement ok
+ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
+
+
+query
+SELECT pg_typeof(((ROW(ROW(1, 2))::rtu_ty).x).a) AS type;
+----
+type
+bigint
 
 
 statement ok
 DROP TYPE rtu_ty;
 
 
+# A column.
 statement ok
 CREATE TABLE rtu_u (c rtu_t[]);
 
 
 statement error
-ALTER TABLE rtu_t DROP COLUMN a;
+ALTER TABLE rtu_t DROP COLUMN b;
+----
+db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
+
+
+statement error
+ALTER TABLE rtu_t ADD COLUMN d INT;
+----
+db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
+
+
+statement error
+ALTER TABLE rtu_t RENAME COLUMN a TO c;
 ----
 db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
 
 
 # The same columns are no change.
 statement ok
-CREATE OR REPLACE TABLE rtu_t (a INT);
+CREATE OR REPLACE TABLE rtu_t (a BIGINT, b INT);
 
 
 statement error
-CREATE OR REPLACE TABLE rtu_t (a INT, b INT);
+CREATE OR REPLACE TABLE rtu_t (a BIGINT);
 ----
 db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
 
@@ -79,13 +215,27 @@ statement ok
 DROP TABLE rtu_u;
 
 
-# A body that only names the type is no obstacle.
+# An index.
 statement ok
-CREATE FUNCTION rtu_body() RETURNS INT LANGUAGE sql AS 'SELECT count(*)::INT FROM rtu_t';
+CREATE TABLE rtu_x (id INT);
 
 
 statement ok
-ALTER TABLE rtu_t ADD COLUMN b INT;
+CREATE INDEX rtu_i ON rtu_x ((ROW(id, 1)::rtu_t));
+
+
+statement error
+ALTER TABLE rtu_t RENAME COLUMN a TO c;
+----
+db error: ERROR: cannot alter table "rtu_t" because index rtu_i uses its row type
+
+
+statement ok
+DROP TABLE rtu_x;
+
+
+statement ok
+ALTER TABLE rtu_t RENAME COLUMN a TO c;
 
 
 # The row type of a view.
@@ -116,6 +266,29 @@ SELECT c FROM rtu_w;
 ----
 c
 (1)
+
+
+statement ok
+DROP TABLE rtu_w;
+
+
+statement ok
+CREATE FUNCTION rtu_h() RETURNS SETOF rtu_v LANGUAGE sql AS 'SELECT * FROM rtu_v';
+
+
+statement ok
+CREATE OR REPLACE VIEW rtu_v AS SELECT 1 AS a, 2 AS b;
+
+
+statement ok
+ALTER VIEW rtu_v RENAME COLUMN b TO z;
+
+
+query
+SELECT * FROM rtu_h();
+----
+a	z
+1	2
 
 
 # Nothing is a member of itself.

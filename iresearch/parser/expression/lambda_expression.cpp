@@ -1,11 +1,13 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -24,62 +26,36 @@ const ColumnRefExpression &LambdaParameter(const ParsedExpression &expr) {
 	return expr.Cast<ColumnRefExpression>();
 }
 
-void RenameReferences(ParsedExpression &expr, const Identifier &from, const Identifier &to) {
+void RenameReferences(ParsedExpression &expr, std::vector<identifier_set_t> &parameters, const Identifier &from,
+                      const Identifier &to) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column = expr.Cast<ColumnRefExpression>();
-		if (!column.resolved && column.ColumnNames().front() == from) {
-			column.ColumnNamesMutable().front() = to;
-		}
-		return;
-	}
-	case ExpressionClass::LAMBDA:
-		if (expr.Cast<LambdaExpression>().ParameterNames().contains(from)) {
+		if (column.resolved) {
 			return;
 		}
-		break;
-	default:
-		break;
-	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](ParsedExpression &child) { RenameReferences(child, from, to); });
-}
-
-void SpellReferences(ParsedExpression &expr, const std::vector<std::string> &parameters,
-                     std::vector<identifier_set_t> &hidden) {
-	const auto spell = [&](Identifier &name) {
-		if (expr.CaseOfPart(0) == NameCase::Exact || LambdaExpression::IsLambdaParameter(hidden, name)) {
-			return;
-		}
-		if (const auto parameter = FindName(parameters, name, NameCase::Any)) {
-			name = Identifier(parameter.name);
-		}
-	};
-	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::COLUMN_REF:
-		if (auto &column = expr.Cast<ColumnRefExpression>(); !column.resolved) {
-			spell(column.ColumnNamesMutable().front());
+		auto &name = column.ColumnNamesMutable().front();
+		if (const auto *parameter = LambdaExpression::FindParameter(parameters, name); parameter && *parameter == from) {
+			name = to;
 		}
 		return;
-	case ExpressionClass::FUNCTION: {
-		auto &name = expr.Cast<FunctionExpression>().GetQualifiedNameMutable();
-		if (!name.schema.empty()) {
-			spell(name.place.empty() ? name.schema : name.place);
-		}
-		break;
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
-		hidden.push_back(lambda.ParameterNames());
-		SpellReferences(*lambda.RightMutable(), parameters, hidden);
-		hidden.pop_back();
+		auto names = lambda.ParameterNames();
+		if (names.contains(from)) {
+			return;
+		}
+		parameters.push_back(std::move(names));
+		RenameReferences(*lambda.RightMutable(), parameters, from, to);
+		parameters.pop_back();
 		return;
 	}
 	default:
 		break;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](ParsedExpression &child) { SpellReferences(child, parameters, hidden); });
+	    expr, [&](ParsedExpression &child) { RenameReferences(child, parameters, from, to); });
 }
 
 } // namespace
@@ -89,10 +65,6 @@ LambdaExpression::LambdaExpression() : ParsedExpression(ExpressionType::LAMBDA, 
 
 LambdaExpression::LambdaExpression(std::vector<std::string> named_parameters_p, std::unique_ptr<ParsedExpression> expr)
     : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA), expr(std::move(expr)) {
-	if (absl::c_any_of(named_parameters_p, HasCapital)) {
-		std::vector<identifier_set_t> hidden;
-		SpellReferences(*this->expr, named_parameters_p, hidden);
-	}
 	if (named_parameters_p.size() == 1) {
 		lhs = std::make_unique<ColumnRefExpression>(Identifier(named_parameters_p.back()));
 		return;
@@ -129,8 +101,9 @@ identifier_set_t LambdaExpression::ParameterNames() const {
 }
 
 void LambdaExpression::RenameParameter(const Identifier &from, const Identifier &to) {
-	RenameReferences(*lhs, from, to);
-	RenameReferences(*expr, from, to);
+	std::vector parameters {ParameterNames()};
+	RenameReferences(*expr, parameters, from, to);
+	RenameReferences(*lhs, parameters, from, to);
 }
 
 bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
@@ -140,12 +113,23 @@ bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &la
 
 bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
                                          const Identifier &parameter_name) {
-	for (const auto &level : lambda_params) {
-		if (level.find(parameter_name) != level.end()) {
-			return true;
+	return FindParameter(lambda_params, parameter_name) != nullptr;
+}
+
+const Identifier *LambdaExpression::FindParameter(const std::vector<identifier_set_t> &lambda_params,
+                                                  const Identifier &written) {
+	const Identifier *in_other_case = nullptr;
+	for (const auto &level : std::views::reverse(lambda_params)) {
+		if (const auto exact = level.find(written); exact != level.end()) {
+			return &*exact;
+		}
+		for (const auto &name : level) {
+			if (!in_other_case && absl::EqualsIgnoreCase(name, written)) {
+				in_other_case = &name;
+			}
 		}
 	}
-	return false;
+	return in_other_case;
 }
 
 std::string LambdaExpression::ToString() const {

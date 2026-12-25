@@ -816,12 +816,12 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form, each name without its schema where the `search_path` leads to it |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, a `RETURN` or `BEGIN ATOMIC` body in SereneDB's form. A macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, a `RETURN` or `BEGIN ATOMIC` body in SereneDB's form. A macro is printed as `CREATE MACRO` with its text as written |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
 | pg_get_function_arg_default        | Yes           |  |
-| pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a body given as a string, which `prosrc` shows |
+| pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a macro and a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
 | pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL`, or with `OWNED BY` |
@@ -925,17 +925,73 @@ Therefore, there are several instances where PostgreSQL throws an error while Se
 
 <SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_001" />
 
-### Case Sensitivity for Quoted Identifiers
+### Names in Another Case {#case-sensitivity-for-quoted-identifiers}
 
-PostgreSQL lowercases unquoted identifiers and keeps the case of quoted ones. A SereneDB server does the same, so the following command creates a table named `mytable`, and the query for `"MyTaBLe"` fails because quotes keep the case:
+Unquoted names fold to lowercase and quoted names keep their case, as in PostgreSQL. A query looks for the exact name first, in the same order as PostgreSQL. Where PostgreSQL then has an error, because nothing has this name, SereneDB looks again and ignores case:
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_005" />
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/names_other_case" />
 
-The rule works both ways: a table created with a quoted name is not found under an unquoted one.
+**Why:** files and other databases bring names such as `UserId`, and a query should find them without knowing how they are written. A query that works in PostgreSQL keeps its result, since the second look comes only where PostgreSQL fails.
 
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
+Statements that create, change or drop objects match only the exact name, as in PostgreSQL, so `DROP TABLE IF EXISTS users` never drops `"Users"`. [Names in queries](../sql/identifiers-and-keywords.md#columns-in-queries) has all the rules. `serenedb shell` follows them too.
 
-Columns are the exception. A query finds a column written without quotes whatever its case is, so `SELECT userid` reads the column `UserId` of a file or of a table, where PostgreSQL needs the quotes. A column in lowercase goes first, as in PostgreSQL. In a subquery, `userid` means a column `UserId` of its own `FROM` clause before a column `userid` of the outer query. See [Columns in queries](../sql/identifiers-and-keywords.md#columns-in-queries). `serenedb shell` follows the same rules.
+### Names with Two Meanings {#names-with-two-meanings}
+
+One kind of query works in PostgreSQL and is an error in SereneDB: the exact name belongs to an outer query or is a parameter, and a column of the query itself differs from it only in case. Here PostgreSQL takes the `id` of `orders`, so the condition is true for every order:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/names_two_meanings" />
+
+**Why:** either `id` could be meant. A wrong guess changes the result without a message, here it would delete all orders. The name of the table or the exact name of the column makes the query clear, and then it means the same in PostgreSQL.
+
+### The Word `user`
+
+`user` is the column of that name where the query has one, and the current role otherwise. PostgreSQL always takes the role, and a column `user` needs quotes there:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/word_user" />
+
+**Why:** `user` is a usual column in files and logs, and the role in its place would be a wrong result without an error. `current_user`, `session_user`, `current_date` and the other words of this kind are always functions, as in PostgreSQL.
+
+### Aliases of the `SELECT` List
+
+`WHERE`, `GROUP BY`, `HAVING` and the later items of the `SELECT` list can use an alias of the `SELECT` list, where PostgreSQL has an error or knows it only in `GROUP BY` and `ORDER BY`. A column of the same name goes first, so a query that works in PostgreSQL keeps its result:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/select_aliases" />
+
+**Why:** an expression doesn't have to be written twice.
+
+### Repeated Column Names
+
+`CREATE TABLE ... AS` and `CREATE VIEW` number the names that a query repeats. PostgreSQL has the error `column "id" specified more than once`:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/repeated_names" />
+
+**Why:** the result of a join can be saved without listing its columns.
+
+### Long Names
+
+A name keeps all its characters. PostgreSQL cuts it after 63 bytes. **Why:** the columns of files can have longer names, and two of them that begin alike stay two columns.
+
+### Other Databases and Foreign Servers
+
+- **A query can use tables of other databases:** `SELECT * FROM shop.public.orders`. PostgreSQL has the error `cross-database references are not implemented`. **Why:** one query can join them, and no data has to be copied between databases. [`USE`](../sql/statements/use.md) changes the current database of a session, where PostgreSQL needs a new connection. Both need the `CONNECT` privilege on the database.
+- **A foreign server belongs to the instance, and its tables have names:** `SELECT * FROM crm.public.users` after `CREATE SERVER crm`. In PostgreSQL, a server belongs to one database, and each of its tables needs a foreign table first. **Why:** `crm.public.users` means the same in every database, and there are no copies of table definitions that become outdated. In return, databases and servers share one set of names. [Differences of `CREATE SERVER`](../sql/statements/create-server.md#differences-from-postgresql) has the details.
+- **`ATTACH` makes a server for one session**, which PostgreSQL doesn't have. **Why:** a look into another database needs no permanent object and no privileges for others.
+
+### Temporary Functions
+
+A temporary function or macro can be called by its name alone. PostgreSQL needs `pg_temp.` before it:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/temporary_function" />
+
+**Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
+
+### Conflicts Are Errors, Not Waits
+
+When two transactions change the same row or the same object, the second one fails with SQLSTATE `40001`, and the client runs it again. PostgreSQL makes it wait for the end of the first one. **Why:** a transaction never waits for the lock of another one. A long query can't hold up an `ALTER TABLE` and everything behind it, and deadlocks don't exist. [Isolation level](../sql/statements/transactions.md#isolation-level) lists what conflicts.
+
+### `CREATE DATABASE` in Transactions
+
+`CREATE DATABASE` can run in a transaction and be rolled back like any other DDL. PostgreSQL refuses it inside of a transaction block. **Why:** a script that sets up a database with its tables either succeeds or leaves nothing behind.
 
 <a id="using-double-equality-sign-for-comparison"></a>
 

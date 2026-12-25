@@ -30,6 +30,7 @@
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/search_path.h"
@@ -383,7 +384,8 @@ void Binder::Call(const Object& routine, uint32_t node) {
   if (auto recorder = GetRecorder()) {
     recorder->Found(node, routine);
   }
-  if (IsCreated(routine)) {
+  if (IsCreated(routine) &&
+      routine.As<sdb::catalog::FunctionDefinition>().result.empty()) {
     throw ParameterNotResolvedException{};
   }
 }
@@ -546,9 +548,14 @@ void Binder::NoteRead(const Binding& binding, column_t column,
     return;
   }
   NoteRead(binding, column);
-  if (binding.GetRelation() && column < VIRTUAL_COLUMN_START) {
-    recorder->Column(written.node, binding.SourceOf(column).column, fields);
+  const auto* relation = binding.GetRelation();
+  if (!relation || column >= VIRTUAL_COLUMN_START) {
+    return;
   }
+  const auto* local = std::get_if<sdb::catalog::LocalRelation>(relation);
+  recorder->Column(
+    written.node,
+    local && local->directory ? 0 : binding.SourceOf(column).column, fields);
 }
 
 void Binder::NotePositions(const Binding& binding, idx_t count) {
@@ -585,6 +592,14 @@ void Binder::NotePositions(std::span<const ColumnSource> sources,
 void Binder::NoteStar(const Binding& binding) {
   if (auto recorder = GetRecorder()) {
     recorder->Star(binding.node);
+  }
+}
+
+void Binder::NoteStar(const ParsedExpression& star, const LogicalType& value) {
+  auto recorder = GetRecorder();
+  if (recorder && star.node != 0 && value.id() == LogicalTypeId::STRUCT) {
+    recorder->StarOfValue(star.node, value,
+                          sdb::catalog::ColumnsOfRow(View(), value));
   }
 }
 

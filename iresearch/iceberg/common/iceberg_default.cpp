@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/name_lookup.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/scalar/struct_functions.hpp>
 #include <iresearch/iceberg/core/metadata/schema/iceberg_type.hpp>
@@ -45,14 +46,11 @@ bool HoldsOnlyNull(LogicalTypeId type) noexcept {
          type == LogicalTypeId::GEOMETRY;
 }
 
-const duckdb::LogicalType* FindField(const duckdb::LogicalType& type,
-                                     std::string_view name) {
-  for (const auto& [field, child] : duckdb::StructType::GetChildTypes(type)) {
-    if (field == name) {
-      return &child;
-    }
-  }
-  return nullptr;
+const duckdb::LogicalType* TypeOfField(const duckdb::LogicalType& type,
+                                       std::string_view name) {
+  const auto field = duckdb::FindField(type, name);
+  return field ? &duckdb::StructType::GetChildType(type, field.position)
+               : nullptr;
 }
 
 duckdb::Value MappingOf(const duckdb::LogicalType& given) {
@@ -71,7 +69,7 @@ duckdb::Value MappingOf(const duckdb::LogicalType& given) {
 bool HasDefaultFor(const duckdb::LogicalType& given,
                    const duckdb::IcebergColumnDefinition& column) {
   return absl::c_any_of(column.GetChildren(), [&](const auto& child) {
-    const auto* field = FindField(given, child->name);
+    const auto* field = TypeOfField(given, child->name);
     if (!field) {
       return !child->GetWriteDefault().IsNull();
     }
@@ -91,8 +89,15 @@ duckdb::LogicalType WithTypesOf(const duckdb::LogicalType& given,
   duckdb::child_list_t<duckdb::LogicalType> fields;
   fields.reserve(children.size());
   for (const auto& [name, child] : children) {
-    const auto* field = FindField(type, name.GetIdentifierName());
-    fields.emplace_back(name, field ? WithTypesOf(child, *field) : child);
+    const auto field = duckdb::FindField(type, name.GetIdentifierName());
+    if (!field) {
+      fields.emplace_back(name, child);
+      continue;
+    }
+    fields.emplace_back(
+      duckdb::Identifier{field.name},
+      WithTypesOf(child,
+                  duckdb::StructType::GetChildType(type, field.position)));
   }
   return duckdb::LogicalType::STRUCT(std::move(fields));
 }
@@ -101,7 +106,7 @@ duckdb::Value MissingIn(const duckdb::LogicalType& given,
                         const duckdb::IcebergColumnDefinition& column) {
   duckdb::child_list_t<duckdb::Value> missing;
   for (const auto& child : column.GetChildren()) {
-    const auto* field = FindField(given, child->name);
+    const auto* field = TypeOfField(given, child->name);
     auto value = [&] {
       if (!field) {
         return child->GetWriteDefault();

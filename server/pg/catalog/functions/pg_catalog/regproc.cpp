@@ -911,7 +911,7 @@ Proc ProcOf(const Object& function) {
   for (const auto& parameter :
        function.As<catalog::FunctionDefinition>().parameters) {
     if (parameter.IsInput()) {
-      proc.own_types.push_back(TypeOidOf(parameter));
+      proc.own_types.push_back(ParameterTypeOid(parameter));
     }
   }
   return proc;

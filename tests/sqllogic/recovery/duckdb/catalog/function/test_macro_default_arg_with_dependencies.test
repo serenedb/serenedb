@@ -56,8 +56,9 @@ create macro my_macro2(a := i) as (
 );
 
 # to test the dependencies we create this macro instead
+# serened's macro is a text that depends on nothing, a function with RETURN depends on what it names
 statement ok
-create macro my_macro2(i := 42) as (
+create function my_macro2(i int default 42) returns int return (
     select min(a) + i from integers
 );
 

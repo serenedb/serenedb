@@ -409,14 +409,10 @@ void Transaction::Commitment::CheckUses(const Changes& changes,
                                         bool own_definition) const {
   const auto uses = UsesOf(object);
   const auto is_used = [&](const Broken& broken) {
-    auto use = absl::c_lower_bound(uses, Use{.referenced = broken.referenced});
-    while (use != uses.end() && use->referenced == broken.referenced) {
-      if (Breaks(broken, object, use->part)) {
-        return true;
-      }
-      ++use;
-    }
-    return false;
+    const auto use =
+      absl::c_lower_bound(uses, Use{.referenced = broken.referenced});
+    return use != uses.end() && use->referenced == broken.referenced &&
+           Breaks(broken, object.header.kind);
   };
   Oids compared;
   for (const auto& use : uses) {
@@ -444,8 +440,7 @@ void Transaction::Commitment::CheckUsers(const Changes& changes,
   changes.own->ForEachReference(
     broken.referenced, [&](const ReferenceKey& key) { seen.push_back(key); });
   after.ForEachReference(broken.referenced, [&](const ReferenceKey& key) {
-    if (!absl::c_binary_search(seen, key) &&
-        Breaks(broken, *after.Find(key.object), key.part)) {
+    if (!absl::c_binary_search(seen, key) && Breaks(broken, key.kind)) {
       Lose(was);
     }
   });

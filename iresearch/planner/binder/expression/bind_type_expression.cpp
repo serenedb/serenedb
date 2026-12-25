@@ -71,21 +71,22 @@ void VisitTypes(ParsedExpression& expression, const Visit& visit) {
 
 BindResult ExpressionBinder::BindExpression(TypeExpression& type, idx_t) {
   auto result = std::make_unique<BoundConstantExpression>(
-    Value::TYPE(binder.BindLogicalType(type)));
+    Value::TYPE(binder.BindLogicalType(type, true)));
   result->SetQueryLocation(type.GetQueryLocation());
   return BindResult{std::move(result)};
 }
 
-LogicalType Binder::BindLogicalType(const TypeExpression& type) {
+LogicalType Binder::BindLogicalType(const TypeExpression& type,
+                                    bool any_case) {
   StackDepth::Check();
   if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
     return type.GetBoundType();
   }
   const auto location = type.GetQueryLocation();
   const auto& object = GetObject(NameSet::Types, type.GetQualifiedName(),
-                                 type.reference, location);
+                                 type.reference, location, any_case);
   if (auto recorder = GetRecorder()) {
-    recorder->Found(type.node, object);
+    recorder->Found(type.node, object, ReferenceToType(object));
   }
   std::vector<TypeArgument> arguments;
   arguments.reserve(type.GetChildren().size());
@@ -93,9 +94,9 @@ LogicalType Binder::BindLogicalType(const TypeExpression& type) {
     const auto& name = child->GetAlias().GetIdentifierName();
     const auto child_location = child->GetQueryLocation();
     if (child->GetExpressionClass() == ExpressionClass::TYPE) {
-      arguments.emplace_back(name,
-                             BindLogicalType(child->Cast<TypeExpression>()),
-                             child_location);
+      arguments.emplace_back(
+        name, BindLogicalType(child->Cast<TypeExpression>(), any_case),
+        child_location);
       continue;
     }
     const auto what =
@@ -158,8 +159,8 @@ LogicalType Binder::GetNamedType(std::string_view text) {
     } else if (auto recorder = GetRecorder()) {
       const auto& object =
         GetObject(NameSet::Types, part.GetQualifiedName(), {}, {});
-      recorder->Mark(constant->node, object, object.header.oid);
-      part.reference = ReferenceTo(object);
+      part.reference = ReferenceToType(object);
+      recorder->Mark(constant->node, object, part.reference.oid);
     }
   });
   return BindLogicalType(*tree);

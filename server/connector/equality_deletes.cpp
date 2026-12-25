@@ -327,8 +327,6 @@ std::optional<std::unique_ptr<ParsedExpression>> RowsDeletedByValue(
   using Names = std::vector<std::string_view>;
   const auto shown = SourceColumnsOf(
     source,
-    columns | std::views::transform(&ViewColumn::name) |
-      std::ranges::to<Names>(),
     observe.GlobalColumns() |
       std::views::transform(&duckdb::MultiFileColumnDefinition::name) |
       std::ranges::to<Names>());

@@ -266,6 +266,32 @@ BEGIN;
 
 connection s1
 statement ok
+CREATE VIEW ccn_rv AS SELECT (ROW(1)::ccn_r)::text AS r;
+
+
+connection s2
+statement ok
+ALTER TABLE ccn_r ADD COLUMN b INTEGER;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_r"
+
+
+statement ok
+ALTER TABLE ccn_r DROP COLUMN b;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
 CREATE TABLE ccn_rs(r ccn_r);
 
 

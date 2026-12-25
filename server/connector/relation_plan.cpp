@@ -528,18 +528,8 @@ std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
         if (const auto* table = TableOf(local)) {
           return TableColumns(table->columns, table->constraints);
         }
-        const auto of_view =
-          duckdb::Binder::ColumnsOfView(context, HostOf(local));
-        auto columns = ColumnsInOrder(of_view);
-        if (const auto* index = local.object->If<catalog::IndexDefinition>()) {
-          IndexedViewColumns indexed{*index, of_view};
-          for (size_t i = 0; i != columns.size(); ++i) {
-            const auto column = indexed.At(i);
-            columns[i].storage = column.number;
-            columns[i].type = &column.type;
-          }
-        }
-        return columns;
+        return ColumnsInOrder(
+          duckdb::Binder::ColumnsOfView(context, HostOf(local)));
       },
       [](const RemoteRelation& remote) {
         return ColumnsInOrder(std::span{remote.object->columns});

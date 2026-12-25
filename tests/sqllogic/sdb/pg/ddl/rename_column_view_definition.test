@@ -73,7 +73,7 @@ rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (rcv_t INNER JOIN rcv_u ON 
 rcv_qualify	SELECT a2 AS a FROM rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
 rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
 rcv_scalar	SELECT (SELECT max(a2) FROM rcv_t) AS m;
-rcv_star	SELECT rcv_t.* FROM rcv_t;
+rcv_star	SELECT rcv_t.* FROM (SELECT a2 AS a, b FROM rcv_t) AS rcv_t;
 rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM rcv_t) AS s;
 rcv_union	(SELECT a2 AS a FROM rcv_t) UNION ALL (SELECT 5 AS a);
 
@@ -136,11 +136,12 @@ m
 2
 
 
-# A star means the columns of now, under their names of now.
+# A star means the columns of the day when the view was made, under their names of
+# that day.
 query
-SELECT a2, b FROM rcv_star ORDER BY a2;
+SELECT * FROM rcv_star ORDER BY a;
 ----
-a2	b
+a	b
 1	10
 2	20
 
@@ -160,12 +161,11 @@ a
 2
 
 
-query
-SELECT a FROM rcv_macro() ORDER BY a;
+# A macro looks its names up at every call.
+statement error
+SELECT a FROM rcv_macro();
 ----
-a
-1
-2
+db error: ERROR: column "a" does not exist<slt:ignore>
 
 
 statement error
@@ -179,9 +179,9 @@ view rcv_join depends on column a2 of table rcv_t
 view rcv_subquery depends on column a2 of table rcv_t
 view rcv_function depends on column a2 of table rcv_t
 view rcv_scalar depends on column a2 of table rcv_t
+view rcv_star depends on column a2 of table rcv_t
 view rcv_grouped depends on column a2 of table rcv_t
 view rcv_qualify depends on column a2 of table rcv_t
-function rcv_macro() depends on column a2 of table rcv_t
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -190,22 +190,10 @@ ALTER TABLE rcv_t DROP COLUMN a2 CASCADE;
 
 
 query
-SELECT viewname FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'rcv%';
+SELECT count(*) AS views FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'rcv%';
 ----
-viewname
-rcv_star
-
-
-query
-SELECT * FROM rcv_star ORDER BY b;
-----
-b
-10
-20
-
-
-statement ok
-DROP VIEW rcv_star;
+views
+0
 
 
 query

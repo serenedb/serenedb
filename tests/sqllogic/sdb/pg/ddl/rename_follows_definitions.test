@@ -91,7 +91,7 @@ CREATE VIEW rfd_next AS SELECT nextval('rfd_seq') AS a, nextval(NULL) AS b;
 
 
 statement ok
-CREATE MACRO rfd_bump(x := 10) AS TABLE SELECT x + nextval('rfd_seq') AS bumped;
+CREATE FUNCTION rfd_bump(x int DEFAULT 10) RETURNS TABLE (bumped bigint) BEGIN ATOMIC SELECT x + nextval('rfd_seq'); END;
 
 
 statement ok

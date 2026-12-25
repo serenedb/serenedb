@@ -232,13 +232,13 @@ statement ok
 CREATE TABLE ndb.public.nsrc(i INTEGER);
 
 statement ok
-CREATE MACRO ndb.public.nm(x INTEGER) AS (SELECT count(*) FROM ndb.public.nsrc), (x VARCHAR) AS x, (x DATE) AS 42;
+CREATE FUNCTION ndb.public.nm(x INTEGER) RETURNS bigint RETURN (SELECT count(*) FROM ndb.public.nsrc), (x VARCHAR) RETURNS text RETURN x, (x DATE) RETURNS int RETURN 42;
 
 statement ok
 CHECKPOINT ndb;
 
 statement ok
-DROP MACRO ndb.public.nm(VARCHAR);
+DROP FUNCTION ndb.public.nm(VARCHAR);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

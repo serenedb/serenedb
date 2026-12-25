@@ -1,0 +1,294 @@
+# The row type of a table follows its columns: functions, views and types that use
+# it don't stand in the way when the table changes. Only a column of another table
+# does, because it stores rows of the type.
+
+statement ok
+CREATE TABLE rct_t (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO rct_t VALUES (1, 'x');
+
+
+statement ok
+CREATE FUNCTION rct_rows() RETURNS SETOF rct_t LANGUAGE sql AS 'SELECT * FROM rct_t';
+
+
+statement ok
+CREATE FUNCTION rct_one() RETURNS rct_t LANGUAGE sql AS 'SELECT * FROM rct_t LIMIT 1';
+
+
+statement ok
+CREATE FUNCTION rct_atomic() RETURNS SETOF rct_t LANGUAGE sql BEGIN ATOMIC SELECT * FROM rct_t; END;
+
+
+statement ok
+CREATE FUNCTION rct_tree(r rct_t) RETURNS INT LANGUAGE sql RETURN (r).a;
+
+
+statement ok
+CREATE VIEW rct_v AS SELECT r.a, r.b FROM rct_rows() r;
+
+
+statement ok
+CREATE TYPE rct_wrap AS (r rct_t);
+
+
+# A new column.
+statement ok
+ALTER TABLE rct_t ADD COLUMN c INT;
+
+
+statement ok
+UPDATE rct_t SET c = 7;
+
+
+query
+SELECT * FROM rct_rows();
+----
+a	b	c
+1	x	7
+
+
+query
+SELECT * FROM rct_one();
+----
+a	b	c
+1	x	7
+
+
+query
+SELECT * FROM rct_v;
+----
+a	b
+1	x
+
+
+query
+SELECT rct_tree(t) AS a, rct_tree(ROW(5, 'y', 6)::rct_t) AS b FROM rct_t t;
+----
+a	b
+1	5
+
+
+statement ok
+CREATE FUNCTION rct_wrapped(w rct_wrap) RETURNS INT LANGUAGE sql AS 'SELECT ((w).r).c';
+
+
+query
+SELECT rct_wrapped(ROW(ROW(5, 'y', 6))::rct_wrap) AS c;
+----
+c
+6
+
+
+# The star of this body has the columns of the day when the function was made.
+statement error (return type mismatch in function declared to return rct_t|has 2 columns available but 3 columns specified)
+SELECT * FROM rct_atomic();
+
+
+statement ok
+CREATE OR REPLACE FUNCTION rct_atomic() RETURNS SETOF rct_t LANGUAGE sql BEGIN ATOMIC SELECT * FROM rct_t; END;
+
+
+query
+SELECT * FROM rct_atomic();
+----
+a	b	c
+1	x	7
+
+
+# Another name.
+statement ok
+ALTER TABLE rct_t RENAME COLUMN a TO n;
+
+
+query
+SELECT * FROM rct_rows();
+----
+n	b	c
+1	x	7
+
+
+query
+SELECT * FROM rct_atomic();
+----
+n	b	c
+1	x	7
+
+
+query
+SELECT * FROM rct_v;
+----
+a	b
+1	x
+
+
+query
+SELECT rct_tree(t) AS a FROM rct_t t;
+----
+a
+1
+
+
+# What reads a column through the row type counts as its user.
+statement error
+ALTER TABLE rct_t ALTER COLUMN b TYPE INT USING length(b);
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view rct_v depends on column "b"
+
+
+statement error
+ALTER TABLE rct_t DROP COLUMN b;
+----
+db error: ERROR: cannot drop column b of table rct_t because other objects depend on it
+DETAIL: function rct_atomic() depends on column b of table rct_t
+view rct_v depends on column b of table rct_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP FUNCTION rct_atomic();
+
+
+statement ok
+DROP VIEW rct_v;
+
+
+# A column less.
+statement ok
+ALTER TABLE rct_t DROP COLUMN b;
+
+
+query
+SELECT * FROM rct_rows();
+----
+n	c
+1	7
+
+
+query
+SELECT rct_tree(ROW(5, 6)::rct_t) AS n, rct_wrapped(ROW(ROW(5, 6))::rct_wrap) AS c;
+----
+n	c
+5	6
+
+
+statement error
+ALTER TABLE rct_t ALTER COLUMN n TYPE BIGINT;
+----
+db error: ERROR: cannot alter type of a column used by a function or procedure
+DETAIL: function rct_tree(rct_t) depends on column "n"
+
+
+statement error
+ALTER TABLE rct_t DROP COLUMN n;
+----
+db error: ERROR: cannot drop column n of table rct_t because other objects depend on it
+DETAIL: function rct_tree(rct_t) depends on column n of table rct_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP FUNCTION rct_tree(rct_t);
+
+
+# Another type.
+statement ok
+ALTER TABLE rct_t ALTER COLUMN c TYPE TEXT;
+
+
+query
+SELECT n, c, pg_typeof(c) AS type FROM rct_rows();
+----
+n	c	type
+1	7	text
+
+
+# A column of another table stores rows of the type.
+statement ok
+CREATE TABLE rct_u (r rct_t);
+
+
+statement ok
+INSERT INTO rct_u VALUES (ROW(1, 'x'));
+
+
+statement error
+ALTER TABLE rct_t ALTER COLUMN n TYPE BIGINT;
+----
+db error: ERROR: cannot alter table "rct_t" because column "rct_u.r" uses its row type
+
+
+statement error
+ALTER TABLE rct_t ADD COLUMN d INT DEFAULT 5;
+----
+db error: ERROR: cannot alter table "rct_t" because column "rct_u.r" uses its row type
+
+
+# PostgreSQL reads the stored rows with a NULL more, SereneDB would have to rewrite
+# them.
+onlyif postgres
+statement ok
+ALTER TABLE rct_t ADD COLUMN d INT;
+
+
+onlyif postgres
+statement ok
+ALTER TABLE rct_t DROP COLUMN d;
+
+
+skipif postgres
+statement error
+ALTER TABLE rct_t ADD COLUMN d INT;
+----
+db error: ERROR: cannot alter table "rct_t" because column "rct_u.r" uses its row type
+
+
+query
+SELECT r FROM rct_u;
+----
+r
+(1,x)
+
+
+statement ok
+DROP TABLE rct_u;
+
+
+# Also inside of another type.
+statement ok
+CREATE TABLE rct_w (w rct_wrap[]);
+
+
+statement error
+ALTER TABLE rct_t ALTER COLUMN n TYPE BIGINT;
+----
+db error: ERROR: cannot alter table "rct_t" because column "rct_w.w" uses its row type
+
+
+statement ok
+DROP TABLE rct_w;
+
+
+statement ok
+ALTER TABLE rct_t ALTER COLUMN n TYPE BIGINT;
+
+
+query
+SELECT n, c, pg_typeof(n) AS type FROM rct_rows();
+----
+n	c	type
+1	7	bigint
+
+
+statement ok
+DROP TABLE rct_t CASCADE;
+
+
+query
+SELECT count(*) AS functions FROM pg_proc WHERE proname IN ('rct_rows', 'rct_one');
+----
+functions
+0

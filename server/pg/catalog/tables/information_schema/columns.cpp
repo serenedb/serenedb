@@ -350,7 +350,8 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     }
     const auto schema = SchemaNameOf(object);
     int32_t position = 0;
-    for (const auto& column : ViewColumns(Context(), object)) {
+    for (const auto& column :
+         duckdb::Binder::ColumnsOfView(Context(), object)) {
       ++position;
       if (SeesColumn(object, column.oid)) {
         Emit<kViewColumn>({.database = _database,

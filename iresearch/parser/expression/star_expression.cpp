@@ -53,7 +53,7 @@ std::string StarExpression::ToString() const {
 }
 
 void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
-  for (const auto& [written, name] : listed) {
+  for (const auto& [written, found] : listed) {
     const auto move = [&](auto& list, const auto& from, auto to,
                           std::string_view noun) {
       const auto entry = list.find(from);
@@ -64,16 +64,15 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
       list.erase(entry);
       if (!list.try_emplace(std::move(to), std::move(value)).second) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("Duplicate entry \"", name, "\" in ", noun,
-                                " list"));
+                        ERR_MSG("Duplicate entry \"", found.column, "\" in ",
+                                noun, " list"));
       }
     };
     if (exclude_list.erase(written) != 0) {
-      exclude_list.emplace(written.table, name);
+      exclude_list.insert(found);
     }
-    move(replace_list, written.column, name, "REPLACE");
-    move(rename_list, written, QualifiedColumnName{written.table, name},
-         "RENAME");
+    move(replace_list, written.column, found.column, "REPLACE");
+    move(rename_list, written, found, "RENAME");
   }
 }
 

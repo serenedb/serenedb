@@ -72,36 +72,30 @@ SELECT * FROM a JOIN b USING (hello)
 ----
 1	2	3
 
-# a name with capitals matches only its own case in serened, so a has no column "HELLO" (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 SELECT * FROM a JOIN b USING (hello, "HELLO");
 ----
-db error: ERROR: Column "HELLO" does not exist on left side of join!
-
+1	2	3
 
 query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello)
 ----
 1	2	3	4
 
-# as above, and c has only "hEllO"
-statement error
+query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING ("HELLO")
 ----
-db error: ERROR: Column "HELLO" does not exist on right side of join!
-
+1	2	3	4
 
 query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello) JOIN d USING (hello)
 ----
 1	2	3	4	5
 
-# as above, and a has only "hello"
-statement error
+query
 SELECT * FROM a JOIN b USING ("HELLO") JOIN c USING ("HeLLo") JOIN d USING (hello)
 ----
-db error: ERROR: Column "HELLO" does not exist on left side of join!
-
+1	2	3	4	5
 
 # full outer join
 query

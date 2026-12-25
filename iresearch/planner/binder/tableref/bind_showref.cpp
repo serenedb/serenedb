@@ -152,17 +152,19 @@ std::unique_ptr<QueryNode> ShowSetting(const Identifier& name) {
 
 std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
                            const ShowRef& ref) {
-  const sdb::catalog::Asked asked{
-    .name = ref.name,
-    .location = ref.query_location,
+  using enum sdb::catalog::NameSet;
+  const auto name_of = [&](sdb::catalog::NameSet set,
+                           const QualifiedName& name) -> std::string_view {
+    const auto& object = lookup.Get(
+      set,
+      {.name = name, .location = ref.query_location, .any_case = true});
+    return object.header.name;
   };
   if (ref.name.place.empty()) {
-    return ShowTablesQuery(
-      lookup.Get(sdb::catalog::NameSet::Places, asked).header.name);
+    return ShowTablesQuery(name_of(Places, ref.name));
   }
-  return ShowTablesQuery(
-    ref.name.place,
-    lookup.Get(sdb::catalog::NameSet::Schemas, asked).header.name);
+  const auto schema = name_of(Schemas, ref.name);
+  return ShowTablesQuery(name_of(Places, ref.name.place), schema);
 }
 
 std::string ListingOf(const sdb::catalog::Lookup& lookup, const ShowRef& ref) {

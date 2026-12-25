@@ -111,8 +111,7 @@ std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
       return absl::StrCat(
         "index ", NameOfPart(names, object, NameSet::Relations, key->name));
     }
-  } else if (const auto column = CurrentColumnName(names.View(), object, part);
-             !column.empty()) {
+  } else if (const auto column = NameOfColumn(object, part); !column.empty()) {
     return DescribeColumn(names, object, column);
   }
   return absl::StrCat(
@@ -171,6 +170,24 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
 
 std::string DescribeDependent(const Lookup& names, const Object& dependent) {
   return names.Sees(dependent) ? Describe(names, dependent) : OtherObjects(1);
+}
+
+std::string DescribeDefinition(const Lookup& names, const Object& dependent,
+                               Oid part) {
+  if (!names.Sees(dependent)) {
+    return OtherObjects(1);
+  }
+  const auto kind = dependent.header.kind;
+  const bool has_parts = kind == Kind::Table || kind == Kind::Type;
+  const auto described = Describe(names, dependent, has_parts ? part : 0);
+  if (kind == Kind::View) {
+    return absl::StrCat("rule _RETURN on ", described);
+  }
+  const auto* table = dependent.If<TableDefinition>();
+  const auto* column = table ? ColumnOf(*table, part) : nullptr;
+  return column && column->content == Column::Content::Default
+           ? absl::StrCat("default value for ", described)
+           : described;
 }
 
 std::string OtherObjects(size_t count) {

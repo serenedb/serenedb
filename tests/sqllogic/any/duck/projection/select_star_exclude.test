@@ -29,16 +29,10 @@ SELECT * EXCLUDE (j) FROM integers
 1	3
 
 # case insensitive exclude
-onlyif duckdb
 query
 SELECT * EXCLUDE ("J") FROM integers
 ----
 1	3
-
-# SereneDB matches a quoted name exactly, as PostgreSQL does
-skipif duckdb
-statement error Column "J" in EXCLUDE list not found in FROM clause
-SELECT * EXCLUDE ("J") FROM integers
 
 # no columns remaining...
 statement error
@@ -192,15 +186,10 @@ SELECT * EXCEPT (j) FROM integers
 1	3
 
 # case insensitive EXCEPT
-onlyif duckdb
 query
 SELECT * EXCEPT ("J") FROM integers
 ----
 1	3
-
-skipif duckdb
-statement error Column "J" in EXCLUDE list not found in FROM clause
-SELECT * EXCEPT ("J") FROM integers
 
 # no columns remaining...
 statement error

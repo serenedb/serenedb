@@ -136,7 +136,7 @@ std::vector<TriggerEventType> EventsOf(const QueryNode& node) {
 bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
   const auto is_in = [&](std::span<const Identifier> names) {
     return absl::c_any_of(names, [&](const Identifier& name) {
-      const auto written = target.Find(name, CaseOf(name));
+      const auto written = target.Find(name);
       return written && target.columns[*written].oid == column;
     });
   };
@@ -272,11 +272,9 @@ std::unique_ptr<Binding> RowOf(const TriggerDefinition& trigger,
                                const SeenRelation& rows, TableIndex index) {
   const std::string_view name =
     trigger.events.front() == TriggerEventType::DELETE_EVENT ? "old" : "new";
-  auto row = std::make_unique<Binding>(BindingType::BASE, Identifier{name},
-                                       TypesOf(columns),
-                                       ListedNames(rows, columns, {}), index);
-  row->star_is_list = true;
-  return row;
+  return std::make_unique<Binding>(BindingType::BASE, Identifier{name},
+                                   TypesOf(columns),
+                                   ListedNames(rows, columns, {}), index);
 }
 
 bool AnyOperator(const LogicalOperator& op,

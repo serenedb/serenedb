@@ -83,8 +83,7 @@ SideColumn FindSide(BindContext& scope, const Identifier& name,
   }
   const auto tables = scope.GetMatchingBindings(name);
   if (tables.empty()) {
-    if (const auto other = scope.OtherSpelling(
-          {.name = name, .name_case = CaseOf(name)}, {});
+    if (const auto other = scope.OtherSpelling({.name = name}, {});
         !other.empty()) {
       return FindSide(scope, other, side);
     }
@@ -136,7 +135,7 @@ class NaturalSide final {
   explicit NaturalSide(BindContext& scope) {
     for (const auto& table : scope.GetBindingsList()) {
       for (idx_t i = 0; i < table->GetColumnCount(); ++i) {
-        if (!table->ShownByStar(i)) {
+        if (table->IsHidden(i)) {
           continue;
         }
         const auto& bound = table->GetColumnNames()[i];

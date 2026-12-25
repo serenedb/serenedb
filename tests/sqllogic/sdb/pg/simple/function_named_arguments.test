@@ -36,12 +36,11 @@ positional	quoted	plain	swapped	mixed
 305	305	305	304	304
 
 
-statement error
-SELECT fna_one(x => 3, "Y" => 4);
+query
+SELECT fna_one(x => 3, "Y" => 4) AS other_case;
 ----
-db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	fna_one(X INTEGER, y INTEGER := 5)
+other_case
+304
 
 
 statement error

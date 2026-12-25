@@ -309,7 +309,6 @@ TableActionClause:
 FunctionBodyClause:
   type: "FunctionBodyClause"
   rules:
-    - AsMacroBody
     - AtomicMacroBody
     - MacroBody
     - MacroDefinitionBody
@@ -1899,6 +1898,9 @@ overrides:
   JobStatement:
     type: "JobBodyClause"
     pass_tokens: true
+  AsMacroBody:
+    type: "FunctionBodyClause"
+    pass_tokens: true
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"
   MacroDefinition: "FunctionWithType"
@@ -1922,15 +1924,9 @@ overrides:
   ColumnReference:
     type: "std::unique_ptr<ParsedExpression>"
     pass_tokens: true
-  FunctionExpression:
-    type: "std::unique_ptr<ParsedExpression>"
-    pass_tokens: true
-  DotColumnOperator:
-    type: "std::unique_ptr<ParsedExpression>"
-    pass_tokens: true
-  StarExpression:
-    type: "std::unique_ptr<ParsedExpression>"
-    pass_tokens: true
+  FunctionExpression: "std::unique_ptr<ParsedExpression>"
+  DotColumnOperator: "std::unique_ptr<ParsedExpression>"
+  StarExpression: "std::unique_ptr<ParsedExpression>"
   CaseWhenThen: "CaseCheck"
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments: "CastArguments"

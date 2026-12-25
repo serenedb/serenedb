@@ -26,6 +26,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
+#include <memory>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -42,8 +43,12 @@ struct Use {
 };
 
 std::vector<Use> UsesOf(const Object& object);
-std::vector<Oid> StarredBy(const Object& object);
+std::vector<Oid> UsesInTrees(const Object& object);
 std::vector<Oid> PartsOf(const Object& object);
+
+bool HoldsType(const duckdb::LogicalType& type, Oid part);
+std::shared_ptr<const Definition> Retyped(const Object& object,
+                                          const duckdb::LogicalType& row);
 
 std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression);
 std::vector<Oid> UsesOf(const duckdb::QueryNode& query);

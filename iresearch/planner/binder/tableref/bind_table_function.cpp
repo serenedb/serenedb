@@ -54,6 +54,7 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/body_error.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
@@ -81,9 +82,8 @@ namespace {
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
+using sdb::catalog::Oid;
 using sdb::catalog::TableFunctionDefinition;
-
-constexpr std::string_view kOrdinality = "ordinality";
 
 enum class CallShape : uint8_t {
   Table,
@@ -134,17 +134,6 @@ bool SupportsCache(const LogicalOperator& plan) {
     plan.children, [](const auto& child) { return SupportsCache(*child); });
 }
 
-Identifier FreeName(std::span<const Identifier> names,
-                    std::span<const Identifier> aliases) {
-  Identifier name{kOrdinality};
-  for (idx_t suffix = 0; absl::c_linear_search(names, name) ||
-                         absl::c_linear_search(aliases, name);
-       ++suffix) {
-    name = Identifier{absl::StrCat(kOrdinality, suffix)};
-  }
-  return name;
-}
-
 bool ReturnsValues(const BaseTableFunction& function) {
   return function.return_type ==
          TableFunctionReturnType::SET_RETURNING_FUNCTION;
@@ -157,10 +146,26 @@ Identifier NameByAlias(const BoundTableFunction& function,
       names.bound.front() != function.GetName()) {
     return {};
   }
-  if (!names.shown.empty()) {
-    names.shown.front() = ref.alias;
+  return names.RenameFirst(ref.alias);
+}
+
+size_t CountShown(const ColumnNames& names) {
+  return absl::c_count_if(names.bound, [](const Identifier& name) {
+    return !name.StartsWith(kHiddenColumn);
+  });
+}
+
+std::vector<Identifier> NamesInPlan(const ColumnNames& names,
+                                    std::span<const GivenColumn> given) {
+  const auto& shown = names.Shown();
+  if (given.empty()) {
+    return shown;
   }
-  return std::exchange(names.bound.front(), ref.alias);
+  std::vector<Identifier> in_plan(shown.size());
+  for (size_t i = 0; i != given.size(); ++i) {
+    in_plan[given[i].place] = shown[i];
+  }
+  return in_plan;
 }
 
 bool RowIsValue(const BaseTableFunction& function, const TableFunctionRef& ref,
@@ -172,33 +177,43 @@ bool RowIsValue(const BaseTableFunction& function, const TableFunctionRef& ref,
 
 }  // namespace
 
-void Binder::FindTablesOfCallers(const Value& names, SubqueryRef& tables) {
+void Binder::FindTablesInTexts(const Value& names, SubqueryRef& tables) {
+  using enum sdb::catalog::AclMode;
   std::span<const NamedText> texts{global_binder_state->named_texts};
   const auto find = [&](const Value& name, QueryNode& rows) {
     const auto& text = StringValue::Get(name);
     const auto known =
       std::ranges::find_last(texts, text, &NamedText::text).begin();
-    if (known == texts.end()) {
-      return;
-    }
+    const auto* constant = known == texts.end() ? nullptr : &*known;
     texts = {texts.begin(), known};
     auto& from = *rows.Cast<SelectNode>().from_table;
-    if (known->scope == 0 || known->scope == scope->number ||
-        from.type != TableReferenceType::BASE_TABLE) {
+    if (from.type != TableReferenceType::BASE_TABLE) {
       return;
     }
-    if (known->scope == NamedText::kFarScope) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
-        ERR_MSG("query_table() cannot find \"", text,
-                "\": the statement uses too many functions and views"));
+    auto& table = from.Cast<BaseTableRef>();
+    const bool is_callers = constant && constant->scope != 0 &&
+                            constant->scope != scope->number;
+    if (!is_callers && GetCTEBinding(table.GetQualifiedName())) {
+      return;
     }
-    SDB_ASSERT(known->scope <= global_binder_state->scopes.size());
-    const auto inside = Inside(global_binder_state->scopes[known->scope - 1]);
-    auto& found = global_binder_state->relations_of_callers;
-    found.push_back(
-      GetNamedRelation(text, sdb::catalog::AclMode::NoRights, &*known));
-    from.Cast<BaseTableRef>().of_caller = static_cast<uint32_t>(found.size());
+    auto relation = [&] {
+      if (!is_callers) {
+        return GetNamedRelation(text, NoRights, constant);
+      }
+      if (constant->scope == NamedText::kFarScope) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+          ERR_MSG("query_table() cannot find \"", text,
+                  "\": the statement uses too many functions and views"));
+      }
+      SDB_ASSERT(constant->scope <= global_binder_state->scopes.size());
+      const auto inside =
+        Inside(global_binder_state->scopes[constant->scope - 1]);
+      return GetNamedRelation(text, NoRights, constant);
+    }();
+    auto& found = global_binder_state->relations_in_texts;
+    found.push_back(std::move(relation));
+    table.in_text = static_cast<uint32_t>(found.size());
   };
   auto& query = *tables.subquery->node;
   if (names.type().id() == LogicalTypeId::VARCHAR) {
@@ -216,25 +231,45 @@ void Binder::FindTablesOfCallers(const Value& names, SubqueryRef& tables) {
   }
 }
 
-ColumnNames Binder::NamesOfCall(const TableFunctionRef& ref,
-                                std::vector<Identifier> names,
-                                std::span<const LogicalType> types,
-                                const virtual_column_map_t& virtual_columns) {
+Identifier OrdinalityName(std::span<const Identifier> names,
+                          std::span<const Identifier> aliases) {
+  constexpr std::string_view kOrdinality = "ordinality";
+  Identifier name{kOrdinality};
+  for (idx_t suffix = 0; absl::c_linear_search(names, name) ||
+                         absl::c_linear_search(aliases, name);
+       ++suffix) {
+    name = Identifier{absl::StrCat(kOrdinality, suffix)};
+  }
+  return name;
+}
+
+ShownColumns Binder::ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
+                                   std::vector<Identifier>& names,
+                                   std::span<const LogicalType> types,
+                                   std::span<const Oid> oids,
+                                   const virtual_column_map_t& virtual_columns) {
   for (idx_t i = 0; i < names.size(); ++i) {
     if (names[i].empty()) {
       names[i] = Identifier{absl::StrCat("C", i)};
     }
   }
   auto recorder = GetRecorder();
-  const bool is_recorded = recorder && ref.node != 0;
+  const bool is_recorded = recorder && node != 0;
   const bool is_listed = !ref.seen.name.empty();
   if (!is_recorded && !is_listed) {
-    return {.bound = std::move(names)};
+    return {
+      .names = {.bound = std::move(names)},
+      .types = {types.begin(), types.end()},
+    };
   }
   std::vector<sdb::connector::RelationColumn> columns;
   columns.reserve(names.size());
   for (idx_t i = 0; i < names.size(); ++i) {
-    columns.push_back({.name = names[i], .type = &types[i]});
+    columns.push_back({
+      .name = names[i],
+      .type = &types[i],
+      .oid = i < oids.size() ? oids[i] : 0,
+    });
   }
   if (is_recorded) {
     SeenRelation seen{
@@ -243,10 +278,11 @@ ColumnNames Binder::NamesOfCall(const TableFunctionRef& ref,
                 .GetIdentifierName(),
     };
     ListColumns(seen, columns);
-    recorder->Found(ref.node, {}, std::move(seen));
+    recorder->Found(node, {}, std::move(seen));
   }
-  return is_listed ? ListedNames(ref.seen, columns, virtual_columns)
-                   : ColumnNames{.bound = std::move(names)};
+  return is_listed ? ListedColumns(ref.seen, std::move(columns),
+                                   virtual_columns, false)
+                   : ColumnsOfNow(std::move(columns));
 }
 
 BoundStatement Binder::BindCall(
@@ -283,10 +319,13 @@ BoundStatement Binder::BindCall(
 
   BoundStatement result;
   std::vector<Identifier> own_names;
+  const auto node = ReturnsValues(function) ? 0 : ref.node;
   const auto add_binding = [&](std::unique_ptr<Binding> binding,
+                               std::vector<GivenColumn> given,
                                const Identifier& original, bool is_value) {
     result.names = binding->GetColumnDisplayNames();
-    binding->node = ref.node;
+    binding->given = std::move(given);
+    binding->node = node;
     binding->row_is_value = is_value;
     auto& added = bind_context.AddBinding(std::move(binding));
     if (!original.empty()) {
@@ -307,13 +346,14 @@ BoundStatement Binder::BindCall(
                                   return binding.table_index == index;
                                 }));
       result.types = plan->types;
-      auto names = NamesOfCall(ref, std::move(own_names), result.types, {});
-      const auto original = NameByAlias(function, ref, names);
-      names = AliasColumnNames(alias, std::move(names), aliases);
+      auto shown = ColumnsOfCall(ref, node, own_names, result.types);
+      const auto original = NameByAlias(function, ref, shown.names);
+      auto names = AliasColumnNames(alias, std::move(shown.names), aliases);
       add_binding(std::make_unique<Binding>(BindingType::BASE, alias,
-                                            result.types, std::move(names),
-                                            index),
-                  original, RowIsValue(function, ref, result));
+                                            std::move(shown.types),
+                                            std::move(names), index),
+                  std::move(shown.given), original,
+                  RowIsValue(function, ref, result));
       result.plan = std::move(plan);
       return result;
     }
@@ -326,17 +366,17 @@ BoundStatement Binder::BindCall(
       if (!ref.column_name_alias.empty()) {
         relation->column_name_alias = ref.column_name_alias;
       }
-      if (function.GetName() == "query_table") {
-        auto& tables = relation->Cast<SubqueryRef>();
-        if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
-          recorder->Number(*tables.subquery->node);
-          auto stored = relation->Copy();
-          if (ref.sample) {
-            stored->sample = ref.sample->Copy();
-          }
-          recorder->Replace(ref.node, std::move(stored));
+      if (auto recorder = GetRecorder();
+          recorder && ref.node != 0 && !function.bind) {
+        recorder->Number(*relation->Cast<SubqueryRef>().subquery->node);
+        auto stored = relation->Copy();
+        if (ref.sample) {
+          stored->sample = ref.sample->Copy();
         }
-        FindTablesOfCallers(parameters.front(), tables);
+        recorder->Replace(ref.node, std::move(stored));
+      }
+      if (function.GetName() == "query_table") {
+        FindTablesInTexts(parameters.front(), relation->Cast<SubqueryRef>());
       }
       return Bind(*relation);
     }
@@ -372,14 +412,6 @@ BoundStatement Binder::BindCall(
     SetAlwaysRequireRebind();
   }
 
-  const auto ordinality =
-    with_ordinality ? FreeName(own_names, aliases) : Identifier{};
-  optional_idx ordinality_column;
-  if (with_ordinality && !correlated_columns.empty()) {
-    ordinality_column = own_names.size();
-    result.types.push_back(LogicalType::BIGINT);
-    own_names.push_back(ordinality);
-  }
   auto virtual_columns =
     function.get_virtual_columns
       ? function.get_virtual_columns(context, bind_data.get())
@@ -388,17 +420,29 @@ BoundStatement Binder::BindCall(
     function.get_row_id_columns
       ? function.get_row_id_columns(context, bind_data.get())
       : std::vector<column_t>{};
-  auto names =
-    NamesOfCall(ref, std::move(own_names), result.types, virtual_columns);
-  const auto original = NameByAlias(function, ref, names);
-  names = AliasColumnNames(alias, std::move(names), aliases,
-                           with_ordinality && !ordinality_column.IsValid());
-
   const bool is_value = RowIsValue(function, ref, result);
+  auto shown =
+    ColumnsOfCall(ref, node, own_names, result.types, {}, virtual_columns);
+  const auto original = NameByAlias(function, ref, shown.names);
+  const auto count = CountShown(shown.names);
+  Identifier ordinality;
+  optional_idx ordinality_column;
+  if (with_ordinality) {
+    ordinality = OrdinalityName(shown.names.bound, aliases);
+    if (!correlated_columns.empty()) {
+      ordinality_column = result.types.size();
+      result.types.push_back(LogicalType::BIGINT);
+      shown.Append(ordinality, LogicalType::BIGINT);
+    }
+  }
+  auto names =
+    AliasColumnNames(alias, std::move(shown.names), aliases,
+                     with_ordinality && !ordinality_column.IsValid());
+
   const bool is_in_out = !!function.in_out_function;
   auto get = std::make_unique<LogicalGet>(
     index, std::move(function), std::move(bind_data), result.types,
-    names.shown.empty() ? names.bound : names.shown, virtual_columns);
+    NamesInPlan(names, shown.given), virtual_columns);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);
@@ -413,11 +457,11 @@ BoundStatement Binder::BindCall(
     }
   }
   add_binding(std::make_unique<TableBinding>(
-                alias, result.types, std::move(names), index,
+                alias, std::move(shown.types), std::move(names), index,
                 get->GetMutableColumnIds(), std::nullopt,
                 std::vector<sdb::connector::RelationColumn>{},
                 std::move(virtual_columns), std::move(row_id_columns)),
-              original, is_value);
+              std::move(shown.given), original, is_value);
   if (!with_ordinality || ordinality_column.IsValid()) {
     result.plan = std::move(get);
     return result;
@@ -429,9 +473,7 @@ BoundStatement Binder::BindCall(
     GetBuiltinWindowFunction(context, RowNumberFun::Name, {})->Bind(context);
   row_number->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
   row_number->WindowEndMutable() = WindowBoundary::CURRENT_ROW_ROWS;
-  const auto& name = result.names.size() < aliases.size()
-                       ? aliases[result.names.size()]
-                       : ordinality;
+  const auto& name = count < aliases.size() ? aliases[count] : ordinality;
   row_number->SetAlias(name);
   window->expressions.push_back(std::move(row_number));
   window->types.push_back(LogicalType::BIGINT);
@@ -638,13 +680,14 @@ BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
 
 BoundStatement Binder::Bind(TableFunctionRef& ref) {
   const auto texts = TextsOfCall();
-  const auto& call = ref.function->Cast<FunctionExpression>();
+  auto& call = ref.function->Cast<FunctionExpression>();
   const auto found = FindFunctions(call);
   if (!found) {
     GetLookup().GetFunctions({.name = call.GetQualifiedName(),
                               .location = call.GetQueryLocation()},
                              WrittenArguments{call.GetArguments()});
   }
+  SpellCall(call, found);
   const auto* builtin =
     found.table_function ? found.table_function : found.function;
   ExpressionBinder binder{*this, context};

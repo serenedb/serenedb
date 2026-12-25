@@ -64,7 +64,7 @@ The current database of the session can't be detached: `DETACH` fails with `cann
 
 <SqlLogicTest id="reference/sql/statements/attach/example_021" />
 
-Neither can a database that a temporary view, macro or trigger of the session reads: drop that object first.
+Neither can a database that a temporary view, function or trigger of the session reads: drop that object first.
 
 ## Name Qualification
 

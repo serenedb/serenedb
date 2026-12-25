@@ -4,6 +4,7 @@
 #include "iresearch/common/multi_file/union_by_name.hpp"
 
 #include "iresearch/common/enums/role_capability.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"

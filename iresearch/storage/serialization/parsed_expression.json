@@ -59,10 +59,9 @@
         "hash_skip": true
       },
       {
-        "id": 105,
-        "name": "any_case",
+        "name": "parts_behind",
         "type": "uint16_t",
-        "default": "0",
+        "serialize_skip": true,
         "equals_skip": true,
         "hash_skip": true
       },
@@ -84,13 +83,7 @@
       },
       "alias",
       "query_location",
-      "query_location_length",
-      {
-        "name": "any_case",
-        "type": "uint16_t",
-        "property": "any_case",
-        "value": "text_form::kAnyCase"
-      }
+      "query_location_length"
     ]
   },
   {
@@ -588,6 +581,12 @@
       },
       {
         "name": "per_call",
+        "type": "bool",
+        "serialize_skip": true,
+        "hash_skip": true
+      },
+      {
+        "name": "of_body",
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true

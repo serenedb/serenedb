@@ -1,6 +1,7 @@
 #include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_binder.hpp"

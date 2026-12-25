@@ -29,6 +29,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/time/clock.h>
 
+#include <iresearch/common/name_lookup.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/main/settings.hpp>
@@ -348,6 +349,35 @@ const std::string* NameIn(const RemoteName& name, NameSet set,
            : nullptr;
 }
 
+RemoteList ListAgain(duckdb::ClientContext& context, const Object& server,
+                     RemoteSession& session, const RemotePath& parent,
+                     std::string_view like) {
+  auto& state = session.State();
+  auto& known = state.source->Known();
+  auto call = CallOf(context, server);
+  const auto asked = known.Now();
+  RemoteList list;
+  session.List(call, parent, like, [&](RemoteObject object) {
+    if (object.named_only || object.kind == RemoteKind::Namespace) {
+      list.push_back(std::make_shared<const RemoteObject>(std::move(object)));
+      return;
+    }
+    const auto set = SetOf(object);
+    object.number = NextNumber();
+    auto listed =
+      state.Unchanged()
+        ? known.Put(set, Oldest(asked, state.as_of), std::move(object))
+        : std::make_shared<const RemoteObject>(std::move(object));
+    absl::MutexLock lock{&state.mutex};
+    list.push_back(
+      state.seen
+        .try_emplace(RemoteNameView{.set = set, .path = listed->path},
+                     Described{.object = listed, .asked = true})
+        .first->second.object);
+  });
+  return list;
+}
+
 std::shared_ptr<const RemoteList> ListOnce(duckdb::ClientContext& context,
                                            const Object& server,
                                            RemoteSession& session,
@@ -360,28 +390,8 @@ std::shared_ptr<const RemoteList> ListOnce(duckdb::ClientContext& context,
       return it->second;
     }
   }
-  auto& known = state.source->Known();
-  auto call = CallOf(context, server);
-  const auto asked = known.Now();
-  auto list = std::make_shared<RemoteList>();
-  session.List(call, parent, [&](RemoteObject object) {
-    if (object.named_only || object.kind == RemoteKind::Namespace) {
-      list->push_back(std::make_shared<const RemoteObject>(std::move(object)));
-      return;
-    }
-    const auto set = SetOf(object);
-    object.number = NextNumber();
-    auto listed =
-      state.Unchanged()
-        ? known.Put(set, Oldest(asked, state.as_of), std::move(object))
-        : std::make_shared<const RemoteObject>(std::move(object));
-    absl::MutexLock lock{&state.mutex};
-    list->push_back(
-      state.seen
-        .try_emplace(RemoteNameView{.set = set, .path = listed->path},
-                     Described{.object = listed, .asked = true})
-        .first->second.object);
-  });
+  auto list = std::make_shared<const RemoteList>(
+    ListAgain(context, server, session, parent, {}));
   absl::MutexLock lock{&state.mutex};
   return state.listed.try_emplace(name, std::move(list)).first->second;
 }
@@ -1122,6 +1132,32 @@ const Object* FindRemoteObject(duckdb::ClientContext& context,
     found->as_object = AsObject(server, *found->object, set);
   }
   return found->as_object.get();
+}
+
+bool SpellRemote(duckdb::ClientContext& context, const Object& server,
+                 NameSet set, RemotePath& path) {
+  auto& session = context.Transaction().Remote(context, server);
+  const auto spell = [&](std::string& part, const RemoteList& known,
+                         NameSet set) {
+    const auto match = duckdb::FindName(
+      known, part, [&](const auto& object) -> std::string_view {
+        return SetOf(*object) == set ? object->path.back()
+                                     : std::string_view{};
+      });
+    if (match) {
+      part = std::string{match.name};
+    }
+    return match.found;
+  };
+  const RemotePath root;
+  if (!spell(path.front(), *ListOnce(context, server, session, root),
+             NameSet::Relations)) {
+    return false;
+  }
+  return path.size() == 1 ||
+         spell(path.back(),
+               ListAgain(context, server, session, {path.front()}, path.back()),
+               set);
 }
 
 void ListRemote(

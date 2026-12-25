@@ -34,6 +34,7 @@
 #include "catalog/plan_uses.h"
 #include "catalog/search_path.h"
 #include "connector/relation_plan.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/file_readers.hpp"
 #include "iresearch/main/builtins.hpp"
@@ -50,6 +51,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
+#include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -64,6 +66,7 @@ using sdb::catalog::Relation;
 using sdb::catalog::RemoteRelation;
 using sdb::catalog::RoleAccess;
 using sdb::catalog::SystemRelation;
+using sdb::catalog::ViewColumn;
 using sdb::catalog::ViewDefinition;
 using sdb::connector::RelationColumn;
 
@@ -82,27 +85,82 @@ SeenRelation KnownName(const Reference& reference, const SeenRelation& seen,
                    : FullNameOf(view, relation);
 }
 
-class InOrder final {
- public:
-  explicit InOrder(size_t count) : _found(count) {}
-
-  template<typename Is>
-  std::optional<size_t> Find(const Is& is) {
-    for (size_t i = 0; i != _found.size(); ++i, ++_next) {
-      _next = _next == _found.size() ? 0 : _next;
-      if (!_found[_next] && is(_next)) {
-        _found[_next] = true;
-        return _next++;
-      }
-    }
-    return std::nullopt;
+std::vector<idx_t> PlacesOf(std::span<const SeenColumn> listed,
+                            std::span<const RelationColumn> columns) {
+  if (listed.empty()) {
+    return {};
   }
-  bool Found(size_t place) const { return _found[place]; }
+  if (listed.front().column == 0) {
+    const auto names_in = [](const auto& of) {
+      std::vector<std::string_view> names;
+      names.reserve(of.size());
+      for (const auto& column : of) {
+        names.push_back(column.name);
+      }
+      return names;
+    };
+    return MatchNames(names_in(listed), names_in(columns));
+  }
+  std::vector<idx_t> places;
+  places.reserve(listed.size());
+  size_t next = 0;
+  for (const auto& known : listed) {
+    places.push_back(FindNext(columns.size(), next, [&](size_t at) {
+      return columns[at].oid == known.column;
+    }));
+  }
+  return places;
+}
 
- private:
-  std::vector<bool> _found;
-  size_t _next = 0;
+struct Listing {
+  std::vector<const SeenColumn*> listed;
+  std::vector<idx_t> places;
 };
+
+Listing MatchList(const SeenRelation& seen,
+                  std::span<const RelationColumn> columns,
+                  const virtual_column_map_t& virtual_columns) {
+  const auto require = [&](const SeenColumn& known, bool is_there) {
+    if (!is_there) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("column \"", known.name, "\" of relation \"",
+                              seen.name, "\" does not exist"));
+    }
+  };
+  const auto virtuals = absl::c_find_if(
+    seen.columns, [](const SeenColumn& column) { return column.is_virtual; });
+  const std::span listed{seen.columns.begin(), virtuals};
+  Listing result{
+    .listed = std::vector<const SeenColumn*>(columns.size()),
+    .places = PlacesOf(listed, columns),
+  };
+  for (size_t i = 0; i != listed.size(); ++i) {
+    const auto place = result.places[i];
+    require(listed[i], place != DConstants::INVALID_INDEX);
+    result.listed[place] = &listed[i];
+  }
+  for (const auto& known : std::span{virtuals, seen.columns.end()}) {
+    require(known, absl::c_any_of(virtual_columns, [&](const auto& column) {
+              return column.second.name == known.name;
+            }));
+  }
+  return result;
+}
+
+void AddName(ColumnNames& names, const SeenColumn* listed,
+             std::string_view now) {
+  if (listed) {
+    names.shown.emplace_back(listed->name);
+    names.bound.emplace_back(listed->name);
+  } else {
+    names.shown.emplace_back(now);
+    names.bound.emplace_back(absl::StrCat(kHiddenColumn, now));
+  }
+}
+
+bool IsSameType(const LogicalType& kept, const LogicalType& now) {
+  return kept == now || kept == WithoutRemoteName(now);
+}
 
 }  // namespace
 
@@ -127,38 +185,79 @@ ColumnNames NamesOfNow(std::span<const RelationColumn> columns) {
 ColumnNames ListedNames(const SeenRelation& seen,
                         std::span<const RelationColumn> columns,
                         const virtual_column_map_t& virtual_columns) {
+  const auto listed = MatchList(seen, columns, virtual_columns).listed;
   ColumnNames names;
   names.bound.reserve(columns.size());
   names.shown.reserve(columns.size());
-  InOrder list{seen.columns.size()};
-  for (const auto& column : columns) {
-    const auto place = list.Find([&](size_t at) {
-      const auto& known = seen.columns[at];
-      return known.column == column.oid &&
-             (column.oid != 0 || known.name == column.name);
-    });
-    if (!place) {
-      names.shown.emplace_back(column.name);
-      names.bound.emplace_back(absl::StrCat(kHiddenColumn, column.name));
-      continue;
-    }
-    const auto& known = seen.columns[*place].name;
-    names.shown.emplace_back(seen.complete ? std::string_view{known}
-                                           : std::string_view{column.name});
-    names.bound.emplace_back(known);
-  }
-  for (size_t i = 0; i < seen.columns.size(); ++i) {
-    const auto& known = seen.columns[i];
-    if (!list.Found(i) &&
-        absl::c_none_of(virtual_columns, [&](const auto& column) {
-          return known.column == 0 && column.second.name == known.name;
-        })) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("column \"", known.name, "\" of relation \"",
-                              seen.name, "\" does not exist"));
-    }
+  for (size_t i = 0; i != columns.size(); ++i) {
+    AddName(names, listed[i], columns[i].name);
   }
   return names;
+}
+
+void ShownColumns::Append(const Identifier& name, const LogicalType& type) {
+  if (!given.empty()) {
+    given.emplace_back(names.bound.size(), type);
+  }
+  if (!names.shown.empty()) {
+    names.shown.push_back(name);
+  }
+  names.bound.push_back(name);
+  types.push_back(type);
+}
+
+ShownColumns ColumnsOfNow(std::vector<RelationColumn> columns) {
+  return {
+    .names = NamesOfNow(columns),
+    .types = TypesOf(columns),
+    .columns = std::move(columns),
+  };
+}
+
+ShownColumns ListedColumns(const SeenRelation& seen,
+                           std::vector<RelationColumn> columns,
+                           const virtual_column_map_t& virtual_columns,
+                           bool keeps_order) {
+  auto [listed, places] = MatchList(seen, columns, virtual_columns);
+  const bool is_moved = !keeps_order && !absl::c_is_sorted(places);
+  if (is_moved) {
+    for (size_t i = 0; i != listed.size(); ++i) {
+      if (!listed[i]) {
+        places.push_back(i);
+      }
+    }
+  }
+  const auto place_of = [&](size_t i) { return is_moved ? places[i] : i; };
+  ShownColumns shown;
+  shown.names.bound.reserve(columns.size());
+  shown.names.shown.reserve(columns.size());
+  shown.types.reserve(columns.size());
+  bool is_converted = false;
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto place = place_of(i);
+    const auto* known = listed[place];
+    const auto& now = *columns[place].type;
+    const bool converts = known && !IsSameType(known->type, now);
+    AddName(shown.names, known, columns[place].name);
+    shown.types.push_back(converts ? known->type : now);
+    is_converted |= converts;
+  }
+  if (is_moved || is_converted) {
+    shown.given.reserve(columns.size());
+    for (size_t i = 0; i != columns.size(); ++i) {
+      const auto place = place_of(i);
+      shown.given.emplace_back(place, *columns[place].type);
+    }
+  }
+  if (!is_moved) {
+    shown.columns = std::move(columns);
+    return shown;
+  }
+  shown.columns.reserve(columns.size());
+  for (const auto place : places) {
+    shown.columns.push_back(columns[place]);
+  }
+  return shown;
 }
 
 QualifiedName AliasOf(const Identifier& given, const SeenRelation& name,
@@ -242,6 +341,11 @@ void Binder::RecordRelation(uint32_t node, const Relation& relation,
     },
     relation);
   ListColumns(name, columns);
+  if (!reference.remote.empty()) {
+    for (auto& column : name.columns) {
+      column.column = 0;
+    }
+  }
   recorder->Found(node, std::move(reference), std::move(name));
 }
 
@@ -251,7 +355,7 @@ void Binder::ListColumns(SeenRelation& seen,
   for (const auto& column : columns) {
     seen.columns.push_back({
       .name = std::string{column.name},
-      .column = column.oid,
+      .column = sdb::catalog::IsBuiltin(column.oid) ? Oid{0} : column.oid,
       .type = *column.type,
     });
   }
@@ -301,11 +405,13 @@ BoundStatement Binder::Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
 
 BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
   cte.Reference();
+  const auto& name = cte.GetAlias();
   if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
     recorder->FoundInTree(ref.node, cte.node);
+    recorder->Name(ref.node, 0, name);
   }
   const auto index = GenerateTableIndex();
-  const auto& alias = ref.alias.empty() ? ref.Table() : ref.alias;
+  const auto& alias = ref.alias.empty() ? name : ref.alias;
   auto binding = std::make_unique<Binding>(
     BindingType::BASE, alias, cte.GetColumnTypes(),
     AliasColumnNames(alias, cte.GetNames(), ref.column_name_alias), index);
@@ -349,10 +455,10 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
       : sdb::connector::VirtualColumnsOf(relation);
 
   auto types = TypesOf(columns);
-  auto names = NamesOfNow(columns);
   auto get = std::make_unique<LogicalGet>(
     index, BoundTableFunction{std::move(scan.function)},
-    std::move(scan.bind_data), types, names.bound, virtual_columns);
+    std::move(scan.bind_data), types, NamesOfNow(columns).bound,
+    virtual_columns);
   if (at) {
     get->at_clause = std::make_unique<BoundAtClause>(*at);
   }
@@ -361,20 +467,22 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
 
   auto full_name = KnownName(ref.reference, ref.seen, View(), relation);
   auto alias = AliasOf(ref.alias, full_name, IsTemporary(relation));
-  if (ref.reference) {
-    names = ListedNames(ref.seen, columns, virtual_columns);
-  }
   RecordRelation(ref.node, relation, std::move(full_name), columns);
   const auto checks = ReadChecks(relation, use, target);
   auto row_id = sdb::connector::RowIdOf(relation);
-  names = AliasColumnNames(alias.name, std::move(names), ref.column_name_alias);
+  auto shown = ref.reference
+                 ? ListedColumns(ref.seen, std::move(columns), virtual_columns,
+                                 use != TableRefUse::READ)
+                 : ColumnsOfNow(std::move(columns));
+  auto names = AliasColumnNames(alias.name, std::move(shown.names),
+                                ref.column_name_alias);
   auto binding = std::make_unique<TableBinding>(
-    std::move(alias), types, std::move(names), index,
-    get->GetMutableColumnIds(), std::move(relation), std::move(columns),
+    std::move(alias), std::move(shown.types), std::move(names), index,
+    get->GetMutableColumnIds(), std::move(relation), std::move(shown.columns),
     std::move(virtual_columns), std::move(row_id));
+  binding->given = std::move(shown.given);
   binding->checks = checks;
   binding->node = ref.node;
-  binding->star_is_list = ref.seen.complete;
   BoundStatement result{
     .types = std::move(types),
     .names = binding->GetColumnDisplayNames(),
@@ -394,54 +502,83 @@ BoundStatement Binder::BindBody(const sdb::catalog::Object& view,
   return InBody(view, [&] { return Bind(*query); });
 }
 
-ViewOutput Binder::OutputOf(const ViewDefinition& view,
-                            const BoundStatement& body) {
-  const auto& columns = view.columns;
-  const auto listed = view.names.size();
-  ViewOutput output{.renamed = listed != 0};
-  if (!view.has_star && columns.size() == body.types.size()) {
-    output.names.reserve(columns.size());
-    output.oids.reserve(columns.size());
-    for (const auto& column : columns) {
-      output.names.emplace_back(column.name);
-      output.oids.push_back(column.oid);
+std::vector<RelationColumn> Binder::OutputOf(const sdb::catalog::Object& view,
+                                             BoundStatement& body) {
+  std::vector<RelationColumn> output;
+  output.reserve(body.types.size());
+  if (sdb::catalog::IsBuiltin(view.header.oid)) {
+    MakeDistinct(body.names);
+    for (size_t i = 0; i != body.types.size(); ++i) {
+      output.push_back({.name = body.names[i], .type = &body.types[i]});
     }
     return output;
   }
-  auto names = NamesOf(body);
-  output.names =
-    names.shown.empty() ? std::move(names.bound) : std::move(names.shown);
-  const auto count = output.names.size();
-  output.oids.resize(count);
-  const auto source_of = [&](size_t i) {
-    return i < body.sources.size() ? body.sources[i].column : Oid{0};
-  };
-  InOrder named{listed};
-  for (size_t i = 0, left = listed; left != 0 && i != count; ++i) {
-    const auto place = named.Find(
-      [&](size_t at) { return columns[at].source == source_of(i); });
-    if (place) {
-      output.names[i] = Identifier{columns[*place].name};
-      output.oids[i] = columns[*place].oid;
-      --left;
-    }
+  const auto& columns = view.As<ViewDefinition>().columns;
+  if (columns.size() != body.types.size()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    ERR_MSG("view \"", view.header.name, "\" has ",
+                            columns.size(), " columns, but its query gives ",
+                            body.types.size()),
+                    ERR_HINT("Write the view again with CREATE OR REPLACE "
+                             "VIEW."));
   }
-  output.renamed |= MakeDistinct(output.names);
-  const bool any_without_source = absl::c_any_of(
-    columns, [](const auto& column) { return column.source == 0; });
-  InOrder others{columns.size()};
-  for (size_t i = 0; i != count; ++i) {
-    const auto source = source_of(i);
-    if (output.oids[i] != 0 || (source == 0 && !any_without_source)) {
-      continue;
+  if (!absl::c_equal(columns, body.types,
+                     [](const auto& column, const LogicalType& now) {
+                       return IsSameType(column.type, now);
+                     })) {
+    auto types = body.types;
+    for (size_t i = 0; i != types.size(); ++i) {
+      if (!IsSameType(columns[i].type, types[i])) {
+        types[i] = columns[i].type;
+      }
     }
-    const auto place = others.Find([&](size_t at) {
-      return at >= listed && columns[at].source == source &&
-             (source != 0 || output.names[i] == columns[at].name);
+    body.plan =
+      CastLogicalOperatorToTypes(body.types, types, std::move(body.plan));
+    body.types = std::move(types);
+  }
+  for (size_t i = 0; i != columns.size(); ++i) {
+    output.push_back({
+      .name = columns[i].name,
+      .type = &body.types[i],
+      .oid = columns[i].oid,
     });
-    output.oids[i] = place ? columns[*place].oid : source;
   }
   return output;
+}
+
+std::span<const ViewColumn> Binder::ColumnsOfView(
+  ClientContext& context, const sdb::catalog::Object& view) {
+  const auto& definition = view.As<ViewDefinition>();
+  if (!sdb::catalog::IsBuiltin(view.header.oid)) {
+    if (context.uses) {
+      context.uses->NoteObject(view);
+    }
+    return definition.columns;
+  }
+  if (const auto* known = definition.text_columns.Newest()) {
+    return known->value;
+  }
+  const auto binder = CreateBinder(context);
+  const auto& system = RoleAccess::System();
+  auto& body = binder->ScopeOf(view, binder->GetLookup().Scope().place,
+                               {
+                                 .lookups = &system,
+                                 .privileges = &system,
+                                 .current_user = &system,
+                                 .security_definer = true,
+                               },
+                               true);
+  body.unchecked = true;
+  auto bound = binder->BindBody(view, body, nullptr);
+  std::vector<ViewColumn> columns;
+  columns.reserve(bound.types.size());
+  for (const auto& column : binder->OutputOf(view, bound)) {
+    columns.push_back({
+      .name = std::string{column.name},
+      .type = *column.type,
+    });
+  }
+  return definition.text_columns.Add(std::move(columns));
 }
 
 BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
@@ -481,10 +618,6 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
       acting.security_definer = true;
     }
   }
-  if (definition.has_star && (GetRecorder() || ref.reference || checks.role ||
-                              !definition.names.empty())) {
-    TrackSources();
-  }
 
   const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
   if (local && local->directory) {
@@ -494,7 +627,7 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
     view, system ? system->place : local->version->PlaceOf(view), acting,
     as_owner);
   auto bound = binder->BindBody(view, body, at);
-  auto output = OutputOf(definition, bound);
+  auto columns = binder->OutputOf(view, bound);
   if (definition.secure) {
     auto name = KnownName(ref.reference, ref.seen, View(), relation);
     bound.plan = std::make_unique<LogicalSecureView>(
@@ -505,38 +638,34 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
   }
   if (!local || !local->directory) {
     global_binder_state->bound_views.emplace(bound.plan->GetRootIndex(), &view);
-    if (!at) {
-      RenewColumns(context, view, output.names, bound.types);
-    }
   }
-  return AddViewBinding(ref, std::move(relation), std::move(output), checks,
+  return AddViewBinding(ref, std::move(relation), std::move(columns), checks,
                         std::move(bound));
 }
 
 BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
-                                      ViewOutput output, RelationChecks checks,
+                                      std::vector<RelationColumn> columns,
+                                      RelationChecks checks,
                                       BoundStatement body) {
-  std::vector<RelationColumn> columns;
-  columns.reserve(output.names.size());
-  for (size_t i = 0; i < output.names.size(); ++i) {
-    columns.push_back({
-      .name = output.names[i],
-      .type = &body.types[i],
-      .oid = output.oids[i],
-    });
-  }
   auto full_name = KnownName(ref.reference, ref.seen, View(), relation);
   auto alias = AliasOf(ref.alias, full_name, IsTemporary(relation));
-  auto names = ref.reference ? ListedNames(ref.seen, columns, {})
-                             : NamesOfNow(columns);
   RecordRelation(ref.node, relation, std::move(full_name), columns);
-  names = AliasColumnNames(alias.name, std::move(names), ref.column_name_alias);
+  auto shown = ref.reference
+                 ? ListedColumns(ref.seen, std::move(columns), {}, false)
+                 : ColumnsOfNow(std::move(columns));
+  auto names = AliasColumnNames(alias.name, std::move(shown.names),
+                                ref.column_name_alias);
+  std::vector<Oid> oids;
+  oids.reserve(shown.columns.size());
+  for (const auto& column : shown.columns) {
+    oids.push_back(column.oid);
+  }
   auto binding = std::make_unique<ViewBinding>(
-    std::move(alias), body.types, std::move(names), body.plan->GetRootIndex(),
-    std::move(relation), std::move(output.oids));
+    std::move(alias), std::move(shown.types), std::move(names),
+    body.plan->GetRootIndex(), std::move(relation), std::move(oids));
+  binding->given = std::move(shown.given);
   binding->checks = checks;
   binding->node = ref.node;
-  binding->star_is_list = ref.seen.complete;
   body.names = binding->GetColumnDisplayNames();
   body.sources.clear();
   NotePositions(bind_context.AddBinding(std::move(binding)),
@@ -575,8 +704,10 @@ BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
 
 BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
                             sdb::catalog::AclMode target) {
+  const bool may_be_cte =
+    !ref.reference && ref.in_text == 0 && use == TableRefUse::READ;
   optional_ptr<CTEBinding> cte;
-  if (!ref.reference && ref.of_caller == 0 && use == TableRefUse::READ) {
+  if (may_be_cte) {
     cte = GetCTEBinding(ref.GetQualifiedName());
     if (cte && cte->CanBeReferenced()) {
       return BindReference(ref, *cte);
@@ -586,8 +717,8 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   const auto* at = bound_at ? bound_at.get() : at_clause;
   const auto& name = ref.GetQualifiedName();
   auto found = [&] -> std::optional<Relation> {
-    if (ref.of_caller != 0) {
-      return global_binder_state->relations_of_callers[ref.of_caller - 1];
+    if (ref.in_text != 0) {
+      return global_binder_state->relations_in_texts[ref.in_text - 1];
     }
     if (ref.reference) {
       return std::nullopt;
@@ -613,6 +744,12 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
       return Bind(*last);
     }
   }
+  if (!found && may_be_cte) {
+    cte = GetCTEBinding(name, true);
+    if (cte && cte->CanBeReferenced()) {
+      return BindReference(ref, *cte);
+    }
+  }
   auto relation =
     found ? std::move(*found)
           : GetRelation(name, ref.reference, ref.seen, ref.query_location, at);
@@ -622,11 +759,12 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
       return BindTable(ref, std::move(relation), use, target, at);
     }
     auto bound = BindRemoteView(*remote->server, *remote->object, at);
-    ViewOutput output{
-      .names = bound.names,
-      .oids = std::vector<Oid>(bound.names.size()),
-    };
-    return AddViewBinding(ref, std::move(relation), std::move(output), {},
+    std::vector<RelationColumn> columns;
+    columns.reserve(bound.types.size());
+    for (size_t i = 0; i != bound.types.size(); ++i) {
+      columns.push_back({.name = bound.names[i], .type = &bound.types[i]});
+    }
+    return AddViewBinding(ref, std::move(relation), std::move(columns), {},
                           std::move(bound));
   }
   const auto* local = std::get_if<LocalRelation>(&relation);

@@ -28,7 +28,7 @@ LOST = "40001"
 SESSIONS = 6
 
 BASE = """
-CREATE TABLE t(a int CONSTRAINT t_pk PRIMARY KEY, b int DEFAULT 1, c text)
+CREATE TABLE t(a int CONSTRAINT t_pk PRIMARY KEY, b int DEFAULT 1, c text, n int DEFAULT 2)
 INSERT INTO t VALUES (1, 10, 'one'), (2, 20, 'two')
 CREATE TABLE p(id int PRIMARY KEY, n int)
 INSERT INTO p VALUES (1, 1), (2, 2)
@@ -56,7 +56,8 @@ class Statement:
 STATEMENTS = {
     "view on t.a": Statement("CREATE VIEW v1 AS SELECT a FROM t", needs="t.a"),
     "view on t.b": Statement("CREATE VIEW v2 AS SELECT b FROM t", needs="t.a t.b"),
-    "view on all of t": Statement("CREATE VIEW v3 AS SELECT * FROM t", needs="t.a t.b t.c"),
+    "view on t.n": Statement("CREATE VIEW v7 AS SELECT n FROM t", needs="t.a t.n"),
+    "view on all of t": Statement("CREATE VIEW v3 AS SELECT * FROM t", needs="t.a t.b t.c t.n"),
     "view on v": Statement("CREATE VIEW v4 AS SELECT b FROM v", needs="v"),
     "view on f": Statement("CREATE VIEW v5 AS SELECT f(a) AS x FROM t", needs="t.a f"),
     "view on m": Statement("CREATE VIEW v6 AS SELECT m(1) AS x", needs="m"),
@@ -70,6 +71,8 @@ STATEMENTS = {
     "rename b": Statement("ALTER TABLE t RENAME COLUMN b TO b_new", changes="t", breaks="t:type"),
     "type of b": Statement("ALTER TABLE t ALTER COLUMN b TYPE bigint", changes="t t:layout",
                            breaks="t.b t:rows t:type"),
+    "type of n": Statement("ALTER TABLE t ALTER COLUMN n TYPE bigint", changes="t t:layout",
+                           breaks="t.n t:rows t:type"),
     "default of b": Statement("ALTER TABLE t ALTER COLUMN b SET DEFAULT 5", changes="t"),
     "b is not null": Statement("ALTER TABLE t ALTER COLUMN b SET NOT NULL", changes="t t:layout"),
     "check of b": Statement("ALTER TABLE t ADD CONSTRAINT t_ck CHECK (b > 0)", changes="t t:layout"),
@@ -90,8 +93,8 @@ STATEMENTS = {
     "trigger on t": Statement("CREATE TRIGGER trg AFTER INSERT ON t FOR EACH ROW INSERT INTO seen VALUES (NEW.a)",
                               needs="t.a"),
     "drop t": Statement("DROP TABLE t CASCADE", changes="t t:header t:layout v v:header",
-                        breaks="t.a t.b t.c t:rows t:type t:key t:schema v"),
-    "replace t": Statement("CREATE OR REPLACE TABLE t(a int, b int, c text)", changes="t t:header t:layout",
+                        breaks="t.a t.b t.c t.n t:rows t:type t:key t:schema v"),
+    "replace t": Statement("CREATE OR REPLACE TABLE t(a int, b int, c text, n int)", changes="t t:header t:layout",
                            needs="t:type", breaks="t:rows t:key"),
     "insert": Statement("INSERT INTO t(a, b, c) VALUES (3, 30, 'three')", needs="t:rows"),
     "insert a null": Statement("INSERT INTO t(a, b, c) VALUES (4, NULL, 'four')", needs="t:rows"),
@@ -162,6 +165,7 @@ SELECT * FROM v3 ORDER BY 1
 SELECT * FROM v4 ORDER BY 1
 SELECT * FROM v5 ORDER BY 1
 SELECT * FROM v6 ORDER BY 1
+SELECT * FROM v7 ORDER BY 1
 SELECT count(*) FROM i1 WHERE b = 20
 SELECT count(*) FROM i2 WHERE f(b) = 21
 SELECT count(*) FROM tci WHERE c = 'two'

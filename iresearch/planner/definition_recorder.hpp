@@ -40,27 +40,23 @@
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
 Reference ReferenceTo(const sdb::catalog::Object& object);
+Reference ReferenceToType(const sdb::catalog::Object& object);
 
 class DefinitionRecorder final {
  public:
-  enum class Stars : uint8_t {
-    Now,
-    OfToday,
-  };
-
-  explicit DefinitionRecorder(Stars stars) : _answers(1), _stars{stars} {}
+  DefinitionRecorder() : _answers(1) {}
 
   void Number(ParsedExpression& tree);
   void Number(QueryNode& tree);
   uint32_t NextNode();
 
+  void Found(uint32_t node, const sdb::catalog::Object& object);
   void Found(uint32_t node, const sdb::catalog::Object& object,
-             bool any_overload = false);
+             Reference reference);
   void Found(uint32_t node, Reference reference, SeenRelation seen);
   void FoundInTree(uint32_t node, uint32_t rows_of = 0);
   void Mark(uint32_t node, const sdb::catalog::Object& object,
@@ -70,16 +66,16 @@ class DefinitionRecorder final {
   void Read(uint32_t node, uint32_t column);
   void ReadVirtual(uint32_t node, std::string_view name,
                    const LogicalType& type);
-  void ReadAll(uint32_t node);
-  void ReadNames(uint32_t node,
-                 const irs::containers::FlatHashSet<std::string_view>& names);
   void Star(uint32_t node);
   void ReadsRowsOf(sdb::catalog::Oid relation) noexcept { _rows_of = relation; }
   void Row(uint32_t node, uint32_t relation);
   void Column(uint32_t node, sdb::catalog::Oid column, uint32_t fields);
+  void Field(uint32_t node, uint32_t parts_after, sdb::catalog::Oid column);
+  void StarOfValue(uint32_t node, const LogicalType& row,
+                   std::vector<sdb::catalog::Oid> columns);
   void Name(uint32_t node, uint32_t parts_after, Identifier name);
   void NameInList(uint32_t node, const QualifiedColumnName& written,
-                  const Identifier& name);
+                  const QualifiedColumnName& found);
   void JoinColumns(uint32_t node, std::vector<Identifier> columns);
   void InsertColumns(uint32_t node, std::vector<Identifier> columns);
   void MergeColumns(uint32_t node, std::vector<Identifier> columns,
@@ -99,10 +95,6 @@ class DefinitionRecorder final {
   void Write(ParsedExpression& tree);
   void Write(QueryNode& tree);
 
-  bool IsAnswered(uint32_t node) const {
-    return _answers[node].reference || _answers[node].in_tree;
-  }
-  bool HasStar() const noexcept { return _has_star; }
   SeenRelation SeenOf(uint32_t node) const;
   const std::vector<sdb::catalog::Oid>& Used() const noexcept { return _used; }
   sdb::catalog::Oid SessionObject() const noexcept { return _session_object; }
@@ -120,6 +112,14 @@ class DefinitionRecorder final {
     uint32_t parts_after;
     Identifier name;
   };
+  struct RowField {
+    uint32_t parts_after;
+    sdb::catalog::Oid column;
+  };
+  struct ValueStar {
+    LogicalType row;
+    std::vector<sdb::catalog::Oid> columns;
+  };
   struct Answer {
     Reference reference;
     std::string_view builtin_schema;
@@ -132,6 +132,8 @@ class DefinitionRecorder final {
     std::vector<PivotValues> enum_values;
     std::vector<PartName> names;
     std::vector<SpelledColumn> listed;
+    std::vector<RowField> row_fields;
+    ValueStar star;
     std::optional<std::vector<Identifier>> join_columns;
     std::optional<std::vector<Identifier>> insert_columns;
     std::optional<SortOrder> order;
@@ -155,14 +157,17 @@ class DefinitionRecorder final {
   void WriteNode(QueryNode& node);
   void WriteNames(uint32_t node, std::vector<Identifier>& columns) const;
   void WriteOrders(std::vector<OrderByNode>& orders);
+  void WriteFields(std::unique_ptr<ParsedExpression>& node) const;
+  void WriteStar(const ParsedExpression& output,
+                 std::vector<std::unique_ptr<ParsedExpression>>& written) const;
+  void WriteStars(
+    std::vector<std::unique_ptr<ParsedExpression>>& outputs) const;
 
   std::vector<Answer> _answers;
   std::vector<SameNodes> _same;
   std::vector<sdb::catalog::Oid> _used;
   sdb::catalog::Oid _session_object = 0;
   sdb::catalog::Oid _rows_of = 0;
-  Stars _stars;
-  bool _has_star = false;
 };
 
 void ForgetText(ParsedExpression& tree);

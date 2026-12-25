@@ -947,7 +947,7 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 		if (field.unescaped_key().get(key)) {
 			return false;
 		}
-		const auto tag = FindName(node.names, key, NameCase::Any);
+		const auto tag = FindName(node.names, key);
 		if (!tag) {
 			state.validity->SetInvalid(row);
 			state.tags->SetInvalid(row);

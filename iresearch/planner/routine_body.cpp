@@ -35,6 +35,7 @@
 #include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "catalog/object.h"
+#include "catalog/oid.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -87,6 +88,13 @@ std::unique_ptr<QueryNode> ParseBody(std::string_view text,
   return body;
 }
 
+std::unique_ptr<ParsedExpression> ParseValue(std::string_view text,
+                                             ParserOptions options) {
+  auto value = Parser{options}.ParseSingleExpression(text);
+  ForgetText(*value);
+  return value;
+}
+
 std::unique_ptr<ParsedExpression> ParameterReference(const Identifier& name) {
   return std::make_unique<ColumnRefExpression>(
     name, QualifiedName{DummyBinding::DUMMY_NAME});
@@ -126,15 +134,6 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
       *expression->Cast<SubqueryExpression>().SubqueryMutable()->node, name);
   }
   ParsedExpressionIterator::EnumerateChildren(*expression, name);
-}
-
-std::unique_ptr<ParsedExpression> ScalarSubquery(
-  std::unique_ptr<QueryNode> node) {
-  auto subquery = std::make_unique<SubqueryExpression>();
-  subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-  subquery->SubqueryMutable() =
-    std::make_unique<SelectStatement>(std::move(node));
-  return subquery;
 }
 
 std::unique_ptr<QueryNode> RowOf(std::unique_ptr<ParsedExpression> expression,
@@ -245,40 +244,42 @@ bool Writes(const QueryNode& body) {
 
 }  // namespace
 
-RoutineBody::RoutineBody(const FunctionDefinition& definition) {
-  using Type = FunctionDefinition::Type;
-  std::visit(absl::Overload{
-               [&](const std::string& text) {
-                 if (definition.type == Type::ScalarMacro) {
-                   expression = sdb::catalog::ParseBuiltinExpression(text);
-                 } else if (definition.type == Type::TableMacro) {
-                   query = sdb::catalog::ParseBuiltinQuery(text);
-                 } else {
-                   query = ParseBody(
-                     text, {.integer_division = definition.integer_division});
-                 }
-               },
-               [&](const sdb::catalog::StoredExpression& tree) {
-                 if (!tree) {
-                   throw ParameterNotResolvedException{};
-                 }
-                 expression = tree->Copy();
-               },
-               [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
-                 query = queries.back()->Copy();
-               },
-             },
-             definition.body);
+RoutineBody::RoutineBody(const FunctionDefinition& definition,
+                         bool is_builtin) {
+  std::visit(
+    absl::Overload{
+      [&](const std::string& text) {
+        const ParserOptions options{
+          .integer_division = definition.integer_division,
+        };
+        if (definition.type == FunctionDefinition::Type::ScalarMacro) {
+          expression = is_builtin ? sdb::catalog::ParseBuiltinExpression(text)
+                                  : ParseValue(text, options);
+        } else {
+          query = is_builtin ? sdb::catalog::ParseBuiltinQuery(text)
+                             : ParseBody(text, options);
+        }
+      },
+      [&](const sdb::catalog::StoredExpression& tree) {
+        expression = tree->Copy();
+      },
+      [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
+        query = queries.back()->Copy();
+      },
+    },
+    definition.body);
 
   const auto names = InputNamesOf(definition);
+  const std::span<const Identifier> positions =
+    IsMacro(definition) ? std::span<const Identifier>{} : names;
   if (query) {
     writes = Writes(*query);
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
       *query, [&](std::unique_ptr<ParsedExpression>& child) {
-        NameParameters(child, names);
+        NameParameters(child, positions);
       });
   } else {
-    NameParameters(expression, names);
+    NameParameters(expression, positions);
   }
 
   const auto& result = definition.result;
@@ -311,7 +312,7 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
     }
   }
   if (scalar) {
-    expression = ScalarSubquery(std::move(query));
+    expression = SubqueryExpression::Scalar(std::move(query));
     query = std::move(rows);
     from_query = true;
   }
@@ -336,7 +337,8 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
   const auto& definition = function.As<FunctionDefinition>();
   const auto* known = definition.prepared.Newest();
   return known ? known->value
-               : definition.prepared.Add(RoutineBody{definition});
+               : definition.prepared.Add(RoutineBody{
+                   definition, sdb::catalog::IsBuiltin(function.header.oid)});
 }
 
 void ThrowNoParameter(const ParameterExpression& parameter) {

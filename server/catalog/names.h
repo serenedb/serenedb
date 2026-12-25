@@ -63,6 +63,17 @@ std::string WrapperGrantsName(Oid wrapper);
 using ColumnNames = irs::containers::FlatHashMap<Oid, std::string_view>;
 
 ColumnNames NamesOfColumns(const TableDefinition& table);
+ColumnNames NamesOfColumns(const Object& relation);
+std::string_view NameOfColumn(const Object& relation, Oid column);
+
+struct OwnTypes {
+  Oid type = 0;
+  Oid array = 0;
+};
+
+OwnTypes OwnTypesOf(const Object& object);
+std::vector<Oid> ColumnsOfRow(const CatalogView& view,
+                              const duckdb::LogicalType& type);
 std::string DefaultConstraintName(const Header& header,
                                   const ColumnNames& names,
                                   const Constraint& constraint);

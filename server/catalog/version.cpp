@@ -60,21 +60,12 @@ bool SameHalves(const Object& a, const Object& b) {
 
 void DropMissingParts(Object& object) {
   auto& parts = object.header.parts;
-  const auto* view = object.If<ViewDefinition>();
-  if (parts.empty() || (view && view->has_star)) {
+  if (parts.empty()) {
     return;
   }
   auto kept = PartsOf(object);
-  const auto keep = [&](const auto& columns) {
-    for (const auto& column : columns) {
-      kept.push_back(column.oid);
-    }
-  };
-  if (view) {
-    keep(view->columns);
-  } else if (const auto* table = object.If<TableDefinition>()) {
-    keep(table->columns);
-  }
+  ForEachColumn(object,
+                [&](const auto& column) { kept.push_back(column.oid); });
   absl::c_sort(kept);
   std::erase_if(parts, [&](const Part& part) {
     return !absl::c_binary_search(kept, part.oid);

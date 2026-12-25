@@ -12,18 +12,18 @@ CREATE FUNCTION vedernikoff_clickclack_step1(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_clickclack_step2(x INT)
-  AS vedernikoff_clickclack_step1(x) * 2;
+CREATE FUNCTION vedernikoff_clickclack_step2(x INT) RETURNS int
+  RETURN vedernikoff_clickclack_step1(x) * 2;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_clickclack_step3(x INT)
-  AS vedernikoff_clickclack_step2(x) - 3;
+CREATE FUNCTION vedernikoff_clickclack_step3(x INT) RETURNS int
+  RETURN vedernikoff_clickclack_step2(x) - 3;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_clickclack_step4(x INT)
-  AS vedernikoff_clickclack_step3(x) + 7;
+CREATE FUNCTION vedernikoff_clickclack_step4(x INT) RETURNS int
+  RETURN vedernikoff_clickclack_step3(x) + 7;
 
 
 query
@@ -487,8 +487,8 @@ CREATE SEQUENCE vedernikoff_solid_module.token_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_mop_recruiting.next_token()
-  AS nextval('vedernikoff_solid_module.token_seq');
+CREATE FUNCTION vedernikoff_mop_recruiting.next_token() RETURNS bigint
+  RETURN nextval('vedernikoff_solid_module.token_seq');
 
 
 query
@@ -530,8 +530,8 @@ CREATE SEQUENCE vedernikoff_iceberg_partition_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_iceberg_next_partition()
-  AS nextval('vedernikoff_iceberg_partition_seq');
+CREATE FUNCTION vedernikoff_iceberg_next_partition() RETURNS bigint
+  RETURN nextval('vedernikoff_iceberg_partition_seq');
 
 
 statement ok
@@ -696,8 +696,8 @@ CREATE SEQUENCE vedernikoff_iceberg_layer_a.run_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_iceberg_layer_a.next_run()
-  AS nextval('vedernikoff_iceberg_layer_a.run_seq');
+CREATE FUNCTION vedernikoff_iceberg_layer_a.next_run() RETURNS bigint
+  RETURN nextval('vedernikoff_iceberg_layer_a.run_seq');
 
 
 statement ok
@@ -763,7 +763,7 @@ CREATE TABLE vedernikoff_mop_ats_records (
 
 
 statement ok
-CREATE FUNCTION vedernikoff_mop_ats_next() AS nextval('vedernikoff_mop_ats_seq');
+CREATE FUNCTION vedernikoff_mop_ats_next() RETURNS bigint RETURN nextval('vedernikoff_mop_ats_seq');
 
 
 statement ok
@@ -889,13 +889,13 @@ CREATE FUNCTION vedernikoff_iceberg_partition_leaf()
 
 
 statement ok
-CREATE FUNCTION vedernikoff_iceberg_partition_mid()
-  AS vedernikoff_iceberg_partition_leaf() + 100;
+CREATE FUNCTION vedernikoff_iceberg_partition_mid() RETURNS bigint
+  RETURN vedernikoff_iceberg_partition_leaf() + 100;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_iceberg_partition_top()
-  AS vedernikoff_iceberg_partition_mid() * 2;
+CREATE FUNCTION vedernikoff_iceberg_partition_top() RETURNS bigint
+  RETURN vedernikoff_iceberg_partition_mid() * 2;
 
 
 query
@@ -1005,8 +1005,8 @@ CREATE SEQUENCE vedernikoff_layer_d.iceberg_seq START 200;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_layer_e.iceberg_next()
-  AS nextval('vedernikoff_layer_d.iceberg_seq');
+CREATE FUNCTION vedernikoff_layer_e.iceberg_next() RETURNS bigint
+  RETURN nextval('vedernikoff_layer_d.iceberg_seq');
 
 
 statement ok
@@ -1290,8 +1290,8 @@ CREATE SEQUENCE vedernikoff_mop_iceberg_seq START 50;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_mop_iceberg_next()
-  AS nextval('vedernikoff_mop_iceberg_seq');
+CREATE FUNCTION vedernikoff_mop_iceberg_next() RETURNS bigint
+  RETURN nextval('vedernikoff_mop_iceberg_seq');
 
 
 statement ok
@@ -1387,8 +1387,8 @@ CREATE SEQUENCE vedernikoff_mop_dispatch_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_mop_dispatch_next()
-  AS nextval('vedernikoff_mop_dispatch_seq');
+CREATE FUNCTION vedernikoff_mop_dispatch_next() RETURNS bigint
+  RETURN nextval('vedernikoff_mop_dispatch_seq');
 
 
 statement ok

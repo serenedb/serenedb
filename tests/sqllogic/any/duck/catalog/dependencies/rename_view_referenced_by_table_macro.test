@@ -17,6 +17,7 @@ statement ok
 alter view vw rename to vw2;
 
 # Our table macro now errors
-# serened's macro follows the view's new name, as sdb/pg/ddl/rename_follows_definitions.test shows for a sequence
-statement ok
+statement error
 select * from static_table();
+----
+<REGEX>:.*(Table with name vw does not exist|relation "vw" does not exist).*

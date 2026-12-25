@@ -21,7 +21,7 @@ enum class StarExpressionType : uint8_t { STAR, COLUMNS, UNPACKED, NONE };
 
 struct SpelledColumn {
 	QualifiedColumnName written;
-	Identifier name;
+	QualifiedColumnName found;
 };
 
 //! Represents a * expression in the SELECT clause

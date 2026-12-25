@@ -23,7 +23,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <span>
+
 #include "catalog/builtin.h"
+#include "catalog/names.h"
 #include "catalog/source.h"
 #include "catalog/tree.h"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -39,6 +43,7 @@
 #include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/parser/query_node/query_outputs.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -59,6 +64,7 @@
 namespace duckdb {
 namespace {
 
+using sdb::catalog::ReplacingTreeVisitor;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TreeVisitor;
 using sdb::catalog::VisitTree;
@@ -156,6 +162,14 @@ Reference ReferenceTo(const sdb::catalog::Object& object) {
                                              : Reference{.oid = header.oid};
 }
 
+Reference ReferenceToType(const sdb::catalog::Object& object) {
+  auto reference = ReferenceTo(object);
+  if (reference.oid == object.header.oid) {
+    reference.oid = sdb::catalog::OwnTypesOf(object).type;
+  }
+  return reference;
+}
+
 uint32_t DefinitionRecorder::NextNode() {
   const auto node = _answers.size();
   if (node >> ParsedExpression::kNodeBits != 0) {
@@ -192,14 +206,17 @@ void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
 }
 
 void DefinitionRecorder::Found(uint32_t node,
+                               const sdb::catalog::Object& object) {
+  Found(node, object, ReferenceTo(object));
+}
+
+void DefinitionRecorder::Found(uint32_t node,
                                const sdb::catalog::Object& object,
-                               bool any_overload) {
+                               Reference reference) {
   if (node == 0) {
     Uses(object);
     return;
   }
-  auto reference = ReferenceTo(object);
-  reference.any_overload = any_overload;
   Meets(reference.oid);
   Refer(node, std::move(reference), object);
 }
@@ -223,7 +240,6 @@ void DefinitionRecorder::Found(uint32_t node, Reference reference,
     answer.read.assign(seen.columns.size(), false);
   }
   seen.complete = answer.seen.complete;
-  seen.starred = answer.seen.starred;
   answer.seen = std::move(seen);
 }
 
@@ -256,7 +272,9 @@ void DefinitionRecorder::Mark(uint32_t node,
 }
 
 void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
-  _answers[node].read[column] = true;
+  if (auto& read = _answers[node].read; column < read.size()) {
+    read[column] = true;
+  }
 }
 
 void DefinitionRecorder::ReadVirtual(uint32_t node, std::string_view name,
@@ -265,47 +283,30 @@ void DefinitionRecorder::ReadVirtual(uint32_t node, std::string_view name,
   if (node != 0 && absl::c_none_of(known, [&](const SeenColumn& column) {
         return column.name == name;
       })) {
-    known.push_back({.name = std::string{name}, .type = type});
-  }
-}
-
-void DefinitionRecorder::ReadAll(uint32_t node) {
-  auto& read = _answers[node].read;
-  read.assign(read.size(), true);
-}
-
-void DefinitionRecorder::ReadNames(
-  uint32_t node,
-  const irs::containers::FlatHashSet<std::string_view>& names) {
-  auto& answer = _answers[node];
-  for (size_t i = 0; i < answer.read.size(); ++i) {
-    const auto& name = answer.seen.columns[i].name;
-    if (names.contains(name) ||
-        (HasCapital(name) && names.contains(absl::AsciiStrToLower(name)))) {
-      answer.read[i] = true;
-    }
+    known.push_back({
+      .name = std::string{name},
+      .type = type,
+      .is_virtual = true,
+    });
   }
 }
 
 void DefinitionRecorder::Star(uint32_t node) {
-  if (node == 0) {
-    return;
-  }
-  _has_star = true;
-  auto& seen = _answers[node].seen;
-  if (_stars == Stars::OfToday) {
-    ReadAll(node);
-    seen.complete = true;
-  } else {
-    seen.starred = true;
+  if (node != 0) {
+    auto& answer = _answers[node];
+    answer.read.assign(answer.read.size(), true);
+    answer.seen.complete = true;
   }
 }
 
 void DefinitionRecorder::Row(uint32_t node, uint32_t relation) {
-  if (node != 0) {
-    Star(relation);
-    _answers[node].column = _rows_of;
+  if (node == 0) {
+    return;
   }
+  if (_rows_of == 0) {
+    Star(relation);
+  }
+  _answers[node].column = _rows_of;
 }
 
 void DefinitionRecorder::Column(uint32_t node, sdb::catalog::Oid column,
@@ -313,6 +314,21 @@ void DefinitionRecorder::Column(uint32_t node, sdb::catalog::Oid column,
   auto& answer = _answers[node];
   answer.column = column;
   answer.fields = fields;
+}
+
+void DefinitionRecorder::Field(uint32_t node, uint32_t parts_after,
+                               sdb::catalog::Oid column) {
+  auto& fields = _answers[node].row_fields;
+  if (absl::c_none_of(fields, [&](const RowField& known) {
+        return known.parts_after == parts_after;
+      })) {
+    fields.emplace_back(parts_after, column);
+  }
+}
+
+void DefinitionRecorder::StarOfValue(uint32_t node, const LogicalType& row,
+                                     std::vector<sdb::catalog::Oid> columns) {
+  _answers[node].star = {row, std::move(columns)};
 }
 
 void DefinitionRecorder::Name(uint32_t node, uint32_t parts_after,
@@ -347,13 +363,13 @@ void DefinitionRecorder::MergeColumns(
 
 void DefinitionRecorder::NameInList(uint32_t node,
                                     const QualifiedColumnName& written,
-                                    const Identifier& name) {
+                                    const QualifiedColumnName& found) {
   auto& listed = _answers[node].listed;
-  if (written.column != name &&
+  if (written != found &&
       absl::c_none_of(listed, [&](const SpelledColumn& known) {
         return known.written == written;
       })) {
-    listed.emplace_back(written, name);
+    listed.emplace_back(written, found);
   }
 }
 
@@ -365,7 +381,7 @@ void DefinitionRecorder::WriteNames(uint32_t node,
       return other.written.column == column;
     });
     if (known != listed.end()) {
-      column = known->name;
+      column = known->found.column;
     }
   }
 }
@@ -424,7 +440,6 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
     .schema = answer.seen.schema,
     .name = answer.seen.name,
     .complete = answer.seen.complete,
-    .starred = answer.seen.starred,
   };
   for (size_t i = 0; i < answer.read.size(); ++i) {
     if (answer.read[i]) {
@@ -449,6 +464,9 @@ void DefinitionRecorder::Share() {
     if (to.column == 0) {
       to.column = from.column;
       to.fields = from.fields;
+    }
+    if (to.row_fields.empty()) {
+      to.row_fields = from.row_fields;
     }
     if (!to.order) {
       to.order = from.order;
@@ -490,6 +508,98 @@ void DefinitionRecorder::WriteOrders(std::vector<OrderByNode>& orders) {
       order.null_order = sort->nulls;
     }
   }
+}
+
+void DefinitionRecorder::WriteFields(
+  std::unique_ptr<ParsedExpression>& node) const {
+  const auto& known = _answers[node->node].row_fields;
+  if (known.empty() ||
+      node->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+    return;
+  }
+  auto& column = node->Cast<ColumnRefExpression>();
+  auto& parts = column.ColumnNamesMutable();
+  uint32_t count = 0;
+  for (const auto& field : known) {
+    count = std::max(count, field.parts_after + 1);
+  }
+  const std::vector<Identifier> fields{parts.end() - count, parts.end()};
+  parts.resize(parts.size() - count);
+  if (column.column != 0) {
+    column.fields -= count;
+  }
+  auto alias = column.GetAlias();
+  column.ClearAlias();
+  for (const auto& name : fields) {
+    --count;
+    const auto field = absl::c_find_if(known, [&](const RowField& other) {
+      return other.parts_after == count;
+    });
+    node = StructField(std::move(node), name,
+                       field == known.end() ? 0 : field->column);
+  }
+  node->SetAlias(std::move(alias));
+}
+
+void DefinitionRecorder::WriteStar(
+  const ParsedExpression& output,
+  std::vector<std::unique_ptr<ParsedExpression>>& written) const {
+  const auto* star =
+    output.GetExpressionClass() == ExpressionClass::STAR
+      ? &output.Cast<StarExpression>()
+      : nullptr;
+  const auto value = [&] -> std::unique_ptr<ParsedExpression> {
+    if (!star) {
+      const auto& call = output.Cast<FunctionExpression>();
+      return call.GetArguments().front().GetExpression().Copy();
+    }
+    return star->Expression()
+             ? star->Expression()->Copy()
+             : std::make_unique<ColumnRefExpression>(star->RelationName());
+  }();
+  const auto& [row, columns] = _answers[output.node].star;
+  const auto& fields = StructType::GetChildTypes(row);
+  for (size_t i = 0; i != fields.size(); ++i) {
+    auto name = fields[i].first;
+    const QualifiedColumnName listed{name};
+    if (star && star->ExcludeList().contains(listed)) {
+      continue;
+    }
+    auto column =
+      StructField(value->Copy(), name, columns.empty() ? 0 : columns[i]);
+    if (star) {
+      if (const auto it = star->ReplaceList().find(name);
+          it != star->ReplaceList().end()) {
+        column = it->second->Copy();
+      }
+      if (const auto it = star->RenameList().find(listed);
+          it != star->RenameList().end()) {
+        name = it->second;
+      }
+    }
+    column->SetAlias(std::move(name));
+    written.push_back(std::move(column));
+  }
+}
+
+void DefinitionRecorder::WriteStars(
+  std::vector<std::unique_ptr<ParsedExpression>>& outputs) const {
+  const auto is_star = [&](const auto& output) {
+    return _answers[output->node].star.row.id() != LogicalTypeId::INVALID;
+  };
+  if (absl::c_none_of(outputs, is_star)) {
+    return;
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> written;
+  written.reserve(outputs.size());
+  for (auto& output : outputs) {
+    if (is_star(output)) {
+      WriteStar(*output, written);
+    } else {
+      written.push_back(std::move(output));
+    }
+  }
+  outputs = std::move(written);
 }
 
 template<typename Node>
@@ -553,9 +663,10 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       auto& literal = node.Cast<ConstantExpression>().GetLiteralMutable();
       for (const auto& [_, name] : answer.names) {
         literal.text = name.GetIdentifierName();
-        node.any_case = 0;
       }
-      literal.named_oid = answer.reference.oid;
+      literal.named_oid = answer.row_fields.empty()
+                            ? answer.reference.oid
+                            : answer.row_fields.front().column;
       literal.named_builtin = answer.reference.builtin;
       if (!answer.builtin_schema.empty()) {
         const auto name = QualifiedName::TryParse(
@@ -577,7 +688,6 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
         SDB_ASSERT(parts_after < parts.size());
         const auto part = parts.size() - 1 - parts_after;
         parts[part] = name;
-        column.SetExact(part + 1);
       }
       if (_rows_of != 0 && column.column != 0) {
         column.DropParts(column.ColumnPart());
@@ -588,7 +698,6 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       auto& star = node.Cast<StarExpression>();
       for (const auto& [_, name] : answer.names) {
         star.RelationNameMutable() = name;
-        star.any_case = 0;
       }
       star.SetNamesInLists(answer.listed);
       if (answer.columns) {
@@ -619,6 +728,9 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       auto& table = node->Cast<BaseTableRef>();
       if (!answer.reference && !answer.in_tree) {
         ThrowUnknown(table.Table());
+      }
+      for (auto& part : answer.names) {
+        table.GetQualifiedNameMutable().name = std::move(part.name);
       }
       table.seen = SeenOf(answer.rows_of != 0 ? answer.rows_of : number);
       table.reference = std::move(answer.reference);
@@ -667,6 +779,9 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
 }
 
 void DefinitionRecorder::WriteNode(QueryNode& node) {
+  if (auto* outputs = OutputsOf(node)) {
+    WriteStars(*outputs);
+  }
   for (auto& modifier : node.modifiers) {
     if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
       WriteOrders(modifier->Cast<OrderModifier>().orders);
@@ -731,7 +846,10 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
-  VisitTree(tree, TreeVisitor{expression, relation, query});
+  const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {
+    WriteFields(node);
+  };
+  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, fields});
 }
 
 void DefinitionRecorder::Write(ParsedExpression& tree) {

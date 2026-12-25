@@ -221,7 +221,6 @@ struct MacroArgumentScan {
 struct MacroBodyUse {
   std::vector<Identifier> names;
   identifier_map_t<MacroParameterUse> parameters;
-  bool is_macro = true;
   bool is_volatile = false;
   bool lambda_body = true;
   bool level_independent = true;
@@ -229,6 +228,7 @@ struct MacroBodyUse {
   bool query_body = false;
   const ParsedExpression* body = nullptr;
   const ParsedExpression* select_item = nullptr;
+  std::unique_ptr<ParsedExpression> as_query;
 };
 
 struct BoundMacroArgument {
@@ -237,14 +237,22 @@ struct BoundMacroArgument {
   idx_t depth = 0;
 };
 
+struct CallSite {
+  Binder* binder = nullptr;
+  BodyScope* scope = nullptr;
+  size_t outside_body = 0;
+};
+
 struct MacroParameterReference {
   std::unique_ptr<ParsedExpression> argument;
-  optional_ptr<const ExpressionBinder> caller;
-  idx_t names;
+  idx_t names = 1;
+  Identifier name;
+  CallSite site;
 };
 
 struct MacroCall {
-  optional_ptr<const ExpressionBinder> caller;
+  CallSite site;
+  std::vector<std::unique_ptr<ParsedExpression>> in_queries;
   std::vector<optional_idx> references;
 };
 
@@ -289,12 +297,6 @@ struct UnfoldedQuery {
   std::unique_ptr<SubqueryRef> values;
 };
 
-struct ViewOutput {
-  std::vector<Identifier> names;
-  std::vector<sdb::catalog::Oid> oids;
-  bool renamed = false;
-};
-
 struct NamedText {
   static constexpr uint16_t kFarScope =
     (1 << ParsedExpression::kScopeBits) - 1;
@@ -313,12 +315,8 @@ struct WriteTarget {
   WriteTarget(const WriteTarget&) = delete;
   WriteTarget(WriteTarget&&) = default;
 
-  std::optional<uint32_t> Find(std::string_view column,
-                               NameCase name_case = NameCase::Exact) const;
-  uint32_t Get(std::string_view column, NameCase name_case) const;
-  uint32_t Get(std::string_view column) const {
-    return Get(column, CaseOf(column));
-  }
+  std::optional<uint32_t> Find(std::string_view column) const;
+  uint32_t Get(std::string_view column) const;
   const sdb::catalog::TableDefinition* Definition() const;
   bool ServerFills() const;
   bool HasUnknownDefault(uint32_t column) const;
@@ -347,7 +345,6 @@ struct WriteTarget {
   RelationChecks checks;
   uint32_t node = 0;
   bool has_stored_generated = false;
-  bool star_is_list = false;
 };
 
 struct BoundConflictTarget {
@@ -408,10 +405,9 @@ struct GlobalBinderState {
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
-  std::vector<sdb::catalog::Relation> relations_of_callers;
+  std::vector<sdb::catalog::Relation> relations_in_texts;
   std::shared_ptr<PlanningReads> reads;
   uint32_t open_calls = 0;
-  bool tracks_sources = false;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -464,10 +460,31 @@ class Binder : public std::enable_shared_from_this<Binder> {
     return body.lookup.ActsAs().privileges !=
            scope->lookup.ActsAs().privileges;
   }
+  bool TakesNames(const sdb::catalog::FunctionDefinition& routine,
+                  const BodyScope& body) const {
+    return IsMacro(routine) && (&body == scope || &body == scope->runs_in);
+  }
   void Enter(BodyScope& body) { scope = &body; }
   [[nodiscard]] auto Inside(BodyScope& body) {
     return absl::Cleanup{
       [this, outer = std::exchange(scope, &body)] { scope = outer; }};
+  }
+  CallSite GetCallSite() { return {this, scope, outside_body}; }
+  [[nodiscard]] auto Inside(const CallSite& site) {
+    const CallSite outer{caller, scope, outside_body};
+    if (site.binder) {
+      if (site.binder != this &&
+          site.binder->active_binders.size() <= active_binders.size()) {
+        caller = site.binder;
+      }
+      scope = site.scope;
+      outside_body = site.outside_body;
+    }
+    return absl::Cleanup{[this, outer] {
+      caller = outer.binder;
+      scope = outer.scope;
+      outside_body = outer.outside_body;
+    }};
   }
   void EnterTrigger(const sdb::catalog::Object& trigger);
   void EnterDirectory(
@@ -479,7 +496,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   void Record(DefinitionRecorder& recorder) {
     global_binder_state->recorder = recorder;
-    global_binder_state->tracks_sources = true;
   }
   void Create(const sdb::catalog::Object& object) {
     global_binder_state->created = &object;
@@ -488,8 +504,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const auto* created = global_binder_state->created;
     return created && created->header.oid == object.header.oid;
   }
-  void TrackSources() { global_binder_state->tracks_sources = true; }
-  bool TracksSources() const { return global_binder_state->tracks_sources; }
 
   [[noreturn]] void RefuseInRemoteView(std::string_view what) const;
   sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
@@ -518,6 +532,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void NotePositions(std::span<const ColumnSource> sources, idx_t count);
   void NoteNames(std::span<const Identifier> names);
   void NoteStar(const Binding& binding);
+  void NoteStar(const ParsedExpression& star, const LogicalType& value);
   void RecordRelation(
     uint32_t node, const sdb::catalog::Relation& relation, SeenRelation name,
     std::span<const sdb::connector::RelationColumn> columns);
@@ -537,12 +552,14 @@ class Binder : public std::enable_shared_from_this<Binder> {
   FoundFunctions FindFunctions(const QualifiedName& name,
                                const Reference& reference,
                                const sdb::catalog::ArgumentNames& arguments,
-                               QueryLocation location);
-  FoundFunctions FindFunctions(const FunctionExpression& call);
+                               QueryLocation location, bool any_case = true);
+  FoundFunctions FindFunctions(const FunctionExpression& call,
+                               bool any_case = true);
   const sdb::catalog::Object& GetObject(sdb::catalog::NameSet set,
                                         const QualifiedName& name,
                                         const Reference& reference,
-                                        QueryLocation location);
+                                        QueryLocation location,
+                                        bool any_case = false);
 
   const sdb::catalog::Object* FindNamed(sdb::catalog::NameSet set,
                                         std::string_view text,
@@ -580,7 +597,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
 
   void BindLogicalType(LogicalType& type);
-  LogicalType BindLogicalType(const TypeExpression& type);
+  LogicalType BindLogicalType(const TypeExpression& type,
+                              bool any_case = false);
   LogicalType BindLogicalType(const ParsedExpression& expression);
 
   static std::span<const sdb::catalog::ViewColumn> ColumnsOfView(
@@ -655,7 +673,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                          std::string_view column_name,
                                          optional_ptr<duckdb_re2::RE2> regex);
 
-  optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
+  optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name,
+                                         bool any_case = false);
 
   void BeginSubqueryBind(Binder& parent, ExpressionBinder& binder);
   void FinishSubqueryBind() {
@@ -671,6 +690,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const {
     return std::span{active_binders}.subspan(outside_body);
   }
+  bool KnowsFurtherOut(const Identifier& name) const;
+  bool KnowsFurtherOut(const ColumnRefExpression& column) const;
+  bool KnowsTableFurtherOut(const QualifiedNameView& table) const;
   ExpressionBinder& GetInnermostScope() { return active_binders.back(); }
   bool HasEnclosingScope() const { return !active_binders.empty(); }
   const std::vector<std::reference_wrapper<ExpressionBinder>>&
@@ -833,18 +855,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
                           const BoundAtClause* at);
   BoundStatement BindBody(const sdb::catalog::Object& view, BodyScope& body,
                           const BoundAtClause* at);
-  static ViewOutput OutputOf(const sdb::catalog::ViewDefinition& view,
-                             const BoundStatement& body);
-  static const std::vector<sdb::catalog::ViewColumn>& WorkOutColumns(
-    ClientContext& context, const sdb::catalog::Object& view);
-  static void RenewColumns(ClientContext& context,
-                           const sdb::catalog::Object& view,
-                           std::span<const Identifier> names,
-                           std::span<const LogicalType> types);
-  BoundStatement AddViewBinding(BaseTableRef& ref,
-                                sdb::catalog::Relation relation,
-                                ViewOutput output, RelationChecks checks,
-                                BoundStatement body);
+  std::vector<sdb::connector::RelationColumn> OutputOf(
+    const sdb::catalog::Object& view, BoundStatement& body);
+  BoundStatement AddViewBinding(
+    BaseTableRef& ref, sdb::catalog::Relation relation,
+    std::vector<sdb::connector::RelationColumn> columns, RelationChecks checks,
+    BoundStatement body);
   BoundStatement Bind(FileRef& ref);
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);
@@ -889,11 +905,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                    const sdb::catalog::Object& function);
   CallArguments BindArguments(const sdb::catalog::Object& function,
                               std::vector<FunctionArgument>& arguments);
-  void FindTablesOfCallers(const Value& names, SubqueryRef& tables);
-  ColumnNames NamesOfCall(const TableFunctionRef& ref,
-                          std::vector<Identifier> names,
-                          std::span<const LogicalType> types,
-                          const virtual_column_map_t& virtual_columns);
+  void FindTablesInTexts(const Value& names, SubqueryRef& tables);
+  ShownColumns ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
+                             std::vector<Identifier>& names,
+                             std::span<const LogicalType> types,
+                             std::span<const sdb::catalog::Oid> oids = {},
+                             const virtual_column_map_t& virtual_columns = {});
   BoundStatement BindCall(
     BoundTableFunction function, const TableFunctionRef& ref,
     std::vector<Value> parameters, named_argument_map_t named_parameters,
@@ -1029,6 +1046,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BinderType binder_type = BinderType::REGULAR_BINDER;
   std::shared_ptr<GlobalBinderState> global_binder_state;
   BodyScope* scope;
+  Binder* caller = nullptr;
   std::vector<std::reference_wrapper<ExpressionBinder>> active_binders;
   size_t outside_body = 0;
   idx_t from_level = 0;
@@ -1036,7 +1054,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   bool inside_subquery = false;
   bool allow_procedure_call = false;
   bool cte_barrier = false;
-  bool binds_function_body = false;
   const sdb::catalog::Object* bound_view = nullptr;
   const BoundAtClause* at_clause = nullptr;
   idx_t unnamed_subquery_index = 1;

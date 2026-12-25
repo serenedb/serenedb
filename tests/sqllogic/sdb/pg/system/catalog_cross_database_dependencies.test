@@ -6,7 +6,7 @@ DROP VIEW IF EXISTS cxd_v
 
 
 statement ok
-DROP MACRO IF EXISTS cxd_m
+DROP FUNCTION IF EXISTS cxd_m
 
 
 statement ok
@@ -137,7 +137,7 @@ CREATE TABLE cxd_db.public.m (a INTEGER)
 
 
 statement ok
-CREATE MACRO cxd_m() AS (SELECT count(*) FROM cxd_db.public.m)
+CREATE FUNCTION cxd_m() RETURNS bigint RETURN (SELECT count(*) FROM cxd_db.public.m)
 
 
 statement error
@@ -149,7 +149,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
-DROP MACRO cxd_m
+DROP FUNCTION cxd_m
 
 
 statement ok

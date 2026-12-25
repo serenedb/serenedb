@@ -64,35 +64,20 @@ db error: ERROR: syntax error at or near "1"
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE "Orders" (id INTEGER);
-
-query
-SELECT count(*)
-FROM "Orders";
-----
-count
-0
-
-statement error
-SELECT count(*)
-FROM orders;
-----
-db error: ERROR: relation "orders" does not exist<slt:ignore>
-
-
-# DOCS_TEST: unquoted_case
-
-# DOCS_TEST_BODY
-
-statement ok
 CREATE TABLE Customers (id INTEGER);
 
-statement error
-SELECT count(*)
-FROM "Customers";
-----
-db error: ERROR: relation "Customers" does not exist<slt:ignore>
+statement ok
+CREATE TABLE "Customers" (id INTEGER);
 
+query
+SELECT table_name
+FROM information_schema.tables
+WHERE lower(table_name) = 'customers'
+ORDER BY table_name;
+----
+table_name
+Customers
+customers
 
 # DOCS_TEST: ascii_folding
 
@@ -114,24 +99,18 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
+statement ok
+CREATE TABLE "Logins" ("UserId" INTEGER, "Host" TEXT);
+
+statement ok
+INSERT INTO logins (userid, host) VALUES (1, 'db1');
+
 query
-SELECT total
-FROM (SELECT 42 AS "Total");
+SELECT userid, logins.HOST, "USERID" AS id
+FROM Logins;
 ----
-Total
-42
-
-# DOCS_TEST: quoted_column
-
-# DOCS_TEST_BODY
-
-statement error
-SELECT "total"
-FROM (SELECT 42 AS "Total");
-----
-db error: ERROR: Referenced column "total" not found in FROM clause!
-Candidate bindings: "Total"
-
+UserId	Host	id
+1	db1	1
 
 # DOCS_TEST: several_spellings
 
@@ -156,14 +135,26 @@ HINT: Several names differ only in case. Write the one you mean with quotes.
 
 # DOCS_TEST_BODY
 
+statement ok
+CREATE TABLE people (userid INTEGER, name TEXT);
+
+statement ok
+INSERT INTO people VALUES (1, 'anna'), (2, 'bert');
+
+statement error
+SELECT name
+FROM people
+WHERE userid IN (SELECT userid FROM (SELECT 2 AS "UserId") found);
+----
+db error: ERROR: column reference "userid" is ambiguous
+DETAIL: It could refer to "UserId", which is nearer, or to "userid", which is written the same way.
+HINT: Write "UserId" with quotes, or "userid" with the name of its table or function.
+
+
 query
 SELECT name
-FROM (VALUES (1, 'anna'), (2, 'bert')) users(userid, name)
-WHERE EXISTS (
-    SELECT 1
-    FROM (SELECT 2 AS "UserId") logins
-    WHERE UserId = users.userid
-);
+FROM people
+WHERE userid IN (SELECT found.userid FROM (SELECT 2 AS "UserId") found);
 ----
 name
 bert

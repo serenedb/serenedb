@@ -1,0 +1,96 @@
+# A query finds the names of another server in any case, when it has none with the
+# exact name. What changes objects there matches exactly.
+
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS "Nac_${__DATABASE__}" (TYPE postgres, use_information_schema_introspection false);
+
+foreach plain false true
+
+statement ok
+ALTER SERVER "Nac_${__DATABASE__}" OPTIONS (SET use_information_schema_introspection '${plain}');
+
+statement ok
+CREATE SCHEMA "Nac_${__DATABASE__}"."Shop_${__DATABASE__}";
+
+statement ok
+CREATE TABLE "Nac_${__DATABASE__}"."Shop_${__DATABASE__}"."Orders" ("Id" INT, "userName" TEXT);
+
+statement count 2
+INSERT INTO nac_${__DATABASE__}.shop_${__DATABASE__}.orders VALUES (1, 'anna'), (2, 'bert');
+
+query
+SELECT orders.id, username FROM nac_${__DATABASE__}.shop_${__DATABASE__}.ORDERS ORDER BY id;
+----
+Id	userName
+1	anna
+2	bert
+
+statement count 1
+UPDATE nac_${__DATABASE__}.shop_${__DATABASE__}.orders SET username = 'eva' WHERE id = 2;
+
+statement count 1
+DELETE FROM nac_${__DATABASE__}.shop_${__DATABASE__}.orders WHERE id = 1;
+
+query
+SELECT o.* FROM nac_${__DATABASE__}.shop_${__DATABASE__}.orders o;
+----
+Id	userName
+2	eva
+
+statement ok
+CREATE TABLE "Nac_${__DATABASE__}"."Shop_${__DATABASE__}".orders (id INT);
+
+query
+SELECT (SELECT count(*) FROM nac_${__DATABASE__}.shop_${__DATABASE__}.orders) AS exact, (SELECT count(*) FROM nac_${__DATABASE__}.shop_${__DATABASE__}."Orders") AS other;
+----
+exact	other
+0	1
+
+statement ok
+DROP TABLE "Nac_${__DATABASE__}"."Shop_${__DATABASE__}".orders;
+
+statement ok
+CREATE TABLE "Nac_${__DATABASE__}"."Shop_${__DATABASE__}"."ORDERS" (id INT);
+
+statement error
+SELECT * FROM nac_${__DATABASE__}.shop_${__DATABASE__}.orders;
+----
+db error: ERROR: relation "nac_${__DATABASE__}.shop_${__DATABASE__}.orders" does not exist<slt:ignore>
+
+
+statement error
+SELECT * FROM nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch;
+----
+db error: ERROR: relation "nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch" does not exist<slt:ignore>
+
+
+statement error does not exist
+DROP TABLE nac_${__DATABASE__}.shop_${__DATABASE__}."Orders";
+
+statement ok
+DROP SCHEMA "Nac_${__DATABASE__}"."Shop_${__DATABASE__}" CASCADE;
+
+endloop
+
+statement ok
+ALTER SERVER "Nac_${__DATABASE__}" OPTIONS (SET use_information_schema_introspection 'false');
+
+statement ok
+CREATE SCHEMA "Nac_${__DATABASE__}"."Shop_${__DATABASE__}";
+
+statement ok
+CALL postgres_execute('"Nac_${__DATABASE__}"', $$CREATE TYPE "Shop_${__DATABASE__}"."Mood" AS ENUM ('sad', 'happy')$$);
+
+query
+SELECT 'sad'::nac_${__DATABASE__}.shop_${__DATABASE__}.mood AS mood;
+----
+mood
+sad
+
+statement ok
+DROP SCHEMA "Nac_${__DATABASE__}"."Shop_${__DATABASE__}" CASCADE;
+
+statement ok
+DETACH "Nac_${__DATABASE__}";

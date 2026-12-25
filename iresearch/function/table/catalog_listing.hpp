@@ -69,7 +69,6 @@ struct ListedSchema {
   sdb::catalog::Oid oid = 0;
   const sdb::catalog::CatalogView* view = nullptr;
   const sdb::catalog::Object* server = nullptr;
-  ClientContext* context = nullptr;
   bool temporary = false;
 };
 

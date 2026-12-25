@@ -14,6 +14,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_options.hpp"
+#include "iresearch/common/name_lookup.hpp"
 
 namespace duckdb {
 struct MultiFileReader;

@@ -101,7 +101,8 @@ The view body may shape the source and still qualify as fast-path:
 - a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`, `SELECT * EXCLUDE (secret) RENAME (a AS x) FROM …`);
 - one cast on a column (`SELECT id::BIGINT, body FROM …`, `SELECT * REPLACE (id::BIGINT AS id) FROM …`);
 - a `REPLACE` with any other expression (`SELECT * REPLACE (upper(title) AS title) FROM …`): this column can be returned only when the index [stores](#include-columns) it, the others are read from the source;
-- a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits).
+- a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits);
+- a subquery in `FROM` that does only this too (`SELECT id, body FROM (SELECT * FROM … WHERE lang = 'en') AS docs`).
 
 An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view.
 
@@ -116,7 +117,7 @@ Besides losing [materialization](#materializing-real-columns), a generic view's 
 | An expression in the select list: `SELECT id, upper(body) AS body FROM …` | A plain view, with the expression in the index: `USING inverted((upper(body)) en)` |
 | Several casts in a row or a `TRY_CAST`: `SELECT price::INT::TEXT AS price FROM …` | One plain cast per column: `SELECT price::TEXT AS price FROM …` |
 | A qualified column: `SELECT t.id, t.body FROM … AS t` | Bare column names: `SELECT id, body FROM …` |
-| A join, a subquery in `FROM`, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
+| A join, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
 | `COLUMNS(…)`, or the fields of a column: `SELECT nested.* FROM …` | The columns by name |
 | A SereneDB table | An index on the table itself, or [`INCLUDE`](#include-columns) the columns you return |
 | `GROUP BY`, `HAVING`, `DISTINCT`, `QUALIFY`, `SAMPLE` or a `WITH` clause | A plain view; aggregate or deduplicate in the query |
@@ -223,7 +224,7 @@ The caveats:
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
-When the source has lost a column that the index uses, the pass fails with `index "<name>" uses column "<column>", which view "<view>" does not have`, and the index goes on serving its last published state. Bring the column back, or drop the index and create it again with the columns the view has.
+The view has the [columns it was created with](../reference/sql/statements/create-view.md#change-the-tables-behind-a-view), whatever the source gets later. When the source has lost one of them, the pass fails with `column "<column>" of relation "<source>" does not exist`, and the index goes on serving its last published state. Bring the column back, or drop the view with `CASCADE` and create it and the index again without the column.
 
 `sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 

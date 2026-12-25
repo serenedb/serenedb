@@ -168,7 +168,7 @@ CREATE TYPE mop AS ENUM ('c', 'd');
 
 
 statement ok
-CREATE FUNCTION saga(x TEXT) AS CAST(x AS iceberg);
+CREATE FUNCTION saga(x TEXT) RETURNS boolean RETURN CAST(x AS iceberg) IS NOT NULL;
 
 
 # A is referenced, B is not -- DROP A blocked, DROP B succeeds.
@@ -183,7 +183,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 # Replace to reference B instead of A. The old A edge must be torn down.
 statement ok
-CREATE OR REPLACE FUNCTION saga(x TEXT) AS CAST(x AS mop);
+CREATE OR REPLACE FUNCTION saga(x TEXT) RETURNS boolean RETURN CAST(x AS mop) IS NOT NULL;
 
 
 # After replacement: A is no longer referenced, B is.

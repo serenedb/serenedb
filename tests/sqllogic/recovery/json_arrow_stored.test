@@ -55,14 +55,14 @@ query
 SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
 ----
 function_name	macro_definition
-stored_appended	(((doc -> 'n') ->> 'x') || '!')
-stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_appended	(doc -> 'n' ->> 'x' || '!')
+stored_condition	(doc -> 'n' ->> 'x' = 'v' AND doc IS NOT NULL)
 stored_joined_key	(doc -> ('a' || 'b'))
-stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
-stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_key_from_json	(doc -> (keys -> 'n' ->> 'k'))
+stored_lambda	list_transform(list, lambda x: x + 1)
 stored_member	(doc -> 'a')
-stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
-stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+stored_missing	(doc -> 'n' ->> 'x' IS NULL)
+stored_text_member	(doc -> 'n' ->> 'x' = 'v')
 
 
 query
@@ -85,14 +85,14 @@ query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
 ----
 function_name	macro_definition
-stored_appended	(((doc -> 'n') ->> 'x') || '!')
-stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_appended	(doc -> 'n' ->> 'x' || '!')
+stored_condition	(doc -> 'n' ->> 'x' = 'v' AND doc IS NOT NULL)
 stored_joined_key	(doc -> ('a' || 'b'))
-stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
-stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_key_from_json	(doc -> (keys -> 'n' ->> 'k'))
+stored_lambda	list_transform(list, lambda x: x + 1)
 stored_member	(doc -> 'a')
-stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
-stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+stored_missing	(doc -> 'n' ->> 'x' IS NULL)
+stored_text_member	(doc -> 'n' ->> 'x' = 'v')
 
 
 connection after_crash
@@ -149,14 +149,14 @@ query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
 ----
 function_name	macro_definition
-stored_appended	(((doc -> 'n') ->> 'x') || '!')
-stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_appended	(doc -> 'n' ->> 'x' || '!')
+stored_condition	(doc -> 'n' ->> 'x' = 'v' AND doc IS NOT NULL)
 stored_joined_key	(doc -> ('a' || 'b'))
-stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
-stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_key_from_json	(doc -> (keys -> 'n' ->> 'k'))
+stored_lambda	list_transform(list, lambda x: x + 1)
 stored_member	(doc -> 'a')
-stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
-stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+stored_missing	(doc -> 'n' ->> 'x' IS NULL)
+stored_text_member	(doc -> 'n' ->> 'x' = 'v')
 
 
 connection after_shutdown

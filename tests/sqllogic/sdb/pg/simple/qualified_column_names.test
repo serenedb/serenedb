@@ -53,12 +53,12 @@ SELECT s1.t.a AS a1, qcn_db.s2.t.a AS a2, s2.t.b AS b FROM qcn_db.s1.t, qcn_db.s
 a1	a2	b
 1	10	20
 
-# quotes keep the case of a name
-statement error
-SELECT "S1".t.a FROM qcn_db.s1.t;
+# in another case, when there is no exact one
+query
+SELECT "S1".t.a, "T"."A" AS b, QCN_DB."s1"."T".a AS c FROM qcn_db.s1.t;
 ----
-db error: ERROR: Referenced table "S1.t" not found!
-Candidate tables: "qcn_db.s1.t"
+a	b	c
+1	1	1
 
 
 # a table goes before a column of the same name
@@ -116,7 +116,7 @@ statement error
 SELECT s2.t.a FROM qcn_db.s1.t;
 ----
 db error: ERROR: Referenced table "s2.t" not found!
-Candidate tables: "qcn_db.t"
+Candidate tables: "s1.t"
 
 
 statement error
@@ -138,14 +138,14 @@ statement error
 SELECT x.y.z FROM qcn_db.s1.t;
 ----
 db error: ERROR: Referenced table "x.y" not found!
-Candidate tables: "qcn_db.t"
+Candidate tables: "s1.t"
 
 
 statement error
 SELECT x.s1.t FROM qcn_db.s1.t;
 ----
 db error: ERROR: Referenced table "x.s1" not found!
-Candidate tables: "qcn_db.t"
+Candidate tables: "s1.t"
 
 
 statement error

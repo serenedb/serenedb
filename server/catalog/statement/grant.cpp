@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -41,46 +40,6 @@
 
 namespace sdb::catalog {
 namespace {
-
-struct ColumnName {
-  Oid oid = 0;
-  std::string_view name;
-};
-
-std::span<const ViewColumn> ColumnsOf(duckdb::ClientContext& context,
-                                      const Object& relation,
-                                      const ViewDefinition& view,
-                                      bool by_name) {
-  const auto is_known = [&](const Part& part) {
-    return part.grants.empty() ||
-           absl::c_any_of(view.columns, [&](const ViewColumn& column) {
-             return column.oid == part.oid;
-           });
-  };
-  if (view.has_star &&
-      (by_name || !absl::c_all_of(relation.header.parts, is_known))) {
-    return duckdb::Binder::ColumnsOfView(context, relation);
-  }
-  return view.columns;
-}
-
-std::vector<ColumnName> ColumnNamesOf(const Change& change,
-                                      const Object& relation,
-                                      bool by_name = false) {
-  std::vector<ColumnName> names;
-  const auto add = [&](const auto& columns) {
-    names.reserve(columns.size());
-    for (const auto& column : columns) {
-      names.emplace_back(column.oid, column.name);
-    }
-  };
-  if (const auto* table = relation.If<TableDefinition>()) {
-    add(table->columns);
-  } else if (const auto* view = relation.If<ViewDefinition>()) {
-    add(ColumnsOf(change.Context(), relation, *view, by_name));
-  }
-  return names;
-}
 
 void RefusePublicOption(const GrantRequest& request) {
   if (request.grant_option && !request.revoke &&
@@ -130,7 +89,7 @@ class Granting {
   }
 
   void OnColumn(Header& header, std::span<const Grant> of_object,
-                const ColumnName& column, AclMode rights) const {
+                const auto& column, AclMode rights) const {
     auto& part = PartOf(header, column.oid);
     const auto best =
       BestGrantor(_roles, _owner, rights, of_object, part.grants);
@@ -213,7 +172,6 @@ void ChangeGrants(Change& change, const Object& object,
                             object.header.name));
   }
   const Granting granting{change, object, request, grantor};
-  const auto columns = ColumnNamesOf(change, object, !request.columns.empty());
   for (const auto& named : request.columns) {
     static_cast<void>(RequireColumnOf(change.Context(), object, named.column));
   }
@@ -227,7 +185,7 @@ void ChangeGrants(Change& change, const Object& object,
   const auto implied =
     request.revoke ? request.rights & kColumnPrivileges : AclMode::NoRights;
   const bool warns = !granting.MayGrant(implied, of_object);
-  for (const auto& column : columns) {
+  ForEachColumn(object, [&](const auto& column) {
     auto rights = implied;
     for (const auto& named : request.columns) {
       if (named.column == column.name) {
@@ -241,7 +199,7 @@ void ChangeGrants(Change& change, const Object& object,
         (rights != implied || has_grants || warns)) {
       granting.OnColumn(header, of_object, column, rights);
     }
-  }
+  });
   DropEmptyParts(header);
   change.Put(now, std::move(header));
 }
@@ -337,14 +295,13 @@ void RevokeAll(Change& change, const Object& object, Oid role) {
   if (is_grantee(header.grants)) {
     request.rights = RightsOf(header.kind).privileges;
   } else {
-    for (const auto& column : ColumnNamesOf(change, object)) {
+    ForEachColumn(object, [&](const auto& column) {
       if (absl::c_any_of(header.parts, [&](const Part& part) {
             return part.oid == column.oid && is_grantee(part.grants);
           })) {
-        request.columns.emplace_back(std::string{column.name},
-                                     kColumnPrivileges);
+        request.columns.emplace_back(column.name, kColumnPrivileges);
       }
-    }
+    });
     if (request.columns.empty()) {
       return;
     }

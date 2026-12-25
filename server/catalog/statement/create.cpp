@@ -75,12 +75,8 @@ const Object* UserOf(const CatalogView& view, const Object& old,
                      const Broken& broken) {
   const Object* user = nullptr;
   view.ForEachReference(broken.referenced, [&](const ReferenceKey& key) {
-    if (user || key.object == old.header.oid) {
-      return;
-    }
-    if (const auto& object = view.Get(key.object);
-        Breaks(broken, object, key.part)) {
-      user = &object;
+    if (!user && key.object != old.header.oid && Breaks(broken, key.kind)) {
+      user = &view.Get(key.object);
     }
   });
   return user;
@@ -199,19 +195,9 @@ Oid HolderOf(const Change& change, const Object& created) {
   return view.VersionOf(created.header.oid).Find(names.front().key);
 }
 
-void CheckRowType(const Change& change, const Object& old,
-                  const Object& created) {
-  if (absl::c_any_of(BrokenBy(old, created), [](const Broken& broken) {
-        return broken.how == Broken::How::RowType;
-      })) {
-    RefuseUsedRowType(change, old);
-  }
-}
-
 Object Replacement(Change& change, const Object& old, Object created) {
   switch (created.header.kind) {
     case Kind::Table:
-      CheckRowType(change, old, created);
       created.header = ReplaceTable(change, old, created.As<TableDefinition>());
       break;
     case Kind::Function:
@@ -219,8 +205,6 @@ Object Replacement(Change& change, const Object& old, Object created) {
       created.header = old.header;
       break;
     case Kind::View:
-      CheckRowType(change, old, created);
-      [[fallthrough]];
     case Kind::Server:
       created.header = old.header;
       break;

@@ -49,20 +49,15 @@ enum class Script : uint8_t {
 class Printer final {
  public:
   Printer(const CatalogView& view, Oid home,
-          duckdb::ClientContext* context = nullptr,
           bool divides_integers = false) noexcept
-    : _view{view},
-      _context{context},
-      _home{home},
-      _divides_integers{divides_integers} {}
+    : _view{view}, _home{home}, _divides_integers{divides_integers} {}
+  Printer(const Lookup& caller, Oid home) noexcept
+    : _view{caller.View()}, _caller{&caller}, _home{home} {}
   explicit Printer(const Lookup& reader, bool pretty = false);
 
   const CatalogView& View() const noexcept { return _view; }
-  Printer Whole() const noexcept {
-    return {_view, _home, _context, _divides_integers};
-  }
+  Printer Whole() const noexcept { return {_view, _home, _divides_integers}; }
 
-  std::span<const ViewColumn> ColumnsOf(const Object& view) const;
   duckdb::QualifiedName NameOf(const Object& object, Oid part = 0) const;
   duckdb::QualifiedName NameOf(Oid place,
                                const duckdb::SeenRelation& builtin) const;
@@ -98,7 +93,7 @@ class Printer final {
  private:
   const CatalogView& _view;
   const Lookup* _reader = nullptr;
-  duckdb::ClientContext* _context = nullptr;
+  const Lookup* _caller = nullptr;
   Oid _home;
   bool _pretty = false;
   bool _divides_integers = false;

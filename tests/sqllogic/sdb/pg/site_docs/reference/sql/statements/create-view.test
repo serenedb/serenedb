@@ -292,6 +292,17 @@ view pg_temp.large_orders depends on column total of table orders
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
+# DOCS_TEST: alter_type
+
+# DOCS_TEST_BODY
+
+statement error
+ALTER TABLE orders ALTER COLUMN total TYPE NUMERIC(12, 2);
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view open_orders depends on column "total"
+
+
 # DOCS_TEST: star
 
 # DOCS_TEST_BODY
@@ -303,6 +314,19 @@ FROM orders;
 
 statement ok
 ALTER TABLE orders ADD COLUMN note TEXT;
+
+query
+SELECT *
+FROM all_orders
+WHERE id = 1;
+----
+id	client	status	total
+1	Ana	open	20.00
+
+statement ok
+CREATE OR REPLACE VIEW all_orders AS
+SELECT *
+FROM orders;
 
 query
 SELECT *

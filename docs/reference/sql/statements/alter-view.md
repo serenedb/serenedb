@@ -46,6 +46,6 @@ ALTER VIEW [ IF EXISTS ] name RESET ( security_invoker )
 
 ## What uses the view
 
-Views, macros, triggers and indexes that use the view follow it: after a rename or a move they work as before, and `pg_get_viewdef` of another view prints the name that the view has at that moment. The view's own query keeps reading the same tables, wherever the view moves.
+Views, triggers, indexes and functions with a `RETURN` or `BEGIN ATOMIC` body that use the view follow it: after a rename or a move they work as before, and `pg_get_viewdef` of another view prints the name that the view has at that moment. The view's own query keeps reading the same tables, wherever the view moves.
 
-A function whose body is a string looks its names up in each call, so it finds a renamed or moved view only under the name it was written with.
+A [macro](./create-macro.md#text-of-a-macro), and a function whose body is a string, look their names up in each call, so they find a renamed or moved view only under the name they were written with.

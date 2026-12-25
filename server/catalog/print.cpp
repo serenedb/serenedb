@@ -34,7 +34,6 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/parsed_data/alter_object_info.hpp>
 #include <iresearch/parser/parsed_data/alter_role_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
@@ -58,7 +57,6 @@
 #include <iresearch/parser/parsed_data/grant_info.hpp>
 #include <iresearch/parser/parsed_data/object_name.hpp>
 #include <iresearch/parser/parser_options.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/conninfo.hpp>
@@ -105,17 +103,7 @@ std::string NameOfPart(const Object& object, Oid part) {
   if (part == 0 || part == header.oid) {
     return header.name;
   }
-  const auto array_type = [&] -> Oid {
-    if (const auto* table = object.If<TableDefinition>()) {
-      return table->array_type;
-    }
-    if (const auto* view = object.If<ViewDefinition>()) {
-      return view->array_type;
-    }
-    const auto* type = object.If<TypeDefinition>();
-    return type ? type->array_type : 0;
-  }();
-  if (part == array_type) {
+  if (part == OwnTypesOf(object).array) {
     return absl::StrCat("_", header.name);
   }
   if (const auto* table = object.If<TableDefinition>()) {
@@ -130,13 +118,12 @@ std::string NameOfPart(const Object& object, Oid part) {
   return header.name;
 }
 
-std::vector<Identifier> NamesIn(const CatalogView& view, const Object& relation,
+std::vector<Identifier> NamesIn(const Object& relation,
                                 std::span<const Oid> columns) {
   std::vector<Identifier> names;
   names.reserve(columns.size());
   for (const auto column : columns) {
-    if (const auto name = CurrentColumnName(view, relation, column);
-        !name.empty()) {
+    if (const auto name = NameOfColumn(relation, column); !name.empty()) {
       names.emplace_back(name);
     }
   }
@@ -346,11 +333,10 @@ ParsedConstraint Parsed(const Printer& printer, const Constraint& constraint,
     .check = Current(printer, constraint.check),
   };
   if (constraint.type == Constraint::Type::Foreign) {
-    const auto& view = printer.View();
-    const auto& referenced = view.Get(constraint.referenced_table);
+    const auto& referenced = printer.View().Get(constraint.referenced_table);
     parsed.referenced_table = printer.NameOf(referenced);
     parsed.referenced_columns =
-      NamesIn(view, referenced, constraint.referenced_columns);
+      NamesIn(referenced, constraint.referenced_columns);
   }
   return parsed;
 }
@@ -462,40 +448,16 @@ std::string TableText(const Printer& printer, const Object& object,
   return TextOf(info);
 }
 
-std::vector<Identifier> NamesOf(std::span<const ViewColumn> columns) {
-  std::vector<Identifier> names;
-  names.reserve(columns.size());
-  for (const auto& column : columns) {
-    names.emplace_back(column.name);
-  }
-  return names;
-}
-
-std::vector<Identifier> ListedNames(const Printer& printer,
-                                    const Object& object) {
-  const auto& view = object.As<ViewDefinition>();
-  std::vector<Identifier> given{view.names.begin(), view.names.end()};
-  if (!view.has_star || given.empty()) {
-    return given;
-  }
-  auto now = NamesOf(printer.ColumnsOf(object));
-  return now.empty() || std::ranges::starts_with(now, given) ? given : now;
-}
-
 std::string ViewText(const Printer& printer, const Object& object) {
   const auto& view = object.As<ViewDefinition>();
   const auto& query = view.query.Get();
   auto info = Named<duckdb::CreateViewInfo>(printer, object);
-  auto names = ListedNames(printer, object);
-  if (!view.has_star && names.size() == view.columns.size()) {
+  std::vector<Identifier> names{view.names.begin(), view.names.end()};
+  if (names.size() == view.columns.size()) {
     info.query = WithOutputNames(printer, *query, names, names.size());
   }
   if (!info.query) {
-    bool renames_star = false;
-    info.query = WithCurrentNames(printer, *query, renames_star);
-    if (names.empty() && renames_star) {
-      names = NamesOf(printer.ColumnsOf(object));
-    }
+    info.query = WithCurrentNames(printer, *query);
     info.columns = std::move(names);
   }
   info.secure = view.secure;
@@ -673,8 +635,7 @@ StoredExpression AttributeOf(const Printer& printer, const Object& index,
 StoredExpression AttributeOf(const Printer& printer, const Object& index,
                              const auto& element) {
   return AttributeOf(printer, index, element, [&](Oid column) {
-    const auto& view = printer.View();
-    return CurrentColumnName(view, view.Get(index.header.parent), column);
+    return NameOfColumn(printer.View().Get(index.header.parent), column);
   });
 }
 
@@ -752,7 +713,7 @@ std::string IndexText(const Printer& printer, const Object& object) {
   info.name = duckdb::QualifiedName{Identifier{object.header.name}};
   info.relation = printer.SubjectOf(relation);
   info.method = kInvertedIndexTypeName;
-  const auto names = CurrentColumnNames(view, relation);
+  const auto names = NamesOfColumns(relation);
   const auto parsed = [&](const auto& element) {
     return Parsed(printer, element,
                   AttributeOf(printer, object, element, [&](Oid column) {
@@ -785,7 +746,7 @@ std::string TriggerText(const Printer& printer, const Object& object) {
   SDB_ASSERT(trigger.events.size() == 1);
   auto info = Named<duckdb::CreateTriggerInfo>(printer, object);
   info.table = printer.SubjectOf(table);
-  info.columns = NamesIn(printer.View(), table, trigger.columns);
+  info.columns = NamesIn(table, trigger.columns);
   info.new_table = trigger.new_table;
   info.old_table = trigger.old_table;
   info.body = Current(printer, trigger.body, &object);
@@ -1035,24 +996,6 @@ std::string WrapperGrantsText(const CatalogView& view, const Object& object) {
   return GrantTexts(view, object, Kind::Wrapper, std::move(info));
 }
 
-bool MayRepeatNames(const duckdb::QueryNode& query) {
-  if (query.type != duckdb::QueryNodeType::SELECT_NODE ||
-      !query.cte_map.map.empty()) {
-    return true;
-  }
-  const auto& select = query.Cast<duckdb::SelectNode>();
-  const auto& output = *select.select_list.front();
-  if (select.select_list.size() != 1 ||
-      output.GetExpressionType() != duckdb::ExpressionType::STAR ||
-      !output.Cast<duckdb::StarExpression>().RenameList().empty()) {
-    return true;
-  }
-  const auto& from = *select.from_table;
-  return (from.type != duckdb::TableReferenceType::BASE_TABLE &&
-          from.type != duckdb::TableReferenceType::TABLE_FUNCTION) ||
-         !from.column_name_alias.empty();
-}
-
 }  // namespace
 
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server) {
@@ -1102,10 +1045,10 @@ std::string ScheduleText(const JobSchedule& schedule) {
 Printer::Printer(const Lookup& reader, bool pretty)
   : _view{reader.View()},
     _reader{&reader},
-    _context{&reader.Context()},
+    _caller{&reader},
     _home{reader.Scope().place},
     _pretty{pretty},
-    _divides_integers{_context->GetParserOptions().integer_division} {}
+    _divides_integers{reader.Context().GetParserOptions().integer_division} {}
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;
@@ -1170,12 +1113,12 @@ duckdb::QualifiedName Printer::SubjectOf(const Object& object) const {
 
 bool Printer::CallsOnlyBuiltin(const Identifier& name,
                                const ArgumentNames& arguments) const {
-  if (!_reader) {
+  if (!_caller) {
     return true;
   }
   const duckdb::QualifiedName call{name};
   return absl::c_all_of(
-    _reader->FindFunctions({.name = call}, arguments),
+    _caller->FindFunctions({.name = call}, arguments),
     [](const Object* found) { return IsBuiltin(found->header.oid); });
 }
 
@@ -1317,16 +1260,8 @@ std::string Printer::AfterRows(const Object& object) const {
     add(FiringText(*this, object));
   } else if (object.header.kind == Kind::Sequence) {
     add(OwnerText(*this, object));
-  } else if (const auto* job = object.If<JobDefinition>()) {
-    const bool has_path = std::holds_alternative<std::string>(job->work);
-    if (has_path) {
-      const duckdb::SettingChange own{"search_path", job->search_path};
-      add(own.ToString());
-    }
+  } else if (object.header.kind == Kind::Job) {
     add(JobText(*this, object));
-    if (has_path) {
-      add("SET search_path TO ''");
-    }
   }
   return text;
 }
@@ -1350,7 +1285,7 @@ std::string Printer::Comments(const Object& object) const {
                      [](const Part& part) { return part.comment.empty(); })) {
     return text;
   }
-  const auto columns = CurrentColumnNames(_view, object);
+  const auto columns = NamesOfColumns(object);
   const auto* table = object.If<TableDefinition>();
   const auto* type = object.If<TypeDefinition>();
   for (const auto& part : header.parts) {
@@ -1395,37 +1330,17 @@ std::string Printer::Comments(const Object& object) const {
   return text;
 }
 
-std::span<const ViewColumn> Printer::ColumnsOf(const Object& view) const {
-  const auto& definition = view.As<ViewDefinition>();
-  if (!definition.has_star) {
-    return definition.columns;
-  }
-  if (_context) {
-    return ViewColumns(*_context, view);
-  }
-  const auto* now = KnownColumns(_view, definition);
-  return now ? *now->columns : definition.columns;
-}
-
 std::string Printer::ViewQuery(const Object& view) const {
   const auto& definition = view.As<ViewDefinition>();
-  auto names = ListedNames(*this, view);
-  if (!names.empty() && !definition.has_star) {
+  const std::vector<Identifier> names{definition.names.begin(),
+                                      definition.names.end()};
+  if (!names.empty()) {
     if (const auto named = WithOutputNames(*this, *definition.query, names,
                                            definition.columns.size())) {
       return named->ToString();
     }
   }
-  bool renames_star = false;
-  const auto query = WithCurrentNames(*this, *definition.query, renames_star);
-  if (names.empty() && definition.has_star &&
-      (renames_star || MayRepeatNames(*query))) {
-    const auto columns = ColumnsOf(view);
-    const auto* now = KnownColumns(_view, definition);
-    if (renames_star || (now && now->renamed)) {
-      names = NamesOf(columns);
-    }
-  }
+  const auto query = WithCurrentNames(*this, *definition.query);
   if (names.empty()) {
     return query->ToString();
   }
@@ -1437,7 +1352,7 @@ std::string Printer::ViewQuery(const Object& view) const {
 
 std::string Printer::ConstraintOf(const Object& table,
                                   const Constraint& constraint) const {
-  return Parsed(*this, constraint, NamesIn(_view, table, constraint.columns))
+  return Parsed(*this, constraint, NamesIn(table, constraint.columns))
     .ToString(ParsedConstraint::Place::Table);
 }
 
@@ -1449,7 +1364,7 @@ std::string Printer::ConstraintDefinition(const Object& object,
     const auto it = absl::c_find_if(table->constraints, of);
     return it == table->constraints.end()
              ? std::string{}
-             : Parsed(*this, *it, NamesIn(_view, object, it->columns))
+             : Parsed(*this, *it, NamesIn(object, it->columns))
                  .ToString(Alone);
   }
   const auto& domain = *object.As<TypeDefinition>().domain;
@@ -1468,7 +1383,7 @@ std::string Printer::KeyIndex(const Object& table,
   info.relation = SubjectOf(table);
   info.method = kInvertedIndexTypeName;
   info.unique = true;
-  for (auto& column : NamesIn(_view, table, key.columns)) {
+  for (auto& column : NamesIn(table, key.columns)) {
     info.keys.push_back({
       .expression =
         std::make_shared<duckdb::ColumnRefExpression>(std::move(column)),

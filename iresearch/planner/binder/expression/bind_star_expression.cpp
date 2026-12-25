@@ -299,7 +299,6 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root, option
 
 	auto columns_expr = std::make_unique<StarExpression>(star.RelationName());
 	columns_expr->node = star.node;
-	columns_expr->any_case = star.any_case;
 	columns_expr->IsColumnsMutable() = true;
 	columns_expr->ExpressionMutable() = std::move(child_expr);
 	columns_expr->SetAlias(std::move(original_alias));
@@ -416,17 +415,12 @@ static std::unique_ptr<ParsedExpression> WhatCountsRows(BindContext &tables, con
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of tbl is counted
 static std::unique_ptr<ParsedExpression> GetCountStarArgument(BindContext &bind_context, const StarExpression &star,
                                                               ExpressionBinder *reader) {
-	if (bind_context.GetBindingsList().empty()) {
-		// nothing to resolve the relation against (e.g. when verifying a macro definition)
-		return nullptr;
-	}
 	const QualifiedName relation {star.RelationName()};
 	if (const auto table = bind_context.GetBinding(relation)) {
 		return WhatCountsRows(bind_context, *table, star, reader);
 	}
 	// struct.*
-	auto found = bind_context.FindColumn({.name = star.RelationName(), .name_case = star.CaseOfPart(0)},
-	                                     star.GetQueryLocation());
+	auto found = bind_context.FindColumn({.name = star.RelationName()}, star.GetQueryLocation());
 	if (!found.table) {
 		bind_context.NotFound(relation).Throw();
 	}

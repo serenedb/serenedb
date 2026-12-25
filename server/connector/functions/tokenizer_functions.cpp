@@ -56,7 +56,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
-#include <iresearch/planner/name_finder.hpp>
+#include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>

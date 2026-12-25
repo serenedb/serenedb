@@ -422,6 +422,17 @@ std::string QuotedText(const SqlDialect& dialect, std::string_view text) {
   return out;
 }
 
+std::string AndNamed(const SqlDialect& dialect, std::string_view column,
+                     const NamePattern& pattern) {
+  if (pattern.name.empty()) {
+    return {};
+  }
+  const auto name = QuotedText(dialect, pattern.name);
+  return pattern.any_case
+           ? absl::StrCat(" AND lower(", column, ") = lower(", name, ")")
+           : absl::StrCat(" AND ", column, " = ", name);
+}
+
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter) {
   if (duckdb::BoundComparisonExpression::IsComparison(filter)) {

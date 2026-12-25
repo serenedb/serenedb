@@ -274,25 +274,12 @@ class Refresh final {
 
   bool ComputeAgain() {
     const auto& definition = _index->As<IndexDefinition>();
-    const auto columns = duckdb::Binder::ColumnsOfView(_context, _view);
-    const auto numbers = IndexedColumns(definition, columns);
-    RequireColumns(*_index, _view, numbers);
-    auto seen = definition.seen;
-    bool same =
-      definition.form->query_number == _view.As<ViewDefinition>().query_number;
-    for (size_t i = 0; i != columns.size(); ++i) {
-      if (numbers[i] < seen.columns.size()) {
-        auto& type = seen.columns[numbers[i]].type;
-        same = same && type.EqualsIncludingCollation(columns[i].type);
-        type = columns[i].type;
-      }
-    }
-    if (same) {
+    if (definition.form->query_number ==
+        _view.As<ViewDefinition>().query_number) {
       return false;
     }
     catalog::Change change{_context};
     auto after = std::make_shared<IndexDefinition>(definition);
-    after->seen = std::move(seen);
     after->form = MakeIndexForm(change, _view, *after);
     change.Put(*_index, std::move(after));
     std::move(change).Apply();
@@ -352,7 +339,7 @@ class Refresh final {
                    std::vector<std::pair<uint64_t, int64_t>>& rows) {
     auto condition =
       RowsDeletedByValue(observe, source.fast_path,
-                         duckdb::Binder::ColumnsOfView(_context, _view));
+                         _view.As<ViewDefinition>().columns);
     if (!condition) {
       return false;
     }

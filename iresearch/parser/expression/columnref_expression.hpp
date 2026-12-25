@@ -40,7 +40,6 @@ class ColumnRefExpression : public ParsedExpression {
   explicit ColumnRefExpression(Identifier column_name);
   explicit ColumnRefExpression(std::vector<Identifier> column_names);
 
-  static std::unique_ptr<ColumnRefExpression> Listed(Identifier column_name);
   static std::unique_ptr<ColumnRefExpression> Resolved(
     Identifier column_name, const QualifiedName& table);
   static std::unique_ptr<ColumnRefExpression> MacroArgument(

@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/place_script.h"
 #include "catalog/print.h"
 #include "catalog/session.h"
@@ -145,7 +146,7 @@ std::vector<Definition> LocalDefinitions(duckdb::ClientContext& context) {
   const auto& view = context.View();
   const auto place = context.Session().Place();
   const auto temporary = view.TemporarySchema();
-  const catalog::Printer printer{view, place ? place : temporary, &context,
+  const catalog::Printer printer{view, place ? place : temporary,
                                  context.GetParserOptions().integer_division};
   std::vector<Definition> definitions;
   if (place != 0) {
@@ -214,22 +215,24 @@ Dumped LocalDump(duckdb::ClientContext& context, Patterns patterns) {
   if (place == 0) {
     return {};
   }
-  const catalog::Printer printer{view, place, &context};
-  auto script = ScriptOf(printer, place, [&](const catalog::Object& object) {
-    if (patterns.empty()) {
-      return true;
-    }
-    const auto& relation = RelationBehind(view, object);
-    return catalog::IsRelation(relation.header.kind) &&
-           Match(patterns, view.Get(view.SchemaOf(relation)).header.name,
-                 relation.header.name);
-  });
+  const auto caller = catalog::SessionLookup(context);
+  auto script = ScriptOf(
+    {caller, place}, *caller.Scope().path, place,
+    [&](const catalog::Object& object) {
+      if (patterns.empty()) {
+        return true;
+      }
+      const auto& relation = RelationBehind(view, object);
+      return catalog::IsRelation(relation.header.kind) &&
+             Match(patterns, view.Get(view.SchemaOf(relation)).header.name,
+                   relation.header.name);
+    });
   Dumped dumped{
     .before_rows = std::move(script.before_rows),
     .after_rows = std::move(script.after_rows),
   };
   if (current != 0) {
-    dumped.before_rows.insert(0, catalog::kScriptHead);
+    dumped.before_rows.insert(0, script.head);
   }
   dumped.tables.reserve(script.tables.size());
   for (const auto* table : script.tables) {

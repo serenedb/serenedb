@@ -123,7 +123,6 @@ struct HoistedInputRefs {
 			const auto &identifier = name.GetIdentifierName();
 			absl::StrAppend(out, identifier.size(), ":", identifier);
 		});
-		absl::StrAppend(&key, "|", colref.any_case);
 		auto entry = columns.find(key);
 		if (entry != columns.end()) {
 			return entry->second;
@@ -133,7 +132,7 @@ struct HoistedInputRefs {
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
 		const auto &root = colref.ColumnNames()[0];
-		if (input_columns.Find(root, colref.CaseOfPart(0)) || input_tables.contains(root)) {
+		if (input_columns.Find(root) || input_tables.contains(root)) {
 			universal.emplace(column, colref.ToString());
 		}
 		hoisted->SetAlias(Identifier(column));
@@ -173,7 +172,7 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input
 		const idx_t part = names.size() == 2 && names[0] == "alias" ? 1 : 0;
-		const auto measure = aliases.Find(names[part], colref.CaseOfPart(part));
+		const auto measure = aliases.Find(names[part]);
 		if (!measure && !measure.is_ambiguous && !symbols.count(names[0].GetIdentifierName())) {
 			auto alias = expr->GetAlias();
 			expr = std::make_unique<ColumnRefExpression>(Identifier(refs.Hoist(colref)));
@@ -615,8 +614,7 @@ static MatchRecognizeReportedNames CollectReportedNames(const MatchRecognizeConf
 		if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
 			return {};
 		}
-		const auto &names = expr.Cast<ColumnRefExpression>().ColumnNames();
-		return input_columns.Find(names.back(), expr.CaseOfPart(names.size() - 1));
+		return input_columns.Find(expr.Cast<ColumnRefExpression>().GetColumnName());
 	};
 	for (auto &expr : config.partition_expressions) {
 		const auto column = expr->GetAlias().empty() ? input_column(*expr) : NameMatch {};
@@ -889,7 +887,7 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecogn
 		std::unique_ptr<ParsedExpression> condition;
 		if (config.define_auto) {
 			condition =
-			    std::make_unique<CastExpression>(LogicalType::BOOLEAN, ColumnRefExpression::Listed(Identifier(symbol)));
+			    std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::make_unique<ColumnRefExpression>(Identifier(symbol)));
 		} else {
 			condition = std::make_unique<CastExpression>(LogicalType::BOOLEAN, ConstantExpression::Boolean(true));
 		}
@@ -916,7 +914,7 @@ static std::vector<ColumnSource> PassColumnsOn(Binder &binder, const irs::contai
 			}
 			node.select_list.push_back(
 			    std::make_unique<BoundColumnRefExpression>(column_names[i], column_types[i], source));
-			sources.push_back(binding->PassOn(i, binder.TracksSources()));
+			sources.push_back(binding->PassOn(i, static_cast<bool>(binder.GetRecorder())));
 			node.names.push_back(sources.back().name);
 			node.types.push_back(column_types[i]);
 		}

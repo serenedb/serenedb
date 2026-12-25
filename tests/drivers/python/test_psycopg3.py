@@ -1527,12 +1527,12 @@ def test_what_becomes_temporary_says_so():
         c.execute("CREATE TEMP TYPE tmpn_e AS ENUM ('p')")
         c.execute("CREATE VIEW tmpn_v AS SELECT a FROM tmpn_t")
         c.execute("CREATE TABLE tmpn_p (x tmpn_e)")
-        c.execute("CREATE MACRO tmpn_m(a) AS a::tmpn_e")
+        c.execute("CREATE FUNCTION tmpn_f(a text) RETURNS boolean RETURN a::tmpn_e = 'p'")
         c.execute("CREATE TEMP VIEW tmpn_quiet AS SELECT a FROM tmpn_t")
         assert notices == [
             'view "tmpn_v" will be a temporary view',
             'table "tmpn_p" will be a temporary table',
-            'macro "tmpn_m" will be a temporary macro',
+            'function "tmpn_f" will be a temporary function',
         ], notices
 
 

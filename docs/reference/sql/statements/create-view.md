@@ -140,11 +140,17 @@ A column or table that a view uses, a temporary view of the session included, ca
 
 With `CASCADE`, the views that use it are dropped too.
 
-A view with `SELECT *` also returns the columns the table gets later:
+The type of a column that a view uses can't be changed either:
+
+<SqlLogicTest id="reference/sql/statements/create-view/alter_type" />
+
+Drop the view, change the type and create the view again.
+
+A view with `SELECT *` returns the columns that the table had when the view was created, and uses all of them. To add the columns that the table got later, replace the view with the same query:
 
 <SqlLogicTest id="reference/sql/statements/create-view/star" />
 
-List the columns in the view's query if the applications that read it expect a fixed set.
+The same holds for a view over a [file](../../../data/index.md) or a table of another server. Its columns are found by their names, in any order and [letter case](../identifiers-and-keywords.md#columns-in-queries), and a column that the file gets later isn't in the view. When a column has another type than at the time of `CREATE VIEW`, its values are converted to the type of the view. A value that can't be converted is an error, and so is a column that is gone.
 
 ## Rename or drop a view
 
@@ -156,7 +162,6 @@ List the columns in the view's query if the applications that read it expect a f
 
 - Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
 - There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../search/views.md).
-- In PostgreSQL, a view with `SELECT *` keeps the columns the table had when the view was created.
 - `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
 
 ## See also

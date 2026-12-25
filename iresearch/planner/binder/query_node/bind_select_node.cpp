@@ -555,7 +555,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 				result.names[i] = bind_context.ShownName(*expr, std::move(result.names[i]));
 			}
 		}
-		if (!from_star && TracksSources() && expr->node == 0 && expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
+		if (!from_star && GetRecorder() && expr->node == 0 && expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 			if (auto source = bind_context.SourceOf(expr->Cast<ColumnRefExpression>()); source.node != 0) {
 				sources.resize(statement.select_list.size());
 				source.name = result.names[i];
@@ -575,7 +575,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		if (has_key && has_alias[i]) {
 			bind_state.alias_map.Set(key, i);
 		} else if (has_key && (has_modifiers || has_groups) && !bind_state.name_map.Add(key, i)) {
-			const auto known = bind_state.name_map.Find(key, NameCase::Exact).position;
+			const auto known = bind_state.name_map.FindExactly(key).position;
 			if (known != DConstants::INVALID_INDEX && !statement.select_list[known]->Equals(*expr)) {
 				bind_state.name_map.Set(key, DConstants::INVALID_INDEX);
 			}
@@ -601,15 +601,12 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		}
 		auto &column = group.Cast<ColumnRefExpression>();
 		auto &name = column.GetColumnName();
-		if (column.IsQualified() || column.MacroParameter().IsValid() || bind_context.Knows(name)) {
+		if (column.IsQualified() || bind_context.Knows(name)) {
 			return false;
 		}
-		if (bind_state.FindOutput(*this, column, NameCase::Exact)) {
-			return true;
-		}
-		const auto name_case = column.CaseOfPart(0);
-		return bind_context.OtherSpelling({.name = name, .name_case = name_case}, column.GetQueryLocation()).empty() &&
-		       bind_state.FindOutput(*this, column, name_case);
+		return bind_state.FindOutputExactly(*this, column) ||
+		       (bind_context.OtherSpelling({.name = name}, column.GetQueryLocation()).empty() &&
+		        bind_state.FindOutput(*this, column));
 	};
 	for (idx_t i = 0; i < statement.groups.group_expressions.size(); i++) {
 		auto &grp = statement.groups.group_expressions[i];
@@ -721,7 +718,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	std::vector<LogicalType> internal_sql_types;
 	const bool keeps_sources =
 	    !sources.empty() &&
-	    (TracksSources() || absl::c_any_of(sources, [](const ColumnSource &source) { return !source.key.empty(); }));
+	    (GetRecorder() || absl::c_any_of(sources, [](const ColumnSource &source) { return !source.key.empty(); }));
 
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {
 		bool is_window = statement.select_list[i]->IsWindow();

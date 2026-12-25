@@ -1885,7 +1885,7 @@ WHERE database_name = current_database() AND function_name LIKE 'cmr\_%' ORDER B
 ----
 function_name	definition
 cmr_f	SELECT x + 1
-cmr_m	(x + 1)
+cmr_m	x + 1
 
 
 connection s3
@@ -1963,7 +1963,7 @@ SELECT proname, trim(prosrc) AS prosrc FROM pg_proc WHERE proname LIKE 'cmr\_%' 
 ----
 proname	prosrc
 cmr_f	SELECT x + 100
-cmr_m	(x + 100)
+cmr_m	x + 100
 
 
 # --- conflicts ---

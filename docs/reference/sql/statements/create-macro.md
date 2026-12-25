@@ -18,7 +18,7 @@ The `CREATE MACRO` statement can create a scalar or table macro (function) in th
 For a scalar macro, `CREATE MACRO` is followed by the name of the macro, and optionally parameters within a set of parentheses. The keyword `AS` is next, followed by the text of the macro. By design, a scalar macro may only return a single value. For a table macro, the syntax is similar to a scalar macro except `AS` is replaced with `AS TABLE`. A table macro may return a table of arbitrary size and shape.
 
 <DocCallout type="tip">
-If a `MACRO` is temporary, it is only usable within the same database connection and is deleted when the connection is closed. Call it as `pg_temp.name(...)`: without the schema, it is used only when no other function of that name takes the call. A macro that reads a temporary table is temporary itself.
+If a `MACRO` is temporary, it is only usable within the same database connection and is deleted when the connection is closed. Call it as `pg_temp.name(...)`: without the schema, it is used only when no other function of that name takes the call.
 </DocCallout>
 
 ## Examples
@@ -99,11 +99,11 @@ An argument that is a constant expression takes the place of its parameter as it
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_036" />
 
-In the body, a parameter is a value of the call: it can stand next to an aggregate, in a `HAVING` clause, in a `WITH` query or in a nested subquery, and an aggregate over a parameter aggregates the rows of the query it is written in:
+In the body, a parameter is a value of the call: it can stand next to an aggregate, in a `HAVING` clause, in a `WITH` query or in a nested subquery, and an aggregate over a parameter aggregates the rows of the query it is written in, never those of the query that calls the function. So a function is not an aggregate or a window function itself, and `OVER`, `DISTINCT`, `FILTER` and `ORDER BY` in its call are errors:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_040" />
 
-Inside a query of the body, a column of that query, or of a query of the body around it, takes precedence over a parameter of the same name. The parameter is then reached by qualifying it with the name of the function, as `function_name.parameter`, which also works anywhere else in the body. A column whose name differs from the parameter's only in case does not: beside a parameter `userid`, the column `UserId` needs quotes. A parameter of a composite type gives its fields as `parameter.field`:
+A name in the body means a column first, one of the query it stands in or of a query around it, and then a parameter. To read a parameter that has the name of a column, write the name of the function before it, as `function_name.parameter`. This works everywhere in the body. When a column `UserId` stands next to a parameter `userid`, the name `userid` is [an error](../identifiers-and-keywords.md#columns-in-queries), since it can mean both. A parameter of a composite type gives its fields as `parameter.field`:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_044" />
 
@@ -115,11 +115,11 @@ A parameter takes a default after `DEFAULT` or `=`, as well as after `:=`. Each 
 
 <SqlLogicTest id="reference/sql/statements/create-macro/parameter_default" />
 
-`IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body. `pg_proc.prosrc` shows a body given as a string as it was written.
+`IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body. `pg_proc.prosrc` shows the text of a macro, and a body given as a string, as it was written.
 
-A function runs with the privileges of the role that calls it, also when a view calls it: the tables its body reads and the functions it calls are checked for that role, and `current_user` returns it. `SECURITY DEFINER` runs the body with the privileges of the function's owner instead, and `current_user` in the body returns the owner, while the arguments are still evaluated with the caller's privileges. The names the body looks up while it runs, such as `'myschema.t'::regclass`, `to_regclass('myschema.t')` or the object of `has_table_privilege('myschema.t', 'SELECT')`, are looked up as the owner too. The body of a `SECURITY DEFINER` function cannot change the session's role: `set_config('role', ...)` and `set_config('session_authorization', ...)` there fail with `cannot set parameter "role" within security-definer function`. `SECURITY INVOKER` is the default, and `pg_proc.prosecdef` shows which one a function uses. `SECURITY DEFINER` does not make a call slower: either way the body is optimized together with the query that calls it. A `SECURITY DEFINER` function cannot be called as a window function. Creating a function checks no privileges on the tables its body reads or writes and the functions it calls: the role the body runs as needs them when it runs. Every role may use the function's language, `sql`: the built-in languages take no [`GRANT` or `REVOKE`](../../../operate/security/privileges.md#available-privileges).
+A function runs with the privileges of the role that calls it, also when a view calls it: the tables its body reads and the functions it calls are checked for that role, and `current_user` returns it. `SECURITY DEFINER` runs the body with the privileges of the function's owner instead, and `current_user` in the body returns the owner, while the arguments are still evaluated with the caller's privileges. The names the body looks up while it runs, such as `'myschema.t'::regclass`, `to_regclass('myschema.t')` or the object of `has_table_privilege('myschema.t', 'SELECT')`, are looked up as the owner too. The body of a `SECURITY DEFINER` function cannot change the session's role: `set_config('role', ...)` and `set_config('session_authorization', ...)` there fail with `cannot set parameter "role" within security-definer function`. `SECURITY INVOKER` is the default, and `pg_proc.prosecdef` shows which one a function uses. `SECURITY DEFINER` does not make a call slower: either way the body is optimized together with the query that calls it. Creating a function checks no privileges on the tables its body reads or writes and the functions it calls: the role the body runs as needs them when it runs. Every role may use the function's language, `sql`: the built-in languages take no [`GRANT` or `REVOKE`](../../../operate/security/privileges.md#available-privileges).
 
-A body given as a string resolves the names it does not qualify through the `search_path` of the session that calls it, in each call. A macro, and a body with `RETURN` or `BEGIN ATOMIC`, looks its names up once, when it is created: it keeps the tables, functions and types that it found, whichever session calls it, and follows them when they are renamed or moved. `SET search_path = schema, ...` (or `TO`) gives the function a path of its own, which the body uses instead, also when the function is created and when a view calls it; `SET search_path FROM CURRENT` takes the creating session's path. In the body, `current_setting('search_path')`, `current_schema()` and `current_schemas()` report the function's path, and the last two list only the schemas the role the body runs as may use: the function's owner for a `SECURITY DEFINER` function. A `SECURITY DEFINER` function should set one, so that a caller cannot put objects of its own in the way of the names the body uses. `pg_proc.proconfig` shows the setting and `pg_get_functiondef` prints it. A function can set only `search_path`: `SET` of any other parameter fails with `SET of parameter "..." on a function is not supported`. A function that sets `search_path` cannot be called as a window function.
+A body given as a string resolves the names it does not qualify through the `search_path` of the session that calls it, in each call, and so does the [text of a macro](#text-of-a-macro). A body with `RETURN` or `BEGIN ATOMIC` looks its names up once, when it is created: it keeps the tables, functions and types that it found, whichever session calls it, and follows them when they are renamed or moved. `SET search_path = schema, ...` (or `TO`) gives the function a path of its own, which the body uses instead, also when the function is created and when a view calls it; `SET search_path FROM CURRENT` takes the creating session's path. In the body, `current_setting('search_path')`, `current_schema()` and `current_schemas()` report the function's path, and the last two list only the schemas the role the body runs as may use: the function's owner for a `SECURITY DEFINER` function. A `SECURITY DEFINER` function should set one, so that a caller cannot put objects of its own in the way of the names the body uses. `pg_proc.proconfig` shows the setting and `pg_get_functiondef` prints it. A function can set only `search_path`: `SET` of any other parameter fails with `SET of parameter "..." on a function is not supported`.
 
 A function that `RETURNS void` runs its body to the end, every row of a query body included, and returns `NULL`. A function whose body modifies data cannot be called for each row of a query:
 
@@ -151,7 +151,7 @@ An `OUT` parameter is a column of the result and an `INOUT` parameter is both an
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_048" />
 
-An argument list after the name moves that overload alone, and the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. The move needs ownership of the overload and the `CREATE` privilege on the target schema, which must not already hold a function or procedure with the same name and arguments. Moving a function into the schema it is already in changes nothing. Views, macros, column defaults, constraints and indexes that call the function follow it. Only another function whose body is a string looks for the name it was written with.
+An argument list after the name moves that overload alone, and the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. The move needs ownership of the overload and the `CREATE` privilege on the target schema, which must not already hold a function or procedure with the same name and arguments. Moving a function into the schema it is already in changes nothing. Views, column defaults, constraints, indexes and bodies with `RETURN` or `BEGIN ATOMIC` that call the function follow it. A macro, and a function whose body is a string, look for the name they were written with.
 
 ## Overloading
 
@@ -165,7 +165,7 @@ An argument list after the name picks one overload. A parameter declared without
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_049" />
 
-`ALTER FUNCTION`, `ALTER PROCEDURE` and `ALTER ROUTINE` rename a function with `RENAME TO` and change its owner with `OWNER TO`, for the overload the argument list after the name names, or for the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. A renamed overload joins the overloads of its new name, and `RENAME TO` fails with `function name(...) already exists in schema "..."` when the new name has an overload with the same arguments. A renamed overload keeps its `oid`, and what calls it follows the new name.
+`ALTER FUNCTION`, `ALTER PROCEDURE` and `ALTER ROUTINE` rename a function with `RENAME TO` and change its owner with `OWNER TO`, for the overload the argument list after the name names, or for the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. A renamed overload joins the overloads of its new name, and `RENAME TO` fails with `function name(...) already exists in schema "..."` when the new name has an overload with the same arguments. A renamed overload keeps its `oid`, and what follows a function into [another schema](#moving-to-another-schema) follows its new name too.
 
 They also change `SECURITY DEFINER` or `SECURITY INVOKER`, `IMMUTABLE`, `STABLE` or `VOLATILE`, `STRICT` or `CALLED ON NULL INPUT`, and `SET search_path` (`RESET search_path` or `RESET ALL` removes it), for the overload the argument list names, or for the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. Only the function's owner or a superuser may do it. `COST`, `ROWS`, `PARALLEL` and `LEAKPROOF` are accepted and ignored. A procedure takes neither a volatility nor `STRICT`: the statement fails with `invalid attribute in procedure definition`.
 
@@ -252,6 +252,18 @@ An argument is evaluated in the calling query: its names are the calling query's
 A macro or function whose body is a query or contains a subquery runs that query for each call, so a volatile argument, or a volatile function in the body, gives every row its own value:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_046" />
+
+### Text of a Macro
+
+A macro is kept as the text that it was written as. Every call looks up the names in it, through the `search_path` of the session or the one that the macro sets. So a macro finds tables that are younger than itself, and a `*` in it stands for the columns that the table has at that moment. It doesn't follow a table that is renamed and doesn't keep one from being dropped. A call fails while a name is missing:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/macro_text" />
+
+`CREATE MACRO` checks that the text parses and that the names in it exist. With [`check_function_bodies`](../../settings.md#session-and-postgresql-compatibility) off, it only checks that the text parses. The types and the defaults of the parameters are not part of the text. The names in them are looked up when the macro is created, and what they name can't be dropped before the macro.
+
+The text sees nothing of the query that calls it, apart from the arguments. They are expressions of the calling query, so a macro that calls an aggregate aggregates the rows of that query, and takes `DISTINCT`, `FILTER`, `ORDER BY` and `OVER` as the aggregate does:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/aggregate_macro" />
 
 ## Limitations
 

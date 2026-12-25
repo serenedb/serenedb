@@ -86,10 +86,9 @@ const catalog::ObjectPtr& SystemTableOfRule(catalog::Oid rule);
 const SystemTable* SystemTableOf(const catalog::Object& object);
 const catalog::Constraint* KeyOfIndex(const catalog::Object& object,
                                       catalog::Oid index);
-catalog::Oid RowTypeOf(const catalog::Object& relation);
 catalog::Oid TypeOidOf(const catalog::Object& object);
-catalog::Oid TypeOidOf(const catalog::Parameter& parameter);
 catalog::Oid ArrayTypeOf(const catalog::Object& object);
+catalog::Oid ParameterTypeOid(const catalog::Parameter& parameter);
 
 struct OwnType {
   const catalog::Object* object = nullptr;

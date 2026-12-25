@@ -96,7 +96,7 @@ Quote a column name with double quotes (`"`) when it holds spaces or other speci
 <SqlLogicTest id="reference/sql/select/index/select_010" />
 
 <DocCallout type="tip">
-Unquoted column names match in any case, also the columns of a file such as `UserId`. See [Columns in queries](../identifiers-and-keywords.md#columns-in-queries) for more details.
+A query finds a column such as the `UserId` of a file in any case, with and without quotes, when no column has the exact name. See [Names in queries](../identifiers-and-keywords.md#columns-in-queries) for more details.
 </DocCallout>
 
 ### Star Expressions

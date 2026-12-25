@@ -73,7 +73,7 @@ ORDER BY return_type;
 ----
 return_type	macro_definition
 BIGINT	x
-VARCHAR	(x + y)
+VARCHAR	x + y
 
 # RETURNS round-trips through EXPORT/IMPORT
 statement ok

@@ -80,6 +80,8 @@ struct StarColumn {
   ColumnSource source;
 };
 
+inline constexpr uint32_t kTableNameParts = 3;
+
 struct FoundColumn {
   optional_ptr<Binding> table;
   Identifier name;
@@ -95,6 +97,8 @@ class BindContext {
   explicit BindContext(Binder& binder) : binder(binder) {}
 
   bool Knows(const Identifier& column) const;
+  bool Knows(const ColumnRefExpression& column) const;
+  bool KnowsTable(const QualifiedNameView& table) const;
   FoundColumn FindColumn(const SoughtColumn& sought, QueryLocation location);
   Identifier OtherSpelling(const SoughtColumn& sought, QueryLocation location,
                            const QualifiedNameView& table = QualifiedName{});
@@ -136,7 +140,8 @@ class BindContext {
                          const std::vector<Identifier>& names,
                          const std::vector<LogicalType>& types);
 
-  optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
+  optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name,
+                                         bool any_case);
   void AddCTEBinding(TableIndex index, const Identifier& name,
                      const std::vector<Identifier>& names,
                      const std::vector<LogicalType>& types,
@@ -197,6 +202,15 @@ class BindContext {
   std::vector<RowMark> row_marks;
 };
 
+struct ShownColumns {
+  void Append(const Identifier& name, const LogicalType& type);
+
+  ColumnNames names;
+  std::vector<LogicalType> types;
+  std::vector<sdb::connector::RelationColumn> columns;
+  std::vector<GivenColumn> given;
+};
+
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set);
 std::vector<LogicalType> TypesOf(
   std::span<const sdb::connector::RelationColumn> columns);
@@ -204,6 +218,13 @@ ColumnNames NamesOfNow(std::span<const sdb::connector::RelationColumn> columns);
 ColumnNames ListedNames(const SeenRelation& seen,
                         std::span<const sdb::connector::RelationColumn> columns,
                         const virtual_column_map_t& virtual_columns);
+ShownColumns ColumnsOfNow(std::vector<sdb::connector::RelationColumn> columns);
+ShownColumns ListedColumns(const SeenRelation& seen,
+                           std::vector<sdb::connector::RelationColumn> columns,
+                           const virtual_column_map_t& virtual_columns,
+                           bool keeps_order);
+Identifier OrdinalityName(std::span<const Identifier> names,
+                          std::span<const Identifier> aliases);
 ColumnNames NamesOf(const BoundStatement& statement);
 bool MakeDistinct(std::vector<Identifier>& names);
 void NameColumns(BoundStatement& statement, const ColumnNames& names);

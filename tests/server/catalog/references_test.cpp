@@ -79,9 +79,9 @@ TEST(ReferencesTest, WhatEveryKindRefersTo) {
        {Stored(2)},
        {Stored(6)},
        {Stored(7)},
+       {Stored(8), Stored(111)},
        {Stored(9)},
        {Stored(100)},
-       {Stored(100), Stored(110)},
      }},
     {"numbers", {{Stored(2)}, {Stored(6)}, {Stored(7)}, {Stored(100)}}},
     {"mood", {{Stored(2)}, {Stored(6)}, {Stored(9), Stored(120)}}},
@@ -93,6 +93,7 @@ TEST(ReferencesTest, WhatEveryKindRefersTo) {
        {Stored(3)},
        {Stored(7)},
        {Stored(8)},
+       {Stored(8), 1},
        {Stored(9)},
        {Stored(11)},
        {Stored(100)},
@@ -150,6 +151,36 @@ TEST(ReferencesTest, TypesInsideOfTypes) {
             }))),
             Numbers({1, 2}));
   EXPECT_EQ(UsesOf(LogicalType::LIST(LogicalType::INTEGER)), Oids{});
+}
+
+TEST(ReferencesTest, ANewRowTypeReachesEveryTypeThatHoldsIt) {
+  const auto row = [](std::string_view column) {
+    return LogicalType::STRUCT(
+             {{duckdb::Identifier{column}, LogicalType::INTEGER}})
+      .WithOid(Stored(1), "t", Stored(2));
+  };
+  const auto column_of = [](const LogicalType& type) -> std::string_view {
+    return duckdb::StructType::GetChildName(type, 0);
+  };
+  FunctionDefinition function;
+  function.parameters = {{
+    .name = "a",
+    .type = LogicalType::LIST(LogicalType::STRUCT({{"x", row("before")}})),
+  }};
+  function.result = {{.type = row("before")}};
+  function.body = StoredExpression{test::Call("f", Stored(5), {})};
+  const auto object = Make(Stored(3), Stored(4), "f", std::move(function));
+  EXPECT_EQ(UsesInTrees(*object), Numbers({5}));
+  EXPECT_FALSE(
+    Retyped(*object, LogicalType{LogicalType::DATE}.WithOid(Stored(9), "d")));
+
+  const auto retyped = Retyped(*object, row("after"));
+  ASSERT_TRUE(retyped);
+  const auto& now = static_cast<const FunctionDefinition&>(*retyped);
+  EXPECT_EQ(column_of(now.result.front().type), "after");
+  EXPECT_EQ(column_of(duckdb::StructType::GetChildType(
+              duckdb::ListType::GetChildType(*now.parameters.front().type), 0)),
+            "after");
 }
 
 TEST(ReferencesTest, AVersionFindsWhoRefersToAnObjectOrItsPart) {

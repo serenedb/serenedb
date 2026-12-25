@@ -1417,7 +1417,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &cont
 		if (!id_column->empty()) {
 			id_index = FindGeoJSONColumn(child_types, *id_column, "ID_COLUMN");
 		}
-	} else if (const auto found = FindField(payload_type, "id", NameCase::Any)) {
+	} else if (const auto found = FindField(payload_type, "id")) {
 		id_index = found.position;
 	}
 	if (geometry_index.IsValid() && id_index.IsValid() && geometry_index.GetIndex() == id_index.GetIndex()) {

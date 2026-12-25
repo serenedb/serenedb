@@ -5,24 +5,16 @@ show-column-names false
 statement ok
 CREATE TABLE "MyTable"(i integer);
 
-# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement ok
 SELECT * FROM mytable;
-----
-db error: ERROR: relation "mytable" does not exist<slt:ignore>
 
-
-# as above
-statement error
+statement ok
 SELECT * FROM MyTable;
-----
-db error: ERROR: relation "mytable" does not exist<slt:ignore>
-
 
 statement ok
 SELECT * FROM "MyTable";
 
-# as above
+# what changes a table matches only its exact name in serened (docs/reference/sql/identifiers-and-keywords.md)
 statement error
 ALTER TABLE MyTable ADD COLUMN j INTEGER;
 ----
@@ -46,14 +38,13 @@ db error: ERROR: table "myothertable" does not exist
 statement ok
 CREATE TABLE "ABC"(i integer);
 
-# a quoted name matches only its own case in serened, so "ABC" and "AbC" are two tables (docs/reference/sql/identifiers-and-keywords.md)
+# names that differ only in case are two names in serened (docs/reference/sql/identifiers-and-keywords.md)
 statement ok
 CREATE TABLE "AbC"(i integer);
 
 statement ok
 SELECT * FROM "ABC";
 
-# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
 statement error
 SELECT * FROM abc; -- error: which table did I mean?
 ----
@@ -67,11 +58,10 @@ ALTER TABLE abc ADD COLUMN j INTEGER;
 db error: ERROR: relation "abc" does not exist<slt:ignore>
 
 
-# a quoted name matches only its own case in serened, so "ABC" has no column "J" yet
+# the statement before failed, so "ABC" has no column "J" yet
 statement ok
 ALTER TABLE "ABC" ADD COLUMN "J" INTEGER;
 
-# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
 statement error
 DROP TABLE abc
 ----

@@ -464,7 +464,7 @@ private:
 	BindResult BindColumnReference(ColumnRefExpression &col_ref) {
 		if (col_ref.ColumnNames().size() == 1) {
 			const auto &written = col_ref.GetColumnName();
-			const auto column = FindName(partition_columns, written, col_ref.CaseOfPart(0),
+			const auto column = FindName(partition_columns, written,
 			                             [&](idx_t position) -> std::string_view { return names[position]; });
 			if (column.is_ambiguous) {
 				ThrowAmbiguousName(written, col_ref.GetQueryLocation());

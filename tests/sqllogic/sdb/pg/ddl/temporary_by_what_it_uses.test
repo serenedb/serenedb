@@ -65,8 +65,9 @@ db error: ERROR: cannot create a permanent table over temporary type pg_temp.tbu
 HINT: Leave out the schema to create a temporary table.
 
 
+# A macro is text: what it names makes it neither temporary nor refused.
 statement ok
-CREATE MACRO tbu_m(a) AS a::tbu_e;
+CREATE MACRO public.tbu_m(a) AS a::tbu_e;
 
 
 query
@@ -92,7 +93,7 @@ SELECT proname, pronamespace = pg_my_temp_schema() AS temporary FROM pg_proc WHE
 ----
 proname	temporary
 tbu_f	t
-tbu_m	t
+tbu_m	f
 
 
 # What belongs to a stored table can't become temporary.
@@ -155,6 +156,10 @@ DROP TABLE tbu_t CASCADE;
 
 statement ok
 DROP TYPE tbu_e CASCADE;
+
+
+statement ok
+DROP MACRO tbu_m;
 
 
 statement ok

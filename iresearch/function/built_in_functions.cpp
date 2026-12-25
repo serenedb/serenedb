@@ -209,7 +209,6 @@ void BuiltinFunctions::AddView(std::string_view name, std::string_view query,
   auto view = std::make_shared<catalog::ViewDefinition>();
   view->query = catalog::ViewQuery{query};
   view->rule = _state->builtins.NewOid();
-  view->has_star = true;
   _state->builtins.AddView(
     {
       .parent = _schema,

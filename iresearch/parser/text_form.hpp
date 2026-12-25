@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <limits>
 #include <vector>
 
 #include "iresearch/common/enums/expression_type.hpp"
@@ -34,8 +33,6 @@
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb::text_form {
-
-inline constexpr auto kAnyCase = std::numeric_limits<uint16_t>::max();
 
 ExpressionType TypeOf(const ParsedExpression& expression);
 QualifiedName NameOf(const TypeExpression& type);

@@ -190,7 +190,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       Col<"reltablespace">([=](const auto& object) {
         return sql(object).shared ? kPgGlobalTablespace : duckdb::idx_t{0};
       }),
-      Col<"reltype">(&RowTypeOf), Col<"relacl">(kAcl));
+      Col<"reltype">(&TypeOidOf), Col<"relacl">(kAcl));
   }();
 
   static constexpr auto kOrdinary = [] {
@@ -203,7 +203,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       Col<"relam">(kAlways<kPgAmIResearch>),
       Col<"relnatts">(
         [=](const auto& object) { return table(object).columns.size(); }),
-      Col<"relreplident">(kAlways<'d'>), Col<"reltype">(&RowTypeOf),
+      Col<"relreplident">(kAlways<'d'>), Col<"reltype">(&TypeOidOf),
       Col<"reloptions">(
         [=](const auto& object) { return Reloptions(table(object).options); }),
       Col<"reltablespace">(
@@ -275,9 +275,9 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
 
   static constexpr auto kView = Shape<kSql, const Object>(
     kRelation<'v'>, Col<"relhasrules">(kAlways<true>),
-    Col<"reltuples">(kAlways<-1.0F>), Col<"reltype">(&RowTypeOf),
+    Col<"reltuples">(kAlways<-1.0F>), Col<"reltype">(&TypeOidOf),
     Col<"relnatts">([](const auto& view, SystemScan& scan) {
-      return ViewColumns(scan.Context(), view).size();
+      return duckdb::Binder::ColumnsOfView(scan.Context(), view).size();
     }),
     Col<"relhasindex">([](const auto& view, SystemScan& scan) {
       return HasIndex(scan.Version(), view.header.oid);

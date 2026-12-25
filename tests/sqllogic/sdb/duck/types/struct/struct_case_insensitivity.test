@@ -10,7 +10,7 @@ SELECT col['HELLO'] FROM tbl
 ----
 3
 
-# a string finds only the field spelled exactly as it is, as a quoted name does (docs/reference/sql/identifiers-and-keywords.md)
+# a string finds only the field spelled exactly as it is (docs/reference/sql/identifiers-and-keywords.md)
 statement error Could not find key "hello" in struct
 SELECT col['hello'] FROM tbl
 
@@ -19,13 +19,10 @@ SELECT col.hello FROM tbl
 ----
 3
 
-# serened matches a quoted name only in its own case, as PostgreSQL does, so "COL" is not the column col (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 SELECT "COL"."HELLO" FROM tbl
 ----
-db error: ERROR: Referenced table "COL" not found!
-Candidate tables: "tbl"
-
+3
 
 statement error
 SELECT ({'hello': 3, 'hello': 4}) col;

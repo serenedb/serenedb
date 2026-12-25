@@ -241,7 +241,7 @@ CREATE FUNCTION vedernikoff_ml_inner(x INT) AS x % 100;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_ml_outer(x INT) AS vedernikoff_ml_inner(x) >= 0;
+CREATE FUNCTION vedernikoff_ml_outer(x INT) RETURNS boolean RETURN vedernikoff_ml_inner(x) >= 0;
 
 
 statement ok

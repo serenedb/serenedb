@@ -1,6 +1,6 @@
-# A column of the table that a macro reads can be its argument. In a stored
-# definition it stays the column that it was, also when it is renamed and a new
-# one takes its name.
+# A column of the table that a macro reads can be its argument. In a view it
+# stays the column that it was, also when it is renamed and a new one takes its
+# name. In another macro the name is looked up at every call.
 
 statement ok
 CREATE TABLE mca_t (a INT, b TEXT);
@@ -86,8 +86,7 @@ beside	102
 lambda	[2, 3]
 lambda	[3, 4]
 one	2
-outer	1
-outer	2
+outer	9
 rows	1
 rows	2
 sums	11
@@ -172,8 +171,8 @@ DROP TABLE mca_t CASCADE;
 
 
 statement ok
-DROP MACRO mca_repeat;
+DROP MACRO mca_max, mca_repeat;
 
 
 statement ok
-DROP MACRO TABLE mca_shift;
+DROP MACRO TABLE mca_values, mca_outer, mca_shift;

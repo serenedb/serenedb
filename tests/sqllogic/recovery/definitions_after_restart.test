@@ -84,7 +84,7 @@ statement ok
 INSERT INTO dar_s2.d (id) VALUES (1);
 
 
-# A view whose column has another type than when it was made, replaced.
+# A star means the columns of the day when the view was made or replaced.
 statement ok
 CREATE TABLE dar_c (i INT);
 
@@ -98,19 +98,23 @@ CREATE VIEW dar_cv AS SELECT * FROM dar_c;
 
 
 statement ok
-ALTER TABLE dar_c ALTER i TYPE TEXT;
-
-
-query
-SELECT i, pg_typeof(i) AS type FROM dar_cv ORDER BY i;
-----
-i	type
-41	text
-5	text
+CREATE VIEW dar_cw AS SELECT * FROM dar_c;
 
 
 statement ok
-CREATE OR REPLACE VIEW dar_cv AS SELECT * FROM dar_c;
+ALTER TABLE dar_c ADD COLUMN j TEXT DEFAULT 'new';
+
+
+statement ok
+CREATE OR REPLACE VIEW dar_cw AS SELECT * FROM dar_c;
+
+
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/dar_f.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW dar_f AS SELECT * FROM read_parquet('${__TEST_DIR__}/dar_f.parquet');
 
 
 statement ok
@@ -156,11 +160,37 @@ id	numbered	g
 
 
 query
-SELECT i, pg_typeof(i) AS type FROM dar_cv ORDER BY i;
+SELECT * FROM dar_cv ORDER BY i;
 ----
-i	type
-41	text
-5	text
+i
+5
+41
+
+
+query
+SELECT * FROM dar_cw ORDER BY i;
+----
+i	j
+5	new
+41	new
+
+
+query
+SELECT pg_get_viewdef('dar_cv'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT i FROM dar_c) AS dar_c;
+
+
+statement ok
+COPY (SELECT 'y' AS b, 'new' AS c, '7' AS a) TO '${__TEST_DIR__}/dar_f.parquet' (FORMAT parquet);
+
+
+query
+SELECT *, pg_typeof(a) AS type FROM dar_f;
+----
+a	b	type
+7	y	integer
 
 
 query

@@ -1,4 +1,4 @@
-# A view with a star shows the columns that its table has now. Its columns are the same objects when the star is
+# A view with a star has the columns of the day when it was made or replaced. They are the same objects when the star is
 # replaced by a list and back, so what uses them stays.
 
 statement ok
@@ -73,8 +73,30 @@ ALTER TABLE vsd_t ADD COLUMN c INTEGER DEFAULT 3;
 query
 SELECT * FROM vsd_v;
 ----
+a	b
+1	2
+
+
+statement ok
+CREATE OR REPLACE VIEW vsd_v AS SELECT * FROM vsd_t;
+
+
+query
+SELECT * FROM vsd_v;
+----
 a	b	c
 1	2	3
+
+
+statement ok
+REINDEX INDEX vsd_i;
+
+
+query
+SELECT a, b FROM vsd_i;
+----
+a	b
+1	2
 
 
 query
@@ -95,15 +117,12 @@ statement error cannot drop column b of table vsd_t because other objects depend
 ALTER TABLE vsd_t DROP COLUMN b;
 
 
-statement ok
+statement error
 ALTER TABLE vsd_t DROP COLUMN c;
-
-
-query
-SELECT * FROM vsd_v;
 ----
-a	b
-1	2
+db error: ERROR: cannot drop column c of table vsd_t because other objects depend on it
+DETAIL: view vsd_v depends on column c of table vsd_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -143,3 +162,11 @@ SELECT * FROM vsd_fields;
 ----
 id	x	y
 1	2	two
+
+
+# Another field is another type of the column.
+statement error
+ALTER TABLE vsd_s ADD COLUMN t.z INTEGER;
+----
+db error: ERROR: cannot alter type of a column used by a view or rule
+DETAIL: rule _RETURN on view vsd_fields depends on column "t"

@@ -34,19 +34,19 @@ statement ok
 ALTER TABLE ivrtc_t RENAME COLUMN note TO remark;
 
 
-# A star has the names of now, a column that the view lists keeps its name.
+# The columns of both views keep their names, and so do their indexes.
 query
 SELECT * FROM ivrtc_star ORDER BY id;
 ----
-id	body	remark
+id	body	note
 1	red fox	plain
 2	grey owl	a fox
 
 
 query
-SELECT remark FROM ivrtc_star_idx WHERE upper(remark) @@ 'FOX';
+SELECT note FROM ivrtc_star_idx WHERE upper(note) @@ 'FOX';
 ----
-remark
+note
 a fox
 
 
@@ -63,7 +63,7 @@ SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE
 attname	type
 body	text
 upper	text
-remark	text
+note	text
 
 
 statement ok
@@ -79,9 +79,9 @@ REINDEX INDEX ivrtc_list_idx;
 
 
 query
-SELECT remark FROM ivrtc_star_idx WHERE upper(remark) @@ 'FOX' ORDER BY remark;
+SELECT note FROM ivrtc_star_idx WHERE upper(note) @@ 'FOX' ORDER BY note;
 ----
-remark
+note
 a fox
 old fox
 

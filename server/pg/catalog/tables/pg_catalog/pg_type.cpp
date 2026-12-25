@@ -274,7 +274,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
       }));
 
   static constexpr auto kRowType = Shape<kSql, const Object>(
-    Col<"oid">(&RowTypeOf), Col<"typname">(kName), Col<"typnamespace">(kSchema),
+    Col<"oid">(&TypeOidOf), Col<"typname">(kName), Col<"typnamespace">(kSchema),
     Col<"typowner">(kOwner), Col<"typarray">(&ArrayTypeOf),
     TypeColumns([](const auto&) -> const BuiltinType& { return kComposite; },
                 [](const auto&) { return kComposite.align; }),
@@ -337,7 +337,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
 
  private:
   void RowType(const Object& relation) {
-    Emit<kRowType>(relation, Visible(RowTypeOf(relation)));
+    Emit<kRowType>(relation, Visible(TypeOidOf(relation)));
     Emit<kArrayType>({relation, kComposite.align, nullptr, _arrays},
                      Visible(ArrayTypeOf(relation)));
   }

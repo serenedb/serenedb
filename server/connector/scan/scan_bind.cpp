@@ -295,31 +295,26 @@ void SetTable(ScanBindData& data, const catalog::Object& object,
 
 void SetView(duckdb::ClientContext& context, ScanBindData& data,
              const catalog::Object& object, const catalog::Object& index) {
-  const auto& definition = index.As<catalog::IndexDefinition>();
+  const auto& view = object.As<catalog::ViewDefinition>();
   auto& relation = data.relation;
   relation.oid = object.header.oid;
   relation.kind = ScanKind::ViewIndex;
   data.score.prune = relation.config->top_k_scorer;
   auto& spec = data.view.emplace();
   spec.fast_path = ResolveViewFastPath(
-    context, object.As<catalog::ViewDefinition>(), definition.options);
+    context, view, index.As<catalog::IndexDefinition>().options);
   data.lookup.supports_filters =
     spec.fast_path && spec.fast_path->supports_filters;
   data.lookup.label =
     spec.fast_path ? FormatLookupLabel(*spec.fast_path) : "view";
-  const auto columns = duckdb::Binder::ColumnsOfView(context, object);
-  IndexedViewColumns indexed{definition, columns};
-  data.columns.ids.reserve(columns.size());
-  data.columns.types.reserve(columns.size());
-  irs::containers::ReserveMore(spec.column_names, columns.size());
-  for (size_t i = 0; i != columns.size(); ++i) {
-    const auto [number, type] = indexed.At(i);
-    if (type != columns[i].type) {
-      spec.retyped.push_back(i);
-    }
-    data.columns.ids.emplace_back(number);
-    data.columns.types.emplace_back(type);
-    spec.column_names.emplace_back(columns[i].name);
+  data.columns.ids.reserve(view.columns.size());
+  data.columns.types.reserve(view.columns.size());
+  irs::containers::ReserveMore(spec.column_names, view.columns.size());
+  for (const auto& column : view.columns) {
+    data.columns.ids.push_back(
+      static_cast<ColumnId>(data.columns.ids.size()));
+    data.columns.types.emplace_back(column.type);
+    spec.column_names.emplace_back(column.name);
   }
 }
 

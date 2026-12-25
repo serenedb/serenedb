@@ -112,11 +112,6 @@ bool GoesAlong(const Object& referring, const Dropped& subject) {
   }
 }
 
-bool Refers(const Object& object, Oid to) {
-  return absl::c_any_of(
-    UsesOf(object), [&](const Use& use) { return use.referenced == to; });
-}
-
 class Closure {
  public:
   Closure(const Change& change, std::span<const Dropped> targets,
@@ -193,13 +188,10 @@ class Closure {
     if (header.oid != _replaced) {
       AppendOwn(dependents, subject);
     }
-    const bool column_of_view =
-      subject.part != 0 && header.kind == Kind::View;
     const auto of = subject.part ? subject.part : header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
       const auto* referring = _change.Find(key.object);
-      if (referring && key.object != header.oid && key.object != _replaced &&
-          (!column_of_view || Refers(*referring, header.oid))) {
+      if (referring && key.object != header.oid && key.object != _replaced) {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
@@ -214,11 +206,9 @@ class Closure {
                         Oid part) const {
     const auto& view = _change.View();
     if (GoesAlong(referring, subject) ||
+        (referring.header.kind == Kind::Index && part != 0) ||
         (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
       return {{&referring}, true};
-    }
-    if (referring.header.kind == Kind::View && part != 0) {
-      return {{&referring, part}, true};
     }
     const auto oid = subject.object->header.oid;
     if (const auto* table = referring.If<TableDefinition>();

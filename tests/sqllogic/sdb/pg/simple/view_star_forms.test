@@ -1,6 +1,7 @@
-# As any/pg/simple/view_star_order, for the forms that PostgreSQL doesn't have,
-# and with a new column that takes the old name: a star shows it, a name that is
-# written in the view never means it.
+# As any/pg/simple/view_star_order and any/pg/ddl/view_star_is_fixed, for the forms
+# that PostgreSQL doesn't have: a star in a view means the columns of the day when
+# the view was made, under the names of that day, also when the table gets a new
+# column with the old name.
 
 statement ok
 CREATE TABLE vsf_t (i INT, j INT);
@@ -11,7 +12,19 @@ INSERT INTO vsf_t VALUES (2, 1), (1, 2);
 
 
 statement ok
+CREATE TABLE vsf_u (j INT, w INT);
+
+
+statement ok
+INSERT INTO vsf_u VALUES (1, 9);
+
+
+statement ok
 CREATE VIEW vsf_star AS SELECT * FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_from AS FROM vsf_t ORDER BY i LIMIT 1;
 
 
 statement ok
@@ -51,8 +64,18 @@ CREATE SECURE VIEW vsf_secure AS SELECT * FROM vsf_t ORDER BY i LIMIT 1;
 
 
 statement ok
+CREATE VIEW vsf_aggregates AS SELECT max(COLUMNS(*)) FROM vsf_t WHERE i < 2;
+
+
+statement ok
+CREATE VIEW vsf_match AS
+SELECT * FROM vsf_t MATCH_RECOGNIZE (ORDER BY i MEASURES count(*) AS n ALL ROWS PER MATCH PATTERN (r) DEFINE r AS i < 2);
+
+
+statement ok
 CREATE VIEW vsf_all AS
 SELECT 'star' AS v, i, j FROM vsf_star
+UNION ALL SELECT 'from', i, j FROM vsf_from
 UNION ALL SELECT 'exclude', i, NULL FROM vsf_exclude
 UNION ALL SELECT 'replace', i, j FROM vsf_replace
 UNION ALL SELECT 'rename', k, j FROM vsf_rename
@@ -61,17 +84,22 @@ UNION ALL SELECT 'alias', x_i, k FROM vsf_alias
 UNION ALL SELECT 'qualify', i, j FROM vsf_qualify
 UNION ALL SELECT 'having', i, j FROM vsf_having
 UNION ALL SELECT 'order all', i, j FROM vsf_order_all
-UNION ALL SELECT 'secure', i, j FROM vsf_secure;
+UNION ALL SELECT 'secure', i, j FROM vsf_secure
+UNION ALL SELECT 'aggregates', i, j FROM vsf_aggregates
+UNION ALL SELECT 'match', i, j FROM vsf_match;
 
 
 query
 SELECT * FROM vsf_all ORDER BY v;
 ----
 v	i	j
+aggregates	1	2
 alias	1	2
 columns	1	2
 exclude	1	NULL
+from	1	2
 having	1	2
+match	1	2
 order all	1	2
 qualify	1	2
 rename	1	2
@@ -84,11 +112,44 @@ statement ok
 CREATE VIEW vsf_by_name AS SELECT * FROM vsf_t UNION ALL BY NAME SELECT 3 AS j, 0 AS i ORDER BY i LIMIT 1;
 
 
-query
-SELECT * FROM vsf_by_name;
-----
-i	j
-0	3
+statement ok
+CREATE VIEW vsf_unpack AS SELECT greatest(*COLUMNS(*)) AS largest FROM vsf_t;
+
+
+statement ok
+CREATE VIEW vsf_natural AS SELECT * FROM vsf_t NATURAL JOIN vsf_u;
+
+
+statement ok
+CREATE VIEW vsf_whole AS SELECT to_json(vsf_t)::TEXT AS r FROM vsf_t;
+
+
+statement ok
+CREATE VIEW vsf_describe AS SELECT column_name, column_type FROM (DESCRIBE vsf_t);
+
+
+statement ok
+CREATE VIEW vsf_summarize AS SELECT column_name, max FROM (SUMMARIZE vsf_t);
+
+
+statement ok
+CREATE VIEW vsf_pivot AS FROM vsf_t PIVOT (max(j) FOR i IN (1, 2));
+
+
+statement ok
+CREATE VIEW vsf_unpivot AS FROM vsf_t UNPIVOT (value FOR name IN (COLUMNS(*)));
+
+
+statement ok
+CREATE FUNCTION vsf_function() RETURNS INT LANGUAGE sql RETURN (SELECT greatest(*COLUMNS(*)) FROM vsf_t ORDER BY i LIMIT 1);
+
+
+statement ok
+CREATE TABLE vsf_log (i INT, j INT);
+
+
+statement ok
+CREATE TRIGGER vsf_trigger AFTER INSERT ON vsf_u FOR EACH STATEMENT INSERT INTO vsf_log SELECT * EXCLUDE (j), j FROM vsf_t;
 
 
 statement ok
@@ -99,14 +160,25 @@ statement ok
 ALTER TABLE vsf_t ADD COLUMN i INT DEFAULT 9;
 
 
+statement ok
+ALTER TABLE vsf_t ADD COLUMN w INT DEFAULT 8;
+
+
+statement ok
+ALTER TABLE vsf_log ADD COLUMN k INT;
+
+
 query
 SELECT * FROM vsf_all ORDER BY v;
 ----
 v	i	j
+aggregates	1	2
 alias	1	2
 columns	1	2
 exclude	1	NULL
+from	1	2
 having	1	2
+match	1	2
 order all	1	2
 qualify	1	2
 rename	1	2
@@ -118,9 +190,112 @@ star	1	2
 query
 SELECT * FROM vsf_star;
 ----
-before	j	i
+i	j
+1	2
+
+
+query
+SELECT * FROM vsf_by_name;
+----
+i	j
+0	3
+
+
+query
+SELECT * FROM vsf_unpack;
+----
+largest
+2
+2
+
+
+query
+SELECT * FROM vsf_natural;
+----
+j	i	w
 1	2	9
+
+
+query
+SELECT * FROM vsf_whole ORDER BY r;
+----
+r
+{"i":1,"j":2}
+{"i":2,"j":1}
+
+
+query
+SELECT * FROM vsf_describe;
+----
+column_name	column_type
+i	INTEGER
+j	INTEGER
+
+
+query
+SELECT * FROM vsf_summarize ORDER BY column_name;
+----
+column_name	max
+i	2
+j	2
+
+
+query
+SELECT * FROM vsf_pivot;
+----
+1	2
+2	1
+
+
+query
+SELECT * FROM vsf_unpivot ORDER BY name, value;
+----
+name	value
+i	1
+i	2
+j	1
+j	2
+
+
+query
+SELECT vsf_function() AS largest;
+----
+largest
+2
+
+
+statement ok
+INSERT INTO vsf_u VALUES (5, 5);
+
+
+query
+SELECT * FROM vsf_log ORDER BY i;
+----
+i	j	k
+1	2	NULL
+2	1	NULL
+
+
+# Every column that a star had when the view was made counts as used.
+statement error
+ALTER TABLE vsf_u DROP COLUMN w;
+----
+db error: ERROR: cannot drop column w of table vsf_u because other objects depend on it
+DETAIL: view vsf_natural depends on column w of table vsf_u
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE vsf_t DROP COLUMN w;
 
 
 statement ok
 DROP TABLE vsf_t CASCADE;
+
+
+statement ok
+DROP TABLE vsf_u;
+
+
+statement ok
+DROP TABLE vsf_log;

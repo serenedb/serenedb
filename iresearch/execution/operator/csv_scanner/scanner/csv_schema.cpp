@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
+#include "iresearch/common/name_lookup.hpp"
 
 #include <array>
 

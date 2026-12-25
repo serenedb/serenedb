@@ -91,6 +91,18 @@ CREATE FUNCTION fbc_row() RETURNS TEXT LANGUAGE sql AS 'SELECT fbc_u::text';
 
 
 statement ok
+CREATE FUNCTION fbc_whole() RETURNS TEXT LANGUAGE sql AS 'SELECT fbc_u';
+
+
+statement ok
+CREATE FUNCTION fbc_whole_from() RETURNS TEXT LANGUAGE sql AS 'SELECT fbc_u FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_whole_rows() RETURNS SETOF TEXT LANGUAGE sql AS 'SELECT fbc_u FROM fbc_t';
+
+
+statement ok
 RESET check_function_bodies;
 
 
@@ -122,8 +134,24 @@ statement error column "fbc_u"
 SELECT fbc_row() FROM fbc_u;
 
 
+statement error column "fbc_u"
+SELECT fbc_whole() FROM fbc_u;
+
+
+statement error column "fbc_u"
+SELECT fbc_whole_from() FROM fbc_u;
+
+
+statement error column "fbc_u"
+SELECT fbc_whole_rows() FROM fbc_u;
+
+
+statement error column "fbc_u"
+SELECT r FROM fbc_u, LATERAL fbc_whole_rows() r;
+
+
 statement ok
-DROP FUNCTION fbc_plain, fbc_added, fbc_qualified, fbc_nested, fbc_count, fbc_grouping, fbc_row;
+DROP FUNCTION fbc_plain, fbc_added, fbc_qualified, fbc_nested, fbc_count, fbc_grouping, fbc_row, fbc_whole, fbc_whole_from, fbc_whole_rows;
 
 
 # USER in a body is the current user, whatever columns the caller has.
@@ -219,6 +247,31 @@ SELECT fbc_sum(missing) FROM fbc_u;
 
 statement error (column o.missing does not exist|Table "o" does not have a column named "missing")
 SELECT * FROM fbc_u o, LATERAL fbc_series(o.missing) r;
+
+
+# In ORDER BY and GROUP BY a column of the result goes before a parameter.
+
+statement ok
+CREATE FUNCTION fbc_order(y INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT a AS y FROM (VALUES (2), (1), (3)) t(a) ORDER BY y';
+
+
+statement ok
+CREATE FUNCTION fbc_group(y INT) RETURNS SETOF BIGINT LANGUAGE sql AS 'SELECT count(*) FROM (SELECT a % 2 AS y FROM (VALUES (2), (1), (3)) t(a) GROUP BY y) u';
+
+
+statement ok
+CREATE FUNCTION fbc_limit(y INT) RETURNS INT LANGUAGE sql RETURN (SELECT a AS y FROM (VALUES (2), (1), (3)) t(a) ORDER BY y LIMIT 1);
+
+
+query
+SELECT string_agg(o::TEXT, ',') AS ordered, (SELECT g FROM fbc_group(9) g) AS groups, fbc_limit(9) AS first_one FROM fbc_order(9) o;
+----
+ordered	groups	first_one
+1,2,3	2	1
+
+
+statement ok
+DROP FUNCTION fbc_order, fbc_group, fbc_limit;
 
 
 statement ok

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -190,6 +191,10 @@ class Search final {
     return *_names.ActsAs().privileges;
   }
 
+  template<typename Find>
+  bool FindOrIgnoreCase(Find&& find);
+  std::string_view OtherSpelling(const CatalogVersion& version, Oid scope,
+                                 NameSet set, std::string_view written) const;
   const Object* Probe(const CatalogVersion& version, const NameView& name,
                       Oid* part = nullptr);
   const Object* PlaceNamed(std::string_view name, bool temporary);
@@ -215,9 +220,11 @@ class Search final {
   std::optional<Relation> RelationIn(const SchemaPlace& in);
   void RefuseTimeTravel() const;
   const Object* ObjectIn(const SchemaPlace& in, NameSet set);
+  const Object* FindOnce(NameSet set);
   const Object* FindRelationObject();
   const Object* FindSchema();
   const Object* FindPlace();
+  Functions FindFunctionsOnce(const ArgumentNames& arguments);
   Functions FindExactly(std::span<const duckdb::LogicalType> types);
   const Object* BuiltinObject(NameSet set) const;
   void Use(const Object& object, AclMode use) const;
@@ -249,6 +256,7 @@ class Search final {
   const Asked& _asked;
   const duckdb::QualifiedName& _name;
   Missing _missing = Missing::Object;
+  bool _any_case = false;
 };
 
 void Search::Use(const Object& object, AclMode use) const {
@@ -268,9 +276,48 @@ void Search::Took(const Object& object) const {
   Use(object, _asked.use);
 }
 
+template<typename Find>
+bool Search::FindOrIgnoreCase(Find&& find) {
+  if (find()) {
+    return true;
+  }
+  if (!_asked.any_case) {
+    return false;
+  }
+  _any_case = true;
+  _missing = Missing::Object;
+  return find();
+}
+
+std::string_view Search::OtherSpelling(const CatalogVersion& version, Oid scope,
+                                       NameSet set,
+                                       std::string_view written) const {
+  std::string_view found;
+  bool is_exact = false;
+  bool is_ambiguous = false;
+  version.ForEachIn(
+    scope, set, [&](std::string_view name, const ObjectPtr& object) {
+      if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
+          !_names.Sees(*object)) {
+        return;
+      }
+      is_exact = name == written;
+      is_ambiguous |= !found.empty();
+      found = name;
+    });
+  return is_ambiguous && !is_exact ? std::string_view{} : found;
+}
+
 const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
                             Oid* part) {
   auto oid = version.Find(name);
+  if (oid == 0 && _any_case) {
+    if (const auto other =
+          OtherSpelling(version, name.scope, name.set, name.name);
+        !other.empty()) {
+      return Probe(version, {name.scope, name.set, other}, part);
+    }
+  }
   const Object* found = nullptr;
   if (oid != 0) {
     found = version.Find(oid).get();
@@ -370,13 +417,16 @@ std::optional<SchemaPlace> Search::Builtin(std::string_view name,
                                            Oid place) const {
   const auto& builtins = Builtins::Get();
   const auto* schema = builtins.Find(NameSet::Schemas, name);
+  if (!schema && _any_case) {
+    schema = builtins.Find(NameSet::Schemas, absl::AsciiStrToLower(name));
+  }
   if (!schema) {
     return std::nullopt;
   }
   return SchemaPlace{
     .version = &builtins.Version(),
     .schema = schema,
-    .name = name,
+    .name = schema->header.name,
     .place = place,
   };
 }
@@ -409,6 +459,7 @@ std::optional<SchemaPlace> Search::SchemaIn(const Object& place,
   if (!found.schema) {
     return std::nullopt;
   }
+  found.name = found.schema->header.name;
   return found;
 }
 
@@ -546,10 +597,14 @@ void Search::RefuseTimeTravel() const {
 std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
   const std::string_view name = _name.name;
   if (in.IsRemote()) {
+    RemotePath path{std::string{in.name}, std::string{name}};
+    if (_any_case &&
+        !SpellRemote(_context, *in.server, NameSet::Relations, path)) {
+      return std::nullopt;
+    }
     const bool travels = !_asked.at || SourceKindOf(*in.server).time_travel;
-    const auto& object = DescribeRemote(
-      _context, *in.server, {std::string{in.name}, std::string{name}},
-      travels ? _asked.at : nullptr);
+    const auto& object = DescribeRemote(_context, *in.server, path,
+                                        travels ? _asked.at : nullptr);
     if (!object) {
       return std::nullopt;
     }
@@ -586,9 +641,10 @@ std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
 const Object* Search::ObjectIn(const SchemaPlace& in, NameSet set) {
   const std::string_view name = _name.name;
   if (in.IsRemote()) {
-    return set == NameSet::Types
-             ? FindRemoteObject(_context, *in.server,
-                                {std::string{in.name}, std::string{name}}, set)
+    RemotePath path{std::string{in.name}, std::string{name}};
+    return set == NameSet::Types &&
+               (!_any_case || SpellRemote(_context, *in.server, set, path))
+             ? FindRemoteObject(_context, *in.server, path, set)
              : nullptr;
   }
   const auto scope = in.schema->header.oid;
@@ -613,8 +669,11 @@ const Object* Search::BuiltinObject(NameSet set) const {
 
 std::optional<Relation> Search::FindRelation() {
   std::optional<Relation> found;
-  ForEachSchema(NameSet::Relations, [&](const SchemaPlace& in) {
-    found = RelationIn(in);
+  FindOrIgnoreCase([&] {
+    ForEachSchema(NameSet::Relations, [&](const SchemaPlace& in) {
+      found = RelationIn(in);
+      return static_cast<bool>(found);
+    });
     return static_cast<bool>(found);
   });
   if (found && std::holds_alternative<SystemRelation>(*found)) {
@@ -675,6 +734,15 @@ const Object* Search::FindRelationObject() {
 
 const Object* Search::Find(NameSet set) {
   const Object* found = nullptr;
+  FindOrIgnoreCase([&] {
+    found = FindOnce(set);
+    return found != nullptr;
+  });
+  return found;
+}
+
+const Object* Search::FindOnce(NameSet set) {
+  const Object* found = nullptr;
   switch (set) {
     using enum NameSet;
     case Relations:
@@ -731,10 +799,18 @@ const Object* Search::Find(NameSet set) {
 }
 
 Functions Search::FindFunctions(const ArgumentNames& arguments) {
+  Functions found;
+  FindOrIgnoreCase([&] {
+    found = FindFunctionsOnce(arguments);
+    return !found.empty();
+  });
+  return found;
+}
+
+Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
   if (arguments.types) {
     return FindExactly(*arguments.types);
   }
-  const std::string_view name = _name.name;
   Functions found;
   Functions others;
   ForEachSchema(NameSet::Functions, [&](const SchemaPlace& in) {
@@ -746,6 +822,13 @@ Functions Search::FindFunctions(const ArgumentNames& arguments) {
     const bool is_temporary = in.place == 0 && IsSession(schema);
     if (is_temporary && before != 0) {
       return false;
+    }
+    std::string_view name = _name.name;
+    if (_any_case) {
+      name = OtherSpelling(*in.version, schema, NameSet::Functions, name);
+      if (name.empty()) {
+        return false;
+      }
     }
     if (_context.uses) {
       _context.uses->NoteFunctions(*in.version, schema, name);
@@ -809,8 +892,12 @@ const Object* Search::FindSchema() {
   }
   if (found->IsRemote()) {
     Use(*found->server, AclMode::Usage);
-    return FindRemoteObject(_context, *found->server,
-                            {std::string{found->name}}, NameSet::Schemas);
+    RemotePath path{std::string{found->name}};
+    return !_any_case ||
+               SpellRemote(_context, *found->server, NameSet::Schemas, path)
+             ? FindRemoteObject(_context, *found->server, path,
+                                NameSet::Schemas)
+             : nullptr;
   }
   if (!found->directory) {
     Took(*found->schema);
@@ -1233,8 +1320,7 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
   }
   for (const auto name : arguments.names) {
     const auto match = duckdb::FindName(
-      parameters, name, duckdb::CaseOf(name),
-      [](const Parameter& parameter) -> std::string_view {
+      parameters, name, [](const Parameter& parameter) -> std::string_view {
         return parameter.IsInput() ? std::string_view{parameter.name}
                                    : std::string_view{};
       });

@@ -121,7 +121,7 @@ std::unique_ptr<QueryNode> CopyInfo::TakeSource() {
   rows->from_table = std::make_unique<BaseTableRef>(table);
   rows->select_list.reserve(std::max<size_t>(select_list.size(), 1));
   for (const auto& column : select_list) {
-    rows->select_list.push_back(ColumnRefExpression::Listed(column));
+    rows->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
   }
   if (rows->select_list.empty()) {
     auto star = std::make_unique<StarExpression>();

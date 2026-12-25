@@ -114,8 +114,11 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     Depend(rule, self, 'i');
     RowType(object, view.row_type, view.array_type);
     if (Allows<"deptype">('n')) {
-      References(rule, catalog::UsesOf(*view.query), 'n',
-                 catalog::StarredBy(object));
+      int32_t attnum = 0;
+      for (const auto& column : view.columns) {
+        ColumnType({self.classid, self.objid, ++attnum}, column.type);
+      }
+      References(rule, catalog::UsesOf(*view.query), 'n');
     }
   }
 
@@ -133,14 +136,14 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     std::vector<Oid> own;
     std::vector<Oid> others;
     for (const auto& use : catalog::UsesOf(object)) {
-      if (use.referenced == relation) {
+      if (use.referenced == relation || use.part != 0) {
         continue;
       }
       (IsColumn(use.referenced) ? own : others).push_back(use.referenced);
     }
     const auto& table = View().Get(relation);
     for (const auto column : own) {
-      if (const auto attnum = AttnumOf(Context(), table, column)) {
+      if (const auto attnum = AttnumOf(table, column)) {
         Depend(self, {kPgClassTable, relation, attnum}, 'a');
       }
     }
@@ -160,8 +163,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     const auto& table = View().Get(sequence.table);
     if (Sees(table)) {
       Depend(self,
-             {kPgClassTable, sequence.table,
-              AttnumOf(Context(), table, sequence.column)},
+             {kPgClassTable, sequence.table, AttnumOf(table, sequence.column)},
              'a');
     }
   }
@@ -200,9 +202,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     }
     const auto& table = View().Get(relation);
     for (const auto column : trigger.columns) {
-      Depend(self,
-             {kPgClassTable, relation, AttnumOf(Context(), table, column)},
-             'n');
+      Depend(self, {kPgClassTable, relation, AttnumOf(table, column)}, 'n');
     }
     References(self, catalog::UsesOf(*trigger.body), 'n');
   }
@@ -261,22 +261,27 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
         uses.push_back(use.referenced);
       }
     }
-    References(dependent, uses, 'n', catalog::StarredBy(object));
+    References(dependent, uses, 'n');
   }
 
-  void References(Address dependent, std::span<const Oid> uses, char deptype,
-                  std::span<const Oid> starred = {}) {
+  void References(Address dependent, std::span<const Oid> uses, char deptype) {
     for (const auto used : uses) {
-      const auto& object = View().Find(used);
+      const auto& object = View().Holding(used);
       if (!object || !Sees(*object)) {
+        continue;
+      }
+      if (used != object->header.oid) {
+        const auto own = catalog::OwnTypesOf(*object);
+        if (used == own.type || used == own.array) {
+          Depend(dependent, {kPgTypeTable, used}, deptype);
+        }
         continue;
       }
       const auto referenced = AddressOf(*object);
       switch (object->header.kind) {
         case Kind::Table:
         case Kind::View:
-          Relation(dependent, *object, uses, deptype,
-                   absl::c_binary_search(starred, used));
+          Relation(dependent, *object, uses, deptype);
           break;
         case Kind::Role:
         case Kind::Database:
@@ -293,24 +298,16 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
   }
 
   void Relation(Address dependent, const Object& relation,
-                std::span<const Oid> uses, char deptype, bool starred) {
+                std::span<const Oid> uses, char deptype) {
     auto referenced = AddressOf(relation);
     bool any = false;
-    const auto columns = [&](const auto& all) {
-      for (const auto& column : all) {
-        ++referenced.objsubid;
-        if (starred ||
-            (column.oid != 0 && absl::c_binary_search(uses, column.oid))) {
-          any = true;
-          Depend(dependent, referenced, deptype);
-        }
+    ForEachColumn(relation, [&](const auto& column) {
+      ++referenced.objsubid;
+      if (absl::c_binary_search(uses, column.oid)) {
+        any = true;
+        Depend(dependent, referenced, deptype);
       }
-    };
-    if (const auto* table = relation.If<catalog::TableDefinition>()) {
-      columns(table->columns);
-    } else {
-      columns(ViewColumns(Context(), relation));
-    }
+    });
     if (!any) {
       referenced.objsubid = 0;
       Depend(dependent, referenced, deptype);

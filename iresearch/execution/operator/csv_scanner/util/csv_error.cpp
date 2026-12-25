@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/function/table/read_csv.hpp"

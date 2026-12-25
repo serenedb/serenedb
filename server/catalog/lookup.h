@@ -69,6 +69,7 @@ struct Asked {
   duckdb::QueryLocation location;
   AclMode use = AclMode::NoRights;
   const duckdb::BoundAtClause* at = nullptr;
+  bool any_case = false;
 };
 
 struct ArgumentNames {

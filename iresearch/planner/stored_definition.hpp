@@ -31,6 +31,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/reference.hpp"
@@ -65,11 +66,9 @@ struct StoredIn {
 struct StoredResult {
   std::vector<Identifier> names;
   std::vector<LogicalType> types;
-  std::vector<sdb::catalog::Oid> sources;
   std::vector<sdb::catalog::Oid> used;
   SeenRelation seen;
   sdb::catalog::ObjectPtr session_object;
-  bool has_star = false;
 };
 
 struct StoredExpressionTree : StoredResult {
@@ -88,6 +87,10 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
 void CheckBody(Binder& binder, const sdb::catalog::CatalogView& view,
                const sdb::catalog::Object& function);
 void BindAgain(ClientContext& context, const sdb::catalog::Object& object);
+
+const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
+void ReferToTypes(Binder& binder, ParsedExpression& tree);
+void EnterUnchecked(Binder& binder);
 
 LogicalType WithoutRemoteName(const LogicalType& type);
 [[noreturn]] void ThrowOfAnotherInstance();

@@ -30,7 +30,7 @@ CREATE MACRO tmu_unused() AS 1;
 
 
 statement ok
-CREATE MACRO tmu_callee_here() AS tmu_ignore(tmu_unused());
+CREATE FUNCTION tmu_callee_here() RETURNS int RETURN tmu_ignore(tmu_unused());
 
 
 statement ok
@@ -91,7 +91,7 @@ DROP VIEW tmu_v;
 
 
 statement error
-DROP MACRO tmu_callee_here;
+DROP FUNCTION tmu_callee_here;
 ----
 db error: ERROR: cannot drop function tmu_callee_here() because other objects depend on it
 DETAIL: trigger tmu_tr_here on table tmu_t depends on function tmu_callee_here()

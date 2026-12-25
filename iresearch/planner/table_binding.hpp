@@ -69,15 +69,29 @@ inline constexpr std::string_view kHiddenColumn = "\xFF";
 inline constexpr std::string_view kRepeatedColumn = "\xFE";
 
 struct ColumnNames {
+  const std::vector<Identifier>& Shown() const {
+    return shown.empty() ? bound : shown;
+  }
+  Identifier RenameFirst(const Identifier& name) {
+    if (!shown.empty()) {
+      shown.front() = name;
+    }
+    return std::exchange(bound.front(), name);
+  }
+
   std::vector<Identifier> bound;
   std::vector<Identifier> shown;
+};
+
+struct GivenColumn {
+  column_t place = 0;
+  LogicalType type;
 };
 
 struct SoughtColumn {
   const Identifier& name;
   sdb::catalog::Oid oid = 0;
   bool by_caller = false;
-  NameCase name_case = NameCase::Exact;
 };
 
 struct Binding {
@@ -110,14 +124,17 @@ struct Binding {
   const ColumnNames& GetNames() const { return names; }
   const std::vector<Identifier>& GetColumnNames() const { return names.bound; }
   const std::vector<Identifier>& GetColumnDisplayNames() const {
-    return names.shown.empty() ? names.bound : names.shown;
+    return names.Shown();
   }
   idx_t GetColumnCount() const { return names.bound.size(); }
   bool IsHidden(idx_t column) const {
     return names.bound[column].StartsWith(kHiddenColumn);
   }
-  bool ShownByStar(idx_t column) const {
-    return !star_is_list || !IsHidden(column);
+  column_t PlaceOf(column_t column) const {
+    return given.empty() ? column : given[column].place;
+  }
+  const LogicalType& GivenType(column_t column) const {
+    return given.empty() ? types[column] : given[column].type;
   }
   bool IsRepeated(idx_t column) const;
   std::string NameInTree(idx_t column) const;
@@ -144,7 +161,6 @@ struct Binding {
 
   BindingType binding_type;
   bool null_extended = false;
-  bool star_is_list = false;
   bool row_is_value = false;
   uint32_t node = 0;
   uint32_t from_item = 0;
@@ -154,6 +170,7 @@ struct Binding {
   std::vector<LogicalType> types;
   ColumnNames names;
   NameIndex name_index;
+  std::vector<GivenColumn> given;
   std::vector<ColumnSource> sources;
   RelationChecks checks;
 };
@@ -237,10 +254,10 @@ struct DummyBinding final : public Binding {
   BindResult Bind(ColumnRefExpression& col_ref, idx_t depth) final;
   BindResult Bind(LambdaRefExpression& lambda_ref, idx_t depth);
 
-  const Identifier* FindParameter(const Identifier& name,
-                                  NameCase name_case) const;
+  const Identifier* FindParameter(const Identifier& name) const;
   const Identifier* FindParameter(const ColumnRefExpression& written,
                                   size_t part) const;
+  bool IsQualifier(const ColumnRefExpression& written) const;
   std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression& col_ref);
 
   std::vector<std::unique_ptr<ParsedExpression>>* arguments = nullptr;

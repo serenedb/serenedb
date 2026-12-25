@@ -138,8 +138,8 @@ INSERT INTO csn_p VALUES (1, [1, 2]), (2, [5, 5]);
 
 
 statement ok
-CREATE MACRO csn_m(k) AS TABLE
-SELECT a.id, b.id AS near FROM csn_p a JOIN csn_p b NEAREST 1 BY DISTANCE array_distance(a.e, b.e) * k;
+CREATE FUNCTION csn_m(k INT) RETURNS TABLE (id INT, near INT) BEGIN ATOMIC
+SELECT a.id, b.id AS near FROM csn_p a JOIN csn_p b NEAREST 1 BY DISTANCE array_distance(a.e, b.e) * k; END;
 
 
 query

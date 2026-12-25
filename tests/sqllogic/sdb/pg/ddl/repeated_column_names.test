@@ -56,7 +56,7 @@ def
 SELECT * FROM (SELECT * FROM (rcn_a INNER JOIN rcn_b ON ((rcn_a.id = rcn_b.id)))) AS rcn_v(id, x, id_1, y);
 
 
-# A star has the columns of now, and so have the names and the text.
+# A star has the columns of the day when the view was made, and so have the names and the text.
 statement ok
 ALTER TABLE rcn_a ADD COLUMN y TEXT DEFAULT 'ay';
 
@@ -64,23 +64,22 @@ ALTER TABLE rcn_a ADD COLUMN y TEXT DEFAULT 'ay';
 query
 SELECT * FROM rcn_v;
 ----
-id	x	y	id_1	y_1
-1	ax	ay	1	by
+id	x	id_1	y
+1	ax	1	by
 
 
 query
 SELECT pg_get_viewdef('rcn_v'::regclass) AS def;
 ----
 def
-SELECT * FROM (SELECT * FROM (rcn_a INNER JOIN rcn_b ON ((rcn_a.id = rcn_b.id)))) AS rcn_v(id, x, y, id_1, y_1);
+SELECT * FROM (SELECT * FROM ((SELECT id, x FROM rcn_a) AS rcn_a INNER JOIN rcn_b ON ((rcn_a.id = rcn_b.id)))) AS rcn_v(id, x, id_1, y);
 
 
-# The definition has no list: it gives the same names wherever it runs.
 query
 SELECT sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_v';
 ----
 sql
-CREATE VIEW public.rcn_v AS SELECT * FROM (public.rcn_a INNER JOIN public.rcn_b ON ((rcn_a.id = rcn_b.id)));
+CREATE VIEW public.rcn_v (id, x, id_1, y) AS SELECT * FROM ((SELECT id, x FROM public.rcn_a) AS rcn_a INNER JOIN public.rcn_b ON ((rcn_a.id = rcn_b.id)));
 
 
 # Names that the query gives itself stay, a number that is taken is skipped.
@@ -151,8 +150,8 @@ SELECT rcn_a.id, rcn_b.number AS id_1 FROM rcn_a , rcn_b;
 query
 SELECT * FROM rcn_v;
 ----
-id	x	y	number	y_1
-1	ax	ay	1	by
+id	x	id_1	y
+1	ax	1	by
 
 
 # What the statement lists itself has to be distinct. A name of the query gives way to it.
@@ -183,7 +182,7 @@ n	n_1	n	n_1
 1	2	1	2
 
 
-# A list over a star that has grown names the columns of now, also in the definition.
+# A list over a star names the columns that the star has, whatever the table gets later.
 statement ok
 CREATE TABLE rcn_g (a INT);
 
@@ -211,15 +210,15 @@ ALTER TABLE rcn_g ADD COLUMN c INT DEFAULT 3;
 query
 SELECT * FROM rcn_grown;
 ----
-p	c	q
-1	3	2
+p	q
+1	2
 
 
 query
 SELECT pg_get_viewdef('rcn_grown'::regclass) AS def, sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_grown';
 ----
 def	sql
-SELECT * FROM (SELECT * FROM rcn_g , rcn_h) AS rcn_grown(p, c, q);	CREATE VIEW public.rcn_grown (p, c, q) AS SELECT * FROM public.rcn_g , public.rcn_h;
+SELECT * FROM (SELECT * FROM (SELECT a FROM rcn_g) AS rcn_g , rcn_h) AS rcn_grown(p, q);	CREATE VIEW public.rcn_grown (p, q) AS SELECT * FROM (SELECT a FROM public.rcn_g) AS rcn_g , public.rcn_h;
 
 
 statement ok
@@ -241,15 +240,15 @@ IMPORT DATABASE '${__TEST_DIR__}/repeated_column_names';
 query
 SELECT * FROM rcn_grown;
 ----
-p	c	q
-1	3	2
+p	q
+1	2
 
 
 query
 SELECT * FROM rcn_v;
 ----
-id	x	y	number	y_1
-1	ax	ay	1	by
+id	x	id_1	y
+1	ax	1	by
 
 
 query

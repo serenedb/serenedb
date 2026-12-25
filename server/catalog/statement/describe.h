@@ -36,6 +36,8 @@ namespace sdb::catalog {
 
 std::string Describe(const Lookup& names, const Object& object, Oid part = 0);
 std::string DescribeDependent(const Lookup& names, const Object& dependent);
+std::string DescribeDefinition(const Lookup& names, const Object& dependent,
+                               Oid part = 0);
 std::string OtherObjects(size_t count);
 
 std::string TypeName(const Lookup& names, const duckdb::LogicalType& type);

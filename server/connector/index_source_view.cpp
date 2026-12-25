@@ -33,12 +33,9 @@ namespace sdb::connector {
 
 void ViewIndexSourceBase::InitProjection(
   duckdb::ClientContext& context, const LookupColumns& columns,
-  std::vector<std::string_view> of_source,
+  std::span<const std::string_view> of_source,
   absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column) {
-  const auto shown = SourceColumnsOf(
-    _fast_path,
-    std::vector<std::string_view>{columns.names.begin(), columns.names.end()},
-    std::move(of_source));
+  const auto shown = SourceColumnsOf(_fast_path, of_source);
   const auto& projected_columns = columns.projected;
   _real_proj_slots.reserve(projected_columns.size());
   _scratch_types.reserve(projected_columns.size());
@@ -48,24 +45,14 @@ void ViewIndexSourceBase::InitProjection(
     if (view_column == duckdb::DConstants::INVALID_INDEX) {
       continue;
     }
-    const auto& name = columns.names[view_column];
     if (shown[view_column] == duckdb::DConstants::INVALID_INDEX) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("column \"", name,
+                      ERR_MSG("column \"", columns.names[view_column],
                               "\" of the indexed view is not a column of its "
                               "source"));
     }
-    auto type = add_source_column(shown[view_column]);
-    if (type != columns.types[proj] &&
-        absl::c_linear_search(columns.retyped, view_column)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-        ERR_MSG("index \"", columns.index,
-                "\" is out of date: the type of column \"", name, "\" changed"),
-        ERR_HINT("Run REINDEX INDEX \"", columns.index, "\"."));
-    }
     _real_proj_slots.push_back(proj);
-    _scratch_types.push_back(std::move(type));
+    _scratch_types.push_back(add_source_column(shown[view_column]));
     _projected_types.push_back(columns.types[proj]);
   }
   _cast_executors.resize(_scratch_types.size());

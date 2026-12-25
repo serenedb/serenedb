@@ -28,6 +28,7 @@
 
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "iresearch/function/window/rows_functions.hpp"
@@ -49,7 +50,6 @@
 #include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/macro_arguments.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/routine.hpp"
@@ -83,23 +83,19 @@ std::unique_ptr<QueryNode> RowsBeside(std::unique_ptr<TableRef> values,
                         std::move(join));
 }
 
-void ReadFrom(const SubqueryRef& values,
+void ReadFrom(const Identifier& values,
               std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
-  const auto& columns =
-    values.subquery->node->Cast<SelectNode>().select_list;
-  for (size_t i = 0; i < arguments.size(); ++i) {
-    auto value = std::make_unique<SubqueryExpression>();
-    value->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-    value->SubqueryMutable() =
-      std::make_unique<SelectStatement>(SelectNode::Of(
-        std::make_unique<ColumnRefExpression>(columns[i]->GetAlias()),
-        std::make_unique<BaseTableRef>(QualifiedName{values.alias})));
-    arguments[i] = std::move(value);
+  for (auto& argument : arguments) {
+    if (argument->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+      continue;
+    }
+    const auto& column = argument->Cast<ColumnRefExpression>();
+    if (column.IsQualified() && column.ColumnNames().front() == values) {
+      argument = SubqueryExpression::Scalar(SelectNode::Of(
+        std::make_unique<ColumnRefExpression>(column.GetColumnName()),
+        std::make_unique<BaseTableRef>(QualifiedName{values})));
+    }
   }
-}
-
-bool IsLiteral(const std::unique_ptr<ParsedExpression>& argument) {
-  return argument->GetExpressionClass() == ExpressionClass::CONSTANT;
 }
 
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
@@ -162,21 +158,21 @@ std::vector<LogicalType> TypesOf(const BoundStatement& query,
 }
 
 Identifier NameByAlias(const FunctionDefinition& function,
-                       const TableFunctionRef& ref,
-                       std::vector<Identifier>& names) {
+                       const TableFunctionRef& ref, ColumnNames& names) {
   const bool is_named = absl::c_any_of(
     function.result, [](const auto& column) { return !column.name.empty(); });
   if (function.type == FunctionDefinition::Type::TableMacro || is_named ||
-      ref.alias.empty() || !ref.column_name_alias.empty() || names.empty()) {
+      ref.alias.empty() || !ref.column_name_alias.empty() ||
+      names.bound.empty()) {
     return {};
   }
-  return std::exchange(names.front(), ref.alias);
+  return names.RenameFirst(ref.alias);
 }
 
 void PlaceArguments(ExpressionBinder& binder, QueryNode& body,
-                    optional_ptr<const ExpressionBinder> caller) {
+                    const CallSite& site) {
   std::vector<identifier_set_t> lambda_params;
-  MacroCall references{caller, {}};
+  MacroCall references{.site = site};
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     body, [&](std::unique_ptr<ParsedExpression>& child) {
       binder.ReplaceMacroParameters(child, lambda_params, references, true);
@@ -201,7 +197,7 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   child->macro_binding = parameters.get();
   ExpressionBinder binder{*child, context};
   binder.macro_binding = parameters.get();
-  PlaceArguments(binder, *node, nullptr);
+  PlaceArguments(binder, *node, {});
   return child->BindNode(*node);
 }
 
@@ -237,57 +233,12 @@ UnfoldedQuery Binder::UnfoldRoutine(
   auto& body_scope = ScopeOf(function);
   const auto& body = RoutineBody::Of(function);
   UnfoldedQuery result{.function = &function, .scope = body_scope};
-  auto& arguments = chosen.arguments;
-  const auto parameters = BindParameters(function, arguments);
   ExpressionBinder binder{*this, context};
-  const bool own_scope = &body_scope != scope;
-  const bool own_names = own_scope || !IsMacro(definition);
-  if (own_names) {
-    binder.FoldArguments(arguments);
-    if (body.writes ? !absl::c_all_of(arguments, IsLiteral)
-        : own_scope ? NeedCaller(binder, body_scope, arguments)
-                    : binder.RunsOutside(arguments)) {
-      const Identifier values{
-        absl::StrCat(DummyBinding::VALUES_NAME,
-                     global_binder_state->shared_macro_arguments++)};
-      std::vector<FunctionArgument> passed;
-      auto lifted = ExpressionBinder::LiftArguments(
-        values, chosen.positional, *parameters, arguments, passed);
-      if (!body.writes) {
-        auto inner =
-          std::make_unique<FunctionExpression>(name, std::move(passed));
-        inner->reference.oid = function.header.oid;
-        auto rows = std::make_unique<TableFunctionRef>();
-        rows->function = std::move(inner);
-        rows->alias = name;
-        rows->in_select_list = ref.in_select_list;
-        return {
-          .function = &function,
-          .node = RowsBeside(std::move(lifted), std::move(rows), name,
-                             ref.in_select_list),
-        };
-      }
-      ReadFrom(*lifted, arguments);
-      result.values = std::move(lifted);
-    } else {
-      binder.KeepArguments(arguments);
-    }
-  }
-
-  binder.macro_binding = parameters.get();
-  optional_ptr<const ExpressionBinder> caller;
-  if (HasEnclosingScope()) {
-    caller = GetInnermostScope();
-  }
   auto& node = result.node;
-  std::unique_ptr<TableRef> values;
   if (body.query) {
     node = body.query->Copy();
     if (body.expression) {
       node = OneRowOf(std::move(node));
-    } else if (!result.values) {
-      values = binder.BindTableMacroArguments(body_scope, *node, *parameters,
-                                              arguments);
     }
   } else {
     auto value = body.expression->Copy();
@@ -298,21 +249,32 @@ UnfoldedQuery Binder::UnfoldRoutine(
       value = std::move(fields);
     } else {
       if (body.from_query) {
-        binder.ExpandSubqueryArguments(
-          *parameters, arguments,
-          std::vector<bool>(arguments.size(), !result.values), value, true,
-          caller);
+        const auto inside = Inside(body_scope);
+        binder.AddSqlFunctionParameters(value, {}, {}, {}, true);
       }
       const bool is_named =
         !definition.result.empty() && !definition.result.front().name.empty();
       value->SetAlias(is_named ? definition.result.front().name : name);
     }
     node = SelectNode::Of(std::move(value), std::make_unique<EmptyTableRef>());
-    if (body.from_query) {
-      return result;
-    }
   }
-  PlaceArguments(binder, *node, caller);
+
+  auto& arguments = chosen.arguments;
+  const auto parameters = BindParameters(function, arguments);
+  auto site = GetCallSite();
+  auto values = binder.BindTableMacroArguments(
+    body_scope, *node, *parameters, arguments, site,
+    TakesNames(definition, body_scope), body.writes);
+  if (values && body.writes) {
+    ReadFrom(values->alias, arguments);
+    result.values = std::move(values);
+    site = {};
+  }
+  binder.macro_binding = parameters.get();
+  {
+    const auto inside = Inside(body_scope);
+    PlaceArguments(binder, *node, site);
+  }
   if (values) {
     const Identifier rows{"0_macro_body"};
     node = RowsBeside(std::move(values), TableOf(std::move(node), rows), rows,
@@ -332,7 +294,7 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
   const bool returns_row = !ref.in_select_list &&
                            definition.result.size() == 1 &&
                            IsRowType(definition.result.front().type);
-  if (returns_row && unfolded.scope) {
+  if (returns_row) {
     unfolded.node = FieldsOf(std::move(unfolded.node),
                              definition.result.front().type);
   }
@@ -354,24 +316,11 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
     child->bind_context.AddCTEBinding(values_index, given->alias, values.names,
                                       values.types);
   }
-  auto query = [&] {
-    if (!unfolded.scope) {
-      child->allow_procedure_call = allow_procedure_call;
-      return child->BindNode(*unfolded.node);
-    }
-    if (unfolded.scope.get() != scope || !IsMacro(definition)) {
-      child->StartBody();
-    }
-    child->Enter(*unfolded.scope);
-    auto rows =
-      InBody(function, [&] { return child->BindNode(*unfolded.node); });
-    for (auto& source : rows.sources) {
-      source.key.clear();
-    }
-    return rows;
-  }();
-  if (unfolded.scope && definition.security_definer &&
-      ReadsAsAnother(*unfolded.scope)) {
+  child->StartBody();
+  child->Enter(*unfolded.scope);
+  auto query =
+    InBody(function, [&] { return child->BindNode(*unfolded.node); });
+  if (definition.security_definer && ReadsAsAnother(*unfolded.scope)) {
     query.plan = std::make_unique<LogicalSecureView>(function.header.name,
                                                      std::move(query.plan));
   }
@@ -380,31 +329,54 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
       given->alias, values_index, values.types.size(), std::move(values.plan),
       std::move(query.plan), CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
   }
-  Identifier column;
-  if (!returns_row) {
+  std::vector<sdb::catalog::Oid> oids;
+  if (returns_row) {
+    oids =
+      sdb::catalog::ColumnsOfRow(View(), definition.result.front().type);
+  } else {
     auto types = TypesOf(query, definition);
     query.plan =
       CastLogicalOperatorToTypes(query.types, types, std::move(query.plan));
     query.types = std::move(types);
-    column = NameByAlias(definition, ref, query.names);
   }
-  const auto index = query.plan->GetRootIndex();
-  auto& binding = bind_context.AddSubquery(
-    index,
-    ref.alias.empty() ? Identifier{absl::StrCat("unnamed_query", index.index)}
-                      : ref.alias,
-    ref.column_name_alias, query);
-  if (ref.alias.empty()) {
-    binding.function =
-      ref.function->Cast<FunctionExpression>().FunctionName();
+  if (with_ordinality) {
+    query.names.pop_back();
   }
-  binding.row_is_value =
-    query.types.size() == 1 && !with_ordinality && !returns_row &&
+  const bool gives_value =
+    query.names.size() == 1 && !returns_row &&
     (ref.in_select_list ||
      definition.type != FunctionDefinition::Type::TableMacro);
-  if (!column.empty()) {
-    binding.AddColumnAlias(column, 0);
+  const auto node = gives_value ? 0 : ref.node;
+  auto shown =
+    ColumnsOfCall(ref, node, query.names,
+                  std::span{query.types}.first(query.names.size()), oids);
+  const auto column =
+    returns_row ? Identifier{} : NameByAlias(definition, ref, shown.names);
+  const auto& aliases = ref.column_name_alias;
+  if (with_ordinality) {
+    shown.Append(OrdinalityName(shown.names.bound, aliases),
+                 LogicalType::BIGINT);
   }
+  const auto index = query.plan->GetRootIndex();
+  const auto alias = ref.alias.empty()
+                       ? Identifier{absl::StrCat("unnamed_query", index.index)}
+                       : ref.alias;
+  auto binding = std::make_unique<Binding>(
+    BindingType::BASE, alias, std::move(shown.types),
+    AliasColumnNames(alias, std::move(shown.names), aliases), index);
+  binding->given = std::move(shown.given);
+  binding->node = node;
+  binding->row_is_value = gives_value && !with_ordinality;
+  if (ref.alias.empty()) {
+    binding->function =
+      ref.function->Cast<FunctionExpression>().FunctionName();
+  }
+  if (!column.empty()) {
+    binding->AddColumnAlias(column, 0);
+  }
+  query.names = binding->GetColumnDisplayNames();
+  query.sources.clear();
+  NotePositions(bind_context.AddBinding(std::move(binding)), aliases.size());
   MoveCorrelatedExpressions(*child);
   return query;
 }

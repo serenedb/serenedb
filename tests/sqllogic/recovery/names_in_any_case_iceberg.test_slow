@@ -1,0 +1,84 @@
+# A query finds the names of an Iceberg catalog in any case, when it has none with
+# the exact name.
+
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET nac_${__DATABASE__} (
+  TYPE S3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/warehouse/Shop_${__DATABASE__}/'
+);
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+ATTACH '${ICEBERG_WAREHOUSE}' AS nac_${__DATABASE__} (
+  TYPE ICEBERG,
+  URI '${ICEBERG_REST_URL}',
+  AUTHORIZATION_TYPE 'sigv4',
+  SIGV4_SERVICE 'custom',
+  SIGV4_REGION 'us-east-1',
+  SECRET 'nac_${__DATABASE__}'
+);
+
+statement ok
+CREATE SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}";
+
+statement ok
+CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Orders" ("Id" INT, "userName" TEXT);
+
+statement count 2
+INSERT INTO nac_${__DATABASE__}.shop_${__DATABASE__}.orders VALUES (1, 'anna'), (2, 'bert');
+
+query
+SELECT orders.id, username FROM nac_${__DATABASE__}.shop_${__DATABASE__}.ORDERS ORDER BY id;
+----
+Id	userName
+1	anna
+2	bert
+
+statement ok
+CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Places" (place STRUCT(city TEXT, zip INT) DEFAULT {'city': 'Rom', 'zip': 5});
+
+statement count 2
+INSERT INTO nac_${__DATABASE__}.shop_${__DATABASE__}.places VALUES ({'City': 'Bonn'}), ({'City': 'Wien'});
+
+query
+SELECT place.city, place.zip FROM nac_${__DATABASE__}.shop_${__DATABASE__}.places ORDER BY 1;
+----
+city	zip
+Bonn	5
+Wien	5
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Lines" ("Id" INT);
+
+query
+SELECT count(id) FROM nac_${__DATABASE__}.shop_${__DATABASE__}.lines;
+----
+count
+0
+
+statement ok
+ROLLBACK;
+
+statement error
+SELECT * FROM nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch;
+----
+db error: ERROR: relation "nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch" does not exist<slt:ignore>
+
+
+statement ok
+DROP SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}" CASCADE;
+
+statement ok
+DETACH nac_${__DATABASE__};

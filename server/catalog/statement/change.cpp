@@ -21,19 +21,23 @@
 #include "catalog/statement/change.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <exception>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "catalog/names.h"
+#include "catalog/references.h"
 #include "catalog/session.h"
 #include "catalog/statement/describe.h"
 #include "catalog/transaction.h"
@@ -70,21 +74,67 @@ std::shared_ptr<const TableDefinition> TableOf(const Object* object) {
            : nullptr;
 }
 
-bool HoldsOwnRows(const Object& object) {
-  const auto in = [](const auto& relation) {
-    return relation.row_type != 0 &&
-           absl::c_any_of(relation.columns, [&](const auto& column) {
-             return duckdb::TypeVisitor::Contains(
-               column.type, [&](const duckdb::LogicalType& type) {
-                 return type.BaseOid() == relation.row_type;
-               });
-           });
-  };
-  if (const auto* table = object.If<TableDefinition>()) {
-    return in(*table);
+void AppendTypes(std::vector<Oid>& types, const Object& object) {
+  if (const auto own = OwnTypesOf(object); own.type != 0) {
+    types.push_back(own.type);
+    types.push_back(own.array);
   }
-  const auto* view = object.If<ViewDefinition>();
-  return view && in(*view);
+}
+
+bool HoldsOwnRows(const Object& object) {
+  const auto own = OwnTypesOf(object).type;
+  bool holds = false;
+  if (own != 0) {
+    ForEachColumn(object, [&](const auto& column) {
+      holds |= HoldsType(column.type, own);
+    });
+  }
+  return holds;
+}
+
+struct Field {
+  Oid oid = 0;
+  std::string_view name;
+  const duckdb::LogicalType* type = nullptr;
+};
+
+std::vector<Field> FieldsOf(const Object& relation) {
+  std::vector<Field> fields;
+  ForEachColumn(relation, [&](const auto& column) {
+    fields.emplace_back(column.oid, column.name, &column.type);
+  });
+  return fields;
+}
+
+enum class RowChange : uint8_t {
+  None,
+  Names,
+  Columns,
+  Types,
+};
+
+RowChange CompareRows(const Object& before, const Object& after) {
+  auto how = RowChange::None;
+  const auto known = FieldsOf(before);
+  auto next = known.begin();
+  for (const auto& field : FieldsOf(after)) {
+    const auto it = std::find_if(next, known.end(), [&](const Field& other) {
+      return other.oid == field.oid;
+    });
+    if (it != next || it == known.end()) {
+      how = std::max(how, RowChange::Columns);
+    }
+    if (it == known.end()) {
+      continue;
+    }
+    next = it + 1;
+    if (!it->type->EqualsIncludingCollation(*field.type)) {
+      how = RowChange::Types;
+    } else if (it->name != field.name) {
+      how = std::max(how, RowChange::Names);
+    }
+  }
+  return next == known.end() ? how : std::max(how, RowChange::Columns);
 }
 
 }  // namespace
@@ -121,11 +171,80 @@ const Object& Change::Put(Object object) {
   if (HoldsOwnRows(object)) {
     ThrowMemberOfItself(_names, object);
   }
+  const auto* before = Find(object.header.oid);
+  const auto& put = Add(std::move(object));
+  if (before) {
+    FollowRow(*before, put);
+  }
+  return put;
+}
+
+const Object& Change::Add(Object object) {
   const auto oid = object.header.oid;
   const auto& put =
     _objects.emplace_back(std::make_shared<const Object>(std::move(object)));
   Set(oid, catalog::Put{put});
   return *put;
+}
+
+void Change::FollowRow(const Object& before, const Object& after) {
+  const auto how = CompareRows(before, after);
+  if (how == RowChange::None) {
+    return;
+  }
+  const auto row = duckdb::TypeOf(after);
+  const auto altered = absl::StrCat("cannot alter ", NounOf(after), " \"",
+                                    after.header.name, "\"");
+  const auto refuse = [&](std::string_view user) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(altered, " because ", user, " uses its row type"));
+  };
+  const auto follow_tree = [&](const Object& user, Oid part) {
+    const auto kind = user.header.kind;
+    if (how == RowChange::Types ||
+        !(kind == Kind::View || kind == Kind::Function ||
+          kind == Kind::Trigger)) {
+      refuse(DescribeDefinition(_names, user, part));
+    }
+    if (!absl::c_linear_search(_users, user.header.oid)) {
+      _users.push_back(user.header.oid);
+    }
+    if (_refusal.empty()) {
+      _refusal = altered;
+    }
+  };
+  irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
+  std::vector<Oid> types;
+  AppendTypes(types, after);
+  for (size_t next = 0; next != types.size(); ++next) {
+    const auto type = types[next];
+    View().ForEachReference(type, [&](const ReferenceKey& key) {
+      const auto* user = Find(key.object);
+      if (!user || key.object == after.header.oid) {
+        return;
+      }
+      if (const auto* table = user->If<TableDefinition>()) {
+        const auto* column = ColumnOf(*table, key.part);
+        if (column && HoldsType(column->type, row.Oid())) {
+          refuse(_names.Sees(*user)
+                   ? absl::StrCat("column \"", user->header.name, ".",
+                                  column->name, "\"")
+                   : OtherObjects(1));
+        }
+      } else if (key.kind == Kind::Index && key.part != 0) {
+        refuse(DescribeDependent(_names, *user));
+      } else if (retyped.insert(key.object).second) {
+        if (auto definition = Retyped(*user, row)) {
+          AppendTypes(types, Add({user->header, std::move(definition),
+                                  user->running}));
+        }
+      }
+      if (how != RowChange::Names &&
+          absl::c_binary_search(UsesInTrees(*user), type)) {
+        follow_tree(*user, key.part);
+      }
+    });
+  }
 }
 
 const Object& Change::Put(const Object& before, Header header) {

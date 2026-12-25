@@ -284,6 +284,21 @@ PkColumnKind RowKeyOf(const catalog::Options& options,
                           written, "'"));
 }
 
+std::vector<ColumnId> NumbersOfColumns(const catalog::Object& relation) {
+  std::vector<ColumnId> numbers;
+  if (const auto* view = relation.If<catalog::ViewDefinition>()) {
+    numbers.resize(view->columns.size());
+    absl::c_iota(numbers, ColumnId{0});
+    return numbers;
+  }
+  const auto& table = relation.As<TableDefinition>();
+  numbers.reserve(table.columns.size());
+  for (const auto& column : RowColumns(table)) {
+    numbers.push_back(column.storage);
+  }
+  return numbers;
+}
+
 class FormBuilder final {
  public:
   FormBuilder(const catalog::Change& change, const catalog::Object& relation,
@@ -293,7 +308,7 @@ class FormBuilder final {
       _relation{relation},
       _index{index},
       _table{relation.If<TableDefinition>()},
-      _columns{IndexedColumns(_context, relation, index)} {}
+      _columns{NumbersOfColumns(relation)} {}
 
   search::IndexForm Build() && {
     _form.keys.reserve(_index.keys.size() + _index.included.size());
@@ -351,18 +366,16 @@ class FormBuilder final {
                   : ++_last_number;
   }
 
-  Value ColumnOfView(Oid column, std::string_view name) const {
-    const auto& seen = _index.seen.columns;
-    const auto known = absl::c_find_if(seen, [&](const auto& each) {
-      return column != 0 ? each.column == column : each.name == name;
-    });
-    SDB_ASSERT(known != seen.end());
-    const auto number = static_cast<ColumnId>(known - seen.begin());
-    const auto now = absl::c_find(_columns, number);
-    SDB_ASSERT(now != _columns.end());
-    const auto& own = duckdb::Binder::ColumnsOfView(
-      _context, _relation)[now - _columns.begin()];
-    return {.label = own.name, .type = own.type, .column = number};
+  Value ColumnOfView(Oid column) const {
+    const auto& columns = _relation.As<catalog::ViewDefinition>().columns;
+    const auto own = absl::c_find_if(
+      columns, [&](const auto& each) { return each.oid == column; });
+    SDB_ASSERT(own != columns.end());
+    return {
+      .label = own->name,
+      .type = own->type,
+      .column = static_cast<ColumnId>(own - columns.begin()),
+    };
   }
 
   Value ValueOf(Oid column, const catalog::StoredExpression& expression) const {
@@ -377,15 +390,7 @@ class FormBuilder final {
                 BindOverColumns(_context, _relation, *own.value, own.type)};
     }
     if (column != 0) {
-      return ColumnOfView(column, {});
-    }
-    if (!_table && expression->GetExpressionClass() ==
-                     duckdb::ExpressionClass::COLUMN_REF) {
-      const auto& names =
-        expression->Cast<duckdb::ColumnRefExpression>().ColumnNames();
-      if (names.size() == 1) {
-        return ColumnOfView(0, names.front());
-      }
+      return ColumnOfView(column);
     }
     auto bound = BindOverColumns(_context, _relation, *expression);
     return {.label = expression->ToString(),
@@ -400,9 +405,9 @@ class FormBuilder final {
     _last_number = block;
     auto& key = _form.keys.emplace_back();
     key.column = value.column;
+    key.type = value.type;
     if (value.expression) {
       CheckExpression(_context, *value.expression);
-      key.type = value.type;
       key.expression =
         NormalizedExpression(*value.expression, _columns, _context);
       const auto [it, added] = _expressions.try_emplace(key.expression, block);
@@ -611,55 +616,6 @@ bool HasTermDictionary(const duckdb::LogicalType& type) {
   }
   return type.id() != duckdb::LogicalTypeId::GEOMETRY &&
          term_dict::IsIndexable(type);
-}
-
-std::vector<ColumnId> IndexedColumns(
-  const catalog::IndexDefinition& index,
-  std::span<const catalog::ViewColumn> of_view) {
-  std::vector<ColumnId> columns;
-  columns.reserve(of_view.size());
-  IndexedViewColumns indexed{index, of_view};
-  for (size_t i = 0; i != of_view.size(); ++i) {
-    columns.push_back(indexed.At(i).number);
-  }
-  return columns;
-}
-
-std::vector<ColumnId> IndexedColumns(duckdb::ClientContext& context,
-                                     const catalog::Object& relation,
-                                     const catalog::IndexDefinition& index) {
-  const auto* table = relation.If<TableDefinition>();
-  if (!table) {
-    return IndexedColumns(index,
-                          duckdb::Binder::ColumnsOfView(context, relation));
-  }
-  std::vector<ColumnId> columns;
-  columns.reserve(table->columns.size());
-  for (const auto& column : RowColumns(*table)) {
-    columns.push_back(column.storage);
-  }
-  return columns;
-}
-
-void RequireColumns(const catalog::Object& index, const catalog::Object& view,
-                    std::span<const ColumnId> columns) {
-  const auto& used = index.As<catalog::IndexDefinition>().seen.columns;
-  const auto found = absl::c_count_if(
-    columns, [&](ColumnId column) { return column < used.size(); });
-  if (static_cast<size_t>(found) == used.size()) {
-    return;
-  }
-  for (size_t i = 0; i != used.size(); ++i) {
-    if (!absl::c_linear_search(columns, ColumnId{i})) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-        ERR_MSG("index \"", index.header.name, "\" uses column \"",
-                used[i].name, "\", which view \"", view.header.name,
-                "\" does not have"),
-        ERR_HINT("Drop the index and create it again with the columns the "
-                 "view has."));
-    }
-  }
 }
 
 std::unique_ptr<duckdb::Expression> BindOverColumns(

@@ -61,11 +61,11 @@ int16_t AttnumOf(const catalog::TableDefinition& table, Oid column) {
   return PositionOf(table.columns, column);
 }
 
-int16_t AttnumOf(duckdb::ClientContext& context, const Object& relation,
-                 Oid column) {
+int16_t AttnumOf(const Object& relation, Oid column) {
   const auto* table = relation.If<catalog::TableDefinition>();
   return table ? AttnumOf(*table, column)
-               : PositionOf(ViewColumns(context, relation), column);
+               : PositionOf(relation.As<catalog::ViewDefinition>().columns,
+                            column);
 }
 
 std::vector<int16_t> AttnumsIn(const catalog::TableDefinition& table,
@@ -150,13 +150,12 @@ std::vector<IndexElement> IndexElements(const catalog::IndexDefinition& index) {
   return elements;
 }
 
-std::vector<int16_t> IndexAttnums(duckdb::ClientContext& context,
-                                  const Object& index, const Object& relation) {
+std::vector<int16_t> IndexAttnums(const Object& index, const Object& relation) {
   const auto& definition = index.As<catalog::IndexDefinition>();
   std::vector<int16_t> attnums;
   attnums.reserve(definition.keys.size() + definition.included.size());
   for (const auto& element : IndexElements(definition)) {
-    attnums.push_back(AttnumOf(context, relation, element.column));
+    attnums.push_back(AttnumOf(relation, element.column));
   }
   return attnums;
 }

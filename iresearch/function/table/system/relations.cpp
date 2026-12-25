@@ -29,6 +29,7 @@
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 namespace {
@@ -125,26 +126,12 @@ CatalogRows<ListedObject> ListTables(ClientContext& context,
   return {std::move(listed), std::move(rows)};
 }
 
-struct ListedView : ListedObject {
-  std::optional<size_t> CountColumns(ClientContext& context) {
-    if (remote) {
-      return CountRemoteColumns(*this);
-    }
-    if (!bound) {
-      bound = true;
-      try {
-        columns = sdb::connector::ColumnsOf(context, RelationOf(*this)).size();
-      } catch (const InterruptException&) {
-        throw;
-      } catch (const std::exception&) {
-      }
-    }
-    return columns;
-  }
-
-  std::optional<size_t> columns;
-  bool bound = false;
-};
+std::optional<size_t> CountViewColumns(ClientContext& context,
+                                       const ListedObject& row) {
+  return row.remote ? CountRemoteColumns(row)
+                    : std::optional{
+                        Binder::ColumnsOfView(context, *row.object).size()};
+}
 
 constexpr std::tuple kViewColumns{
   Col{"database_name", listed::kDatabaseName},
@@ -156,25 +143,19 @@ constexpr std::tuple kViewColumns{
   Col{"comment", listed::kComment},
   Col{"internal", listed::kInternal},
   Col{"temporary", listed::kTemporary},
-  Col{"column_count",
-      [](ClientContext& context, auto& row) {
-        return row.CountColumns(context);
-      }},
+  Col{"column_count", CountViewColumns},
   Col{"sql", listed::kSql},
   Col{"is_bound",
-      [](ClientContext& context, auto& row) {
-        return static_cast<bool>(row.CountColumns(context));
+      [](ClientContext& context, const auto& row) {
+        return static_cast<bool>(CountViewColumns(context, row));
       }},
 };
 
-CatalogRows<ListedView> ListViews(ClientContext& context,
-                                  TableFunctionInitInput& input) {
+CatalogRows<ListedObject> ListViews(ClientContext& context,
+                                    TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
-  std::vector<ListedView> rows;
-  for (auto& view : ListObjects(context, listed, NameSet::Relations,
-                                {Kind::View}, {RemoteKind::View})) {
-    rows.push_back({std::move(view)});
-  }
+  auto rows = ListObjects(context, listed, NameSet::Relations, {Kind::View},
+                          {RemoteKind::View});
   return {std::move(listed), std::move(rows)};
 }
 

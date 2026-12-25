@@ -202,18 +202,23 @@ ViewDefinition View(const Object& table) {
   view.query = Select(
     Listed(ColumnRef({"orders", "id"}),
            Call("double", kFunction, Listed(ColumnRef({"id"})))),
-    TableOf(
-      table, "public",
-      {{.name = "id", .column = kId, .type = duckdb::LogicalType::BIGINT}}));
+    TableOf(table, "public",
+            {
+              {
+                .name = "id",
+                .column = kId,
+                .type = duckdb::LogicalType::BIGINT,
+              },
+              {
+                .name = "rowid",
+                .type = duckdb::LogicalType::BIGINT,
+                .is_virtual = true,
+              },
+            }));
   view.names = {"id", "twice"};
   view.columns = {
-    {
-      .oid = Stored(110),
-      .source = kId,
-      .name = "id",
-      .type = duckdb::LogicalType::BIGINT,
-    },
-    {.oid = Stored(111), .name = "twice", .type = duckdb::LogicalType::BIGINT},
+    {.oid = Stored(110), .name = "id", .type = duckdb::LogicalType::BIGINT},
+    {.oid = Stored(111), .name = "twice", .type = Mood()},
   };
   view.rule = Stored(112);
   view.row_type = Stored(113);
@@ -321,7 +326,8 @@ IndexDefinition Index() {
   index.seen.name = "orders";
   index.seen.columns = {{.name = "id", .column = kId}};
   index.used = {kType};
-  index.form = std::make_shared<const search::IndexForm>();
+  index.form = std::make_shared<const search::IndexForm>(
+    search::IndexForm{.keys = {{.type = Mood()}}});
   index.tablespace = kTablespace;
   index.unique = true;
   return index;

@@ -30,17 +30,7 @@ bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 	if (col_ref.IsMacroArgument()) {
 		return true;
 	}
-	if (col_ref.IsQualified()) {
-		return false;
-	}
-	if (lambda_bindings) {
-		for (auto &binding : *lambda_bindings) {
-			if (binding.HasMatchingBinding(col_ref.GetColumnName())) {
-				return true;
-			}
-		}
-	}
-	return false;
+	return !col_ref.IsQualified() && IsLambdaParameter(col_ref.GetColumnName());
 }
 
 BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
@@ -224,9 +214,14 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		auto &column = expr->Cast<ColumnRefExpression>();
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
-			expr = MacroParameterArgument(column);
-			const auto lambdas_of_body = std::exchange(lambda_bindings, nullptr);
+			const auto site = binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()].site;
+			const auto lambdas_of_body = lambda_bindings;
+			if (!column.IsMacroArgument()) {
+				lambda_bindings = nullptr;
+			}
 			absl::Cleanup restore = [&] { lambda_bindings = lambdas_of_body; };
+			expr = MacroParameterArgument(column);
+			const auto written = binder.Inside(site);
 			return Bind(expr, depth, root_expression);
 		}
 		expr = std::move(resolution.qualified);
@@ -283,7 +278,7 @@ bool ExpressionBinder::IsSelectListSetReturningFunction(const Identifier &functi
 
 bool ExpressionBinder::IsLambdaParameter(const Identifier &name) const {
 	return lambda_bindings && absl::c_any_of(*lambda_bindings, [&](const DummyBinding &lambda) {
-		       return lambda.HasMatchingBinding(name);
+		       return lambda.FindParameter(name) != nullptr;
 	       });
 }
 

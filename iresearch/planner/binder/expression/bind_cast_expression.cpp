@@ -21,7 +21,7 @@ bool TakesLambdaSource(const LogicalType &type) {
 
 BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	if (HoldsLambda(expr.Child())) {
-		auto target_type = binder.BindLogicalType(expr.TargetType());
+		auto target_type = binder.BindLogicalType(expr.TargetType(), true);
 		if (TakesLambdaSource(target_type)) {
 			ErrorData error;
 			auto child = BindLambdaSource(expr.ChildMutable(), depth, error);
@@ -37,7 +37,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	if (result.HasError()) {
 		return result;
 	}
-	auto target_type = binder.BindLogicalType(expr.TargetType());
+	auto target_type = binder.BindLogicalType(expr.TargetType(), true);
 	// the children have been successfully resolved
 	auto child = std::move(result.expression);
 	if (expr.IsTryCast()) {

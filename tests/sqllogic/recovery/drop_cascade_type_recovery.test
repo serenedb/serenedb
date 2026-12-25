@@ -23,7 +23,7 @@ CREATE VIEW kostya_v AS SELECT CAST(s AS iceberg) AS f FROM kostya_t;
 
 # Function body CAST.
 statement ok
-CREATE FUNCTION clickclack_fn(x TEXT) AS CAST(x AS iceberg);
+CREATE FUNCTION clickclack_fn(x TEXT) RETURNS text RETURN CAST(x AS iceberg)::text;
 
 
 # Function param type.

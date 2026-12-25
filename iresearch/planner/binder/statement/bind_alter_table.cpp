@@ -252,7 +252,6 @@ void DropParts(ClientContext& context, const RunScope* scope, Oid oid,
       absl::Overload{
         [&](const Info::DropColumn& drop) {
           const auto& name = drop.column.front();
-          RefuseUsedRowType(change, table);
           DropPart(change, table, "column", name,
                    drop.if_exists ? ColumnNamed(definition, name)
                                   : &sdb::catalog::RequireColumn(table, name),
@@ -328,6 +327,7 @@ class TableAlteration final {
         _binder, *_table.session_object,
         absl::StrCat("table \"", _before.header.name, "\""));
     }
+    Change{_context, _binder.GetRunScope().get()}.Put(After());
   }
 
   Object After() const {
@@ -384,9 +384,6 @@ class TableAlteration final {
     }
     for (const auto& notice : _notices) {
       change.Notice(notice);
-    }
-    if (!_conversions.empty()) {
-      change.BindUsersAgain(now, Refusal());
     }
     std::move(change).Apply();
     AttachChildren(scope, children);
@@ -455,12 +452,41 @@ class TableAlteration final {
                   _before.header.name, "\""));
       }
     }
-    RefuseUsedRowType(_draft, _before);
     return column;
+  }
+
+  void RefuseUsed(const Column& column) const {
+    const auto& view = _draft.View();
+    view.ForEachReference(column.oid, [&](const auto& key) {
+      const auto where = [&] -> std::string_view {
+        switch (key.kind) {
+          case Kind::View:
+            return "by a view or rule";
+          case Kind::Function:
+            return "by a function or procedure";
+          case Kind::Trigger:
+            return "in a trigger definition";
+          default:
+            return {};
+        }
+      }();
+      if (where.empty()) {
+        return;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot alter type of a column used ", where),
+        ERR_DETAIL(sdb::catalog::DescribeDefinition(_draft.Names(),
+                                                    view.Get(key.object)),
+                   " depends on column \"", column.name, "\""));
+    });
   }
 
   void Convert(Column& column, LogicalType type,
                std::unique_ptr<ParsedExpression> value) {
+    if (!type.EqualsIncludingCollation(column.type)) {
+      RefuseUsed(column);
+    }
     if (auto* known = ConversionOf(column.oid)) {
       known->value = std::move(value);
     } else {
@@ -600,7 +626,6 @@ class TableAlteration final {
       return;
     }
     sdb::catalog::CheckColumnIsNew(_table.Table(), name);
-    RefuseUsedRowType(_draft, _before);
     _table.AddColumn(add.column);
     _table.AddValues({&add.column, 1});
     const auto& column = Definition().columns.back();
@@ -1192,29 +1217,16 @@ BoundStatement BindRenamePart(Binder& binder, Oid oid, const Rename& rename) {
     });
 }
 
-void RenameViewColumn(const Change& change, const Object& view,
-                      ViewDefinition& definition,
+void RenameViewColumn(const Object& view, ViewDefinition& definition,
                       const Info::RenameColumn& rename) {
   const auto& name = TopLevel(rename.column, "Renaming a field of a view");
-  const auto columns = Binder::ColumnsOfView(change.Context(), view);
-  definition.columns.assign(columns.begin(), columns.end());
-  definition.names.clear();
-  sdb::catalog::ViewColumn* renamed = nullptr;
-  for (auto& column : definition.columns) {
-    if (column.oid == 0) {
-      column.oid = change.NewOid(sdb::catalog::IsSession(view.header.oid));
-    }
-    if (column.name == rename.new_name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-        ERR_MSG("column \"", rename.new_name, "\" of relation \"",
-                view.header.name, "\" already exists"));
-    }
-    if (column.name == name) {
-      renamed = &column;
-    }
-  }
-  if (!renamed) {
+  auto& columns = definition.columns;
+  const auto find = [&](const Identifier& wanted) {
+    return absl::c_find_if(
+      columns, [&](const auto& column) { return column.name == wanted; });
+  };
+  const auto renamed = find(name);
+  if (renamed == columns.end()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
       ERR_MSG("column \"", name, "\" of relation \"", view.header.name,
@@ -1223,8 +1235,14 @@ void RenameViewColumn(const Change& change, const Object& view,
         columns | std::views::transform(&sdb::catalog::ViewColumn::name),
         name)));
   }
+  if (find(rename.new_name) != columns.end()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                    ERR_MSG("column \"", rename.new_name, "\" of relation \"",
+                            view.header.name, "\" already exists"));
+  }
   renamed->name = std::string{rename.new_name};
-  for (const auto& column : definition.columns) {
+  definition.names.clear();
+  for (const auto& column : columns) {
     definition.names.push_back(column.name);
   }
 }
@@ -1237,8 +1255,7 @@ BoundStatement BindAlterView(Binder& binder, const AlterTableInfo& info,
     std::visit(
       absl::Overload{
         [&](const Info::RenameColumn& rename) {
-          RenameViewColumn(Change{binder.context, binder.GetRunScope().get()},
-                           view, *definition, rename);
+          RenameViewColumn(view, *definition, rename);
         },
         [&](const Info::SetOptions& set) {
           for (const auto& [name, value] :

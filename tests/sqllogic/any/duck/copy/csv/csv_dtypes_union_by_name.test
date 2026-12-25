@@ -45,24 +45,9 @@ LIMIT 1;
 ----
 BIGINT	BIGINT	TINYINT
 
-onlyif duckdb
 query
 SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'A': DOUBLE})
-LIMIT 1;
-----
-DOUBLE	BIGINT	TINYINT
-
-# SereneDB matches a name with capitals exactly, as one in quotes
-skipif duckdb
-statement error COLUMN_TYPES error: Columns with names: "A" do not exist in the CSV File
-SELECT typeof(a), typeof(b), typeof(c)
-FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'A': DOUBLE})
-LIMIT 1;
-
-query
-SELECT typeof(a), typeof(b), typeof(c)
-FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'a': DOUBLE})
 LIMIT 1;
 ----
 DOUBLE	BIGINT	TINYINT
@@ -73,7 +58,7 @@ SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'xxx': TINYINT})
 LIMIT 1;
 
-statement error (Duplicate|COLUMN_TYPES error: Columns with names: .* do not exist in the CSV File)
+statement error Duplicate
 SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'A': DOUBLE, 'C': FLOAT})
 LIMIT 1;

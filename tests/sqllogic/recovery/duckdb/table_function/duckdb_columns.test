@@ -45,13 +45,13 @@ v1	k
 statement ok
 alter table test rename column j to renamed
 
-# The star of a view means the columns that the table has now
+# A view keeps the names that its columns had when it was made
 query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
 v1	i
+v1	j
 v1	k
-v1	renamed
 
 statement ok
 alter table test rename column renamed to j
@@ -77,8 +77,8 @@ query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
 v1	i
+v1	j
 v1	k
-v1	renamed
 
 statement ok
 alter table test rename column k to not_k
@@ -87,5 +87,5 @@ query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
 v1	i
-v1	not_k
-v1	renamed
+v1	j
+v1	k

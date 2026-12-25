@@ -29,7 +29,7 @@ DROP MACRO mdb.public.f(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.public.caller() AS mdb.public.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 connection con1
 statement ok
@@ -59,7 +59,7 @@ DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.public.table_caller() AS TABLE SELECT * FROM mdb.public.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 connection con1
 statement ok
@@ -77,10 +77,10 @@ v
 
 # The dependency commits first: the removal of a member it does not use commits.
 statement ok
-DROP MACRO mdb.public.caller;
+DROP FUNCTION mdb.public.caller;
 
 statement ok
-DROP MACRO TABLE mdb.public.table_caller;
+DROP FUNCTION mdb.public.table_caller;
 
 statement ok
 CREATE OR REPLACE MACRO mdb.public.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
@@ -102,7 +102,7 @@ DROP MACRO mdb.public.f(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.public.caller() AS mdb.public.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 connection con2
 statement ok
@@ -126,7 +126,7 @@ DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.public.table_caller() AS TABLE SELECT * FROM mdb.public.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 connection con2
 statement ok
@@ -172,10 +172,10 @@ statement ok
 BEGIN;
 
 statement ok
-DROP MACRO mdb.public.caller;
+DROP FUNCTION mdb.public.caller;
 
 statement ok
-DROP MACRO TABLE mdb.public.table_caller;
+DROP FUNCTION mdb.public.table_caller;
 
 statement ok
 DROP MACRO mdb.public.f(VARCHAR);
@@ -184,10 +184,10 @@ statement ok
 DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 statement ok
-CREATE MACRO mdb.public.caller() AS mdb.public.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 statement ok
-CREATE MACRO mdb.public.table_caller() AS TABLE SELECT * FROM mdb.public.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 statement ok
 COMMIT;
@@ -228,7 +228,7 @@ COMMENT ON FUNCTION comment_subject(INTEGER) IS 'still the same overloads';
 
 connection con2
 statement ok
-CREATE MACRO comment_caller() AS comment_subject(1);
+CREATE FUNCTION comment_caller() RETURNS int RETURN comment_subject(1);
 
 connection con1
 statement ok
@@ -262,7 +262,7 @@ DROP MACRO rollback_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO rollback_caller() AS rollback_subject(1);
+CREATE FUNCTION rollback_caller() RETURNS int RETURN rollback_subject(1);
 
 connection con1
 statement ok
@@ -296,7 +296,7 @@ DROP MACRO removed_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO removed_caller() AS removed_subject('a');
+CREATE FUNCTION removed_caller() RETURNS int RETURN removed_subject('a');
 
 connection con1
 statement ok
@@ -326,7 +326,7 @@ DROP MACRO removed_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO removed_caller() AS removed_subject('a');
+CREATE FUNCTION removed_caller() RETURNS int RETURN removed_subject('a');
 
 connection con2
 statement ok
@@ -363,7 +363,7 @@ COMMENT ON FUNCTION comment_order(INTEGER) IS 'first';
 
 connection con2
 statement ok
-CREATE MACRO comment_order_caller() AS comment_order(1);
+CREATE FUNCTION comment_order_caller() RETURNS int RETURN comment_order(1);
 
 connection con2
 statement ok
@@ -400,7 +400,7 @@ DROP MACRO other_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO kept_caller() AS kept_subject(1);
+CREATE FUNCTION kept_caller() RETURNS int RETURN kept_subject(1);
 
 connection con1
 statement ok
@@ -427,7 +427,7 @@ DROP MACRO other_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO kept_caller_2() AS kept_subject(2);
+CREATE FUNCTION kept_caller_2() RETURNS int RETURN kept_subject(2);
 
 connection con2
 statement ok

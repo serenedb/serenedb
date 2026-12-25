@@ -1,5 +1,6 @@
 # Two names that differ only in case are two names, for columns, tables, types,
-# fields and functions.
+# fields and functions. SereneDB takes the other one when there is no exact one,
+# where PostgreSQL has an error.
 
 statement ok
 CREATE TABLE nae_t ("A" INT, a INT);
@@ -34,12 +35,32 @@ a
 2
 
 
-statement error (missing FROM-clause entry for table|Referenced table) "NAE_T"
+onlyif postgres
+statement error missing FROM-clause entry for table "NAE_T"
 SELECT "NAE_T".a FROM nae_t;
 
 
-statement error [cC]olumn "zzz" (does not exist|not found)
+skipif postgres
+query
+SELECT "NAE_T".a FROM nae_t ORDER BY a LIMIT 1;
+----
+a
+1
+
+
+onlyif postgres
+statement error column "zzz" does not exist
 SELECT a AS "ZZZ" FROM nae_t GROUP BY "zzz";
+
+
+skipif postgres
+query
+SELECT a AS "ZZZ" FROM nae_t GROUP BY "zzz" ORDER BY zzz;
+----
+ZZZ
+1
+2
+3
 
 
 # A generated column reads the column that it names.
@@ -101,8 +122,17 @@ statement ok
 COMMENT ON TYPE "Text" IS 'an enum';
 
 
+onlyif postgres
 statement error type "INTEGER" does not exist
 SELECT 1::"INTEGER";
+
+
+skipif postgres
+query
+SELECT 1::"INTEGER" AS i;
+----
+i
+1
 
 
 statement ok
@@ -128,8 +158,21 @@ v
 2
 
 
-statement error (function naefunc\(integer\)|function "naefunc") does not exist
+onlyif postgres
+statement error function naefunc\(integer\) does not exist
 SELECT NaeFunc(1);
+
+
+skipif postgres
+query
+SELECT NaeFunc(1) AS mixed_case;
+----
+mixed_case
+2
+
+
+statement error does not exist
+DROP FUNCTION NaeFunc(INT);
 
 
 statement ok

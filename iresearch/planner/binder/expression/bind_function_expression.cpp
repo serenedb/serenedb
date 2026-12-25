@@ -29,8 +29,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/name_finder.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -525,7 +525,7 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::RowsOfCall(const FunctionExp
 		if (scan.subquery) {
 			LiftCallerExpressions(expression, depth);
 		} else {
-			BindInCaller(expression, depth, false);
+			BindInCaller(expression, depth);
 		}
 	}
 	const Identifier alias("0_rows");
@@ -535,10 +535,8 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::RowsOfCall(const FunctionExp
 	rows->in_select_list = true;
 	std::vector<std::unique_ptr<ParsedExpression>> values;
 	values.push_back(std::make_unique<ColumnRefExpression>(alias));
-	auto result = std::make_unique<SubqueryExpression>();
-	result->SubqueryMutable() = std::make_unique<SelectStatement>(
+	auto result = SubqueryExpression::Scalar(
 	    SelectNode::Of(FunctionExpression::Builtin("list", std::move(values), Kind::Aggregate), std::move(rows)));
-	result->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 	result->SetPerCall();
 	return result;
 }

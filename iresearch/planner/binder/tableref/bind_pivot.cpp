@@ -75,18 +75,16 @@ static void CombinePivots(std::span<const PivotValues> columns, const PivotValue
 	}
 }
 
-static Identifier NameInSource(BindContext &source, const Identifier &written, NameCase name_case,
-                               QueryLocation location) {
+static Identifier NameInSource(BindContext &source, const Identifier &written, QueryLocation location) {
 	if (source.Knows(written)) {
 		return written;
 	}
-	auto name = source.OtherSpelling({.name = written, .name_case = name_case}, location);
+	auto name = source.OtherSpelling({.name = written}, location);
 	return name.empty() ? written : name;
 }
 
 static Identifier NameInSource(BindContext &source, const ColumnRefExpression &column) {
-	return NameInSource(source, column.GetColumnName(), column.CaseOfPart(column.ColumnNames().size() - 1),
-	                    column.GetQueryLocation());
+	return NameInSource(source, column.GetColumnName(), column.GetQueryLocation());
 }
 
 static void ExtractPivotExpressions(BindContext &source, ParsedExpression &root_expr, identifier_set_t &handled_columns,
@@ -608,7 +606,7 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression> &expr, std::vector
 
 std::vector<PivotColumnEntry> Binder::ValuesOfEnum(const PivotRef &ref, idx_t pivot) {
 	const auto &name = ref.pivots[pivot].pivot_enum;
-	const auto type = TypeOf(GetObject(sdb::catalog::NameSet::Types, name, {}, ref.query_location));
+	const auto type = TypeOf(GetObject(sdb::catalog::NameSet::Types, name, {}, ref.query_location, true));
 	if (type.id() != LogicalTypeId::ENUM) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
 		                ERR_MSG("Pivot must reference an ENUM type: \"", name, "\" is of type \"", type.ToString(), "\""),
@@ -825,7 +823,6 @@ static PivotRows BindPivotRows(Binder &binder, PivotRef &ref, std::span<const Id
 	RequireUncorrelated(*query);
 	auto &binding = rows.table->bind_context.AddSubquery(rows.statement.plan->GetRootIndex(), Identifier(PIVOT_ROWS),
 	                                                     {}, rows.statement);
-	binding.star_is_list = true;
 	rows.names = binding.GetColumnNames();
 	for (idx_t i = 0; i < groups.size(); i++) {
 		groups[i] = rows.names[group_positions[i]];
@@ -1241,7 +1238,7 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 		NoteStar(*binding);
 	}
 	for (auto &group : ref.groups) {
-		auto name = NameInSource(source->bind_context, group, CaseOf(group), ref.query_location);
+		auto name = NameInSource(source->bind_context, group, ref.query_location);
 		if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
 			recorder->NameInList(ref.node, QualifiedColumnName(group), name);
 		}

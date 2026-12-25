@@ -85,9 +85,9 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
       for (auto& group : *groups) {
         Identifier name{std::move(group)};
         set.insert(ProjectionIndex(select->groups.group_expressions.size()));
-        select->select_list.push_back(ColumnRefExpression::Listed(name));
+        select->select_list.push_back(std::make_unique<ColumnRefExpression>(name));
         select->groups.group_expressions.push_back(
-          ColumnRefExpression::Listed(std::move(name)));
+          std::make_unique<ColumnRefExpression>(std::move(name)));
       }
       select->groups.grouping_sets.push_back(std::move(set));
     }

@@ -159,7 +159,7 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
     Emit<kIndex>({
       .relation = relation,
       .index = &object,
-      .attnums = IndexAttnums(Context(), object, relation),
+      .attnums = IndexAttnums(object, relation),
       .keys = index.keys.size(),
     });
   }

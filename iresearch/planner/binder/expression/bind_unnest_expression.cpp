@@ -393,6 +393,9 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	}
 	// now perform struct unnests, if any
 	if (struct_unnests > 0) {
+		if (list_unnests == 0 && struct_unnests == 1 && !keep_parent_names && row_names.empty()) {
+			binder.NoteStar(function, unnest_expr->GetReturnType());
+		}
 		unnest_expr = ExpandStructFields(context, std::move(unnest_expr), struct_unnests, keep_parent_names);
 		NameFields(unnest_expr->Cast<BoundExpandedExpression>().GetChildren(), row_names);
 	}
@@ -483,6 +486,9 @@ BindResult SelectBinder::BindStar(StarExpression &expr, idx_t depth, bool root_e
 		    expr, "Cannot extract field from expression \"%s\" because it is not a struct", expr.ToString()));
 	}
 	const auto row_names = RowNames(*parsed);
+	if (row_names.empty()) {
+		binder.NoteStar(expr, struct_expr->GetReturnType());
+	}
 	if (!struct_expr->HasSubquery()) {
 		auto expanded = ExpandStructFields(context, std::move(struct_expr), 1, false);
 		NameFields(expanded->Cast<BoundExpandedExpression>().GetChildren(), row_names);

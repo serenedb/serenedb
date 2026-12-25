@@ -1,6 +1,5 @@
-# A column or field written without quotes is found whatever its case is, with
-# quotes it has to match exactly. The one in lower case is meant when several
-# fit. Every column keeps its own name.
+# A column or field is searched by its exact name first, and only if there is
+# none, in any case. Every column keeps its own name.
 
 control substitution on
 
@@ -26,8 +25,11 @@ UserId	id	UserId	UserId
 1	1	1	1
 
 
-statement error Candidate bindings: "UserId"
-SELECT "userid" FROM '${__TEST_DIR__}/users.csv';
+query
+SELECT "userid", "USERID" AS id FROM '${__TEST_DIR__}/users.csv' ORDER BY "USERid" LIMIT 1;
+----
+UserId	id
+1	1
 
 
 query
@@ -307,8 +309,11 @@ statement error Could not find key "cityname" in struct
 SELECT ({'CityName': 'Rom'})['cityname'];
 
 
-statement error cityname
+query
 SELECT ({'CityName': 'Rom'})."cityname";
+----
+cityname
+Rom
 
 
 query
@@ -365,6 +370,10 @@ statement error column reference "userid" is ambiguous
 INSERT INTO ciac_capitals (userid) VALUES (1);
 
 
+statement error column "UserId" specified more than once
+INSERT INTO ciac_sql (userid, "UserId") VALUES (1, 2);
+
+
 statement error column reference "userid" is ambiguous
 SELECT c.userid FROM ciac_capitals c;
 
@@ -393,31 +402,62 @@ UserId
 7
 
 
-# The nearest level that has a fitting name is meant, with quotes the exact one.
+# The exact name of an outer query and a nearer column in another case are two
+# meanings. The table or the exact name says which one is meant.
 
-query
-SELECT (SELECT userid FROM (SELECT 7 AS "UserId") i) AS inner_one, (SELECT "userid" FROM (SELECT 7 AS "UserId") i) AS outer_one FROM ciac_sql ORDER BY 2;
+statement error
+SELECT (SELECT userid FROM (SELECT 7 AS "UserId") i) FROM ciac_sql;
 ----
-inner_one	outer_one
-7	1
-7	2
+db error: ERROR: column reference "userid" is ambiguous
+DETAIL: It could refer to "UserId", which is nearer, or to "userid", which is written the same way.
+HINT: Write "UserId" with quotes, or "userid" with the name of its table or function.
+
+
+statement error column reference "userid" is ambiguous
+SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' WHERE UserId = s.userid + 1);
 
 
 query
-SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' WHERE UserId = s.userid + 1) ORDER BY 1;
+SELECT (SELECT i.userid FROM (SELECT 7 AS "UserId") i) AS by_table, (SELECT "UserId" FROM (SELECT 7 AS "UserId") i) AS exact, (SELECT s.userid FROM (SELECT 7 AS "UserId") i) AS outer_one, (SELECT USERID FROM (SELECT 7 AS n) i) AS only_outer FROM ciac_sql s ORDER BY 3;
+----
+by_table	exact	outer_one	only_outer
+7	7	1	1
+7	7	2	2
+
+
+query
+SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' f WHERE f.userid = s.userid + 1) ORDER BY 1;
 ----
 userid
 1
 
 
-# Names of tables, lambda parameters and windows are exact.
-
-statement error missing FROM-clause entry for table "t"|Referenced table "t" not found
-SELECT t.a FROM (SELECT 1 AS a) "T";
+statement error column reference "userid" is ambiguous
+SELECT (SELECT max(n) FROM (SELECT 7 AS n) i GROUP BY n ORDER BY (SELECT userid FROM (SELECT 1 AS "UserId") k)) FROM ciac_sql;
 
 
-statement error relation "recent" does not exist
-WITH "Recent" AS (SELECT 1 AS n) SELECT n FROM recent;
+statement error column reference "x" is ambiguous
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n) i ORDER BY x LIMIT 1) FROM (SELECT 1 AS x) o;
+
+
+statement error column reference "x" is ambiguous
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n) i GROUP BY x) FROM (SELECT 1 AS x) o;
+
+
+query
+SELECT (SELECT n AS "X" FROM (SELECT 7 AS n UNION ALL SELECT 8) i ORDER BY "X" DESC LIMIT 1) AS a, (SELECT n AS "Y" FROM (SELECT 7 AS n UNION ALL SELECT 8) i ORDER BY y DESC LIMIT 1) AS b FROM (SELECT 1 AS x) o;
+----
+a	b
+8	8
+
+
+# An alias of the SELECT list in WHERE is a column of nobody else.
+
+query
+SELECT (SELECT n + 1 AS "X" FROM (SELECT 7 AS n) i WHERE x = 1) AS outer_x, (SELECT n + 1 AS "Z" FROM (SELECT 7 AS n) i WHERE z = 8) AS alias FROM (SELECT 1 AS x) o;
+----
+outer_x	alias
+8	8
 
 
 # Statements that change the columns of a table match exactly.
@@ -461,6 +501,14 @@ SELECT typeof(userid) AS type FROM read_csv('${__TEST_DIR__}/parts/*/*.csv', hiv
 ----
 type
 SMALLINT
+
+
+statement error Duplicate column "UserId" in HIVE_TYPES
+SELECT * FROM read_csv('${__TEST_DIR__}/parts/*/*.csv', hive_partitioning := true, hive_types := {userid: SMALLINT, 'UserId': INT});
+
+
+statement error Duplicate column "UserId" in COLUMN_TYPES
+SELECT * FROM read_csv('${__TEST_DIR__}/users.csv', types := {userid: SMALLINT, 'USERID': INT});
 
 
 statement ok

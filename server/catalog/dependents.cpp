@@ -57,8 +57,8 @@ void AppendRelation(std::vector<Broken>& broken, const auto& before,
     }
   }
   if (!SameFields(before.columns, after.columns)) {
-    broken.emplace_back(before.row_type, How::RowType);
-    broken.emplace_back(before.array_type, How::RowType);
+    broken.emplace_back(before.row_type, How::Type);
+    broken.emplace_back(before.array_type, How::Type);
   }
 }
 
@@ -114,43 +114,26 @@ std::vector<Broken> BrokenBy(const Object& before, const Object& after) {
       AppendFunction(broken, before.header.oid, before.As<FunctionDefinition>(),
                      after.As<FunctionDefinition>());
       break;
-    case Kind::Type:
-      if (before.As<TypeDefinition>().type != after.As<TypeDefinition>().type) {
+    case Kind::Type: {
+      const auto& was = before.As<TypeDefinition>().type;
+      const auto& now = after.As<TypeDefinition>().type;
+      if (was != now || &was.GetTypeInfo() != &now.GetTypeInfo()) {
         broken.emplace_back(before.header.oid, How::Type);
       }
       break;
+    }
     default:
       break;
   }
   return broken;
 }
 
-bool Breaks(const Broken& broken, const Object& user, Oid part) {
+bool Breaks(const Broken& broken, Kind user) noexcept {
   switch (broken.how) {
     case How::Type:
-      return user.header.kind != Kind::Sequence;
+      return user != Kind::Sequence;
     case How::IndexedResult:
-      return user.header.kind == Kind::Index;
-    case How::RowType: {
-      const auto holds = [&](const duckdb::LogicalType& type) {
-        return absl::c_binary_search(UsesOf(type), broken.referenced);
-      };
-      if (const auto* table = user.If<TableDefinition>()) {
-        const auto* column = ColumnOf(*table, part);
-        return column && holds(column->type);
-      }
-      if (const auto* function = user.If<FunctionDefinition>()) {
-        return absl::c_any_of(function->parameters,
-                              [&](const Parameter& parameter) {
-                                return parameter.type && holds(*parameter.type);
-                              }) ||
-               absl::c_any_of(function->result,
-                              [&](const ResultColumn& column) {
-                                return holds(column.type);
-                              });
-      }
-      return user.header.kind == Kind::Type;
-    }
+      return user == Kind::Index;
     default:
       return true;
   }

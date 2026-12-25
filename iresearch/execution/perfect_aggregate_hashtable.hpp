@@ -16,6 +16,17 @@
 
 namespace duckdb {
 
+struct PerfectHTScanState {
+	explicit PerfectHTScanState(Allocator &allocator)
+	    : addresses(LogicalType::POINTER), aggregate_allocator(allocator) {
+	}
+
+	idx_t position = 0;
+	idx_t end = 0;
+	Vector addresses;
+	ArenaAllocator aggregate_allocator;
+};
+
 class PerfectAggregateHashTable : public BaseAggregateHashTable {
 public:
 	PerfectAggregateHashTable(ClientContext &context, Allocator &allocator, const std::vector<LogicalType> &group_types,
@@ -41,8 +52,12 @@ public:
 	}
 	Value BoundValue(idx_t bound, const LogicalType &type);
 
-	//! Scan the HT starting from the scan_position
-	void Scan(idx_t &scan_position, DataChunk &result, optional_idx bound = optional_idx());
+	idx_t GroupCount() const {
+		return group_count;
+	}
+
+	//! Scan the slots of the HT from the scan's position to its end
+	void Scan(PerfectHTScanState &scan, DataChunk &result, optional_idx bound = optional_idx());
 
 protected:
 	Vector addresses;
@@ -64,6 +79,7 @@ protected:
 	std::unique_ptr<data_t[]> owned_data;
 	//! Information on whether or not a specific group has any entries
 	std::unique_ptr<bool[]> group_is_set;
+	idx_t group_count = 0;
 
 	//! The minimum values for each of the group columns
 	std::vector<Value> group_minima;
@@ -114,6 +130,7 @@ private:
 		const auto state = data + group * tuple_size;
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
+			group_count++;
 			if (bound_groups > 0) {
 				AddBoundGroup(BoundColumnValue(group));
 			}

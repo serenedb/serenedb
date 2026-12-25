@@ -403,13 +403,13 @@ Value PerfectAggregateHashTable::BoundValue(idx_t bound, const LogicalType &type
 	return result.GetValue(0);
 }
 
-void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result, optional_idx bound) {
-	auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
+void PerfectAggregateHashTable::Scan(PerfectHTScanState &scan, DataChunk &result, optional_idx bound) {
+	auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(scan.addresses);
 	uint32_t group_values[STANDARD_VECTOR_SIZE];
 
-	// iterate over the HT until we either have exhausted the entire HT, or
+	auto &scan_position = scan.position;
 	idx_t entry_count = 0;
-	for (; scan_position < total_groups; scan_position++) {
+	for (; scan_position < scan.end; scan_position++) {
 		if (group_is_set[scan_position]) {
 			if (bound.IsValid() && !IsWithinBound(BoundColumnValue(scan_position), bound.GetIndex())) {
 				continue;
@@ -435,8 +435,8 @@ void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result, op
 		ReconstructGroupVector(group_values, group_minima[i], required_bits[i], shift, entry_count, result.data[i]);
 	}
 	// then construct the payloads
-	RowOperationsState row_state(*aggregate_allocator);
-	RowOperations::FinalizeStates(row_state, *layout_ptr, addresses, result, grouping_columns);
+	RowOperationsState row_state(scan.aggregate_allocator);
+	RowOperations::FinalizeStates(row_state, *layout_ptr, scan.addresses, result, grouping_columns);
 }
 
 void PerfectAggregateHashTable::Destroy() {

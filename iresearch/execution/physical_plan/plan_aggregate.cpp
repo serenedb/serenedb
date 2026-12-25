@@ -297,7 +297,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 	idx_t max_groups;
 	const bool drops_groups = op.group_limit.drops_most_groups;
 	const bool filters_scan = drops_groups && op.group_limit.filter;
-	if (!filters_scan && can_use_simple_aggregation &&
+	if (!filters_scan && !op.removes_duplicates && can_use_simple_aggregation &&
 	    CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
 		auto &group_by =
 		    Make<PhysicalPartitionedAggregate>(context, op.types, std::move(op.expressions), std::move(op.groups),
@@ -314,6 +314,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		                                                    std::move(required_bits), op.estimated_cardinality);
 		auto &perfect = group_by.Cast<PhysicalPerfectHashAggregate>();
 		perfect.max_groups = max_groups;
+		perfect.removes_duplicates = op.removes_duplicates;
 		perfect.LimitGroups(std::move(op.group_limit));
 		group_by.children.push_back(plan);
 		return group_by;

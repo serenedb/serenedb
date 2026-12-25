@@ -118,7 +118,11 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 	}
 	case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
 		auto &aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
-		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit) || aggregate.max_groups < limit) {
+		if (!aggregate.aggregates.empty() || aggregate.max_groups < limit) {
+			return nullptr;
+		}
+		if (HasFewerGroups(aggregate, limit)) {
+			aggregate.stop_after_groups = limit;
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);

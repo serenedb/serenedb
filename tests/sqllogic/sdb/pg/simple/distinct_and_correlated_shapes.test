@@ -607,3 +607,35 @@ n
 
 statement ok
 DROP TABLE random_firsts;
+
+
+# A value of both sides that fails for a row is an error only where the row's value is read, and NULL stays NULL.
+
+statement ok
+CREATE TABLE value_rules(path TEXT, doc TEXT);
+
+
+statement ok
+INSERT INTO value_rules VALUES ('a', 'xay'), ('b', NULL), ('(', 'broken');
+
+
+query
+SELECT o.path, (SELECT regexp_replace(r.doc, o.path, '-') FROM value_rules r WHERE r.path = o.path) AS v FROM (VALUES ('a'), ('b'), ('a'), ('none')) o(path) ORDER BY o.path;
+----
+path	v
+a	x-y
+a	x-y
+b	NULL
+none	NULL
+
+
+query
+SELECT o.path, CASE WHEN o.path = '(' THEN 'skipped' ELSE (SELECT regexp_replace(r.doc, o.path, '-') FROM value_rules r WHERE r.path = o.path) END AS v FROM (VALUES ('a'), ('(')) o(path) ORDER BY v;
+----
+path	v
+(	skipped
+a	x-y
+
+
+statement ok
+DROP TABLE value_rules;

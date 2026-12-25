@@ -1245,7 +1245,7 @@ static optional_ptr<const Expression> CarriedColumn(const Expression &expr) {
 	const auto &name = aggregate.Function().GetName();
 	const bool carries_column = name == FirstFun::Name || name == "arg_min_nulls_last" ||
 	                            name == "arg_max_nulls_last" || name == "arg_min_null" || name == "arg_max_null";
-	if (!carries_column || aggregate.IsDistinct() || aggregate.IsVolatile() ||
+	if (!carries_column || aggregate.IsDistinct() ||
 	    aggregate.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		return nullptr;
 	}
@@ -1403,8 +1403,9 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator &op) {
 				continue;
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
-			    child_columns.size() >= StructType::GetChildCount(expr.GetReturnType()) &&
-			    absl::c_none_of(child_columns, [](const ColumnIndex &child) { return child.HasChildren(); })) {
+			    (!op.Cast<LogicalAggregate>().removes_duplicates ||
+			     (child_columns.size() >= StructType::GetChildCount(expr.GetReturnType()) &&
+			      absl::c_none_of(child_columns, [](const ColumnIndex &child) { return child.HasChildren(); })))) {
 				continue;
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {

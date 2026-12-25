@@ -223,9 +223,9 @@ query
 EXPLAIN (FORMAT compact) SELECT w.id, (SELECT k.name::date FROM sj_keyed k WHERE k.id = w.grp) AS day FROM sj_wide w;
 ----
 QUERY PLAN
-PROJECTION (est=200000) Projections: id, CASE  WHEN ((#0 IS NULL)) THEN (CAST(name AS DATE)) ELSE #0 END
+PROJECTION (est=200000) Projections: id, CASE  WHEN ((#0 IS NULL)) THEN (CAST(name AS DATE)) ELSE struct_extract(#0, 1) END
   HASH_JOIN (est=200000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
-    PROJECTION (est=200000) Projections: TRY(CAST(name AS DATE)), name, grp
+    PROJECTION (est=200000) Projections: "TRY(\\"row\\"(CAST(name AS DATE))), name, grp"
       IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
 
@@ -953,6 +953,19 @@ CTE (est=400) CTE Name: __correlated_rows_37; Table Index: 37; Execution Mode: P
           PROJECTION (est=400) Projections: #[32.1]
             CTE_SCAN (est=400) CTE Index: 37
 
+
+
+# An expensive value of both sides that can fail is computed once per key, not for every outer row.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT regexp_replace(k.name, f.ref::TEXT, '') FROM sj_keyed k WHERE k.id = f.ref) AS v FROM sj_few f;
+----
+QUERY PLAN
+PROJECTION (est=200000) Projections: id, CASE  WHEN (#2) THEN (CASE  WHEN ((#0 IS NULL)) THEN (regexp_replace(name, CAST(ref AS VARCHAR), '')) ELSE struct_extract(#0, 1) END) ELSE NULL::VARCHAR END
+  HASH_JOIN (est=200000) Join Type: RIGHT; Conditions: ref IS NOT DISTINCT FROM ref
+    PROJECTION (est=200000) Projections: "TRY(\\"row\\"(regexp_replace(name, CAST(ref AS VARCHAR), ''))), name, true, ref"
+      IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
 
 
 statement ok

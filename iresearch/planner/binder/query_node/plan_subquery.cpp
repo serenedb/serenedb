@@ -479,19 +479,20 @@ bool IsNullWithoutRow(const Expression &expr) {
 	return is_null && !can_fail;
 }
 
-void VisitExpensiveInnerValues(std::unique_ptr<Expression> &expr,
+void VisitExpensiveInnerValues(std::unique_ptr<Expression> &expr, bool reads_only_keys,
                                const std::function<void(std::unique_ptr<Expression> &)> &visit) {
 	bool reads_inner = false;
 	bool reads_outer = false;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*expr, [&](const BoundColumnRefExpression &colref) {
 		(colref.Depth() > 0 ? reads_outer : reads_inner) = true;
 	});
-	if (reads_inner && !reads_outer && ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE) {
+	if (reads_inner && (!reads_outer || reads_only_keys) &&
+	    ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE) {
 		visit(expr);
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpensiveInnerValues(child, visit); });
+	    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpensiveInnerValues(child, reads_only_keys, visit); });
 }
 
 bool ComputesExpensivelyFromOuter(const Expression &expr) {
@@ -506,8 +507,8 @@ bool ComputesExpensivelyFromOuter(const Expression &expr) {
 	       ExpressionIterator::AnyChild(expr, ComputesExpensivelyFromOuter);
 }
 
-std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, LogicalOperator &plan,
-                                        CorrelatedColumns &correlated_columns) {
+std::unique_ptr<Expression> PullUpValue(ClientContext &context, const BoundSubqueryExpression &expr,
+                                        LogicalOperator &plan, CorrelatedColumns &correlated_columns) {
 	if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION || plan.expressions.size() != 1) {
 		return nullptr;
 	}
@@ -558,19 +559,26 @@ std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, Log
 		inner_columns.emplace(column, column);
 		return std::make_unique<BoundColumnRefExpression>(type, column);
 	};
-	VisitExpensiveInnerValues(value, [&](std::unique_ptr<Expression> &part) {
+	VisitExpensiveInnerValues(value, !frees_keys, [&](std::unique_ptr<Expression> &part) {
 		if (!part->CanThrow()) {
 			part = compute_below(std::move(part));
 		}
 	});
 	const bool is_null_without_row = finds_a_row || IsNullWithoutRow(*value);
-	VisitExpensiveInnerValues(value, [&](std::unique_ptr<Expression> &part) {
-		auto guarded = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_TRY, part->GetReturnType());
-		guarded->GetChildrenMutable().push_back(part->Copy());
+	VisitExpensiveInnerValues(value, !frees_keys, [&](std::unique_ptr<Expression> &part) {
+		std::vector<std::unique_ptr<Expression>> fields;
+		fields.push_back(part->Copy());
+		auto row = BindBuiltinScalarFunction(context, RowFun::Name, std::move(fields));
+		auto guarded = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_TRY, row->GetReturnType());
+		guarded->GetChildrenMutable().push_back(std::move(row));
 		auto computed = compute_below(std::move(guarded));
 		auto failed = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 		failed->GetChildrenMutable().push_back(computed->Copy());
-		part = std::make_unique<BoundCaseExpression>(std::move(failed), std::move(part), std::move(computed));
+		std::vector<std::unique_ptr<Expression>> arguments;
+		arguments.push_back(std::move(computed));
+		arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(1)));
+		auto result = BindBuiltinScalarFunction(context, StructExtractFun::Name, std::move(arguments));
+		part = std::make_unique<BoundCaseExpression>(std::move(failed), std::move(part), std::move(result));
 	});
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
 	    value, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &) {
@@ -603,8 +611,9 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
                                                      std::unique_ptr<LogicalOperator> &root,
                                                      std::unique_ptr<LogicalOperator> plan) {
 	auto &correlated_columns = expr.GetBinder()->correlated_columns;
-	auto value =
-	    expr.GetSubqueryType() == SubqueryType::SCALAR ? PullUpValue(expr, *plan, correlated_columns) : nullptr;
+	auto value = expr.GetSubqueryType() == SubqueryType::SCALAR
+	                 ? PullUpValue(binder.context, expr, *plan, correlated_columns)
+	                 : nullptr;
 	if (value && plan->children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
 		return value;
 	}

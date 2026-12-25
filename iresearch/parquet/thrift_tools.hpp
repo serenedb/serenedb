@@ -307,6 +307,20 @@ public:
 		return len;
 	}
 
+	bool IsPrefetched(idx_t pos, idx_t len) {
+		auto head = ra_buffer.GetReadHead(pos);
+		return head && head->data_isset && pos + len <= head->GetEnd();
+	}
+
+	void ReadAt(idx_t pos, data_ptr_t dest, idx_t len) {
+		if (IsPrefetched(pos, len)) {
+			auto head = ra_buffer.GetReadHead(pos);
+			head->CopyTo(dest, pos - head->location, len);
+		} else {
+			file_handle.Read(len, pos).CopyTo(dest, len);
+		}
+	}
+
 	// Prefetch a single buffer
 	void Prefetch(idx_t pos, uint64_t len) {
 		RegisterPrefetch(pos, len, false);

@@ -124,6 +124,7 @@ add_library(
     duckdb/lru_cache_tests.cpp
     duckdb/memory_stream_tests.cpp
     duckdb/numeric_cast_tests.cpp
+    duckdb/parquet_bloom_block_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/path_tests.cpp
     duckdb/row_lexer_tests.cpp

@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/parquet/parquet_bloom_block.hpp"
 #include "iresearch/parquet/parquet_decimal_utils.hpp"
 #include "iresearch/parquet/parquet_interval.hpp"
 #include "iresearch/parquet/parquet_timestamp.hpp"
@@ -925,7 +926,7 @@ static std::optional<uint64_t> ValueXXH64(const Value &constant, const ParquetCo
 	}
 }
 
-static bool BloomFilterExcludes(const Value &constant, ParquetBloomFilter &bloom_filter,
+static bool BloomFilterExcludes(const Value &constant, ParquetBloomFilterReader &bloom_filter,
                                 const ParquetColumnSchema &schema, ParquetBloomFilterHashStrategy hash_strategy) {
 	// Floating-point equality treats positive and negative zero as equal, but Parquet hashes their bit patterns.
 	// Likewise, all NaN payloads compare equal, so no single hash can rule out a row group containing one.
@@ -960,7 +961,7 @@ static bool BloomFilterExcludes(const Value &constant, ParquetBloomFilter &bloom
 	return hash && !bloom_filter.FilterCheck(*hash);
 }
 
-static bool ApplyBloomFilter(const Expression &expr, ParquetBloomFilter &bloom_filter,
+static bool ApplyBloomFilter(const Expression &expr, ParquetBloomFilterReader &bloom_filter,
                              const ParquetColumnSchema &schema, ParquetBloomFilterHashStrategy hash_strategy) {
 	if (BoundComparisonExpression::IsComparison(expr)) {
 		auto constant = GetBloomFilterConstant(expr, hash_strategy);
@@ -1011,7 +1012,7 @@ static bool ApplyBloomFilter(const Expression &expr, ParquetBloomFilter &bloom_f
 	}
 }
 
-static bool ApplyBloomFilter(const TableFilter &duckdb_filter, ParquetBloomFilter &bloom_filter,
+static bool ApplyBloomFilter(const TableFilter &duckdb_filter, ParquetBloomFilterReader &bloom_filter,
                              const ParquetColumnSchema &schema, ParquetBloomFilterHashStrategy hash_strategy) {
 	auto &expr_filter = ExpressionFilter::GetExpressionFilter(duckdb_filter, "ParquetStatistics::ApplyBloomFilter");
 	return ApplyBloomFilter(*expr_filter.expr, bloom_filter, schema, hash_strategy);
@@ -1136,10 +1137,12 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 		}
 	}
 
+	static constexpr idx_t HEADER_READ_SIZE = 64;
+	const auto bloom_filter_available =
+	    bloom_filter_length > 0 ? bloom_filter_length : transport.GetSize() - bloom_filter_start;
+	const auto read_along = bloom_filter_available <= HEADER_READ_SIZE + transport.GetAcceptedColumnGap();
 	transport.SetLocation(bloom_filter_start);
-	if (bloom_filter_length > 0) {
-		transport.Prefetch(bloom_filter_start, bloom_filter_length);
-	}
+	transport.Prefetch(bloom_filter_start, read_along ? bloom_filter_available : HEADER_READ_SIZE);
 
 	duckdb_parquet::BloomFilterHeader filter_header;
 	// TODO the bloom filter could be encrypted, too, so need to double check that this is NOT the case
@@ -1170,9 +1173,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 		}
 	}
 
-	auto new_buffer = std::make_unique<ResizeableBuffer>(allocator, bloom_filter_data_size);
-	transport.read(new_buffer->ptr, UnsafeNumericCast<uint32_t>(bloom_filter_data_size));
-	ParquetBloomFilter bloom_filter(std::move(new_buffer));
+	ParquetBloomFilterReader bloom_filter(transport, bloom_filter_data_start, bloom_filter_data_size);
 	return ApplyBloomFilter(duckdb_filter, bloom_filter, schema, hash_strategy);
 }
 
@@ -1193,28 +1194,30 @@ ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_fa
 	D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
 }
 
-ParquetBloomFilter::ParquetBloomFilter(std::unique_ptr<ResizeableBuffer> data_p) {
-	D_ASSERT(data_p->len % sizeof(ParquetBloomBlock) == 0);
-	data = std::move(data_p);
-	block_count = data->len / sizeof(ParquetBloomBlock);
-	D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
-}
-
-void ParquetBloomFilter::FilterInsert(uint64_t x) {
+void ParquetBloomFilter::FilterInsert(uint64_t hash) {
 	auto blocks = reinterpret_cast<ParquetBloomBlock *>(data->ptr);
-	uint64_t i = ((x >> 32) * block_count) >> 32;
-	auto &b = blocks[i];
-	ParquetBloomBlock::BlockInsert(b, x);
-}
-
-bool ParquetBloomFilter::FilterCheck(uint64_t x) {
-	auto blocks = reinterpret_cast<ParquetBloomBlock *>(data->ptr);
-	auto i = ((x >> 32) * block_count) >> 32;
-	return ParquetBloomBlock::BlockCheck(blocks[i], x);
+	blocks[ParquetBloomBlock::IndexOf(hash, block_count)].Insert(hash);
 }
 
 ResizeableBuffer *ParquetBloomFilter::Get() {
 	return data.get();
+}
+
+ParquetBloomFilterReader::ParquetBloomFilterReader(ThriftFileTransport &transport_p, idx_t start_p, idx_t size_p)
+    : transport(transport_p), start(start_p), size(size_p) {
+	D_ASSERT(size != 0 && size % sizeof(ParquetBloomBlock) == 0);
+}
+
+bool ParquetBloomFilterReader::FilterCheck(uint64_t hash) {
+	checks++;
+	const auto whole_is_cheaper = size <= checks * transport.GetAcceptedColumnGap();
+	if (whole_is_cheaper && !transport.IsPrefetched(start, size)) {
+		transport.Prefetch(start, size);
+	}
+	ParquetBloomBlock block;
+	const auto index = ParquetBloomBlock::IndexOf(hash, size / sizeof(block));
+	transport.ReadAt(start + index * sizeof(block), data_ptr_cast(&block), sizeof(block));
+	return block.Check(hash);
 }
 
 } // namespace duckdb

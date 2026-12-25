@@ -1132,11 +1132,6 @@ Value Value::CreateValue(const char *value) {
 }
 
 template <>
-Value Value::CreateValue(std::string value) { // NOLINT: required for templating
-	return Value::BLOB(value);
-}
-
-template <>
 Value Value::CreateValue(string_t value) {
 	return Value(value);
 }

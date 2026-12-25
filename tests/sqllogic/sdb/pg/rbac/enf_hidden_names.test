@@ -294,8 +294,7 @@ connection c_ehn user=ehn_reader password=ehn_pw
 statement error
 ALTER TABLE ehn_home.ehn_src ALTER COLUMN a TYPE DATE[] USING ARRAY[DATE '2020-01-01'];
 ----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: 1 other object depends on column "a"
+db error: ERROR: cannot alter table "ehn_src" because 1 other object does not fit it any more
 
 
 connection c_ehn user=ehn_reader password=ehn_pw

@@ -55,10 +55,25 @@ ALTER TABLE rtu_t DROP COLUMN b;
 db error: ERROR: cannot alter table "rtu_t" because function rtu_g() does not fit it any more<slt:ignore>
 
 
-statement error
+statement ok
 ALTER TABLE rtu_t ALTER COLUMN c TYPE BIGINT;
+
+
+query
+SELECT c, pg_typeof(c) AS type FROM rtu_g();
 ----
-db error: ERROR: cannot alter table "rtu_t" because function rtu_g() uses its row type
+c	type
+1	bigint
+
+
+statement error
+ALTER TABLE rtu_t ALTER COLUMN c TYPE DATE USING DATE '2020-01-01';
+----
+db error: ERROR: cannot alter table "rtu_t" because function rtu_g() does not fit it any more<slt:ignore>
+
+
+statement ok
+ALTER TABLE rtu_t ALTER COLUMN c TYPE INT;
 
 
 statement ok
@@ -86,10 +101,19 @@ ALTER TABLE rtu_t ADD COLUMN d INT;
 db error: ERROR: cannot alter table "rtu_t" because view rtu_r does not fit it any more<slt:ignore>
 
 
-statement error
+statement ok
 ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
+
+
+query
+SELECT (r).a, pg_typeof((r).a) AS type FROM rtu_r;
 ----
-db error: ERROR: cannot alter table "rtu_t" because rule _RETURN on view rtu_r uses its row type
+a	type
+1	bigint
+
+
+statement ok
+ALTER TABLE rtu_t ALTER COLUMN a TYPE INT;
 
 
 statement ok

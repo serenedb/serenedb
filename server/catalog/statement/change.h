@@ -92,7 +92,8 @@ class Change final {
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;
-  void FollowUsers() const;
+  void Write();
+  void FollowUsers();
 
   duckdb::ClientContext& _context;
   Lookup _names;

@@ -378,7 +378,8 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
   return std::make_unique<BoundAtClause>(
-    at_clause->Unit(), ExpressionExecutor::EvaluateScalar(context, *expression));
+    at_clause->Unit(),
+    ExpressionExecutor::EvaluateScalar(context, *expression));
 }
 
 std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
@@ -483,8 +484,8 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
                  ? ListedColumns(ref.seen, std::move(columns), virtual_columns,
                                  use != TableRefUse::READ)
                  : ColumnsOfNow(std::move(columns));
-  auto names = AliasColumnNames(alias.name, std::move(shown.names),
-                                ref.column_name_alias);
+  auto names =
+    AliasColumnNames(alias.name, std::move(shown.names), ref.column_name_alias);
   const bool row_follows = RowFollows(relation);
   auto binding = std::make_unique<TableBinding>(
     std::move(alias), std::move(shown.types), std::move(names), index,
@@ -530,14 +531,15 @@ std::vector<RelationColumn> Binder::OutputOf(const sdb::catalog::Object& view,
   }
   const auto& columns = view.As<ViewDefinition>().columns;
   if (columns.size() != body.types.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("view \"", view.header.name, "\" has ",
-                            columns.size(), " columns, but its query gives ",
-                            body.types.size()),
-                    ERR_HINT("Write the view again with CREATE OR REPLACE "
-                             "VIEW."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("view \"", view.header.name, "\" has ", columns.size(),
+              " columns, but its query gives ", body.types.size()),
+      ERR_HINT("Write the view again with CREATE OR REPLACE "
+               "VIEW."));
   }
-  if (!absl::c_equal(columns, body.types,
+  if (!global_binder_state->follows_types &&
+      !absl::c_equal(columns, body.types,
                      [](const auto& column, const LogicalType& now) {
                        return IsSameType(column.type, now);
                      })) {
@@ -596,7 +598,8 @@ std::span<const ViewColumn> Binder::ColumnsOfView(
   return definition.text_columns.Add(std::move(columns));
 }
 
-BoundStatement Binder::BindQueryOf(const sdb::catalog::Object& view) {
+std::vector<LogicalType> Binder::TypesOfView(
+  const sdb::catalog::Object& view) {
   const auto& owner = OwnerOf(view);
   auto acting = scope->lookup.ActsAs();
   acting.lookups = &owner;
@@ -604,7 +607,9 @@ BoundStatement Binder::BindQueryOf(const sdb::catalog::Object& view) {
   const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
   auto& body = binder->ScopeOf(
     view, View().VersionOf(view.header.oid).PlaceOf(view), acting);
-  return binder->BindBody(view, body, nullptr);
+  auto bound = binder->BindBody(view, body, nullptr);
+  binder->OutputOf(view, bound);
+  return std::move(bound.types);
 }
 
 BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
@@ -621,8 +626,7 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
     }
     const auto read = ReadChecks(relation, NewRelationChecks());
     if (read.role) {
-      CheckRight(*read.role, view, {}, sdb::catalog::AclMode::Select)
-        .Require();
+      CheckRight(*read.role, view, {}, sdb::catalog::AclMode::Select).Require();
     }
     return read;
   }();
@@ -679,8 +683,8 @@ BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
   auto shown = ref.reference
                  ? ListedColumns(ref.seen, std::move(columns), {}, false)
                  : ColumnsOfNow(std::move(columns));
-  auto names = AliasColumnNames(alias.name, std::move(shown.names),
-                                ref.column_name_alias);
+  auto names =
+    AliasColumnNames(alias.name, std::move(shown.names), ref.column_name_alias);
   const bool row_follows = RowFollows(relation);
   std::vector<Oid> oids;
   oids.reserve(shown.columns.size());
@@ -820,8 +824,8 @@ WriteTarget Binder::BindInsertTarget(InsertQueryNode& node) {
   auto columns = sdb::connector::ColumnsOf(context, relation);
   auto full_name = KnownName(node.reference, node.seen, View(), relation);
   auto alias = AliasOf(node.alias, full_name, IsTemporary(relation));
-  auto names = node.reference ? ListedNames(node.seen, columns, {})
-                              : NamesOfNow(columns);
+  auto names =
+    node.reference ? ListedNames(node.seen, columns, {}) : NamesOfNow(columns);
   RecordRelation(node.node, relation, std::move(full_name), columns);
   NoteWrite(relation);
   WriteTarget target{std::move(relation), std::move(columns), std::move(names),

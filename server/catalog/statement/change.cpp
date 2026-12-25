@@ -372,9 +372,9 @@ void Change::ClaimLayouts() const {
   }
 }
 
-void Change::FollowUsers() const {
-  for (const auto oid : _users) {
-    const auto user = _context.View().Find(oid);
+void Change::FollowUsers() {
+  for (size_t next = 0; next != _users.size(); ++next) {
+    const auto user = _context.View().Find(_users[next]);
     if (!user) {
       continue;
     }
@@ -396,11 +396,14 @@ void Change::FollowUsers() const {
     Change change{_context};
     change._refusal = _refusal;
     change.Put(*user, std::move(definition));
-    std::move(change).Apply();
+    change.Write();
+    for (const auto also : change._users) {
+      AddUser(also);
+    }
   }
 }
 
-void Change::Apply() && {
+void Change::Write() {
   ClaimLayouts();
   auto& session = ConnectionContext::Get(_context);
   for (auto& notice : _notices) {
@@ -414,6 +417,10 @@ void Change::Apply() && {
     transaction.Writes().ReplaceRows(std::static_pointer_cast<search::Store>(
       _context.View().Get(oid).running));
   }
+}
+
+void Change::Apply() && {
+  Write();
   FollowUsers();
 }
 

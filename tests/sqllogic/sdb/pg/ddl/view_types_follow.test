@@ -162,6 +162,119 @@ statement ok
 DROP ROLE vtf_other;
 
 
+# Views that share a source, and one that is older than the view it reads.
+statement ok
+CREATE TABLE vtf_d (a INT);
+
+
+statement ok
+INSERT INTO vtf_d VALUES (1);
+
+
+statement ok
+CREATE VIEW vtf_old AS SELECT a FROM vtf_d;
+
+
+statement ok
+CREATE VIEW vtf_left AS SELECT a FROM vtf_d;
+
+
+statement ok
+CREATE VIEW vtf_right AS SELECT a FROM vtf_d;
+
+
+statement ok
+CREATE VIEW vtf_both AS SELECT l.a AS x, r.a AS y FROM vtf_left l, vtf_right r;
+
+
+statement ok
+CREATE OR REPLACE VIEW vtf_old AS SELECT b.y AS a FROM vtf_both b, vtf_d d;
+
+
+statement ok
+ALTER TABLE vtf_d ALTER COLUMN a TYPE DATE USING DATE '2020-01-02';
+
+
+query
+SELECT x, y, a FROM vtf_both, vtf_old;
+----
+x	y	a
+2020-01-02	2020-01-02	2020-01-02
+
+
+query
+SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN ('vtf_old', 'vtf_left', 'vtf_right', 'vtf_both') ORDER BY table_name, column_name;
+----
+table_name	column_name	data_type
+vtf_both	x	date
+vtf_both	y	date
+vtf_left	a	date
+vtf_old	a	date
+vtf_right	a	date
+
+
+statement ok
+DROP TABLE vtf_d CASCADE;
+
+
+# The result of a macro is part of a view's query.
+statement ok
+CREATE MACRO vtf_m(x) AS x + 1;
+
+
+statement ok
+CREATE VIEW vtf_calls AS SELECT vtf_m(1) AS n;
+
+
+statement ok
+CREATE OR REPLACE MACRO vtf_m(x) AS x || '!';
+
+
+query
+SELECT n, pg_typeof(n) AS type FROM vtf_calls;
+----
+n	type
+1!	text
+
+
+statement ok
+CREATE MACRO vtf_rows(n) AS TABLE SELECT i FROM range(n) r(i);
+
+
+statement ok
+CREATE VIEW vtf_of_rows AS SELECT * FROM vtf_rows(2);
+
+
+statement ok
+CREATE OR REPLACE MACRO vtf_rows(n) AS TABLE SELECT i::TEXT AS i, 7 AS also FROM range(n) r(i);
+
+
+query
+SELECT i, pg_typeof(i) AS type FROM vtf_of_rows ORDER BY i;
+----
+i	type
+0	text
+1	text
+
+
+statement error
+CREATE OR REPLACE MACRO vtf_rows(n) AS TABLE SELECT 1 AS other;
+----
+db error: ERROR: cannot replace macro vtf_rows(n) because view vtf_of_rows does not fit it any more<slt:ignore>
+
+
+statement ok
+DROP VIEW vtf_calls, vtf_of_rows;
+
+
+statement ok
+DROP MACRO vtf_m;
+
+
+statement ok
+DROP MACRO vtf_rows;
+
+
 # A whole row in the list of a view has the fields of now, as in PostgreSQL.
 statement ok
 CREATE TABLE vtf_r (a INT, b TEXT);

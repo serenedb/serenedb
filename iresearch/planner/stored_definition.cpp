@@ -158,12 +158,12 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
 
 const Expression& InconsistentPart(const Expression& expression) {
   const Expression* part = nullptr;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      if (!part && !child.IsConsistent()) {
-        part = &InconsistentPart(child);
-      }
-    });
+  ExpressionIterator::EnumerateChildren(expression,
+                                        [&](const Expression& child) {
+                                          if (!part && !child.IsConsistent()) {
+                                            part = &InconsistentPart(child);
+                                          }
+                                        });
   if (part) {
     return *part;
   }
@@ -252,8 +252,7 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
       ERR_DETAIL(detail));
   };
   const auto wanted = ResultTypeOf(function);
-  if (gives == Gives::Value ||
-      (gives == Gives::Rows && declared.size() == 1)) {
+  if (gives == Gives::Value || (gives == Gives::Rows && declared.size() == 1)) {
     if (!Fits(context, types.front(), wanted)) {
       refuse(name_of(wanted), absl::StrCat("Actual return type is ",
                                            name_of(types.front()), "."));
@@ -297,8 +296,7 @@ class Creation final {
   template<typename Tree>
   void BindBody(const std::shared_ptr<Tree>& tree) {
     binder->BindBody(
-      in.holder,
-      PlainBody(in.holder.As<FunctionDefinition>(), BodyOf(tree)));
+      in.holder, PlainBody(in.holder.As<FunctionDefinition>(), BodyOf(tree)));
   }
 
   void BindQuery(const std::shared_ptr<QueryNode>& tree, StoredResult& result) {
@@ -340,8 +338,7 @@ class Creation final {
       case StoredPlace::DomainCheck: {
         binder->bind_context.AddGenericBinding(
           binder->GenerateTableIndex(), Identifier{"domain"},
-          {Identifier{"value"}},
-          {in.holder.As<TypeDefinition>().type.Base()});
+          {Identifier{"value"}}, {in.holder.As<TypeDefinition>().type.Base()});
         RowBinder row{*binder, binder->context, RowBinder::kCheck};
         return RequireCondition(*Bind(row, copy));
       }
@@ -355,8 +352,8 @@ class Creation final {
       case StoredPlace::TableCheck:
         return RequireCondition(*BindOwnRow(RowBinder::kCheck, copy));
       default: {
-        const auto bound = BindRow(view.Get(in.holder.header.parent),
-                                   RowBinder::kIndex, copy);
+        const auto bound =
+          BindRow(view.Get(in.holder.header.parent), RowBinder::kIndex, copy);
         RequireImmutableKey(*bound);
         return ExpressionBinder::GetExpressionReturnType(*bound);
       }
@@ -393,9 +390,8 @@ class Creation final {
         names.place = place;
       }
     }
-    auto& scope =
-      created->NewScope({caller.context, view, std::move(names),
-                         caller.GetLookup().ActsAs()});
+    auto& scope = created->NewScope(
+      {caller.context, view, std::move(names), caller.GetLookup().ActsAs()});
     scope.unchecked = true;
     if (RunsAsOwner(in.holder)) {
       scope.secrets = sdb::catalog::SecretsOf::InstanceOnly;
@@ -448,11 +444,11 @@ class Creation final {
     }
     if (!Fits(binder->context, type, in.target)) {
       const auto& lookup = binder->GetLookup();
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG("argument of DEFAULT must be type ",
-                              sdb::catalog::TypeName(lookup, in.target),
-                              ", not type ",
-                              sdb::catalog::TypeName(lookup, type)));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("argument of DEFAULT must be type ",
+                sdb::catalog::TypeName(lookup, in.target), ", not type ",
+                sdb::catalog::TypeName(lookup, type)));
     }
     if (IsLiteral(tree)) {
       ExpressionExecutor::EvaluateScalar(
@@ -526,11 +522,12 @@ class Creation final {
     constexpr std::string_view kRefusal =
       "Index keys cannot contain expressions with side effects.";
     if (!bound.IsConsistent()) {
-      const auto& part = InconsistentPart(bound).Cast<BoundFunctionExpression>();
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-                      ERR_MSG(kRefusal, " Function \"",
-                              part.Function().GetName(),
-                              "\" is not immutable."));
+      const auto& part =
+        InconsistentPart(bound).Cast<BoundFunctionExpression>();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+        ERR_MSG(kRefusal, " Function \"", part.Function().GetName(),
+                "\" is not immutable."));
     }
     if (DependsOnSession()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
@@ -590,9 +587,8 @@ void CheckBody(Binder& binder, const CatalogView& view,
   own->Create(function);
   auto body = PlainBody(definition, definition.body);
   const auto gives = WhatGives(definition, body);
-  const auto bound = InBody(function, [&] {
-    return BindIfTyped(*own, function, std::move(body));
-  });
+  const auto bound = InBody(
+    function, [&] { return BindIfTyped(*own, function, std::move(body)); });
   if (bound) {
     CheckResult(binder.context, definition, bound->types, gives);
   }
@@ -602,8 +598,9 @@ std::vector<LogicalType> BindAgain(ClientContext& context,
                                    const Object& object) {
   const auto binder = Binder::CreateBinder(context);
   binder->Scope().unchecked = true;
+  binder->FollowTypes();
   if (object.header.kind == Kind::View) {
-    auto types = binder->BindQueryOf(object).types;
+    auto types = binder->TypesOfView(object);
     absl::c_transform(types, types.begin(), WithoutRemoteName);
     return types;
   }
@@ -619,8 +616,8 @@ std::vector<LogicalType> BindAgain(ClientContext& context,
   binder->Enter(binder->ScopeOf(object));
   auto body = PlainBody(function, function.body);
   const auto gives = WhatGives(function, body);
-  const auto bound = InBody(
-    object, [&] { return binder->BindBody(object, std::move(body)); });
+  const auto bound =
+    InBody(object, [&] { return binder->BindBody(object, std::move(body)); });
   CheckResult(context, function, bound.types, gives);
   return {};
 }
@@ -672,8 +669,8 @@ void EnterUnchecked(Binder& binder) {
   const auto& names = binder.GetLookup();
   auto acting = names.ActsAs();
   acting.lookups = &sdb::catalog::RoleAccess::System();
-  auto& scope = binder.NewBodyScope(
-    {binder.context, binder.View(), names.Scope(), acting});
+  auto& scope =
+    binder.NewBodyScope({binder.context, binder.View(), names.Scope(), acting});
   scope.unchecked = true;
   binder.Enter(scope);
 }

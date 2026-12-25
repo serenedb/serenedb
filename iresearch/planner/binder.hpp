@@ -385,6 +385,7 @@ struct GlobalBinderState {
     return scopes.emplace_back(std::move(lookup));
   }
 
+  bool follows_types = false;
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
@@ -501,6 +502,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void Record(DefinitionRecorder& recorder) {
     global_binder_state->recorder = recorder;
   }
+  void FollowTypes() { global_binder_state->follows_types = true; }
   void Create(const sdb::catalog::Object& object) {
     global_binder_state->created = &object;
   }
@@ -613,7 +615,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::Object* ViewAt(TableIndex index) const;
   BoundStatement BindBody(const sdb::catalog::Object& function,
                           RoutineBody body);
-  BoundStatement BindQueryOf(const sdb::catalog::Object& view);
+  std::vector<LogicalType> TypesOfView(const sdb::catalog::Object& view);
   void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
                    const SeenRelation& rows, uint32_t node);
   std::unique_ptr<TableRef> ReaderFor(const FileRef& file);

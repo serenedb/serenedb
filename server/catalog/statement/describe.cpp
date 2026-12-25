@@ -180,9 +180,6 @@ std::string DescribeDefinition(const Lookup& names, const Object& dependent,
   const auto kind = dependent.header.kind;
   const bool has_parts = kind == Kind::Table || kind == Kind::Type;
   const auto described = Describe(names, dependent, has_parts ? part : 0);
-  if (kind == Kind::View) {
-    return absl::StrCat("rule _RETURN on ", described);
-  }
   const auto* table = dependent.If<TableDefinition>();
   const auto* column = table ? ColumnOf(*table, part) : nullptr;
   return column && column->content == Column::Content::Default

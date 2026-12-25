@@ -121,7 +121,6 @@ class RoleGraph final : public RoleAccesses {
             std::span<const Object* const> databases);
 
   std::vector<Oid> Inherited(Oid role, Oid database = 0) const;
-  Oid BestAdmin(Oid member, Oid role) const;
 
  private:
   std::vector<RoleEdge> _edges;

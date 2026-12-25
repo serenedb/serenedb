@@ -31,10 +31,13 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
+#include "catalog/builtin.h"
 #include "catalog/names.h"
 #include "catalog/rights.h"
+#include "catalog/role_walk.h"
 #include "catalog/statement/alter.h"
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
@@ -58,15 +61,79 @@ struct Granted {
 
 std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
   std::vector<Granted> granted;
-  const auto view = change.After();
-  view.Stored().ForEachIn(
-    0, NameSet::Memberships, [&](std::string_view, const ObjectPtr& object) {
-      const auto& membership = object->As<MembershipDefinition>();
-      if (membership.role == role) {
-        granted.emplace_back(object.get(), &membership);
+  const auto add = [&](const Object& object) {
+    const auto& membership = object.As<MembershipDefinition>();
+    if (membership.role == role) {
+      granted.emplace_back(&object, &membership);
+    }
+  };
+  change.View().Stored().ForEachReference(
+    role, Kind::Membership, [&](const ReferenceKey& key) {
+      if (const auto* object = change.Find(key.object)) {
+        add(*object);
       }
     });
+  change.ForEachNew(Kind::Membership, add);
   return granted;
+}
+
+std::vector<const MembershipDefinition*> MembershipsOf(const Change& change,
+                                                       Oid member) {
+  std::vector<const MembershipDefinition*> memberships;
+  const auto add = [&](const Object& object) {
+    const auto& membership = object.As<MembershipDefinition>();
+    if (membership.member == member) {
+      memberships.push_back(&membership);
+    }
+  };
+  const auto add_referring = [&](const ReferenceKey& key) {
+    if (const auto* object = change.Find(key.object)) {
+      add(*object);
+    }
+  };
+  Builtins::Get().Version().ForEachReference(member, Kind::Membership,
+                                             add_referring);
+  change.View().Stored().ForEachReference(member, Kind::Membership,
+                                          add_referring);
+  change.ForEachNew(Kind::Membership, add);
+  absl::c_sort(memberships, [](const auto* a, const auto* b) {
+    return std::tie(a->role, a->grantor) < std::tie(b->role, b->grantor);
+  });
+  return memberships;
+}
+
+bool BelongsTo(const Change& change, Oid role, Oid other) {
+  RoleWalk walk;
+  return absl::c_linear_search(
+    walk.From(role,
+              [&](Oid member, const auto& reach) {
+                for (const auto* membership : MembershipsOf(change, member)) {
+                  reach(membership->role);
+                }
+              }),
+    other);
+}
+
+Oid BestAdmin(const Change& change, Oid member, Oid role) {
+  if (member == role) {
+    return 0;
+  }
+  RoleWalk walk;
+  const auto inherited =
+    walk.From(member, [&](Oid current, const auto& reach) {
+      for (const auto* membership : MembershipsOf(change, current)) {
+        if (membership->inherit_option) {
+          reach(membership->role);
+        }
+      }
+    });
+  const auto admin = absl::c_find_if(inherited, [&](Oid current) {
+    return absl::c_any_of(
+      MembershipsOf(change, current), [&](const auto* membership) {
+        return membership->role == role && membership->admin_option;
+      });
+  });
+  return admin == inherited.end() ? 0 : *admin;
 }
 
 enum class RevokePlan : uint8_t {
@@ -204,9 +271,7 @@ void RevokeMembership(Change& change, const MembershipChange& membership) {
 void GrantMembership(Change& change, const MembershipChange& membership) {
   const auto role = membership.role.header.oid;
   const auto member = membership.member.header.oid;
-  const auto after = change.After();
-  const auto* access = after.Stored().Roles().Find(role);
-  if (role == member || (access && access->BelongsTo(member))) {
+  if (BelongsTo(change, role, member)) {
     ThrowMemberOf(membership.role.header.name, membership.member.header.name);
   }
   const auto granted = MembershipsIn(change, role);
@@ -605,13 +670,11 @@ void DropRoles(Change& change, std::span<const Object* const> roles,
 Oid GrantorOfMembership(const Change& change, const Object& role,
                         const Object* granted_by, bool revoke) {
   const auto& caller = change.Role();
-  const auto after = change.After();
-  const auto& graph = after.Stored().Roles();
   if (!granted_by) {
     if (caller.superuser) {
       return kBootstrapRole;
     }
-    const auto admin = graph.BestAdmin(caller.role, role.header.oid);
+    const auto admin = BestAdmin(change, caller.role, role.header.oid);
     if (admin == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
                       ERR_MSG("no possible grantors"));
@@ -635,7 +698,7 @@ Oid GrantorOfMembership(const Change& change, const Object& role,
   }
   const auto grantor = granted_by->header.oid;
   if (!revoke && grantor != kBootstrapRole &&
-      graph.BestAdmin(grantor, role.header.oid) != grantor) {
+      BestAdmin(change, grantor, role.header.oid) != grantor) {
     ThrowDenied(
       absl::StrCat("permission denied to grant privileges as role \"", name,
                    "\""),

@@ -23,13 +23,13 @@
 #include <absl/container/btree_map.h>
 
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iterator>
 #include <limits>
 #include <ranges>
 #include <utility>
 
 #include "catalog/definition.h"
+#include "catalog/role_walk.h"
 
 namespace sdb::catalog {
 namespace {
@@ -100,27 +100,6 @@ class ListBuilder {
   std::vector<size_t> _ends;
 };
 
-class Walk {
- public:
-  template<typename Next>
-  std::span<const Oid> From(Oid role, Next&& next) {
-    _reached.assign(1, role);
-    _seen.clear();
-    for (size_t i = 0; i != _reached.size(); ++i) {
-      next(_reached[i], [&](Oid other) {
-        if (other != role && _seen.insert(other).second) {
-          _reached.push_back(other);
-        }
-      });
-    }
-    return _reached;
-  }
-
- private:
-  std::vector<Oid> _reached;
-  irs::containers::FlatHashSet<Oid> _seen;
-};
-
 std::span<const RoleEdge> EdgesOf(std::span<const RoleEdge> edges,
                                   Oid member) noexcept {
   const auto [first, last] = absl::c_equal_range(
@@ -129,7 +108,7 @@ std::span<const RoleEdge> EdgesOf(std::span<const RoleEdge> edges,
   return {first, last};
 }
 
-std::span<const Oid> Reached(Walk& walk, std::span<const RoleEdge> edges,
+std::span<const Oid> Reached(RoleWalk& walk, std::span<const RoleEdge> edges,
                              Oid owner, Oid role, bool RoleEdge::* option) {
   return walk.From(role, [&](Oid member, const auto& reach) {
     for (const auto& edge : EdgesOf(edges, member)) {
@@ -146,7 +125,7 @@ std::span<const Oid> Reached(Walk& walk, std::span<const RoleEdge> edges,
 RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
                 std::span<const RoleEdge> edges, Oid owner) {
   ListBuilder builder{roles.size()};
-  Walk walk;
+  RoleWalk walk;
   std::vector<Oid> administered;
   for (const auto role : roles) {
     const auto own = options.at(role);
@@ -315,7 +294,7 @@ RoleGraph::RoleGraph(std::span<const Object* const> roles,
   }
   absl::c_sort(members);
   irs::containers::FlatHashMap<Oid, const RoleList*> by_owner;
-  Walk walk;
+  RoleWalk walk;
   for (const auto* database : databases) {
     const auto owner = database->header.owner;
     auto& of_owner = by_owner[owner];
@@ -345,25 +324,9 @@ RoleGraph::RoleGraph(std::span<const Object* const> roles,
 std::vector<Oid> RoleGraph::Inherited(Oid role, Oid database) const {
   const auto it = in_databases.find(database);
   const auto owner = it == in_databases.end() ? 0 : it->second.owner;
-  Walk walk;
+  RoleWalk walk;
   return {std::from_range,
           Reached(walk, _edges, owner, role, &RoleEdge::inherit)};
-}
-
-Oid RoleGraph::BestAdmin(Oid member, Oid role) const {
-  if (member == role) {
-    return 0;
-  }
-  Walk walk;
-  for (const auto current :
-       Reached(walk, _edges, 0, member, &RoleEdge::inherit)) {
-    if (absl::c_any_of(EdgesOf(_edges, current), [&](const RoleEdge& edge) {
-          return edge.role == role && edge.admin;
-        })) {
-      return current;
-    }
-  }
-  return 0;
 }
 
 }  // namespace sdb::catalog

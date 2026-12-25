@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -60,6 +61,16 @@ class Change final {
   const Object* Find(Oid oid) const;
   const Object& Get(Oid oid) const;
   CatalogView After() const;
+  template<typename Each>
+  void ForEachNew(Kind kind, Each&& each) const {
+    for (const auto& operation : _operations) {
+      const auto* put = std::get_if<catalog::Put>(&operation);
+      if (put && put->object->header.kind == kind &&
+          !View().Find(put->object->header.oid)) {
+        each(*put->object);
+      }
+    }
+  }
 
   const Object& PutNamed(Object object);
   void Begin(Object object);

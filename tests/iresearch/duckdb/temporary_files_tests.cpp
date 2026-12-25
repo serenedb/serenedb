@@ -223,6 +223,29 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   reject({size, header, allocation - 1});
 }
 
+TEST_F(TemporaryFilesTest, WriteWithoutADirectoryNamesTheSetting) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto pinned =
+    buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
+  buffer_manager.SetTemporaryDirectory("");
+  try {
+    buffer_manager.WriteTemporaryBuffer(
+      duckdb::QueryContext{}, duckdb::MemoryTag::IN_MEMORY_TABLE,
+      pinned.GetBlockHandle()->BlockId(), pinned.GetFileBuffer(),
+      duckdb::optional_idx{});
+    FAIL() << "wrote a buffer without a temporary directory";
+  } catch (const duckdb::InvalidInputException& error) {
+    const std::string_view message = error.what();
+    EXPECT_TRUE(
+      absl::StrContains(message, "no temporary directory is specified"))
+      << message;
+    EXPECT_TRUE(absl::StrContains(message, "temp_directory='/path/to/tmp.tmp'"))
+      << message;
+  }
+  EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
+}
+
 TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
   auto db = OpenDatabase(test_dir());
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);

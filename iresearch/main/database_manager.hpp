@@ -50,9 +50,6 @@ public:
 	}
 	//! Initializes the system catalog of the attached SYSTEM_DATABASE.
 	void InitializeSystemCatalog();
-	bool CaseSensitiveNames() const {
-		return case_sensitive_names;
-	}
 	//! Get an attached database by its name
 	optional_ptr<AttachedDatabase> GetDatabase(ClientContext &context, const Identifier &name);
 	std::shared_ptr<AttachedDatabase> GetDatabase(const Identifier &name);
@@ -148,7 +145,6 @@ private:
 	DatabaseInstance &db;
 	//! The system database is a special database that holds system entries (e.g. functions)
 	std::shared_ptr<AttachedDatabase> system;
-	bool case_sensitive_names;
 	//! Lock for databases
 	absl::Mutex databases_lock;
 	//! The set of attached databases

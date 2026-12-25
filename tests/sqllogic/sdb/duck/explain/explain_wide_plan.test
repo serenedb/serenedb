@@ -6,7 +6,7 @@ hash-threshold 1
 # description: A plan whose text grows with the square of its depth renders in time linear in that text
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI'

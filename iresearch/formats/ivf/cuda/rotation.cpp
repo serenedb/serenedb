@@ -24,6 +24,7 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/vector/size.hpp"
 
 namespace irs::cuda {
@@ -64,6 +65,9 @@ HostRotation::HostRotation(uint32_t d, const float* matrix)
                                   "allocating rotated vectors")} {}
 
 const float* HostRotation::Apply(size_t n, const float* rows) {
+  SDB_IF_FAILURE("irs::cuda::HostRotation::Apply") {
+    throw CudaException{"rotating vectors: intentional debug error"};
+  }
   _rotated.resize(n * _d);
   for (size_t off = 0; off < n;) {
     const auto count =

@@ -59,7 +59,7 @@ static bool StringEnumCast(Vector &source, Vector &result, idx_t count, CastPara
 template <class FORM>
 struct VectorTextParseOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
 		if (TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output).Ok())
 		    [[likely]] {

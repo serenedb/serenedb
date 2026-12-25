@@ -46,6 +46,7 @@ std::unique_ptr<Expression> OrderBinder::CreateExtraReference(std::unique_ptr<Pa
 		throw InternalException("CreateExtraReference called without extra_list");
 	}
 	bind_state.projection_map[*expr] = extra_list->size();
+	bind_state.AddWindowKeyTarget(*expr);
 	auto result = CreateProjectionReference(*expr, extra_list->size());
 	extra_list->push_back(std::move(expr));
 	return result;

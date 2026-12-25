@@ -282,6 +282,7 @@ struct GlobalBinderState {
 	idx_t shared_macro_arguments = 0;
 	identifier_map_t<BoundMacroArgument> bound_macro_arguments;
 	std::vector<MacroParameterReference> macro_parameters;
+	absl::flat_hash_map<std::tuple<uint32_t, uint32_t, uint32_t>, uint32_t> macro_places;
 	idx_t macro_type_probing = 0;
 	idx_t relation_references = 0;
 	PrivilegeCheck relation_check;

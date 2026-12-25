@@ -535,11 +535,10 @@ QUERY PLAN
 PROJECTION (est=43233) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), #3
   ORDER_BY (est=43233) Order By: k ASC
     HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2), arg_min_null(#4, #2)
-      PROJECTION (est=100000) Projections: k, #1, #5, #2, #3
-        PROJECTION (est=100000) Projections: #0, #1, #2, #3, #4, create_sort_key(a, 'DESC NULLS LAST', #4, 'ASC NULLS LAST')
-          PROJECTION (est=100000) Projections: CAST(#0 AS USMALLINT), CAST(#1 AS UTINYINT), __internal_compress_string_uinteger(#3), #4, CAST(#5 AS TINYINT)
-            PROJECTION (est=100000) Projections: k, #1, true, #2, #3, #4
-              IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, t, n
+      PROJECTION (est=100000) Projections: k, #1, create_sort_key(a, 'DESC NULLS LAST', #4, 'ASC NULLS LAST'), #2, #3
+        PROJECTION (est=100000) Projections: CAST(#0 AS USMALLINT), CAST(#1 AS UTINYINT), __internal_compress_string_uinteger(#3), #4, CAST(#5 AS TINYINT)
+          PROJECTION (est=100000) Projections: k, #1, true, #2, #3, #4
+            IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, t, n
 
 
 statement ok

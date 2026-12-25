@@ -556,5 +556,23 @@ m	v
 1	small
 
 
+query
+SELECT k, sk = create_sort_key(a, 'ASC NULLS LAST') AS same, a FROM (SELECT DISTINCT ON (k) k, create_sort_key(a, 'ASC NULLS LAST') AS sk, a FROM narrow_keys ORDER BY k, sk) q ORDER BY k;
+----
+k	same	a
+1	t	-7
+2	t	3
+3	t	NULL
+
+
+query
+SELECT k, sk = create_sort_key(k, 'ASC NULLS LAST') AS same FROM (SELECT DISTINCT ON (k) k, create_sort_key(k, 'ASC NULLS LAST') AS sk FROM narrow_keys ORDER BY k, sk) q ORDER BY k;
+----
+k	same
+1	t
+2	t
+3	t
+
+
 statement ok
 DROP TABLE narrow_keys;

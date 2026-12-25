@@ -14,8 +14,6 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 static optional_ptr<PhysicalTableScan> FindUnfilteredScan(PhysicalOperator &plan) {
@@ -120,9 +118,7 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 	}
 	case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
 		auto &aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
-		const auto group_bits = absl::c_accumulate(aggregate.required_bits, idx_t(0));
-		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit) ||
-		    (group_bits < 64 && (idx_t(1) << group_bits) < limit)) {
+		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit) || aggregate.max_groups < limit) {
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);

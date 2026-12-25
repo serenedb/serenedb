@@ -88,6 +88,7 @@ public:
 	std::vector<Value> group_minima;
 	//! The number of bits we need to completely cover each of the groups
 	std::vector<idx_t> required_bits;
+	idx_t max_groups = 0;
 	GroupLimit group_limit;
 
 	reference_map_t<const Expression, size_t> filter_indexes;

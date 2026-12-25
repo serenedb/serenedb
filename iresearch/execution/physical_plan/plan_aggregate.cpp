@@ -123,11 +123,13 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(ClientContext &context,
 	return true;
 }
 
-static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate &op, std::vector<idx_t> &bits_per_group) {
+static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate &op, std::vector<idx_t> &bits_per_group,
+                                       idx_t &max_groups) {
 	if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
 		return false;
 	}
 	idx_t perfect_hash_bits = 0;
+	max_groups = 1;
 	const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
 	for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {
 		auto &group = op.groups[group_idx];
@@ -219,6 +221,7 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 			// too many bits for perfect hash
 			return false;
 		}
+		max_groups *= stats->CanHaveNull() ? range : range - 1;
 	}
 	for (auto &expression : op.expressions) {
 		auto &aggregate = expression->Cast<BoundAggregateExpression>();
@@ -244,11 +247,10 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 	return true;
 }
 
-static bool HoldsFewGroups(const std::vector<idx_t> &required_bits, idx_t kept_groups) {
+static bool HoldsFewGroups(const std::vector<idx_t> &required_bits, idx_t max_groups, idx_t kept_groups) {
 	static constexpr idx_t MAX_SMALL_TABLE_BITS = 8;
-	static constexpr idx_t MIN_GROUPS_PER_KEPT_GROUP = 4;
-	const auto table_bits = absl::c_accumulate(required_bits, idx_t(0));
-	return table_bits <= MAX_SMALL_TABLE_BITS || kept_groups > (idx_t(1) << table_bits) / MIN_GROUPS_PER_KEPT_GROUP;
+	return absl::c_accumulate(required_bits, idx_t(0)) <= MAX_SMALL_TABLE_BITS ||
+	       kept_groups > max_groups / GroupLimit::MIN_GROUPS_PER_KEPT_GROUP;
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
@@ -292,6 +294,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 	// use a partitioned or perfect hash aggregate if possible
 	std::vector<column_t> partition_columns;
 	std::vector<idx_t> required_bits;
+	idx_t max_groups;
 	const bool drops_groups = op.group_limit.drops_most_groups;
 	const bool filters_scan = drops_groups && op.group_limit.filter;
 	if (!filters_scan && can_use_simple_aggregation &&
@@ -303,12 +306,15 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	if (!(drops_groups && op.removes_duplicates) && CanUsePerfectHashAggregate(context, op, required_bits) &&
-	    (!drops_groups || filters_scan || HoldsFewGroups(required_bits, op.group_limit.filter_groups))) {
+	if (!(drops_groups && op.removes_duplicates) &&
+	    CanUsePerfectHashAggregate(context, op, required_bits, max_groups) &&
+	    (!drops_groups || filters_scan || HoldsFewGroups(required_bits, max_groups, op.group_limit.filter_groups))) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),
 		                                                    std::move(required_bits), op.estimated_cardinality);
-		group_by.Cast<PhysicalPerfectHashAggregate>().LimitGroups(std::move(op.group_limit));
+		auto &perfect = group_by.Cast<PhysicalPerfectHashAggregate>();
+		perfect.max_groups = max_groups;
+		perfect.LimitGroups(std::move(op.group_limit));
 		group_by.children.push_back(plan);
 		return group_by;
 	}

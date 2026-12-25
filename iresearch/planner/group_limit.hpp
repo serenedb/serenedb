@@ -17,6 +17,8 @@
 namespace duckdb {
 
 struct GroupLimit {
+	static constexpr idx_t MIN_GROUPS_PER_KEPT_GROUP = 4;
+
 	optional_idx limit;
 	std::vector<idx_t> columns;
 	std::vector<OrderModifiers> order;

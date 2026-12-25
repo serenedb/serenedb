@@ -78,55 +78,22 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate &aggregate) {
 		}
 		children[1] = sort_key->second->Copy();
 	}
-	for (auto &sort_key : sort_keys) {
-		projection.expressions[sort_key.first.column_index] =
-		    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
-		statistics_map.erase(sort_key.first);
-	}
-	projection.ResolveOwnTypes();
-}
-
-void CompressedMaterialization::ComputeSortKeysOnce(LogicalAggregate &aggregate) {
-	auto &child = aggregate.children[0];
-	child->ResolveOperatorTypes();
-	const auto bindings = child->GetColumnBindings();
-	const auto table_index = optimizer.binder.GenerateTableIndex();
-	std::vector<std::unique_ptr<Expression>> projections;
-	ColumnBindingReplacer replacer;
-	for (idx_t i = 0; i < bindings.size(); i++) {
-		projections.push_back(std::make_unique<BoundColumnRefExpression>(child->types[i], bindings[i]));
-		const ColumnBinding result(table_index, ProjectionIndex(i));
-		replacer.replacement_bindings.emplace_back(bindings[i], result);
-		const auto stats = statistics_map.find(bindings[i]);
-		if (stats != statistics_map.end() && stats->second) {
-			statistics_map[result] = stats->second->ToUnique();
-		}
-	}
+	column_binding_set_t still_read;
 	for (auto &group : aggregate.groups) {
-		replacer.VisitExpression(&group);
+		GetReferencedBindings(*group, still_read);
 	}
 	for (auto &expression : aggregate.expressions) {
-		for (auto &input : expression->Cast<BoundAggregateExpression>().GetChildrenMutable()) {
-			if (!IsSortKey(*input)) {
-				replacer.VisitExpression(&input);
-				continue;
-			}
-			const auto type = input->GetReturnType();
-			auto column =
-			    absl::c_find_if(projections, [&](const auto &projected) { return projected->Equals(*input); });
-			if (column == projections.end()) {
-				projections.push_back(std::move(input));
-				column = std::prev(projections.end());
-			}
-			input = std::make_unique<BoundColumnRefExpression>(
-			    type, ColumnBinding(table_index, ProjectionIndex(NumericCast<idx_t>(column - projections.begin()))));
+		GetReferencedBindings(*expression, still_read);
+	}
+	for (auto &[binding, sort_key] : sort_keys) {
+		if (!still_read.contains(binding)) {
+			projection.expressions[binding.column_index] =
+			    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
+			statistics_map.erase(binding);
 		}
 	}
-	auto projection = std::make_unique<LogicalProjection>(table_index, std::move(projections));
-	projection->SetEstimatedCardinality(child->EstimateCardinality(context));
-	projection->children.push_back(std::move(child));
-	projection->ResolveOwnTypes();
-	child = std::move(projection);
+
+	projection.ResolveOwnTypes();
 }
 
 bool CompressedMaterialization::CompressOrderedDistinct(std::unique_ptr<LogicalOperator> &op) {
@@ -198,7 +165,6 @@ bool CompressedMaterialization::CompressOrderedDistinct(std::unique_ptr<LogicalO
 		}
 	}
 	if (compressed.empty()) {
-		ComputeSortKeysOnce(aggregate);
 		return true;
 	}
 
@@ -279,7 +245,6 @@ bool CompressedMaterialization::CompressOrderedDistinct(std::unique_ptr<LogicalO
 		expression->SetAlias(std::move(alias));
 	}
 	aggregate.children[0] = std::move(projection);
-	ComputeSortKeysOnce(aggregate);
 	CreateDecompressProjection(op, info);
 	return true;
 }

@@ -192,13 +192,6 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_
 std::shared_ptr<LogStorage> LogManager::CreateLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
 	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 
-	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
-		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
-		}
-	}
-
 	if (storage_name_to_lower == LogConfig::IN_MEMORY_STORAGE_NAME) {
 		return std::make_shared<InMemoryLogStorage>(db);
 	}

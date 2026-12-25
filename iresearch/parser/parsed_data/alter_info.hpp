@@ -144,7 +144,7 @@ public:
 	}
 	std::string ToString() const override {
 		return RenameEntryToString(this->GetCatalogType(),
-		                           this->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+		                           this->GetQualifiedName().ToString(),
 		                           this->if_not_found, new_name);
 	}
 

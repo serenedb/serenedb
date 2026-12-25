@@ -28,6 +28,8 @@
 #include "iresearch/icu/icu-helpers.hpp"
 
 #include <absl/algorithm/container.h>
+#include <algorithm>
+#include <numeric>
 
 namespace duckdb {
 
@@ -79,15 +81,17 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		offset_max_input = limit - std::max<int64_t>(fixed_offset, 0);
 		resolve_min_wall = -limit + std::max<int64_t>(fixed_offset, 0);
 		resolve_max_wall = limit + std::min<int64_t>(fixed_offset, 0);
+		fixed_min_day = -DateTrunc::FloorDiv(-resolve_min_wall, Interval::MICROS_PER_DAY);
+		fixed_max_day = DateTrunc::FloorDiv(resolve_max_wall, Interval::MICROS_PER_DAY);
 		hour_bucket_first_day = fixed_offset % Interval::MICROS_PER_HOUR == 0 ? 0 : DateTruncTable::DAY_COUNT;
 		minute_bucket_first_day = fixed_offset % Interval::MICROS_PER_MINUTE == 0 ? 0 : DateTruncTable::DAY_COUNT;
 		day_bucket_first_day = 0;
 		return;
 	}
 
-	const int64_t begin_ms = (int64_t(DateTruncTable::FIRST_DAY) - 2) * MSECS_PER_DAY;
 	const int64_t end_ms = (int64_t(DateTruncTable::FIRST_DAY) + DateTruncTable::DAY_COUNT + 2) * MSECS_PER_DAY;
-	tz.GetOffset(begin_ms, raw_offset, dst_offset);
+	int64_t base = transition.time - 1;
+	tz.GetOffset(base, raw_offset, dst_offset);
 	int32_t current = 0;
 	if (!OffsetSeconds(raw_offset + dst_offset, current)) {
 		valid = false;
@@ -98,9 +102,7 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 	walls.resize(UnsafeNumericCast<idx_t>(DateTruncTable::DAY_COUNT));
 	int64_t next_instant = 0;
 	int64_t next_wall = 0;
-	int64_t base = begin_ms;
-	bool inclusive = true;
-	while (tz.GetNextTransition(base, inclusive, transition)) {
+	while (tz.GetNextTransition(base, false, transition)) {
 		const auto millis = transition.time;
 		if (millis >= end_ms) {
 			break;
@@ -112,6 +114,7 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		}
 		const int64_t micros = millis * Interval::MICROS_PER_MSEC;
 		const ZoneDay day {micros, current, after};
+		transitions.push_back(day);
 		const auto instant_day = DayOf(micros);
 		Attach(instants, next_instant, instant_day, instant_day, day);
 		const auto wall_before = DayOf(micros + int64_t(current) * Interval::MICROS_PER_SEC);
@@ -119,7 +122,6 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		Attach(walls, next_wall, std::min(wall_before, wall_after), std::max(wall_before, wall_after), day);
 		current = after;
 		base = millis;
-		inclusive = false;
 	}
 	Fill(instants, next_instant, DateTruncTable::DAY_COUNT, current);
 	Fill(walls, next_wall, DateTruncTable::DAY_COUNT, current);
@@ -160,6 +162,30 @@ bool ZoneLUT::MidnightRepeats(const ZoneDay &entry, int64_t local_day) {
 	const int64_t midnight = local_day * Interval::MICROS_PER_DAY;
 	return midnight >= entry.transition + int64_t(entry.after) * Interval::MICROS_PER_SEC &&
 	       midnight < entry.transition + int64_t(entry.before) * Interval::MICROS_PER_SEC;
+}
+
+ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
+	if (fixed) {
+		return {fixed_offset, fixed_offset, fixed_offset, 0};
+	}
+	auto next = std::ranges::upper_bound(transitions, first, {}, &ZoneDay::transition);
+	const auto end = std::ranges::upper_bound(transitions, last, {}, &ZoneDay::transition);
+	if (DayIndex(last) >= DateTruncTable::DAY_COUNT) {
+		next = std::min(next, transitions.end() - std::min<ptrdiff_t>(std::ssize(transitions), 2));
+	}
+	const auto offset = int64_t(next != transitions.end() ? next->before : instants.back().after) * Interval::MICROS_PER_SEC;
+	ZoneOffsets result {offset, offset, offset, 0};
+	for (; next != end; ++next) {
+		const auto after = int64_t(next->after) * Interval::MICROS_PER_SEC;
+		result.min = std::min(result.min, after);
+		result.max = std::max(result.max, after);
+		result.step = std::gcd(result.step, after);
+		const auto past_midnight = DateTrunc::FloorMod(next->transition + after, Interval::MICROS_PER_DAY);
+		if (past_midnight <= after - int64_t(next->before) * Interval::MICROS_PER_SEC) {
+			result.late_midnight = std::max(result.late_midnight, past_midnight);
+		}
+	}
+	return result;
 }
 
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi_day) const {

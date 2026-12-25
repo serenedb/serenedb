@@ -15,7 +15,7 @@ LOAD arrow
 
 # The answers come from postgres, which sorts NULLs last
 statement ok
-PRAGMA default_null_order='NULLS LAST'
+SET default_null_order='NULLS LAST'
 
 statement ok
 CREATE SCHEMA tpcds;

@@ -28,4 +28,5 @@ ExplainableStatements <-
     UpdateStatement /
     VacuumStatement /
     SetStatement /
-    ResetStatement
+    ResetStatement /
+    VariableAssignment

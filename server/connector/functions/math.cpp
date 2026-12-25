@@ -343,7 +343,6 @@ constexpr double kRadiansPerDegree = 0.0174532925199432957692;
 constexpr double kSin30 = 0.49999999999999994;
 constexpr double kDegreesPerRadian = 57.29577951308232;
 constexpr double kDegreesPerRadianOfHalf = 57.295779513082316;
-constexpr double kAtanOne = 0.7853981633974483;
 constexpr double kTan45 = 0.9999999999999999;
 
 struct FoldedAngle {
@@ -421,10 +420,10 @@ double AsinDegrees(double x) { return InverseInDegrees(x, std::asin(x)); }
 
 double AcosDegrees(double x) { return InverseInDegrees(x, std::acos(x)); }
 
-double AtanDegrees(double x) { return std::atan(x) / kAtanOne * 45; }
+double AtanDegrees(double x) { return std::atan(x) * kDegreesPerRadian; }
 
 double Atan2Degrees(double y, double x) {
-  return std::atan2(y, x) / kAtanOne * 45;
+  return std::atan2(y, x) * kDegreesPerRadian;
 }
 
 template<double (*F)(double)>

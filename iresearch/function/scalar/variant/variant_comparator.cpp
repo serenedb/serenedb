@@ -25,9 +25,8 @@ namespace {
 // first and value second. Object keys are processed in string-sorted order so that objects that
 // only differ in key order (e.g. {'b': 10, 'a': 1} and {'a': 1, 'b': 10}) compare equal.
 //
-// Types are grouped into "ranks" the way a semi-structured system (e.g. Snowflake) groups them:
-// all integers, decimals and bignums fold into a single NUMBER rank (compared by numeric value) and
-// FLOAT/DOUBLE fold into a single REAL rank. Everything else keeps its own rank.
+// Types are grouped into "ranks": all numbers fold into a single NUMBER rank (compared by numeric
+// value). Everything else keeps its own rank.
 //
 // The produced key is byte-comparable and self-contained - it is only ever compared against other
 // variant_comparator outputs, so the byte constants below only need to be internally consistent
@@ -40,33 +39,6 @@ constexpr data_t BLOB_ESCAPE_CHARACTER = 1;
 
 data_t GetVariantTypeRank(const VariantLogicalType type_id) {
 	return static_cast<data_t>(GetVariantComparisonType(type_id));
-}
-
-template <class SINK>
-void VariantEncodeNumber(SINK &sink, const VariantNumberKey &key) {
-	// the class byte is the primary discriminator and is never complemented
-	sink.Write(key.number_class);
-	if (key.number_class == 1) {
-		// zero - the class fully describes the value
-		return;
-	}
-	const bool negative = key.number_class == 0;
-	// for negatives we complement every payload byte so that larger magnitudes sort earlier
-	auto emit = [&](data_t b) {
-		sink.Write(negative ? static_cast<data_t>(~b) : b);
-	};
-
-	// adjusted exponent (order-preserving signed encoding) orders magnitude
-	data_t exp_buffer[sizeof(int64_t)];
-	Radix::EncodeData<int64_t>(exp_buffer, key.adjusted_exponent);
-	for (idx_t i = 0; i < sizeof(int64_t); i++) {
-		emit(exp_buffer[i]);
-	}
-	// significant digits (1..10 so the 0x00 terminator is smaller than any digit -> prefix sorts first)
-	for (auto c : key.digits) {
-		emit(static_cast<data_t>((c - '0') + 1));
-	}
-	emit(0); // terminator
 }
 
 //! Sink that appends the encoded bytes of a variant value to a (growable) buffer
@@ -126,12 +98,9 @@ void EncodeVariantValue(const VariantNode &it, SINK &sink) {
 	case VariantComparisonType::BOOLEAN:
 		sink.Write(type_id == VariantLogicalType::BOOL_TRUE ? 1 : 0);
 		break;
-	// all integers, decimals and bignums fold into the NUMBER rank and compare by numeric value
+	// all numbers fold into the NUMBER rank and compare by numeric value
 	case VariantComparisonType::NUMBER:
-		VariantEncodeNumber(sink, VariantGetNumberKey(type_id, it));
-		break;
-	case VariantComparisonType::REAL:
-		VariantEncodeFixed<double>(sink, VariantGetRealValue(type_id, it));
+		VariantAppendNumberKey(type_id, it, sink.buffer);
 		break;
 	case VariantComparisonType::UUID:
 		VariantEncodeFixed<hugeint_t>(sink, it.GetData<hugeint_t>());

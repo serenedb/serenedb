@@ -4,6 +4,7 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -64,7 +65,6 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 	case_insensitive_map_t<idx_t> matches;
 	bool prefix_is_lower = StringUtil::IsLower(prefix);
 	bool prefix_is_upper = StringUtil::IsUpper(prefix);
-	auto lower_prefix = absl::AsciiStrToLower(prefix);
 	for (idx_t i = 0; i < available_suggestions.size(); i++) {
 		auto &suggestion = available_suggestions[i];
 		const int32_t BASE_SCORE = 10;
@@ -81,13 +81,8 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
-		idx_t match_score = 0;
-		if (prefix.empty()) {
-		} else if (prefix.size() < str.size()) {
-			match_score = StringUtil::SimilarityScore(str.substr(0, prefix.size()), prefix);
-		} else {
-			match_score = StringUtil::SimilarityScore(str, prefix);
-		}
+		idx_t match_score = irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower,
+		                                      std::string_view {str}.substr(0, prefix.size()), prefix);
 		auto type = available_suggestions[i].suggestion_type;
 		if (str[0] == '.') {
 			if (type == SuggestionState::SUGGEST_DIRECTORY || type == SuggestionState::SUGGEST_FILE_NAME) {
@@ -96,7 +91,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 		} else if (type == SuggestionState::SUGGEST_DIRECTORY && score > 0) {
 			score--;
 		}
-		if (!absl::StrContains(absl::AsciiStrToLower(str), lower_prefix)) {
+		if (!absl::StrContainsIgnoreCase(str, prefix)) {
 			score += SUBSTRING_PENALTY;
 		} else if (PreferCaseMatching(type) && !absl::StrContains(str, prefix)) {
 			// for types for which we prefer case matching - add a small penalty if we are not matching case
@@ -121,7 +116,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 		}
 		if (results.size() > fuzzy_suggestion_count) {
 			// after we exceed the "fuzzy_suggestion_count" we only accept exact suggestion matches
-			if (!absl::StartsWith(absl::AsciiStrToLower(result), lower_prefix)) {
+			if (!absl::StartsWithIgnoreCase(result, prefix)) {
 				break;
 			}
 		}
@@ -160,7 +155,7 @@ public:
 		return TokenType::END_OF_INPUT_AUTOCOMPLETE;
 	}
 
-	void OnLastToken(const Tokenizer &, TokenizeState state, std::string_view last_word_p, idx_t last_pos_p) override {
+	void OnLastToken(TokenizeState state, std::string_view last_word_p, idx_t last_pos_p) override {
 		if (Tokenizer::TokenizeStateToType(state) == TokenType::STRING_LITERAL) {
 			suggestions.emplace_back(SuggestionState::SUGGEST_FILE_NAME);
 		}
@@ -187,22 +182,17 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoComplete
 	auto &compiled_grammar = provider.GetCompiledGrammar();
 	std::vector<MatcherToken> tokens;
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
-	idx_t max_token_index = 0;
-	std::vector<UnicodeSpace> unicode_spaces;
-	std::vector<char> clean_sql;
-	AutoCompleteTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), tokens, suggestions);
-	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
+	AutoCompleteTokenizerBehavior behavior(sql, tokens, suggestions);
+	auto &tokenizer = compiled_grammar.GetTokenizer();
+	if (!tokenizer.TokenizeInput(behavior)) {
 		return {};
 	}
 	if (suggestions.empty()) {
 		// no suggestions found during tokenizing
 		// run the root matcher
-		auto token_iterator = TokenIterator::FromTokenizer(tokens);
-		MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-		                           IdentifierCaseMode::PRESERVE_CASE);
-		MatchState state(token_iterator, match_context);
-		compiled_grammar.ProgramMatcher().MatchParseResult(state);
+		TokenIterator token_iterator(tokens, tokenizer.literal_table);
+		RecognizeStatements(compiled_grammar.GetMatchProgram(), token_iterator, Allocator::DefaultAllocator(),
+		                    suggestions);
 	}
 	if (suggestions.empty()) {
 		return {};

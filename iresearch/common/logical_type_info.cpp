@@ -3,7 +3,6 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
@@ -15,17 +14,10 @@ namespace duckdb {
 // Extension Type Info
 //===--------------------------------------------------------------------===//
 
-static bool HasBaseOid(optional_ptr<ExtensionTypeInfo> info) {
-	return info && info->properties.contains(ExtensionTypeInfo::BASE_OID_PROPERTY);
-}
-
 bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr<ExtensionTypeInfo> rhs) {
 	// Either both are null, or both are the same, so they are equal
 	if (lhs.get() == rhs.get()) {
 		return true;
-	}
-	if (HasBaseOid(lhs) != HasBaseOid(rhs)) {
-		return false;
 	}
 	// If one is null, then we cant compare them
 	if (lhs == nullptr || rhs == nullptr) {
@@ -83,40 +75,16 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 	return true;
 }
 
-static optional_idx GetOidProperty(const LogicalType &type, const char *name) {
-	auto info = type.GetExtensionInfo();
-	if (!info) {
-		return optional_idx();
-	}
-	auto entry = info->properties.find(name);
-	if (entry == info->properties.end()) {
-		return optional_idx();
-	}
-	return entry->second.GetValue<idx_t>();
-}
-
-optional_idx ExtensionTypeInfo::GetCatalogOid(const LogicalType &type) {
-	return GetOidProperty(type, CATALOG_OID_PROPERTY);
-}
-
-optional_idx ExtensionTypeInfo::GetBaseOid(const LogicalType &type) {
-	return GetOidProperty(type, BASE_OID_PROPERTY);
-}
-
 //===--------------------------------------------------------------------===//
 // Extra Type Info
 //===--------------------------------------------------------------------===//
 LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type) noexcept : type(type) {
 }
-LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type, std::string alias) : type(type), alias(std::move(alias)) {
-}
 LogicalTypeInfo::~LogicalTypeInfo() {
 }
 
-LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo &other) : type(other.type), alias(other.alias) {
-	if (other.extension_info) {
-		extension_info = std::make_unique<ExtensionTypeInfo>(*other.extension_info);
-	}
+LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo &other) : type(other.type) {
+	other.CopyBaseInfo(*this);
 }
 
 std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
@@ -124,10 +92,13 @@ std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
 }
 
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
-	target.alias = alias;
-	if (extension_info) {
-		target.extension_info = std::make_unique<ExtensionTypeInfo>(*extension_info);
-	}
+	target.oid = oid;
+	target.array_oid = array_oid;
+	target.server = server;
+	target.is_domain = is_domain;
+	target.name = name;
+	target.base = base ? std::make_unique<const LogicalType>(*base) : nullptr;
+	target.extension_info = extension_info ? std::make_unique<ExtensionTypeInfo>(*extension_info) : nullptr;
 }
 
 //! Infos that carry no parameters that affect equality - collations do not affect equality
@@ -137,8 +108,11 @@ static bool HasNoEqualityParameters(LogicalTypeInfoType type) {
 }
 
 bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
-	if (alias != other.alias) {
+	if (oid != other.oid || server != other.server || (server != 0 && name != other.name)) {
 		return false;
+	}
+	if (!sdb::catalog::IsBuiltin(oid)) {
+		return true;
 	}
 	if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
 		return false;
@@ -253,14 +227,14 @@ std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &dese
 // Enum Type Info
 //===--------------------------------------------------------------------===//
 PhysicalType EnumTypeInfo::DictType(idx_t size) {
-	if (size <= NumericLimits<uint8_t>::Maximum()) {
+	if (size <= std::numeric_limits<uint8_t>::max()) {
 		return PhysicalType::UINT8;
-	} else if (size <= NumericLimits<uint16_t>::Maximum()) {
+	} else if (size <= std::numeric_limits<uint16_t>::max()) {
 		return PhysicalType::UINT16;
-	} else if (size <= NumericLimits<uint32_t>::Maximum()) {
+	} else if (size <= std::numeric_limits<uint32_t>::max()) {
 		return PhysicalType::UINT32;
 	} else {
-		throw InternalException(absl::StrCat("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
+		throw InternalException(absl::StrCat("Enum size must be lower than ", std::numeric_limits<uint32_t>::max()));
 	}
 }
 
@@ -329,9 +303,9 @@ string_t EnumType::GetString(const LogicalType &type, idx_t pos) {
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer) {
 	auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
-	if (values_count > NumericLimits<uint32_t>::Maximum()) {
+	if (values_count > std::numeric_limits<uint32_t>::max()) {
 		throw SerializationException("Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
-		                             static_cast<idx_t>(NumericLimits<uint32_t>::Maximum()));
+		                             static_cast<idx_t>(std::numeric_limits<uint32_t>::max()));
 	}
 	auto enum_internal_type = EnumTypeInfo::DictType(values_count);
 	switch (enum_internal_type) {
@@ -365,7 +339,7 @@ bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 
 	// Now we must check if all strings are the same
 	for (idx_t i = 0; i < dict_size; i++) {
-		if (!Equals::Operation(other_vector_ptr[i], this_vector_ptr[i])) {
+		if (other_vector_ptr[i] != this_vector_ptr[i]) {
 			return false;
 		}
 	}
@@ -380,6 +354,23 @@ void EnumTypeInfo::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(200, "values_count", dict_size);
 	serializer.WriteList(201, "values", dict_size,
 	                     [&](Serializer::List &list, idx_t i) { list.WriteElement(strings[i]); });
+}
+
+std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
+	auto result = [&] {
+		switch (DictType(dict_size)) {
+		case PhysicalType::UINT8:
+			return Cast<EnumTypeInfoTemplated<uint8_t>>().Share();
+		case PhysicalType::UINT16:
+			return Cast<EnumTypeInfoTemplated<uint16_t>>().Share();
+		case PhysicalType::UINT32:
+			return Cast<EnumTypeInfoTemplated<uint32_t>>().Share();
+		default:
+			throw InternalException("Invalid Physical Type for ENUMs");
+		}
+	}();
+	CopyBaseInfo(*result);
+	return result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -448,12 +439,12 @@ TemplateTypeInfo::TemplateTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::TEMP
 }
 
 TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
-    : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO), name(std::move(name_p)) {
+    : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO), template_name(std::move(name_p)) {
 }
 
 bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	auto &other = other_p->Cast<TemplateTypeInfo>();
-	return name == other.name;
+	return template_name == other.template_name;
 }
 
 std::unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {

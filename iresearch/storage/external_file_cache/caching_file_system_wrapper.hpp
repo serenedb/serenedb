@@ -18,7 +18,6 @@
 namespace duckdb {
 
 // Forward declaration.
-class DatabaseInstance;
 class CachingFileSystemWrapper;
 struct CachingFileHandle;
 class RemoteRowSource;
@@ -53,10 +52,7 @@ private:
 //! NOTICE: Currently only read and seek operations are supported, write operations are disabled.
 class CachingFileSystemWrapper : public FileSystem, public std::enable_shared_from_this<CachingFileSystemWrapper> {
 public:
-	DUCKDB_API CachingFileSystemWrapper(FileSystem &file_system, DatabaseInstance &db,
-	                                    CachingMode mode = CachingMode::CACHE_REMOTE_ONLY);
-	DUCKDB_API CachingFileSystemWrapper(FileSystem &file_system, optional_ptr<FileOpener> file_opener,
-	                                    CachingMode mode = CachingMode::CACHE_REMOTE_ONLY);
+	explicit CachingFileSystemWrapper(FileSystem &file_system, CachingMode mode = CachingMode::CACHE_REMOTE_ONLY);
 	DUCKDB_API ~CachingFileSystemWrapper() override;
 
 	DUCKDB_API std::string GetName() const override;
@@ -135,10 +131,6 @@ public:
 	                                                     bool write) override;
 	DUCKDB_API optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
 	                                                                      const std::string &path) override;
-
-	DUCKDB_API void SetDisabledFileSystems(const std::vector<std::string> &names) override;
-	DUCKDB_API bool SubSystemIsDisabled(const std::string &name) override;
-	DUCKDB_API bool IsDisabledForPath(const std::string &path) override;
 
 protected:
 	DUCKDB_API std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,

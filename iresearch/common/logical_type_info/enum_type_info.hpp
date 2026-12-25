@@ -11,7 +11,30 @@ namespace duckdb {
 template <class T>
 struct EnumTypeInfoTemplated : public EnumTypeInfo {
 	explicit EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p)
-	    : EnumTypeInfoTemplated(values_insert_order_p, size_p, BuildValues(values_insert_order_p, size_p)) {
+	    : EnumTypeInfo(values_insert_order_p, size_p) {
+		D_ASSERT(values_insert_order_p.GetType().InternalType() == PhysicalType::VARCHAR);
+
+		UnifiedVectorFormat vdata;
+		values_insert_order.ToUnifiedFormat(vdata);
+
+		auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
+		auto positions = std::make_shared<string_map_t<T>>();
+		positions->reserve(size_p);
+		for (idx_t i = 0; i < size_p; i++) {
+			auto idx = vdata.sel->get_index(i);
+			if (!vdata.validity.RowIsValid(idx)) {
+				throw InternalException("Attempted to create ENUM type with NULL value");
+			}
+			if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
+				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
+				                            data[idx].AsView());
+			}
+		}
+		values = std::move(positions);
+	}
+
+	std::unique_ptr<LogicalTypeInfo> Share() const {
+		return std::unique_ptr<LogicalTypeInfo>(new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
 	}
 
 	static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
@@ -32,12 +55,6 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
 	}
 
-	std::unique_ptr<LogicalTypeInfo> Copy() const override {
-		std::unique_ptr<LogicalTypeInfo> result(new EnumTypeInfoTemplated(values_insert_order, GetDictSize(), values));
-		CopyBaseInfo(*result);
-		return result;
-	}
-
 	const string_map_t<T> &GetValues() const {
 		return *values;
 	}
@@ -46,34 +63,12 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 	EnumTypeInfoTemplated &operator=(const EnumTypeInfoTemplated &) = delete;
 
 private:
-	using SharedValues = std::shared_ptr<const string_map_t<T>>;
-
-	EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p, SharedValues values_p)
+	EnumTypeInfoTemplated(const Vector &values_insert_order_p, idx_t size_p,
+	                      std::shared_ptr<const string_map_t<T>> values_p)
 	    : EnumTypeInfo(values_insert_order_p, size_p), values(std::move(values_p)) {
 	}
 
-	static SharedValues BuildValues(const Vector &values_insert_order, idx_t size) {
-		D_ASSERT(values_insert_order.GetType().InternalType() == PhysicalType::VARCHAR);
-
-		UnifiedVectorFormat vdata;
-		values_insert_order.ToUnifiedFormat(vdata);
-
-		auto result = std::make_shared<string_map_t<T>>();
-		auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
-		for (idx_t i = 0; i < size; i++) {
-			auto idx = vdata.sel->get_index(i);
-			if (!vdata.validity.RowIsValid(idx)) {
-				throw InternalException("Attempted to create ENUM type with NULL value");
-			}
-			if (!result->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
-				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].AsView());
-			}
-		}
-		return result;
-	}
-
-	SharedValues values;
+	std::shared_ptr<const string_map_t<T>> values;
 };
 
 } // namespace duckdb

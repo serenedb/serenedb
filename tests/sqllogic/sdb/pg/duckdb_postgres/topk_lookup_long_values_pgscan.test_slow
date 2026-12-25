@@ -45,6 +45,9 @@ count	count
 10	10
 
 statement ok
+DROP VIEW tkpg_v;
+
+statement ok
 DROP SCHEMA tkpg_${__DATABASE__}.tkpg CASCADE;
 
 statement ok

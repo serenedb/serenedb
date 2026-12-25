@@ -7,7 +7,7 @@
 
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -18,7 +18,6 @@
 #include <cstdlib>
 
 namespace duckdb_shell {
-
 namespace {
 
 //! Maps the renderer-agnostic TreeRenderType categories onto the shell's highlight elements.
@@ -172,7 +171,7 @@ bool RenderExpandedQueryTree(ShellState &state) {
 		return false;
 	}
 	// force the renderer to expand every operator for this render (disable timing-based folding)
-	auto &settings = duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings;
+	auto &settings = context.config.profiling_renderer_settings;
 	auto saved_settings = settings;
 	settings["expand_all"] = duckdb::Value::BOOLEAN(true);
 
@@ -239,32 +238,15 @@ static std::string WriteProfileAndOpen(ShellState &state, const std::string &htm
 //! extension (and a catalog query), so it lives in the CLI rather than in core's HTMLTreeRenderer.
 class ShellHTMLTreeRenderer : public duckdb::HTMLTreeRenderer {
 protected:
-	std::string FormatSQL(const std::string &sql) override {
-		auto &state = ShellState::Get();
-		if (sql.empty() || !state.conn) {
+	std::string FormatSQL(const std::string &sql) final {
+		if (sql.empty()) {
 			return sql;
 		}
-		auto &context = *state.conn->context;
-		try {
-			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare("SELECT sdb_format_sql($1)");
-			if (!prepared || prepared->HasError()) {
-				return sql;
-			}
-			std::vector<duckdb::Value> params;
-			params.emplace_back(sql);
-			auto result = prepared->Execute(params);
-			if (!result || result->HasError()) {
-				return sql;
-			}
-			auto chunk = result->Fetch();
-			if (!chunk || chunk->size() == 0 || chunk->GetValue(0, 0).IsNull()) {
-				return sql;
-			}
-			return chunk->GetValue(0, 0).ToString();
-		} catch (const std::exception &) {
-			return sql;
-		}
+		duckdb::Connection connection;
+		std::string formatted;
+		const auto result = ShellState::Get().ExecuteSQLSingleValue(
+		    connection, absl::StrCat("SELECT sdb_format_sql(", SQLString::ToString(sql), ")"), formatted);
+		return result == ExecuteSQLSingleValueResult::SUCCESS ? formatted : sql;
 	}
 };
 
@@ -344,23 +326,22 @@ bool OpenProfileInBrowser(ShellState &state) {
 
 } // namespace duckdb_shell
 
-std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(duckdb::ClientContext &context,
-                                                                   const std::string &name) {
-	if (!duckdb_shell::ShellState::GetReference()) {
-		return nullptr;
-	}
-	if (absl::EqualsIgnoreCase(name, "query_tree")) {
-		auto renderer = std::make_unique<duckdb_shell::CLITreeRenderer>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	}
-	if (absl::EqualsIgnoreCase(name, "shell_explain_printer")) {
-		auto renderer = std::make_unique<duckdb_shell::ShellExplainPrinter>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	}
-	if (absl::EqualsIgnoreCase(name, "web")) {
-		return std::make_unique<duckdb_shell::WebTreeRenderer>();
-	}
-	return nullptr;
+std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(
+  duckdb::ClientContext& context, std::string_view name) {
+  if (!duckdb_shell::ShellState::GetReference()) {
+    return nullptr;
+  }
+  if (absl::EqualsIgnoreCase(name, "web")) {
+    return std::make_unique<duckdb_shell::WebTreeRenderer>();
+  }
+  std::unique_ptr<duckdb::TreeRenderer> renderer;
+  if (absl::EqualsIgnoreCase(name, "query_tree")) {
+    renderer = std::make_unique<duckdb_shell::CLITreeRenderer>();
+  } else if (absl::EqualsIgnoreCase(name, "shell_explain_printer")) {
+    renderer = std::make_unique<duckdb_shell::ShellExplainPrinter>();
+  } else {
+    return nullptr;
+  }
+  renderer->Configure(context.config.profiling_renderer_settings);
+  return renderer;
 }

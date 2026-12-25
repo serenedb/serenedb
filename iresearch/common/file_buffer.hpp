@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/debug_initialize.hpp"
 
 namespace duckdb {
 
@@ -82,7 +81,6 @@ public:
 	};
 
 	MemoryRequirement CalculateMemory(uint64_t user_size, uint64_t block_header_size) const;
-	void Initialize(DebugInitialize info);
 
 protected:
 	BlockAllocator &allocator;

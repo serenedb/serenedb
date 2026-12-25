@@ -16,120 +16,120 @@ statement ok
 CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE TABLE db.ints AS SELECT CASE WHEN i = 0 THEN 0 ELSE 3 END AS i FROM range(2048) tbl(i)
+CREATE TABLE db.public.ints AS SELECT CASE WHEN i = 0 THEN 0 ELSE 3 END AS i FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.ints SELECT CASE WHEN i = 0 THEN 0 ELSE 3 END AS i FROM range(2048) tbl(i)
+INSERT INTO db.public.ints SELECT CASE WHEN i = 0 THEN 0 ELSE 3 END AS i FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.ints SELECT CASE WHEN i = 0 THEN 1 ELSE 5 END AS i FROM range(2048) tbl(i)
+INSERT INTO db.public.ints SELECT CASE WHEN i = 0 THEN 1 ELSE 5 END AS i FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.ints SELECT CASE WHEN i = 2047 THEN 6 ELSE 4 END AS i FROM range(2048) tbl(i)
+INSERT INTO db.public.ints SELECT CASE WHEN i = 2047 THEN 6 ELSE 4 END AS i FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.ints SELECT CASE WHEN i = 0 THEN 7 ELSE 8 END AS i FROM range(2048) tbl(i)
+INSERT INTO db.public.ints SELECT CASE WHEN i = 0 THEN 7 ELSE 8 END AS i FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.ints SELECT i FROM repeat(NULL, 2048) t1(i)
+INSERT INTO db.public.ints SELECT i FROM repeat(NULL, 2048) t1(i)
 
 statement ok
-INSERT INTO db.ints
+INSERT INTO db.public.ints
 SELECT CASE WHEN i = 0 THEN 9 WHEN i = 2047 THEN 10 ELSE NULL END AS i FROM range(2048) tbl(i)
 
 statement ok
-CREATE TABLE db.strings AS SELECT CASE WHEN i = 0 THEN 'a' ELSE 'd' END AS s FROM range(2048) tbl(i)
+CREATE TABLE db.public.strings AS SELECT CASE WHEN i = 0 THEN 'a' ELSE 'd' END AS s FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.strings SELECT CASE WHEN i = 0 THEN 'a' ELSE 'd' END AS s FROM range(2048) tbl(i)
+INSERT INTO db.public.strings SELECT CASE WHEN i = 0 THEN 'a' ELSE 'd' END AS s FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.strings SELECT CASE WHEN i = 0 THEN 'b' ELSE 'f' END AS s FROM range(2048) tbl(i)
+INSERT INTO db.public.strings SELECT CASE WHEN i = 0 THEN 'b' ELSE 'f' END AS s FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.strings SELECT CASE WHEN i = 2047 THEN 'g' ELSE 'e' END AS s FROM range(2048) tbl(i)
+INSERT INTO db.public.strings SELECT CASE WHEN i = 2047 THEN 'g' ELSE 'e' END AS s FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.strings SELECT CASE WHEN i = 0 THEN 'h' ELSE 'i' END AS s FROM range(2048) tbl(i)
+INSERT INTO db.public.strings SELECT CASE WHEN i = 0 THEN 'h' ELSE 'i' END AS s FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.strings SELECT s FROM repeat(NULL, 2048) t1(s)
+INSERT INTO db.public.strings SELECT s FROM repeat(NULL, 2048) t1(s)
 
 statement ok
-INSERT INTO db.strings
+INSERT INTO db.public.strings
 SELECT CASE WHEN i = 0 THEN 'j' WHEN i = 2047 THEN 'k' ELSE NULL END AS s FROM range(2048) tbl(i)
 
 statement ok
-CREATE TABLE db.offset_boundary AS SELECT 0 AS i FROM range(2048)
+CREATE TABLE db.public.offset_boundary AS SELECT 0 AS i FROM range(2048)
 
 statement ok
-INSERT INTO db.offset_boundary SELECT 1 AS i FROM range(2048)
+INSERT INTO db.public.offset_boundary SELECT 1 AS i FROM range(2048)
 
 statement ok
-INSERT INTO db.offset_boundary SELECT 2 AS i FROM range(2048)
+INSERT INTO db.public.offset_boundary SELECT 2 AS i FROM range(2048)
 
 statement ok
-INSERT INTO db.offset_boundary SELECT NULL::BIGINT FROM range(2048)
+INSERT INTO db.public.offset_boundary SELECT NULL::BIGINT FROM range(2048)
 
 foreach type BIGINT VARCHAR
 
 statement ok
-CREATE TABLE db.null_prefix_${type} AS SELECT NULL::${type} AS v FROM range(2048)
+CREATE TABLE db.public.null_prefix_${type} AS SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_prefix_${type} SELECT NULL::${type} AS v FROM range(2048)
+INSERT INTO db.public.null_prefix_${type} SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_prefix_${type} SELECT CAST('1' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.null_prefix_${type} SELECT CAST('1' AS ${type}) AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_prefix_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.null_prefix_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
 
 statement ok
-CREATE TABLE db.null_then_values_${type} AS SELECT NULL::${type} AS v FROM range(2048)
+CREATE TABLE db.public.null_then_values_${type} AS SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_then_values_${type} SELECT NULL::${type} AS v FROM range(2048)
+INSERT INTO db.public.null_then_values_${type} SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_then_values_${type} SELECT CAST('1' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.null_then_values_${type} SELECT CAST('1' AS ${type}) AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_then_values_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.null_then_values_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
 
 statement ok
-CREATE TABLE db.null_mixed_value_${type} AS SELECT NULL::${type} AS v FROM range(2048)
+CREATE TABLE db.public.null_mixed_value_${type} AS SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.null_mixed_value_${type}
+INSERT INTO db.public.null_mixed_value_${type}
 SELECT CASE WHEN i < 1023 THEN NULL ELSE CAST('1' AS ${type}) END AS v FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.null_mixed_value_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.null_mixed_value_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
 
 statement ok
-CREATE TABLE db.scattered_nulls_${type} AS SELECT NULL::${type} AS v FROM range(2048)
+CREATE TABLE db.public.scattered_nulls_${type} AS SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.scattered_nulls_${type}
+INSERT INTO db.public.scattered_nulls_${type}
 SELECT CASE WHEN i < 1023 THEN NULL ELSE CAST('1' AS ${type}) END AS v FROM range(2048) tbl(i)
 
 statement ok
-INSERT INTO db.scattered_nulls_${type} SELECT NULL::${type} AS v FROM range(2048)
+INSERT INTO db.public.scattered_nulls_${type} SELECT NULL::${type} AS v FROM range(2048)
 
 statement ok
-INSERT INTO db.scattered_nulls_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
+INSERT INTO db.public.scattered_nulls_${type} SELECT CAST('2' AS ${type}) AS v FROM range(2048)
 
 statement ok
-CREATE TABLE db.all_null_offset_${type} AS
+CREATE TABLE db.public.all_null_offset_${type} AS
 SELECT i FROM repeat(NULL::${type}, 2048) t(i);
 
 statement ok
-INSERT INTO db.all_null_offset_${type}
+INSERT INTO db.public.all_null_offset_${type}
 SELECT i FROM repeat(NULL::${type}, 2048) t(i);
 
 statement ok
-INSERT INTO db.all_null_offset_${type}
+INSERT INTO db.public.all_null_offset_${type}
 SELECT i FROM repeat(NULL::${type}, 2048) t(i);
 
 endloop
@@ -152,195 +152,195 @@ SET explain_output_format = 'CLI'
 
 # serened's scan counts the rows that pass the Top N's bound as it tightens, so some counts below differ from DuckDB's
 query
-EXPLAIN ANALYZE SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2
+EXPLAIN ANALYZE SELECT i FROM db.public.ints ORDER BY i NULLS LAST LIMIT 2
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
-SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2
+SELECT i FROM db.public.ints ORDER BY i NULLS LAST LIMIT 2
 ----
 0
 0
 
 query
-EXPLAIN ANALYZE SELECT i FROM db.ints ORDER BY i DESC NULLS LAST LIMIT 3
+EXPLAIN ANALYZE SELECT i FROM db.public.ints ORDER BY i DESC NULLS LAST LIMIT 3
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT i FROM db.ints ORDER BY i DESC NULLS LAST LIMIT 3
+SELECT i FROM db.public.ints ORDER BY i DESC NULLS LAST LIMIT 3
 ----
 10
 9
 8
 
 query
-EXPLAIN ANALYZE SELECT i FROM db.ints ORDER BY i NULLS FIRST LIMIT 1
+EXPLAIN ANALYZE SELECT i FROM db.public.ints ORDER BY i NULLS FIRST LIMIT 1
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 
 query
-SELECT i FROM db.ints ORDER BY i NULLS FIRST LIMIT 1
+SELECT i FROM db.public.ints ORDER BY i NULLS FIRST LIMIT 1
 ----
 NULL
 
 query
-SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 1 OFFSET 10242
+SELECT i FROM db.public.ints ORDER BY i NULLS LAST LIMIT 1 OFFSET 10242
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT s FROM db.strings ORDER BY s NULLS LAST LIMIT 2
+EXPLAIN ANALYZE SELECT s FROM db.public.strings ORDER BY s NULLS LAST LIMIT 2
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
-SELECT s FROM db.strings ORDER BY s NULLS LAST LIMIT 2
+SELECT s FROM db.public.strings ORDER BY s NULLS LAST LIMIT 2
 ----
 a
 a
 
 query
-EXPLAIN ANALYZE SELECT s FROM db.strings ORDER BY s DESC NULLS LAST LIMIT 3
+EXPLAIN ANALYZE SELECT s FROM db.public.strings ORDER BY s DESC NULLS LAST LIMIT 3
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT s FROM db.strings ORDER BY s DESC NULLS LAST LIMIT 3
+SELECT s FROM db.public.strings ORDER BY s DESC NULLS LAST LIMIT 3
 ----
 k
 j
 i
 
 query
-EXPLAIN ANALYZE SELECT s FROM db.strings ORDER BY s NULLS FIRST LIMIT 1
+EXPLAIN ANALYZE SELECT s FROM db.public.strings ORDER BY s NULLS FIRST LIMIT 1
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 
 query
-SELECT s FROM db.strings ORDER BY s NULLS FIRST LIMIT 1
+SELECT s FROM db.public.strings ORDER BY s NULLS FIRST LIMIT 1
 ----
 NULL
 
 query
-SELECT s FROM db.strings ORDER BY s NULLS LAST LIMIT 1 OFFSET 10242
+SELECT s FROM db.public.strings ORDER BY s NULLS LAST LIMIT 1 OFFSET 10242
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT i FROM db.offset_boundary ORDER BY i NULLS LAST LIMIT 1 OFFSET 6144
+EXPLAIN ANALYZE SELECT i FROM db.public.offset_boundary ORDER BY i NULLS LAST LIMIT 1 OFFSET 6144
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT i FROM db.offset_boundary ORDER BY i NULLS LAST LIMIT 1 OFFSET 6144
+SELECT i FROM db.public.offset_boundary ORDER BY i NULLS LAST LIMIT 1 OFFSET 6144
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_prefix_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.null_prefix_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_prefix_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.null_prefix_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 1
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_prefix_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.null_prefix_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_prefix_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.null_prefix_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 1
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 1
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
+EXPLAIN ANALYZE SELECT v FROM db.public.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
+SELECT v FROM db.public.null_then_values_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
 ----
 2
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 1
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
+EXPLAIN ANALYZE SELECT v FROM db.public.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
-SELECT v FROM db.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
+SELECT v FROM db.public.null_then_values_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 6144
 ----
 2
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_mixed_value_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
+EXPLAIN ANALYZE SELECT v FROM db.public.null_mixed_value_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT v FROM db.null_mixed_value_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
+SELECT v FROM db.public.null_mixed_value_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.null_mixed_value_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
+EXPLAIN ANALYZE SELECT v FROM db.public.null_mixed_value_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT v FROM db.null_mixed_value_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
+SELECT v FROM db.public.null_mixed_value_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 2048
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.scattered_nulls_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.scattered_nulls_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT v FROM db.scattered_nulls_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.scattered_nulls_BIGINT ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 NULL
 
 query
-EXPLAIN ANALYZE SELECT v FROM db.scattered_nulls_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+EXPLAIN ANALYZE SELECT v FROM db.public.scattered_nulls_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
-SELECT v FROM db.scattered_nulls_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
+SELECT v FROM db.public.scattered_nulls_VARCHAR ORDER BY v NULLS FIRST LIMIT 1 OFFSET 4096
 ----
 NULL
 
 query
 EXPLAIN ANALYZE
 SELECT i
-FROM db.all_null_offset_BIGINT
+FROM db.public.all_null_offset_BIGINT
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4096;
 ----
@@ -348,7 +348,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
 SELECT i
-FROM db.all_null_offset_BIGINT
+FROM db.public.all_null_offset_BIGINT
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4096;
 ----
@@ -357,7 +357,7 @@ NULL
 query
 EXPLAIN ANALYZE
 SELECT i
-FROM db.all_null_offset_BIGINT
+FROM db.public.all_null_offset_BIGINT
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4095;
 ----
@@ -365,7 +365,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
 SELECT i
-FROM db.all_null_offset_BIGINT
+FROM db.public.all_null_offset_BIGINT
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4095;
 ----
@@ -374,7 +374,7 @@ NULL
 query
 EXPLAIN ANALYZE
 SELECT i
-FROM db.all_null_offset_VARCHAR
+FROM db.public.all_null_offset_VARCHAR
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4096;
 ----
@@ -382,7 +382,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,048 rows.*
 
 query
 SELECT i
-FROM db.all_null_offset_VARCHAR
+FROM db.public.all_null_offset_VARCHAR
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4096;
 ----
@@ -391,7 +391,7 @@ NULL
 query
 EXPLAIN ANALYZE
 SELECT i
-FROM db.all_null_offset_VARCHAR
+FROM db.public.all_null_offset_VARCHAR
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4095;
 ----
@@ -399,7 +399,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 
 query
 SELECT i
-FROM db.all_null_offset_VARCHAR
+FROM db.public.all_null_offset_VARCHAR
 ORDER BY i NULLS FIRST
 LIMIT 1 OFFSET 4095;
 ----

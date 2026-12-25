@@ -45,7 +45,7 @@ static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &res
 		}
 
 		// Calculation of the outgoing list size
-		idx_t len = truncate_to_shortest ? NumericLimits<idx_t>::Maximum() : 0;
+		idx_t len = truncate_to_shortest ? std::numeric_limits<idx_t>::max() : 0;
 		for (idx_t i = 0; i < args_size; i++) {
 			idx_t curr_size = 0;
 			if (input_lists[i].has_value() && ListVector::GetListSize(args.data[i]) > 0) {

@@ -1,8 +1,7 @@
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/execution/column_binding_resolver.hpp"
+
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "iresearch/execution/column_binding_resolver.hpp"
 
 namespace duckdb {
 
@@ -25,14 +24,8 @@ void LogicalExtensionOperator::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(200, "extension_name", GetExtensionName());
 }
 
-std::unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &deserializer) {
-	auto extension_name = deserializer.ReadProperty<std::string>(200, "extension_name");
-	return DeserializeBuiltinOperator(extension_name, deserializer);
-}
-
 std::string LogicalExtensionOperator::GetExtensionName() const {
-	throw SerializationException("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
-	                             "serializing extension operators");
+	return GetName();
 }
 
 } // namespace duckdb

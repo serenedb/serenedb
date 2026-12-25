@@ -21,12 +21,12 @@ hash_t Hash(uint8_t *val, size_t size) {
 #else
 template <>
 hash_t Hash(hugeint_t val) {
-	return MurmurHash64(val.lower) ^ MurmurHash64(static_cast<uint64_t>(val.upper));
+	return MurmurHash64(val.lower ^ MurmurHash64(static_cast<uint64_t>(val.upper)));
 }
 
 template <>
 hash_t Hash(uhugeint_t val) {
-	return MurmurHash64(val.lower) ^ MurmurHash64(val.upper);
+	return MurmurHash64(val.lower ^ MurmurHash64(val.upper));
 }
 
 template <class T>
@@ -61,7 +61,7 @@ template <>
 hash_t Hash(interval_t val) {
 	int64_t months, days, micros;
 	val.Normalize(months, days, micros);
-	return Hash(days) ^ Hash(months) ^ Hash(micros);
+	return MurmurHash64(static_cast<uint64_t>(micros) ^ Hash(static_cast<uint64_t>(days) ^ Hash(months)));
 }
 
 template <>

@@ -74,16 +74,19 @@ def test_long_type_and_column_name(shell):
 def test_table_rendering_db(shell):
     test = (
         ShellTest(shell)
-        .statement('create schema s1')
+        .statement('create database first')
+        .statement('create schema first.s1')
         .statement('create database mydb')
         .statement('create schema mydb.s2')
-        .statement('create table s1.my_tbl(i integer)')
+        .statement('create table first.s1.my_tbl(i integer)')
         .statement('create table mydb.s2.other_tbl(i integer)')
         .statement('.tables')
     )
 
     result = test.run()
+    result.check_stdout("first")
     result.check_stdout("s1")
+    result.check_stdout("my_tbl")
     result.check_stdout("mydb")
     result.check_stdout("s2")
     result.check_stdout("other_tbl")
@@ -105,8 +108,9 @@ def test_search_path_influences_table_name(shell):
 def test_qualified_show_tables(shell):
     test = (
         ShellTest(shell)
-        .statement("create table t1 as from range(10)")
-        .statement('show tables from postgres.public')
+        .statement("create database shop")
+        .statement("create table shop.public.t1 as from range(10)")
+        .statement('show tables from shop.public')
     )
 
     result = test.run()
@@ -116,7 +120,7 @@ def test_tables_rendering_large_database(shell):
     test = (
         ShellTest(shell)
         .statement("create database thisisanenormousdatabasenamethatmightoverflowthetablerendering;")
-        .statement("create table thisisanenormousdatabasenamethatmightoverflowthetablerendering.tbl(i int);")
+        .statement("create table thisisanenormousdatabasenamethatmightoverflowthetablerendering.public.tbl(i int);")
         .statement('.tables')
     )
 

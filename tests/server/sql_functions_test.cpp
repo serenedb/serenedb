@@ -24,8 +24,9 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 
+#include "catalog/builtin.h"
 #include "query/server_engine.h"
 
 namespace {
@@ -38,8 +39,7 @@ void Answer(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
-void RegisterAnswer(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterAnswer(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(
     duckdb::ScalarFunction{duckdb::Identifier{"sdb_registered_answer"},
                            {},
@@ -50,29 +50,24 @@ void RegisterAnswer(duckdb::DatabaseInstance& db) {
 SDB_SQL_FUNCTIONS kAnswer{"registered answer", &RegisterAnswer};
 
 TEST(SqlFunctions, ARegisteredModuleAddsItsFunctionsAtStartup) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  auto result = con->Query("SELECT sdb_registered_answer()");
+  duckdb::Connection con;
+  auto result = con.Query("SELECT sdb_registered_answer()");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int32_t>(), 42);
 }
 
 TEST(SqlFunctions, ARepeatedSignatureIsRefused) {
-  auto& db = irs::Runtime::Get().Db();
-  EXPECT_THROW(RegisterAnswer(db), duckdb::Exception);
-  duckdb::BuiltinFunctions loader{db};
-  EXPECT_THROW(loader.AddFunctionOverload(duckdb::ScalarFunction{
-                 duckdb::Identifier{"sdb_registered_answer"},
-                 {},
-                 duckdb::LogicalType::INTEGER,
-                 Answer}),
-               duckdb::Exception);
+  sdb::catalog::Builtins builtins;
+  duckdb::BuiltinFunctions loader{builtins};
+  RegisterAnswer(loader);
+  EXPECT_THROW(RegisterAnswer(loader), duckdb::Exception);
 }
 
 TEST(SqlFunctions, ARepeatedCastIsRefused) {
   duckdb::CastFunctionSet casts;
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto own =
-    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithAlias("own");
+    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithOid(1, "own");
   casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast);
   EXPECT_THROW(
     casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast),

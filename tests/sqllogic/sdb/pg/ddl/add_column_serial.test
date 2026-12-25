@@ -62,7 +62,7 @@ query
 SELECT pg_get_serial_sequence('acss', 'id') AS seq
 ----
 seq
-public.acss_id_seq1
+public.acss_id_seq
 
 
 statement ok

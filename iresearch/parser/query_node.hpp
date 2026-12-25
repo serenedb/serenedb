@@ -36,11 +36,10 @@ struct CommonTableExpressionInfo;
 
 class CommonTableExpressionMap {
 public:
-	CommonTableExpressionMap();
-
-	InsertionOrderPreservingMap<std::unique_ptr<CommonTableExpressionInfo>, Identifier, identifier_map_t<idx_t>> map;
+	InsertionOrderPreservingMap<std::unique_ptr<CommonTableExpressionInfo>, Identifier> map;
 
 public:
+	void PutFirst(CommonTableExpressionMap others);
 	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const;
@@ -51,7 +50,9 @@ class QueryNode {
 public:
 	explicit QueryNode(QueryNodeType type) : type(type) {
 	}
-	virtual ~QueryNode() = default;
+	QueryNode(QueryNode &&) = default;
+	virtual ~QueryNode() {
+	}
 
 	//! The type of the query node, either SetOperation or Select
 	QueryNodeType type;

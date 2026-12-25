@@ -18,14 +18,14 @@ CREATE DATABASE dfw;
 
 # one width step, taken late: short all-unique values, then a single long one near the boundary
 statement ok
-CREATE TABLE dfw.one_step AS
+CREATE TABLE dfw.public.one_step AS
   SELECT ord, CASE WHEN ord = 33000 THEN repeat('L', 160) ELSE substr(md5(ord::VARCHAR),1,12) END AS s
   FROM range(34600) t(ord) ORDER BY ord;
 
 
 # a staircase: several width steps, each crossing a bitpacking boundary (7 -> 8 -> 9 -> 10 bits)
 statement ok
-CREATE TABLE dfw.staircase AS
+CREATE TABLE dfw.public.staircase AS
   SELECT ord,
          CASE WHEN ord = 20000 THEN repeat('a', 130)
               WHEN ord = 24000 THEN repeat('b', 260)
@@ -37,21 +37,21 @@ CREATE TABLE dfw.staircase AS
 
 # the widest value FIRST, so the width never moves again -- the control: same data, no late re-price
 statement ok
-CREATE TABLE dfw.wide_first AS
+CREATE TABLE dfw.public.wide_first AS
   SELECT ord, CASE WHEN ord = 0 THEN repeat('L', 160) ELSE substr(md5(ord::VARCHAR),1,12) END AS s
   FROM range(34600) t(ord) ORDER BY ord;
 
 
 # steadily growing lengths, so the width steps many times across the segment
 statement ok
-CREATE TABLE dfw.growing AS
+CREATE TABLE dfw.public.growing AS
   SELECT ord, repeat('x', 8 + (ord // 400))||substr(md5(ord::VARCHAR),1,12) AS s
   FROM range(20000) t(ord) ORDER BY ord;
 
 
 # both re-prices at once: a width bump AND the uniqueness flip on the same segment
 statement ok
-CREATE TABLE dfw.width_and_flip AS
+CREATE TABLE dfw.public.width_and_flip AS
   SELECT ord,
          CASE WHEN ord = 32000 THEN repeat('L', 160)
               WHEN ord >= 33000 THEN substr(md5('0'),1,12)
@@ -64,11 +64,11 @@ CHECKPOINT dfw;
 
 
 query
-SELECT 'own_one_step' AS shape, count(*) AS n, bool_and(s = CASE WHEN ord = 33000 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) AS rows_match FROM dfw.one_step
-UNION ALL SELECT 'own_staircase', count(*), bool_and(s = CASE WHEN ord = 20000 THEN repeat('a',130) WHEN ord = 24000 THEN repeat('b',260) WHEN ord = 28000 THEN repeat('c',520) WHEN ord = 32000 THEN repeat('d',1040) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.staircase
-UNION ALL SELECT 'own_wide_first', count(*), bool_and(s = CASE WHEN ord = 0 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.wide_first
-UNION ALL SELECT 'own_growing', count(*), bool_and(s = repeat('x', 8 + (ord // 400))||substr(md5(ord::VARCHAR),1,12)) FROM dfw.growing
-UNION ALL SELECT 'own_width_and_flip', count(*), bool_and(s = CASE WHEN ord = 32000 THEN repeat('L',160) WHEN ord >= 33000 THEN substr(md5('0'),1,12) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.width_and_flip
+SELECT 'own_one_step' AS shape, count(*) AS n, bool_and(s = CASE WHEN ord = 33000 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) AS rows_match FROM dfw.public.one_step
+UNION ALL SELECT 'own_staircase', count(*), bool_and(s = CASE WHEN ord = 20000 THEN repeat('a',130) WHEN ord = 24000 THEN repeat('b',260) WHEN ord = 28000 THEN repeat('c',520) WHEN ord = 32000 THEN repeat('d',1040) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.public.staircase
+UNION ALL SELECT 'own_wide_first', count(*), bool_and(s = CASE WHEN ord = 0 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.public.wide_first
+UNION ALL SELECT 'own_growing', count(*), bool_and(s = repeat('x', 8 + (ord // 400))||substr(md5(ord::VARCHAR),1,12)) FROM dfw.public.growing
+UNION ALL SELECT 'own_width_and_flip', count(*), bool_and(s = CASE WHEN ord = 32000 THEN repeat('L',160) WHEN ord >= 33000 THEN substr(md5('0'),1,12) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.public.width_and_flip
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -82,8 +82,8 @@ own_width_and_flip	34600	t
 # the long values are intact at full length, which is what proves the widened region was written and
 # read back at the new width rather than truncated to the old one
 query
-SELECT (SELECT max(length(s)) FROM dfw.one_step) AS own_max_len,
-       (SELECT max(length(s)) FROM dfw.staircase) AS own_staircase_max;
+SELECT (SELECT max(length(s)) FROM dfw.public.one_step) AS own_max_len,
+       (SELECT max(length(s)) FROM dfw.public.staircase) AS own_staircase_max;
 ----
 own_max_len	own_staircase_max
 160	1040

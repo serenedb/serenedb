@@ -66,7 +66,7 @@ int32_t CountListDepth(const duckdb::LogicalType& type) {
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
-    if (t->HasAlias()) {
+    if (t->IsNamed()) {
       break;
     }
   }
@@ -890,13 +890,13 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   while (const auto* element = ElementOf(*type)) {
     type = element;
     ++depth;
-    if (type->HasAlias()) {
+    if (type->IsNamed()) {
       break;
     }
   }
   auto& function = input.GetBoundFunction();
   duckdb::LogicalType values{duckdb::LogicalType::VARCHAR};
-  if (!type->HasAlias()) {
+  if (!type->IsNamed()) {
     switch (type->id()) {
       case duckdb::LogicalTypeId::TINYINT:
       case duckdb::LogicalTypeId::SMALLINT:
@@ -920,8 +920,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
     std::vector<std::unique_ptr<duckdb::Expression>> lists;
     lists.push_back(std::move(array));
     array = duckdb::FunctionBinder{context}.BindScalarFunction(
-      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
-      std::move(lists));
+      "flatten", std::move(lists));
   }
   auto flat = duckdb::LogicalType::LIST(std::move(values));
   array =
@@ -932,9 +931,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
 
 }  // namespace
 
-void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgArrayFunctions(duckdb::BuiltinFunctions& loader) {
   auto list_any = duckdb::LogicalType::LIST(duckdb::LogicalType::ANY);
 
   duckdb::ScalarFunction array_ndims{

@@ -57,4 +57,4 @@ skipif duckdb
 statement error
 DROP VIEW sdb_tables
 ----
-db error: ERROR: Cannot drop internal catalog entry "sdb_tables"!
+db error: ERROR: permission denied: "sdb_tables" is a system catalog

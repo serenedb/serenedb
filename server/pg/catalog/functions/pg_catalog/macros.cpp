@@ -23,11 +23,11 @@
 namespace sdb::pg {
 namespace {
 
-constexpr SystemMacro kMacros[] = {
+constexpr duckdb::BuiltinMacro kMacros[] = {
   // clang-format off
-  {"pg_catalog", "pg_get_keywords",
-   R"(() AS TABLE
-      SELECT word,
+  {.name = "pg_get_keywords",
+   .query =
+   R"(SELECT word,
              catcode,
              NULL::BOOLEAN AS barelabel,
              CASE catcode
@@ -50,9 +50,10 @@ constexpr SystemMacro kMacros[] = {
             GROUP BY keyword_name)
       ORDER BY word)"},
 
-  {"pg_catalog", "pg_stat_get_activity",
-   R"((target_pid) AS TABLE
-      SELECT S.datid AS datid,
+  {.name = "pg_stat_get_activity",
+   .parameters = {{"target_pid"}},
+   .query =
+   R"(SELECT S.datid AS datid,
              S.pid AS pid,
              S.usesysid AS usesysid,
              S.application_name AS application_name,
@@ -69,7 +70,9 @@ constexpr SystemMacro kMacros[] = {
              S.client_port AS client_port,
              NULL::XID AS backend_xid,
              NULL::XID AS backend_xmin,
-             'client backend' AS backend_type,
+             CASE WHEN S.state IS NULL THEN NULL
+                  WHEN S.client_port IS NULL THEN 'background worker'
+                  ELSE 'client backend' END AS backend_type,
              S.ssl AS ssl,
              S.sslversion AS sslversion,
              S.sslcipher AS sslcipher,
@@ -86,9 +89,10 @@ constexpr SystemMacro kMacros[] = {
       FROM pg_catalog.sdb_progress AS S
       WHERE target_pid IS NULL OR S.pid = target_pid)"},
 
-  {"pg_catalog", "pg_stat_get_progress_info",
-   R"((cmdtype) AS TABLE
-      SELECT S.pid AS pid,
+  {.name = "pg_stat_get_progress_info",
+   .parameters = {{"cmdtype"}},
+   .query =
+   R"(SELECT S.pid AS pid,
              S.datid AS datid,
              S.relid AS relid,
              CAST(CASE upper(cmdtype)
@@ -217,9 +221,9 @@ constexpr SystemMacro kMacros[] = {
               ELSE S.command = upper(cmdtype)
             END)"},
 
-  {"pg_catalog", "pg_stat_get_recovery_prefetch",
-   R"(() AS TABLE
-      SELECT NULL::TIMESTAMPTZ AS stats_reset,
+  {.name = "pg_stat_get_recovery_prefetch",
+   .query =
+   R"(SELECT NULL::TIMESTAMPTZ AS stats_reset,
              0::BIGINT AS prefetch,
              0::BIGINT AS hit,
              0::BIGINT AS skip_init,
@@ -230,9 +234,9 @@ constexpr SystemMacro kMacros[] = {
              0::INTEGER AS block_distance,
              0::INTEGER AS io_depth)"},
 
-  {"pg_catalog", "pg_stat_get_archiver",
-   R"(() AS TABLE
-      SELECT 0::BIGINT AS archived_count,
+  {.name = "pg_stat_get_archiver",
+   .query =
+   R"(SELECT 0::BIGINT AS archived_count,
              NULL::TEXT AS last_archived_wal,
              NULL::TIMESTAMPTZ AS last_archived_time,
              0::BIGINT AS failed_count,
@@ -240,123 +244,98 @@ constexpr SystemMacro kMacros[] = {
              NULL::TIMESTAMPTZ AS last_failed_time,
              NULL::TIMESTAMPTZ AS stats_reset)"},
 
-  {"pg_catalog", "pg_stat_get_wal",
-   R"(() AS TABLE
-      SELECT 0::BIGINT AS wal_records,
+  {.name = "pg_stat_get_wal",
+   .query =
+   R"(SELECT 0::BIGINT AS wal_records,
              0::BIGINT AS wal_fpi,
-             0::BIGINT AS wal_bytes,
+             0::NUMERIC AS wal_bytes,
              0::BIGINT AS wal_buffers_full,
              NULL::TIMESTAMPTZ AS stats_reset)"},
 
   // PG array functions missing from DuckDB
 
-  {"pg_catalog","array_remove",
-   R"((arr, elem) AS list_filter(arr, lambda x: x IS DISTINCT FROM elem))"},
+  {"array_remove", {{"arr"}, {"elem"}},
+   "list_filter(arr, lambda x: x IS DISTINCT FROM elem)"},
 
-  {"pg_catalog","array_positions",
-   R"((arr, elem) AS list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL))"},
+  {"array_positions", {{"arr"}, {"elem"}},
+   "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL)"},
 
-  {"pg_catalog","array_replace",
-   R"((arr, old_elem, new_elem) AS list_transform(arr, lambda x: CASE WHEN x IS NOT DISTINCT FROM old_elem THEN new_elem ELSE x END))"},
+  {"array_replace", {{"arr"}, {"old_elem"}, {"new_elem"}},
+   "list_transform(arr, lambda x: CASE WHEN x IS NOT DISTINCT FROM old_elem THEN new_elem ELSE x END)"},
 
-  {"pg_catalog","array_lower",
-   R"((arr, dim) AS CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 END)"},
+  {"array_lower", {{"arr"}, {"dim"}},
+   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 END"},
 
-  {"pg_catalog","array_upper",
-   R"((arr, dim) AS array_length(arr, dim))"},
+  {"array_upper", {{"arr"}, {"dim"}}, "array_length(arr, dim)"},
 
   // PG datetime functions missing from DuckDB
-  {"pg_catalog","clock_timestamp", R"(() AS now())"},
+  {"clock_timestamp", {}, "now()"},
   // timeofday: wall clock as formatted text
-  {"pg_catalog","timeofday",
-   R"(() AS strftime(now()::timestamp, '%a %b %d %H:%M:%S %Y UTC'))"},
+  {"timeofday", {},
+   "strftime(now()::timestamp, '%a %b %d %H:%M:%S %Y UTC')"},
 
   // PG math functions missing from DuckDB
 
   // Degree-based trigonometric functions
-  {"pg_catalog","sind",
-   R"((x) AS sin(radians(x)))"},
+  {"sind", {{"x"}}, "sin(radians(x))"},
+  {"cosd", {{"x"}}, "cos(radians(x))"},
+  {"tand", {{"x"}}, "tan(radians(x))"},
+  {"asind", {{"x"}}, "degrees(asin(x))"},
+  {"acosd", {{"x"}}, "degrees(acos(x))"},
+  {"atand", {{"x"}}, "degrees(atan(x))"},
+  {"atan2d", {{"y"}, {"x"}}, "degrees(atan2(y, x))"},
 
-  {"pg_catalog","cosd",
-   R"((x) AS cos(radians(x)))"},
-
-  {"pg_catalog","tand",
-   R"((x) AS tan(radians(x)))"},
-
-  {"pg_catalog","asind",
-   R"((x) AS degrees(asin(x)))"},
-
-  {"pg_catalog","acosd",
-   R"((x) AS degrees(acos(x)))"},
-
-  {"pg_catalog","atand",
-   R"((x) AS degrees(atan(x)))"},
-
-  {"pg_catalog","atan2d",
-   R"((y, x) AS degrees(atan2(y, x)))"},
-
-  {"pg_catalog", "int4inc", "(x INTEGER) AS x + 1"},
-  {"pg_catalog", "int8_sum",
-   R"((running_sum, value BIGINT) AS
-      coalesce(running_sum + CAST(value AS DECIMAL(19, 0)), running_sum,
+  {"int4inc", {{"x", "integer"}}, "x + 1"},
+  {"int8_sum", {{"running_sum"}, {"value", "bigint"}},
+   R"(coalesce(running_sum + CAST(value AS DECIMAL(19, 0)), running_sum,
                CAST(value AS DECIMAL(19, 0))))"},
-  {"pg_catalog", "numeric_inc", "(x) AS x + CAST(1 AS DECIMAL(1, 0))"},
-  {"pg_catalog", "numeric_exp", "(x) AS dexp(x)"},
-  {"pg_catalog", "numeric_ln", "(x) AS dlog1(x)"},
-  {"pg_catalog", "numeric_log", "(b, x) AS log(b, x)"},
-  {"pg_catalog", "numeric_sqrt", "(x) AS dsqrt(x)"},
-  {"pg_catalog", "pg_lsn", "(x) AS CAST(x AS pg_lsn)"},
-  {"pg_catalog", "pg_wal_lsn_diff",
-   "(a, b) AS CAST(a AS pg_lsn) - CAST(b AS pg_lsn)"},
+  {"numeric_inc", {{"x"}}, "x + CAST(1 AS DECIMAL(1, 0))"},
+  {"numeric_exp", {{"x"}}, "dexp(x)"},
+  {"numeric_ln", {{"x"}}, "dlog1(x)"},
+  {"numeric_log", {{"b"}, {"x"}}, "log(b, x)"},
+  {"numeric_sqrt", {{"x"}}, "dsqrt(x)"},
+  {"pg_lsn", {{"x"}}, "CAST(x AS pg_lsn)"},
+  {"pg_wal_lsn_diff", {{"a"}, {"b"}}, "CAST(a AS pg_lsn) - CAST(b AS pg_lsn)"},
 
-  {"pg_catalog", "casefold", "(s VARCHAR) AS lower(s)"},
-  {"pg_catalog", "string_to_table",
-   "(s VARCHAR, sep VARCHAR) AS unnest(string_to_array(s, sep))"},
-  {"pg_catalog", "string_to_table",
-   "(s VARCHAR, sep VARCHAR, null_string VARCHAR) AS unnest(string_to_array(s, sep, null_string))"},
-  {"pg_catalog", "string_to_table",
-   R"((s VARCHAR, sep VARCHAR) AS TABLE
-      SELECT unnest(string_to_array(s, sep)) AS string_to_table)"},
-  {"pg_catalog", "string_to_table",
-   R"((s VARCHAR, sep VARCHAR, null_string VARCHAR) AS TABLE
-      SELECT unnest(string_to_array(s, sep, null_string)) AS string_to_table)"},
-  {"pg_catalog", "textlen", "(s VARCHAR) AS CAST(length(s) AS INTEGER)"},
-  {"pg_catalog", "similar_escape",
-   R"((pattern VARCHAR, esc VARCHAR) AS
-      CASE WHEN esc IS NULL THEN similar_to_escape(pattern)
+  {"casefold", {{"s", "varchar"}}, "lower(s)"},
+  {"string_to_table", {{"s", "varchar"}, {"sep", "varchar"}},
+   "unnest(string_to_array(s, sep))"},
+  {"string_to_table",
+   {{"s", "varchar"}, {"sep", "varchar"}, {"null_string", "varchar"}},
+   "unnest(string_to_array(s, sep, null_string))"},
+  {"textlen", {{"s", "varchar"}}, "CAST(length(s) AS INTEGER)"},
+  {"similar_escape", {{"pattern", "varchar"}, {"esc", "varchar"}},
+   R"(CASE WHEN esc IS NULL THEN similar_to_escape(pattern)
            ELSE similar_to_escape(pattern, esc) END)"},
 
   // adbin / conbin already hold the deparsed expression rather than a node
   // tree, so deparsing it is handing it back.
-  {"pg_catalog", "pg_get_expr", "(node_text, rel_oid) AS CAST(node_text AS TEXT)"},
-  {"pg_catalog", "pg_get_expr",
-   "(node_text, rel_oid, pretty_bool) AS CAST(node_text AS TEXT)"},
+  {"pg_get_expr", {{"node_text"}, {"rel_oid"}}, "CAST(node_text AS TEXT)"},
+  {"pg_get_expr", {{"node_text"}, {"rel_oid"}, {"pretty_bool"}},
+   "CAST(node_text AS TEXT)"},
 
-  {"pg_catalog", "oidvectortypes",
-   R"((v) AS array_to_string(
+  {"oidvectortypes", {{"v"}},
+   R"(array_to_string(
         list_transform(v, lambda x: pg_catalog.format_type(x, NULL)), ', '))"},
 
-  {"pg_catalog", "pg_indexam_has_property",
-   R"((am, property) AS
-      CASE (SELECT amname FROM pg_catalog.pg_am WHERE oid = am AND amtype = 'i')
+  {"pg_indexam_has_property", {{"am"}, {"property"}},
+   R"(CASE (SELECT amname FROM pg_catalog.pg_am WHERE oid = am AND amtype = 'i')
         WHEN 'inverted' THEN CASE lower(property)
           WHEN 'can_order' THEN false WHEN 'can_unique' THEN true
           WHEN 'can_multi_col' THEN true WHEN 'can_exclude' THEN false
           WHEN 'can_include' THEN true END
       END)"},
 
-  {"pg_catalog", "pg_index_has_property",
-   R"((index, property) AS
-      CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+  {"pg_index_has_property", {{"index"}, {"property"}},
+   R"(CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_index i
                         WHERE i.indexrelid = index)
         THEN CASE lower(property)
           WHEN 'clusterable' THEN false WHEN 'index_scan' THEN true
           WHEN 'bitmap_scan' THEN false WHEN 'backward_scan' THEN false END
       END)"},
 
-  {"pg_catalog", "pg_index_column_has_property",
-   R"((index, attno, property) AS
-      CASE WHEN attno >= 1 AND attno <= (SELECT i.indnatts FROM pg_catalog.pg_index i
+  {"pg_index_column_has_property", {{"index"}, {"attno"}, {"property"}},
+   R"(CASE WHEN attno >= 1 AND attno <= (SELECT i.indnatts FROM pg_catalog.pg_index i
                                          WHERE i.indexrelid = index)
         THEN CASE lower(property)
           WHEN 'orderable' THEN false WHEN 'distance_orderable' THEN false
@@ -366,37 +345,38 @@ constexpr SystemMacro kMacros[] = {
 
   // Recovery status: SereneDB is always a primary (no WAL-replay standby
   // mode), so both are constant false. pgAdmin calls these on every connect.
-  {"pg_catalog", "pg_is_in_recovery", "() AS false"},
-  {"pg_catalog", "pg_is_wal_replay_paused", "() AS false"},
+  {"pg_is_in_recovery", {}, "false"},
+  {"pg_is_wal_replay_paused", {}, "false"},
 
-  {"pg_catalog", "pg_relation_is_publishable", "(a) AS false"},
-  {"pg_catalog", "pg_partition_ancestors", "(relid) AS CAST(relid AS regclass)"},
-  {"pg_catalog", "pg_partition_ancestors",
-   "(relid) AS TABLE SELECT CAST(relid AS regclass) AS relid"},
-  {"pg_catalog", "pg_indexam_progress_phasename", "(a, b) AS CAST(NULL AS TEXT)"},
-  {"pg_catalog", "pg_statistics_obj_is_visible", "(a) AS CAST(NULL AS BOOLEAN)"},
-  {"pg_catalog", "pg_conversion_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_conversion WHERE oid = a)"},
-  {"pg_catalog", "pg_opclass_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_opclass WHERE oid = a)"},
-  {"pg_catalog", "pg_operator_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_operator WHERE oid = a)"},
-  {"pg_catalog", "pg_opfamily_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_opfamily WHERE oid = a)"},
-  {"pg_catalog", "pg_ts_config_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_ts_config WHERE oid = a)"},
-  {"pg_catalog", "pg_ts_parser_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_ts_parser WHERE oid = a)"},
-  {"pg_catalog", "pg_ts_template_is_visible",
-   "(a) AS (SELECT true FROM pg_catalog.pg_ts_template WHERE oid = a)"},
+  {"pg_relation_is_publishable", {{"a"}}, "false"},
+  {.name = "pg_partition_ancestors",
+   .parameters = {{"relid"}},
+   .query = "SELECT CAST(relid AS regclass) AS relid"},
+  {"pg_indexam_progress_phasename", {{"a"}, {"b"}}, "CAST(NULL AS TEXT)"},
+  {"pg_statistics_obj_is_visible", {{"a"}}, "CAST(NULL AS BOOLEAN)"},
+  {"pg_conversion_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_conversion WHERE oid = a)"},
+  {"pg_opclass_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_opclass WHERE oid = a)"},
+  {"pg_operator_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_operator WHERE oid = a)"},
+  {"pg_opfamily_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_opfamily WHERE oid = a)"},
+  {"pg_ts_config_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_ts_config WHERE oid = a)"},
+  {"pg_ts_parser_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_ts_parser WHERE oid = a)"},
+  {"pg_ts_template_is_visible", {{"a"}},
+   "(SELECT true FROM pg_catalog.pg_ts_template WHERE oid = a)"},
 
-  {"pg_catalog", "pg_options_to_table",
-   R"((opts) AS TABLE
-      SELECT CAST(CASE WHEN strpos(o, '=') = 0 THEN o
+  {.name = "pg_options_to_table",
+   .parameters = {{"opts"}},
+   .query =
+   R"(SELECT CAST(CASE WHEN strpos(o, '=') = 0 THEN o
                        ELSE substr(o, 1, strpos(o, '=') - 1) END AS TEXT) AS option_name,
              CAST(CASE WHEN strpos(o, '=') = 0 THEN NULL
                        ELSE substr(o, strpos(o, '=') + 1) END AS TEXT) AS option_value
-      FROM unnest(opts) AS t(o))"},
+      FROM unnest(CAST(opts AS TEXT[])) AS t(o))"},
 
   // --- Real, PG-faithful privilege / row-security oracles. These return PG's
   // actual answer for every reachable input (not permissive placeholders). ---
@@ -404,49 +384,44 @@ constexpr SystemMacro kMacros[] = {
   // SereneDB has no RLS (no CREATE POLICY, relrowsecurity always false), so
   // row security is never active -- PG also returns false for every reachable
   // input (no-policy table, system oid, non-owner). Matches PG.
-  {"pg_catalog", "row_security_active",
-   "(a) AS CASE WHEN CAST(a AS regclass) IS NOT NULL THEN false END"},
+  {"row_security_active", {{"a"}},
+   "CASE WHEN CAST(a AS regclass) IS NOT NULL THEN false END"},
 
   // Real: name||'_'||oid, matching PG's nameconcatoid.
-  {"pg_catalog", "nameconcatoid", "(a, b) AS CAST(a || '_' || CAST(b AS TEXT) AS TEXT)"},
+  {"nameconcatoid", {{"a"}, {"b"}},
+   "CAST(a || '_' || CAST(b AS TEXT) AS TEXT)"},
 
-  {"pg_catalog", "getdatabaseencoding", "() AS 'UTF8'"},
-  {"pg_catalog", "getpgusername", "() AS CAST(current_user AS name)"},
-  {"pg_catalog", "pg_jit_available", "() AS false"},
-  {"pg_catalog", "pg_numa_available", "() AS false"},
-  {"pg_catalog", "pg_sleep_for",
-   R"((duration INTERVAL) AS
-      pg_sleep(extract(epoch FROM clock_timestamp() + duration) -
+  {"getdatabaseencoding", {}, "'UTF8'"},
+  {"getpgusername", {}, "CAST(current_user AS name)"},
+  {"pg_jit_available", {}, "false"},
+  {"pg_numa_available", {}, "false"},
+  {"pg_sleep_for", {{"duration", "interval"}},
+   R"(pg_sleep(extract(epoch FROM clock_timestamp() + duration) -
                extract(epoch FROM clock_timestamp())))"},
-  {"pg_catalog", "pg_sleep_until",
-   R"((wakeup TIMESTAMPTZ) AS
-      pg_sleep(extract(epoch FROM wakeup) -
+  {"pg_sleep_until", {{"wakeup", "timestamptz"}},
+   R"(pg_sleep(extract(epoch FROM wakeup) -
                extract(epoch FROM clock_timestamp())))"},
-  {"pg_catalog", "pg_blocking_pids",
-   "(pid INTEGER) AS CASE WHEN pid IS NOT NULL THEN '{}'::INTEGER[] END"},
-  {"pg_catalog", "pg_safe_snapshot_blocking_pids",
-   "(pid INTEGER) AS CASE WHEN pid IS NOT NULL THEN '{}'::INTEGER[] END"},
-  {"pg_catalog", "pg_available_wal_summaries",
-   R"(()
-      RETURNS TABLE("tli" bigint, "start_lsn" pg_lsn, "end_lsn" pg_lsn)
-      LANGUAGE SQL
-      BEGIN ATOMIC
-        SELECT NULL::bigint, NULL::pg_lsn, NULL::pg_lsn WHERE false;
-      END;)"},
-  {"pg_catalog", "pg_my_temp_schema", "() AS 0::oid"},
-  {"pg_catalog", "pg_is_other_temp_schema",
-   "(a) AS CASE WHEN a IS NOT NULL THEN false END"},
-  {"pg_catalog", "make_interval",
-   R"((years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0,
-       days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0,
-       secs DOUBLE := 0.0) AS
-      to_months(years::BIGINT * 12 + months) +
+  {"pg_blocking_pids", {{"pid", "integer"}},
+   "CASE WHEN pid IS NOT NULL THEN '{}'::INTEGER[] END"},
+  {"pg_safe_snapshot_blocking_pids", {{"pid", "integer"}},
+   "CASE WHEN pid IS NOT NULL THEN '{}'::INTEGER[] END"},
+  {.name = "pg_available_wal_summaries",
+   .query =
+   R"(SELECT NULL::bigint AS tli,
+             NULL::pg_lsn AS start_lsn,
+             NULL::pg_lsn AS end_lsn
+      WHERE false)"},
+  {"make_interval",
+   {{"years", "integer", "0"}, {"months", "integer", "0"},
+    {"weeks", "integer", "0"}, {"days", "integer", "0"},
+    {"hours", "integer", "0"}, {"mins", "integer", "0"},
+    {"secs", "double", "0.0"}},
+   R"(to_months(years::BIGINT * 12 + months) +
       to_days(weeks::BIGINT * 7 + days) +
       to_microseconds(hours::BIGINT * 3600000000 + mins::BIGINT * 60000000 +
                       round_even(secs * 1000000, 0)::BIGINT))"},
-  {"pg_catalog", "sdb_json_value",
-   R"((v) AS
-      CASE WHEN v IS NULL THEN 'null'
+  {"sdb_json_value", {{"v"}},
+   R"(CASE WHEN v IS NULL THEN 'null'
            WHEN typeof(v) = 'JSON' OR typeof(v) LIKE 'DECIMAL%'
              THEN CAST(v AS VARCHAR)
            WHEN typeof(v) = 'TIMESTAMP'
@@ -457,54 +432,55 @@ constexpr SystemMacro kMacros[] = {
            WHEN CAST(to_json(v) AS VARCHAR) IN ('NaN', 'Infinity', '-Infinity')
              THEN '"' || CAST(to_json(v) AS VARCHAR) || '"'
            ELSE CAST(to_json(v) AS VARCHAR) END)"},
-  {"pg_catalog", "sdb_json_array",
-   R"((elements) AS
-      CAST('[' || array_to_string(list_transform(elements, lambda e, i:
+  {"sdb_json_array", {{"elements"}},
+   R"(CAST('[' || array_to_string(list_transform(elements, lambda e, i:
         CASE WHEN i > 1 AND e IS NOT NULL AND
                   (typeof(e) LIKE 'STRUCT%' OR typeof(e) LIKE '%]')
              THEN chr(10) || ' ' ELSE '' END || sdb_json_value(e)), ', ') ||
            ']' AS JSON))"},
-  {"pg_catalog", "sdb_json_member",
-   R"((key, value) AS
-      CASE WHEN key IS NULL THEN error('null value not allowed for object key')
+  {"sdb_json_member", {{"key"}, {"value"}},
+   R"(CASE WHEN key IS NULL THEN error('null value not allowed for object key')
            ELSE CAST(to_json(CAST(key AS VARCHAR)) AS VARCHAR) END ||
       ' : ' || sdb_json_value(value))"},
-  {"pg_catalog", "json_agg", "(x) AS sdb_json_array(list(x))"},
-  {"pg_catalog", "json_agg_strict",
-   "(x) AS sdb_json_array(list_filter(list(x), lambda e: e IS NOT NULL))"},
-  {"pg_catalog", "json_object_agg",
-   R"((key, value) AS
-      CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') || ' }'
-           AS JSON))"},
-  {"pg_catalog", "json_object_agg_strict",
-   R"((key, value) AS
-      CASE WHEN count(*) = 0 THEN NULL
-           ELSE CAST('{ ' || coalesce(string_agg(
-                  CASE WHEN key IS NULL OR value IS NOT NULL
-                       THEN sdb_json_member(key, value) END, ', '), '') ||
-                ' }' AS JSON) END)"},
-  {"pg_catalog", "json_object_agg_unique",
-   R"((key, value) AS
-      CASE WHEN count(key) <> count(DISTINCT key)
-             THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
-           ELSE CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') ||
+  {"sdb_json_strict_member", {{"key"}, {"value"}},
+   R"(CASE WHEN key IS NULL OR value IS NOT NULL
+           THEN sdb_json_member(key, value) END)"},
+  {"sdb_json_pair", {{"key"}, {"value"}},
+   R"({'key': CAST(key AS VARCHAR), 'member': sdb_json_member(key, value)})"},
+  {"sdb_json_strict_pair", {{"key"}, {"value"}},
+   R"({'key': CAST(key AS VARCHAR),
+       'member': sdb_json_strict_member(key, value)})"},
+  {"sdb_json_object", {{"members"}},
+   R"(CASE WHEN members IS NOT NULL
+           THEN CAST('{ ' || coalesce(array_to_string(members, ', '), '') ||
                      ' }' AS JSON) END)"},
-  {"pg_catalog", "json_object_agg_unique_strict",
-   R"((key, value) AS
-      CASE WHEN count(*) = 0 THEN NULL
-           WHEN count(key) <> count(DISTINCT key)
+  {"sdb_json_repeated", {{"keys"}},
+   "list_filter(keys, lambda k, i: list_position(keys, k) < i)[1]"},
+  {"sdb_json_unique_object", {{"pairs"}},
+   R"(CASE WHEN len(pairs) <>
+                list_unique(list_transform(pairs, lambda p: p.key))
              THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
-           ELSE CAST('{ ' || coalesce(string_agg(
-                  CASE WHEN key IS NULL OR value IS NOT NULL
-                       THEN sdb_json_member(key, value) END, ', '), '') ||
-                ' }' AS JSON) END)"},
+                        CAST(to_json(sdb_json_repeated(
+                          list_transform(pairs, lambda p: p.key))) AS VARCHAR))
+           ELSE sdb_json_object(list_transform(pairs, lambda p: p.member))
+      END)"},
+  {"json_agg", {{"x"}}, "sdb_json_array(list(x))"},
+  {"json_agg_strict", {{"x"}},
+   "sdb_json_array(list_filter(list(x), lambda e: e IS NOT NULL))"},
+  {"json_object_agg", {{"key"}, {"value"}},
+   R"(CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') || ' }'
+           AS JSON))"},
+  {"json_object_agg_strict", {{"key"}, {"value"}},
+   "sdb_json_object(list(sdb_json_strict_member(key, value)))"},
+  {"json_object_agg_unique", {{"key"}, {"value"}},
+   "sdb_json_unique_object(list(sdb_json_pair(key, value)))"},
+  {"json_object_agg_unique_strict", {{"key"}, {"value"}},
+   "sdb_json_unique_object(list(sdb_json_strict_pair(key, value)))"},
   // clang-format on
 };
 
 }  // namespace
 
-const std::span<const SystemMacro> kPgCatalogMacros = kMacros;
+const std::span<const duckdb::BuiltinMacro> kPgCatalogMacros = kMacros;
 
 }  // namespace sdb::pg

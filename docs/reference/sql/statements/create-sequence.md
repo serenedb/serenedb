@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_sequence
 title: CREATE SEQUENCE
-description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval, and restart the sequence with ALTER SEQUENCE."
+description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval and restart it with ALTER SEQUENCE."
 split: headings
 sidebar_position: 17
 ---
@@ -135,6 +135,8 @@ Once the sequence exists, the function `nextval` draws numbers from it.
 | `name`                | The name of the sequence to create, which can include its schema. |
 | `start`               | `START WITH start` lets the sequence begin at any value. By default an ascending sequence begins at its `minvalue`, and a descending one at its `maxvalue`. |
 | `TEMPORARY` or `TEMP` | The sequence exists only for this session, and is dropped when the session ends. While it exists, the session doesn't see a permanent sequence of the same name, unless it names that one with its schema. |
+
+`INCREMENT`, `MINVALUE`, `MAXVALUE`, `START` and `CACHE` take whole numbers: a fraction such as `1.5` fails with `invalid input syntax for type bigint: "1.5"`, as in PostgreSQL.
 
 <DocCallout type="tip">
 Sequences compute with `BIGINT` numbers, so their range can't go beyond that of an eight-byte integer: -9223372036854775808 to 9223372036854775807.

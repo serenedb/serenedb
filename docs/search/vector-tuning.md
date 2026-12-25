@@ -1,16 +1,16 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/vector-tuning
-title: "Tune Vector Search: HNSW vs IVF, Recall and Quantization"
-sidebar_label: "Tune Vector Search"
-description: "Choose HNSW or IVF, raise recall with ef_search or nprobe, and shrink the index with scalar, product or binary quantization. With measured sizes and recall."
+title: "Tune vector search: HNSW vs IVF, recall"
+sidebar_label: Tune Vector Search
+description: "Choose HNSW or IVF, raise recall with ef_search or nprobe and shrink the index with scalar, product or binary quantization, with measured sizes and recall."
 sidebar_position: 8
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Tune Vector Search: HNSW vs IVF, Recall and Quantization
+# Tune vector search: HNSW vs IVF, recall
 
 A [vector index](./vector-search.md) answers a nearest-neighbor query fast because it compares the query with a small part of the stored vectors. It returns most of the true nearest rows and can miss a few: the share it returns is its **recall**. This page helps you choose between `hnsw` and `ivf`, measure recall on your own data, and trade recall against speed and index size.
 

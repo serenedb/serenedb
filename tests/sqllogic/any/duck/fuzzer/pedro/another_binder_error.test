@@ -1,0 +1,22 @@
+# description: Issue #4978 (issue 48): Another Binder Issue
+
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT avg(0) c0, (SELECT 0 OFFSET c0);
+
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT avg(0) c0, (SELECT 0 OFFSET c0 + 1);
+
+query
+SELECT 1 c0, (SELECT 0 OFFSET c0 - 1) AS val;
+----
+c0	val
+1	0
+
+statement error Alias "c0" referenced in a SELECT clause - but the expression has a subquery\. This is not yet supported\.
+SELECT (SELECT avg(0)) c0, (SELECT 0 OFFSET c0 + 1);
+
+query
+select avg(0) AS c0, (SELECT c0) AS val;
+----
+c0	val
+0	0

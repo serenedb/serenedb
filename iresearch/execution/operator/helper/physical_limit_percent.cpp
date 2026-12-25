@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
@@ -86,7 +86,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		offset = PhysicalLimit::GetLimitValue(val, 0);
 	}
 
-	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), NumericLimits<idx_t>::Maximum())) {
+	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), std::numeric_limits<idx_t>::max())) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 
@@ -128,7 +128,7 @@ ProgressData PhysicalLimitPercent::GetProgress(ClientContext &context, GlobalSou
 	if (total_rows == 0) {
 		return ProgressData {0.0, 1.0, false};
 	}
-	auto scanned_rows = MinValue<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
+	auto scanned_rows = std::min<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
 	return ProgressData {double(scanned_rows), double(total_rows), false};
 }
 
@@ -169,7 +169,7 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 		} else {
 			limit = idx_t(limit_percentage);
 		}
-		state.total_rows.store(MinValue<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
+		state.total_rows.store(std::min<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
 		state.limit_validated.store(true, std::memory_order_relaxed);
 		if (limit == 0) {
 			return SourceResultType::FINISHED;

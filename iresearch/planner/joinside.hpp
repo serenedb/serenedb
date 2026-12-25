@@ -204,12 +204,7 @@ public:
 	constexpr JoinSide(JoinValue val) : value(val) { // NOLINT: Allow implicit conversion from `join_value`
 	}
 
-	bool operator==(JoinSide a) const {
-		return value == a.value;
-	}
-	bool operator!=(JoinSide a) const {
-		return value != a.value;
-	}
+	bool operator==(const JoinSide &other) const = default;
 
 	static JoinSide CombineJoinSide(JoinSide left, JoinSide right);
 	static JoinSide GetJoinSide(TableIndex table_binding, const irs::containers::NodeHashSet<TableIndex> &left_bindings,

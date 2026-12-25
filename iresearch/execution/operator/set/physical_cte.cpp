@@ -166,8 +166,7 @@ PhysicalCTE::PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableI
 	children.push_back(bottom);
 }
 
-PhysicalCTE::~PhysicalCTE() {
-}
+PhysicalCTE::~PhysicalCTE() = default;
 
 //===--------------------------------------------------------------------===//
 // Sink
@@ -531,6 +530,11 @@ void PhysicalCTE::RegisterMaterializedConsumer(idx_t consumer_idx) {
 	D_ASSERT(exchange);
 	// Materialized consumers must not keep the exchange producer active or force exchange buffering.
 	exchange->SelectMaterializedConsumer(consumer_idx);
+}
+
+void PhysicalCTE::DemoteBufferedConsumer(idx_t consumer_idx) {
+	D_ASSERT(exchange);
+	exchange->DemoteBufferedConsumerToMaterialized(consumer_idx);
 }
 
 CTEExecutionMode PhysicalCTE::GetExecutionMode() const {

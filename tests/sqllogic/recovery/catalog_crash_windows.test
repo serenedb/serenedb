@@ -79,18 +79,18 @@ count
 
 connection after_create
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'force_commit_failure';
 
 connection after_create
 statement error
 CREATE TABLE cw_forced (a INTEGER);
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Failed to commit: Forced commit failure
 
 
 connection after_create
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-force_commit_failure';
 
 connection after_create
 query

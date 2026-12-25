@@ -14,21 +14,13 @@
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 
 namespace duckdb {
 
 class PhysicalTableScan;
 struct IcebergMultiFileList;
-
-struct WrittenColumnInfo {
-	WrittenColumnInfo() = default;
-	WrittenColumnInfo(LogicalType type_p, int32_t field_id) : type(std::move(type_p)), field_id(field_id) {
-	}
-
-	LogicalType type;
-	int32_t field_id;
-};
 
 //! A single `column = constant` predicate extracted from a DELETE's WHERE clause, used to
 //! materialize an Iceberg equality-delete file.
@@ -78,14 +70,11 @@ struct IcebergDeleteFileInfo {
 class IcebergDeleteGlobalState : public GlobalSinkState {
 public:
 	explicit IcebergDeleteGlobalState() {
-		written_columns["file_path"] = WrittenColumnInfo(LogicalType::VARCHAR, MultiFileReader::FILENAME_FIELD_ID);
-		written_columns["pos"] = WrittenColumnInfo(LogicalType::BIGINT, MultiFileReader::ORDINAL_FIELD_ID);
 		total_deleted_count = 0;
 	}
 
 	absl::Mutex lock;
 	irs::containers::NodeHashMap<std::string, IcebergDeleteFileInfo> written_files;
-	irs::containers::NodeHashMap<std::string, WrittenColumnInfo> written_columns;
 	std::atomic<idx_t> total_deleted_count;
 	// data file name -> newly deleted rows.
 	irs::containers::NodeHashMap<std::string, std::vector<idx_t>> deleted_rows;
@@ -192,9 +181,9 @@ private:
 	static optional_ptr<PhysicalTableScan> FindIcebergScan(PhysicalOperator &plan);
 	void WritePositionalDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
 	                               const std::string &filename, IcebergDeleteFileInfo delete_file,
-	                               std::set<idx_t> sorted_deletes) const;
+	                               const IcebergDeleteData &deletes) const;
 	void WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state, const std::string &filename,
-	                             IcebergDeleteFileInfo delete_file, const std::set<idx_t> &sorted_deletes) const;
+	                             IcebergDeleteFileInfo delete_file, IcebergDeleteData &deletes) const;
 	//! Writes the Iceberg equality-delete parquet file (one column per equality field, one row of
 	//! constants) and records it in `global_state.written_files`.
 	void WriteEqualityDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state) const;

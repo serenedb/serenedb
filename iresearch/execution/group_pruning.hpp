@@ -34,17 +34,17 @@ using SignedTypes = KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, Physica
 template <class T>
 IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
 	if constexpr (std::is_same_v<T, hugeint_t>) {
-		const auto low = hugeint_t(NumericLimits<int64_t>::Minimum());
-		const auto high = hugeint_t(NumericLimits<int64_t>::Maximum());
-		return value < low ? NumericLimits<int64_t>::Minimum()
-		       : high < value ? NumericLimits<int64_t>::Maximum()
+		const auto low = hugeint_t(std::numeric_limits<int64_t>::min());
+		const auto high = hugeint_t(std::numeric_limits<int64_t>::max());
+		return value < low ? std::numeric_limits<int64_t>::min()
+		       : high < value ? std::numeric_limits<int64_t>::max()
 		                      : int64_t(value.lower);
 	} else if constexpr (std::is_same_v<T, uint64_t>) {
 		return int64_t(value ^ (uint64_t(1) << 63));
 	} else if constexpr (std::is_floating_point_v<T>) {
 		using Bits = std::conditional_t<sizeof(T) == sizeof(int32_t), int32_t, int64_t>;
 		if (std::isnan(value)) {
-			return NumericLimits<int64_t>::Maximum();
+			return std::numeric_limits<int64_t>::max();
 		}
 		const auto bits = std::bit_cast<Bits>(value == T(0) ? T(0) : value);
 		return int64_t(bits < 0 ? bits ^ NumericLimits<Bits>::Maximum() : bits);
@@ -98,7 +98,7 @@ public:
 	}
 
 	int64_t KeptUnset() const {
-		return nulls_first ? NumericLimits<int64_t>::Maximum() : NumericLimits<int64_t>::Minimum();
+		return nulls_first ? std::numeric_limits<int64_t>::max() : std::numeric_limits<int64_t>::min();
 	}
 	template <class F>
 	void ResolveAdded(const int64_t unset, F &&f) const {
@@ -134,7 +134,7 @@ public:
 		return floor.load(std::memory_order_relaxed);
 	}
 	bool DropsTies(const int64_t proven) const {
-		return strict && proven != NumericLimits<int64_t>::Minimum() && proven != NumericLimits<int64_t>::Maximum();
+		return strict && proven != std::numeric_limits<int64_t>::min() && proven != std::numeric_limits<int64_t>::max();
 	}
 	void RaiseFloor(int64_t proven) {
 		floor.fetch_max(proven, std::memory_order_relaxed);
@@ -196,7 +196,7 @@ public:
 
 private:
 	idx_t FirstCompaction() const {
-		return MaxValue<idx_t>(4 * pruning.limit, 2 * STANDARD_VECTOR_SIZE);
+		return std::max<idx_t>(4 * pruning.limit, 2 * STANDARD_VECTOR_SIZE);
 	}
 	void Compact();
 	void Shrink();
@@ -218,10 +218,10 @@ struct WideBins {
 	using Word = uint32_t;
 	static constexpr bool ADDS = true;
 	static constexpr idx_t BINS_PER_WORD = 1;
-	static constexpr uint32_t MAXIMUM = NumericLimits<uint32_t>::Maximum();
+	static constexpr uint32_t MAXIMUM = std::numeric_limits<uint32_t>::max();
 
 	static void Add(Word words[], const uint32_t bin, const uint64_t amount) {
-		words[bin] = uint32_t(MinValue<uint64_t>(words[bin] + amount, MAXIMUM));
+		words[bin] = uint32_t(std::min<uint64_t>(words[bin] + amount, MAXIMUM));
 	}
 	static uint32_t Get(const Word words[], const uint32_t bin) {
 		return words[bin];
@@ -232,7 +232,7 @@ struct ExtremeBins : WideBins {
 	static constexpr bool ADDS = false;
 
 	static void Add(Word words[], const uint32_t bin, const uint64_t load) {
-		words[bin] = MaxValue(words[bin], uint32_t(load));
+		words[bin] = std::max(words[bin], uint32_t(load));
 	}
 };
 
@@ -246,7 +246,7 @@ struct PackedBins {
 		auto &word = words[bin / BINS_PER_WORD];
 		const auto shift = bin % BINS_PER_WORD * 2;
 		const auto load = uint32_t(word >> shift) & MAXIMUM;
-		const auto sum = uint32_t(MinValue<uint64_t>(load + amount, MAXIMUM));
+		const auto sum = uint32_t(std::min<uint64_t>(load + amount, MAXIMUM));
 		word ^= uint64_t(load ^ sum) << shift;
 	}
 	static uint32_t Get(const Word words[], const uint32_t bin) {

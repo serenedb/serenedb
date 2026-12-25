@@ -90,8 +90,7 @@ ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
 	other.finished_append = true;
 }
 
-ColumnDataCollection::~ColumnDataCollection() {
-}
+ColumnDataCollection::~ColumnDataCollection() = default;
 
 void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
@@ -244,8 +243,8 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
 	return *this;
 }
 
-bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator!=(const ColumnDataChunkIterator &other) const {
-	return collection != other.collection || row_index != other.row_index;
+bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator==(const ColumnDataChunkIterator &other) const {
+	return collection == other.collection && row_index == other.row_index;
 }
 
 DataChunk &ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*() const {
@@ -263,10 +262,9 @@ void ColumnDataCollection::InitializeAppend(ColumnDataAppendState &state) {
 		CreateSegment();
 	}
 	auto &segment = *segments.back();
-	if (segment.chunk_data.empty()) {
-		segment.AllocateNewChunk(state.current_chunk_state);
+	if (!segment.chunk_data.empty()) {
+		segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 	}
-	segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 }
 
 template <class T>
@@ -293,7 +291,7 @@ struct StandardValueCopy : public BaseValueCopy<T> {
 
 struct StringValueCopy : public BaseValueCopy<string_t> {
 	static string_t Operation(ColumnDataMetaData &meta_data, string_t input) {
-		return meta_data.segment.heap->AddBlob(input);
+		return meta_data.segment.heap->CopyBlob(input);
 	}
 };
 
@@ -337,7 +335,7 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 	idx_t remaining = count;
 	while (remaining > 0) {
 		auto &current_segment = segment.GetVectorData(current_index);
-		idx_t append_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
+		idx_t append_count = std::min<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
 
 		auto base_ptr = segment.allocator->GetDataPointer(append_state.current_chunk_state, current_segment.block_id,
 		                                                  current_segment.offset);
@@ -640,7 +638,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 	while (remaining > 0) {
 		// how many values fit in the current string vector
 		const auto vector_remaining =
-		    MinValue<idx_t>(STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count, remaining);
+		    std::min<idx_t>(STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count, remaining);
 
 		idx_t append_count = 0;
 		idx_t heap_size = 0;
@@ -971,25 +969,21 @@ void ColumnDataCollection::Append(ColumnDataAppendState &state, DataChunk &input
 
 	idx_t remaining = input.size();
 	while (remaining > 0) {
-		auto &chunk_data = segment.chunk_data.back();
-		idx_t append_amount = MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
-		if (append_amount > 0) {
-			idx_t offset = input.size() - remaining;
-			for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
-				ColumnDataMetaData meta_data(copy_functions[vector_idx], segment, state, chunk_data,
-				                             chunk_data.vector_data[vector_idx]);
-				copy_functions[vector_idx].function(meta_data, state.vector_data[vector_idx], input.data[vector_idx],
-				                                    offset, append_amount);
-			}
-			chunk_data.count += append_amount;
-		}
-		remaining -= append_amount;
-		if (remaining > 0) {
-			// more to do
-			// allocate a new chunk
+		if (segment.chunk_data.empty() || segment.chunk_data.back().count == STANDARD_VECTOR_SIZE) {
 			segment.AllocateNewChunk(state.current_chunk_state);
 			segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 		}
+		auto &chunk_data = segment.chunk_data.back();
+		idx_t append_amount = std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
+		idx_t offset = input.size() - remaining;
+		for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
+			ColumnDataMetaData meta_data(copy_functions[vector_idx], segment, state, chunk_data,
+			                             chunk_data.vector_data[vector_idx]);
+			copy_functions[vector_idx].function(meta_data, state.vector_data[vector_idx], input.data[vector_idx],
+			                                    offset, append_amount);
+		}
+		chunk_data.count += append_amount;
+		remaining -= append_amount;
 	}
 	segment.count += input.size();
 	count += input.size();

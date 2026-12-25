@@ -4,7 +4,6 @@
 
 #include <array>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -102,12 +101,7 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	}
 	copy->type = type;
 	copy->ref_type = ref_type;
-	copy->alias = alias;
 	copy->using_columns = using_columns;
-	copy->delim_flipped = delim_flipped;
-	for (auto &col : duplicate_eliminated_columns) {
-		copy->duplicate_eliminated_columns.emplace_back(col->Copy());
-	}
 	copy->is_implicit = is_implicit;
 	if (ranking_expression) {
 		copy->ranking_expression = ranking_expression->Copy();
@@ -115,6 +109,7 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_count = nearest_count;
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

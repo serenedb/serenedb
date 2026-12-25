@@ -349,7 +349,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	options.auto_detect = false;
 	MultiFileOptions file_options;
 	CSVSchema no_schema;
-	const auto many = MaxValue<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
+	const auto many = std::max<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
 	const bool many_files = result->files && result->files->GetFileCount(many + 1).count > many;
 	result->file_scan = std::make_shared<CSVFileScan>(
 	    context, csv_data.file, std::move(options), file_options, csv_data.csv_names, csv_data.csv_types, no_schema,

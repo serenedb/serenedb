@@ -304,9 +304,7 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
                 : "canceling statement due to user request",
   };
   // PG's error Position is a 1-based offset into the query; DuckDB records a
-  // 0-based one in extra_info["position"]. This is a byte offset -- exact for
-  // ASCII; PG counts characters, so a multibyte query would need the query
-  // text to convert it precisely (left as a followup).
+  // 0-based one in extra_info["position"].
   if (auto it = error.ExtraInfo().find("position");
       it != error.ExtraInfo().end()) {
     int pos = 0;
@@ -351,6 +349,25 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
   } catch (...) {
   }
   return DuckErrorToSqlData(error);
+}
+
+bool IsCausedByValue(const std::exception& exception) {
+  const auto errcode = ToSqlError(exception).errcode;
+  switch (ERRCODE_TO_CATEGORY(errcode)) {
+    case ERRCODE_DATA_EXCEPTION:
+    case ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION:
+    case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
+    case ERRCODE_UNDEFINED_DATABASE:
+    case ERRCODE_UNDEFINED_SCHEMA:
+      return true;
+    case ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION:
+      return errcode != ERRCODE_INSUFFICIENT_PRIVILEGE;
+    default: {
+      const auto* duck = dynamic_cast<const duckdb::Exception*>(&exception);
+      return duck && duckdb::Exception::IsExecutionError(
+                       duckdb::ErrorData{*duck}.Type());
+    }
+  }
 }
 
 void ThrowWithContext(std::string_view context, const std::exception& exception,

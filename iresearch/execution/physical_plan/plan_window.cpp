@@ -32,7 +32,8 @@ bool HasDegenerateFrameCase1(ClientContext &client, BoundWindowExpression &wexpr
 		return false;
 	}
 	Value start_val;
-	if (!ExpressionExecutor::TryEvaluateFoldable(client, *start_expr, start_val) || start_val.GetValue<int64_t>()) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(client, *start_expr, start_val) || start_val.IsNull() ||
+	    start_val.GetValue<int64_t>()) {
 		return false;
 	}
 
@@ -41,7 +42,8 @@ bool HasDegenerateFrameCase1(ClientContext &client, BoundWindowExpression &wexpr
 		return false;
 	}
 	Value end_val;
-	if (!ExpressionExecutor::TryEvaluateFoldable(client, *end_expr, end_val) || end_val.GetValue<int64_t>()) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(client, *end_expr, end_val) || end_val.IsNull() ||
+	    end_val.GetValue<int64_t>()) {
 		return false;
 	}
 
@@ -250,7 +252,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 			// Is there a common sort prefix?
 			const auto prefix = over_expr.GetSharedOrders(wexpr);
-			if (prefix != MinValue<idx_t>(over_expr.OrderBy().size(), wexpr.OrderBy().size())) {
+			if (prefix != std::min<idx_t>(over_expr.OrderBy().size(), wexpr.OrderBy().size())) {
 				unprocessed.emplace_back(expr_idx);
 				continue;
 			}

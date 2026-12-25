@@ -15,20 +15,13 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
 
 namespace {
-//------------------------------------------------------------------------------
-// Utils
-//------------------------------------------------------------------------------
-
-
-int32_t ReadInt32BigEndian(data_ptr_t ptr) {
-	return (ptr[0] << 24) | (ptr[1] << 16) | (ptr[2] << 8) | ptr[3];
-}
-
 //------------------------------------------------------------------------------
 // OSM Table Function
 //------------------------------------------------------------------------------
@@ -49,7 +42,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < enum_values.size(); i++) {
 		auto str = enum_values[i];
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
 
 	// Set return types
@@ -80,7 +73,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto member_varchar_data = FlatVector::GetDataMutable<string_t>(member_varchar_vector);
 	for (idx_t i = 0; i < member_enum_values.size(); i++) {
 		auto str = member_enum_values[i];
-		member_varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(member_varchar_vector, str);
+		member_varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(member_varchar_vector, str);
 	}
 
 	return_types.push_back(
@@ -189,7 +182,7 @@ public:
 		handle->Read(header_length_be, sizeof(int32_t), offset);
 		offset += sizeof(int32_t);
 
-		const auto header_length = ReadInt32BigEndian(data_ptr_cast(header_length_be));
+		const auto header_length = static_cast<int32_t>(absl::big_endian::Load32(header_length_be));
 
 		// Sanity check
 		if (offset + header_length > file_size) {

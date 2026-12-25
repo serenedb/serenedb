@@ -438,7 +438,9 @@ std::string EndPointBinding(X509* certificate) {
   if (der_size <= 0) {
     return {};
   }
-  std::string binding(EVP_MAX_MD_SIZE, '\0');
+  std::string binding;
+  binding.resize_and_overwrite(EVP_MAX_MD_SIZE,
+                               [](char*, size_t n) { return n; });
   unsigned int size = 0;
   const int ok = EVP_Digest(der, static_cast<size_t>(der_size),
                             reinterpret_cast<unsigned char*>(binding.data()),
@@ -661,7 +663,7 @@ bool Stream::ConnectUnix(std::string_view path) {
 }
 
 bool Stream::StartSsl(SSL_CTX* context) {
-  _ssl = SSL_new(context);
+  _ssl = SDB_FAILURE_ARMED("ssl_new_fails") ? nullptr : SSL_new(context);
   if (_ssl == nullptr) {
     return Fail("SSL: could not create a connection");
   }
@@ -727,6 +729,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
 }
 
 bool Stream::AcceptTls(SSL_CTX* context) {
+  SDB_ASSERT(!ReadArmed() && !WriteArmed());
   if (!StartSsl(context)) {
     return false;
   }

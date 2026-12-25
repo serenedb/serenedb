@@ -107,8 +107,7 @@ void FileOpenFlags::Verify() {
 #endif
 }
 
-FileSystem::~FileSystem() {
-}
+FileSystem::~FileSystem() = default;
 
 FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
 	auto &client_data = ClientData::Get(context);
@@ -116,7 +115,7 @@ FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
 }
 
 bool PathMatched(const std::string &path, const std::string &sub_path) {
-	return path.rfind(sub_path, 0) == 0;
+	return path.starts_with(sub_path);
 }
 
 #ifndef _WIN32
@@ -144,9 +143,9 @@ optional_idx FileSystem::GetAvailableMemory() {
 #ifdef __MVS__
 	struct rlimit limit;
 	int rlim_rc = getrlimit(RLIMIT_AS, &limit);
-	idx_t max_memory = MinValue<idx_t>(limit.rlim_max, UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>(limit.rlim_max, UINTPTR_MAX);
 #else
-	idx_t max_memory = MinValue<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
 #endif
 	if (errno != 0) {
 		return optional_idx();
@@ -173,7 +172,7 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string &path) {
 }
 
 std::string FileSystem::GetWorkingDirectory() {
-	auto buffer = std::make_unique<char[]>(PATH_MAX);
+	auto buffer = std::make_unique_for_overwrite<char[]>(PATH_MAX);
 	char *ret = getcwd(buffer.get(), PATH_MAX);
 	if (!ret) {
 		throw IOException("Could not get working directory!");
@@ -244,14 +243,14 @@ std::string FileSystem::PathSeparator(const std::string &path) {
 optional_idx FileSystem::GetAvailableMemory() {
 	ULONGLONG available_memory_kb;
 	if (GetPhysicallyInstalledSystemMemory(&available_memory_kb)) {
-		return MinValue<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
+		return std::min<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
 	}
 	// fallback: try GlobalMemoryStatusEx
 	MEMORYSTATUSEX mem_state;
 	mem_state.dwLength = sizeof(MEMORYSTATUSEX);
 
 	if (GlobalMemoryStatusEx(&mem_state)) {
-		return MinValue<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
+		return std::min<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
 	}
 	return optional_idx();
 }
@@ -809,11 +808,9 @@ std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, Ma
 	return std::make_shared<InputFile>(std::move(mapping));
 }
 
-FileWriter::~FileWriter() {
-}
+FileWriter::~FileWriter() = default;
 
-FileWriteHold::~FileWriteHold() {
-}
+FileWriteHold::~FileWriteHold() = default;
 
 void FileSystem::WriteHeld(FileHandle &handle, data_ptr_t buffer, idx_t nr_bytes, idx_t location, uint32_t crc32c,
                            std::unique_ptr<FileWriteHold> hold) {
@@ -884,18 +881,6 @@ void FileSystem::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSys
 
 std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(const std::string &name) {
 	throw NotImplementedException("%s: Can't extract a sub system on a non-virtual file system", GetName());
-}
-
-void FileSystem::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	throw NotImplementedException("%s: Can't disable file systems on a non-virtual file system", GetName());
-}
-
-bool FileSystem::SubSystemIsDisabled(const std::string &name) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
-}
-
-bool FileSystem::IsDisabledForPath(const std::string &path) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
 }
 
 std::vector<std::string> FileSystem::ListSubSystems() {
@@ -987,8 +972,7 @@ FileHandle::FileHandle(FileSystem &file_system, std::string path_p, FileOpenFlag
     : file_system(file_system), path(std::move(path_p)), flags(std::move(flags_p)) {
 }
 
-FileHandle::~FileHandle() {
-}
+FileHandle::~FileHandle() = default;
 
 int64_t FileHandle::Read(void *buffer, idx_t nr_bytes) {
 	return file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));

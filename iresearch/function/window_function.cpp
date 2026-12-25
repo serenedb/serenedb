@@ -51,10 +51,6 @@ bool BoundWindowFunction::operator==(const BoundWindowFunction &rhs) const {
 	       return_type == rhs.return_type;
 }
 
-bool BoundWindowFunction::operator!=(const BoundWindowFunction &rhs) const {
-	return !(*this == rhs);
-}
-
 BindWindowFunctionInput::BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
                                                  std::vector<std::unique_ptr<Expression>> &arguments_p,
                                                  const std::vector<Identifier> &argument_names_p,

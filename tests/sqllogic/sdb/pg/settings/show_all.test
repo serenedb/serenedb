@@ -59,7 +59,6 @@ compaction_interval	1000	Background compaction interval (ms) for newly created t
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
@@ -76,12 +75,10 @@ default_tablespace	(empty)	The tablespace tables and inverted indexes on views a
 default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
 disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
@@ -92,13 +89,11 @@ enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as Geo
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
 enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -275,7 +270,7 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
@@ -308,7 +303,7 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.
 
 
@@ -377,7 +372,6 @@ compaction_interval	1000	Background compaction interval (ms) for newly created t
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
@@ -394,12 +388,10 @@ default_tablespace	(empty)	The tablespace tables and inverted indexes on views a
 default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
 disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
@@ -410,13 +402,11 @@ enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as Geo
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
 enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -593,7 +583,7 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
@@ -626,5 +616,5 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.

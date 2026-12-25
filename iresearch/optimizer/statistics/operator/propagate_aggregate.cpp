@@ -131,7 +131,7 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 	if (!column_stats) {
 		return StatsValue::UNKNOWN;
 	}
-	if (!stats.partition_row_group->MinMaxIsExact(storage_index) || stats.partition_row_group->HasPendingWrites()) {
+	if (!stats.partition_row_group->MinMaxIsExact(storage_index)) {
 		return StatsValue::UNKNOWN;
 	}
 	if (!column_stats->CanHaveNoNull()) {
@@ -320,7 +320,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 					return;
 				}
 				auto column_stats = prg->GetColumnStatistics(storage_index);
-				if (!column_stats || !prg->MinMaxIsExact(storage_index) || prg->HasPendingWrites()) {
+				if (!column_stats || !prg->MinMaxIsExact(storage_index)) {
 					// a partition the statistics cannot settle is scanned
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
 					break;
@@ -543,7 +543,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	aggr.distinct_validity = distinct_validity;
 
 	const auto is_ungrouped = aggr.groups.empty();
-	const auto grouping_set_count = MaxValue<idx_t>(aggr.grouping_sets.size(), 1);
+	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);
 	const auto empty_set_count = NumericCast<idx_t>(
 	    absl::c_count_if(aggr.grouping_sets, [](const GroupingSet &grouping_set) { return grouping_set.empty(); }));
 	// after we propagate statistics - try to directly execute aggregates using statistics

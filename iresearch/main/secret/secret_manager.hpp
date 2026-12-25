@@ -44,7 +44,7 @@ public:
 //! Return value of a Secret Lookup
 struct SecretMatch {
 public:
-	SecretMatch() : secret_entry(nullptr), score(NumericLimits<int64_t>::Minimum()) {
+	SecretMatch() : secret_entry(nullptr), score(std::numeric_limits<int64_t>::min()) {
 	}
 
 	SecretMatch(const SecretMatch &other)

@@ -158,8 +158,7 @@ std::unique_ptr<SortedRun> SortedRun::CreateRunForMaterialization() const {
 	return res;
 }
 
-SortedRun::~SortedRun() {
-}
+SortedRun::~SortedRun() = default;
 
 template <SortKeyType SORT_KEY_TYPE>
 static void TemplatedSetPayloadPointer(const Vector &key_locations, const Vector &payload_locations) {
@@ -302,7 +301,7 @@ static void TemplatedReorder(ClientContext &context, std::unique_ptr<TupleDataCo
 	while (index < total_count) {
 		context.InterruptCheck();
 
-		const auto next = MinValue<idx_t>(total_count - index, STANDARD_VECTOR_SIZE);
+		const auto next = std::min<idx_t>(total_count - index, STANDARD_VECTOR_SIZE);
 		for (idx_t i = 0; i < next; i++) {
 			key_ptrs[i] = &*it++;
 		}

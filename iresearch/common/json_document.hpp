@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/number_text.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -17,6 +18,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <string_view>
@@ -85,8 +87,8 @@ struct JSONNodeRange {
 			return *node;
 		}
 		Iterator &operator++();
-		bool operator!=(const Iterator &other) const {
-			return remaining != other.remaining;
+		bool operator==(const Iterator &other) const {
+			return remaining == other.remaining;
 		}
 	};
 
@@ -456,6 +458,7 @@ public:
 	void Boolean(bool value);
 	void UnsignedInteger(uint64_t value);
 	void SignedInteger(int64_t value);
+	void Float(float value);
 	void Double(double value);
 	void Raw(std::string_view value);
 	void String(std::string_view value);
@@ -518,7 +521,13 @@ public:
 		return length + 128;
 	}
 	static constexpr idx_t MAX_DOUBLE_LENGTH = 48;
-	static char *WriteDouble(char *out, double value, JSONWriteFlags flags);
+	template <typename T>
+	static char *WriteDouble(char *out, T value, JSONWriteFlags flags) {
+		if (!std::isfinite(value) && !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
+			return nullptr;
+		}
+		return NumberText::WriteFloat<NumberText::Json>(value, out);
+	}
 	static constexpr idx_t MaxStringLength(idx_t length) {
 		return 6 * length + 2;
 	}
@@ -529,7 +538,14 @@ public:
 	static char *WriteString(char *out, std::string_view value, JSONWriteFlags flags);
 	static char *WriteSignedInteger(char *out, int64_t value);
 	static char *WriteUnsignedInteger(char *out, uint64_t value);
-	static char *WriteCheckedDouble(char *out, double value, JSONWriteFlags flags);
+	template <typename T>
+	static char *WriteCheckedDouble(char *out, T value, JSONWriteFlags flags) {
+		auto end = WriteDouble(out, value, flags);
+		if (!end) {
+			ThrowNotFinite();
+		}
+		return end;
+	}
 	static char *WriteCheckedString(char *out, std::string_view value, JSONWriteFlags flags);
 	static char *WriteCheckedKey(char *out, std::string_view key, JSONWriteFlags flags);
 
@@ -548,7 +564,9 @@ private:
 	void Indent(idx_t depth);
 	void PutUnsignedInteger(uint64_t value);
 	void PutSignedInteger(int64_t value);
-	void PutDouble(double value);
+	[[noreturn]] static void ThrowNotFinite();
+	template <typename T>
+	void PutDouble(T value);
 	idx_t StringReserve(std::string_view value) const {
 		const auto worst = MaxStringLength(value.size());
 		return !target || used + worst <= target_capacity ? worst : StringLength(value);

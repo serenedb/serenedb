@@ -56,6 +56,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -689,23 +690,6 @@ char *ShellState::OneInputLine(FILE *in, char *&zPrior, int isContinuation) {
 	}
 	fflush(stdout);
 	return local_getline(zPrior, stdin);
-}
-
-/*
-** Return the value of a hexadecimal digit.  Return -1 if the input
-** is not a hex digit.
-*/
-static int hexDigitValue(char c) {
-	if (c >= '0' && c <= '9') {
-		return c - '0';
-	}
-	if (c >= 'a' && c <= 'f') {
-		return c - 'a' + 10;
-	}
-	if (c >= 'A' && c <= 'F') {
-		return c - 'A' + 10;
-	}
-	return -1;
 }
 
 /*
@@ -1540,7 +1524,7 @@ static std::string resolve_backslashes(const std::string &z) {
 bool ShellState::StringToBool(const std::string &zArg) {
 	idx_t i;
 	if (zArg[0] == '0' && zArg[1] == 'x') {
-		for (i = 2; hexDigitValue(zArg[i]) >= 0; i++) {
+		for (i = 2; absl::IsHexDigit(zArg[i]); i++) {
 		}
 	} else {
 		for (i = 0; zArg[i] >= '0' && zArg[i] <= '9'; i++) {
@@ -1866,7 +1850,7 @@ static bool optionMatch(const std::string &str, const std::string &zOpt) {
 	if (zStr[0] == '-') {
 		zStr++;
 	}
-	return StringUtil::Equals(zStr, zOpt);
+	return zOpt == zStr;
 }
 
 /*
@@ -2547,7 +2531,7 @@ LIMIT 5)");
 
 	// page width: terminal width, clamped to a readable range
 	idx_t content_width = GetMaxRenderWidth();
-	content_width = duckdb::MaxValue<idx_t>(40, duckdb::MinValue<idx_t>(content_width, 98));
+	content_width = std::max<idx_t>(40, std::min<idx_t>(content_width, 98));
 
 	// coloring is only applied on an interactive console (matching the shell's SQL highlighter);
 	// structural elements: reference markers/rules like the EXPLAIN layout (gray), section headings
@@ -2922,13 +2906,19 @@ static bool _all_whitespace(const char *z) {
 		}
 		if (*z == '/' && z[1] == '*') {
 			z += 2;
-			while (*z && (*z != '*' || z[1] != '/')) {
-				z++;
+			for (idx_t depth = 1; depth != 0; z++) {
+				if (*z == 0) {
+					return false;
+				}
+				if (*z == '*' && z[1] == '/') {
+					depth--;
+					z++;
+				} else if (*z == '/' && z[1] == '*') {
+					depth++;
+					z++;
+				}
 			}
-			if (*z == 0) {
-				return false;
-			}
-			z++;
+			z--;
 			continue;
 		}
 		if (*z == '-' && z[1] == '-') {
@@ -3342,7 +3332,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		if (copy_in_offset == copy_in_line.size() && (copy_in_done || !ReadCopyLine())) {
 			break;
 		}
-		auto count = duckdb::MinValue<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
+		auto count = std::min<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
 		memcpy(buffer + read, copy_in_line.data() + copy_in_offset, count);
 		copy_in_offset += count;
 		read += count;
@@ -4075,7 +4065,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 				}
 			}
 			if (!memory_database) {
-				if (!StringUtil::Equals(z, IN_MEMORY_PATH)) {
+				if (std::string_view {z} != IN_MEMORY_PATH) {
 					data.PrintDatabaseError(absl::StrCat(
 					    "Invalid Input Error: cannot open \"", z,
 					    "\": the shell works in memory and opens no database files"));

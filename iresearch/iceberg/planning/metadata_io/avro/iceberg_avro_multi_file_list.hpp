@@ -68,7 +68,7 @@ public:
 public:
 	IcebergManifestFileScanInfo(const IcebergTableMetadata &metadata, const IcebergSnapshotScanInfo &snapshot_info,
 	                            std::vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options,
-	                            FileSystem &fs, const std::string &iceberg_pat,
+	                            const std::string &iceberg_path,
 	                            optional_ptr<ManifestEntryReadState> read_state, std::vector<idx_t> manifest_indexes);
 	virtual ~IcebergManifestFileScanInfo();
 
@@ -84,7 +84,6 @@ public:
 	//! between different manifest files.
 	std::vector<std::unique_ptr<absl::Mutex>> manifest_locks;
 	const IcebergOptions &options;
-	FileSystem &fs;
 	std::string iceberg_path;
 	//! partition_field_id -> semantic column type (e.g. INTEGER for DAY)
 	std::map<idx_t, LogicalType> partition_field_id_to_type;

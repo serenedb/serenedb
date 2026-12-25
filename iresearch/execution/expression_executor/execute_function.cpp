@@ -14,8 +14,7 @@ ExecuteFunctionState::ExecuteFunctionState(const Expression &expr, ExpressionExe
     : ExpressionState(expr, root) {
 }
 
-ExecuteFunctionState::~ExecuteFunctionState() {
-}
+ExecuteFunctionState::~ExecuteFunctionState() = default;
 
 void ExecuteFunctionState::ResolveDictionaryInput() {
 	dictionary_input_resolved = true;
@@ -128,7 +127,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExp
 		// Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a time
 		try {
 			for (idx_t offset = 0; offset < input_dictionary_size; offset += STANDARD_VECTOR_SIZE) {
-				const auto count = MinValue<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
+				const auto count = std::min<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
 
 				// Offset the input dictionary
 				Vector offset_input(DictionaryVector::Child(unary_input), offset, offset + count);

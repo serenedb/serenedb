@@ -6,6 +6,7 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
 #include <absl/algorithm/container.h>
+#include <bit>
 #include <span>
 
 namespace duckdb {
@@ -82,7 +83,7 @@ struct InternalApproxTopKState {
 		values.reserve(capacity);
 
 		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = NextPowerOfTwo(capacity * FILTER_RATIO);
+		idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
 		filter_mask = filter_size - 1;
 		filter.resize(filter_size);
 	}
@@ -97,7 +98,7 @@ struct InternalApproxTopKState {
 		value.size = UnsafeNumericCast<uint32_t>(input.str.GetSize());
 		if (value.size > value.capacity) {
 			// need to re-allocate for this value
-			value.capacity = NextPowerOfTwo(value.size);
+			value.capacity = std::bit_ceil(idx_t {value.size});
 			value.dataptr = char_ptr_cast(allocator.Allocate(value.capacity));
 		}
 		// copy over the data
@@ -353,7 +354,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		// get up to k values for each state
 		// this can be less of fewer unique values were found
-		new_entries += MinValue<idx_t>(state.values.size(), state.k);
+		new_entries += std::min<idx_t>(state.values.size(), state.k);
 	}
 	// reserve space in the list vector
 	ListVector::Reserve(result, old_len + new_entries);
@@ -369,7 +370,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		list_entry_t list_entry;
 		list_entry.offset = current_offset;
-		for (idx_t val_idx = 0; val_idx < MinValue<idx_t>(state.values.size(), state.k); val_idx++) {
+		for (idx_t val_idx = 0; val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
 			auto &val = state.values[val_idx].get();
 			D_ASSERT(val.count > 0);
 			OP::template HistogramFinalize<string_t>(val.str_val.str, child_data, current_offset);

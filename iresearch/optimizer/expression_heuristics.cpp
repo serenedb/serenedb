@@ -70,7 +70,7 @@ std::vector<ExpressionCosts> ReorderFast(std::vector<std::unique_ptr<Expression>
 			max_cost = 0;
 		} else {
 			non_failing.push_back(i);
-			max_cost = MaxValue(max_cost, costs[i]);
+			max_cost = std::max(max_cost, costs[i]);
 		}
 	}
 	sort(non_failing.begin(), non_failing.end(), [&](idx_t l, idx_t r) { return costs[l] < costs[r]; });
@@ -316,7 +316,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter &filter) {
 	auto &expr = *expr_filter.expr;
 	if (ExpressionBarrier::Contains(expr)) {
 		// a barrier filter is always evaluated last, so that it never runs on rows another filter removes
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	if (ExpressionFilter::ContainsInternalFunction(expr, DynamicFilterScalarFun::NAME)) {
 		return 0;

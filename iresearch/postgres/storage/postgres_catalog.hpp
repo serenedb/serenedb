@@ -112,7 +112,8 @@ public:
 	std::string GetDBPath() override;
 
 	bool Supports(RemoteCapability capability) const override {
-		return capability == RemoteCapability::IS_REMOTE || capability == RemoteCapability::CONNECT;
+		return capability == RemoteCapability::IS_REMOTE || capability == RemoteCapability::CONNECT ||
+		       capability == RemoteCapability::APPLY_DEFAULTS || capability == RemoteCapability::UNIQUE_KEYS;
 	}
 	std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql) override;
 	std::string GetConnectDisplay() override;

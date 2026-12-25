@@ -32,6 +32,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <iresearch/common/json_document.hpp>
@@ -412,7 +413,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return heap.AddString(text);
+      return heap.CopyString(text);
     });
   return converted;
 }
@@ -803,8 +804,8 @@ struct XmlAgg {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("xmlagg result exceeds the maximum string size"));
     }
-    const auto capacity = std::min<size_t>(duckdb::NextPowerOfTwo(size),
-                                           duckdb::string_t::MAX_STRING_SIZE);
+    const auto capacity =
+      std::min<size_t>(std::bit_ceil(size), duckdb::string_t::MAX_STRING_SIZE);
     auto* data = reinterpret_cast<char*>(allocator.Allocate(capacity));
     absl::c_copy(std::string_view{state.data, state.size}, data);
     state.data = data;

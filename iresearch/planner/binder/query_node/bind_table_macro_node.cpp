@@ -6,7 +6,6 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -45,8 +44,7 @@ std::unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, 
 		throw BinderException(function, "%s() is a procedure\nHINT: To call a procedure, use CALL.",
 		                      function.FunctionName().GetIdentifierName());
 	}
-	if (!macro_def.is_procedure && allow_procedure_call &&
-	    macro_func.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
+	if (!macro_def.is_procedure && allow_procedure_call) {
 		throw BinderException(function, "%s() is not a procedure\nHINT: To call a function, use SELECT.",
 		                      function.FunctionName().GetIdentifierName());
 	}

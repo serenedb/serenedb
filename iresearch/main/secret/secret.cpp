@@ -16,7 +16,7 @@
 namespace duckdb {
 
 int64_t BaseSecret::MatchScore(const std::string &path) const {
-	int64_t longest_match = NumericLimits<int64_t>::Minimum();
+	int64_t longest_match = std::numeric_limits<int64_t>::min();
 
 	if (prefix_paths.empty()) {
 		longest_match = 0;
@@ -29,7 +29,7 @@ int64_t BaseSecret::MatchScore(const std::string &path) const {
 			continue;
 		}
 		if (absl::StartsWith(path, prefix)) {
-			longest_match = MaxValue<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
+			longest_match = std::max<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
 		}
 	}
 	return longest_match;
@@ -165,8 +165,7 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener &opener_p, optional_ptr<Fi
 	Initialize(secret_types, secret_types_len);
 }
 
-KeyValueSecretReader::~KeyValueSecretReader() {
-}
+KeyValueSecretReader::~KeyValueSecretReader() = default;
 
 SettingLookupResult KeyValueSecretReader::TryGetSecretKey(const Identifier &secret_key, Value &result) {
 	if (secret && secret->TryGetValue(secret_key, result)) {

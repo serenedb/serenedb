@@ -274,8 +274,8 @@ SELECT count(strlen(s)), sum(strlen(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_nu
 20	34
 
 query
-SELECT count(*), sum(octet_length(FRUIT)) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_length_byte_array.parquet'
-WHERE octet_length(FRUIT) > 22;
+SELECT count(*), sum(octet_length("FRUIT")) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_length_byte_array.parquet'
+WHERE octet_length("FRUIT") > 22;
 ----
 900	21383
 
@@ -701,12 +701,12 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/scalar_fn_emptiness.csv') WHERE s
 20
 
 query
-SELECT octet_length(X1) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='ignore');
+SELECT octet_length("X1") FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='ignore');
 ----
 4
 
 query
-SELECT octet_length(X1) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore')
+SELECT octet_length("X1") FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore')
 ORDER BY 1;
 ----
 4
@@ -714,6 +714,6 @@ ORDER BY 1;
 
 query
 SELECT count(*) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore')
-WHERE octet_length(X1) > 4;
+WHERE octet_length("X1") > 4;
 ----
 1

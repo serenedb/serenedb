@@ -110,12 +110,43 @@ k	v
 1	3
 
 
+statement count 1
+INSERT INTO excluded SELECT 1.4, 2 ON CONFLICT (k) DO UPDATE SET v = 4;
+
+
+query
+INSERT INTO excluded AS e SELECT 0.6, 2.4 ON CONFLICT (k) DO UPDATE SET v = e.v + excluded.v RETURNING *;
+----
+k	v
+1	6
+
+
+query
+INSERT INTO ocp AS excluded (k, v) SELECT 2.2, 1 ON CONFLICT (k) DO UPDATE SET v = 13 RETURNING excluded.k, v;
+----
+k	v
+2	13
+
+
 statement error (?i)ambiguous
 INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
 
 
-statement error (?i)ambiguous|inference specification
-INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 3;
+statement error (?i)ambiguous
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = 5 WHERE excluded.v > 0;
+
+
+onlyif postgres
+statement error inference specification
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 7;
+
+
+skipif postgres
+query
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = v + 1 RETURNING *;
+----
+k	v
+1	7
 
 
 statement ok

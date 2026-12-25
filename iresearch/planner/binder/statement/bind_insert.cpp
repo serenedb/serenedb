@@ -1,4 +1,6 @@
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
@@ -6,7 +8,9 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
+#include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
@@ -262,6 +266,10 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 	return std::move(projection);
 }
 
+static bool NamesProposedRows(std::string_view relation) {
+	return absl::EqualsIgnoreCase(relation, "excluded");
+}
+
 void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
                         std::vector<identifier_set_t> &lambda_params) {
 	// We avoid ambiguity with EXCLUDED columns by qualifying all column references.
@@ -269,6 +277,10 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 	case ExpressionClass::COLUMN_REF: {
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
 		if (col_ref.IsQualified()) {
+			if (NamesProposedRows(table_name) && NamesProposedRows(col_ref.ColumnNames()[0].GetIdentifierName())) {
+				throw BinderException(*expr, "Ambiguous reference to table \"excluded\": the target has the name of the "
+				                             "proposed rows, give it an alias");
+			}
 			return;
 		}
 
@@ -300,7 +312,7 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 }
 
 std::unique_ptr<UpdateSetInfo> CreateSetInfoForReplace(TableCatalogEntry &table, InsertQueryNode &insert,
-                                                  const TableStorageInfo &storage_info) {
+                                                  const TableStorageInfo &storage_info, const Identifier &proposed) {
 	auto set_info = std::make_unique<UpdateSetInfo>();
 
 	auto &columns = set_info->columns;
@@ -336,9 +348,8 @@ std::unique_ptr<UpdateSetInfo> CreateSetInfoForReplace(TableCatalogEntry &table,
 		}
 	}
 
-	// Create 'excluded' qualified column references of these columns
 	for (auto &column : columns) {
-		set_info->expressions.push_back(std::make_unique<ColumnRefExpression>(column, "excluded"));
+		set_info->expressions.push_back(std::make_unique<ColumnRefExpression>(column, proposed));
 	}
 
 	return set_info;
@@ -520,8 +531,8 @@ static bool ReadsOnly(const ParsedExpression &expr, TableCatalogEntry &table, co
 
 namespace {
 
-std::unique_ptr<TableRef> ExcludedRelation(BoundStatement rows, std::shared_ptr<Binder> binder) {
-	binder->bind_context.AddGenericBinding(rows.plan->GetRootIndex(), "excluded", rows.names, rows.types);
+std::unique_ptr<TableRef> ProposedRows(BoundStatement rows, std::shared_ptr<Binder> binder, const Identifier &name) {
+	binder->bind_context.AddGenericBinding(rows.plan->GetRootIndex(), name, rows.names, rows.types);
 	return std::make_unique<BoundRefWrapper>(std::move(rows), std::move(binder));
 }
 
@@ -533,8 +544,20 @@ std::unique_ptr<ParsedExpression> KeyColumn(const ColumnDefinition &column, cons
 	return value;
 }
 
+std::unique_ptr<ParsedExpression> RowNumberIfNull(const ColumnDefinition &column, const Identifier &relation) {
+	auto row_number = std::make_unique<WindowExpression>("", "", "row_number");
+	row_number->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
+	row_number->WindowEndMutable() = WindowBoundary::CURRENT_ROW_RANGE;
+	auto is_null = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
+	                                                    std::make_unique<ColumnRefExpression>(column.Name(), relation));
+	auto result = std::make_unique<CaseExpression>();
+	result->CaseChecksMutable().push_back({std::move(is_null), std::move(row_number)});
+	result->ElseMutable() = ConstantExpression::Null();
+	return result;
+}
+
 optional_ptr<const ColumnDefinition> ProposedColumn(const ParsedExpression &expr, const ColumnList &columns,
-                                                    bool by_position) {
+                                                    const Identifier &proposed, bool by_position) {
 	if (expr.GetExpressionClass() == ExpressionClass::POSITIONAL_REFERENCE) {
 		const auto index = expr.Cast<PositionalReferenceExpression>().Index();
 		if (!by_position || index == 0 || index > columns.PhysicalColumnCount()) {
@@ -546,7 +569,7 @@ optional_ptr<const ColumnDefinition> ProposedColumn(const ParsedExpression &expr
 		return nullptr;
 	}
 	auto &names = expr.Cast<ColumnRefExpression>().ColumnNames();
-	if (names.size() < 2 || names[0] != "excluded") {
+	if (names.size() < 2 || names[0] != proposed) {
 		return nullptr;
 	}
 	if (columns.ColumnExists(names[1])) {
@@ -560,15 +583,16 @@ optional_ptr<const ColumnDefinition> ProposedColumn(const ParsedExpression &expr
 	return nullptr;
 }
 
-void RequireKnownValues(const ParsedExpression &expr, const ColumnList &columns, bool by_position,
-                        absl::FunctionRef<bool(const ColumnDefinition &)> unknown) {
-	if (const auto column = ProposedColumn(expr, columns, by_position); column && unknown(*column)) {
+void RequireKnownValues(const ParsedExpression &expr, const ColumnList &columns, const Identifier &proposed,
+                        bool by_position, absl::FunctionRef<bool(const ColumnDefinition &)> unknown) {
+	if (const auto column = ProposedColumn(expr, columns, proposed, by_position); column && unknown(*column)) {
 		throw BinderException("Cannot read excluded.\"%s\": the INSERT leaves the column to the default of an "
 		                      "attached table",
 		                      column->Name().GetIdentifierName());
 	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](const ParsedExpression &child) { RequireKnownValues(child, columns, by_position, unknown); });
+	ParsedExpressionIterator::EnumerateChildren(expr, [&](const ParsedExpression &child) {
+		RequireKnownValues(child, columns, proposed, by_position, unknown);
+	});
 }
 
 } // namespace
@@ -584,6 +608,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	std::string table_name = !node.table_ref->alias.empty() ? node.table_ref->alias.GetIdentifierName()
 	                                                   : node.qualified_name.Name().GetIdentifierName();
 	merge_into->node->target = std::move(node.table_ref);
+	const Identifier proposed = NamesProposedRows(table_name) ? "proposed rows" : "excluded";
 
 	auto storage_info = table.GetStorageInfo(context);
 	auto &columns = table.GetColumns();
@@ -625,36 +650,32 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 		return !known;
 	});
-	if (on_conflict_info.indexed_columns.empty() || !absl::EqualsIgnoreCase(table_name, "excluded")) {
-		std::vector<std::unique_ptr<ParsedExpression>> join_conditions;
-		for (auto &indexed_columns : arbiters) {
-			std::vector<std::unique_ptr<ParsedExpression>> and_children;
-			for (auto &column : columns.Physical()) {
-				if (!indexed_columns.count(column.Physical().index)) {
-					continue;
-				}
-				auto new_condition = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
-				                                                            KeyColumn(column, Identifier(table_name)),
-				                                                            KeyColumn(column, "excluded"));
-				and_children.push_back(std::move(new_condition));
+	std::vector<std::unique_ptr<ParsedExpression>> join_conditions;
+	for (auto &indexed_columns : arbiters) {
+		std::vector<std::unique_ptr<ParsedExpression>> and_children;
+		for (auto &column : columns.Physical()) {
+			if (!indexed_columns.count(column.Physical().index)) {
+				continue;
 			}
-			join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
+			auto new_condition = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
+			                                                            KeyColumn(column, Identifier(table_name)),
+			                                                            KeyColumn(column, proposed));
+			and_children.push_back(std::move(new_condition));
 		}
-		if (join_conditions.empty()) {
-			join_conditions.push_back(ConstantExpression::FromValue(Value::BOOLEAN(false)));
-		}
-		std::unique_ptr<ParsedExpression> join_condition;
-		if (join_conditions.size() == 1) {
-			join_condition = std::move(join_conditions[0]);
-		} else {
-			// OR together
-			join_condition =
-			    std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(join_conditions));
-		}
-		merge_into->node->join_condition = std::move(join_condition);
-	} else {
-		merge_into->node->using_columns = on_conflict_info.indexed_columns;
+		join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
 	}
+	if (join_conditions.empty()) {
+		join_conditions.push_back(ConstantExpression::FromValue(Value::BOOLEAN(false)));
+	}
+	std::unique_ptr<ParsedExpression> join_condition;
+	if (join_conditions.size() == 1) {
+		join_condition = std::move(join_conditions[0]);
+	} else {
+		// OR together
+		join_condition =
+		    std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(join_conditions));
+	}
+	merge_into->node->join_condition = std::move(join_condition);
 
 	if (source) {
 		auto select_stmt = std::make_unique<SelectStatement>();
@@ -662,7 +683,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		select_node->select_list.push_back(std::make_unique<StarExpression>());
 		select_node->from_table = std::move(source);
 		select_stmt->node = std::move(select_node);
-		source = std::make_unique<SubqueryRef>(std::move(select_stmt), "excluded");
+		source = std::make_unique<SubqueryRef>(std::move(select_stmt), proposed);
 	} else {
 		source = std::make_unique<EmptyTableRef>();
 	}
@@ -701,7 +722,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			select_node->from_table = std::move(source);
 			select_stmt->node = std::move(select_node);
 
-			source = std::make_unique<SubqueryRef>(std::move(select_stmt), "excluded");
+			source = std::make_unique<SubqueryRef>(std::move(select_stmt), proposed);
 		}
 		for (auto &column : columns.Physical()) {
 			add_column(column);
@@ -715,25 +736,35 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	rows.plan = CastLogicalOperatorToTypes(rows.types, types, std::move(rows.plan));
 	rows.names = std::move(names);
 	rows.types = std::move(types);
-	source = ExcludedRelation(std::move(rows), Binder::CreateBinder(context, this));
+	source = ProposedRows(std::move(rows), Binder::CreateBinder(context, this), proposed);
 	// push DISTINCT ON(unique_columns)
 	if (per_row) {
 		arbiters.clear();
 	}
+	const auto nullable = [&](const ColumnDefinition &column) {
+		return absl::c_none_of(table.GetConstraints(), [&](const std::unique_ptr<Constraint> &constraint) {
+			return constraint->type == ConstraintType::NOT_NULL &&
+			       constraint->Cast<NotNullConstraint>().index == column.Logical();
+		});
+	};
 	for (auto &key : arbiters) {
 		auto distinct_stmt = std::make_unique<SelectStatement>();
 		auto select_node = std::make_unique<SelectNode>();
 		auto distinct = std::make_unique<DistinctModifier>();
 		for (auto &column : columns.Physical()) {
-			if (key.contains(column.Physical().index)) {
-				distinct->distinct_on_targets.push_back(KeyColumn(column, "excluded"));
+			if (!key.contains(column.Physical().index)) {
+				continue;
+			}
+			distinct->distinct_on_targets.push_back(KeyColumn(column, proposed));
+			if (nullable(column)) {
+				distinct->distinct_on_targets.push_back(RowNumberIfNull(column, proposed));
 			}
 		}
 		select_node->modifiers.push_back(std::move(distinct));
 		select_node->select_list.push_back(std::make_unique<StarExpression>());
 		select_node->from_table = std::move(source);
 		distinct_stmt->node = std::move(select_node);
-		source = std::make_unique<SubqueryRef>(std::move(distinct_stmt), "excluded");
+		source = std::make_unique<SubqueryRef>(std::move(distinct_stmt), proposed);
 	}
 
 	merge_into->node->source = std::move(source);
@@ -743,7 +774,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		// For BY POSITION, create explicit SET information
 		// For BY NAME, leave it empty and let bind_merge_into handle it automatically
 		if (node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
-			on_conflict_info.set_info = CreateSetInfoForReplace(table, node, storage_info);
+			on_conflict_info.set_info = CreateSetInfoForReplace(table, node, storage_info, proposed);
 		}
 		on_conflict_info.action_type = OnConflictAction::UPDATE;
 	}
@@ -758,7 +789,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			if (omitted(column)) {
 				insert_action->expressions.push_back(std::make_unique<DefaultExpression>());
 			} else {
-				insert_action->expressions.push_back(std::make_unique<ColumnRefExpression>(column.Name(), "excluded"));
+				insert_action->expressions.push_back(std::make_unique<ColumnRefExpression>(column.Name(), proposed));
 			}
 		}
 	}
@@ -778,8 +809,8 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(col, table_name, lambda_params);
 				auto &name = on_conflict_info.set_info->columns[set_index++];
-				if (!col->Equals(ColumnRefExpression(name, "excluded"))) {
-					RequireKnownValues(*col, columns, by_position, unknown);
+				if (!col->Equals(ColumnRefExpression(name, proposed))) {
+					RequireKnownValues(*col, columns, proposed, by_position, unknown);
 				} else if (columns.ColumnExists(name) && omitted(columns.GetColumn(name))) {
 					col = std::make_unique<DefaultExpression>();
 				}
@@ -787,7 +818,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			if (on_conflict_info.set_info->condition) {
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(on_conflict_info.set_info->condition, table_name, lambda_params);
-				RequireKnownValues(*on_conflict_info.set_info->condition, columns, by_position, unknown);
+				RequireKnownValues(*on_conflict_info.set_info->condition, columns, proposed, by_position, unknown);
 				update_action->condition = std::move(on_conflict_info.set_info->condition);
 			}
 			update_action->update_info = std::move(on_conflict_info.set_info);
@@ -939,7 +970,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 			// generate a MERGE INTO statement and bind it instead
 			std::unique_ptr<TableRef> source;
 			if (select_binder) {
-				source = ExcludedRelation(std::move(root_select), Binder::CreateBinder(context, this));
+				source = ProposedRows(std::move(root_select), Binder::CreateBinder(context, this), "excluded");
 			}
 			auto merge_into = GenerateMergeInto(node, table, std::move(source), column_index_map);
 			return BindNode(*merge_into->node, true);

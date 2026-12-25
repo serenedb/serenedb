@@ -13,6 +13,8 @@
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
 
+#include "iresearch/common/file_name_extensions.hpp"
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -33,7 +35,7 @@ struct ReadSingleJSONFileData : public JSONScanData {
 		absl::MutexLock guard(bind_source_lock);
 		seekable = !source->Stream();
 		file_size = source->FileSize();
-		if (!schema_only || source->Stream()) {
+		if (!schema_only || !source->CanReopen()) {
 			bind_source = std::move(source);
 		}
 	}
@@ -149,8 +151,10 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 	result->types = return_types;
 	if (!sampled_sources.empty() && sampled_sources[0]) {
 		result->SetBindSource(std::move(sampled_sources[0]), file_input.schema_only);
-	} else if (!file_input.schema_only || !file_input.multi_file_scan) {
-		result->SetBindSource(std::make_shared<JsonSource>(context, result->file, options.compression));
+	} else {
+		const auto &file = result->file;
+		result->seekable = CompressionCandidate(file.path, file.ReadCompression(), context).IsUncompressed() &&
+		                   (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
 	}
 	return std::move(result);
 }
@@ -276,7 +280,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientConte
                                                                 std::vector<LogicalType> &return_types,
                                                                 std::vector<Identifier> &names) {
 	auto &first = input.bind_data[0].get().Cast<ReadSingleJSONFileData>();
-	const bool seekable = std::all_of(input.bind_data.begin(), input.bind_data.end(), [](const auto &entry) {
+	const bool seekable = absl::c_all_of(input.bind_data, [](const auto &entry) {
 		return entry.get().template Cast<ReadSingleJSONFileData>().seekable;
 	});
 	if (!first.structure) {

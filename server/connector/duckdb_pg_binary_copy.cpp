@@ -143,7 +143,8 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& o = other.Cast<ReadPgBinaryBindData>();
     return path.path == o.path.path && source == o.source && types == o.types &&
-           names == o.names && path.ReadCompression() == o.path.ReadCompression();
+           names == o.names &&
+           path.ReadCompression() == o.path.ReadCompression();
   }
 
   mutable std::mutex file_lock;
@@ -155,8 +156,7 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto result = std::make_unique<ReadPgBinaryBindData>();
-  result->path =
-    duckdb::TableFunctionFileBindInput::GetFile(context, input);
+  result->path = duckdb::TableFunctionFileBindInput::GetFile(context, input);
   const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
   if (file_input.HasExpectedSchema()) {
     names = *file_input.expected_names;
@@ -183,7 +183,7 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   auto file = OpenCopyFromFile(context, result->path);
   result->file_size = file->FileSize();
   result->seekable = !file->Stream();
-  if (!file_input.schema_only || file->Stream()) {
+  if (!file_input.schema_only || !file->CanReopen()) {
     result->file = std::move(file);
   }
   return result;

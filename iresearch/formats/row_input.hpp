@@ -230,6 +230,7 @@ public:
 	bool Stream() const {
 		return input->stream;
 	}
+	bool CanReopen() const;
 	bool HostStream() const {
 		return input->host_stream != nullptr;
 	}

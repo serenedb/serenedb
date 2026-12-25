@@ -79,6 +79,24 @@ def test_copy_signed_url(tmp_path, name, query, fmt):
         assert ranges
 
 
+@pytest.mark.parametrize("scan, order", [
+    ("read_json({files}, columns={id:'INT', label:'VARCHAR'})", "id"),
+    ("read_json_objects({files})", "filename"),
+])
+def test_fixed_json_lookup(tmp_path, scan, order):
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    for path in (a, b):
+        path.write_text('{"id":1,"label":"one"}\n' * 20000)
+    with signed_url(a, "sig=x") as (one, _), signed_url(b, "sig=y") as (two, _):
+        source = scan.replace("{files}", f"['{one}', '{two}']")
+        result = _run_shell(
+            f"EXPLAIN SELECT * FROM {source} ORDER BY {order} DESC LIMIT 3;",
+            extra_args=["-A", "-t", "--bail"],
+        )
+    assert result.returncode == 0, result.stderr
+    assert "LOOKUP_JOIN" in result.stdout and "TOP_N" in result.stdout, result.stdout
+
+
 def test_geojson_signed_url(tmp_path):
     target = tmp_path / "rows.GeoJSONL.GZ"
     target.write_bytes(gzip.compress(b'{"type":"Feature","properties":{"label":"hello"},"geometry":null}\n'))

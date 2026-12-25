@@ -98,7 +98,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	result->seekable = !source->Stream();
 	result->file_size = source->FileSize();
 	result->schema_columns = names.size();
-	if (!file_input.schema_only || source->Stream()) {
+	if (!file_input.schema_only || !source->CanReopen()) {
 		result->SetSource(std::move(source));
 	}
 	return std::move(result);

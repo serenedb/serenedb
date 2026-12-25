@@ -480,6 +480,10 @@ ScanFile::ScanFile(ClientContext &context, OpenFileInfo file_p, std::shared_ptr<
 	input = std::make_unique<RowInput>(context, *manager, file.path, true, &consumed);
 }
 
+bool ScanFile::CanReopen() const {
+	return !HostStream() && !manager->file_handle->IsPipe() && !manager->file_handle->Handle().IsAnonymousInput();
+}
+
 idx_t ScanFile::FileSize() const {
 	return input->host_stream ? 0 : manager->file_handle->FileSize();
 }

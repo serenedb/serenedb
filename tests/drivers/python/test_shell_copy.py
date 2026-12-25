@@ -122,11 +122,12 @@ def test_json_directory_with_compressed_files(tmp_path: Path) -> None:
     assert result.stdout.strip() == "3", result.stderr
 
 
-def test_json_union_with_limited_file_descriptors(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mixed, fixed", [(True, True), (True, False), (False, False)])
+def test_json_union_with_limited_file_descriptors(tmp_path: Path, mixed, fixed) -> None:
     resource = pytest.importorskip("resource")
     for i in range(120):
         data = f'{{"id":{i}}}\n'.encode()
-        if i % 2:
+        if not mixed or i % 2:
             (tmp_path / f"{i}.json.gz").write_bytes(gzip.compress(data))
         else:
             (tmp_path / f"{i}.json").write_bytes(data)
@@ -135,10 +136,11 @@ def test_json_union_with_limited_file_descriptors(tmp_path: Path) -> None:
         _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
 
+    schema = "columns={id:'INT'}, records=true, " if fixed else ""
     result = subprocess.run(
         [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c",
          f"SET threads=2; SELECT count(*), sum(id) FROM read_json('{tmp_path}/*.json*', "
-         "columns={id:'INT'}, records=true, union_by_name=true)"],
+         f"{schema}union_by_name=true)"],
         preexec_fn=limit_files, capture_output=True, text=True, timeout=15,
     )
     assert result.returncode == 0, result.stderr

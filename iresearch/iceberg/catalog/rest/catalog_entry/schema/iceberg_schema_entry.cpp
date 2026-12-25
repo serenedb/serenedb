@@ -41,8 +41,7 @@ IcebergSchemaEntry::IcebergSchemaEntry(Catalog &catalog, CreateSchemaInfo &info)
       namespace_items(IRCAPI::ParseSchemaName(info.SchemaName().GetIdentifierName())), exists(true), tables(*this) {
 }
 
-IcebergSchemaEntry::~IcebergSchemaEntry() {
-}
+IcebergSchemaEntry::~IcebergSchemaEntry() = default;
 
 IcebergTransaction &GetICTransaction(CatalogTransaction transaction) {
 	if (!transaction.transaction) {

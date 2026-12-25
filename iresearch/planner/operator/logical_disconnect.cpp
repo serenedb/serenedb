@@ -12,8 +12,7 @@ LogicalDisconnect::LogicalDisconnect(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<DisconnectInfo>(std::move(info_p))) {
 }
 
-LogicalDisconnect::~LogicalDisconnect() {
-}
+LogicalDisconnect::~LogicalDisconnect() = default;
 
 idx_t LogicalDisconnect::EstimateCardinality(ClientContext &context) {
 	return 1;

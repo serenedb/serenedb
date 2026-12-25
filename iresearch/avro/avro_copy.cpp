@@ -6,7 +6,6 @@
 #include "iresearch/avro/read_avro.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/json_document.hpp"
@@ -27,6 +26,7 @@
 #include "iresearch/formats/copy_rows_writer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -546,9 +546,8 @@ struct AvroFloatOp {
 		return sizeof(T);
 	}
 	data_ptr_t Write(T value, data_ptr_t out) const {
-		const auto bytes = BSwapIfBE(value);
-		memcpy(out, &bytes, sizeof(bytes));
-		return out + sizeof(bytes);
+		absl::little_endian::Store(out, value);
+		return out + sizeof(value);
 	}
 };
 

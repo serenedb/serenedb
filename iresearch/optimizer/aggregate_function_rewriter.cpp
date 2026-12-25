@@ -449,8 +449,7 @@ AggregateFunctionRewriter::AggregateFunctionRewriter(Optimizer &optimizer) : opt
 	rules.push_back(std::make_unique<ListRewriteRule>(optimizer));
 }
 
-AggregateFunctionRewriter::~AggregateFunctionRewriter() {
-}
+AggregateFunctionRewriter::~AggregateFunctionRewriter() = default;
 
 void AggregateFunctionRewriter::Optimize(std::unique_ptr<LogicalOperator> &op) {
 	RewriteAggregateCallbacks(optimizer, op);

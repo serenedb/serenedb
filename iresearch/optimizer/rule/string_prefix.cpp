@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/rule/string_prefix.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -10,6 +9,8 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -87,7 +88,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 		}
 		num_characters = count.GetValue<int64_t>();
 		// Left counts from the end for negative values. Larger values must preserve the error.
-		if (num_characters < 0 || num_characters > NumericLimits<uint32_t>::Maximum()) {
+		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
 			return nullptr;
 		}
 	} else if (function_name == "substring" || function_name == "substr") {
@@ -111,7 +112,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 			return RewriteAsNull(comparison);
 		}
 		num_characters = length.GetValue<int64_t>();
-		if (num_characters < 0 || num_characters > NumericLimits<uint32_t>::Maximum()) {
+		if (num_characters < 0 || num_characters > std::numeric_limits<uint32_t>::max()) {
 			return nullptr;
 		}
 	} else {

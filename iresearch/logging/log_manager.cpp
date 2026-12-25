@@ -86,8 +86,7 @@ LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
 	log_storage = std::make_unique<InMemoryLogStorage>(db);
 }
 
-LogManager::~LogManager() {
-}
+LogManager::~LogManager() = default;
 
 void LogManager::Initialize() {
 	LoggingContext context(LogContextScope::DATABASE);
@@ -102,7 +101,7 @@ LogManager &LogManager::Get(ClientContext &context) {
 
 RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingContext &context) {
 	auto id = next_registered_logging_context_index.fetch_add(1, std::memory_order_relaxed);
-	if (id == NumericLimits<idx_t>::Maximum()) {
+	if (id == std::numeric_limits<idx_t>::max()) {
 		throw InternalException("Ran out of available log context ids.");
 	}
 	return {id, context};

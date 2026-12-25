@@ -24,8 +24,7 @@ class ExpressionMatcher {
 public:
 	explicit ExpressionMatcher(ExpressionClass type = ExpressionClass::INVALID) : expr_class(type) {
 	}
-	virtual ~ExpressionMatcher() {
-	}
+	virtual ~ExpressionMatcher() = default;
 
 	//! Checks if the given expression matches this ExpressionMatcher. If it does, the expression is appended to the
 	//! bindings list and true is returned. Otherwise, false is returned.

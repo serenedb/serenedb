@@ -99,7 +99,7 @@ struct ICUListRange : public ICUDateFunc {
 				while (inclusive_bound ? start_value >= end_value : start_value > end_value) {
 					start_value = Add(calendar, start_value, increment_value);
 					total_values++;
-					if (total_values > NumericLimits<uint32_t>::Maximum()) {
+					if (total_values > std::numeric_limits<uint32_t>::max()) {
 						throw InvalidInputException("Lists larger than 2^32 elements are not supported");
 					}
 				}
@@ -108,7 +108,7 @@ struct ICUListRange : public ICUDateFunc {
 				while (inclusive_bound ? start_value <= end_value : start_value < end_value) {
 					start_value = Add(calendar, start_value, increment_value);
 					total_values++;
-					if (total_values > NumericLimits<uint32_t>::Maximum()) {
+					if (total_values > std::numeric_limits<uint32_t>::max()) {
 						throw InvalidInputException("Lists larger than 2^32 elements are not supported");
 					}
 				}

@@ -32,16 +32,16 @@ static bool GetFiniteDomain(const LogicalType &type, int64_t &lo, int64_t &hi, b
 	has_infinity = false;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		lo = NumericLimits<int8_t>::Minimum();
-		hi = NumericLimits<int8_t>::Maximum();
+		lo = std::numeric_limits<int8_t>::min();
+		hi = std::numeric_limits<int8_t>::max();
 		return true;
 	case LogicalTypeId::SMALLINT:
-		lo = NumericLimits<int16_t>::Minimum();
-		hi = NumericLimits<int16_t>::Maximum();
+		lo = std::numeric_limits<int16_t>::min();
+		hi = std::numeric_limits<int16_t>::max();
 		return true;
 	case LogicalTypeId::INTEGER:
-		lo = NumericLimits<int32_t>::Minimum();
-		hi = NumericLimits<int32_t>::Maximum();
+		lo = std::numeric_limits<int32_t>::min();
+		hi = std::numeric_limits<int32_t>::max();
 		return true;
 	case LogicalTypeId::DATE:
 		// exclude the ±infinity sentinels so bisection stays inside the finite, totally-ordered range

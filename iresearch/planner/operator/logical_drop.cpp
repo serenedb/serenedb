@@ -12,8 +12,7 @@ LogicalDrop::LogicalDrop(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<DropInfo>(std::move(info_p))) {
 }
 
-LogicalDrop::~LogicalDrop() {
-}
+LogicalDrop::~LogicalDrop() = default;
 
 idx_t LogicalDrop::EstimateCardinality(ClientContext &context) {
 	return 1;

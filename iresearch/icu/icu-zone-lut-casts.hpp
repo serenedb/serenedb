@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -29,6 +28,8 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -150,7 +151,7 @@ struct ICUZoneCasts {
 		constexpr int64_t widening =
 		    !IS_TIME<DST> && DST::PRECISION > SRC::PRECISION ? DST::PRECISION / SRC::PRECISION : 1;
 		const auto shift = FixedShift<SRC>(lut);
-		const auto limit = (NumericLimits<int64_t>::Maximum() - 1) / widening;
+		const auto limit = (std::numeric_limits<int64_t>::max() - 1) / widening;
 		return NumericStats::GetMin<int64_t>(stats) >= -limit - std::min<int64_t>(shift, 0) &&
 		       NumericStats::GetMax<int64_t>(stats) <= limit - std::max<int64_t>(shift, 0);
 	}

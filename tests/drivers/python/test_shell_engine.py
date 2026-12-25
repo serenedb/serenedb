@@ -120,6 +120,13 @@ def test_one_thread_reads_parquet(tmp_path: Path) -> None:
     ) == [["n", "s"], ["10000", "49995000"]]
 
 
+def test_one_thread_finishes_the_background_work() -> None:
+    assert _rows(
+        "SET GLOBAL threads = 1;\n"
+        "CREATE TABLE t AS SELECT 1 AS i;\n"
+        "SELECT count(*) AS n FROM t;\n") == [["n"], ["1"]]
+
+
 @pytest.mark.skipif(platform.system() != "Linux",
                     reason="the allowed CPUs are read on Linux only")
 @pytest.mark.parametrize("slurm, threads", [(None, "2"), ("1", "1"), ("9999", "2")])
@@ -161,6 +168,14 @@ def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 
 
+def test_errors_as_json() -> None:
+    result = _shell("SET errors_as_json = true;\nSELECT * FROM missing;\nSELEC 1;\n")
+    missing, syntax = map(json.loads, result.stderr.splitlines())
+    assert missing["exception_message"] == 'relation "missing" does not exist'
+    assert missing["sqlstate"] == "42P01"
+    assert "syntax error" in syntax["exception_message"]
+
+
 def test_explain_prints_the_plan() -> None:
     result = _shell("EXPLAIN SELECT 1;")
     assert result.returncode == 0, result.stderr
@@ -175,9 +190,11 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
 
 
 def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
-    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
-    assert "postgres.public" in output, output
-    assert "postgres.s" in output, output
+    output = _interactive(
+        ["CREATE DATABASE shop;", "USE shop;", "CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "pg_temp" in output, output
+    assert "shop.public" in output, output
+    assert "shop.s" in output, output
     assert "$user" not in output, output
 
 
@@ -319,27 +336,32 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
-def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
-    create = "SELECT attached_db_type AS ran_in FROM create_external_resource('r@local');\n"
+def test_a_job_runs_in_the_database_it_was_created_from() -> None:
+    noted = "SELECT count(*) AS noted, max(ran_in) AS ran_in FROM second.public.notes;\n"
     rows = _rows(
+        "CREATE DATABASE first;\n"
         "CREATE DATABASE second;\n"
-        + "".join(f"CREATE DATABASE later_{i};\n" for i in range(6))
-        + "USE later_0;\n"
-        "CREATE MACRO second.public.made(p) AS TABLE SELECT MAP {'id': 'r'} AS handle;\n"
-        "CREATE MACRO second.public.ready(h) AS TABLE SELECT 'ready' AS state,"
-        " MAP {'uri': 'x', 'attached_db_type': current_database()} AS result;\n"
-        "CALL register_external_resource_type('r@local', kind := 'catalog',"
-        " create_function := 'second.public.made', status_function := 'second.public.ready');\n"
-        + create
-        + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
-        "EXECUTE JOB second.public.drop_it;\n"
-        + create)
-    assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
+        "CREATE DATABASE third;\n"
+        "USE third;\n"
+        "CREATE TABLE second.public.notes (ran_in TEXT);\n"
+        "CREATE JOB second.public.note EVERY INTERVAL '1 day' SUSPENDED AS"
+        " INSERT INTO second.public.notes SELECT current_database();\n"
+        "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE first;\n"
+        "USE second;\n"
+        "EXECUTE JOB note;\n"
+        + noted
+        + "EXECUTE JOB drop_it;\n"
+        "EXECUTE JOB note;\n"
+        + noted
+        + "SELECT count(*) AS n FROM sdb_databases() WHERE database_name IN ('first', 'second', 'third');\n")
+    assert [row for name, row in zip(rows, rows[1:]) if name == ["noted", "ran_in"]] == [["1", "third"], ["2", "third"]]
+    assert rows[-1] == ["2"]
 
 
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
     assert _rows(
         "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
+        "USE public;\n"
         "CREATE TABLE public.t (a INT);\n"
         "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
         " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"

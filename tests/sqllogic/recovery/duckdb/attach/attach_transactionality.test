@@ -24,10 +24,10 @@ statement ok
 CREATE DATABASE attach_transaction;
 
 statement ok
-CREATE TABLE attach_transaction.integers(i INTEGER)
+CREATE TABLE attach_transaction.public.integers(i INTEGER)
 
 statement ok
-INSERT INTO attach_transaction.integers VALUES (42)
+INSERT INTO attach_transaction.public.integers VALUES (42)
 
 statement ok
 ROLLBACK
@@ -40,10 +40,10 @@ statement ok
 CREATE DATABASE attach_transaction;
 
 statement ok
-CREATE TABLE attach_transaction.integers(i INTEGER)
+CREATE TABLE attach_transaction.public.integers(i INTEGER)
 
 statement ok
-INSERT INTO attach_transaction.integers VALUES (42)
+INSERT INTO attach_transaction.public.integers VALUES (42)
 
 statement ok
 COMMIT
@@ -70,7 +70,7 @@ statement ok
 BEGIN TRANSACTION
 
 statement ok
-INSERT INTO attach_transaction.integers VALUES (84)
+INSERT INTO attach_transaction.public.integers VALUES (84)
 
 statement ok
 ROLLBACK
@@ -85,7 +85,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT * FROM attach_transaction.integers
+SELECT * FROM attach_transaction.public.integers
 ----
 42
 
@@ -94,7 +94,7 @@ statement ok
 BEGIN TRANSACTION
 
 statement ok
-INSERT INTO attach_transaction.integers VALUES (84)
+INSERT INTO attach_transaction.public.integers VALUES (84)
 
 statement ok
 COMMIT
@@ -109,7 +109,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT * FROM attach_transaction.integers ORDER BY 1
+SELECT * FROM attach_transaction.public.integers ORDER BY 1
 ----
 42
 84

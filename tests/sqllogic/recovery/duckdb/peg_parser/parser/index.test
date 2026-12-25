@@ -44,4 +44,4 @@ using_index	CREATE INDEX using_index ON public.create_index_syntax USING inverte
 statement error
 CREATE INDEX missing_column_index ON create_index_syntax(missing);
 ----
-<REGEX>:.*Table "create_index_syntax" does not have a column named "missing".*
+db error: ERROR: column "missing" does not exist<slt:ignore>

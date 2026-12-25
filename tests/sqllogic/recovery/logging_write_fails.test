@@ -1,0 +1,123 @@
+control substitution on
+
+statement ok
+CREATE TABLE logged (a INT);
+
+
+statement ok
+CALL enable_logging(level => 'debug', storage_path => '${__TEST_DIR__}/logs');
+
+
+statement ok
+INSERT INTO logged VALUES (1);
+
+
+statement ok
+SET sdb_faults = 'log_write_fails';
+
+
+statement ok
+INSERT INTO logged VALUES (2);
+
+
+statement ok
+SELECT write_log('dropped', level := 'info', scope := 'database');
+
+
+query
+INSERT INTO logged VALUES (3) RETURNING a;
+----
+a
+3
+
+
+query
+SELECT count(*) AS n FROM logged;
+----
+n
+3
+
+
+statement ok
+SET sdb_faults = '-log_write_fails';
+
+
+# What was logged before and after the failure is there, each entry once and with its context
+statement ok
+INSERT INTO logged VALUES (4);
+
+
+statement ok
+SELECT write_log('kept', level := 'info', scope := 'database');
+
+
+statement ok
+SET sdb_faults = 'log_write_fails';
+
+
+statement ok
+SELECT write_log('dropped', level := 'info', scope := 'database');
+
+
+statement ok
+SET sdb_faults = '-log_write_fails';
+
+
+statement ok
+SELECT write_log('kept too', level := 'info', scope := 'database');
+
+
+query
+SELECT scope, message FROM sdb_logs WHERE message LIKE 'INSERT INTO logged%' OR message IN ('dropped', 'kept', 'kept too') ORDER BY timestamp;
+----
+scope	message
+CONNECTION	INSERT INTO logged VALUES (1);
+CONNECTION	INSERT INTO logged VALUES (4);
+DATABASE	kept
+DATABASE	kept too
+
+
+query
+SELECT count(*) - count(DISTINCT context_id) AS repeated FROM read_csv('${__TEST_DIR__}/logs/sdb_log_contexts.csv');
+----
+repeated
+0
+
+
+# Another storage takes over while the first one can't be written
+statement ok
+SET sdb_faults = 'log_write_fails';
+
+
+statement ok
+INSERT INTO logged VALUES (5);
+
+
+statement ok
+CALL enable_logging('QueryLog', storage => 'memory');
+
+
+statement ok
+INSERT INTO logged VALUES (6);
+
+
+query
+SELECT message FROM sdb_logs WHERE message LIKE 'INSERT INTO logged%' ORDER BY timestamp;
+----
+message
+INSERT INTO logged VALUES (6);
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS n FROM logged;
+----
+n
+6

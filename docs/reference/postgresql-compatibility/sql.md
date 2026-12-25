@@ -332,6 +332,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | set_bit        | Yes           |                           |
 | set_byte       | Yes           |                           |
 | sha224         | Yes           |                           |
+| sha256         | Yes           | For a text it returns the hash as hex text; cast the text to `bytea`. |
 | sha384         | Yes           |                           |
 | sha512         | Yes           |                           |
 | substr         | Yes           |                           |

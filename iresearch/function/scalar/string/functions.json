@@ -584,7 +584,7 @@
             },
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
-                "description": "Returns a `VARCHAR` with the SHA-256 hash of the `blob`.",
+                "description": "Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes.",
                 "example": "sha256('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }

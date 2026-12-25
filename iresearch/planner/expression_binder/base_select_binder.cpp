@@ -2,6 +2,7 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -43,6 +44,12 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 	case ExpressionClass::COLUMN_REF:
 		if (inside_aggregate) {
 			return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
+		}
+		if (expr.Cast<ColumnRefExpression>().IsRowMarker() && !node.bind_state.group_map.empty()) {
+			std::vector<std::unique_ptr<ParsedExpression>> marker;
+			marker.push_back(std::move(expr_ptr));
+			expr_ptr = FunctionExpression::Builtin("any_value", std::move(marker));
+			return BindExpression(expr_ptr, depth, root_expression);
 		}
 		return BindColumnRef(expr_ptr, depth, root_expression);
 	case ExpressionClass::DEFAULT:

@@ -1,3 +1,4 @@
+#include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
@@ -206,6 +207,12 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		children.push_back(BindChild(op.GetChildrenMutable()[0], depth, error));
 		inside_try = false;
 	} else {
+		if (operator_type == ExpressionType::STRUCT_EXTRACT) {
+			auto &base = op.GetChildrenMutable()[0];
+			if (auto row = BindContext::GetNullableRow(*base)) {
+				base = std::move(row->then_expr);
+			}
+		}
 		idx_t first = 0;
 		if (operator_type == ExpressionType::STRUCT_EXTRACT &&
 		    op.GetChildrenMutable()[0]->GetExpressionClass() == ExpressionClass::FUNCTION) {

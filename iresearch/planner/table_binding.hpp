@@ -68,8 +68,9 @@ public:
 	idx_t GetColumnCount();
 	void SetColumnType(idx_t col_idx, LogicalType type);
 	//! Marks this binding as the NULL-producing side of an outer join
-	void SetNullExtended();
+	void SetNullExtended(LogicalOperator &join);
 	bool IsNullExtended() const;
+	ColumnBinding GetRowMarker(Binder &binder);
 
 	static BindingAlias GetAlias(const Identifier &explicit_alias, optional_ptr<StandardEntry> entry);
 
@@ -111,8 +112,8 @@ protected:
 	//! Name -> index for the names
 	identifier_map_t<column_t> name_map;
 	identifier_map_t<column_t> exact_name_map {0, IdentifierHashFunction(true), IdentifierEquality(true)};
-	//! Whether rows of this binding can be NULL-extended by an outer join
-	bool null_extended = false;
+	optional_ptr<LogicalOperator> outer_join;
+	TableIndex row_marker;
 
 public:
 	RelationChecks checks;

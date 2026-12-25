@@ -152,7 +152,7 @@ static void NegatePercentileFractions(ClientContext &context, std::unique_ptr<Ex
 }
 
 BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFunctionCatalogEntry &func, idx_t depth) {
-	auto count_star = binder.TryRewriteQualifiedCountStar(aggr);
+	auto count_star = binder.TryRewriteCountOfRows(aggr);
 	if (count_star) {
 		return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
 	}

@@ -335,14 +335,15 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 
 	// a positional join pads the shorter side with NULLs
 	const bool full_outer = result->type == JoinType::OUTER || ref.ref_type == JoinRefType::POSITIONAL;
+	std::vector<std::reference_wrapper<Binding>> null_extended;
 	if (result->type == JoinType::LEFT || full_outer) {
 		for (auto &binding : right_binder.bind_context.GetBindingsList()) {
-			binding->SetNullExtended();
+			null_extended.push_back(*binding);
 		}
 	}
 	if (result->type == JoinType::RIGHT || full_outer) {
 		for (auto &binding : left_binder.bind_context.GetBindingsList()) {
-			binding->SetNullExtended();
+			null_extended.push_back(*binding);
 		}
 	}
 	auto right_bindings = right_binder.bind_context.GetBindingAliases();
@@ -409,6 +410,9 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 	result_stmt.names.insert(result_stmt.names.end(), result->left.names.begin(), result->left.names.end());
 	result_stmt.names.insert(result_stmt.names.end(), result->right.names.begin(), result->right.names.end());
 	result_stmt.plan = CreatePlan(*result);
+	for (Binding &binding : null_extended) {
+		binding.SetNullExtended(*result_stmt.plan);
+	}
 	return result_stmt;
 }
 

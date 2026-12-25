@@ -33,6 +33,7 @@ public:
 
 	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name);
 	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name, Identifier table_name);
+	static std::unique_ptr<ColumnRefExpression> RowMarker(std::vector<Identifier> names);
 
 public:
 	const std::vector<Identifier> &ColumnNames() const {
@@ -50,6 +51,9 @@ public:
 	}
 	bool IsMacroArgument() const {
 		return macro_argument;
+	}
+	bool IsRowMarker() const {
+		return row_marker;
 	}
 
 	bool IsQualified() const;
@@ -71,6 +75,7 @@ public:
 
 private:
 	bool macro_argument = false;
+	bool row_marker = false;
 	//! The stack of names in order of which they appear (column_names[0].column_names[1].column_names[2]....)
 	std::vector<Identifier> column_names;
 	optional_idx macro_parameter;

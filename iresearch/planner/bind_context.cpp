@@ -7,14 +7,19 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
+#include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -22,6 +27,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/utils/string_distance.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -232,10 +238,7 @@ static bool ColumnIsVirtualGenerated(Binding &binding, column_t index) {
 	return table_entry.GetColumn(LogicalIndex(index)).Category() == TableColumnType::GENERATED_VIRTUAL;
 }
 
-std::unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const BindingAlias &table_alias,
-                                                                const Identifier &column_name,
-                                                                ColumnBindType bind_type) {
-	ErrorData error;
+static std::vector<Identifier> GetQualifiedNames(const BindingAlias &table_alias, const Identifier &column_name) {
 	// emit the full (possibly nested) schema path so the produced reference is unambiguous
 	const auto schema_path = table_alias.GetSchemaPath();
 	std::vector<Identifier> names;
@@ -246,15 +249,59 @@ std::unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const Bindi
 	names.insert(names.end(), schema_path.begin(), schema_path.end());
 	names.push_back(table_alias.GetAlias());
 	names.push_back(column_name);
+	return names;
+}
 
-	auto result = std::make_unique<ColumnRefExpression>(std::move(names));
+std::unique_ptr<ParsedExpression> BindContext::CreateRowMarker(Binding &binding) {
+	auto &alias = binding.GetBindingAlias();
+	return ColumnRefExpression::RowMarker(GetQualifiedNames(alias, alias.GetAlias()));
+}
+
+std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(Binding &binding, std::unique_ptr<ParsedExpression> value) {
+	if (!binding.IsNullExtended()) {
+		return value;
+	}
+	auto result = std::make_unique<CaseExpression>();
+	result->SetAlias(value->GetAlias());
+	CaseCheck row;
+	row.when_expr = CreateRowMarker(binding);
+	row.then_expr = std::move(value);
+	result->CaseChecksMutable().push_back(std::move(row));
+	result->ElseMutable() = ConstantExpression::FromValue(Value());
+	return std::move(result);
+}
+
+optional_ptr<CaseCheck> BindContext::GetNullableValue(ParsedExpression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::CASE) {
+		return nullptr;
+	}
+	auto &row = expr.Cast<CaseExpression>().CaseChecksMutable().front();
+	const bool has_marker = row.when_expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+	                        row.when_expr->Cast<ColumnRefExpression>().IsRowMarker();
+	return has_marker ? &row : nullptr;
+}
+
+optional_ptr<CaseCheck> BindContext::GetNullableRow(ParsedExpression &expr) {
+	auto row = GetNullableValue(expr);
+	if (!row || row->then_expr->GetExpressionClass() != ExpressionClass::FUNCTION) {
+		return nullptr;
+	}
+	auto &value = row->then_expr->Cast<FunctionExpression>();
+	return value.IsBuiltin() && value.FunctionName() == "struct_pack" ? row : nullptr;
+}
+
+std::unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const BindingAlias &table_alias,
+                                                                const Identifier &column_name,
+                                                                ColumnBindType bind_type) {
+	ErrorData error;
+	auto result = std::make_unique<ColumnRefExpression>(GetQualifiedNames(table_alias, column_name));
 	auto binding = GetBinding(table_alias, column_name, error);
 	if (!binding) {
 		return std::move(result);
 	}
 	auto column_index = binding->GetBindingIndex(column_name);
 	if (bind_type == ColumnBindType::EXPAND_GENERATED_COLUMNS && ColumnIsVirtualGenerated(*binding, column_index)) {
-		return ExpandGeneratedColumn(binding->Cast<TableBinding>(), column_name);
+		return NullWithoutRow(*binding, ExpandGeneratedColumn(binding->Cast<TableBinding>(), column_name));
 	}
 	auto &registered_name = binding->GetRegisteredColumnName(column_name);
 	if (registered_name.GetIdentifierName() != column_name.GetIdentifierName()) {
@@ -411,6 +458,14 @@ BindingAlias GetBindingAlias(ColumnRefExpression &colref) {
 	return BindingAlias(catalog, schema_path, table_name);
 }
 
+optional_ptr<Binding> BindContext::GetMarkedBinding(ColumnRefExpression &marker) {
+	const auto alias = GetBindingAlias(marker);
+	const auto binding = absl::c_find_if(bindings_list, [&](const std::unique_ptr<Binding> &candidate) {
+		return candidate->IsNullExtended() && candidate->GetBindingAlias().Matches(alias);
+	});
+	return binding == bindings_list.end() ? nullptr : binding->get();
+}
+
 optional_ptr<Binding> BindContext::FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find) {
 	auto binding = find(*this);
 	for (auto &enclosing : std::views::reverse(binder.GetEnclosingScopes())) {
@@ -455,8 +510,15 @@ BindResult BindContext::BindColumn(ColumnRefExpression &colref, idx_t depth) {
 		throw InternalException("Could not bind alias %s!", colref.GetColumnName());
 	}
 
+	const auto bind_marker = [&](Binding &relation) {
+		return std::make_unique<BoundColumnRefExpression>(relation.GetAlias(), LogicalType::BOOLEAN,
+		                                                  relation.GetRowMarker(binder), depth);
+	};
+	if (colref.IsRowMarker()) {
+		return BindResult(bind_marker(*GetMarkedBinding(colref)));
+	}
+
 	ErrorData error;
-	BindingAlias alias;
 	auto binding = GetBinding(GetBindingAlias(colref), colref.GetColumnName(), error);
 	if (!binding) {
 		return BindResult(std::move(error));
@@ -464,6 +526,13 @@ BindResult BindContext::BindColumn(ColumnRefExpression &colref, idx_t depth) {
 	auto result = binding->Bind(colref, depth);
 	if (!result.HasError()) {
 		binder.CheckColumnRead(*binding, colref.GetColumnName());
+		if (binding->IsNullExtended() && result.expression->IsFoldable()) {
+			auto alias = result.expression->GetAlias();
+			auto null = std::make_unique<BoundConstantExpression>(Value(result.expression->GetReturnType()));
+			result.expression = std::make_unique<BoundCaseExpression>(bind_marker(*binding), std::move(result.expression),
+			                                                          std::move(null));
+			result.expression->SetAlias(std::move(alias));
+		}
 	}
 	return result;
 }

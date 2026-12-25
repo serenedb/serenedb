@@ -62,6 +62,12 @@ std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifi
 	return result;
 }
 
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::RowMarker(std::vector<Identifier> names) {
+	auto result = std::make_unique<ColumnRefExpression>(std::move(names));
+	result->row_marker = true;
+	return result;
+}
+
 bool ColumnRefExpression::IsQualified() const {
 	return column_names.size() > 1;
 }

@@ -96,7 +96,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExp
 		                                                     ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
 		child_expressions.emplace_back(column_name, std::move(ref));
 	}
-	return std::make_unique<FunctionExpression>("struct_pack", std::move(child_expressions));
+	return binder.bind_context.NullWithoutRow(
+	    *binding, FunctionExpression::Builtin("struct_pack", std::move(child_expressions)));
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpression &expr,
@@ -398,6 +399,9 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyFunctionParameter(cons
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpression &colref, ErrorData &error) {
+	if (colref.IsRowMarker()) {
+		return binder.bind_context.GetMarkedBinding(colref) ? colref.Copy() : nullptr;
+	}
 	auto qualified_colref = QualifyColumnNameInternal(colref, error);
 	const bool macro_parameter = colref.MacroParameter().IsValid();
 	if (!qualified_colref) {

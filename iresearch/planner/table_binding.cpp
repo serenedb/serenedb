@@ -13,9 +13,13 @@
 #include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 
@@ -90,12 +94,31 @@ void Binding::SetColumnType(idx_t col_idx, LogicalType type_p) {
 	types[col_idx] = std::move(type_p);
 }
 
-void Binding::SetNullExtended() {
-	null_extended = true;
+void Binding::SetNullExtended(LogicalOperator &join) {
+	if (!outer_join) {
+		outer_join = join;
+	}
 }
 
 bool Binding::IsNullExtended() const {
-	return null_extended;
+	return outer_join;
+}
+
+ColumnBinding Binding::GetRowMarker(Binder &binder) {
+	if (!row_marker.IsValid()) {
+		row_marker = binder.GenerateTableIndex();
+		std::vector<std::unique_ptr<Expression>> expressions;
+		expressions.push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
+		auto marker = std::make_unique<LogicalProjection>(row_marker, std::move(expressions));
+		marker->AddChild(std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
+		auto side = absl::c_find_if(outer_join->children, [&](const std::unique_ptr<LogicalOperator> &child) {
+			return absl::c_any_of(child->GetColumnBindings(),
+			                      [&](const ColumnBinding &column) { return column.table_index == index; });
+		});
+		D_ASSERT(side != outer_join->children.end());
+		*side = LogicalCrossProduct::Create(std::move(*side), std::move(marker));
+	}
+	return ColumnBinding(row_marker, ProjectionIndex(0));
 }
 
 const Identifier &Binding::GetAlias() const {

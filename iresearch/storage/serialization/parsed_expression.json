@@ -180,6 +180,12 @@
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true
+      },
+      {
+        "name": "row_marker",
+        "type": "bool",
+        "serialize_skip": true,
+        "hash_skip": true
       }
     ]
   },

@@ -28,6 +28,7 @@ namespace duckdb {
 class Binder;
 class LogicalGet;
 struct BoundStatement;
+struct CaseCheck;
 
 class StarExpression;
 
@@ -73,6 +74,11 @@ public:
 	std::unique_ptr<ColumnRefExpression> PositionToColumn(PositionalReferenceExpression &ref);
 
 	std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(TableBinding &table_binding, const Identifier &column_name);
+	std::unique_ptr<ParsedExpression> CreateRowMarker(Binding &binding);
+	optional_ptr<Binding> GetMarkedBinding(ColumnRefExpression &marker);
+	std::unique_ptr<ParsedExpression> NullWithoutRow(Binding &binding, std::unique_ptr<ParsedExpression> value);
+	static optional_ptr<CaseCheck> GetNullableValue(ParsedExpression &expr);
+	static optional_ptr<CaseCheck> GetNullableRow(ParsedExpression &expr);
 
 	std::unique_ptr<ParsedExpression>
 	CreateColumnReference(const BindingAlias &table_alias, const Identifier &column_name,

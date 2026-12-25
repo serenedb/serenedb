@@ -2,6 +2,7 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -442,6 +443,9 @@ BindResult SelectBinder::BindUnnest(FunctionExpression &function, idx_t depth, b
 BindResult SelectBinder::BindStar(StarExpression &expr, idx_t depth, bool root_expression) {
 	if (!expr.Expression() || expr.IsColumns() || !root_expression) {
 		return ExpressionBinder::BindStar(expr, depth, root_expression);
+	}
+	if (auto row = BindContext::GetNullableRow(*expr.ExpressionMutable())) {
+		expr.ExpressionMutable() = std::move(row->then_expr);
 	}
 	auto parsed = expr.Expression()->Copy();
 	const bool call = parsed->GetExpressionClass() == ExpressionClass::FUNCTION;

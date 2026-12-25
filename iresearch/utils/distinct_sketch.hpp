@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -209,21 +210,19 @@ class DistinctCounter final {
     }
   }
 
-  template<typename Allocate>
-  IRS_FORCE_INLINE void Insert(uint64_t hash, Allocate&& allocate) {
+  IRS_FORCE_INLINE void Insert(uint64_t hash, duckdb::ArenaAllocator& arena) {
     if (HasRegisters()) {
       distinct::Insert(Registers(), hash);
     } else {
-      InsertToken(distinct::Token(hash), allocate);
+      InsertToken(distinct::Token(hash), arena);
     }
   }
 
-  template<typename Allocate>
   void Insert(const uint64_t* hashes, const uint32_t* rows, size_t count,
-              Allocate&& allocate) {
+              duckdb::ArenaAllocator& arena) {
     size_t i = 0;
     for (; i != count && !HasRegisters(); ++i) {
-      InsertToken(distinct::Token(hashes[rows ? rows[i] : i]), allocate);
+      InsertToken(distinct::Token(hashes[rows ? rows[i] : i]), arena);
     }
     if (i == count) {
       return;
@@ -235,28 +234,26 @@ class DistinctCounter final {
     }
   }
 
-  template<typename Allocate>
-  IRS_FORCE_INLINE void InsertToken(uint32_t token, Allocate&& allocate) {
+  IRS_FORCE_INLINE void InsertToken(uint32_t token,
+                                    duckdb::ArenaAllocator& arena) {
     SDB_ASSERT(distinct::IsToken(token));
     while (!TryInsertToken(token)) {
-      Grow(_slots == 0 ? kFirstTable : _slots * kGrowth, allocate);
+      Grow(_slots == 0 ? kFirstTable : _slots * kGrowth, arena);
     }
   }
 
-  template<typename Allocate>
-  void Merge(const DistinctCounter& other, Allocate&& allocate) {
+  void Merge(const DistinctCounter& other, duckdb::ArenaAllocator& arena) {
     if (other.HasRegisters()) {
-      Merge(other.Registers(), allocate);
+      Merge(other.Registers(), arena);
     } else {
-      other.VisitTokens([&](uint32_t token) { InsertToken(token, allocate); });
+      other.VisitTokens([&](uint32_t token) { InsertToken(token, arena); });
     }
   }
 
-  template<typename Allocate>
   void Merge(std::span<const distinct::Register> registers,
-             Allocate&& allocate) {
+             duckdb::ArenaAllocator& arena) {
     if (!HasRegisters()) {
-      Grow(kRegisters, allocate);
+      Grow(kRegisters, arena);
     }
     distinct::Merge(Registers(), registers);
   }
@@ -308,10 +305,9 @@ class DistinctCounter final {
     return true;
   }
 
-  template<typename Allocate>
-  IRS_NO_INLINE void Grow(uint32_t slots, Allocate&& allocate) {
-    auto* const block = static_cast<uint32_t*>(
-      static_cast<void*>(allocate(slots * sizeof(uint32_t))));
+  IRS_NO_INLINE void Grow(uint32_t slots, duckdb::ArenaAllocator& arena) {
+    auto* const block = reinterpret_cast<uint32_t*>(
+      arena.AllocateAligned(slots * sizeof(uint32_t)));
     std::fill_n(block, slots, 0);
     DistinctCounter grown;
     std::memcpy(grown._words.data(), &block, sizeof(block));

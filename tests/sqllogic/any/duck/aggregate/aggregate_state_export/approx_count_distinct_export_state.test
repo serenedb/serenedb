@@ -106,7 +106,7 @@ SELECT finalize(to_aggregate_state(from_hex('')::BLOB, 'approx_count_distinct', 
 statement error unknown format
 SELECT finalize(to_aggregate_state(from_hex('02')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
-statement error a value runs past the end of its bytes
+statement error a value is longer than the bytes left
 SELECT finalize(to_aggregate_state(from_hex('010100')::BLOB, 'approx_count_distinct', ['BIGINT']));
 
 statement error a value is out of range

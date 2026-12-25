@@ -20,15 +20,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/distinct_sketch.hpp>
-#include <memory>
 #include <random>
 #include <vector>
 
@@ -72,16 +73,6 @@ Registers Build(size_t size, const std::vector<uint64_t>& hashes) {
   }
   return registers;
 }
-
-struct Memory {
-  std::vector<std::unique_ptr<uint32_t[]>> blocks;
-
-  void* operator()(size_t bytes) {
-    return blocks
-      .emplace_back(std::make_unique<uint32_t[]>(bytes / sizeof(uint32_t)))
-      .get();
-  }
-};
 
 void ExpectClose(double expected, double actual, size_t registers) {
   EXPECT_NEAR(expected, actual,
@@ -212,7 +203,7 @@ TEST(distinct_sketch_test, rejects_impossible_registers) {
 }
 
 TEST(distinct_sketch_test, counter_is_exact_for_few_values) {
-  Memory memory;
+  duckdb::ArenaAllocator memory{duckdb::Allocator::DefaultAllocator()};
   DistinctCounter counter;
   EXPECT_EQ(0, counter.Estimate());
   const auto hashes = Hashes(0, DistinctCounter::kMaxTokens);
@@ -226,7 +217,7 @@ TEST(distinct_sketch_test, counter_is_exact_for_few_values) {
 }
 
 TEST(distinct_sketch_test, counter_grows_into_registers) {
-  Memory memory;
+  duckdb::ArenaAllocator memory{duckdb::Allocator::DefaultAllocator()};
   const auto hashes = Hashes(0, 100'000);
   DistinctCounter counter;
   counter.Insert(hashes.data(), nullptr, hashes.size(), memory);
@@ -237,7 +228,7 @@ TEST(distinct_sketch_test, counter_grows_into_registers) {
 }
 
 TEST(distinct_sketch_test, counters_of_any_size_merge) {
-  Memory memory;
+  duckdb::ArenaAllocator memory{duckdb::Allocator::DefaultAllocator()};
   const auto build = [&](size_t first, size_t count) {
     DistinctCounter counter;
     for (const auto hash : Hashes(first, count)) {

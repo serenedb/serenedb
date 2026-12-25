@@ -6,7 +6,7 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
-#include "iresearch/formats/byte_cursor.hpp"
+#include "iresearch/core_functions/aggregate/sketch_blob.hpp"
 #include "iresearch/utils/distinct_sketch.hpp"
 
 #include <absl/algorithm/container.h>
@@ -21,24 +21,15 @@ namespace {
 
 using irs::DistinctCounter;
 
-struct ArenaBytes {
-	ArenaAllocator &allocator;
-
-	data_ptr_t operator()(idx_t size) const {
-		return allocator.AllocateAligned(size);
-	}
-};
-
 struct ApproxCountDistinctFunction {
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &input) {
-		const ArenaBytes allocate {input.allocator};
 		if (input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE && source.Slots() > target.Slots()) {
 			auto combined = source;
-			combined.Merge(target, allocate);
+			combined.Merge(target, input.allocator);
 			target = combined;
 		} else {
-			target.Merge(source, allocate);
+			target.Merge(source, input.allocator);
 		}
 	}
 
@@ -69,14 +60,13 @@ void ApproxCountDistinctUpdate(Vector inputs[], AggregateInputData &aggr_input_d
 	const auto valid = input.Validity().ValidRows(nullptr, count, rows.data());
 	const auto states = state_vector.Values<DistinctCounter *>();
 	const auto hashes = hash_vector.Values<hash_t>();
-	const ArenaBytes allocate {aggr_input_data.allocator};
 	for (idx_t first = 0; first < valid; first += PREFETCH_ROWS) {
 		const auto block = std::span(rows).subspan(first, std::min(PREFETCH_ROWS, valid - first));
 		for (const auto row : block) {
 			states[row].GetValue()->Prefetch(hashes[row].GetValue());
 		}
 		for (const auto row : block) {
-			states[row].GetValue()->Insert(hashes[row].GetValue(), allocate);
+			states[row].GetValue()->Insert(hashes[row].GetValue(), aggr_input_data.allocator);
 		}
 	}
 }
@@ -91,7 +81,6 @@ void ApproxCountDistinctClusterUpdate(Vector inputs[], AggregateInputData &aggr_
 	const auto validity = input.Validity();
 	const auto hashes = FlatVector::GetData<hash_t>(hash_vector);
 	const auto constant = hash_vector.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const ArenaBytes allocate {aggr_input_data.allocator};
 	std::array<sel_t, STANDARD_VECTOR_SIZE> valid_rows;
 	for (const auto &run : clustered.runs()) {
 		auto &state = *reinterpret_cast<DistinctCounter *>(run.state);
@@ -105,9 +94,9 @@ void ApproxCountDistinctClusterUpdate(Vector inputs[], AggregateInputData &aggr_
 			continue;
 		}
 		if (constant) {
-			state.Insert(*hashes, allocate);
+			state.Insert(*hashes, aggr_input_data.allocator);
 		} else {
-			state.Insert(hashes, rows, row_count, allocate);
+			state.Insert(hashes, rows, row_count, aggr_input_data.allocator);
 		}
 	}
 }
@@ -116,12 +105,6 @@ void ApproxCountDistinctClusterUpdate(Vector inputs[], AggregateInputData &aggr_
 // State Export
 //===--------------------------------------------------------------------===//
 constexpr uint8_t STATE_FORMAT = 1;
-
-struct ApproxCountDistinctStateErrors {
-	[[noreturn]] static void Throw(const char *what) {
-		throw InvalidInputException("Invalid approx_count_distinct state - %s", what);
-	}
-};
 
 AggregateStateLayout ApproxCountDistinctGetStateType(AggregateLayoutInput &) {
 	return AggregateStateLayout(LogicalType::BLOB, AlignValue<idx_t>(sizeof(DistinctCounter)));
@@ -144,49 +127,41 @@ void ApproxCountDistinctExportState(Vector &state_vector, AggregateFinalizeInput
 			absl::c_sort(used);
 			words = used;
 		}
-		auto &blob = writer.WriteEmptyString(sizeof(STATE_FORMAT) + words.size_bytes());
-		const auto data = blob.GetDataWriteable();
-		data[0] = STATE_FORMAT;
-		if (!words.empty()) {
-			memcpy(data + sizeof(STATE_FORMAT), words.data(), words.size_bytes());
-		}
-		blob.Finalize();
+		SketchWriter blob(STATE_FORMAT);
+		blob.Values(words);
+		writer.WriteValue(string_t(blob.Bytes()));
 	}
 }
 
 void ApproxCountDistinctImportState(AggregateImportInputData &input) {
 	const auto count = input.input_vec.size();
 	const auto entries = input.input_vec.Values<string_t>();
-	const ArenaBytes allocate {input.allocator};
 	for (idx_t i = 0; i < count; i++) {
 		auto &state = *new (input.dest_buffer + i * input.layout.total_state_size) DistinctCounter();
 		const auto entry = entries[i];
 		if (!entry.IsValid()) {
 			continue;
 		}
-		const auto &blob = entry.GetValue();
-		ByteCursor<ApproxCountDistinctStateErrors> cursor(const_data_ptr_cast(blob.GetData()), blob.GetSize());
-		if (cursor.ReadByte() != STATE_FORMAT) {
-			ApproxCountDistinctStateErrors::Throw("unknown format");
-		}
+		SketchReader reader(entry.GetValue(), STATE_FORMAT);
 		std::array<irs::distinct::Register, DistinctCounter::kRegisters> registers;
-		if (cursor.Remaining() == sizeof(registers)) {
-			memcpy(registers.data(), cursor.ReadBytes(sizeof(registers)).data(), sizeof(registers));
+		if (reader.Remaining() == sizeof(registers)) {
+			reader.Values(std::span<irs::distinct::Register> {registers});
 			if (!irs::distinct::IsValid(registers)) {
-				ApproxCountDistinctStateErrors::Throw("a register is out of range");
+				reader.Fail("a register is out of range");
 			}
-			state.Merge(registers, allocate);
+			state.Merge(registers, input.allocator);
 			continue;
 		}
-		if (cursor.Remaining() > DistinctCounter::kMaxTokens * sizeof(uint32_t)) {
-			ApproxCountDistinctStateErrors::Throw("unexpected size");
+		if (reader.Remaining() > DistinctCounter::kMaxTokens * sizeof(uint32_t)) {
+			reader.Fail("unexpected size");
 		}
-		while (!cursor.AtEnd()) {
-			const auto token = cursor.ReadFixed<uint32_t>();
+		while (reader.Remaining() != 0) {
+			uint32_t token;
+			reader.Values(std::span {&token, 1});
 			if (!irs::distinct::IsToken(token)) {
-				ApproxCountDistinctStateErrors::Throw("a value is out of range");
+				reader.Fail("a value is out of range");
 			}
-			state.InsertToken(token, allocate);
+			state.InsertToken(token, input.allocator);
 		}
 	}
 }
@@ -201,6 +176,8 @@ AggregateFunction GetApproxCountDistinctFunction(const LogicalType &input_type) 
 	                      ApproxCountDistinctClusterUpdate);
 	fun.GetSignature().AddParameter("any", input_type);
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
 	fun.SetStateExportCallbacks(ApproxCountDistinctGetStateType, ApproxCountDistinctExportState,
 	                            ApproxCountDistinctImportState);
 	return fun;

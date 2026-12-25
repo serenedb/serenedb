@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/enum
-title: Enum
-description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order and drop them."
+title: "ENUM type: define a list of values"
+sidebar_label: Enum
+description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order, drop them."
 split: headings
 sidebar_position: 12
 ---
@@ -66,7 +67,7 @@ Values of two different enum types are equal when they have the same label:
 
 To sort values of two different enum types against each other, cast both to `TEXT`.
 
-When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. Here no name is a mood:
+When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` compare the two as text instead, so such a text is distinct from every row, also from a `NULL`. Here no name is a mood:
 
 <SqlLogicTest id="reference/sql/types/enum/example_011" />
 

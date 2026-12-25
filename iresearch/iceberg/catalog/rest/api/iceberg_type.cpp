@@ -247,14 +247,14 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType &type) {
 	case LogicalTypeId::STRUCT: {
 		int32_t result = 1;
 		for (auto &child : StructType::GetChildTypes(type)) {
-			result = MaxValue(result, MinimumFormatVersion(child.second));
+			result = std::max(result, MinimumFormatVersion(child.second));
 		}
 		return result;
 	}
 	case LogicalTypeId::LIST:
 		return MinimumFormatVersion(ListType::GetChildType(type));
 	case LogicalTypeId::MAP:
-		return MaxValue(MinimumFormatVersion(MapType::KeyType(type)), MinimumFormatVersion(MapType::ValueType(type)));
+		return std::max(MinimumFormatVersion(MapType::KeyType(type)), MinimumFormatVersion(MapType::ValueType(type)));
 	default:
 		return 1;
 	}

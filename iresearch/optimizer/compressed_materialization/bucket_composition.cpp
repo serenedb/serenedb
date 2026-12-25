@@ -112,7 +112,7 @@ struct LeafInfo {
 		kind = Kind::OTHER;
 	}
 	bool Representable(double limit) {
-		exact_limit = MinValue(exact_limit, limit);
+		exact_limit = std::min(limit, exact_limit);
 		floating = true;
 		return dynamic || magnitude * scale + offset <= exact_limit;
 	}
@@ -210,9 +210,9 @@ public:
 		if (!FiniteBound(min) || !FiniteBound(max) || !TryEvaluateAt(min, lo) || !TryEvaluateAt(max, hi)) {
 			return false;
 		}
-		min_bucket = MinValue(lo, hi) - 1;
-		max_bucket = MaxValue(lo, hi) + 1;
-		return !signed_zero || MinValue(lo, hi) > 0 || MaxValue(lo, hi) < 0;
+		min_bucket = std::min(lo, hi) - 1;
+		max_bucket = std::max(lo, hi) + 1;
+		return !signed_zero || std::min(lo, hi) > 0 || std::max(lo, hi) < 0;
 	}
 	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 		return BoundCastExpression::AddCastToType(context, ReplaceColumn(expr->Copy(), input), LogicalType::BIGINT);
@@ -644,7 +644,7 @@ bool NumericStep(std::string_view name, idx_t child_index, const Value &constant
 		info.offset *= std::fabs(factor);
 		int64_t multiple = 0;
 		if (!integral_constant || integer == NumericLimits<int64_t>::Minimum() ||
-		    !TryMultiplyOperator::Operation(info.multiple_of, AbsValue(integer), multiple)) {
+		    !TryMultiplyOperator::Operation(info.multiple_of, std::abs(integer), multiple)) {
 			multiple = 1;
 		}
 		info.multiple_of = multiple;
@@ -656,7 +656,7 @@ bool NumericStep(std::string_view name, idx_t child_index, const Value &constant
 			if (!integral_constant || info.multiple_of % integer != 0) {
 				return false;
 			}
-			info.multiple_of /= AbsValue(integer);
+			info.multiple_of /= std::abs(integer);
 		} else {
 			info.multiple_of = 1;
 		}
@@ -798,7 +798,7 @@ public:
 		if (!WrappedBucketRewrite::TryBucketRange(stats, min_bucket, max_bucket)) {
 			return false;
 		}
-		return double(MaxValue(AbsValue(min_bucket), AbsValue(max_bucket))) <= value_limit;
+		return double(std::max(std::abs(min_bucket), std::abs(max_bucket))) <= value_limit;
 	}
 	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 		auto result = shell->Copy();

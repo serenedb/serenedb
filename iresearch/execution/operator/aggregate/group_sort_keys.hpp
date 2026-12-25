@@ -141,7 +141,7 @@ public:
 
 	Key Keep(const Key &key) {
 		auto kept = key;
-		kept.key = heap->AddBlob(key.key);
+		kept.key = heap->CopyBlob(key.key);
 		return kept;
 	}
 
@@ -158,9 +158,9 @@ public:
 	void Compact(std::vector<Key> &keys, Key &limit_key) {
 		auto kept = std::make_unique<StringHeap>(allocator);
 		for (auto &key : keys) {
-			key.key = kept->AddBlob(key.key);
+			key.key = kept->CopyBlob(key.key);
 		}
-		limit_key.key = kept->AddBlob(limit_key.key);
+		limit_key.key = kept->CopyBlob(limit_key.key);
 		heap = std::move(kept);
 	}
 
@@ -286,8 +286,8 @@ private:
 	static constexpr idx_t MINIMUM_COMPACTION_BATCH = 128;
 
 	static idx_t NextCompaction(idx_t limit, idx_t kept) {
-		const auto filled = MaxValue(limit, kept);
-		return filled + MinValue(MaxValue(filled, MINIMUM_COMPACTION_BATCH), NumericLimits<idx_t>::Maximum() - filled);
+		const auto filled = std::max(limit, kept);
+		return filled + std::min(std::max(filled, MINIMUM_COMPACTION_BATCH), NumericLimits<idx_t>::Maximum() - filled);
 	}
 
 	CODEC codec;

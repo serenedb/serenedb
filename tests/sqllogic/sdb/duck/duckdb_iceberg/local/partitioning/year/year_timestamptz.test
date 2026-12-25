@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -12,34 +7,39 @@ statement ok
 SET TimeZone='Europe/Amsterdam';
 
 query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz') ORDER BY partition_col;
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz', allow_moved_paths=true) ORDER BY partition_col;
 ----
+partition_col	user_id	event_type
 2020-05-15 16:30:45+02	12345	click
 2021-08-22 11:15:20+02	67890	purchase
 2022-03-10 12:45:30+01	54321	view
 
 # Test filtering by year
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz') 
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz', allow_moved_paths=true) 
 WHERE partition_col = '2020-05-15 16:30:45+02'
 ----
+user_id
 12345
 
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz') 
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz', allow_moved_paths=true) 
 WHERE partition_col = '2021-08-22 11:15:20+02'
 ----
+user_id
 67890
 
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz') 
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz', allow_moved_paths=true) 
 WHERE partition_col = '2022-03-10 12:45:30+01'
 ----
+user_id
 54321
 
 # Test filtering by timestamp range
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz') 
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamptz', allow_moved_paths=true) 
 WHERE partition_col >= '2021-01-01' AND partition_col < '2022-01-01';
 ----
+user_id
 67890

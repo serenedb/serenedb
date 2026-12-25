@@ -37,5 +37,6 @@ class ShapeContainer;
 //
 // WKB coordinate order is (longitude, latitude) per OGC SFA.
 bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region);
+bool ParseShapeWKBFromIndex(std::string_view bytes, ShapeContainer& region);
 
 }  // namespace irs::geo

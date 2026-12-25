@@ -123,16 +123,14 @@ void CheckLayout(std::mt19937_64& rng, idx_t count) {
     tests::GuardedMemory guarded{size};
     auto* input = guarded.Last(size);
     absl::c_copy(expected, input);
-    std::vector<uint8_t> decoded(padded * sizeof(T) + 1);
+    std::vector<T> decoded(padded);
     const auto frame = static_cast<T>(rng());
     BitpackingPrimitives::UnPackBufferWithFrame<T>(
-      decoded.data() + 1, input, count, static_cast<bitpacking_width_t>(width),
-      frame);
+      reinterpret_cast<duckdb::data_ptr_t>(decoded.data()), input, count,
+      static_cast<bitpacking_width_t>(width), frame);
     for (idx_t i = 0; i < padded; ++i) {
       const T value = i < count ? values[i] : T{0};
-      ASSERT_EQ(Framed(value, width, frame),
-                duckdb::Load<T>(decoded.data() + 1 + i * sizeof(T)))
-        << "value " << i;
+      ASSERT_EQ(Framed(value, width, frame), decoded[i]) << "value " << i;
     }
 
     std::vector<Unsigned<T>> source(padded);

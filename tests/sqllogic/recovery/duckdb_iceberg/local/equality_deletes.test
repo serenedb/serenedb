@@ -1,9 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
 # description: Test equaltiy deletes in an iceberg scan
 
@@ -36,49 +33,57 @@ control substitution on
 
 # all
 query
-SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+id	name	bir
 4	d	2025-01-04
 5	e	2025-01-05
 
 # only equality delete fields
 query
-SELECT id,name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT id,name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+id	name
 4	d
 5	e
 
 # no equality delete fields
 query
-SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+bir
 2025-01-04
 2025-01-05
 
 # partial equality delete field
 query
-SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+name
 d
 e
 
 # partial equality delete field and other
 query
-SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+name	bir
 d	2025-01-04
 e	2025-01-05
 
 # contain metadata
+# The resource root has variable length. Check the same directory in filename relative to data/persistent.
 query
-SELECT filename[17:32], name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT regexp_extract(filename, 'data/persistent/([^/]+)/', 1), name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+regexp_extract	name
 equality_deletes	d
 equality_deletes	e
 
 query
-SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true);
 ----
+count
 2
 
 # Equality deletes are a scan correctness requirement and must not depend on an optimizer extension.
@@ -86,29 +91,33 @@ statement ok
 PRAGMA disable_optimizer;
 
 query
-SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') ORDER BY ALL;
+SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) ORDER BY ALL;
 ----
+bir
 2025-01-04
 2025-01-05
 
 query
-SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true);
 ----
+count
 2
 
 query
 SELECT count(*)
-FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true)
 WHERE bir >= DATE '2025-01-01';
 ----
+count
 2
 
 # `id` is used only by the pushed filter and is not part of the output projection.
 query
 SELECT bir
-FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true)
 WHERE id = 4;
 ----
+bir
 2025-01-04
 
 statement ok
@@ -121,11 +130,12 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 query
 SELECT scan.id, scan.name
-FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') scan
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) scan
 JOIN (VALUES (1), (4), (5), (6)) filter_ids(id) USING (id)
 WHERE scan.id >= 4
 ORDER BY ALL;
 ----
+id	name
 4	d
 5	e
 
@@ -157,51 +167,58 @@ SET disabled_optimizers = '';
 
 # only equality delete fields
 query
-SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true) order by all;
 ----
+name
 a
 d
 e
 
 # no equality delete field
 query
-SELECT id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+SELECT id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true) order by all;
 ----
+id
 1
 4
 5
 
 # partial equality delete field and other
 query
-SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true) order by all;
 ----
+name	bir
 a	2025-01-01
 d	2025-01-04
 e	2025-01-05
 
 # contain metadata
 query
-SELECT filename[17:32], name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+SELECT regexp_extract(filename, 'data/persistent/([^/]+)/', 1), name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true) order by all;
 ----
+regexp_extract	name
 equality_deletes	a
 equality_deletes	d
 equality_deletes	e
 
 query
-SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned');
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true);
 ----
+count
 3
 
 # all
 query
-SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned', allow_moved_paths = true) order by all;
 ----
+id	name	bir
 1	a	2025-01-01
 4	d	2025-01-04
 5	e	2025-01-05
 
 query
-SELECT filename[17:32], name, id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+SELECT regexp_extract(filename, 'data/persistent/([^/]+)/', 1), name, id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;
 ----
+regexp_extract	name	id
 equality_deletes	d	4
 equality_deletes	e	5

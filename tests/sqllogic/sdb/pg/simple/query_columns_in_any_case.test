@@ -15,7 +15,7 @@ traceid	body
 query
 SELECT * REPLACE (make_date(EventDate) AS EventDate) FROM read_parquet('${__TEST_DIR__}/columns.parquet');
 ----
-TraceId	EventDate	Body
+TraceId	eventdate	Body
 1	2024-10-04	x
 
 

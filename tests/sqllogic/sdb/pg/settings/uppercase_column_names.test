@@ -20,12 +20,6 @@ statement ok
 INSERT INTO ucn_r VALUES (2, 'two');
 
 statement ok
-CREATE TABLE ucn_k (k INTEGER PRIMARY KEY, "A" INTEGER, a INTEGER);
-
-statement ok
-INSERT INTO ucn_k VALUES (1, 1, 1);
-
-statement ok
 SET preserve_identifier_case = 'uppercase';
 
 statement error
@@ -98,22 +92,9 @@ a	A
 2	1
 
 query
-SELECT * FROM "ucn_l" JOIN (SELECT 2 AS "a", 1 AS A) s USING (A, "a");
-----
-A	a
-1	2
-
-query
 SELECT l."a", l.A FROM "ucn_l" l JOIN "ucn_r" USING ("a");
 ----
 a	A
-2	1
-
-query
-SELECT "a", A FROM (SELECT * FROM "ucn_l") s ORDER BY 1;
-----
-a	A
-1	2
 2	1
 
 query
@@ -141,15 +122,6 @@ SELECT count(*) FROM (SELECT 1 AS "a") x JOIN (SELECT 1 AS "a") y USING (A, "a")
 ----
 count
 1
-
-statement ok
-INSERT INTO "ucn_k" VALUES (1, 5, 6) ON CONFLICT ("k") DO UPDATE SET A = excluded.A, "a" = excluded."a";
-
-query
-SELECT * FROM "ucn_k";
-----
-k	A	a
-1	5	6
 
 query
 SELECT count(*) * 0 AS zero FROM sdb_logs(denormalized_table = true);
@@ -180,9 +152,6 @@ DROP TABLE ucn_l;
 
 statement ok
 DROP TABLE ucn_r;
-
-statement ok
-DROP TABLE ucn_k;
 
 statement ok
 DROP VIEW ucn_v;

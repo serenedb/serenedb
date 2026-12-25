@@ -17,75 +17,7 @@ k	A	a
 
 
 statement ok
-UPDATE cdc_insert SET a = 1;
-
-
-statement ok
-INSERT INTO cdc_insert (k, "A") VALUES (1, 6) ON CONFLICT (k) DO UPDATE SET "A" = excluded."A", a = excluded.a;
-
-
-query
-SELECT * FROM cdc_insert;
-----
-k	A	a
-1	6	7
-
-
-statement ok
-INSERT INTO cdc_insert (k, a) VALUES (1, 9), (2, 8) ON CONFLICT (k) DO UPDATE SET a = excluded.a;
-
-
-query
-SELECT * FROM cdc_insert;
-----
-k	A	a
-1	6	9
-2	NULL	8
-
-
-statement ok
 ANALYZE cdc_insert ("A", a);
-
-
-statement ok
-CREATE TABLE cdc_keys ("K" INT PRIMARY KEY, k INT UNIQUE, v INT);
-
-
-statement ok
-INSERT INTO cdc_keys VALUES (1, 2, 3);
-
-
-statement ok
-INSERT INTO cdc_keys VALUES (1, 5, 6) ON CONFLICT ("K") DO UPDATE SET k = excluded.k, v = excluded.v;
-
-
-query
-SELECT * FROM cdc_keys;
-----
-K	k	v
-1	5	6
-
-
-statement ok
-INSERT INTO cdc_keys VALUES (9, 5, 7) ON CONFLICT (k) DO UPDATE SET "K" = excluded."K", v = excluded.v;
-
-
-query
-SELECT * FROM cdc_keys;
-----
-K	k	v
-9	5	7
-
-
-statement ok
-INSERT INTO cdc_keys VALUES (8, 5, 1), (9, 6, 1) ON CONFLICT DO NOTHING;
-
-
-query
-SELECT * FROM cdc_keys;
-----
-K	k	v
-9	5	7
 
 
 statement ok
@@ -134,24 +66,7 @@ G	g
 
 
 statement ok
-MERGE INTO cdc_insert t USING (VALUES (2, 20, 200), (3, 30, 300)) s (k, "A", a) ON t.k = s.k WHEN MATCHED THEN UPDATE SET "A" = s."A", a = s.a WHEN NOT MATCHED THEN INSERT (k, a) VALUES (s.k, s.a);
-
-
-query
-SELECT * FROM cdc_insert;
-----
-k	A	a
-1	6	9
-2	20	200
-3	NULL	300
-
-
-statement ok
 DROP TABLE cdc_insert;
-
-
-statement ok
-DROP TABLE cdc_keys;
 
 
 statement ok

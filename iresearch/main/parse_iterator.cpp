@@ -10,8 +10,8 @@
 
 namespace duckdb {
 
-ParseIterator::ParseIterator(ClientContext &context_p, std::string_view sql_p) : context(context_p) {
-	sql = Parser::NormalizeSQLString(sql_p, stripped);
+ParseIterator::ParseIterator(ClientContext &context_p, std::string_view sql_p) : context(context_p), sql(sql_p) {
+	Parser::VerifyUTF8(sql);
 }
 
 ParseIterator::~ParseIterator() = default;

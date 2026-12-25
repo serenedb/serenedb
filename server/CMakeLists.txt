@@ -1,6 +1,7 @@
 add_subdirectory(utils)
 
 add_library(sereneserver STATIC)
+sdb_precompile_headers(sereneserver server/pch.h)
 
 target_link_libraries(
     sereneserver

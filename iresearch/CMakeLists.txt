@@ -22,6 +22,7 @@ if(FLEX_FOUND AND BISON_FOUND)
 endif()
 
 add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
+sdb_precompile_headers(iresearch iresearch/pch.hpp)
 
 add_library(duckdb_deps INTERFACE)
 target_include_directories(

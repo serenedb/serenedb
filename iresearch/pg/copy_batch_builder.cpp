@@ -85,7 +85,19 @@ CopyBatch& CopyBatchBuilder::Current() {
   return *_batch;
 }
 
+std::span<char> CopyBatchBuilder::Writable() {
+  if (_writable.empty()) {
+    constexpr size_t kBlock = 64 * 1024;
+    auto& buffer = Current().owned.emplace_back();
+    buffer.resize_and_overwrite(kBlock + duckdb::message::kChunkPadding,
+                                [](char*, size_t size) { return size; });
+    _writable = {buffer.data(), kBlock};
+  }
+  return _writable;
+}
+
 std::unique_ptr<CopyBatch> CopyBatchBuilder::Take() {
+  _writable = {};
   return std::move(_batch);
 }
 

@@ -26,6 +26,7 @@
 #include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <utility>
 #include <yaclib/exe/job.hpp>
 
 namespace sdb::network {
@@ -65,8 +66,13 @@ class Resumable {
 class CpuResumer final : public duckdb::Task, public Resumable {
  public:
   explicit CpuResumer(duckdb::TaskScheduler& scheduler)
+    : CpuResumer{scheduler,
+                 scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND)} {}
+
+  CpuResumer(duckdb::TaskScheduler& scheduler,
+             std::shared_ptr<duckdb::SchedulerAccount> account)
     : _scheduler{scheduler},
-      _account{scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND)},
+      _account{std::move(account)},
       _producer{scheduler.CreateProducer(_account)} {}
 
   const std::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
@@ -102,6 +108,13 @@ class CpuResumer final : public duckdb::Task, public Resumable {
     _result = duckdb::TaskExecutionResult::TASK_FINISHED;
   }
 
+  void FinishAndWake(std::shared_ptr<CpuResumer> parent,
+                     std::atomic<bool>& done) noexcept {
+    _parent = std::move(parent);
+    _done = &done;
+    Finish();
+  }
+
   // The one wake primitive, callable from any thread. Only the 0-> edge
   // enqueues; while running/scheduled a wake just bumps so Execute requeues.
   void RequestRun() noexcept final {
@@ -121,6 +134,13 @@ class CpuResumer final : public duckdb::Task, public Resumable {
     _job->Call();
     // Yield / Finish set _result during the Call; otherwise the coroutine
     // parked and the counter decides.
+    if (_parent) {
+      auto parent = std::move(_parent);
+      auto* done = std::exchange(_done, nullptr);
+      done->store(true, std::memory_order_release);
+      parent->RequestRun();
+      return duckdb::TaskExecutionResult::TASK_FINISHED;
+    }
     if (_result != duckdb::TaskExecutionResult::TASK_BLOCKED) {
       return _result;
     }
@@ -136,6 +156,8 @@ class CpuResumer final : public duckdb::Task, public Resumable {
   std::shared_ptr<duckdb::SchedulerAccount> _account;
   std::unique_ptr<duckdb::ProducerToken> _producer;
   yaclib::Job* _job = nullptr;
+  std::shared_ptr<CpuResumer> _parent;
+  std::atomic<bool>* _done = nullptr;
   duckdb::TaskExecutionResult _result =
     duckdb::TaskExecutionResult::TASK_BLOCKED;
   std::atomic<uint32_t> _run{1};

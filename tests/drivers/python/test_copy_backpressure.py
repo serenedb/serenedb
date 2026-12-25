@@ -75,8 +75,9 @@ def test_compressed_copy_from_exceeds_the_worker_queue(observer):
     frames = 40
     rows = rows_per_frame * frames
     packed = gzip.compress((label + b"\n") * rows_per_frame) * frames
-    with observer.cursor().copy("COPY compressed_rows FROM STDIN") as cp:
-        cp.write(packed)
+    for part in (packed[:len(packed) // 2], packed[len(packed) // 2:]):
+        with observer.cursor().copy("COPY compressed_rows FROM STDIN") as cp:
+            cp.write(part)
     assert observer.execute("SELECT count(*), sum(length(label)) FROM compressed_rows").fetchone() == (
         rows, rows * len(label),
     )

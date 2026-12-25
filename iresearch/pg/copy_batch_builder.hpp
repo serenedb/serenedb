@@ -118,6 +118,8 @@ class CopyBatchBuilder {
                             size_t target_bytes = kCopyBatchBytes)
     : _format{format}, _target{target_bytes} {}
 
+  std::span<char> Writable();
+  void Advance(size_t count) { _writable = _writable.subspan(count); }
   bool Feed(std::string_view bytes, bool stable);
   bool AddRows(std::string_view rows, bool stable);
   void Finish();
@@ -140,6 +142,7 @@ class CopyBatchBuilder {
   const CopyBatchFormat _format;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
+  std::span<char> _writable;
   std::string _partial;
   size_t _expected_fields = 0;
   bool _open = false;

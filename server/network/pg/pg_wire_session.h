@@ -89,7 +89,6 @@
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
 #include "network/credentials.h"
-#include "network/io_resumer.h"
 #include "network/pg/hba.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
@@ -390,7 +389,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
-  std::shared_ptr<IoResumer> _feeder_task;
+  std::shared_ptr<CpuResumer> _feeder_task;
   std::atomic<bool> _feeder_done{true};
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.

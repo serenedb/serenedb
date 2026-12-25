@@ -2901,7 +2901,7 @@ def test_copy_from_stdin_quoted_upper_case_format(conn):
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_copy_feeder_error_ends_the_copy(conn):
-    # A throw in the COPY FROM STDIN feeder, the io coroutine that hands the
+    # A throw in the COPY FROM STDIN feeder, the coroutine that hands the
     # client's CopyData to the COPY, fails the COPY and closes the connection,
     # whose place in the client's stream is lost. The throw used to end the
     # feeder without telling the COPY: the worker waited for data forever, and

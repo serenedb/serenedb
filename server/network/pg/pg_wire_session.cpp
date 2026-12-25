@@ -36,11 +36,11 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/common/compressed_file_system.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_name_extensions.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/compressed_file_system.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/row_stream.hpp>
@@ -1308,7 +1308,7 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> PgWireSession::DriveToResult(
 // COPY FROM STDIN binds (sniffs the CSV dialect by reading /dev/stdin) at
 // PendingQuery time, so the batch queue + feeder must be live BEFORE binding,
 // and CopyInResponse must already be on its way out (the client streams
-// CopyData only after seeing it). While the COPY runs, the io-pinned feeder
+// CopyData only after seeing it). While the COPY runs, the feeder
 // takes over the recv-consumer role; the SessionTask itself is parked in
 // DriveQuery for the duration, so the single-consumer invariant holds.
 yaclib::Task<> PgWireSession::RunCopyFromStdin(
@@ -1351,7 +1351,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
     copy_info.options.erase("file_compression");
     copy_info.options.erase("compression");
   } else {
-    compression = sdb::connector::TakeStreamCompression(*_connection_ctx, copy_info);
+    compression =
+      sdb::connector::TakeStreamCompression(*_connection_ctx, copy_info);
   }
   auto copy_columns = copy_info.select_list.size();
   if (copy_columns == 0) {
@@ -1365,7 +1366,9 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                       irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
-    _feeder_task = std::make_shared<IoResumer>(this->Lowest().get_executor());
+    _feeder_task = std::make_shared<CpuResumer>(
+      duckdb::TaskScheduler::GetScheduler(*_conn->context),
+      this->_task->Account());
   }
   irs::pg::CopyInBatches batches{window};
   batches.OnWake([task = _feeder_task] { task->RequestRun(); });
@@ -1508,9 +1511,7 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
   const auto pin = this->Pin();
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
-    _feeder_done.store(true, std::memory_order_release);
-    _task->RequestRun();
-    _feeder_task->Finish();
+    _feeder_task->FinishAndWake(_task, _feeder_done);
   };
   // Only the PG text format has the "\." end-of-data marker to scan for; binary
   // and csv stream straight through.
@@ -1543,7 +1544,6 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
   };
   std::optional<duckdb::FileStreamDecoder> decoder;
   duckdb::CompressionProbe probe;
-  std::array<char, 65536> output;
   const auto feeding = [&] {
     return (!eod || decoder.has_value()) && !failed && !batches.Aborted();
   };
@@ -1597,14 +1597,19 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
         if (!decoder) {
           decoder.emplace(compression, "STDIN");
         }
+        auto output = builder.Writable();
         const auto count = decoder->Decode(bytes, output);
-        if (count) {
-          emit({output.data(), count}, false);
+        if (count && !eod) {
+          builder.Advance(count);
+          emit({output.data(), count}, true);
         }
         drain = count == output.size();
       });
       if (builder.Ready()) {
         co_await publish();
+      }
+      if (duckdb::TaskScheduler::ShouldYield()) {
+        co_await _feeder_task->Yield();
       }
     }
     co_return {};

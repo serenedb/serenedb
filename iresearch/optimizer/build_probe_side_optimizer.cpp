@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include <absl/algorithm/container.h>
@@ -28,6 +29,7 @@ struct JoinFilterBuildSideHeuristics {
 	static constexpr idx_t MIN_FILTER_TARGET_CARDINALITY = 1000000;
 	static constexpr idx_t MAX_BUILD_TO_TARGET_RATIO = 64;
 	static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
+	static constexpr idx_t MAX_ANTI_JOIN_BUILD_CARDINALITY = 65536;
 };
 
 static void GetRowidBindings(LogicalOperator &op, std::vector<ColumnBinding> &bindings) {
@@ -154,6 +156,17 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 	return static_cast<double>(max_target_cardinality) / static_cast<double>(std::max<idx_t>(build_cardinality, 1));
 }
 
+static bool InnerSideIsUniquePerKey(LogicalComparisonJoin &join) {
+	std::vector<ColumnBinding> keys;
+	for (auto &cond : join.conditions) {
+		if (cond.IsComparison() && cond.GetComparisonType() == ExpressionType::COMPARE_EQUAL &&
+		    cond.GetRHS().GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+			keys.push_back(cond.GetRHS().Cast<BoundColumnRefExpression>().Binding());
+		}
+	}
+	return !keys.empty() && KeysAreUnique(*join.children[1], std::move(keys));
+}
+
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, const idx_t lhs_cardinality,
                                                  const idx_t rhs_cardinality) {
 	BuildSize ret;
@@ -252,6 +265,11 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator &op) {
 		}
 		if (HasInverseJoinType(join.join_type) &&
 		    JoinFilterPushdownUtil::JoinTypeIsSupported(InverseJoinType(join.join_type))) {
+			left_side_build_cost /= DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
+		}
+		if (join.join_type == JoinType::ANTI && active_recursive_cte_indexes.empty() &&
+		    lhs_cardinality <= JoinFilterBuildSideHeuristics::MAX_ANTI_JOIN_BUILD_CARDINALITY &&
+		    InnerSideIsUniquePerKey(join)) {
 			left_side_build_cost /= DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
 		}
 		if (join.join_type == JoinType::SEMI &&

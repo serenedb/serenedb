@@ -321,10 +321,6 @@ void Transaction::ClaimLayout(const Object& relation,
   irs::containers::ReserveMore(_claims, 1);
   {
     absl::MutexLock lock{&store.CommitMutex()};
-    const auto claimed = store.Claimed();
-    if (claimed.transaction != 0 && claimed.transaction != _id) {
-      ThrowClaimed(relation, claimed.process);
-    }
     if (started) {
       const auto version =
         temporary ? _session.Objects()->chain.Latest(Snapshot(), _slot.walks)
@@ -333,6 +329,10 @@ void Transaction::ClaimLayout(const Object& relation,
       if (!installed || installed->definition != started->definition) {
         Lose(relation.header.name);
       }
+    }
+    const auto claimed = store.Claimed();
+    if (claimed.transaction != 0 && claimed.transaction != _id) {
+      ThrowClaimed(relation, claimed.process);
     }
     store.ClaimLayout(
       {.transaction = _id, .process = _session.LoggedIn().process},

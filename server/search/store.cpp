@@ -436,6 +436,9 @@ void Store::ClaimInstalled(Tick transaction) noexcept {
 }
 
 void Store::EndClaim(Tick transaction) noexcept {
+  if (IsDropped()) {
+    return;
+  }
   absl::MutexLock lock{&_commit_mutex};
   if (_claimed.transaction != transaction) {
     return;

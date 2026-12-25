@@ -486,12 +486,14 @@ class DeleteSink final : public catalog::RemoteSink {
   void Flush() {
     const auto sql =
       _parts
-        ? absl::StrCat("DELETE FROM ", _from, " AS t USING unnest('{", _ids,
+        ? absl::StrCat("WITH u AS (SELECT * FROM unnest('{", _ids,
                        "}'::tid[], '{", _part_ids,
-                       "}'::oid[]) AS u(id, part) WHERE t.ctid = u.id AND "
-                       "t.tableoid = u.part")
-        : absl::StrCat("DELETE FROM ", _from, " WHERE ctid = ANY('{", _ids,
-                       "}'::tid[])");
+                       "}'::oid[]) AS u(id, part)) DELETE FROM ", _from,
+                       " AS t USING u WHERE t.ctid = ANY(ARRAY(SELECT id FROM "
+                       "u)) AND t.ctid = u.id AND t.tableoid = u.part")
+        : absl::StrCat("DELETE FROM ", _from,
+                       " WHERE ctid = ANY(ARRAY(SELECT unnest('{", _ids,
+                       "}'::tid[])))");
     _ids.clear();
     _part_ids.clear();
     _rows += _transaction.Change(_context, _path, sql);

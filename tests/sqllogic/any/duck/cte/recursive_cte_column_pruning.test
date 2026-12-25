@@ -3,10 +3,10 @@ show-column-names false
 # description: Prune UNION ALL recursive state using fixed-point column liveness
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
-PRAGMA explain_output='all';
+SET explain_output='all';
 
 # Both the current frontier and recurring snapshot contribute to liveness.
 query
@@ -45,7 +45,7 @@ CREATE SEQUENCE recursive_member_pruning_sequence START 1;
 
 # Analysis and mutation use the same traversal through projections, aggregates, UNIONs, and materialized CTE readers.
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # Recursive liveness analysis must not prune a SHOW-backed chunk scan before reaching its fixed point.
 onlyif duckdb

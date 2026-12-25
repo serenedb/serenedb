@@ -35,4 +35,4 @@ statement error syntax error at or near "'hello'"
 CREATE TABLE collate_test(s VARCHAR COLLATE 'hello')
 
 statement error Collation with name blabla does not exist!
-PRAGMA default_collation='blabla'
+SET default_collation='blabla'

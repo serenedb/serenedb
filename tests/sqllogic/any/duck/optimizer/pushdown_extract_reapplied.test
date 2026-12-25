@@ -84,10 +84,10 @@ SET disabled_optimizers = '';
 
 # This query only gets a second pruner run when it is planned as a late materialization
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 # The same over parquet, where the second push is resolved by the multi file column mapper
 statement ok

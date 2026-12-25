@@ -112,7 +112,7 @@ struct StringVector {
 	static inline string_t FinalizeShrinkableBuffer(ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
 	                                                idx_t str_len) {
 		D_ASSERT(str_len <= alloc_len);
-		D_ASSERT(buffer == allocator.GetHead()->data.get() + allocator.GetHead()->current_position - alloc_len);
+		D_ASSERT(buffer + alloc_len == allocator.GetPosition());
 		bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
 		idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
 		allocator.ShrinkHead(shrink_count);

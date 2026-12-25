@@ -650,11 +650,14 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	const std::string_view markdown_str = StripFrontmatter(after_bom);
 
 	// Word count (approximate)
-	const auto is_space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
-	stats.word_count = !markdown_str.empty() && !is_space(markdown_str.front());
-	for (size_t i = 1; i < markdown_str.size(); i++) {
-		stats.word_count += is_space(markdown_str[i - 1]) && !is_space(markdown_str[i]);
+	idx_t words = 0;
+	bool in_word = false;
+	for (const char c : markdown_str) {
+		const bool is_space = c == ' ' || (c >= '\t' && c <= '\r');
+		words += !is_space && !in_word;
+		in_word = !is_space;
 	}
+	stats.word_count = words;
 
 	stats.char_count = simdutf::count_utf8(markdown_str.data(), markdown_str.size());
 	stats.line_count = markdown_str.ends_with('\n') || markdown_str.ends_with('\r') ? 1 : 0;

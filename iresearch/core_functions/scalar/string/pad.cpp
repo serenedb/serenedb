@@ -17,7 +17,7 @@ static idx_t PaddingByteCount(const idx_t len, const string_t &pad) {
 	if (len == 0 || size == 0) {
 		return 0;
 	}
-	auto pad_chars = Utf8CharacterCount(data, size);
+	auto pad_chars = Utf8PrefixCount(std::numeric_limits<idx_t>::max(), data, size).second;
 	auto remainder = Utf8PrefixCount(len % pad_chars, data, size).first;
 	return (len / pad_chars) * size + remainder;
 }

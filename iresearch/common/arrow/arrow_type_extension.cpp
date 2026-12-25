@@ -54,10 +54,6 @@ hash_t TypeInfo::GetHash() const {
 	return CombineHash(h_type_id, h_alias);
 }
 
-bool TypeInfo::operator==(const TypeInfo &other) const {
-	return alias == other.alias && type == other.type;
-}
-
 std::string ArrowExtensionMetadata::ToString() const {
 	return absl::StrCat("Extension Name: ", extension_name, "\n", vendor_name.empty() ? "" : "Vendor: ", vendor_name,
 	                    vendor_name.empty() ? "" : "\n", type_name.empty() ? "" : "Type: ", type_name,
@@ -153,14 +149,8 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 		return;
 	}
 
-	auto format = std::make_unique<char[]>(extension.extension_metadata.GetArrowFormat().size() + 1);
-	idx_t i = 0;
-	for (const auto &c : extension.extension_metadata.GetArrowFormat()) {
-		format[i++] = c;
-	}
-	format[i++] = '\0';
 	// We do the default way of populating the schema
-	root_holder.extension_format.emplace_back(std::move(format));
+	root_holder.extension_format.push_back(AddName(extension.extension_metadata.GetArrowFormat()));
 
 	child.format = root_holder.extension_format.back().get();
 	ArrowSchemaMetadata schema_metadata;

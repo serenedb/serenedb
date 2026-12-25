@@ -9,8 +9,7 @@ DiscardStatement::DiscardStatement(DiscardTarget target)
     : SQLStatement(StatementType::DISCARD_STATEMENT), target(target) {
 }
 
-DiscardStatement::DiscardStatement(const DiscardStatement &other) : SQLStatement(other), target(other.target) {
-}
+DiscardStatement::DiscardStatement(const DiscardStatement &other) = default;
 
 std::unique_ptr<SQLStatement> DiscardStatement::Copy() const {
 	return std::unique_ptr<DiscardStatement>(new DiscardStatement(*this));

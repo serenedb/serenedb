@@ -63,3 +63,15 @@ def test_an_aws_vm_makes_the_compiler_cache_dir_for_builds_of_branches_whose_scr
     made = re.search(r"^install -d -o \$user_name -g \$user_name (.+)$",
                      (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text(), re.M).group(1).split()
     assert ccache in made
+
+
+def test_only_a_build_vm_turns_aslr_off_and_a_benchmark_vm_keeps_it_as_clickbenchs_machines_do():
+    runners = (SCRIPTS / "aws" / "runners.tf").read_text()
+
+    def pool(header):
+        return runners.split(header, 1)[1].split("\n      }\n", 1)[0]
+
+    assert re.search(r'^ +userdata_post_install += "sysctl -w kernel\.randomize_va_space=0"$',
+                     pool('"build-${arch}" => {'), re.M)
+    assert "randomize_va_space" not in pool("local.bench_machines : ") + pool("\n      test = {")
+    assert "randomize_va_space" not in (SCRIPTS / "aws" / "templates" / "user-data.sh").read_text()

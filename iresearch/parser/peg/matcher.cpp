@@ -120,11 +120,12 @@ static idx_t CopyUnicodeEscape(std::string_view text, idx_t &pos, char *target) 
 	return static_cast<idx_t>(size);
 }
 
-static idx_t CopyUnescaped(std::string_view body, char *target) {
+idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char *target) {
 	idx_t size = 0;
 	for (idx_t i = 0; i < body.size(); i++) {
-		if (body[i] != '\\' || i + 1 >= body.size()) {
+		if (body[i] != '\\') {
 			target[size++] = body[i];
+			i += body[i] == '\'';
 			continue;
 		}
 		i++;
@@ -143,6 +144,9 @@ static idx_t CopyUnescaped(std::string_view body, char *target) {
 			break;
 		case 't':
 			target[size++] = '\t';
+			break;
+		case 'v':
+			target[size++] = '\v';
 			break;
 		case '0':
 		case '1':
@@ -194,9 +198,7 @@ static idx_t CopyUnescaped(std::string_view body, char *target) {
 	return size;
 }
 
-std::string_view ParseResultAllocator::Unescape(std::string_view body) {
-	auto data = AllocateText(body.size());
-	auto text = FinishText(data, CopyUnescaped(body, data));
+void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
 	if (text.find('\0') != std::string_view::npos) {
 		throw ParserException("Null character not permitted in escape string literal");
 	}
@@ -207,7 +209,6 @@ std::string_view ParseResultAllocator::Unescape(std::string_view body) {
 		    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte mismatch" : "invalid unicode codepoint";
 		throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
 	}
-	return text;
 }
 
 } // namespace duckdb

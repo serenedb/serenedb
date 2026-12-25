@@ -470,7 +470,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::StringVector::AddAuxiliaryData(
       view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
-      duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
+      std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
@@ -933,7 +933,7 @@ struct DictionaryScan final : SegmentScanState {
   void UnpackCodes(idx_t start, idx_t count) {
     if (!code_sel || code_sel_size < count) {
       code_sel_size = count;
-      code_sel = duckdb::make_buffer<duckdb::SelectionVector>(count);
+      code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
     code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
@@ -954,7 +954,7 @@ struct DictionaryScan final : SegmentScanState {
   uint32_t next_frame = 0;
   bool room;
   bool full = false;
-  duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
+  std::shared_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;

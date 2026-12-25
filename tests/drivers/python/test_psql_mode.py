@@ -38,7 +38,8 @@ pytestmark = pytest.mark.skipif(
 
 def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
          input_text: str | None = None,
-         timeout: float = CLI_TIMEOUT) -> subprocess.CompletedProcess:
+         timeout: float = CLI_TIMEOUT,
+         cwd: Path | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     if env_extra:
         env.update(env_extra)
@@ -49,6 +50,7 @@ def _run(args: list[str], *, env_extra: dict[str, str] | None = None,
         text=True,
         timeout=timeout,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -339,6 +341,14 @@ def test_psql_output_to_file(tmp_path: Path) -> None:
     assert r.returncode == 0, r.stderr
     body = out.read_text()
     assert "42" in body, f"output file empty/missing: {body!r}"
+
+
+@pytest.mark.parametrize("name", ["psql out.txt", "it's.txt", "-dash.txt"])
+def test_psql_output_to_a_file_with_an_unusual_name(tmp_path: Path, name: str) -> None:
+    r = _run(_conn_args() + ["-A", "-t", "-o", name, "-c", "SELECT 42;"],
+             cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / name).read_text() == "42\n"
 
 
 def test_psql_output_to_file_long_form(tmp_path: Path) -> None:

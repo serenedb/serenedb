@@ -845,8 +845,7 @@ ApplyOperandTails(PEGTransformer &transformer, std::unique_ptr<ParsedExpression>
 	expr = Factory::TransformAtTimeZoneExpression(transformer, std::move(expr), std::move(tails.at_time_zone));
 	expr = Factory::TransformExponentiationExpression(transformer, std::move(expr), std::move(tails.exponentiation));
 	expr = Factory::TransformMultiplicativeExpression(transformer, std::move(expr), std::move(tails.multiplicative));
-	expr = Factory::TransformAdditiveExpression(transformer, std::move(expr), std::move(tails.additive));
-	return Factory::TransformBitwiseExpression(transformer, std::move(expr), std::move(tails.bitwise));
+	return Factory::TransformAdditiveExpression(transformer, std::move(expr), std::move(tails.additive));
 }
 
 static std::unique_ptr<ParsedExpression>
@@ -897,15 +896,13 @@ OperandTails PEGTransformerFactory::TransformOperandTails(
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> at_time_zone_expression_tail,
     std::optional<std::vector<BinaryExpressionTail>> exponentiation_expression_tail,
     std::optional<std::vector<BinaryExpressionTail>> multiplicative_expression_tail,
-    std::optional<std::vector<BinaryExpressionTail>> additive_expression_tail,
-    std::optional<std::vector<BinaryExpressionTail>> bitwise_expression_tail) {
+    std::optional<std::vector<BinaryExpressionTail>> additive_expression_tail) {
 	return {std::move(cast_operator),
 	        std::move(collate_expression_tail),
 	        std::move(at_time_zone_expression_tail),
 	        std::move(exponentiation_expression_tail),
 	        std::move(multiplicative_expression_tail),
-	        std::move(additive_expression_tail),
-	        std::move(bitwise_expression_tail)};
+	        std::move(additive_expression_tail)};
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsLiteral(PEGTransformer &transformer,
@@ -1656,9 +1653,9 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(PEGTransforme
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &transformer,
-                                                             std::unique_ptr<ParsedExpression> bitwise_expression,
+                                                             std::unique_ptr<ParsedExpression> tilde_expression,
                                                              std::optional<std::vector<OtherOperatorTail>> other_operator_tail) {
-	auto expr = std::move(bitwise_expression);
+	auto expr = std::move(tilde_expression);
 	if (!other_operator_tail) {
 		return expr;
 	}
@@ -1684,6 +1681,13 @@ PEGTransformerFactory::TransformCustomPrefixExpression(PEGTransformer &transform
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(tilde_expression));
 	return TransformOperatorFunction(custom_prefix_operator, std::move(children));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformQualifiedPrefixExpression(PEGTransformer &transformer,
+                                                          const std::string &qualified_prefix_operator,
+                                                          std::unique_ptr<ParsedExpression> tilde_expression) {
+	return TransformCustomPrefixExpression(transformer, qualified_prefix_operator, std::move(tilde_expression));
 }
 
 OtherOperatorTail PEGTransformerFactory::TransformAnyAllTail(PEGTransformer &transformer,
@@ -1717,10 +1721,10 @@ OtherOperatorTail PEGTransformerFactory::TransformAnyAllList(PEGTransformer &tra
 
 OtherOperatorTail PEGTransformerFactory::TransformOtherOperatorExpressionTail(PEGTransformer &transformer,
                                                                               std::string other_operator,
-                                                                              std::unique_ptr<ParsedExpression> bitwise_expression) {
+                                                                              std::unique_ptr<ParsedExpression> tilde_expression) {
 	OtherOperatorTail result;
 	result.op.name = std::move(other_operator);
-	result.expression = std::move(bitwise_expression);
+	result.expression = std::move(tilde_expression);
 	return result;
 }
 
@@ -1759,26 +1763,6 @@ bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer &transformer) {
 
 bool PEGTransformerFactory::TransformSubqueryAll(PEGTransformer &transformer) {
 	return false;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformBitwiseExpression(PEGTransformer &transformer,
-                                                  std::unique_ptr<ParsedExpression> tilde_expression,
-                                                  std::optional<std::vector<BinaryExpressionTail>> bitwise_expression_tail) {
-	auto expr = std::move(tilde_expression);
-	if (!bitwise_expression_tail) {
-		return expr;
-	}
-	transformer.AddDepth(bitwise_expression_tail->size());
-	for (auto &bit_expr : *bitwise_expression_tail) {
-		std::vector<std::unique_ptr<ParsedExpression>> bit_children;
-		bit_children.push_back(std::move(expr));
-		bit_children.push_back(std::move(bit_expr.expression));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(std::move(bit_expr.op)), std::move(bit_children));
-		func_expr->IsOperatorMutable() = true;
-		expr = std::move(func_expr);
-	}
-	return expr;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1845,12 +1829,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExponentiation
 		expr = std::move(func_expr);
 	}
 	return expr;
-}
-
-BinaryExpressionTail
-PEGTransformerFactory::TransformBitwiseExpressionTail(PEGTransformer &transformer, std::string bit_operator,
-                                                      std::unique_ptr<ParsedExpression> tilde_expression) {
-	return {std::move(bit_operator), std::move(tilde_expression), optional_idx()};
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1985,6 +1963,11 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformPrefixExpressi
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformPrefixedCustomExpression(PEGTransformer &transformer,
                                                                                            ParseResult &parse_result) {
+	return TransformPrefixOperators(transformer, parse_result, true);
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformPrefixedQualifiedExpression(PEGTransformer &transformer, ParseResult &parse_result) {
 	return TransformPrefixOperators(transformer, parse_result, true);
 }
 

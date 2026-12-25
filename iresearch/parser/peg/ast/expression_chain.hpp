@@ -38,7 +38,6 @@ struct OperandTails {
 	std::optional<std::vector<BinaryExpressionTail>> exponentiation;
 	std::optional<std::vector<BinaryExpressionTail>> multiplicative;
 	std::optional<std::vector<BinaryExpressionTail>> additive;
-	std::optional<std::vector<BinaryExpressionTail>> bitwise;
 };
 
 struct OtherOperatorTail {
